@@ -19,6 +19,19 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333)."
       }
+    },
+    {
+      "id": "search_name_index_sync",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The text search index (root ADR-0657 §2): the publisher's sync-search-names reads the rows gold.search_name appended after the version the index records it applied and moves them into Meilisearch — a moved name is added or replaced, a removal marker deletes it — then records the new version in the index itself; with no record (a new engine) it builds the whole index aside and swaps it in. The data API task's init runs the same subcommand on an empty engine (infra/aws data-api.tf), so the index has one writer path. An attended run narrows to one 시도 with the run tag perfectory-platform/sido.",
+      "pipeline_graph_edges": [
+        "gold-search-name-to-search-name-index"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when gold.search_name appended. That it is not behind it is the asset reconciler's lag (root ADR-0333)."
+      }
     }
   ],
   "assets": [
@@ -38,14 +51,14 @@
     {
       "id": "search-name-index",
       "type": "serving_surface",
-      "status": "planned",
+      "status": "implemented",
       "owner": "foundation-platform",
       "title": "텍스트 검색 색인(Meilisearch)",
       "description": "루트 ADR-0657 §2·§3: gold.search_name 의 바뀐 이름만 Meilisearch 색인에 옮기는 Dagster 자산 search/name_index 와, 도메인 1 서비스의 GET /v1/search 가 그 색인을 묻는다. 얇은 조각은 인천(28)부터.",
-      "blocking_reason": "The sync asset and the always-on search task land in the next slices of root ADR-0657.",
-      "target_state": "search/name_index applies each commit of gold.search_name to the index, and GET /v1/search answers from it.",
       "evidence_refs": [
-        "docs/adr/0657-text-search-moves-only-changed-names-from-one-versions-table-to-meilisearch-by-one-dagster-asset-and-answers-lot-numbers-by-pnu-prefix.md"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs",
+        "platforms/foundation-platform/services/foundation-data-api/src/search.rs",
+        "platforms/foundation-platform/infra/aws/data-api.tf"
       ],
       "surface_kind": "api"
     }
@@ -105,9 +118,9 @@
       "from": "gold-search-name",
       "to": "search-name-index",
       "relation": "feeds",
-      "status": "planned",
+      "status": "implemented",
       "via": [
-        "docs/adr/0657-text-search-moves-only-changed-names-from-one-versions-table-to-meilisearch-by-one-dagster-asset-and-answers-lot-numbers-by-pnu-prefix.md"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"
       ],
       "description": "동기화가 마지막으로 적용한 version_seq 뒤에 덧붙은 행만 읽어 바뀐 이름은 덧붙이기·바꾸기, removed 표시는 지우기로 색인에 옮긴다."
     }

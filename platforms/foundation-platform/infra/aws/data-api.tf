@@ -8,17 +8,19 @@
 #   meilisearch  the engine (engine_image, mirrored by digest); its data is rebuilt by the init at every start.
 #   api          foundation-data-api on the loopback (api_port), once the init succeeded.
 #   cloudflared  the tunnel infra/identity-edge makes (data-api-edge.tf), healthy only while connected.
-# Dagster runs reach the engine at engine_host in the platform namespace (Cloud Map), the only inbound the task takes.
+# Dagster runs of the index lane reach the engine by Cloud Map at the lane's URL, the only inbound the task takes.
 # The count is the contract's (desired_count: 0 in December, owner 2026-12-17).
 
 locals {
-  data_api         = local.contract.data_api
-  data_api_service = local.data_api.service
-  data_api_engine  = "${local.contract.images.repository}@${local.versions.container_images[local.data_api.engine_image]}"
+  data_api              = local.contract.data_api
+  data_api_service      = local.data_api.service
+  data_api_engine_image = "${local.contract.images.repository}@${local.versions.container_images[local.data_api.engine_image]}"
   # The shared volume: the code-location image makes the directory its user owns and declares it a VOLUME
   # (orchestration/dagster/Dockerfile.aws), so ECS copies that owner into the task's volume.
-  data_api_serving    = "/srv/data-api"
-  data_api_engine_url = "http://127.0.0.1:${local.data_api_service.engine_port}"
+  data_api_serving = "/srv/data-api"
+  # The engine's address is the index lane's (contract data_api.index_lane environment.URL): its Cloud Map name and port.
+  data_api_address    = regex("^http://(?P<name>[a-z0-9-]+)\\.[^:/]+:(?P<port>[0-9]+)$", local.collect.lanes[local.data_api.index_lane].environment.URL)
+  data_api_engine_url = "http://127.0.0.1:${local.data_api_address.port}"
   data_api_logs = {
     logDriver = "awslogs"
     options = {
@@ -102,16 +104,16 @@ resource "aws_security_group" "data_api" {
 resource "aws_vpc_security_group_ingress_rule" "data_api_engine" {
   security_group_id            = aws_security_group.data_api.id
   ip_protocol                  = "tcp"
-  from_port                    = local.data_api_service.engine_port
-  to_port                      = local.data_api_service.engine_port
+  from_port                    = local.data_api_address.port
+  to_port                      = local.data_api_address.port
   referenced_security_group_id = aws_security_group.tasks.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "tasks_to_data_api_engine" {
   security_group_id            = aws_security_group.tasks.id
   ip_protocol                  = "tcp"
-  from_port                    = local.data_api_service.engine_port
-  to_port                      = local.data_api_service.engine_port
+  from_port                    = local.data_api_address.port
+  to_port                      = local.data_api_address.port
   referenced_security_group_id = aws_security_group.data_api.id
 }
 
@@ -125,7 +127,7 @@ resource "aws_vpc_security_group_egress_rule" "data_api_tunnel" {
 }
 
 resource "aws_service_discovery_service" "data_api_engine" {
-  name = local.data_api.engine_host
+  name = local.data_api_address.name
   dns_config {
     namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
     routing_policy = "MULTIVALUE"
@@ -154,12 +156,12 @@ resource "aws_ecs_task_definition" "data_api" {
   container_definitions = jsonencode([
     {
       name      = "meilisearch"
-      image     = local.data_api_engine
+      image     = local.data_api_engine_image
       essential = true
       # Every interface: the Dagster lane's runs reach it by Cloud Map; its security group admits only them.
       environment = [
         { name = "MEILI_ENV", value = "production" },
-        { name = "MEILI_HTTP_ADDR", value = "0.0.0.0:${local.data_api_service.engine_port}" },
+        { name = "MEILI_HTTP_ADDR", value = "0.0.0.0:${local.data_api_address.port}" },
         { name = "MEILI_DB_PATH", value = "/meili_data/data.ms" },
         { name = "MEILI_NO_ANALYTICS", value = "true" },
       ]
