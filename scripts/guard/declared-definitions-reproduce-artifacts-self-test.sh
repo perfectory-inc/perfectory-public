@@ -2,7 +2,8 @@
 # Proves declared-definitions-reproduce-artifacts.sh holds what it claims (root ADR-0418): the real
 # definitions pass; a generated artifact committed to git, a hand edit of one in the tree, an edge
 # that writes its own id (it is `<from>-to-<to>`), an id two definitions both hold, an order entry
-# no definition holds, and an asset check on another group's asset are refused.
+# no definition holds, an asset check on another group's asset, and a gateway binding a bucket the
+# naming registry does not declare (SSOT item 40) are refused.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -20,7 +21,16 @@ inputs=(
   "platforms/foundation-platform/config/aws-platform.contract.json"
   "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
   "platforms/foundation-platform/config/filter-catalog.contract.json"
+  # Where a runtime spells a bucket (BUCKET_SPELLINGS, SSOT item 40).
+  "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs"
+  "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
+  "platforms/foundation-platform/config/lakekeeper-canary.contract.json"
+  "platforms/foundation-platform/.env.example"
+  "platforms/foundation-platform/.env.local.example"
+  "products/gongzzang/docs/architecture/platform-integration/lakehouse-registry-policy.v1.json"
 )
+wranglers=(platforms/foundation-platform/services/*/wrangler*.jsonc)
+inputs+=("${wranglers[@]}")
 test_root="$(mktemp -d)"
 # Git Bash on Windows: one spelling of the path that bash and Python both read the same way.
 if command -v cygpath >/dev/null 2>&1; then test_root="$(cygpath -m "$test_root")"; fi
@@ -77,6 +87,11 @@ elif edit == "foreign-check":
     node = json.loads(with_assets[0].read_text(encoding="utf-8"))["assets"][0]["id"]
     rewrite(with_assets[1], lambda doc: doc.setdefault("asset_checks", []).append(
         {"asset": node, "check": "rows_valid_per_sido", "blocking": False}))
+elif edit == "undeclared-bucket":
+    wrangler = next(p for p in sorted(root.glob("platforms/foundation-platform/services/*/wrangler*.jsonc"))
+                    if '"bucket_name": "' in p.read_text(encoding="utf-8"))
+    wrangler.write_text(wrangler.read_text(encoding="utf-8").replace('"bucket_name": "', '"bucket_name": "undeclared-', 1),
+                        encoding="utf-8")
 elif edit == "hand-edit":
     path = root / "platforms/foundation-platform/orchestration/jobs.v1.json"
     path.write_text(path.read_text(encoding="utf-8").replace('"aws_jobs": [', '"aws_jobs": [{"id": "written_by_hand"},', 1), encoding="utf-8")
@@ -91,7 +106,7 @@ fail() { echo "FAIL declared-definitions-reproduce-artifacts-self-test: $1" >&2;
 if ! bash "$checker" "$(fixture real none)" >/dev/null 2>&1; then
   fail "the real definitions are refused"
 fi
-for edit in tracked hand-edit edge-id twice stale-order foreign-check; do
+for edit in tracked hand-edit edge-id twice stale-order foreign-check undeclared-bucket; do
   if bash "$checker" "$(fixture "$edit" "$edit")" >/dev/null 2>&1; then
     fail "a fixture with edit '$edit' passed"
   fi

@@ -387,6 +387,35 @@ def live_area(naming, key):
                  if entry["status"] == "live" and key.startswith(entry["prefix"])), None)
 
 
+# Where a runtime or its configuration spells a data bucket (SSOT item 40): each name must be one NAMING declares,
+# so a renamed or retired bucket fails here instead of at the first request (root ADR-0626 rule 9).
+BUCKET_SPELLINGS = (
+    ("platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs",
+     r'Self::\w+ => "([a-z0-9-]+-(?:prod|dev))"'),
+    ("platforms/foundation-platform/config/lakekeeper-prod.contract.json", r'"bucket": "([^"]+)"'),
+    ("platforms/foundation-platform/config/lakekeeper-canary.contract.json", r'"bucket": "([^"]+)"'),
+    (AWS, r'"state_bucket": "([^"]+)"'),
+    ("platforms/foundation-platform/.env.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
+    ("platforms/foundation-platform/.env.local.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
+    ("products/gongzzang/docs/architecture/platform-integration/lakehouse-registry-policy.v1.json",
+     r'"bucket_name": "([^"]+)"'),
+)
+WRANGLER_BUCKETS = ("platforms/foundation-platform/services/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')
+
+
+def bucket_spellings(root):
+    """(file, bucket) for every bucket name BUCKET_SPELLINGS and the gateways' wrangler files spell; (file, None)
+    when a BUCKET_SPELLINGS file spells none, so the list cannot go stale (a gateway may bind no bucket)."""
+    found = []
+    for path, pattern in BUCKET_SPELLINGS:
+        names = re.findall(pattern, (root / path).read_text(encoding="utf-8"))
+        found += [(path, name) for name in names] or [(path, None)]
+    for wrangler in sorted(root.glob(WRANGLER_BUCKETS[0])):
+        found += [(wrangler.relative_to(root).as_posix(), name)
+                  for name in re.findall(WRANGLER_BUCKETS[1], wrangler.read_text(encoding="utf-8"))]
+    return found
+
+
 def naming_problems(root, documents):
     """G1 against the committed catalogs: every Bronze source id is `<provider>__<dataset>` of a declared
     provider whose domains name the endpoint's provider label, and every pipeline-graph table name is in
@@ -432,6 +461,11 @@ def naming_problems(root, documents):
     for where, key in consumers.items():
         if live_area(naming, key) is None:
             problems.append(f"{where}: {key} lies in no live area of {NAMING} (root ADR-0626 rule 5)")
+    for path, bucket in bucket_spellings(root):
+        if bucket is None:
+            problems.append(f"{path}: spells no bucket any more; update BUCKET_SPELLINGS in {pathlib.Path(__file__).name}")
+        elif bucket not in naming["buckets"]:
+            problems.append(f"{path}: bucket {bucket} is not one of {NAMING} buckets (root ADR-0626 rule 9)")
     for old, new in naming["renames"]["sources"].items():
         if new not in declared:
             problems.append(f"{NAMING}: renames.sources {old} -> {new}: {new} is not a source id of {ENDPOINTS}")
