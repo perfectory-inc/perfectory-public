@@ -2,8 +2,8 @@
 # foundation-listing-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
 # data API's (data-api-edge.tf). The listing task (infra/aws listing-api.tf) runs the connector.
 #
-# Until the API edge Worker with the key system (root ADR-0655 decision 6) stands in front of it, only staff reach the
-# hostname: the console's Access policy, so nothing public is served before the key check exists.
+# Access admits staff (the console's policy) and the API edge Worker (api-edge.tf, its service token): the public reach
+# the hostname only through the Worker, on the routes the OpenAPI document declares.
 
 locals {
   listing_api        = local.platform.listing_api
@@ -41,7 +41,10 @@ resource "cloudflare_zero_trust_access_application" "listing_api" {
   allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
   auto_redirect_to_identity = true
   app_launcher_visible      = false
-  policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
+  policies = [
+    { id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.api_edge.id, precedence = 2 },
+  ]
 }
 
 # Only once Access guards the hostname does the name resolve to the tunnel.

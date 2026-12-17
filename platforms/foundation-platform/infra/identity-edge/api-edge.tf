@@ -1,0 +1,60 @@
+# The API platform's public edge (root ADR-0655 decision 6; contract api_edge): one Worker on its hostname, its route
+# table built here from the OpenAPI documents of the services it fronts, the Access service token those services'
+# hostnames admit (the policy api-edge, on each service's Access application), and a per-visitor rate limit. The code is
+# api-edge.mjs (its test api-edge.test.mjs, run by orchestration/tests/test_api_edge_worker.py). The edge apply token
+# holds Workers Scripts Edit and, on the zone, Workers Routes Edit for this.
+
+locals {
+  api_edge = local.platform.api_edge
+  # Every operation of every fronted document: its service's hostname, its path as an anchored pattern (a {parameter}
+  # is one segment), its methods.
+  api_edge_routes = flatten([for service, document in local.api_edge.apis : [
+    for route, operations in jsondecode(file("${path.module}/../../${document}")).paths : {
+      origin  = local.platform[service].hostname
+      pattern = "^${replace(route, "/\\{[^/}]+\\}/", "[^/]+")}$"
+      methods = sort([for method in keys(operations) : upper(method) if contains(["get", "put", "post", "delete", "patch"], method)])
+    }
+  ]])
+}
+
+resource "cloudflare_zero_trust_access_service_token" "api_edge" {
+  account_id = var.account_id
+  name       = local.api_edge.worker
+  duration   = "forever"
+}
+
+resource "cloudflare_zero_trust_access_policy" "api_edge" {
+  account_id = var.account_id
+  name       = local.api_edge.worker
+  decision   = "non_identity"
+  include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.api_edge.id } }]
+}
+
+resource "cloudflare_workers_script" "api_edge" {
+  account_id         = var.account_id
+  script_name        = local.api_edge.worker
+  content            = file("${path.module}/api-edge.mjs")
+  main_module        = "api-edge.mjs"
+  compatibility_date = local.api_edge.compatibility_date
+  bindings = [
+    { type = "json", name = "ROUTES", json = jsonencode(local.api_edge_routes) },
+    { type = "secret_text", name = "ACCESS_CLIENT_ID", text = cloudflare_zero_trust_access_service_token.api_edge.client_id },
+    { type = "secret_text", name = "ACCESS_CLIENT_SECRET", text = cloudflare_zero_trust_access_service_token.api_edge.client_secret },
+    {
+      type         = "ratelimit"
+      name         = "VISITOR_RATE_LIMIT"
+      namespace_id = local.api_edge.rate_limit.namespace_id
+      simple       = { limit = local.api_edge.rate_limit.limit, period = local.api_edge.rate_limit.period }
+    },
+  ]
+  observability = { enabled = true }
+}
+
+resource "cloudflare_workers_custom_domain" "api_edge" {
+  account_id = var.account_id
+  zone_id    = data.cloudflare_zone.issuer.zone_id
+  hostname   = local.api_edge.hostname
+  service    = cloudflare_workers_script.api_edge.script_name
+  # The services admit the Worker before its name serves anything.
+  depends_on = [cloudflare_zero_trust_access_application.listing_api]
+}
