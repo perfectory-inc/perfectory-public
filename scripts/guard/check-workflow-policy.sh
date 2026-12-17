@@ -57,8 +57,11 @@ if [ "${#workflows[@]}" -eq 0 ]; then
 fi
 # This repository's composite Actions beside the workflows (.github/actions/<name>/action.yml): the policy admits a
 # local Action only when it is one of these, and holds the Actions they use to the same pins and list.
-for action in "$(dirname "$workflow_dir")"/actions/*/action.yml; do
-  workflows+=("$(native "$(realpath "$action")")")
+actions_dir="$(dirname "$workflow_dir")/actions"
+for action in "$actions_dir"/*/action.yml; do
+  action_path="$(realpath "$action")"
+  action_path="$(native "$action_path")"
+  workflows+=("$action_path")
 done
 
 # Conftest loads a data file by its extension, so the context is a `.json` file.
