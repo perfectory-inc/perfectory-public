@@ -540,6 +540,35 @@ def held(lane, tags, versions):
 
 
 
+# A probe (owner 2026-12-17): a held load that commits a 시도 at a time builds the contract's one 시도 (collect.probe)
+# under its new code instead of holding. Nothing appended (the build diffs against the head) is the same result: its
+# tables settle under the new code, and the code version the table was built under stays the lane's effective one
+# (EFFECTIVE), which its later runs give the build (code_environment), so the build sees no code change and stays
+# incremental. Rows appended are another result: that run is one 시도's (collect_lane.SIDO_TAG, settled by no one), and
+# the lane stays on the owner's January list (prod_check code-changed-lanes reads PROBE).
+EFFECTIVE = "perfectory-platform/effective-code-version"
+PROBE = "perfectory-platform/probe"
+
+
+def probe_sido(job_id, lane, job_list, platform):
+    """The 시도 a held load's run builds alone instead of holding, None for a lane that cannot: only a Gold of appended
+    row versions committed a 시도 at a time (its job commits as_it_goes, which test_aws_run_capacity ties to
+    per_sido_commits) narrows to one (`<env_prefix>_PARTITIONS`, kind_versions_build PARTITIONS_ENV)."""
+    if lane["command"] != "run-gold-versions" or collect_lane.job(job_id, job_list).get("commits") != collect_lane.AS_IT_GOES:
+        return None
+    return platform["collect"]["probe"]["sido"]
+
+
+def code_environment(instance, key, versions):
+    """The code version a run gives its build when its tables settled under their current code by a probe that changed
+    nothing: the one they were built under (EFFECTIVE); nothing otherwise."""
+    if not versions or any(now != before for now, before in versions):
+        return {}
+    record = alerts.settled(instance, key)
+    effective = (record.asset_materialization.metadata or {}).get(EFFECTIVE) if record is not None else None
+    return {collect_lane.CODE_VERSION_ENV: effective.value} if effective is not None else {}
+
+
 def settled_code_version(instance, key):
     """The code version of what asset `key` last settled (alerts.settled), None without it: a run that waited read
     nothing under its code version, so a Silver load re-derives at its next run that reads (derivation_environment)."""
@@ -800,7 +829,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         versions = [(collect_lane.asset_code_version(lane, each, cuts.get(each)), settled_code_version(context.instance, each))
                     for each in keys if each in context.selected_asset_keys]
         hold = held(lane, context.run.tags, versions)
-        if hold is not None:
+        probe = probe_sido(job_id, lane, job_list, platform) if hold is not None else None
+        if hold is not None and probe is None:
             # A load under a code version it has not settled waits for the owner's approved national run
             # (held). It asks nothing, so it opens no Pipes session and materializes nothing: Dagster keeps
             # the asset's code version unsynced, and what it last settled stays the run before.
@@ -831,6 +861,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                      # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
                      **edition_lane.commit_environment(context.instance, job_id, lane,
                                                        export_version(job_id, lane, granted))}
+            extra.update({f"{lane['env_prefix']}_PARTITIONS": probe} if probe is not None
+                         else code_environment(context.instance, key, versions))
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
                 # image), which reports back to this run through Pipes (task_lane.py).
@@ -906,6 +938,15 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         facts.update(collect_lane.memory_facts(platform, lane, result["report"], context.log.warning, job_id))
         metadata = {"outcome": word, **facts}
         sido = (context.run.tags.get(collect_lane.SIDO_TAG) or "").strip()
+        if probe is not None:
+            summary = result["report"].summary or {}
+            same = word != collect_lane.MATERIALIZES
+            metadata[PROBE] = f"{'same' if same else 'differs'} in 시도 {probe}"
+            if same and summary.get("base_code_version"):
+                metadata[EFFECTIVE] = summary["base_code_version"]
+            sido = sido or ("" if same else probe)
+        elif collect_lane.CODE_VERSION_ENV in extra:
+            metadata[EFFECTIVE] = extra[collect_lane.CODE_VERSION_ENV]
         if sido:
             # A run of one 시도 settles nothing for the whole table (alerts.settled passes over it).
             metadata[collect_lane.SIDO_TAG] = sido

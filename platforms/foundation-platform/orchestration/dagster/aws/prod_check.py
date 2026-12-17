@@ -288,26 +288,32 @@ def runs_of(context, run_filter, limit, url=None):
     return runs["results"]
 
 
-# The assets with their own stale causes (Dagster's: CODE is "has a new code version" against the latest materialization).
+# The assets with their own stale causes (Dagster's: CODE is "has a new code version" against the latest materialization)
+# and their latest materialization's labels: a probe of one 시도 that found another result (definitions.PROBE).
 STALE_QUERY = """query Stale {
-  assetNodes { assetKey { path } jobNames staleCauses { key { path } category dependency { path } } }
+  assetNodes { assetKey { path } jobNames staleCauses { key { path } category dependency { path } }
+    assetMaterializations(limit: 1) { metadataEntries { label ... on TextMetadataEntry { text } } } }
 }"""
+PROBE_LABEL = "perfectory-platform/probe"
 
 
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
     (definitions.held keeps such a load from running without the owner's approval), with the price of a national run
     estimated from its newest successful run: its hours at its size class (contract collect.size_classes) at the
-    contract's on-demand Fargate price (checks.code_changed). A run of one 시도 that took the new code hides its lane
-    here (Dagster counts it as the latest materialization; definitions.settled_code_version does not)."""
+    contract's on-demand Fargate price (checks.code_changed). A lane whose latest materialization is a probe that found
+    another result (PROBE_LABEL "differs ...") is on it too, as Dagster takes that run's code as the asset's."""
     price, lanes = context.contract["checks"]["code_changed"], context.contract["collect"]["lanes"]
     url = webserver(context)
     nodes = (graphql(context, STALE_QUERY, {}, url).get("assetNodes")) or []
     changed = {}
     for node in nodes:
         path = node["assetKey"]["path"]
-        if not any(cause["category"] == "CODE" and cause["dependency"] is None and cause["key"]["path"] == path
-                   for cause in node.get("staleCauses") or []):
+        latest = (node.get("assetMaterializations") or [{}])[0].get("metadataEntries") or []
+        differs = any(entry.get("label") == PROBE_LABEL and str(entry.get("text", "")).startswith("differs")
+                      for entry in latest)
+        if not differs and not any(cause["category"] == "CODE" and cause["dependency"] is None
+                                   and cause["key"]["path"] == path for cause in node.get("staleCauses") or []):
             continue
         for job in node.get("jobNames") or []:
             lane = job.removesuffix("_job")

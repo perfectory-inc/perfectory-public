@@ -1012,6 +1012,9 @@ async fn run_by_sido(
                 "shadow_of": shadow_build, "code_version": code, "as_of": as_of,
                 "data_version": wanted,
                 "version_seq": commit.base.as_ref().map(|base| base.version_seq),
+                // What the table was built under before this run: a probe of one 시도 that changed
+                // nothing keeps it as the lane's effective code version (definitions.py, owner 2026-12-17).
+                "base_code_version": commit.base.as_ref().map(|base| base.code_version.clone()),
                 "current_records": commit.base.as_ref().map(|base| base.current_records),
                 "content_fingerprint": commit.base.as_ref().map(|base| versions::fingerprint_text(base.fingerprint)),
                 "partitions": {"built": built_sidos, "found_current": current_sidos, "requested": requested},

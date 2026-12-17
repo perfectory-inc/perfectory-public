@@ -596,3 +596,12 @@ Lakekeeper 에 있고, Bronze 원천 `vworldkr__real_estate_broker` 는 AWS 의 
   코드로 돌아도 표 전체가 새 코드로 정착한 것처럼 보이지 않는다.
 - `CODE_CHANGED` 는 그대로 요청한다: 그 실행이 보류로 끝나 짧고, 다음 단계에서 보류 자리가 시도 하나 탐침(결과가
   같으면 새 버전만 기록)으로 바뀐다. 타일·에디션 레인의 코드 변경 재실행은 이 길을 안 거쳐 아직 남는다.
+- 탐침(같은 날 둘째 단계): 시도 하나씩 커밋하는 gold 판 레인(job 의 `commits: as_it_goes`)은 보류 대신 계약
+  `collect.probe.sido`(경기 41) 하나를 새 코드로 빌드한다. 빌드가 head 와 diff 해 아무것도 붙이지 않으면 같은 결과:
+  표는 새 코드로 정착하고, 표가 지어진 코드 버전(요약의 `base_code_version`)을 유효 버전(`perfectory-platform/effective-code-version`)
+  으로 남겨 이후 실행이 그 버전을 빌드에 준다 — 빌드는 코드가 안 바뀐 것으로 보고 증분으로 돈다. 붙였으면 다른 결과:
+  그 실행은 시도 하나의 것(정착 아님)이고 레인은 1월 목록에 남는다. 다른 레인(Silver·bake·통째 커밋 gold)은 보류.
+- 에디션 레인은 선언된 rebuild 로 모든 에디션을 다시 내보내지 않는다(같은 승인). 타일 레인은 코드 버전이 곁 파일
+  모양뿐이고 archive 가 R2 에 캐시돼 재굽기가 아니라 그대로.
+- 1월 목록: prod-check `code-changed-lanes`(SSO 없이) — Dagster 의 자기 CODE stale 또는 탐침 "differs" 인 레인마다 최근
+  성공 실행 시간 × 크기 등급 × 계약 `checks.code_changed` 단가(Fargate ARM 온디맨드, 상한).
