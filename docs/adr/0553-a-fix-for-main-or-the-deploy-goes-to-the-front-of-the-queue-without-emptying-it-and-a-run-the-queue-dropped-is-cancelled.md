@@ -1,6 +1,6 @@
 # ADR 0553: main 이나 배포를 고치는 PR 은 큐를 비우지 않고 앞에 서고, 큐가 버린 커밋의 실행은 취소한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0661](./0661-before-launch-main-takes-direct-pushes-checked-after-the-push-with-no-merge-queue-or-required-checks.md)(2026-12-17 출시 전 main 직접 push); 이전 상태: Accepted
 - Date: 2026-11-12
 - Builds on: [ADR-0421](./0421-a-run-that-failed-only-because-its-runner-did-is-re-run-once-and-the-merge-queue-keeps-building-two.md)(일정 전용 작업의 `actions: write`),
   ADR-0552(큐는 자기 실행이 초록인 PR 만 병합, #1347)

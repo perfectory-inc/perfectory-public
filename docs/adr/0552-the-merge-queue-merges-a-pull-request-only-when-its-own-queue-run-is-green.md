@@ -1,6 +1,6 @@
 # ADR 0552: 머지 큐는 자기 큐 실행이 초록인 PR 만 병합한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0661](./0661-before-launch-main-takes-direct-pushes-checked-after-the-push-with-no-merge-queue-or-required-checks.md)(2026-12-17 출시 전 main 직접 push); 이전 상태: Accepted
 - Date: 2026-11-12
 - Amends: [ADR-0211](./0211-the-merge-queue-merges-a-batch-whose-head-is-green.md) 1항(`HEADGREEN`),
   [ADR-0313](./0313-merge-queue-and-pull-requests-verify-only-what-changed-and-main-does-not-repeat-the-queue.md)의

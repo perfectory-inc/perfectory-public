@@ -15,11 +15,10 @@
 # - triggers and the terminal job: a required check that never starts in the merge queue (root
 #   ADR-0155), or a gate that reports green without its jobs (identity-ci once named one test inside
 #   one lane target, so `live_provisioning` never ran — root ADR-0011).
-# - contexts and the Action allowlist: the ruleset requiring a check no workflow reports, or a
-#   third-party Action outside the audited list (tools/github/selected-actions.json).
+# - the Action allowlist: a third-party Action outside the audited list (tools/github/selected-actions.json).
+#   No ruleset requires a check before launch (root ADR-0661), so no context is matched against one.
 #
-# `data.context`: `area_dirs` (tools/areas.contract.json), `required_contexts` (the main ruleset's
-# required/* contexts) and `selected_actions` (the audited third-party Actions).
+# `data.context`: `area_dirs` (tools/areas.contract.json) and `selected_actions` (the audited third-party Actions).
 package workflow
 
 import rego.v1
@@ -777,37 +776,7 @@ deny contains msg if {
 	msg := sprintf("%s: CHANGE_SCOPE_SKIPPED must be ${{ needs.scope.outputs.skipped }} (root ADR-0324)", [path])
 }
 
-# --- contexts and Actions, across every workflow ------------------------------------------------------
-
-reported_contexts contains name if {
-	some [_, document] in workflows
-	some id in required_jobs(document)
-	name := jobs(document)[id].name
-}
-
-required_contexts := {context | some context in data.context.required_contexts}
-
-deny contains msg if {
-	count(data.context.required_contexts) == 0
-	msg := "the main ruleset requires no required/* context"
-}
-
-deny contains msg if {
-	count(data.context.required_contexts) != count(required_contexts)
-	msg := "the main ruleset lists a required/* context twice"
-}
-
-deny contains msg if {
-	missing := required_contexts - reported_contexts
-	count(missing) > 0
-	msg := sprintf("the ruleset requires contexts no workflow job reports: %v", [missing])
-}
-
-deny contains msg if {
-	extra := reported_contexts - required_contexts
-	count(extra) > 0
-	msg := sprintf("workflow jobs report required/* contexts the ruleset does not require: %v", [extra])
-}
+# --- Actions, across every workflow ------------------------------------------------------
 
 uses_of(document) := {action |
 	some _, job in jobs(document)

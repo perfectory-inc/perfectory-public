@@ -1,6 +1,6 @@
 # ADR 0211: 머지 큐는 머리가 초록인 묶음을 병합한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0661](./0661-before-launch-main-takes-direct-pushes-checked-after-the-push-with-no-merge-queue-or-required-checks.md)(2026-12-17 출시 전 main 직접 push); 이전 상태: Accepted
 - Date: 2026-10-14
 - Amends: [ADR-0155](./0155-ci-and-release-builds-reuse-content-addressed-dependency-builds.md) 4항의 머지 큐 매개변수
 

@@ -91,7 +91,7 @@ def _policy_json():
 
 def comparable(ruleset: dict) -> dict:
     """The ruleset as `verify` compares it, without what only an administrator reads."""
-    normalized = _policy_json().normalize_ruleset(ruleset, without_status=False)
+    normalized = _policy_json().normalize_ruleset(ruleset)
     normalized.pop("bypass_actors", None)
     return normalized
 

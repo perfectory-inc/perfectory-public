@@ -50,7 +50,7 @@ def sort_json_values(values: list[Any]) -> list[Any]:
     return sorted(values, key=lambda value: json.dumps(value, sort_keys=True))
 
 
-def normalize_ruleset(value: dict[str, Any], *, without_status: bool) -> dict[str, Any]:
+def normalize_ruleset(value: dict[str, Any]) -> dict[str, Any]:
     normalized: dict[str, Any] = {
         "name": value["name"],
         "target": value["target"],
@@ -67,8 +67,6 @@ def normalize_ruleset(value: dict[str, Any], *, without_status: bool) -> dict[st
                 ref_name[key] = sorted(ref_name[key])
 
     for source_rule in value["rules"]:
-        if without_status and source_rule["type"] == "required_status_checks":
-            continue
         rule: dict[str, Any] = {"type": source_rule["type"]}
         if "parameters" in source_rule:
             parameters = copy.deepcopy(source_rule["parameters"])
@@ -105,21 +103,6 @@ def normalize_ruleset(value: dict[str, Any], *, without_status: bool) -> dict[st
 
     normalized["rules"].sort(key=lambda rule: rule["type"])
     return normalized
-
-
-def required_contexts(value: dict[str, Any]) -> list[str]:
-    contexts: list[str] = []
-    for rule in value.get("rules", []):
-        if rule.get("type") != "required_status_checks":
-            continue
-        for check in rule.get("parameters", {}).get("required_status_checks", []):
-            context = check.get("context")
-            if not isinstance(context, str) or not context.startswith("required/"):
-                raise ValueError("required check context must start with required/")
-            contexts.append(context)
-    if not contexts or len(contexts) != len(set(contexts)):
-        raise ValueError("required check contexts must be non-empty and unique")
-    return sorted(contexts)
 
 
 def ruleset_summaries(values: list[dict[str, Any]], *, expected: bool) -> list[dict[str, Any]]:
@@ -411,11 +394,7 @@ def parse_args() -> argparse.Namespace:
     canonical.add_argument("path")
 
     ruleset = subparsers.add_parser("normalize-ruleset")
-    ruleset.add_argument("--without-status", action="store_true")
     ruleset.add_argument("path")
-
-    contexts = subparsers.add_parser("required-contexts")
-    contexts.add_argument("path")
 
     summaries = subparsers.add_parser("ruleset-summaries")
     summaries.add_argument("--expected", action="store_true")
@@ -488,12 +467,7 @@ def main() -> int:
         elif args.command == "repository-identity-from-rest":
             canonical_dump(repository_identity_from_rest(value))
         elif args.command == "normalize-ruleset":
-            canonical_dump(
-                normalize_ruleset(value, without_status=args.without_status)
-            )
-        elif args.command == "required-contexts":
-            for context in required_contexts(value):
-                print(context)
+            canonical_dump(normalize_ruleset(value))
     except (KeyError, OSError, TypeError, UnicodeError, ValueError) as error:
         print(f"FAIL github-policy-json: {error}", file=sys.stderr)
         return 1

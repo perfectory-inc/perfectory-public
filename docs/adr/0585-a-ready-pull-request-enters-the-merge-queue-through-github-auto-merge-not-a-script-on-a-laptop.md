@@ -1,6 +1,6 @@
 # ADR 0585: 준비된 PR 은 GitHub 자동 병합으로 병합 큐에 들어간다 — 노트북의 스크립트가 아니라
 
-- Status: Accepted
+- Status: Superseded by [ADR-0661](./0661-before-launch-main-takes-direct-pushes-checked-after-the-push-with-no-merge-queue-or-required-checks.md)(2026-12-17 출시 전 main 직접 push); 이전 상태: Accepted
 - Date: 2026-11-19
 - Amends: [ADR-0271](./0271-dependency-updates-arrive-as-renovate-pull-requests-and-main-keeps-one-advisory-issue.md) 결정 4 의
   "의존성 대시보드 이슈는 만들지 않는다" 와 결정 5 의 "`allow_auto_merge` 는 계속 꺼 둔다",

@@ -1,0 +1,37 @@
+# ADR 0661: 출시 전 main 은 직접 push 를 받고, 검사는 push 뒤에 돈다 — 머지 큐와 필수 검사는 없다
+
+- Status: Accepted
+- Date: 2026-12-17
+- Supersedes: [ADR-0155](./0155-ci-and-release-builds-reuse-content-addressed-dependency-builds.md)의 병합 판정(머지 큐) 부분,
+  [ADR-0211](./0211-the-merge-queue-merges-a-batch-whose-head-is-green.md),
+  [ADR-0552](./0552-the-merge-queue-merges-a-pull-request-only-when-its-own-queue-run-is-green.md),
+  [ADR-0553](./0553-a-fix-for-main-or-the-deploy-goes-to-the-front-of-the-queue-without-emptying-it-and-a-run-the-queue-dropped-is-cancelled.md),
+  [ADR-0585](./0585-a-ready-pull-request-enters-the-merge-queue-through-github-auto-merge-not-a-script-on-a-laptop.md)
+
+## Context
+
+12-16 사장 결정으로 출시 전에는 PR 을 쓰지 않는다. 작업은 `w/<작업>` 가지에 push 해 영향받는 검사가
+초록인 것을 보고, rebase 해서 main 에 직접 push 한다. 그날 GitHub 의 main 규칙에서 머지 큐·PR 규칙·필수 검사를
+손으로 뺐지만 `tools/github/main-ruleset.json` 과 그것을 지키는 가드는 그대로였다. 그래서 매일 밤
+`dependency-advisories` 의 Repository drift 가 "`rules` differs from tools/github" 로 빨갛게 끝났다.
+
+12-17 사장은 필수 검사를 켜지 않기로 했다(B). 대신 main push 도 그 push 가 main 을 옮긴 범위의 검사를 돌리고
+(`scripts/ci/change_scope.py`, 6d21317354), 빨강은 `main_health.py` 가 범인 후보를 찾아 Slack 으로 알린다.
+빨강을 낸 스레드가 그날 고친다.
+
+## Decision
+
+1. main 규칙(`tools/github/main-ruleset.json`)은 `deletion`, `non_fast_forward`, `required_linear_history` 셋만 둔다.
+   머지 큐, PR 규칙, 필수 검사는 없다. 파일이 정본이고 GitHub 은 그것을 따른다(`configure-public-repository.sh`).
+   손으로 바꾼 GitHub 규칙은 Repository drift 가 잡는다.
+2. `scripts/guard/public-github-policy.sh` 는 main 규칙이 정확히 그 셋인지 본다. 워크플로 정책
+   (`tools/conftest/workflow`)은 더 이상 규칙의 필수 검사 목록과 워크플로의 `required/*` 잡을 맞대지 않는다.
+   `required/*` 잡은 각 워크플로의 마지막 판정으로 남는다(`main_health.py` 가 그 이름을 읽는다).
+3. main push 는 그 push 가 main 을 옮긴 범위의 검사를 돌리고, 같은 main 의 뒤 push 가 앞 push 의 검사를 취소하지 않는다.
+4. 출시 때 PR·머지 큐로 돌아가면 새 ADR 로 이것을 대체한다. 그때까지 임시 구조로 두지 않는다.
+
+## Consequences
+
+- Repository drift 가 다시 초록이 된다.
+- 머지 큐 전용 도구(큐 앞에 세우는 스크립트, 큐가 버린 실행 취소, 그 설명)는 읽는 곳이 없어 지운다.
+- 깨진 커밋이 main 에 먼저 들어갈 수 있다. 그 대가로 대기가 없고, 범인은 push 하나로 좁혀진다.

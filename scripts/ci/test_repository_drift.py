@@ -75,12 +75,11 @@ class RulesetTest(unittest.TestCase):
         rulesets = [live(policy) for policy in policies()]
         self.assertEqual(ruleset_drift(policies(), summaries(rulesets), rulesets), [])
 
-    def test_a_merge_queue_left_on_headgreen_is_drift(self) -> None:
-        # 2026-11-12..18: ADR-0552 chose ALLGREEN, the live queue stayed HEADGREEN.
+    def test_a_merge_queue_put_back_by_hand_is_drift(self) -> None:
+        # 2026-12-16 the live main rules changed by hand and the file did not follow; root ADR-0661 keeps the
+        # file the source, so a rule added on GitHub alone is drift.
         rulesets = [live(policy) for policy in policies()]
-        for rule in rulesets[0]["rules"]:
-            if rule["type"] == "merge_queue":
-                rule["parameters"]["grouping_strategy"] = "HEADGREEN"
+        rulesets[0]["rules"].append({"type": "merge_queue", "parameters": {"grouping_strategy": "ALLGREEN"}})
         self.assertEqual(
             ruleset_drift(policies(), summaries(rulesets), rulesets),
             ["ruleset `perfectory-public-main`: `rules` differs from tools/github"],

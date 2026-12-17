@@ -2,14 +2,12 @@
 # Repository contracts for the GitHub Actions workflows (root ADR-0422): actionlint checks the YAML
 # and the Actions schema, then the Rego policies in tools/conftest/workflow judge every workflow as
 # Conftest's YAML parser reads it — permission shapes, triggers, the terminal required/* job, area
-# working directories, contexts against the main ruleset, and third-party Actions against the
-# audited allowlist. General Actions security is zizmor's (scripts/guard/zizmor-workflows.sh).
+# working directories and third-party Actions against the audited allowlist. General Actions security is zizmor's (scripts/guard/zizmor-workflows.sh).
 set -euo pipefail
 
 workflow_dir="${1:-.github/workflows}"
-ruleset="${2:-tools/github/main-ruleset.json}"
-selected_actions="${3:-tools/github/selected-actions.json}"
-self_test_mode="${4:-}"
+selected_actions="${2:-tools/github/selected-actions.json}"
+self_test_mode="${3:-}"
 repository_root="$(cd "$(dirname "$0")/../.." && pwd)"
 
 for command_name in mktemp python3 realpath; do
@@ -18,7 +16,7 @@ for command_name in mktemp python3 realpath; do
     exit 1
   }
 done
-if [ ! -d "$workflow_dir" ] || [ ! -f "$ruleset" ] || [ ! -f "$selected_actions" ]; then
+if [ ! -d "$workflow_dir" ] || [ ! -f "$selected_actions" ]; then
   echo "FAIL workflow-policy: workflow directory or policy file is missing" >&2
   exit 1
 fi
@@ -28,14 +26,13 @@ fi
 # paths sharing one external temporary root.
 if [ -n "$self_test_mode" ]; then
   [ "$self_test_mode" = --semantic-self-test ] || {
-    echo "FAIL workflow-policy: unknown fourth argument" >&2
+    echo "FAIL workflow-policy: unknown third argument" >&2
     exit 2
   }
-  fixture_root="$(dirname "$(realpath "$ruleset")")"
+  fixture_root="$(dirname "$(realpath "$selected_actions")")"
   workflow_real="$(realpath "$workflow_dir")"
-  actions_root="$(dirname "$(realpath "$selected_actions")")"
   case "$workflow_real" in "$fixture_root"/*) ;; *) exit 2 ;; esac
-  if [ "$actions_root" != "$fixture_root" ] || [ "$fixture_root" = "$repository_root" ]; then
+  if [ "$fixture_root" = "$repository_root" ]; then
     echo "FAIL workflow-policy: semantic self-test paths are not isolated fixtures" >&2
     exit 2
   fi
@@ -62,36 +59,20 @@ fi
 context_dir="$(mktemp -d)"
 trap 'rm -rf -- "$context_dir"' EXIT
 context="$context_dir/context.json"
-python3 - "$repository_root/tools/areas.contract.json" "$ruleset" "$selected_actions" >"$context" <<'PY'
+python3 - "$repository_root/tools/areas.contract.json" "$selected_actions" >"$context" <<'PY'
 import json
 import re
 import sys
 
-areas, ruleset, selected = sys.argv[1:4]
-
-
-def contexts(node):
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "context" and isinstance(value, str) and value.startswith("required/"):
-                yield value
-            else:
-                yield from contexts(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from contexts(item)
-
+areas, selected = sys.argv[1:3]
 
 with open(areas, encoding="utf-8") as handle:
     registry = json.load(handle)
 area_dirs = sorted({area["dir"] for area in registry.get("areas", []) if area.get("dir")})
-with open(ruleset, encoding="utf-8") as handle:
-    required = list(contexts(json.load(handle)))
 with open(selected, encoding="utf-8") as handle:
     actions = sorted(set(re.findall(r'"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40})"', handle.read())))
 sys.stdout.reconfigure(newline="\n")
-json.dump({"context": {"area_dirs": area_dirs, "required_contexts": required,
-                       "selected_actions": actions}}, sys.stdout)
+json.dump({"context": {"area_dirs": area_dirs, "selected_actions": actions}}, sys.stdout)
 PY
 if ! python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["context"]["area_dirs"] else 1)' "$context"; then
   echo "FAIL workflow-policy: tools/areas.contract.json lists no area dirs" >&2

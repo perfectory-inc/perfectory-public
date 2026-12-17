@@ -358,26 +358,6 @@ verify_no_legacy_branch_protection() {
   fi
 }
 
-require_green_contexts() {
-  local head_sha context success_count jq_filter
-  head_sha="$(api "repos/$target/commits/main" --jq '.sha')"
-  while IFS= read -r context; do
-    grep -Eq '^required/[A-Za-z0-9._/-]+$' <<<"$context" || {
-      echo "FAIL public-repository-config: unsafe required context '$context'" >&2
-      return 1
-    }
-    # Skipped is how an untouched area's required job passes (root ADR-0324); GitHub counts it green.
-    jq_filter="[.check_runs[] | select(.name == \"$context\" and (.conclusion == \"success\" or .conclusion == \"skipped\") and .app.id == $actions_app_id)] | length"
-    success_count="$(api --method GET "repos/$target/commits/$head_sha/check-runs" \
-      -f check_name="$context" -F app_id="$actions_app_id" -f filter=latest -F per_page=100 \
-      --jq "$jq_filter")"
-    if [ "$success_count" -lt 1 ]; then
-      echo "FAIL public-repository-config: '$context' from GitHub Actions app $actions_app_id is not green on main@$head_sha" >&2
-      return 1
-    fi
-  done < <(python3 "$json_helper" required-contexts "$main_policy")
-}
-
 verify_repository_identity
 "$budget_checker" "$budget_policy"
 visibility="$(api "repos/$target" --jq '.visibility')"
@@ -396,7 +376,6 @@ case "$mode" in
     verify_base_settings disabled
     verify_ruleset "$branch_firewall"
     verify_ruleset "$tag_firewall"
-    require_green_contexts
     apply_ruleset "$main_policy"
     verify_ruleset "$main_policy"
     verify_effective_ruleset_set "$main_policy" "$branch_firewall" "$tag_firewall"

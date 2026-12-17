@@ -67,19 +67,6 @@ if grep -q '"id"\|"source"' "$test_root/normalized.json"; then
   exit 1
 fi
 
-python3 "$helper" normalize-ruleset --without-status "$test_root/ruleset.json" \
-  >"$test_root/baseline.json"
-if grep -q 'required_status_checks' "$test_root/baseline.json"; then
-  echo "FAIL github-policy-json-self-test: baseline retained status checks" >&2
-  exit 1
-fi
-
-contexts="$(python3 "$helper" required-contexts "$test_root/ruleset.json")"
-if [ "$contexts" != $'required/alpha\nrequired/zeta' ]; then
-  echo "FAIL github-policy-json-self-test: required contexts were not canonical" >&2
-  exit 1
-fi
-
 python3 -c 'import json,sys; value=json.load(open(sys.argv[1], encoding="utf-8")); value["source_type"]="Repository"; json.dump([value], open(sys.argv[2], "w", encoding="utf-8"))' \
   "$test_root/ruleset.json" "$test_root/rulesets.json"
 python3 "$helper" ruleset-summaries --expected "$test_root/ruleset.json" \

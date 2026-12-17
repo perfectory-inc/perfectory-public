@@ -7,7 +7,6 @@ import rego.v1
 
 ctx := {
 	"area_dirs": ["products/example"],
-	"required_contexts": ["required/example"],
 	"selected_actions": ["example/tool@1111111111111111111111111111111111111111"],
 }
 
@@ -437,16 +436,6 @@ test_unlisted_third_party_action_is_refused if {
 test_allowlisted_action_that_no_workflow_uses_is_refused if {
 	unused := object.union(ctx, {"selected_actions": array.concat(ctx.selected_actions, ["unused/tool@4444444444444444444444444444444444444444"])})
 	count(deny) > 0 with input as one(valid) with data.context as unused
-}
-
-test_ruleset_context_no_workflow_reports_is_refused if {
-	drift := object.union(ctx, {"required_contexts": ["required/example", "required/other"]})
-	count(deny) > 0 with input as one(valid) with data.context as drift
-}
-
-test_duplicate_ruleset_context_is_refused if {
-	twice := object.union(ctx, {"required_contexts": ["required/example", "required/example"]})
-	count(deny) > 0 with input as one(valid) with data.context as twice
 }
 
 # Root ADR-0627: the AWS plan takes the plan role's token and the pull request's comment, in its plan job, on a pull request.

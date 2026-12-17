@@ -25,20 +25,6 @@ if ! bash scripts/ci/conftest.sh verify --policy tools/conftest/workflow --no-co
 fi
 
 mkdir -p "$test_root/valid"
-cat >"$test_root/ruleset.json" <<'JSON'
-{
-  "rules": [
-    {
-      "type": "required_status_checks",
-      "parameters": {
-        "required_status_checks": [
-          {"context": "required/example", "integration_id": 15368}
-        ]
-      }
-    }
-  ]
-}
-JSON
 cat >"$test_root/actions.json" <<'JSON'
 {
   "github_owned_allowed": true,
@@ -91,7 +77,7 @@ jobs:
         run: bash scripts/ci/require-successful-needs.sh
 YAML
 
-"$checker" "$test_root/valid" "$test_root/ruleset.json" "$test_root/actions.json" >/dev/null
+"$checker" "$test_root/valid" "$test_root/actions.json" >/dev/null
 
 # Root ADR-0422: the policy reads parsed YAML, so a spelling that parses to the same document as the
 # valid fixture is that document. These were refused only because the old line parser could not read
@@ -99,7 +85,7 @@ YAML
 expect_accepted() {
   local label="$1"
   local fixture="$2"
-  if ! "$checker" "$fixture" "$test_root/ruleset.json" "$test_root/actions.json"     --semantic-self-test >/dev/null 2>&1; then
+  if ! "$checker" "$fixture" "$test_root/actions.json"     --semantic-self-test >/dev/null 2>&1; then
     echo "FAIL workflow-policy-self-test: rejected $label, which parses to a valid workflow" >&2
     exit 1
   fi
@@ -108,7 +94,7 @@ expect_accepted() {
 expect_rejected() {
   local label="$1"
   local fixture="$2"
-  if "$checker" "$fixture" "$test_root/ruleset.json" "$test_root/actions.json" \
+  if "$checker" "$fixture" "$test_root/actions.json" \
     --semantic-self-test >/dev/null 2>&1; then
     echo "FAIL workflow-policy-self-test: accepted $label bypass" >&2
     exit 1
@@ -146,7 +132,7 @@ sed 's/^  build:$/  scope:\n    name: Change scope\n    runs-on: ubuntu-24.04\n 
 # Root ADR-0324: the terminal job of a scoped workflow is skipped when the area is untouched.
 scoped_if="if: \${{ always() \&\& (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}"
 sed "s/^    if: \${{ always() }}\$/    $scoped_if/" "$test_root/scoped.yml" >"$test_root/scoped/example.yml"
-"$checker" "$test_root/scoped" "$test_root/ruleset.json" "$test_root/actions.json" \
+"$checker" "$test_root/scoped" "$test_root/actions.json" \
   --semantic-self-test >/dev/null || {
   echo "FAIL workflow-policy-self-test: rejected a valid scoped workflow" >&2
   exit 1
@@ -160,7 +146,7 @@ sed "s/needs.scope.result != 'success' || //" "$test_root/scoped/example.yml" \
 expect_rejected scoped-terminal-skipped-on-a-failed-scope "$test_root/scoped-weaker-if"
 sed 's/^          CHANGE_SCOPE_RUN:.*$/&\n          CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}/' \
   "$test_root/scoped/example.yml" >"$test_root/scoped-skip-list/example.yml"
-"$checker" "$test_root/scoped-skip-list" "$test_root/ruleset.json" "$test_root/actions.json" \
+"$checker" "$test_root/scoped-skip-list" "$test_root/actions.json" \
   --semantic-self-test >/dev/null || {
   echo "FAIL workflow-policy-self-test: rejected a scope job's list of skipped jobs" >&2
   exit 1
@@ -355,7 +341,7 @@ gate_step() {
 mkdir "$test_root/gated-rust-setup"
 gate_step "Set up Rust" >"$test_root/gated-rust-setup/example.yml"
 grep -q 'FOUNDATION_CI_GATE_SELECTED' "$test_root/gated-rust-setup/example.yml"
-if ! "$checker" "$test_root/gated-rust-setup" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/gated-rust-setup" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the gated shared Rust setup" >&2
   exit 1
@@ -377,7 +363,7 @@ mkdir "$test_root/main-only-save" "$test_root/pull-request-save" "$test_root/mai
 named_if_step "Save pnpm store" "$main_only" >"$test_root/main-only-save/example.yml"
 named_if_step "Save pnpm store" "always()" >"$test_root/pull-request-save/example.yml"
 named_if_step "Tool" "$main_only" >"$test_root/main-only-gate/example.yml"
-if ! "$checker" "$test_root/main-only-save" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/main-only-save" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the main-only pnpm store save" >&2
   exit 1
@@ -476,7 +462,7 @@ jobs:
 YAML
 }
 scheduled_fixture scheduled-report
-if ! "$checker" "$test_root/scheduled-report" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/scheduled-report" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected a schedule-only report workflow" >&2
   exit 1
@@ -485,8 +471,7 @@ scheduled_fixture scheduled-required
 sed -i 's/^    name: Report$/    name: required\/example/' "$test_root/scheduled-required/report.yml"
 expect_rejected scheduled-required-context "$test_root/scheduled-required"
 # The duplicate context alone would also fail; require the schedule rule to be the reason.
-scheduled_required_error="$("$checker" "$test_root/scheduled-required" "$test_root/ruleset.json" \
-  "$test_root/actions.json" --semantic-self-test 2>&1 >/dev/null || true)"
+scheduled_required_error="$("$checker" "$test_root/scheduled-required" "$test_root/actions.json" --semantic-self-test 2>&1 >/dev/null || true)"
 if [[ "$scheduled_required_error" != *'gates no pull request must not define a required'* ]]; then
   echo "FAIL workflow-policy-self-test: a schedule-only required context was not named" >&2
   exit 1
@@ -544,7 +529,7 @@ jobs:
 YAML
 }
 release_signer_fixture release-signer
-if ! "$checker" "$test_root/release-signer" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/release-signer" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the release build's one signing job" >&2
   exit 1
@@ -578,7 +563,7 @@ sed -n '/^  aws-images:$/,$p' "$aws_images_workflow" \
     >"$aws_images_workflow.job"
 cat "$aws_images_workflow.job" >>"$aws_images_workflow"
 rm "$aws_images_workflow.job"
-if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the RAON image job as the release's second signer" >&2
   exit 1
@@ -586,7 +571,7 @@ fi
 # W126d: the AWS image record is signed by aws-record, after both builds; the release's third and last signer.
 sed -n '/^  aws-images:$/,$p' "$test_root/release-signer/foundation-release-build.yml" \
   | sed 's/^  aws-images:$/  aws-record:/; s/^    name: Build$/    name: AWS record/' >>"$aws_images_workflow"
-if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the AWS record job as the release's third signer" >&2
   exit 1
@@ -597,7 +582,7 @@ expect_rejected release-build-required-context "$test_root/release-signer-requir
 # The signing job may also push the release package with its own GITHUB_TOKEN; no other job may.
 release_signer_fixture release-signer-packages
 sed -i 's/^      attestations: write$/      attestations: write\n      packages: write/' "$test_root/release-signer-packages/foundation-release-build.yml"
-if ! "$checker" "$test_root/release-signer-packages" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/release-signer-packages" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the signing job's packages: write" >&2
   exit 1
@@ -616,7 +601,7 @@ cache_pruner_fixture() {
     "$test_root/$1/${2:-ci-cache-budget.yml}"
 }
 cache_pruner_fixture cache-pruner
-if ! "$checker" "$test_root/cache-pruner" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/cache-pruner" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the cache budget's job-level actions: write" >&2
   exit 1
@@ -626,7 +611,7 @@ expect_rejected actions-write-in-another-workflow "$test_root/cache-pruner-other
 # Root ADR-0421: the schedule-only runner-failure re-run holds the same job-level grant, under the
 # same trigger rule.
 cache_pruner_fixture runner-rerun rerun-runner-failures.yml
-if ! "$checker" "$test_root/runner-rerun" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/runner-rerun" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the runner-failure re-run's job-level actions: write" >&2
   exit 1
@@ -653,7 +638,7 @@ sccache_writer_fixture() {
     "$test_root/$1/${2:-foundation-ci.yml}"
 }
 sccache_writer_fixture sccache-writer
-if ! "$checker" "$test_root/sccache-writer" "$test_root/ruleset.json" "$test_root/actions.json" \
+if ! "$checker" "$test_root/sccache-writer" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected foundation-ci.yml's R2 cache secrets" >&2
   exit 1

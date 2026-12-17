@@ -1,6 +1,6 @@
 # ADR 0155: CI 와 릴리스 빌드는 의존성 빌드를 내용 주소로 재사용하고, 병합은 머지 큐가 판정한다
 
-- Status: Accepted
+- Status: Accepted; 병합 판정(머지 큐) 부분은 Superseded by [ADR-0661](./0661-before-launch-main-takes-direct-pushes-checked-after-the-push-with-no-merge-queue-or-required-checks.md)(2026-12-17)
 - Date: 2026-10-06
 - Amends: [ADR-0134](./0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md) §3 (publisher 이미지의 `--no-cache` → 내용 주소 캐시),
   [ADR-0137](./0137-the-release-build-is-sized-from-a-measurement-and-runs-alone.md) (빌드 작업 수가 실제로 Dockerfile 에 닿는다)

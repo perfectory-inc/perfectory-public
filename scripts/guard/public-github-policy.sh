@@ -69,7 +69,7 @@ for command_name in python3 grep; do
 done
 
 bash scripts/guard/check-workflow-policy.sh \
-  .github/workflows tools/github/main-ruleset.json tools/github/selected-actions.json
+  .github/workflows tools/github/selected-actions.json
 
 python3 - <<'PY'
 from __future__ import annotations
@@ -213,58 +213,14 @@ require(main.get("conditions") == {
     "ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}
 }, "main ruleset must target only the default branch")
 rules = {rule["type"]: rule for rule in main.get("rules", [])}
-require(set(rules) == {
-    "deletion", "non_fast_forward", "required_linear_history",
-    "pull_request", "required_status_checks", "merge_queue",
-}, "main ruleset has missing or unexpected rule types")
-# Every merge goes through the queue, which runs the required contexts on the
-# exact squash result of main plus the queued pull requests (root ADR-0155).
-# That replaces "branch must be up to date", which re-ran all checks of every
-# open pull request after each merge; the two must change together.
-# Properties, not a copy of the ruleset's numbers: the ruleset file is the one source of the
-# values, and the guard refuses only what would weaken the queue.
-# ALLGREEN (root ADR-0552): every queued pull request's own merge-group run is green before it
-# merges. A queue entry's run compares against the entry ahead of it (`merge_group.base_sha`), so it
-# verifies its own change only; under HEADGREEN a green head therefore said nothing about the
-# entries ahead of it. 2026-11-10 and 11-11: five pull requests whose required checks failed in the
-# queue (#1243 required/repository; #1281, #1255, #1278, #1307 required/foundation) reached main
-# because the entry behind each was green on its own narrower change.
-queue = rules["merge_queue"].get("parameters") or {}
-require(set(queue) == {
-    "check_response_timeout_minutes", "grouping_strategy", "max_entries_to_build",
-    "max_entries_to_merge", "merge_method", "min_entries_to_merge", "min_entries_to_merge_wait_minutes",
-} and queue["merge_method"] == "SQUASH" and queue["grouping_strategy"] == "ALLGREEN"
-        and isinstance(queue["max_entries_to_build"], int) and 1 <= queue["max_entries_to_build"] <= 5
-        and isinstance(queue["max_entries_to_merge"], int) and 1 <= queue["max_entries_to_merge"] <= 10
-        and queue["min_entries_to_merge"] == 1
-        and isinstance(queue["min_entries_to_merge_wait_minutes"], int)
-        and 0 <= queue["min_entries_to_merge_wait_minutes"] <= 30
-        and isinstance(queue["check_response_timeout_minutes"], int) and queue["check_response_timeout_minutes"] >= 60,
-        "merge queue must squash, merge only pull requests whose own queue run is green (ALLGREEN), bound concurrent builds "
-        "and batch size, never stall a lone pull request past half an hour, and give the required checks "
-        "at least an hour")
-pr = rules["pull_request"].get("parameters")
-require(pr == {
-    "allowed_merge_methods": ["squash"],
-    "dismiss_stale_reviews_on_push": True,
-    "dismissal_restriction": {"allowed_actors": [], "enabled": False},
-    "require_code_owner_review": False,
-    "require_extra_approval_for_unattributed_changes": True,
-    "require_last_push_approval": False,
-    "required_approving_review_count": 0,
-    "required_review_thread_resolution": True,
-    "required_reviewers": [],
-}, "pull-request rule contains hidden reviewers, dismissal actors, or weakened gates")
-status = rules["required_status_checks"].get("parameters", {})
-checks = status.get("required_status_checks", [])
-contexts = [check.get("context") for check in checks]
-require(status.get("strict_required_status_checks_policy") is False
-        and status.get("do_not_enforce_on_create") is True
-        and contexts
-        and len(contexts) == len(set(contexts))
-        and all(re.fullmatch(r"required/[A-Za-z0-9._/-]+", value or "") for value in contexts)
-        and all(check.get("integration_id") == 15368 for check in checks),
-        "required checks must be unique GitHub-Actions-owned required/* contexts")
+# Before launch main takes direct pushes: no merge queue, pull-request rule or required checks; a main
+# push runs the checks its change reaches and main_health names the culprit (root ADR-0661). What stays
+# is what keeps main's history: it is never deleted, force-pushed or merged into.
+require(rules == {
+    "deletion": {"type": "deletion"},
+    "non_fast_forward": {"type": "non_fast_forward"},
+    "required_linear_history": {"type": "required_linear_history"},
+}, "main ruleset must keep exactly deletion, non_fast_forward and required_linear_history (root ADR-0661)")
 
 branch = load("non-main-branch-firewall.json")
 require(branch == {
