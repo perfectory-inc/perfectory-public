@@ -33,7 +33,7 @@ last_reviewed: 2026-11-11
 ## 1. gold.parcel_panel 생성 (Spark)
 
 리허설을 먼저 돌린다. `--validate-only` 는 표를 건드리지 않으므로 덮어쓰기 승인 플래그가
-필요 없다(시험 `tests/test_parcel_panel_validate_args.py` 가 고정).
+필요 없다(시험 `infra/lakehouse/spark/tests/test_parcel_panel_validate_args.py` 가 고정).
 
 아래 `--region-prefix 11`은 서울 실증 범위다. 더 넓은 운영 표에 그대로 덮어쓰면 그 범위를
 잃을 수 있다. 운영 재생성 전에는 모든 입력의 수집 범위와 현재 필지 수를 독립적으로

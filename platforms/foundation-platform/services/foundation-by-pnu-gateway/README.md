@@ -157,7 +157,7 @@ python3 -m unittest discover -s infra/lakehouse/spark/tests -p 'test_building_pa
 
 실제 Spark 컨테이너 검증은 개발 산출물로 실행하고 측정 결과를 PR에 기록한다. 합성
 Silver 입력으로 셔플 순서·내용 지문·중복 거부·미연결 호를 검사한 결과가
-`tests/fixtures/building_panel_gold_row.json`이다. Rust 문서 조립 검사도 같은 Gold 행을
+`infra/lakehouse/spark/tests/fixtures/building_panel_gold_row.json`이다. Rust 문서 조립 검사도 같은 Gold 행을
 읽어 Catalog UUID 함수와 공개 DTO 일치를 검증한다. 운영 데이터의 읽기·굽기와 이
 합성 식별자 검증은 구분해 보고한다.
 

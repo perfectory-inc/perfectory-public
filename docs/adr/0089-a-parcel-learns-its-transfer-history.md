@@ -1,6 +1,6 @@
 # ADR 0089: 필지는 토지이동이력에서 제 연혁을 배운다
 
-- Status: Accepted
+- Status: Accepted; 사건 식별 조항(PK (pnu, transfer_history_seq))과 "중복 키는 전체 거부" 조항은 Superseded by ADR-0090
 - Date: 2026-09-07
 
 ## Context

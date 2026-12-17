@@ -102,8 +102,8 @@ Gongzzang은 다음을 다시 만들지 않는다.
 - Gongzzang 소유 Catalog API-drift workflow
 - Foundation Platform 소유 `api-health` capability
 - `crates/api-health-recorder`
-- `crates/gongzzang-persistence/src/api_health.rs`
-- `docs/observability/api-drift-smoke-test.md`
+- gongzzang-persistence 의 api_health 모듈
+- API-drift smoke test 문서
 
 이 경로들의 소유자는 `docs/architecture/foundation-platform-boundary.v1.json` `path_ownership`에
 `extracted_catalog_observability_asset` 으로 기록되어 있다. 이 목록을 읽어 재도입을 막는 검사는

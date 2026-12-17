@@ -1,17 +1,6 @@
 {
   "$comment": "Shrink-only (scripts/catalog/documentation_ratchets.py). Fix an entry and delete its line; never add one.",
-  "dead-reference": [
-    "crates/gongzzang-persistence/src/api_health.rs",
-    "docs/compliance/retention.md",
-    "docs/compliance/third-party-licenses.md",
-    "docs/observability/api-drift-smoke-test.md",
-    "docs/schema.md",
-    "docs/schema/auth.md",
-    "docs/schema/parcel.md",
-    "docs/site-builder.md",
-    "tests/fixtures/building_panel_gold_row.json",
-    "tests/test_parcel_panel_validate_args.py"
-  ],
+  "dead-reference": [],
   "unindexed-runbook": [
     "platforms/foundation-platform/docs/runbooks/gold-panel-rebuild.md",
     "platforms/foundation-platform/docs/runbooks/lakehouse-compute-engines.md",
@@ -23,7 +12,5 @@
     "platforms/foundation-platform/docs/runbooks/vworld-dataset-file-bronze-ingest.md"
   ],
   "proposed-adr-cited-by-code": [],
-  "supersession-unrecorded": [
-    "ADR-0090 supersedes ADR-0089"
-  ]
+  "supersession-unrecorded": []
 }
