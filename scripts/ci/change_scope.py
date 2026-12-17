@@ -41,9 +41,11 @@ ALWAYS_RUN_EVENTS = frozenset({"workflow_dispatch", "schedule"})
 # The events that narrow; a scoped workflow that takes one also keeps a schedule (checked).
 NARROWED_EVENTS = frozenset({"pull_request", "merge_group"})
 # A push to a worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
-# against the commit where it left main. There is no pull request and no merge queue; main is checked after the push
-# (ci-compiler-cache-fill) and in full every night.
+# against the commit where it left main. There is no pull request and no merge queue; main is checked after each push,
+# narrowed the same way against the commit the push moved it from (MAIN_REF, owner 2026-12-17 B: no required checks,
+# main checked on push), and in full every night.
 PRESUBMIT_REF = "refs/heads/w/"
+MAIN_REF = "refs/heads/main"
 # The verification tool every area CI runs lives outside every area (ADR-0004, ADR-0010).
 XTASK_RUN = re.compile(r"cargo\s+.*xtask\s+(verify|integration)")
 # xtask installs an area's Debian packages through scripts/ci/apt-install.sh (tools/xtask/src/process.rs).
@@ -218,8 +220,11 @@ def push_verified_by_queue(workflow: str) -> str | None:
 
 def presubmit(event: str, base: str, head: str, ref: str, root: Path = ROOT) -> tuple[str, str]:
     """(event, base) as every selector compares: a push to a worker branch (`PRESUBMIT_REF`) is a pull request
-    based on its merge base with main; any other event is as given. No merge base: a push with no base, which runs
+    based on its merge base with main, a push to main (`MAIN_REF`) one based on the commit it moved main from (its
+    `before`); any other event is as given. No merge base, or no `before`: a push with no base, which runs
     everything."""
+    if event == "push" and ref == MAIN_REF:
+        return ("pull_request", base) if base and set(base) != {"0"} else (event, "")
     if event != "push" or not ref.startswith(PRESUBMIT_REF):
         return event, base
     command = ["git", "-C", str(root), "merge-base", "origin/main", head or "HEAD"]
