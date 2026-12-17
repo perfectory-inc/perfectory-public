@@ -112,8 +112,7 @@ WHERE successor_pnu NOT IN (SELECT successor_pnu FROM lineage_stewarded WHERE su
 -- 법정동 code change, a 등록전환, a 지번변경 and a 지번 renumbering (`parcel-identity.v2`).
 CREATE OR REPLACE TEMP TABLE lineage_ranked AS
 SELECT successor_pnu, relation, coalesce(predecessor_pnu, '') AS predecessor_pnu,
-       CASE grade WHEN 'official' THEN 0 WHEN 'inferred' THEN 1 WHEN 'code_derived' THEN 1 WHEN 'evidence_strong' THEN 2
-                  WHEN 'evidence_weak' THEN 3 WHEN 'needs_review' THEN 4 WHEN 'pending' THEN 5 ELSE 6 END AS grade_rank,
+       coalesce(list_position({grades}, grade), len({grades}) + 1) AS grade_rank,
        relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
          AND coalesce(predecessor_pnu, '') <> '' AS identity
 FROM lineage_resolved;
@@ -132,7 +131,7 @@ WITH best AS (
 ), candidates AS (
   SELECT successor_pnu, predecessor_pnu FROM best
   WHERE relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
-    AND predecessor_pnu <> '' AND grade_rank <= 2
+    AND predecessor_pnu <> '' AND grade_rank <= list_position({grades}, 'evidence_strong')
 )
 SELECT successor_pnu, predecessor_pnu FROM candidates
 WHERE predecessor_pnu IN (SELECT predecessor_pnu FROM candidates GROUP BY predecessor_pnu HAVING count(*) = 1);
@@ -169,7 +168,8 @@ WHERE pnu NOT IN (SELECT successor_pnu FROM registry_carried);
 -- ended: it writes nothing and keeps its current id, so a later edition that holds the PNU again
 -- holds the same parcel (202610 lacked 92,336 parcels of 48 that 202609 and 202611 hold).
 CREATE OR REPLACE TEMP TABLE registry_evidenced AS
-SELECT DISTINCT predecessor_pnu AS pnu FROM lineage_ranked WHERE predecessor_pnu <> '' AND grade_rank <= 3;
+SELECT DISTINCT predecessor_pnu AS pnu FROM lineage_ranked WHERE predecessor_pnu <> ''
+  AND grade_rank <= list_position({grades}, 'evidence_weak');
 CREATE OR REPLACE TEMP TABLE registry_retired AS
 SELECT pnu, parcel_id FROM registry_gone WHERE pnu NOT IN (SELECT predecessor_pnu FROM registry_carried)
   AND (pnu IN (SELECT pnu FROM registry_evidenced) OR pnu NOT IN (SELECT pnu FROM registry_on_ledger));
