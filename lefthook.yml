@@ -37,6 +37,27 @@ pre-commit:
         - merge
         - rebase
         - run: "! (cd products/gongzzang && cargo fmt --version) >/dev/null 2>&1"
+    # Fixable lint is fixed before it is committed (owner 2026-12-17, "빨강이 안 뜨게"): the pinned ruff's safe fixes
+    # and rustfmt, both already CI's tools. What they cannot fix is left for `lint_changed.py check` and CI.
+    py-ruff-fix:
+      glob: "*.py"
+      run: python3 scripts/ci/lint_changed.py fix {staged_files}
+      stage_fixed: true
+      skip:
+        - merge
+        - rebase
+        - run: "! command -v python3 >/dev/null 2>&1"
+    rustfmt:
+      # Every workspace but gongzzang (gz-rustfmt above, its own rustfmt.toml) is edition 2021 with rustfmt's defaults.
+      glob: "*.rs"
+      exclude:
+        - "products/gongzzang/**"
+      run: rustfmt --edition 2021 {staged_files}
+      stage_fixed: true
+      skip:
+        - merge
+        - rebase
+        - run: "! rustfmt --version >/dev/null 2>&1"
     gz-markdownlint:
       root: "products/gongzzang/"
       glob: "*.md"

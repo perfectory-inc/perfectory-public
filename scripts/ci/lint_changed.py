@@ -5,6 +5,7 @@ touches, against a baseline that only shrinks.
   lint_changed.py check       the files this change touches (a pull request or the merge queue:
                               CHANGE_SCOPE_BASE...CHANGE_SCOPE_HEAD), or every tracked file
   lint_changed.py baseline    rewrite tools/ci/lint-baseline.json from every tracked file
+  lint_changed.py fix FILE... ruff's safe fixes in place (the pre-commit hook; never fails the commit)
 
 The tree had no shell or Python linter, so a first run over it reports thousands of findings. The
 baseline (tools/ci/lint-baseline.json) records them per file and per rule code as counts, the same
@@ -230,13 +231,35 @@ def gone(baseline: Findings, existing: dict[str, list[str]]) -> list[str]:
     return [f"{tool}: {path}" for tool in TOOLS for path in baseline.get(tool, {}) if path not in set(existing.get(tool, []))]
 
 
+def fix(files: list[str]) -> int:
+    """ruff's safe fixes on the given Python files, in place. A hook is advisory (root ADR-0005): what ruff
+    cannot fix, or a tool it cannot fetch, is left for `check` and CI, so this always exits 0."""
+    files = [path for path in files if path.endswith(PYTHON_SUFFIXES)]
+    if not files:
+        return 0
+    with tempfile.TemporaryDirectory(prefix="lint-fix-") as temporary:
+        try:
+            executable = pinned("ruff", Path(temporary))
+        except SystemExit as error:
+            print(f"lint fix: {error}", file=sys.stderr)
+            return 0
+        if executable is None:
+            return 0
+        subprocess.run([str(executable), "check", "--fix", "--no-cache", "--force-exclude", "--quiet", *files],
+                       cwd=ROOT, check=False)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("command", choices=("check", "baseline"))
+    parser.add_argument("command", choices=("check", "baseline", "fix"))
+    parser.add_argument("files", nargs="*", help="fix: the files to fix")
     parser.add_argument("--shellcheck", type=Path, help="use this executable instead of the pinned download")
     parser.add_argument("--ruff", type=Path, help="use this executable instead of the pinned download")
     parser.add_argument("--squawk", type=Path, help="use this executable instead of the pinned download")
     arguments = parser.parse_args(argv)
+    if arguments.command == "fix":
+        return fix(arguments.files)
     changed = changed_paths() if arguments.command == "check" else None
     files = {"shellcheck": tracked(SHELL_SUFFIXES), "ruff": tracked(PYTHON_SUFFIXES),
              "squawk": [path for path in tracked((".sql",)) if held_to_expand_contract(path)]}
