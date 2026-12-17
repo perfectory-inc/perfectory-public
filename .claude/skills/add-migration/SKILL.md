@@ -34,9 +34,8 @@ sqlx migrate add --timestamp <snake_case_intent>
 ```
 
 Why `--timestamp` explicitly: sqlx infers SEQUENTIAL versioning when the last
-two existing versions differ by exactly 1 — true today in gongzzang
-(`...000119`/`...000120`) and foundation (`...000003`/`...000004`) — and would
-emit `last+1` instead of the current UTC timestamp. Both forms pass the guards,
+two existing versions differ by exactly 1, and would emit `last+1` instead of
+the current UTC timestamp. Both forms pass the guards,
 but `+1` versions collide when two branches add migrations in parallel;
 `--timestamp` avoids that.
 

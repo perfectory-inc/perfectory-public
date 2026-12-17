@@ -17,10 +17,9 @@ description: Use when recording a new architecture decision (ADR) anywhere in th
   Superseded or Rejected);
   `--check` (pre-push and CI) refuses a bad name, a mismatched heading, or a
   number two files share — if a parallel PR took your number first, renumber.
-- Area `docs/adr/` sequences are FROZEN at their last numbers
-  (gongzzang 0050, foundation 0027, identity 0001, intelligence 0001). Never
-  add a new number there — even for an area-local decision, use the root
-  sequence and name the area in the title.
+- Area `docs/adr/` sequences are FROZEN at the last number already in each
+  directory. Never add a new number there — even for an area-local decision,
+  use the root sequence and name the area in the title.
 
 ## Citing frozen area ADRs
 

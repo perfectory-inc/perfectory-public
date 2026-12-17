@@ -20,20 +20,9 @@ Called with no args it fails fast with `area dir required, e.g. products/gongzza
 ## What it runs
 
 Inside the `rust:<pin>-bookworm` image (the pin is `rust_toolchain` in `tools/technology-versions.contract.json`),
-with `SQLX_OFFLINE=true`:
-
-1. `cargo fmt --all -- --check`
-2. `cargo clippy --locked --workspace --all-features --all-targets -- -D warnings`
-3. Tests:
-   - gongzzang (two-stage, mirrors gongzzang-ci): DB-feature tests are excluded
-     workspace-wide — `cargo test --locked --workspace --all-features
-     --exclude gongzzang-persistence`, then the persistence crate's non-DB
-     suite `cargo test --locked -p gongzzang-persistence`.
-   - other areas: `cargo test --locked --workspace --all-features` (+ your
-     extra args).
-
-It also apt-installs the area's `apt_deps` from `tools/xtask/src/main.rs`
-(foundation: `cmake` for aws-lc-sys, `libclang-dev` for bindgen; harmless elsewhere).
+the script runs `cargo xtask verify <area>`. The steps (fmt, clippy, tests, the
+gongzzang two-stage split) and each area's `apt_deps` live in
+`tools/xtask/src/main.rs`; read them there, this page does not copy them.
 
 ## Caches (named docker volumes — do not delete casually)
 

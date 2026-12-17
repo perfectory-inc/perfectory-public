@@ -1,16 +1,19 @@
 ---
 name: respond-to-guard-failure
-description: Use when scripts/guard/monorepo-guard.sh (or one of its seven guards) fails in pre-push or CI — what each failure means, the fix pattern, and what you must not do to make it pass.
+description: Use when scripts/guard/monorepo-guard.sh (or one of the guards it runs) fails in pre-push or CI — what each failure means, the fix pattern, and what you must not do to make it pass.
 ---
 
 # Respond to a monorepo guard failure
 
-Run all seven: `bash scripts/guard/monorepo-guard.sh`.
+Run all: `bash scripts/guard/monorepo-guard.sh`.
 Run one: `bash scripts/guard/<name>.sh`.
 Each script's header comment documents the real incident it prevents — read it
 before "fixing" anything.
 
-## The seven guards
+## Common failures
+
+The full list is `guards.run` in `tools/ci/change-scope.json`; these are the ones
+that fail most often.
 
 ### 1. no-subdir-github (now the Opengrep rule `no-workflow-outside-the-root-github-directory`)
 

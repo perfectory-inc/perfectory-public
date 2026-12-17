@@ -70,27 +70,23 @@ Valkey, Identity, Spark/Trino compute처럼 실제 production endpoint가 레포
 
 | 이 필요가 생기면 | 이것을 쓴다 | 직접 만들면 생기는 일 |
 |---|---|---|
-| `debounce`, `throttle`, `groupBy`, `chunk`, deep clone/equal 같은 범용 유틸리티 | [es-toolkit](https://github.com/toss/es-toolkit) `1.51.0` | 같은 함수가 파일마다 조금씩 다르게 존재하고, 어느 것이 맞는지 판정할 SSOT가 없다 |
-| error boundary, Suspense 경계, loading flash 방지, client-only 렌더 | [@suspensive/react](https://github.com/toss/suspensive) `3.21.3` | 클래스 컴포넌트로 boundary를 매번 새로 짠다. reset·selective catch·중첩 boundary는 대개 빠진 채로 남는다 |
+| `debounce`, `throttle`, `groupBy`, `chunk`, deep clone/equal 같은 범용 유틸리티 | [es-toolkit](https://github.com/toss/es-toolkit) | 같은 함수가 파일마다 조금씩 다르게 존재하고, 어느 것이 맞는지 판정할 SSOT가 없다 |
+| error boundary, Suspense 경계, loading flash 방지, client-only 렌더 | [@suspensive/react](https://github.com/toss/suspensive) | 클래스 컴포넌트로 boundary를 매번 새로 짠다. reset·selective catch·중첩 boundary는 대개 빠진 채로 남는다 |
 | 모달·다이얼로그·시트를 여닫고 결과를 돌려받기 | [overlay-kit](https://github.com/toss/overlay-kit) | 화면마다 `isOpen` state와 콜백이 흩어지고, 오버레이 UI가 그것을 띄운 화면에 묶여 재사용이 안 된다 |
-| 노드·간선 그림(파이프라인 지도, 계보)과 그 자동 배치 | [@xyflow/react](https://github.com/xyflow/xyflow) `12.12.0` 위에 [elkjs](https://github.com/kieler/elkjs) `0.12.0`(layered) — root ADR-0188 | 좌표를 손으로 계산하는 배치가 화면마다 생기고, 순환·떨어진 노드·단계 열 순서에서 조용히 틀린다 |
+| 노드·간선 그림(파이프라인 지도, 계보)과 그 자동 배치 | [@xyflow/react](https://github.com/xyflow/xyflow) 위에 [elkjs](https://github.com/kieler/elkjs)(layered) — root ADR-0188 | 좌표를 손으로 계산하는 배치가 화면마다 생기고, 순환·떨어진 노드·단계 열 순서에서 조용히 틀린다 |
 | Iceberg 표에 데이터 스냅샷을 커밋(매니페스트·매니페스트 목록·커밋 본문·충돌 재적용) | [apache/iceberg-rust](https://github.com/apache/iceberg-rust)(`iceberg`·`iceberg-catalog-rest`·`iceberg-storage-opendal` 의 S3 만; 정확한 판은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유) — 발행기의 `lakehouse_data_commit` 하나만 부른다. 추가(append)만 한다. root [ADR-0560](./adr/0560-the-publisher-commits-duckdb-staged-parquet-with-iceberg-rust-fast-append-and-only-tables-whose-commit-is-an-append-move-off-spark.md) | Avro 매니페스트·순번·요약 집계·낙관적 커밋 재시도를 손으로 다시 만들게 된다. 읽기와 태그·가지 옮기기는 지금의 `iceberg_rest_catalog.rs`·`lakehouse_snapshot_scan` 그대로다 |
-| JSON 문서를 JSON Schema(스키마 레지스트리의 draft 2020-12 파일)로 검증 | [jsonschema](https://github.com/Stranger6667/jsonschema) `0.62.0`(Rust, MIT, 기본 기능 없이 — 원격·파일 참조를 읽지 않는다) — 넘겨받기 판정이 후보 문서마다 부른다. root [ADR-0564](./adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md) Revision 2026-11-22(둘째) | `type`·`required`·`pattern`·`enum` 을 손으로 걷는 검사기가 생기고, `pattern` 의 ECMA-262 정규식과 `integer`(소수점 0 의 실수도 정수) 같은 규격의 구석에서 조용히 틀린다 |
+| JSON 문서를 JSON Schema(스키마 레지스트리의 draft 2020-12 파일)로 검증 | [jsonschema](https://github.com/Stranger6667/jsonschema)(Rust, MIT, 기본 기능 없이 — 원격·파일 참조를 읽지 않는다) — 넘겨받기 판정이 후보 문서마다 부른다. root [ADR-0564](./adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md) Revision 2026-11-22(둘째) | `type`·`required`·`pattern`·`enum` 을 손으로 걷는 검사기가 생기고, `pattern` 의 ECMA-262 정규식과 `integer`(소수점 0 의 실수도 정수) 같은 규격의 구석에서 조용히 틀린다 |
 | 원천(공공 API·웹사이트)에 묻는 속도: 스로틀·시간 초과·끊긴 연결이면 늦추고 `Retry-After` 를 지킨다 | AWS SDK 적응형 재시도 모드의 CUBIC 토큰 버킷 — aws-smithy-runtime `1.16.2` 의 `client_rate_limiter.rs` 를 그대로 들여온 `foundation-provider-pace::ProviderRate`(Apache-2.0, 그 크레이트는 그 두 메서드를 공개하지 않는다). HTTP 답은 `outbound-http-infrastructure` 의 `execute_paced`·`record_response` 가 읽는다. root [ADR-0629](./adr/0629-a-collector-asks-each-provider-api-at-an-adaptive-rate-set-by-the-provider-s-answers-never-a-fixed-spacing-and-uses-the-provider-s-whole-quota.md) | 원천마다 손으로 고른 고정 간격(500 ms·5 초·15 초)이 생기고, 그 숫자가 run 을 몇 시간 늘린다(2026-12-01 공매 6,212 초). 지킴이 `collectors-wait-only-on-the-provider` 가 수집기의 `sleep` 을 거부한다 |
-| 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) `0.14.0` 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` — root ADR-0629 | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
+| 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` — root ADR-0629 | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
 | 초성 검색, 조사(은/는·이/가) 자동 선택, 한글 분해·조합 | [es-hangul](https://github.com/toss/es-hangul) | 자모 배열과 유니코드 산술을 손으로 적게 된다. 한국어가 1차 언어인 제품에서 가장 조용히 틀리는 자리다 |
-| 서버가 받은 Zitadel JWT 의 서명 확인(API·identity·Foundation) | [jsonwebtoken](https://github.com/Keats/jsonwebtoken) `11.1` 의 `jwk::JwkSet`·`DecodingKey::from_jwk`, 영역마다 검증기 하나(영역 간 Cargo 의존 금지라 영역마다 하나): 발견 문서의 `jwks_uri`, 모르는 `kid` 는 최소 간격 뒤에만 다시, 받기는 한 번에 하나. 값과 검증기 목록은 `tools/token-verification.contract.json`, 지킴이 `one-jwks-verifier` 가 다른 곳의 JWKS 받기를 거부한다. 시험 키는 시험이 돌 때 만든다(지킴이 `no-committed-private-key`) | 영역마다 손으로 짠 캐시가 갈라져 모르는 `kid` 마다 IdP 를 부르고(2026-12-02 감사), 시험용 개인 키가 PEM 머리를 나눠 비밀 스캐너를 피한 채 커밋된다 |
-| 웹 로그인(OIDC 인가 코드·PKCE·갱신·로그아웃)과 받은 JWT 의 서명 확인 | [oauth4webapi](https://github.com/panva/oauth4webapi) `3.8.9` — 인가·로그아웃·폐기(RFC 7009) 주소는 발견 문서에서 읽는다; [jose](https://github.com/panva/jose) `6.2.19` `jwtVerify`·`createRemoteJWKSet`(모르는 `kid` 는 마지막으로 받은 뒤 쿨다운이 지나야 다시 받는다). 서명 확인 없이 claim 을 읽는 `decodeJwt` 는 Biome 이 거부한다 | IdP 경로를 손으로 쓰면 옮길 때 조용히 깨지고, payload 를 손으로 풀어 읽은 `jti` 가 거부 목록·감사 기록에 들어간다(2026-12-02 W123) |
+| 서버가 받은 Zitadel JWT 의 서명 확인(API·identity·Foundation) | [jsonwebtoken](https://github.com/Keats/jsonwebtoken) 의 `jwk::JwkSet`·`DecodingKey::from_jwk`, 영역마다 검증기 하나(영역 간 Cargo 의존 금지라 영역마다 하나): 발견 문서의 `jwks_uri`, 모르는 `kid` 는 최소 간격 뒤에만 다시, 받기는 한 번에 하나. 값과 검증기 목록은 `tools/token-verification.contract.json`, 지킴이 `one-jwks-verifier` 가 다른 곳의 JWKS 받기를 거부한다. 시험 키는 시험이 돌 때 만든다(지킴이 `no-committed-private-key`) | 영역마다 손으로 짠 캐시가 갈라져 모르는 `kid` 마다 IdP 를 부르고(2026-12-02 감사), 시험용 개인 키가 PEM 머리를 나눠 비밀 스캐너를 피한 채 커밋된다 |
+| 웹 로그인(OIDC 인가 코드·PKCE·갱신·로그아웃)과 받은 JWT 의 서명 확인 | [oauth4webapi](https://github.com/panva/oauth4webapi) — 인가·로그아웃·폐기(RFC 7009) 주소는 발견 문서에서 읽는다; [jose](https://github.com/panva/jose) `jwtVerify`·`createRemoteJWKSet`(모르는 `kid` 는 마지막으로 받은 뒤 쿨다운이 지나야 다시 받는다). 서명 확인 없이 claim 을 읽는 `decodeJwt` 는 Biome 이 거부한다 | IdP 경로를 손으로 쓰면 옮길 때 조용히 깨지고, payload 를 손으로 풀어 읽은 `jti` 가 거부 목록·감사 기록에 들어간다(2026-12-02 W123) |
 
 운영 규칙:
 
-1. **버전은 첫 도입 시점에 이 표에 고정한다.** 표의 버전은 manifest 범위가 아니라 lockfile의
-   정확한 해소 버전이다. `@suspensive/react`는 manifest의 `^3.21.3`이 lockfile에서 `3.21.3`으로
-   해소된 첫 도입 상태이며 React peer 범위는 `^18 || ^19`다. `es-toolkit`은 `apps/web`의
-   `^1.51.0`이 lockfile에서 `1.51.0`으로 해소된 첫 도입 상태이며, 런타임 의존성도 peer 의존성도
-   없다. 남은 두 라이브러리는 아직 어느 manifest에도 없으므로 첫 도입 커밋이 그 정확한 버전을
-   표에 더한다. `overlay-kit` peer 범위는 `^16.8 || ^17 || ^18 || ^19`, `es-hangul`은 런타임
-   의존성이 없고, 넷 다 MIT다.
+1. **버전은 이 표에 적지 않는다.** 판은 그 라이브러리를 쓰는 패키지의 manifest·lockfile
+   (`package.json`·`pnpm-lock.yaml`, Rust 는 영역의 `Cargo.toml`·`Cargo.lock`)이 소유한다. 표에 베낀
+   판은 첫 업데이트에서 낡는다(2026-12-17 에 셋이 이미 달랐다). 도입할 때 라이선스·peer 범위만 리뷰에서 본다.
 2. **같은 역할의 두 번째 라이브러리는 들어올 수 없다.** Biome `noRestrictedImports`가 그 import를
    오류로 거부한다. 거부 목록은 [`tools/biome/one-library-per-role.jsonc`](../tools/biome/one-library-per-role.jsonc)
    하나이고, 모든 JS/TS 패키지의 `biome.json`이 그것을 `extends`한다.
