@@ -197,8 +197,6 @@ scripts/tiles/tiles-slice-proof.sh,987,true,ci,xtask,Tile proof script run by a 
 scripts/verify/cargo-verify.sh,259,true,ci,xtask,Verification script run by CI / cargo xtask verify
 scripts/verify/foundation-kafka-live.sh,136,true,ci,xtask,Verification script run by CI / cargo xtask verify
 scripts/verify/foundation-r2-lakehouse-live.sh,128,true,ci,xtask,Verification script run by CI / cargo xtask verify
-scripts/verify/foundation-spark-runtime-files.sh,75,true,ci,xtask,Verification script run by CI / cargo xtask verify
-scripts/verify/foundation-spark-runtime.sh,90,true,ci,xtask,Verification script run by CI / cargo xtask verify
 scripts/verify/frontend-test.sh,60,true,ci,xtask,Verification script run by CI / cargo xtask verify
 scripts/verify/integration.sh,117,true,ci,xtask,Verification script run by CI / cargo xtask verify
 tools/npm/advisory-fix-guards.sh,29,true,ci,xtask,npm advisory-fix automation invoked by a CI workflow

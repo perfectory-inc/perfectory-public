@@ -51,13 +51,6 @@ class FoundationCiScopeTest(unittest.TestCase):
                 "platforms/foundation-platform/migrations/20260719000001_foundation_platform_schema.sql",
                 "platforms/foundation-platform/services/foundation-api/Dockerfile",
             ),
-            "spark-runtime": (
-                "scripts/verify/foundation-spark-runtime.sh",
-                "platforms/foundation-platform/compose.lakehouse.yml",
-                "platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json",
-                "platforms/foundation-platform/infra/lakehouse/spark/tests/test_maintenance_input_pins_iceberg.py",
-                "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py",
-            ),
             "static-release-toolchain-windows": (
                 "platforms/foundation-platform/config/static-release-toolchain.contract.json",
                 "scripts/tiles/static_release_toolchain_contract.py",
@@ -117,9 +110,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=boundary),
         )
         # Root ADR-0580 (amended): a pull request leaves every gate to the merge queue, even when a
-        # lock change selects them all; the merge group still runs them all. Revision 2026-12-03: all but
-        # the Spark runtime tests, which a path of their own rule runs on the pull request.
-        self.assertEqual(scope.MERGE_QUEUE_ONLY, set(scope.GATES) - {"spark-runtime"})
+        # lock change selects them all; the merge group still runs them all.
         self.assertEqual(
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=["Cargo.lock"]),
             set(),
@@ -129,24 +120,12 @@ class FoundationCiScopeTest(unittest.TestCase):
             set(scope.GATES),
         )
 
-    def test_a_pull_request_runs_the_spark_runtime_tests_a_path_of_their_own_reaches(self) -> None:
-        """Root ADR-0580 revision 2026-12-03: S #1854 first failed a Spark test in the merge group (an hour
-        and a queue cycle). Its own inputs run it on the pull request; a run-all path alone does not."""
-        spark = "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py"
-
-        def on_pull_request(paths: list[str]) -> set[str]:
-            return scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=paths)
-
-        self.assertEqual(on_pull_request([spark]), {"spark-runtime"})
-        self.assertEqual(on_pull_request([spark, "Cargo.lock"]), {"spark-runtime"})
-        self.assertEqual(on_pull_request(["Cargo.lock"]), set())
-        self.assertEqual(on_pull_request([".github/workflows/foundation-ci.yml"]), set())
+    def test_a_pull_request_leaves_every_gate_to_the_merge_queue(self) -> None:
         self.assertEqual(
-            scope.deferred_gates("pull_request", {"spark-runtime", "dagster-aws"}, None),
-            {"spark-runtime", "dagster-aws"},
-            "unknown paths leave every gate to the merge queue",
+            scope.deferred_gates("pull_request", {"boundary-slice", "dagster-aws"}),
+            {"boundary-slice", "dagster-aws"},
         )
-        self.assertEqual(scope.deferred_gates("merge_group", set(scope.GATES), [spark]), set())
+        self.assertEqual(scope.deferred_gates("merge_group", set(scope.GATES)), set())
 
     def run_selector(self, event_name: str, paths: set[str]) -> tuple[str, str]:
         with tempfile.TemporaryDirectory() as temporary:
@@ -190,7 +169,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertEqual(
             skipped,
             ["aws-images", "boundary-slice", "compose-smoke", "dagster-aws",
-             "postgres-integration", "release-image", "spark-runtime", "static-release-toolchain-windows", "suites",
+             "postgres-integration", "release-image", "static-release-toolchain-windows", "suites",
              "supply-chain"],
         )
         self.assertNotIn("rust-quality", skipped)
@@ -316,7 +295,7 @@ class FoundationCiScopeTest(unittest.TestCase):
                 self.assertIn(f"::warning title={job} deferred to the merge queue::", out)
                 self.assertIn(job, skipped)
         self.assertNotIn("rust-quality", skipped)
-        self.assertNotIn("title=spark-runtime", out, "a gate the change does not reach is not announced")
+        self.assertNotIn("title=dagster-aws", out, "a gate the change does not reach is not announced")
         # Root ADR-0580 revision 2026-11-25: the merge group runs no release dry run, so none is announced.
         self.assertNotIn("title=release-image", out)
 
@@ -351,16 +330,6 @@ class FoundationCiScopeTest(unittest.TestCase):
                 "compose-smoke",
                 "exact",
                 "platforms/foundation-platform/.dockerignore",
-            ),
-            (
-                "spark-runtime",
-                "exact",
-                "platforms/foundation-platform/compose.lakehouse.yml",
-            ),
-            (
-                "spark-runtime",
-                "exact",
-                "scripts/verify/foundation-spark-runtime.sh",
             ),
             (
                 "static-release-toolchain-windows",
@@ -452,21 +421,20 @@ class FoundationCiScopeTest(unittest.TestCase):
             base = commit(".github/workflows/foundation-ci.yml", "main moves a workflow")
             git("checkout", "-q", "-b", "change", fork)
             crate = "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/lib.rs"
-            spark = "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py"
             head = commit(crate, "a publisher crate")
 
             self.assertEqual(scope.git_changed_paths(repository, base, head), {crate})
             selected = scope.path_selected_gates(
                 event_name="pull_request", base=base, head=head, repository=repository
             )
-            self.assertNotIn("spark-runtime", selected)
+            self.assertNotIn("compose-smoke", selected)
 
-            # A change that must select the Spark gate still does.
-            head = commit(spark, "a Spark job")
+            # A change that must select the Compose smoke still does.
+            head = commit("platforms/foundation-platform/docker-compose.yml", "the compose file")
             selected = scope.path_selected_gates(
                 event_name="pull_request", base=base, head=head, repository=repository
             )
-            self.assertIn("spark-runtime", selected)
+            self.assertIn("compose-smoke", selected)
 
 
 class FoundationWorkflowScopeContractTest(unittest.TestCase):
@@ -474,15 +442,15 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.workflow = FOUNDATION_WORKFLOW.read_text(encoding="utf-8")
 
-    def test_required_foundation_aggregates_the_scope_and_eleven_jobs(self) -> None:
+    def test_required_foundation_aggregates_the_scope_and_ten_jobs(self) -> None:
         self.assertIn(
             "needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, "
-            "postgres-integration, compose-smoke, boundary-slice, spark-runtime, release-image, "
+            "postgres-integration, compose-smoke, boundary-slice, release-image, "
             "aws-images, dagster-aws]",
             self.workflow,
         )
-        # The eleven jobs and the area scope job (root ADR-0313, ADR-0345, the AWS Dagster tests, the AWS images' check run).
-        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 12)
+        # The ten jobs and the area scope job (root ADR-0313, ADR-0345, the AWS Dagster tests, the AWS images' check run).
+        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 11)
         # Root ADR-0324: the scope job names the jobs with no work; each gate and the result read it.
         self.assertIn("--skipped-jobs", self._job_section("scope"))
         self.assertIn("CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}", self.workflow)
@@ -605,7 +573,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
             if "FOUNDATION_CI_GATE_SELECTED == 'true'" in step:
                 self.assertRegex(
                     step,
-                    r"(?m)^      - name: (Set up Rust|Rust cache|Restore apt package cache|Restore Spark packages)\n"
+                    r"(?m)^      - name: (Set up Rust|Rust cache|Restore apt package cache)\n"
                     r"        if: \$\{\{ env\.FOUNDATION_CI_GATE_SELECTED == 'true' \}\}\n",
                     "only the shared Rust setup and the caches may skip by step condition",
                 )
@@ -614,10 +582,6 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
             # gate's shell guard, so an unselected run never sets PERFECTORY_APT_CACHE_SAVE.
             if re.search(r"(?m)^      - name: Save apt package cache\n", step):
                 self.assertIn("env.PERFECTORY_APT_CACHE_SAVE != ''", step)
-                continue
-            # The Spark packages' save likewise: only scripts/ci/spark-packages.sh asks for it.
-            if re.search(r"(?m)^      - name: Save Spark packages\n", step):
-                self.assertIn("env.PERFECTORY_SPARK_PACKAGES_SAVE != ''", step)
                 continue
             self.assertNotRegex(
                 step,

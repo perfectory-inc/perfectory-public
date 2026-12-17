@@ -151,15 +151,7 @@
         ".github/workflows/foundation-release-build.yml",
         "scripts/tiles/**",
         "scripts/verify/integration.sh",
-        "scripts/verify/foundation-spark-runtime.sh",
         "scripts/verify/foundation-dagster-aws.sh",
-        "scripts/verify/foundation-spark-runtime-files.sh",
-        "scripts/ci/test_foundation_spark_runtime_files.py",
-        "scripts/ci/foundation_spark_shards.py",
-        "scripts/ci/test_foundation_spark_shards.py",
-        "scripts/ci/spark-packages.sh",
-        "scripts/ci/test_spark_packages.py",
-        "scripts/ci/foundation-spark-runtime-durations.json",
         "scripts/ci/foundation_postgres_production_shape.py",
         "scripts/ci/test_foundation_postgres_production_shape.py",
         "scripts/ci/production-shape-fetch.py",
@@ -692,8 +684,7 @@
           "scripts/deploy/foundation-release-admission.py",
           "tools/release-build.contract.json",
           "rust-toolchain.toml",
-          "platforms/foundation-platform/docker-compose.yml",
-          "platforms/foundation-platform/compose.lakehouse.yml"
+          "platforms/foundation-platform/docker-compose.yml"
         ]
       },
       {

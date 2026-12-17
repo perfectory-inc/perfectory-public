@@ -51,18 +51,6 @@ keywords = ["MII", "MIG", "MHcCAQEEI", "MC4CAQAwBQYDK2Vw"]
 # exception below is rule-scoped and requires an anchored path plus exact value.
 
 [[allowlists]]
-targetRules = ["generic-api-key"]
-description = "Trino OAuth URI placeholder followed by its documented S3 setting."
-condition = "AND"
-regexTarget = "match"
-paths = [
-  '''^platforms/foundation-platform/infra/lakehouse/trino/templates/r2-iceberg\.properties\.template$''',
-]
-regexes = [
-  '''^FOUNDATION_PLATFORM_LAKEHOUSE_OAUTH2_SERVER_URI>\r?\nfs\.s3\.enabled=true$''',
-]
-
-[[allowlists]]
 targetRules = ["naver-maps-credential-assignment"]
 description = "Naver Maps client-ID placeholder in the checked-in environment example."
 condition = "AND"

@@ -188,4 +188,3 @@ SSOT로 사용한다. 이 표는 기술 현황을, 로드맵은 실제 다음 �
 - [`docs/adr/0001-monorepo-governance-and-conventions.md`](./adr/0001-monorepo-governance-and-conventions.md)
 - [`products/gongzzang/package.json`](../products/gongzzang/package.json), [`products/gongzzang/pnpm-lock.yaml`](../products/gongzzang/pnpm-lock.yaml)
 - [`platforms/foundation-platform/docker-compose.yml`](../platforms/foundation-platform/docker-compose.yml)
-- [`platforms/foundation-platform/compose.lakehouse.yml`](../platforms/foundation-platform/compose.lakehouse.yml)

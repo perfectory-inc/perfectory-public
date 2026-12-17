@@ -23,7 +23,6 @@ import declared_definitions  # noqa: E402
 GATES = (
     "boundary-slice",
     "compose-smoke",
-    "spark-runtime",
     "static-release-toolchain-windows",
     "dagster-aws",
 )
@@ -41,17 +40,6 @@ GATES = (
 # one of the jobs moved here was the first to catch (Spark 2, Postgres 1; the release dry run,
 # moved earlier, 1; the suites caught 8 and stay). Those now fail in the merge group instead and
 # drop the entry.
-# Root ADR-0580 revision 2026-12-03 (W126e): a pull request runs the Spark runtime tests when it changes a path of
-# their own rule, and only the files that change reaches (foundation_spark_shards.py). A run-all path alone (a lock,
-# this workflow) still leaves them to the merge group. 2026-12-03: S #1854 first failed a Spark test in the merge
-# group and lost an hour and a queue cycle.
-PULL_REQUEST_GATES = frozenset({"spark-runtime"})
-# The lakehouse contract artifact the Spark jobs read every table's shape from (platform_contracts.DEFAULT_CONTRACTS_PATH,
-# held equal by test_foundation_spark_shards.py). A change to it selects the Spark gate, and foundation_spark_shards.py
-# runs the files that name a table whose contract the change altered. 2026-12-10: #2245 gave gold.parcel_public_auction
-# the row-versions shape here; the gate was skipped, and main's Spark tests failed from its merge on.
-SPARK_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-MERGE_QUEUE_ONLY = frozenset(GATES) - PULL_REQUEST_GATES
 # Jobs that are not path-selected gates and a pull request leaves to the merge queue all the same.
 PULL_REQUEST_LEAVES = ("postgres-integration",)
 
@@ -95,7 +83,6 @@ RULES = {
     },
     "compose-smoke": {
         "exact": [
-            "platforms/foundation-platform/compose.lakehouse.yml",
             "platforms/foundation-platform/.dockerignore",
             "platforms/foundation-platform/docker-compose.yml",
             "platforms/foundation-platform/scripts/compose-smoke.sh",
@@ -110,30 +97,6 @@ RULES = {
             "platforms/foundation-platform/infra/db/init/",
             "platforms/foundation-platform/migrations/",
             "platforms/foundation-platform/services/foundation-api/",
-        ],
-    },
-    "spark-runtime": {
-        "exact": [
-            "platforms/foundation-platform/compose.lakehouse.yml",
-            # The contract every Spark job reads its tables' shapes from; foundation_spark_shards.py runs only the
-            # files naming a table whose contract changed (SPARK_CONTRACTS below).
-            "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-            "platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json",
-            # Which files each shard runs (root ADR-0365): a change here runs them all.
-            "scripts/ci/foundation-spark-runtime-durations.json",
-            "scripts/ci/foundation_spark_shards.py",
-            # How the packages are resolved before any file starts.
-            "scripts/ci/spark-packages.sh",
-            "scripts/ci/test_foundation_spark_runtime_files.py",
-            "scripts/ci/test_foundation_spark_shards.py",
-            "scripts/ci/test_spark_packages.py",
-            "scripts/verify/foundation-spark-runtime-files.sh",
-            "scripts/verify/foundation-spark-runtime.sh",
-        ],
-        "prefixes": [
-            # A by-PNU document record holds the keys Spark writes into the documents' JSON.
-            "platforms/foundation-platform/contracts/by-pnu-documents/",
-            "platforms/foundation-platform/infra/lakehouse/spark/",
         ],
     },
     "static-release-toolchain-windows": {
@@ -253,14 +216,6 @@ REQUIRED_WITNESSES = {
         "migration": "platforms/foundation-platform/migrations/20260719000001_foundation_platform_schema.sql",
         "service image": "platforms/foundation-platform/services/foundation-api/Dockerfile",
     },
-    "spark-runtime": {
-        "runner": "scripts/verify/foundation-spark-runtime.sh",
-        "file runner": "scripts/verify/foundation-spark-runtime-files.sh",
-        "image": "platforms/foundation-platform/compose.lakehouse.yml",
-        "engine versions": "platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json",
-        "Iceberg commit test": "platforms/foundation-platform/infra/lakehouse/spark/tests/test_maintenance_input_pins_iceberg.py",
-        "job": "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py",
-    },
     "static-release-toolchain-windows": {
         "tool contract": "platforms/foundation-platform/config/static-release-toolchain.contract.json",
         "installer": "scripts/tiles/static_release_toolchain_contract.py",
@@ -371,17 +326,9 @@ def path_selected_gates(
     return classify_paths(changed)
 
 
-def deferred_gates(event_name: str, path_selected: set[str], paths: Iterable[str] | None) -> set[str]:
-    """The path-selected gates a pull request leaves to the merge queue (root ADR-0199): all but those of
-    PULL_REQUEST_GATES a path of their own rule selects. Unknown paths: all."""
-    if event_name != "pull_request":
-        return set()
-    own = {
-        gate
-        for gate in PULL_REQUEST_GATES
-        if any(_matches_rule(normalize_path(path), RULES[gate]) for path in paths or ())
-    }
-    return path_selected - own
+def deferred_gates(event_name: str, path_selected: set[str]) -> set[str]:
+    """The path-selected gates a pull request leaves to the merge queue (root ADR-0199, ADR-0580): all of them."""
+    return set(path_selected) if event_name == "pull_request" else set()
 
 
 def selected_gates(
@@ -395,7 +342,7 @@ def selected_gates(
     if paths is None and comparable(event_name, base, head):
         paths = git_changed_paths(repository or Path.cwd(), base, head)
     by_path = path_selected_gates(event_name=event_name, base=base, head=head, paths=paths)
-    return by_path - deferred_gates(event_name, by_path, paths)
+    return by_path - deferred_gates(event_name, by_path)
 
 
 def deferral_warning(gate: str) -> str:
@@ -504,7 +451,7 @@ def skipped_jobs_main(args: argparse.Namespace) -> int:
             # still leaves them to the merge queue, as it leaves Postgres integration.
             print(f"foundation-ci-scope: git comparison unavailable, every gate is selected: {error}", file=sys.stderr)
             paths, by_path = None, set(GATES)
-            selected = by_path - deferred_gates(args.event_name, by_path, paths)
+            selected = by_path - deferred_gates(args.event_name, by_path)
         crates_answer, suites_answer = _selector("crates"), _selector("suites")
         skipped = skipped_jobs(
             selected=selected, paths=paths, crates_answer=crates_answer, suites_answer=suites_answer,
@@ -513,7 +460,7 @@ def skipped_jobs_main(args: argparse.Namespace) -> int:
         if args.event_name == "pull_request":
             # The gate jobs no longer start on a pull request, so their own warning (`--gate`) is
             # never printed there: the scope job says what the merge group will run.
-            left = sorted(deferred_gates(args.event_name, by_path, paths))
+            left = sorted(deferred_gates(args.event_name, by_path))
             left += left_to_the_queue(paths=paths, crates_answer=crates_answer, suites_answer=suites_answer)
             for job in left:
                 print(deferral_warning(job))
@@ -560,7 +507,7 @@ def main(argv: list[str] | None = None) -> int:
             if comparable(args.event_name, args.base, args.head) else None
         )
         by_path = path_selected_gates(event_name=args.event_name, base=args.base, head=args.head, paths=paths)
-        deferred = deferred_gates(args.event_name, by_path, paths)
+        deferred = deferred_gates(args.event_name, by_path)
         selected = by_path - deferred
     except (OSError, subprocess.CalledProcessError) as error:
         # A cost optimization must never turn an uncomparable change into a

@@ -82,9 +82,6 @@
   },
   "scripts/ci/main_health.py": {
    "PLW1510": 1
-  },
-  "scripts/ci/test_foundation_spark_shards.py": {
-   "B023": 1
   }
  },
  "shellcheck": {
@@ -304,20 +301,11 @@
   "scripts/verify/cargo-verify.sh": {
    "SC2312": 4
   },
-  "scripts/verify/foundation-spark-runtime-files.sh": {
-   "SC2016": 1,
-   "SC2312": 4,
-   "SC2329": 1
-  },
-  "scripts/verify/foundation-spark-runtime.sh": {
-   "SC2016": 1
-  },
   "scripts/verify/integration.sh": {
    "SC2140": 2
   },
   "tools/semgrep/rules/batch-containers.sh": {
-   "SC2154": 1,
-   "SC2168": 1
+   "SC2154": 1
   },
   "tools/semgrep/rules/cargo-goes-through-xtask.sh": {
    "SC2034": 1

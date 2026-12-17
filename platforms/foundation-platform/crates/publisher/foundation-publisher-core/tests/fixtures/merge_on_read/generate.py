@@ -9,7 +9,7 @@ and delete manifests. `expected.json` records Spark's own read of each (they mus
 each table's current manifest list is, and the short name under `files/` of each object Spark wrote;
 the Rust test reads the committed files and must return the same rows, PNU for PNU. Synthetic PNUs only (the reserved 99999 region).
 
-Run from the repository root in the pinned Spark image (compose.lakehouse.yml `spark`), with the
+Run from the repository root in the pinned Spark image (Dockerfile.maintenance's base), with the
 engine contract's Iceberg runtime jar in /jars:
 
     docker run --rm -v "$PWD:/repo" -v "$HOME/.ivy2/jars:/jars:ro" -w /repo --entrypoint bash \

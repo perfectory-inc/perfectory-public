@@ -906,92 +906,6 @@ jobs:
           fi
           bash scripts/tiles/boundary-slice-proof.sh
 
-  spark-runtime:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'spark-runtime') }}
-    name: Spark and Iceberg runtime tests (shard ${{ matrix.shard }})
-    runs-on: ubuntu-24.04
-    # Root ADR-0365: the files split across parallel runners, each the files a pull request or the
-    # merge queue reaches (foundation_spark_shards.py). One job of 46 files took 689-1137 s of tests
-    # and was cancelled at 20 minutes three times on 2026-10-30; PR #985 ran all of them in 3-7 min per shard.
-    # Each pulls the pinned Spark image and the Iceberg runtime jars, then starts a JVM per test file,
-    # one file per two CPUs at a time. Its log ends with every file's duration, slowest first.
-    timeout-minutes: 20
-    strategy:
-      # Every shard reports: one failing file does not hide another shard's.
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Generate the declared artifacts (root ADR-0418)
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-
-      - name: Verify the Spark runtime file runner and the shard plan
-        working-directory: ${{ github.workspace }}
-        run: |
-          python3 scripts/ci/test_foundation_spark_runtime_files.py -v
-          python3 scripts/ci/test_foundation_spark_shards.py -v
-          python3 scripts/ci/test_spark_packages.py -v
-      - name: Select Spark runtime gate
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-          FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
-        run: |
-          python3 scripts/ci/foundation_ci_scope.py             --gate spark-runtime             --event-name "$FOUNDATION_CI_EVENT_NAME"             --base "$FOUNDATION_CI_BASE"             --head "$FOUNDATION_CI_HEAD"             --repository "$FOUNDATION_CI_REPOSITORY"             --github-env "$GITHUB_ENV"
-
-      # The engine's Spark packages (Iceberg, Hadoop's S3 layer, Sedona: 508 MB of jars) are Ivy's cache,
-      # saved from main and keyed by the engine contract: scripts/ci/spark-packages.sh then resolves them
-      # with no network. 2026-11-19: Maven Central refused the runners, Ivy reported "module not found",
-      # and the merge queue merged nothing for two and a half hours.
-      - name: Restore Spark packages
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/spark-packages/cache
-          key: spark-packages-v1-${{ runner.os }}-${{ hashFiles('platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json') }}
-      # The Spark tests in infra/lakehouse/spark/tests skip on the default runner, which has no
-      # PySpark: the Iceberg commit and snapshot-pin tests among them (root ADR-0139). Here they run
-      # in the compose `spark` image with the engine contract's Iceberg runtime, and a test that
-      # still skips for want of it fails the job.
-      - name: Run this shard's Spark and Iceberg tests in the pinned runtime
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-          SHARD: ${{ strategy.job-index }}
-          SHARDS: ${{ strategy.job-total }}
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Spark job inputs are unaffected; the Spark runtime tests succeed without containers."
-            exit 0
-          fi
-          targets="$(python3 scripts/ci/foundation_spark_shards.py --shard "$SHARD" --shards "$SHARDS")"
-          if [ -z "$targets" ]; then
-            echo "This change reaches no Spark runtime test planned for this shard; see the plan above."
-            exit 0
-          fi
-          SPARK_RUNTIME_TARGETS="$targets" SPARK_RUNTIME_IVY_CACHE="$HOME/.cache/perfectory/spark-packages" bash scripts/verify/foundation-spark-runtime.sh
-      # scripts/ci/spark-packages.sh asks for a save only when it had to download; main alone saves.
-      - name: Save Spark packages
-        if: ${{ always() && env.PERFECTORY_SPARK_PACKAGES_SAVE != '' && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/spark-packages/cache
-          key: spark-packages-v1-${{ runner.os }}-${{ hashFiles('platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json') }}
-
   # Root ADR-0345: the release build's x86 image (.github/workflows/foundation-release-build.yml aws-raon), built
   # here as a dry run: the amd64 publisher and the RAON task image on it from the same script, read from main's
   # build cache, and nothing attested, pushed or uploaded (this job holds no write permission). The data host's
@@ -1124,7 +1038,7 @@ jobs:
   required:
     name: required/foundation
     if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
-    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, compose-smoke, boundary-slice, spark-runtime, release-image, aws-images, dagster-aws]
+    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, compose-smoke, boundary-slice, release-image, aws-images, dagster-aws]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1143,7 +1057,6 @@ jobs:
           REQUIRED_RESULT_POSTGRES_INTEGRATION: ${{ needs.postgres-integration.result }}
           REQUIRED_RESULT_COMPOSE_SMOKE: ${{ needs.compose-smoke.result }}
           REQUIRED_RESULT_BOUNDARY_SLICE: ${{ needs.boundary-slice.result }}
-          REQUIRED_RESULT_SPARK_RUNTIME: ${{ needs.spark-runtime.result }}
           REQUIRED_RESULT_RELEASE_IMAGE: ${{ needs.release-image.result }}
           REQUIRED_RESULT_AWS_IMAGES: ${{ needs.aws-images.result }}
           REQUIRED_RESULT_DAGSTER_AWS: ${{ needs.dagster-aws.result }}

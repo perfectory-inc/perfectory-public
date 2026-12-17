@@ -1,4 +1,4 @@
-"""Registered jobs run the admitted release's own build output, and Trino refuses a missing catalog.
+"""Registered jobs run the admitted release's own build output.
 
 No production access: releases, artifacts and the compose project are temporary fixtures laid
 out the way the host lays them out (root ADR-0134).
@@ -8,8 +8,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import platform
-import re
 import shutil
 import subprocess
 import tempfile
@@ -19,7 +17,6 @@ import unittest
 AREA = Path(__file__).resolve().parents[2]
 OPS = AREA / "scripts/ops"
 HELPER = "admitted-writer-runtime.sh"
-CATALOG_TARGET = "/etc/trino/catalog/r2.properties"
 PUBLISHER_IMAGE = "sha256:" + "a" * 64
 TIPPECANOE_IMAGE = "sha256:" + "d" * 64
 
@@ -190,110 +187,6 @@ class PublisherBinaryTests(ReleaseFixture):
                 self.assertIn('FOUNDATION_PLATFORM_LAKEHOUSE_IVY_CACHE="${RELEASE_JARS_DIR}" '
                               "FOUNDATION_PLATFORM_LAKEHOUSE_IVY_MODE=ro", text, script.name)
         self.assertEqual(found, ["intelligence-document-fact.sh", "intelligence-document-text.sh"])
-
-
-CATALOG_BLOCK = re.compile(r"^      - type: bind\n(?:        .*\n)*?        target: " + re.escape(CATALOG_TARGET)
-                           + r"\n(?:        .*\n)*", re.M)
-
-
-def trino_catalog_source_block(text):
-    """The compose source's catalog volume entry: the one place `create_host_path` is decided.
-
-    Compose's normalized output cannot judge that field: one version prints false and omits
-    true, another does the opposite.
-    """
-    blocks = CATALOG_BLOCK.findall(text)
-    if len(blocks) != 1 or not re.search(r"^          create_host_path: false$", blocks[0], re.M):
-        raise ValueError("Trino's catalog bind must say create_host_path: false")
-    return blocks[0]
-
-
-def trino_catalog_mounts(services, text):
-    """Returns the Trino catalog mount, refusing any form that can start without the file."""
-    trino_catalog_source_block(text)
-    mounts = [volume for volume in services["trino"].get("volumes", [])
-              if volume.get("target", "").startswith("/etc/trino/catalog")]
-    if len(mounts) != 1:
-        raise ValueError("Trino must mount exactly one catalog file")
-    mount = mounts[0]
-    if (mount.get("type") != "bind" or mount.get("target") != CATALOG_TARGET
-            or not mount.get("source", "").endswith("r2.properties") or mount.get("read_only") is not True):
-        raise ValueError("Trino's catalog must be a read-only bind of the r2.properties file")
-    return mount
-
-
-def compose_services(compose_file, env):
-    docker = shutil.which("docker")
-    if docker is None:
-        raise unittest.SkipTest("docker compose is not installed; the CI runner has it")
-    result = subprocess.run([docker, "compose", "-f", str(compose_file), "--profile", "lakehouse-query",
-                             "config", "--format", "json"], env=env, text=True, capture_output=True)
-    if result.returncode != 0:
-        raise AssertionError(result.stderr)
-    return json.loads(result.stdout)["services"]
-
-
-class TrinoCatalogMountTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="foundation-trino-")
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.catalog = self.root / "catalog"
-        self.env = dict(os.environ, FOUNDATION_PLATFORM_TRINO_CATALOG_DIR=str(self.catalog))
-        self.text = (AREA / "compose.lakehouse.yml").read_text(encoding="utf-8")
-
-    def services(self, text):
-        compose = self.root / "compose.lakehouse.yml"
-        compose.write_text(text, encoding="utf-8")
-        return compose_services(compose, self.env)
-
-    def test_catalog_is_one_file_that_must_already_exist(self):
-        mount = trino_catalog_mounts(self.services(self.text), self.text)
-        self.assertEqual(Path(mount["source"]), self.catalog / "r2.properties")
-
-    def test_short_syntax_or_created_host_path_is_refused(self):
-        long_form = re.search(r"      - type: bind\n        source: \$\{FOUNDATION_PLATFORM_TRINO_CATALOG_DIR.*?"
-                              r"create_host_path: false\n", self.text, re.S)
-        self.assertIsNotNone(long_form)
-        planted = {
-            "short form": self.text.replace(long_form.group(0),
-                                            "      - ./infra/lakehouse/trino/catalog:/etc/trino/catalog:ro\n"),
-            "creates the host path": self.text.replace("create_host_path: false", "create_host_path: true"),
-            "writable": self.text.replace(long_form.group(0), long_form.group(0).replace(
-                "read_only: true", "read_only: false")),
-        }
-        for name, text in planted.items():
-            with self.subTest(name):
-                self.assertNotEqual(text, self.text)
-                with self.assertRaises(ValueError):
-                    trino_catalog_mounts(self.services(text), text)
-
-    @unittest.skipUnless(platform.system() == "Linux" and shutil.which("docker"),
-                         "the bind-source check is the Linux engine's; Docker Desktop creates the path")
-    def test_engine_refuses_to_start_trino_without_its_catalog_file(self):
-        if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
-            self.skipTest("no Docker daemon")
-        # The real mount, on a small pinned image this compose file already uses, so the test
-        # needs neither the Trino image nor credentials.
-        trino_catalog_mounts(self.services(self.text), self.text)
-        block = trino_catalog_source_block(self.text)
-        image = re.search(r"image: (busybox:[^\s]+)", self.text).group(1)
-        probe = self.root / "probe.yml"
-        # The catalog entry exactly as the compose source writes it, under a probe service.
-        probe.write_text("services:\n  probe:\n    image: " + image + "\n    mem_limit: 32m\n"
-                         "    command: [\"cat\", \"" + CATALOG_TARGET + "\"]\n    volumes:\n" + block)
-        run = ["docker", "compose", "-p", "foundation-trino-catalog-test-" + str(os.getpid()),
-               "-f", str(probe), "run", "--rm", "probe"]
-        self.addCleanup(subprocess.run, run[:6] + ["down"], capture_output=True)
-        missing = subprocess.run(run, env=self.env, capture_output=True, text=True, timeout=300)
-        self.assertNotEqual(missing.returncode, 0, missing.stdout)
-        self.assertIn("bind source path does not exist: " + str(self.catalog / "r2.properties"), missing.stderr)
-        self.assertFalse((self.catalog / "r2.properties").exists(), "compose created the missing catalog")
-        self.catalog.mkdir()
-        (self.catalog / "r2.properties").write_text("connector.name=iceberg\n")
-        present = subprocess.run(run, env=self.env, capture_output=True, text=True, timeout=300)
-        self.assertEqual(present.returncode, 0, present.stderr)
-        self.assertIn("connector.name=iceberg", present.stdout)
 
 
 if __name__ == "__main__":
