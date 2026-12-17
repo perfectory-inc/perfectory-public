@@ -357,11 +357,14 @@ def code_changed_lanes(args, context):
     yield {"lanes": len(changed), "total_usd_estimate": round(total, 2), "unpriced": unpriced}
 
 
-# The code location and repository that hold each job (launchRun's selector names them).
+# The code location and repository that hold each job (launchRun's selector names them), and each job's run tags: a
+# launch through GraphQL merges the job's `tags` alone, not its `run_tags` (dagster_graphql run_lifecycle), and a lane's
+# run tags hold its task role and size (collect_lane.run_tags). Launched without them, the 2026-12-18 shadow ran as the
+# default role and could not ask for its R2 credentials.
 JOBS_QUERY = """query Jobs {
   repositoriesOrError {
     __typename
-    ... on RepositoryConnection { nodes { name location { name } jobs { name } } }
+    ... on RepositoryConnection { nodes { name location { name } jobs { name runTags { key value } } } }
     ... on PythonError { message }
   }
 }"""
@@ -431,7 +434,11 @@ def launch_run(args, context):
     holding = [repo for repo in repositories if any(found["name"] == job for found in repo["jobs"])]
     if len(holding) != 1:
         raise Unfinished(f"{len(holding)} repositories hold {job}, not one")
-    tags = {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
+    found = next(each for each in holding[0]["jobs"] if each["name"] == job)
+    tags = {tag["key"]: tag["value"] for tag in found.get("runTags") or []}
+    if not tags:
+        raise Unfinished(f"Dagster lists no run tags of {job}: its run would take the default role")
+    tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
     if entry["scope"] == "sido":
         tags[collect_lane.SIDO_TAG] = args["sido"]
     else:

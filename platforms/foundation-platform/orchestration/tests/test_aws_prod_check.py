@@ -332,7 +332,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertTrue(prod_check.RUNS_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.RUNS_QUERY.lower(), r"mutation|subscription")
 
-    def launch(self, args, going=(), holders=1, answer=None, today=()):
+    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True):
         sent = []
 
         def urlopen(request, timeout):
@@ -343,8 +343,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(found)}}}).encode())
             if payload["query"] == prod_check.JOBS_QUERY:
                 nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
-                          "jobs": [{"name": "lineage_stewardship_job"}, {"name": "legal_dong_code_current_job"},
-                                   {"name": "other_job"}]} for n in range(holders)]
+                          "jobs": [{"name": name, "runTags": [{"key": "ecs/task_overrides", "value": f"role of {name}"}] if tagged else []}
+                                   for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job")]}
+                         for n in range(holders)]
                 return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": nodes}}}).encode())
             return Answer(json.dumps({"data": {"launchRun": answer or {"__typename": "LaunchRunSuccess", "run": {
                 "runId": "r9", "jobName": "lineage_stewardship_job", "status": "QUEUED"}}}}).encode())
@@ -362,7 +363,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(launch["variables"], {"params": {
             "selector": {"repositoryLocationName": "location-0", "repositoryName": "__repository__", "jobName": "lineage_stewardship_job"},
             "runConfigData": {},
-            "executionMetadata": {"tags": [{"key": "perfectory-platform/approved-national", "value": "pairing shadow"},
+            # The job's own run tags (its task role) first: a GraphQL launch does not add them.
+            "executionMetadata": {"tags": [{"key": "ecs/task_overrides", "value": "role of lineage_stewardship_job"},
+                                           {"key": "perfectory-platform/approved-national", "value": "pairing shadow"},
                                            {"key": "perfectory-platform/launched-by", "value": "launch-run"},
                                            {"key": "perfectory-platform/operator-reason", "value": "pairing shadow"},
                                            {"key": "perfectory-platform/sido", "value": "36"}]}}})
@@ -402,6 +405,10 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         # A job no repository or two hold, and a launch Dagster turns down, are unfinished.
         self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"}, holders=2)[0], prod_check.FAILED)
+        # A job Dagster lists without its run tags would run as the default role (2026-12-18).
+        code, lines, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"}, tagged=False)
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
         code, lines, _ = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"},
                                      answer={"__typename": "PythonError", "message": "boom"})
         self.assertEqual(code, prod_check.FAILED)
