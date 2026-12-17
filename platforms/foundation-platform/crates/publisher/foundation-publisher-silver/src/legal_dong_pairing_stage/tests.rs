@@ -344,9 +344,14 @@ fn an_editions_parcels_are_read_with_their_land_and_a_point_is_skipped_and_count
     // The square on a plane at its latitude (the Python rules' measure) is about 98.75 m².
     assert!((area - 98.75).abs() / 98.75 < 0.01, "area {area}");
     assert_eq!(counts["209906"], (2, 1));
-    let lots = ["100020000".to_owned()].into();
+    // Bounded to its lots, and judged on the edition's share so far: one point in three.
+    let lots = ["100010000".to_owned(), "100020000".to_owned()].into();
+    let bounded = read(lenient, &mut counts, "209906", Some(&lots))?.context("loaded")?;
+    assert_eq!(bounded.len(), 1);
+    assert_eq!(counts["209906"], (4, 2));
+    let absent = ["100090000".to_owned()].into();
     assert_eq!(
-        read(lenient, &mut counts, "209906", Some(&lots))?,
+        read(lenient, &mut counts, "209906", Some(&absent))?,
         Some(Vec::new())
     );
     // An edition the table has not loaded is not "no parcels".

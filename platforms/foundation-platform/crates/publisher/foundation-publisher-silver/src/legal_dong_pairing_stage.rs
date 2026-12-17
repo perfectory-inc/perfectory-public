@@ -390,8 +390,8 @@ pub type PolygonCounts = BTreeMap<String, (u64, u64)>;
 /// measured the same way, read as (longitude, latitude): `DuckDB` 2.0 refuses the spheroid until
 /// `geometry_always_xy` is set, and the test's known square checks the order. A boundary that is
 /// not a polygon cannot be the same land: it is skipped and counted in `counts`, and an edition
-/// whose share skipped is past `bound` refuses the run, since then the column, not a few rows, is
-/// wrong.
+/// whose share skipped so far (all its reads) is past `bound` refuses the run, since then the
+/// column, not a few rows, is wrong.
 ///
 /// # Errors
 /// The contract holds no such edition, the share skipped is past `bound`, or `DuckDB` fails.
@@ -463,13 +463,14 @@ pub fn read_edition_parcels(
     let counted = counts.entry(edition.to_owned()).or_default();
     counted.0 += read.len() as u64;
     counted.1 += skipped as u64;
+    // The edition's share so far, not this read's: a read bounded to a few lots is no sample.
+    let (total, not_polygons) = *counted;
     #[allow(clippy::cast_precision_loss)] // a share of row counts
-    let share = skipped as f64 / read.len().max(1) as f64;
+    let share = not_polygons as f64 / total.max(1) as f64;
     ensure!(
         skipped == 0 || bound.admits(share),
-        "{edition}: {skipped} of {} parcel boundaries read are not polygons; the acceptance gate \
-         {POLYGON_GATE} admits {bound}",
-        read.len()
+        "{edition}: {not_polygons} of {total} parcel boundaries read are not polygons; the \
+         acceptance gate {POLYGON_GATE} admits {bound}"
     );
     Ok(Some(kept))
 }
