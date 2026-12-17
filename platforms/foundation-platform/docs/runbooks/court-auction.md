@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-12
+last_reviewed: 2026-12-18
 ---
 
 # 법원경매정보 (courtauction.go.kr) — 수집·적재 런북
@@ -18,7 +18,7 @@ last_reviewed: 2026-11-12
 | `court_auction_collect` (작업 등록부 일정, default_pool) | AWS 레인 `court_auction_collect`(호스트 유닛·스크립트는 W136 에 지움) | `collect-courtauction-go-kr`: 물건 검색 네 조합 → 매각결과 검색 두 조합. 조합마다 첫 쪽으로 쪽 수를 알고, 나머지 쪽은 계약 `collection.pace` 의 폭만큼 동시에. 검색 하나에 gzip JSON Lines Bronze 객체 하나 |
 | `court_auction_silver` (default_pool, 발행기 DuckDB) | AWS 레인 `court_auction_silver`(호스트 유닛·스크립트는 W136 에 지움) | `plan-silver-load-objects` 가 R2 만 보고 검색마다 표의 커밋 요약이 아직 기록하지 않은 객체를 받고(계약 `silver_load`), `load-courtauction-go-kr-silver`(루트 ADR-0559): 하나뿐인 해석기로 PNU, `silver.court_auction_item`·`silver.court_auction_sale_result` 에 바뀐 행만, 끝에 두 표의 법정동 변경 따라가기(옮겨진 행만). 물건상세 객체는 사진, 문서 여섯 표(사건·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표, 루트 ADR-0540)의 바뀐 것, 읽은 기록 순으로 커밋한다. 계획은 읽은 기록 표와 마지막 문서 표 둘 다 기준이라, 새 문서 표는 창 안의 물건상세 객체로 처음 채워진다. 공통코드 객체(목록을 끝까지 읽은 실행마다 한 요청, 계약 `common_codes`)는 이름이 바뀐 코드를 `silver.court_auction_code` 에 쌓는다(루트 ADR-0540 §5). 사건상세·현황조사·감정평가 객체는 문서 표(사건·관련사건·목록별 종국결과·당사자 구분, 현황조사 회차와 목록, 감정평가 회차)의 바뀐 것, 그다음 읽은 기록(`silver.court_auction_case_document_fetch_attempt`) 순으로 커밋하고, 계획은 문서마다 읽은 기록 표 기준이다 |
 
-상태: `/var/lib/foundation-platform/court-auction/`(`journal.log`, 실행마다 `runs/<실행>/run.log`). 다음 실행을 막는 상태 파일은 없다.
+일정은 수집 계약의 `beat`(`courtauction-go-kr.contract.json`), 실행·로그는 Dagster 의 그 레인 run 이다. 다음 실행을 막는 상태 파일은 없다.
 
 ## 막혔을 때 (사람 할 일 없음)
 
@@ -35,36 +35,12 @@ last_reviewed: 2026-11-12
 
 옛 방식(ADR-0281: 거절 시 정지, `refused.json`, `job clear-refusal`, 새벽 창과 `job start-outside-quiet-hours`)은 없앴다.
 2026-11-06 실행이 1,528 요청째 `ipcheck=false` 로 멈추고 11-07 실행이 그 파일 때문에 시작조차 못 한 것이 마지막이다.
-배포 뒤 서버에 남은 `collector/refused.json` 은 아무것도 읽지 않는 파일이다.
 
 ## 실행 한 번의 양 (참고)
 
 물건 검색 ±365일 창 약 108,306행(2026-10-21) ÷ 50 = 약 2,167쪽, 매각결과 약 251쪽 = 약 2,420 요청. 시제품(2026-10-21)은 목록
 전체를 약 8분에 받았다. Bronze 는 요청당 약 9.9KB 라 한 실행 약 24MB, 한 해 약 8.8GB(append-only), R2 저장 월 약 $0.13.
 사이트 호출 비용은 없다.
-
-## 필지 패널에 처음 띄우기 (ADR-0353, ADR-0382)
-
-명령은 사장 터미널(PowerShell·cmd)에 그대로 붙인다. `$` 도 작은따옴표 바깥 묶음도 없다: 바깥은 큰따옴표, 시각은 서버의
-`date +%s` 가 `xargs -o` 로 넘긴다(`-o` 는 `sudo` 에 터미널을 되돌려 준다).
-
-1. #969 병합·배포 뒤 첫 밤 전, 거절 파일을 지운다(위 "거절당했을 때" 3번과 같은 길, 지울 것이 없으면 66):
-
-   ```
-   ssh -tt ai-server "date +%s | xargs -o -I{} sudo -n /opt/perfectory-control/current/platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh job clear-refusal court_auction_collect --requested-at {} --reason 'the 2026-10-20 refusal was a daytime attended run; the 2026-10-19 night passed; owner approved collection 2026-10-30'"
-   ```
-
-2. 다음 날 06:30 KST 적재 뒤 요약 줄(`courtauction-go-kr-duckdb-summary-json`)의 물건 검색 객체 `resolved_by_grade` 를 본다. 코드 길(ADR-0382)은
-   `pnu_basis` 가 `legal_dong_code`·`legal_dong_code_superseded` 인 행이다.
-3. 07:05 KST(22:05 UTC) `gold_court_auction_rebuild` 첫 커밋 뒤, 창(04:30–21:50 UTC) 밖에서 레인을 처음 전환한다.
-   먼저 `--dry-run`, 그다음 진짜:
-
-   ```
-   ssh -tt ai-server "date +%s | xargs -o -I{} sudo -n /opt/perfectory-control/current/platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh parcel-court-auction cutover 1 --dry-run --requested-at {} --reason 'first cut-over of the court auction lane, dry run (ADR-0353)'"
-   ssh -tt ai-server "date +%s | xargs -o -I{} sudo -n /opt/perfectory-control/current/platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh parcel-court-auction cutover 1 --requested-at {} --reason 'first cut-over of the court auction lane (ADR-0353)'"
-   ```
-
-   그 전까지 `by_pnu_court_auction_bake` 는 `nothing to do` 로 끝난다. 그 뒤로는 Gold 커밋마다 이 레인만 굽는다.
 
 ## 출처 표시
 

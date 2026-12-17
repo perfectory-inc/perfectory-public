@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-11
+last_reviewed: 2026-12-18
 ---
 
 # 주소정보 전자지도 변동분 수집 런북
@@ -15,13 +15,9 @@ last_reviewed: 2026-11-11
 
 승인키는 business.juso.go.kr 마이페이지 → 연계신청내역 → 상세에 있다. 값은 어디에도 적지 않는다.
 
-```sh
-# 데이터 호스트에서, root 로: 한 줄 FOUNDATION_PLATFORM_JUSO_APP_KEY=<승인키> 인 파일을 만든 뒤
-foundation-release.sh env-set juso <그 파일>
-```
-
-`/etc/foundation-platform/juso.env` 가 root:root 0600 으로 놓인다(config/runtime-secrets.contract.json 묶음 `juso`).
-다음 일정의 run 이 첫 측정 run 이다(루트 ADR-0457). 사람이 시작하지 않는다.
+AWS 의 원천 키 슬롯 `perfectory-platform/source/juso-app-key` 에 넣는다:
+[AWS 플랫폼 런북의 원천 키 절](./aws-platform.md#사장이-한-번-하는-것-토큰과-원천-키-넣기). 다음 일정의 run 이 첫 측정 run 이다
+(루트 ADR-0457). 사람이 시작하지 않는다.
 
 ## 기초 전체본 놓기 (딱 한 번, 루트 ADR-0494)
 
@@ -32,12 +28,8 @@ foundation-release.sh env-set juso <그 파일>
    (11종: 건물·건물군·도로구간·실폭도로·기초구간·출입구·기초구역·시도·시군구·읍면동·리) → **[월전체] 가장 최근 달**,
    지역 **전국**, 형식 SHP → 장바구니 → 신청하기(본인인증). 2026-11-11 에 **202610 전국 전체분**을 신청했다(처리 중).
 2. **받기(사람, 본인인증)** — 승인되면 마이페이지 → 다운로드 신청내역에서 받는다. 압축을 풀지 않는다. 이름도 바꾸지 않는다.
-3. **놓기(에이전트)** — 받은 파일을 데이터 호스트의 `/data/foundation-platform/juso-electronic-map-base/<YYYYMM>/` 에
-   그대로 둔다(예: `.../202610/`). 계약 `base.inbox`, 디렉터리는 릴리스가 1777 로 만든다(운영자 계정이 쓸 수 있다).
-   ```sh
-   ssh ai-server mkdir -p /data/foundation-platform/juso-electronic-map-base/202610
-   scp <받은 파일> ai-server:/data/foundation-platform/juso-electronic-map-base/202610/
-   ```
+3. **놓기** — 계약 `base.inbox` 는 데이터 호스트의 디렉터리였다. 그 호스트는 은퇴했고(루트 ADR-0659) AWS 레인에는 놓을
+   자리가 없다: 새 기초 달을 실어야 하면 그 자리부터 다시 둔다. 202610 전국분은 호스트 시절에 이 길로 놓였다.
    옮기는 중인 파일(`.part`·`.crdownload`·`.tmp`·`.partial`, `.` 으로 시작)은 다음 run 이 기다린다.
    전국을 고르면 시도마다 zip 하나씩 16개가 온다(202610: `서울특별시.zip` … `전북특별자치도.zip`, 4,591,506,695 bytes).
    zip 마다 `<시도코드>/` 폴더 하나에 11 레이어의 `.shp`·`.shx`·`.dbf`(`TL_SPBD_BULD` …)와 맨 위 `GRS80_UTMK.prj`·배치 PDF, 35개.
@@ -58,6 +50,10 @@ Silver 는 종류마다 기초 달의 표 + `replay_from`(기초 달 한 달 전
 순으로 덮는다. 겹치는 날을 다시 덮어도 같은 행이 된다(변동은 행 전체 또는 키 삭제).
 
 ## 상태 읽기
+
+`/var/lib/foundation-platform/juso-electronic-map/` 는 수집기의 상태 디렉터리다. AWS 에서는 run 이 끝날 때마다 그 디렉터리가
+R2 상태 객체 하나로 쌓인다(`<state_prefix>juso_electronic_map/aws/<UTC>-<run>.tar.gz`, `config/aws-platform.contract.json` 의
+`collect.state_reason`). 아래 경로는 그 안의 자리다. run 의 로그는 Dagster 에 있다.
 
 | 무엇 | 어디 |
 |---|---|

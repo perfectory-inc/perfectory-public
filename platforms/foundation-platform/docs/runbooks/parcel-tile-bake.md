@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-10-29
+last_reviewed: 2026-12-18
 ---
 
 # 필지 타일 전국 굽기 — 레이크하우스 오븐 런북
@@ -13,18 +13,16 @@ last_reviewed: 2026-10-29
 
 | 무엇 | 정본 |
 | --- | --- |
-| 굽는 판(edition) | `infra/lakehouse/contracts/vworld-parcel-source-objects.json` 의 `served_edition` (ADR-0291·ADR-0379: 준비도 관문을 거친 승격이 기록) |
+| 굽는 판(edition) | `infra/lakehouse/contracts/vworld-parcel-source-objects.json` 의 `served_edition` (승격 원장 `promotions` 의 마지막 항목, [VWorld 판 런북](./vworld-parcel-editions.md) 3a 절) |
 | 굽기 순서 | 발행기의 `parcel_tile_bake` 코드(`services/foundation-outbox-publisher/src/main.rs`) |
-| 예약·시간 한계·풀 | `orchestration/jobs.v1.json` 의 `parcel_served_gold`·`parcel_tile_bake`, `infra/systemd/foundation-parcel-tile-bake@.service` (루트 ADR-0253) |
+| 실행 | AWS 레인 `parcel_tile_bake`: 자산 넷(`orchestration/dagster/aws/tile_lane.py`)의 run 이 명령 `run-tile-step` 으로 제 단계(`FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP`)를 한다(`config/aws-platform.contract.json`, 루트 ADR-0618 §2) |
 | 컨테이너 이미지·메모리 상한·작업 디스크 | `config/tile-bake-containers.contract.json` (작업 루트 `work_disk.production_root`) |
 | 동등성 표본 | `config/tile-equivalence.contract.json` (ADR-0133 §4, ADR-0135) |
-| 환경 파일 | `config/runtime-secrets.contract.json` 의 유닛 `foundation-parcel-tile-bake@.service` |
-| 작업 폴더·증거 | `/data/foundation-platform/tile-bake/lakehouse/parcel-tile-bake/<run>/`(서빙본 요약·조각·로그, 쌓기만) |
+| 작업 폴더 | 그 레인의 `WORK_ROOT`(`config/aws-platform.contract.json` 의 `parcel_tile_bake`) |
 
 ## 1. 한 번의 실행
 
-1. 계약의 `served_edition` 이 이 작업이 마지막으로 구운 판과 같으면 "할 일 없음"으로 끝난다
-   (`/var/lib/foundation-parcel-tile-bake/baked-edition`). `--force <이유>` 는 같은 판을 다시 굽는다.
+1. 입력 관측 자산이 서빙 머리의 시도 상태를 본다. 바뀐 시도가 없으면 굽지 않는다.
 2. (선반) 대조 관문(ADR-0113 §7)은 루트 ADR-0645 §8 로 선반에 올라 돌지 않는다. 되살리려면 그 제거 PR 을 되돌린다.
 3. `parcel_boundary_served_gold.py` 가 `gold.parcel_boundary_served` 를 커밋하고 v2 조각을 쓴다.
 4. `bake-lakehouse-tiles` 가 GDAL·tippecanoe 로 굽고, 관문(최대 줌 feature id 전수)과 첫 판 동등성 관문을
@@ -53,25 +51,11 @@ last_reviewed: 2026-10-29
 
 PostGIS 는 읽지도 쓰지도 않는다. 마지막 줄은 승격했으면 `foundation-job-outcome changed`, 아니면 `unchanged` 다.
 
-## 2. 예행 (판을 옮기기 전, 작업을 켜기 전)
+## 2. 켜기
 
-두 작업은 `enabled: false` 로 등록된다. 새 판을 지도에 올리기 전에 사람이 예행한다(루트 ADR-0253 2항).
-예행은 운영자가 **이름으로 고른 판**(`<YYYYMM>`, 계약이 가진 판)을 굽고, 아무것도 서비스하지 않는다
-(계약이 Silver 가 아직 적재하지 않은 판도 가질 수 있어 판을 이름으로 받는다).
-조작 명령은 모두 터미널에서 직접 친다(`ssh -t`) — 시작 동작은 `--requested-at`·`--reason` 이 맨 뒤에 있어야 하고,
-10분 지난 요청은 거부된다(`by-pnu-pack-operator.sh` 의 `attended_start`, 루트 ADR-0270 §2b).
-
-1. 서버 창(Spark 가 비는 시간)을 조정자에게 받는다.
-2. `sudo -n /opt/perfectory-control/current/platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh parcel-tiles rehearse gold <YYYYMM> --requested-at "$(date +%s)" --reason "<왜>"`
-   를 실행한다(예: `... rehearse gold 202609 ...`; 판 없이 치면 `takes one edition, YYYYMM` 로 거부된다).
-   유닛 `foundation-parcel-tile-bake@rehearsal-gold-<YYYYMM>.service` 가 서빙본 Gold 를 돌린다.
-3. `... parcel-tiles status` 로 끝을 확인한 뒤
-   `... parcel-tiles rehearse bake --requested-at "$(date +%s)" --reason "<왜>"` 를 실행한다(판은 받지 않는다 — 2단계가
-   준비해 둔 Gold 를 굽는다). 모든 관문을 돌리고, build 행·업로드·승격 없이 멈춘다. 저널 마지막 줄 `lakehouse-tile-bake-rehearsal` 에 판 크기와 동등성 건수가 있다.
-   동등성 전체 증거는 `/data/foundation-platform/tile-bake/bake/parcels-first-release-equivalence-rehearsal-*.json` 이다.
-4. 두 반쪽의 시간·최대 메모리·`/data` 최대 사용량, 동등성 분류(ADR-0251)를 4절에 적는다.
-5. 사장이 `served_edition` 을 옮기는 PR 을 승인하면(타일과 패널이 함께 옮겨진다), 두 작업을 켜는 PR 을 낸다.
-   각 반쪽이 115분 안이어야 한다.
+AWS 레인 `parcel_tile_bake` 는 멈춘 채 등록됐다: 지도 편집 접기 전환이 편집 원장을 옮길 때까지다(코디네이터 2026-12-09,
+`config/aws-platform.contract.json` 의 그 레인 설명). 켜는 PR 이 멈춤을 풀고 모든 시도를 한 번 굽는다. 호스트 시절의 예행
+(`by-pnu-pack-operator.sh parcel-tiles rehearse`)은 데이터 호스트와 함께 은퇴했다(루트 ADR-0659).
 
 ## 3. 되돌리기
 
@@ -86,7 +70,7 @@ PostGIS 는 읽지도 쓰지도 않는다. 마지막 줄은 승격했으면 `fou
 
 승격 뒤에는 **이전 판을 다시 승격하는 명령이 없다**(`readdress-static-release` 는 활성 판의 바이트만 새 주소로
 옮긴다). 이전 판의 PMTiles 객체는 R2 에 create-only 로 남아 있다. 틀린 판은 앞으로 고친다. 원인(Silver·서빙본)을
-고친 뒤 `--force <이유>` 로 다시 굽는다. 그래서 첫 승격은 1절의 두 관문과 2절의 동등성 증명을 모두 통과한 뒤에만 한다.
+고친 뒤 다시 굽는다. 그래서 첫 승격은 1절의 관문을 모두 통과한 뒤에만 한다.
 
 ## 4. 실측
 
@@ -118,17 +102,7 @@ ADR-0194 5.2). 승격은 하지 않았다. 대조 관문이 판을 거부했고(
 
 ## 5. 지도 타일 신선도 경보
 
-[루트 ADR-0522](../../../../docs/adr/0522-every-served-lane-and-tile-layer-of-the-lane-index-is-held-to-the-freshness-budget-even-when-nothing-else-measures-it.md).
-레인 색인의 `tile_units`(정의의 `surface_kind: tiles` 자산과 그 `publication_unit`) 마다 자산 조정기가 5분마다 잰다:
-지도가 읽는 런타임 manifest(`/catalog/v1/vector-tiles/runtime-manifest`)의 그 유닛 `canonical_iceberg_snapshot_id` 뒤로
-`snapshot_table` 에서 행이 바뀐 가장 오래된 커밋부터 지금까지(`foundation_tile_unit_behind_seconds`). 행정경계·산단처럼
-입력이 그대로면 릴리스가 몇 주 묵어도 0 이다(루트 ADR-0444 의 규칙).
-
-- `FoundationTileUnitBehind`(page): 그 값이 `by_pnu_section_packs.freshness_budget_hours` 를 넘었다. 그 유닛 굽기 작업
-  (`tile_units[].bake_jobs`)의 일지에서 거부 이유를 본다. 굽기 작업이 꺼져 있으면(필지 타일, 판 리허설 중) 그것이 원인이다.
-- `FoundationTileUnitNotServed`(page): 정의에 있는 유닛이 런타임 manifest 에 없다 — 그 층이 지도에 안 나온다.
-- `FoundationTileUnitUnmeasured`(ticket): 런타임 manifest 나 그 스냅샷 표를 못 읽었다. `journalctl -u foundation-asset-reconcile.service`.
-
-지금 값: `grep -E '^foundation_tile_unit_' /var/lib/foundation-jobs/metrics/asset-reconcile.prom`.
-패치(루트 ADR-0323)가 서빙하는 스냅샷은 런타임 manifest 에 없다: 패치가 나간 유닛은 기본 릴리스의 스냅샷부터 재므로
-실제보다 뒤처져 보일 수 있다(그때는 패치 manifest 의 `gold_snapshot` 을 대조한다).
+[루트 ADR-0522](../../../../docs/adr/0522-every-served-lane-and-tile-layer-of-the-lane-index-is-held-to-the-freshness-budget-even-when-nothing-else-measures-it.md)
+의 경보(`FoundationTileUnitBehind`·`NotServed`·`Unmeasured`)는 호스트의 자산 조정기가 쟀고, 데이터 호스트와 함께 은퇴했다
+([루트 ADR-0659](../../../../docs/adr/0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)).
+타일 레인의 실패는 Dagster 의 그 run 이 알린다.

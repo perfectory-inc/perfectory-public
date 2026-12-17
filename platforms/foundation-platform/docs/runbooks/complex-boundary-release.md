@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-10-14
+last_reviewed: 2026-12-18
 ---
 
 # 산업단지 경계 새 판 — 예약 작업 런북
@@ -13,47 +13,29 @@ last_reviewed: 2026-10-14
 
 | 무엇 | 정본 |
 | --- | --- |
-| 작업 | `orchestration/jobs.v1.json` 의 `complex_boundary_release`(spark 3 자리, `started_by: inputs`, 대체 09:50 UTC) |
+| 작업 | `orchestration/jobs.v1.json` 의 `complex_boundary_release`(`started_by: inputs`) |
 | 실행 | AWS 레인 `complex_boundary_release`(Dagster, `config/aws-platform.contract.json` `collect.lanes`). 호스트 유닛과 스크립트는 2026-12-16 에 지웠다(W136) |
-| 변환 | 발행기 `export-industrial-complex-boundary-silver-handoff` → `industrial_complex_boundaries_handoff_to_silver.py` |
+| 명령 | 발행기 `run-complex-boundary-release` 하나(변환·적재까지; 호스트 스크립트의 Spark 적재를 대신, W135) |
 | 지금 판 | 가장 새 `source_snapshot_id`(가장 늦은 `valid_from_utc`)의 행. 읽는 곳은 `current_official_boundaries` 하나 |
-| 작업 폴더 | `/var/lib/foundation-platform/map-edit-fold/lakehouse/complex-boundary-release/<시각>`(받은 ZIP·넘김 파일은 지운다) |
-| journal | `/var/lib/foundation-platform/map-edit-fold/complex-boundary-release/journal.log` |
+| 기록 | Dagster 의 그 레인 run 로그 |
 
 ## 한 번의 실행
 
-1. Bronze 의 산단 경계 ZIP 중 **가장 늦게 올라온 것**을 고른다(키가 판을 말하지 않는다: 손 시절 `30137-1.zip`,
-   수집이 쓰는 내용 주소 키).
-2. 읽기 키로 받고, 발행기가 Silver 행으로 바꾼다. 판 id 는 `vworldkr__industrial_complex_boundary-<객체 이름>` 이다.
-3. Spark 가 적재한다. 표의 적재 기록(`foundation.ingest-batch-objects`)에 그 ZIP 이 이미 있으면 아무것도 쓰지 않는다.
-4. 바뀌었으면 `map-edit-fold.sh complex` 를 FORCE 로 부른다.
+Bronze 장부의 산단 경계 ZIP 중 `silver.industrial_complex_boundary` 가 기록하지 않은 것을 오래된 것부터, 단지의 현재 행과
+이어 제 판으로 덧붙인다(판 id 는 `vworldkr__industrial_complex_boundary-<객체 이름>`). 바뀌었으면 산단 타일 레인
+(`complex_tile_bake`)이 판의 변화를 보고 다시 굽는다([지도 편집 접기 런북](./map-edit-fold.md)의 AWS 절).
 
-마지막 줄:
+요약 줄은 `complex-boundary-release-summary-json {…}` 이고 run 의 결과는 `changed` 또는 `unchanged` 다.
 
-```text
-complex-boundary-release-outcome outcome=changed|unchanged reason=… object=<Bronze 키>
-foundation-job-outcome changed|unchanged
-```
-
-| reason | 뜻 |
+| 요약 | 뜻 |
 | --- | --- |
-| `already_loaded object=…` | Silver 가 그 ZIP 을 이미 가졌다 |
-| `no_object` | 산단 경계 ZIP 이 Bronze 에 없다 |
-| (changed) `object=…` | 덧붙이고 타일을 다시 구웠다 |
+| `unchanged`, `"reason": "already_loaded"` | Silver 가 장부의 ZIP 을 모두 가졌다 |
+| `changed`, `editions`·`rows`·`complexes` | 그 판들을 덧붙였다 |
 
-## 켜기 — 감독 실행 (한 번)
+## 켜기
 
-작업은 꺼진 채 등록됐다. 감독 실행: 더니어 데이터 흐름 → 예약 작업 → 이 작업 줄의 운영 → "지금 한 번 돌리기", 이유를 적고 누른다(루트 ADR-0282; 꺼진 작업도 된다. 10분 안에 시작하고, 대기열·빌드는 예약 실행처럼 기다린다). 진행은:
-
-```bash
-sudo /opt/perfectory-control/current/platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh job status complex_boundary_release
-```
-
-지금 Silver 의 판은 2026-09-01 에 적재 기록과 함께 들어간 `30137-1.zip` 이다. 수집이 같은 파일을 다시 받지 않으면 첫
-실행은 `unchanged reason=already_loaded` 다. 통과하면 `enabled: true` PR 을 낸다(ADR-0122 §4).
-
-2026-10-20 01:46–01:47 UTC 감독 실행이 `unchanged reason=already_loaded object=…/30137-1.zip` 으로 끝났다(단지 표를
-계약의 현재 행 규칙으로 읽은 뒤의 결과, ADR-0267). 작업은 그 뒤로 켜져 있다(`enabled_since`).
+2026-10-20 감독 실행(`unchanged reason=already_loaded`) 뒤 켰다. AWS 레인은 첫 실행에서 Bronze 의 ZIP 으로 표를 다시 지었다
+(W135).
 
 ## 거부
 
