@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: README
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-17
 ---
 
 # 파운데이션 플랫폼
@@ -23,12 +23,11 @@ foundation-platform/
 ├── crates/normalization/    Foundation 검토·적용
 ├── crates/stewardship/      자동 도출이 못 정한 검토 항목의 steward 결정
 ├── crates/publisher/        outbox-publisher 레인 라이브러리 (루트 ADR-0200)
-├── crates/ops/              정기 작업 목록(orchestration/jobs.v1.json)과 그 렌더링
 ├── services/foundation-api  published HTTP API
 ├── services/foundation-outbox-publisher  수집·outbox 운영 CLI
 ├── services/foundation-*-gateway         Cloudflare Worker 서빙 관문 (by-pnu·map-edit·profile·tile)
-├── orchestration/           Airflow DAG·작업 목록
-└── infra/                   DB·lakehouse·관측성·호스트 실행 구성
+├── orchestration/           Dagster 정의·작업 목록
+└── infra/                   DB·lakehouse·AWS·엣지 구성
 ```
 
 상세 문서는 [Foundation 문서 지도](./docs/README.md)와
@@ -36,26 +35,8 @@ foundation-platform/
 
 ## 워크스페이스
 
-Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[workspace].members` 다. 묶음별로 보면:
-
-```text
-crates/
-  foundation-shared-kernel        # 공용 타입
-  foundation-contracts            # published wire 계약
-  foundation-outbox               # outbox·R2 object writer
-  foundation-workspace-hack       # hakari
-  catalog/        {catalog-domain, catalog-application, catalog-infrastructure}
-  collection/     {collection-domain, collection-application, collection-infrastructure}
-  lakehouse/      {lakehouse-domain, lakehouse-application, lakehouse-infrastructure}
-  normalization/  {foundation-normalization-domain, -application, -infrastructure}
-  stewardship/    {stewardship-domain, stewardship-application, stewardship-infrastructure}
-  technical/      {outbound-http-infrastructure, foundation-shapefile, foundation-disposable-database, foundation-media-originals}
-  ops/foundation-jobs
-  publisher/      {foundation-publisher-core, -by-pnu, -collection, -silver, -tiles}
-services/
-  foundation-api                          # Axum HTTP API (/healthz, /readyz, /metrics)
-  foundation-outbox-publisher             # outbox 발행 + 운영 서브커맨드 CLI
-```
+Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[workspace].members` 다. 이 문서는
+목록을 베끼지 않는다(베낀 목록은 지운 `crates/ops` 를 남기고 새 크레이트를 빠뜨렸다).
 
 Cargo 워크스페이스 밖: `services/foundation-provider-acquisition-worker`(Python)와
 `services/foundation-{by-pnu,map-edit,profile,tile}-gateway`(TypeScript Worker, 각자 `package.json`).
@@ -78,8 +59,7 @@ compose 스택이 마이그레이션과 최소 권한 역할 부여(foundation_m
 bash scripts/compose-smoke.sh -- start-api
 ```
 
-compose 파일은 `docker-compose.yml`(로컬 개발 스택)과 `compose.*.yml`(레이크하우스·레이크하우스 기본·
-관측성·복구·오케스트레이션과 아이덴티티·메타데이터·오케스트레이션 연결)이다. 각 파일의 용도와
+compose 파일은 `docker-compose.yml`(로컬 개발 스택)과 `compose.*.yml` 이다. 각 파일의 용도와
 실행 방법은 그 파일의 머리 주석이 정본이다.
 
 ## 검증
@@ -94,8 +74,7 @@ bash scripts/verify/cargo-verify.sh platforms/foundation-platform
 
 - [AGENTS.md](./AGENTS.md) — AI 에이전트 규칙 (영역 경계·Bronze 설계 정본·Cargo 빌드 정본)
 - [docs/adr/](./docs/adr/) — 영역 결정 기록
-- [docs/openapi/](./docs/openapi/) — 공개 계약 (`catalog.v1.json`·`data-catalog.v1.json`·
-  `lineage-review.v1.json`·`pipeline-graph.v1.json`)
+- [docs/openapi/](./docs/openapi/) — 공개 계약(파일 목록은 그 디렉터리)
 - [docs/runbooks/](./docs/runbooks/) — 운영 런북
 - [docs/adr/0029-runtime-environment-backend-separation.md](./docs/adr/0029-runtime-environment-backend-separation.md) — 로컬·CI·스테이징·운영 백엔드 경계
 - [docs/runbooks/runtime-environment-separation.md](./docs/runbooks/runtime-environment-separation.md) — R2 환경 런북
