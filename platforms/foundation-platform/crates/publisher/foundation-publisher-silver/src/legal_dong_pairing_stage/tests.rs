@@ -130,7 +130,7 @@ fn each_parcel_request_is_answered_and_an_edition_not_loaded_is_named() -> anyho
         ])
         .to_string(),
     )?;
-    let answers = export_parcels(&stage, "parcels", directory.path())?;
+    let answers = export_parcels(&stage, "parcels", directory.path(), None)?;
     let shape = answers
         .iter()
         .map(|answer| (answer.present, answer.file.is_some(), answer.rows))
@@ -163,6 +163,9 @@ fn each_parcel_request_is_answered_and_an_edition_not_loaded_is_named() -> anyho
         read(&directory.path().join(PARCELS_FILE))?[2],
         json!({"present": false, "file": null, "rows": 0})
     );
+    // A shadow run's one 시도: no code is under 98, so no parcel is read.
+    let shadow = export_parcels(&stage, "parcels", directory.path(), Some("98"))?;
+    assert!(shadow.iter().all(|answer| answer.file.is_none()));
     Ok(())
 }
 

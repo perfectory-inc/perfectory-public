@@ -16,13 +16,21 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::NaiveDate;
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{acceptance_gates, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
+    legal_dong_code_change_stage::ChangeRow,
+    legal_dong_code_snapshot_stage::FullTableContract,
+    legal_dong_pairing_rules::{
+        db_decisions, edition_evidence, official_links, snapshot_rows, summary_differences,
+        validate_run, ValidateInputs,
+    },
     legal_dong_pairing_stage::{
         at_head, export_changes, export_official_links, export_parcels, export_snapshot,
-        stage_append, stage_unit, AppendUnit, APPENDED_FILE, CHANGE_TABLE, HELD_FILE,
-        HISTORY_TABLE, PARCEL_TABLE, RECORDED_FILE, SNAPSHOT_TABLE,
+        read_edition_parcels, stage_append, stage_unit, AppendUnit, PolygonCounts, APPENDED_FILE,
+        CHANGE_TABLE, HELD_FILE, HISTORY_TABLE, LINKS_FILE, PARCEL_TABLE, POLYGON_GATE,
+        PYTHON_VALIDATE_FILE, RECORDED_FILE, RUST_VALIDATE_FILE, SHADOW_FILE, SNAPSHOT_FILE,
+        SNAPSHOT_TABLE,
     },
     process_memory,
 };
@@ -43,9 +51,114 @@ const SOURCE_RECORD_ID_ENV: &str =
     foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SOURCE_RECORD_ID;
 const OFFICIAL_ENV: &str =
     foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_OFFICIAL_HISTORY;
+const DECISIONS_ENV: &str =
+    foundation_shared_kernel::settings::names::LEGAL_DONG_STEWARD_DECISIONS_OUTPUT;
+/// The variable the rules read the parcel source contract from (`vworld_parcel_editions.CONTRACT_ENV`).
+const SOURCE_CONTRACT_ENV: &str = "VWORLD_PARCEL_SOURCE_CONTRACT";
+/// The one 시도 a shadow run reads the parcels of; unset in a writing run.
+const SHADOW_SIDO_ENV: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SIDO;
 
 fn stage_in(directory: &Path) -> anyhow::Result<DuckDbParquetStage> {
     DuckDbParquetStage::open_reading_lakehouse(directory, &LakehouseRead::from_env()?)
+}
+
+/// Whether the official parcel-number history is read (`OFFICIAL_ENV`).
+fn official_on() -> anyhow::Result<bool> {
+    match std::env::var(OFFICIAL_ENV).as_deref() {
+        Ok("1") => Ok(true),
+        Ok("0") | Err(_) => Ok(false),
+        Ok(other) => bail!("{OFFICIAL_ENV} is 1 or 0, not {other:?}"),
+    }
+}
+
+/// The 시도 a shadow run reads the parcels of, when the lane runs one (`SHADOW_SIDO_ENV`).
+fn shadow_sido() -> Option<String> {
+    std::env::var(SHADOW_SIDO_ENV)
+        .ok()
+        .filter(|sido| !sido.is_empty())
+}
+
+/// `validate`: the Rust rules judge the run's work folder and write nothing (SSOT 25).
+///
+/// They read the files the `tables` phase wrote, the steward database's export and the parcel source
+/// contract the Python rules read, and the parcels straight from the table (one 시도's in a shadow
+/// run, as the `parcels` phase exported them). Writes `rust-validate.json`, and `shadow.json`: when
+/// the Python rules' `python-validate.json` is beside it, the keys where the two differ.
+fn validate(directory: &Path, parcel_head: i64) -> anyhow::Result<serde_json::Value> {
+    let read = |path: &Path| -> anyhow::Result<serde_json::Value> {
+        serde_json::from_slice(
+            &std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?,
+        )
+        .with_context(|| format!("{} is not JSON", path.display()))
+    };
+    let rows = snapshot_rows(&read(&directory.join(SNAPSHOT_FILE))?)?;
+    FullTableContract::compiled()?.check_table_size(rows.len() as u64, None)?;
+    let recorded: Vec<ChangeRow> = serde_json::from_value(read(&directory.join(RECORDED_FILE))?)?;
+    let links = if official_on()? {
+        Some(official_links(&std::fs::read_to_string(
+            directory.join(LINKS_FILE),
+        )?)?)
+    } else {
+        None
+    };
+    let decisions = db_decisions(&read(Path::new(&required_env_value(DECISIONS_ENV)?))?)?;
+    let parcel_source = read(Path::new(&required_env_value(SOURCE_CONTRACT_ENV)?))?;
+    let sido = shadow_sido();
+    let stage = stage_in(directory)?;
+    let parcels = at_head(&stage, contract(PARCEL_TABLE.as_str())?, parcel_head)?;
+    let bound = acceptance_gates::threshold(POLYGON_GATE, "non_polygon_share")?;
+    let mut polygons = PolygonCounts::new();
+    let jibun = edition_evidence(&rows, &parcel_source, |edition, codes, lots| {
+        let codes = codes
+            .iter()
+            .filter(|code| sido.as_deref().is_none_or(|sido| code.starts_with(sido)))
+            .cloned()
+            .collect();
+        read_edition_parcels(
+            &stage,
+            &parcels,
+            &parcel_source,
+            bound,
+            &mut polygons,
+            edition,
+            &codes,
+            lots,
+        )
+    })?;
+    let inputs = ValidateInputs {
+        rows: &rows,
+        recorded: &recorded,
+        parcel_source: &parcel_source,
+        decisions: &decisions,
+        official_links: links.as_deref(),
+        table_source_record_id: &required_env_value(SOURCE_RECORD_ID_ENV)?,
+        now: chrono::Utc::now(),
+    };
+    let mut summary = validate_run(stage.connection(), &inputs, &jibun)?;
+    summary["official_parcel_links"] = links
+        .as_ref()
+        .map_or_else(|| json!("off"), |links| json!(links.len()));
+    summary["non_polygon_parcels_skipped"] = polygons
+        .iter()
+        .filter(|(_, (_, skipped))| *skipped > 0)
+        .map(|(edition, (_, skipped))| (edition.clone(), json!(skipped)))
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+    let written = directory.join(RUST_VALIDATE_FILE);
+    std::fs::write(&written, format!("{summary}\n"))
+        .with_context(|| format!("cannot write {}", written.display()))?;
+    let python = directory.join(PYTHON_VALIDATE_FILE);
+    let differences = if python.exists() {
+        Some(summary_differences(&read(&python)?, &summary))
+    } else {
+        None
+    };
+    let shadow = json!({"sido": sido, "differences": differences,
+                        "would_append": summary["would_append"].as_array().map_or(0, Vec::len)});
+    let path = directory.join(SHADOW_FILE);
+    std::fs::write(&path, format!("{shadow}\n"))
+        .with_context(|| format!("cannot write {}", path.display()))?;
+    Ok(shadow)
 }
 
 /// Writes the files of one phase and prints the summary line.
@@ -65,11 +178,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
             let snapshot_date = NaiveDate::parse_from_str(&day, "%Y-%m-%d")
                 .with_context(|| format!("{SNAPSHOT_DATE_ENV} {day:?} is not YYYY-MM-DD"))?;
             let record = required_env_value(SOURCE_RECORD_ID_ENV)?;
-            let official = match std::env::var(OFFICIAL_ENV).as_deref() {
-                Ok("1") => true,
-                Ok("0") | Err(_) => false,
-                Ok(other) => bail!("{OFFICIAL_ENV} is 1 or 0, not {other:?}"),
-            };
+            let official = official_on()?;
             let snapshot_head = pinned(&catalog, SNAPSHOT_TABLE).await?;
             // A change table nothing was written to holds no change.
             let change_head = catalog
@@ -111,14 +220,18 @@ pub(crate) async fn export() -> anyhow::Result<()> {
             let parcel_head = pinned(&catalog, PARCEL_TABLE).await?;
             let stage = stage_in(&directory)?;
             let parcels = at_head(&stage, contract(PARCEL_TABLE.as_str())?, parcel_head)?;
-            let answers = export_parcels(&stage, &parcels, &directory)?;
+            let answers = export_parcels(&stage, &parcels, &directory, shadow_sido().as_deref())?;
             json!({
                 "requests": answers.len(),
                 "editions_not_loaded": answers.iter().filter(|answer| !answer.present).count(),
                 "parcel_rows": answers.iter().map(|answer| answer.rows).sum::<u64>(),
             })
         }
-        other => bail!("{PHASE_ENV} is tables or parcels, not {other:?}"),
+        "validate" => {
+            let parcel_head = pinned(&catalog, PARCEL_TABLE).await?;
+            validate(&directory, parcel_head)?
+        }
+        other => bail!("{PHASE_ENV} is tables, parcels or validate, not {other:?}"),
     };
     let summary = json!({
         "job": "legal_dong_code_change_pairs", "engine": "duckdb", "phase": phase, "written": written,

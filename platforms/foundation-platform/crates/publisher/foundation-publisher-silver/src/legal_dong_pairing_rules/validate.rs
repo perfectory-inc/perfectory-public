@@ -123,3 +123,36 @@ pub fn validate_run(
     );
     Ok(Value::Object(summary))
 }
+
+/// The summary keys only one engine writes, or that differ by the run (its id, the time).
+const UNCOMPARED: [&str; 5] = ["job", "status", "reads", "run_id", "rules_version"];
+
+/// Where two validating runs' summaries differ: one line per key, `would_append` compared as a set
+/// of rows (each engine orders its own). Empty when they agree.
+#[must_use]
+pub fn summary_differences(python: &Value, rust: &Value) -> Vec<String> {
+    let rows = |summary: &Value| {
+        let mut rows = summary["would_append"]
+            .as_array()
+            .map(|rows| rows.iter().map(Value::to_string).collect::<Vec<_>>())
+            .unwrap_or_default();
+        rows.sort();
+        rows
+    };
+    let keys: BTreeSet<&String> = [python, rust]
+        .iter()
+        .filter_map(|summary| summary.as_object())
+        .flat_map(Map::keys)
+        .filter(|key| !UNCOMPARED.contains(&key.as_str()))
+        .collect();
+    keys.into_iter()
+        .filter_map(|key| {
+            let (left, right) = if key == "would_append" {
+                (json!(rows(python)), json!(rows(rust)))
+            } else {
+                (python[key].clone(), rust[key].clone())
+            };
+            (left != right).then(|| format!("{key}: python {left} rust {right}"))
+        })
+        .collect()
+}

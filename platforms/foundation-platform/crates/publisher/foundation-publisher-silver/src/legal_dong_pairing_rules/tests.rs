@@ -712,3 +712,18 @@ fn a_validating_run_reports_what_it_would_append_and_writes_nothing() -> anyhow:
     assert_eq!(summary["table_rows"], 8);
     Ok(())
 }
+
+#[test]
+fn two_summaries_differ_only_where_their_judgments_do() {
+    let python = serde_json::json!({"job": "py", "run_id": "a", "pairs": 2,
+        "would_append": [{"old_code": "1"}, {"old_code": "2"}]});
+    let mut rust = serde_json::json!({"run_id": "b", "pairs": 2,
+        "would_append": [{"old_code": "2"}, {"old_code": "1"}]});
+    assert!(super::summary_differences(&python, &rust).is_empty());
+    rust["pairs"] = 3.into();
+    rust["awaiting"] = 1.into();
+    assert_eq!(
+        super::summary_differences(&python, &rust),
+        ["awaiting: python null rust 1", "pairs: python 2 rust 3"]
+    );
+}

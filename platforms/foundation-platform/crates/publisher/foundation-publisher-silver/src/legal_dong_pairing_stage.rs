@@ -66,6 +66,12 @@ pub const APPEND_FILE: &str = "append.jsonl";
 pub const HELD_FILE: &str = "held.json";
 /// `appended.json`: what the append did and the snapshot it left.
 pub const APPENDED_FILE: &str = "appended.json";
+/// `python-validate.json`: what the Python rules judged in a shadow run (`--validate-only`).
+pub const PYTHON_VALIDATE_FILE: &str = "python-validate.json";
+/// `rust-validate.json`: what the Rust rules judged of the same folder.
+pub const RUST_VALIDATE_FILE: &str = "rust-validate.json";
+/// `shadow.json`: where the two differ, and how many rows the Rust rules would append.
+pub const SHADOW_FILE: &str = "shadow.json";
 
 /// `contract`'s table at the snapshot `head`, with every contract column: the relation the
 /// exports read.
@@ -259,18 +265,26 @@ pub struct ParcelAnswer {
 /// keep: they apply their own filter to the file). The 지목 and the area are the rules' to read
 /// from `jibun` and the boundary.
 ///
+/// `sido`, when given, keeps only the codes under that 시도: a shadow run reads one 시도's parcels.
+///
 /// # Errors
 /// The request file is not the rules', a request names a later one, or `DuckDB` fails.
 pub fn export_parcels(
     stage: &DuckDbParquetStage,
     source: &str,
     directory: &Path,
+    sido: Option<&str>,
 ) -> anyhow::Result<Vec<ParcelAnswer>> {
-    let requests: Vec<ParcelRequest> = serde_json::from_slice(
+    let mut requests: Vec<ParcelRequest> = serde_json::from_slice(
         &std::fs::read(directory.join(REQUESTS_FILE))
             .with_context(|| format!("cannot read {REQUESTS_FILE}"))?,
     )
     .with_context(|| format!("{REQUESTS_FILE} is not the rules' request list"))?;
+    if let Some(sido) = sido {
+        for request in &mut requests {
+            request.codes.retain(|code| code.starts_with(sido));
+        }
+    }
     let connection = stage.connection();
     let mut answers: Vec<ParcelAnswer> = Vec::with_capacity(requests.len());
     // The requests a later one is bound by: their answers' 지번 are kept as a table.

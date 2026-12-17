@@ -43,7 +43,7 @@ use foundation_publisher_silver::{
     land_transfer_relation_stage as relation,
     legal_dong_pairing_stage::{
         at_head, newest_snapshot, stage_crosswalk, APPENDED_FILE, CROSSWALK_TABLE, HISTORY_TABLE,
-        SNAPSHOT_TABLE,
+        PYTHON_VALIDATE_FILE, SHADOW_FILE, SNAPSHOT_TABLE,
     },
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -60,6 +60,10 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP";
 const SOURCE_CONTRACT_ENV: &str = "VWORLD_PARCEL_SOURCE_CONTRACT";
 const PAIRING_DIR: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_DIR;
 const PAIRING_PHASE: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_PHASE;
+const PAIRING_SIDO: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SIDO;
+/// A shadow run's outcome: no word that reads to the end (pipes::PASSING_OUTCOMES), so it
+/// materializes nothing and its tables keep what they last settled.
+const SHADOW_OUTCOME: &str = "shadow";
 const FOLD_OUTPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_OUTPUT;
 const FOLD_SUMMARY: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_SUMMARY;
 const REVIEW_INPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_INPUT;
@@ -147,13 +151,20 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
         ],
     )?;
     rules.run(&["parcel-requests".into(), pair.clone().into()])?;
-    publisher(
-        "export-legal-dong-pairing-inputs",
-        &[
-            (PAIRING_DIR, pair.clone().into()),
-            (PAIRING_PHASE, "parcels".into()),
-        ],
-    )?;
+    // An attended run of one 시도 (collect_lane.SIDO_TAG) is a shadow: both rules judge, nothing is written.
+    let sido = settings::one(&format!("{PREFIX}_SIDO"))?;
+    if let Some(sido) = &sido {
+        ensure!(
+            sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
+            "{PREFIX}_SIDO is a 시도 code of two digits, not {sido:?}"
+        );
+    }
+    let mut parcels_env = vec![
+        (PAIRING_DIR, pair.clone().into()),
+        (PAIRING_PHASE, "parcels".into()),
+    ];
+    parcels_env.extend(sido.iter().map(|sido| (PAIRING_SIDO, sido.into())));
+    publisher("export-legal-dong-pairing-inputs", &parcels_env)?;
     let snapshot: Vec<OsString> = vec![
         "--snapshot-date".into(),
         date.clone().into(),
@@ -171,6 +182,24 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
         "--inputs".into(),
         pair.clone().into(),
     ]);
+    if let Some(sido) = sido {
+        plan.extend([
+            "--validate-only".into(),
+            "--summary-output".into(),
+            pair.join(PYTHON_VALIDATE_FILE).into_os_string(),
+        ]);
+        let judged = rules.run(&plan);
+        remove_parcel_files(&pair)?;
+        judged?;
+        return shadow(
+            &pair,
+            &sido,
+            &record,
+            official,
+            &file("steward-decisions.json"),
+            &rules.contract,
+        );
+    }
     let planned = rules.run(&plan);
     // The parcel files are not kept past the rules that read them.
     remove_parcel_files(&pair)?;
@@ -246,6 +275,44 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
             )),
         );
     }
+    Ok(())
+}
+
+/// A shadow run's second half (SSOT 25): the Rust rules judge the same work folder the Python rules
+/// just judged (`validate`, one 시도's parcels), and the run reports where the two differ. Nothing is
+/// written and no asset is materialized: a run that writes nothing settles nothing.
+fn shadow(
+    pair: &Path,
+    sido: &str,
+    record: &str,
+    official: bool,
+    decisions: &OsString,
+    contract: &Path,
+) -> anyhow::Result<()> {
+    publisher(
+        "export-legal-dong-pairing-inputs",
+        &[
+            (PAIRING_DIR, pair.into()),
+            (PAIRING_PHASE, "validate".into()),
+            (PAIRING_SIDO, sido.into()),
+            (
+                foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SOURCE_RECORD_ID,
+                record.into(),
+            ),
+            (
+                foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_OFFICIAL_HISTORY,
+                (if official { "1" } else { "0" }).into(),
+            ),
+            (
+                foundation_shared_kernel::settings::names::LEGAL_DONG_STEWARD_DECISIONS_OUTPUT,
+                decisions.clone(),
+            ),
+            (SOURCE_CONTRACT_ENV, contract.into()),
+        ],
+    )?;
+    let summary = json!({"shadow": read_json(&pair.join(SHADOW_FILE))?});
+    println!("lineage-stewardship-summary-json {summary}");
+    pipes::outcome(SHADOW_OUTCOME, Some(&summary));
     Ok(())
 }
 
