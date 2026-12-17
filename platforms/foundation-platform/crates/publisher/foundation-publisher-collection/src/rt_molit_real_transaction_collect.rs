@@ -149,16 +149,14 @@ impl MonthPlan {
 pub fn source_contract() -> anyhow::Result<SourceContract> {
     let contract: SourceContract = serde_json::from_str(CONTRACT_JSON)
         .context("rt-molit-real-transaction.contract.json is not valid")?;
+    let mut pairs = std::collections::BTreeSet::new();
     for (name, dataset) in &contract.datasets {
         month_index(&dataset.first_month)
             .with_context(|| format!("{name}: first_month {:?}", dataset.first_month))?;
-        crate::rt_molit_real_transaction_export_ingest::rt_molit_dataset_slug(
-            &dataset.thing_code,
-            &dataset.deal_type_code,
-        )
-        .ok()
-        .filter(|slug| slug == name)
-        .with_context(|| format!("{name}: thing/deal codes name another dataset"))?;
+        ensure!(
+            pairs.insert((&dataset.thing_code, &dataset.deal_type_code)),
+            "{name}: its thing/deal codes already name another dataset"
+        );
     }
     contract.plan.check()?;
     ensure!(

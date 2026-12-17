@@ -131,7 +131,7 @@ impl RtMolitExportIngestConfig {
             "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SOURCE_SLUG",
             given.source_slug,
             PROVIDER,
-            dataset_slug,
+            &dataset_slug,
         )?;
         Ok(Self {
             source_slug,
@@ -164,7 +164,7 @@ impl RtMolitExportIngestConfig {
             "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_SOURCE_SLUG",
             None,
             PROVIDER,
-            dataset_slug,
+            &dataset_slug,
         )?;
         Ok(Self {
             source_slug,
@@ -211,24 +211,24 @@ fn rt_molit_scope(
 pub(crate) fn rt_molit_dataset_slug(
     thing_code: &str,
     deal_type_code: &str,
-) -> anyhow::Result<&'static str> {
-    match (thing_code, deal_type_code) {
-        ("A", "1") => Ok("real_transaction_apartment_trade"),
-        ("A", "2") => Ok("real_transaction_apartment_rent"),
-        ("B", "1") => Ok("real_transaction_row_house_trade"),
-        ("B", "2") => Ok("real_transaction_row_house_rent"),
-        ("C", "1") => Ok("real_transaction_detached_house_trade"),
-        ("C", "2") => Ok("real_transaction_detached_house_rent"),
-        ("D", "1") => Ok("real_transaction_officetel_trade"),
-        ("D", "2") => Ok("real_transaction_officetel_rent"),
-        ("E", "1") => Ok("real_transaction_apartment_presale"),
-        ("F", "1") => Ok("real_transaction_commercial_trade"),
-        ("G", "1") => Ok("real_transaction_land_trade"),
-        ("H", "1") => Ok("real_transaction_industrial_trade"),
-        _ => bail!(
-            "unsupported rt.molit.go.kr thing/deal code pair: thing={thing_code:?} deal_type={deal_type_code:?}"
-        ),
-    }
+) -> anyhow::Result<String> {
+    // The contract's datasets are the one map (SSOT 29); parsed here, not through `source_contract`,
+    // which checks the map with this function's help.
+    let contract: crate::rt_molit_real_transaction_collect::SourceContract =
+        serde_json::from_str(crate::rt_molit_real_transaction_collect::CONTRACT_JSON)
+            .context("rt-molit-real-transaction.contract.json is not valid")?;
+    contract
+        .datasets
+        .into_iter()
+        .find(|(_, dataset)| {
+            dataset.thing_code == thing_code && dataset.deal_type_code == deal_type_code
+        })
+        .map(|(name, _)| name)
+        .with_context(|| {
+            format!(
+                "unsupported rt.molit.go.kr thing/deal code pair: thing={thing_code:?} deal_type={deal_type_code:?}"
+            )
+        })
 }
 
 /// The provider said no outright (root ADR-0348 §3).
@@ -799,22 +799,12 @@ mod tests {
 
     #[test]
     fn thing_and_deal_codes_derive_dataset_slug_as_single_source() -> anyhow::Result<()> {
-        let cases = [
-            (("A", "1"), "real_transaction_apartment_trade"),
-            (("A", "2"), "real_transaction_apartment_rent"),
-            (("B", "1"), "real_transaction_row_house_trade"),
-            (("B", "2"), "real_transaction_row_house_rent"),
-            (("C", "1"), "real_transaction_detached_house_trade"),
-            (("C", "2"), "real_transaction_detached_house_rent"),
-            (("D", "1"), "real_transaction_officetel_trade"),
-            (("D", "2"), "real_transaction_officetel_rent"),
-            (("E", "1"), "real_transaction_apartment_presale"),
-            (("F", "1"), "real_transaction_commercial_trade"),
-            (("G", "1"), "real_transaction_land_trade"),
-            (("H", "1"), "real_transaction_industrial_trade"),
-        ];
-        for ((thing, deal), expected) in cases {
-            assert_eq!(rt_molit_dataset_slug(thing, deal)?, expected);
+        let contract = crate::rt_molit_real_transaction_collect::source_contract()?;
+        for (name, dataset) in &contract.datasets {
+            assert_eq!(
+                &rt_molit_dataset_slug(&dataset.thing_code, &dataset.deal_type_code)?,
+                name
+            );
         }
         assert!(rt_molit_dataset_slug("H", "2").is_err());
         Ok(())
