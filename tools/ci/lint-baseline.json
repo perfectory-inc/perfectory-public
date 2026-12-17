@@ -669,7 +669,7 @@
    "SC2312": 4
   },
   "scripts/guard/sido-codes-come-from-the-legal-dong-table-self-test.sh": {
-   "SC2312": 8
+   "SC2312": 5
   },
   "scripts/guard/static-release-toolchain-ssot-self-test.sh": {
    "SC2016": 3
