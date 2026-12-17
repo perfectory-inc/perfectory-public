@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{
     code_level, pair_changes, sigungu_crosswalk, Against, Contradicted, Crosswalk, CrosswalkReview,
@@ -49,7 +49,7 @@ pub struct PlanInputs<'a> {
 }
 
 /// An item of the run's steward list: the pairing's, then the crosswalk's.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum PlanReview {
     /// From the pairing.
@@ -59,13 +59,13 @@ pub enum PlanReview {
 }
 
 impl PlanReview {
-    const fn status(&self) -> &'static str {
+    const fn status(&self) -> &str {
         match self {
             Self::Pairing(
                 ReviewItem::Pair { status, .. }
                 | ReviewItem::OfficialOffWindow { status, .. }
                 | ReviewItem::OfficialContradictsSteward { status, .. },
-            ) => status,
+            ) => status.as_str(),
             Self::Crosswalk(_) => "steward",
         }
     }
@@ -147,20 +147,21 @@ fn non_blank(value: &str) -> Option<String> {
 }
 
 /// The fields of a change row beyond its kind, source and codes.
-struct RowFields<'f> {
-    level: Option<String>,
-    effective_date: &'f str,
-    rule_verdict: Option<String>,
-    detail: &'f str,
+pub(super) struct RowFields<'f> {
+    pub(super) level: Option<String>,
+    pub(super) effective_date: &'f str,
+    pub(super) rule_verdict: Option<String>,
+    pub(super) detail: &'f str,
 }
 
 /// One change row of this run.
-fn change_row(
+pub(super) fn change_row(
     kind: &str,
     source: &str,
     old: &str,
     new: &str,
-    inputs: &PlanInputs<'_>,
+    derivation_run_id: &str,
+    now: DateTime<Utc>,
     fields: RowFields<'_>,
 ) -> ChangeRow {
     ChangeRow {
@@ -173,15 +174,15 @@ fn change_row(
         source: source.to_owned(),
         rule_verdict: fields.rule_verdict,
         detail: non_blank(fields.detail),
-        derivation_run_id: inputs.derivation_run_id.to_owned(),
-        recorded_at_utc: inputs.now,
+        derivation_run_id: derivation_run_id.to_owned(),
+        recorded_at_utc: now,
     }
 }
 
 /// JSON as Python's `json.dumps(value, ensure_ascii=False, sort_keys=True)` writes it: `, ` and
 /// `: ` between items, non-ASCII as is. Keys are sorted by the caller's types (struct fields in
 /// order, `BTreeMap`).
-fn python_json(value: &impl Serialize) -> anyhow::Result<String> {
+pub(super) fn python_json(value: &impl Serialize) -> anyhow::Result<String> {
     struct PythonSeparators;
     impl serde_json::ser::Formatter for PythonSeparators {
         fn begin_array_value<W: ?Sized + io::Write>(
@@ -282,7 +283,8 @@ fn supersession_rows(
             OFFICIAL_SOURCE,
             old,
             new,
-            inputs,
+            inputs.derivation_run_id,
+            inputs.now,
             fields,
         ));
     }
@@ -326,7 +328,15 @@ fn dated_steward_corrections(
         let new = row.new_code.as_deref().unwrap_or_default();
         out.push(ChangeRow {
             change_key: key,
-            ..change_row(PAIR, &row.source, old, new, inputs, fields)
+            ..change_row(
+                PAIR,
+                &row.source,
+                old,
+                new,
+                inputs.derivation_run_id,
+                inputs.now,
+                fields,
+            )
         });
     }
     out
@@ -358,13 +368,16 @@ fn awaiting_counts(review: &[PlanReview]) -> (BTreeMap<String, usize>, BTreeMap<
     let mut by_evidence: BTreeMap<String, usize> = BTreeMap::new();
     for item in review {
         if let PlanReview::Pairing(ReviewItem::Pair {
-            status: "awaiting_data",
+            status,
             old_code,
             waiting_for,
             jibun,
             ..
         }) = item
         {
+            if status != "awaiting_data" {
+                continue;
+            }
             *by_sido
                 .entry(old_code.get(..2).unwrap_or(old_code).to_owned())
                 .or_default() += 1;
@@ -407,7 +420,7 @@ pub fn plan_derivation(
     let mut fresh = Vec::new();
     let candidates = result.pairs.iter().map(|pair| {
         let fields = RowFields {
-            level: Some(pair.level.to_owned()),
+            level: Some(pair.level.clone()),
             effective_date: &pair.effective_date,
             rule_verdict: Some(pair.rule_verdict.clone()),
             detail: &pair.detail,
@@ -417,7 +430,8 @@ pub fn plan_derivation(
             &pair.source,
             &pair.old_code,
             &pair.new_code,
-            inputs,
+            inputs.derivation_run_id,
+            inputs.now,
             fields,
         )
     });

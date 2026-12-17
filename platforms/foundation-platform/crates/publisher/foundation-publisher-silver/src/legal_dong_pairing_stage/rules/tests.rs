@@ -6,8 +6,9 @@ use anyhow::{bail, Context};
 use serde_json::Value;
 
 use super::{
-    pair_changes, plan_derivation, sigungu_crosswalk, DecidedPair, Evidence, JibunEvidence,
-    OfficialLink, PairingInputs, PlanInputs, TableRow,
+    fold_steward_decisions, pair_changes, plan_derivation, projection_document, review_handoff,
+    sigungu_crosswalk, Crosswalk, DecidedPair, Evidence, JibunEvidence, OfficialLink,
+    PairingInputs, PlanInputs, PlanReview, StewardDecision, TableRow,
 };
 use crate::legal_dong_code_change_stage::ChangeRow;
 use crate::{
@@ -292,6 +293,119 @@ fn the_plan_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
         let connection = duckdb::Connection::open_in_memory()?;
         let got = serde_json::to_value(plan_derivation(&connection, &inputs)?)?;
         wrong.extend(difference(case, &got, &plain(&case["output"])));
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases differ:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
+    Ok(())
+}
+
+/// A time the Python wrote with `isoformat()`, as the Rust side writes it.
+fn utc(value: &Value) -> Value {
+    value
+        .as_str()
+        .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
+        .and_then(|time| serde_json::to_value(time.with_timezone(&chrono::Utc)).ok())
+        .unwrap_or_else(|| value.clone())
+}
+
+#[test]
+fn the_steward_fold_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
+    let cases = cases(include_str!("../golden/fold_steward_decisions.jsonl"))?;
+    assert!(!cases.is_empty());
+    let mut wrong = Vec::new();
+    for case in &cases {
+        let decisions: Vec<(String, StewardDecision)> =
+            serde_json::from_value(argument(case, 0, "decisions")?)?;
+        let review: Vec<PlanReview> = serde_json::from_value(argument(case, 1, "review")?)?;
+        let table_codes: BTreeSet<String> =
+            serde_json::from_value(argument(case, 2, "table_codes")?)?;
+        let now = serde_json::from_value(argument(case, 3, "now")?)?;
+        let got = serde_json::to_value(fold_steward_decisions(
+            &decisions,
+            &review,
+            &table_codes,
+            now,
+        ))?;
+        let expected = plain(&case["output"]);
+        if got != expected {
+            wrong.push(format!(
+                "{} ({}):\n  got      {got}\n  expected {expected}",
+                case["case"], case["test"]
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases differ:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn the_review_handoff_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
+    let cases = cases(include_str!("../golden/review_handoff.jsonl"))?;
+    assert!(!cases.is_empty());
+    let mut wrong = Vec::new();
+    for case in &cases {
+        let review: Vec<PlanReview> = serde_json::from_value(argument(case, 0, "review")?)?;
+        let rows: Vec<TableRow> = serde_json::from_value(argument(case, 1, "rows")?)?;
+        let official_read = argument(case, 2, "official_read")?
+            .as_bool()
+            .context("official_read")?;
+        let partial: BTreeMap<String, usize> =
+            serde_json::from_value(argument(case, 3, "official_partial_moves")?)?;
+        let now = serde_json::from_value(argument(case, 4, "now")?)?;
+        let got = serde_json::to_value(review_handoff(
+            &review,
+            &rows,
+            official_read,
+            &partial,
+            now,
+        )?)?;
+        let mut expected = plain(&case["output"]);
+        expected["published_at_utc"] = utc(&expected["published_at_utc"]);
+        wrong.extend(difference(case, &got, &expected));
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases differ:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn the_projection_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
+    let cases = cases(include_str!("../golden/projection_document.jsonl"))?;
+    assert!(!cases.is_empty());
+    let mut wrong = Vec::new();
+    for case in &cases {
+        let plan = argument(case, 0, "plan")?;
+        let crosswalk: Crosswalk = serde_json::from_value(plan["crosswalk"].clone())?;
+        let text = |position: usize, name: &str| -> anyhow::Result<String> {
+            Ok(serde_json::from_value(argument(case, position, name)?)?)
+        };
+        let now = serde_json::from_value(argument(case, 4, "now")?)?;
+        let got = serde_json::to_value(projection_document(
+            &crosswalk,
+            &text(1, "snapshot_date")?,
+            &text(2, "snapshot_record")?,
+            &text(3, "change_snapshot_id")?,
+            now,
+        ))?;
+        let mut expected = plain(&case["output"]);
+        expected["built_at_utc"] = utc(&expected["built_at_utc"]);
+        wrong.extend(difference(case, &got, &expected));
     }
     assert!(
         wrong.is_empty(),
