@@ -169,7 +169,8 @@ impl LakehouseDataCommitter {
     }
 
     /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head or the run's day moved
-    /// since its rows ([`COMPUTED_FROM_PROPERTY`]), then marks it: the one writer of a computed
+    /// since its rows ([`COMPUTED_FROM_PROPERTY`]), or `whole` (its lane's code moved, and the mark
+    /// records no code version), then marks it: the one writer of a computed
     /// current table, its own lane's command (owner 2026-12-17). A batch that wrote says what
     /// became of the table's rows as every commit does ([`RowAccount`]): its answer is the whole
     /// table, so the table's `contract_rows_by_sido` check holds it to the rows written.
@@ -180,6 +181,7 @@ impl LakehouseDataCommitter {
         &self,
         keeper: &dyn CurrentRows,
         computed: &ComputedCurrentTable,
+        whole: bool,
     ) -> anyhow::Result<Computed> {
         let mut pins = Vec::with_capacity(computed.inputs.len());
         for input in computed.inputs {
@@ -195,7 +197,7 @@ impl LakehouseDataCommitter {
         let mark = serde_json::json!({"inputs": pins, "today": today}).to_string();
         let name = computed.contract.table_name;
         let table = self.load(name).await?;
-        if table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
+        if !whole && table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
             return Ok(Computed::Unchanged);
         }
         let from_empty = table.metadata().current_snapshot().is_none();

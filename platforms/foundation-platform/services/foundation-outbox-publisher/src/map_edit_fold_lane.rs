@@ -5,8 +5,11 @@
 //!
 //! 1. Outcomes (`stale`): the edits of the unit's served versions table at its head, judged as that head was built
 //!    (the pins its commit records, [`map_edit_fold_stage::judge`]); an edit whose outcome changed since
-//!    `gold.map_edit_stale` last recorded it gets one row there (root ADR-0621 §5). The newly stale ones
+//!    `gold.map_edit_stale` last recorded it gets one row there (root ADR-0621 §5); while the lane's code
+//!    moved (`code_change::whole`), every edit does, its outcome judged by the new code. The newly stale ones
 //!    are the run's `newly_stale`, which the lane's check reports.
+//!
+//!    The ledger records each edit as saved: the edits it holds stay as they are under a code change.
 //! 2. Edits (`ledger`): the store's unfolded edits in the unit's Silver CRS ([`map_edit_handoff_export::unfolded`]);
 //!    the ones `silver.map_edit_ledger` does not hold yet are pinned (the release each was saved over →
 //!    that release's served snapshot → the Silver snapshot it was built from → the target's checksum
@@ -23,8 +26,9 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::lakehouse_data_commit::{
-    DataAppend, LakehouseDataCommitter, StagedFile, TableShape,
+use foundation_publisher_core::{
+    code_change,
+    lakehouse_data_commit::{DataAppend, LakehouseDataCommitter, StagedFile, TableShape},
 };
 use foundation_publisher_silver::{
     administrative_boundary_served_stage,
@@ -268,13 +272,15 @@ fn stage_ledger_rows(
 }
 
 /// The edits of the unit whose outcome at the served head differs from what `gold.map_edit_stale`
-/// last recorded at `stale` (`served_gold_common.outcome_changes`), as `outcome_changes`, in the
-/// stale contract's columns. [`map_edit_fold_stage::judge`] left `edit_outcomes`.
+/// last recorded at `stale` (`served_gold_common.outcome_changes`), every edit when `whole`, as
+/// `outcome_changes`, in the stale contract's columns. [`map_edit_fold_stage::judge`] left
+/// `edit_outcomes`. Returns the rows and the newly stale edits among them.
 fn stage_outcome_changes(
     connection: &Connection,
     unit: &str,
     stale: Option<i64>,
     (silver, batch, judged_at): (i64, &str, i64),
+    whole: bool,
 ) -> anyhow::Result<(u64, u64)> {
     let previous = match stale {
         Some(snapshot) => format!(
@@ -287,19 +293,22 @@ fn stage_outcome_changes(
             .to_owned(),
     };
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE outcome_changes AS \
+        "CREATE OR REPLACE TEMP TABLE outcome_judged AS \
          WITH judged AS ( \
            SELECT change_seq, feature_id, op, reason, \
                   CASE WHEN reason IS NULL THEN 'applied' ELSE 'stale' END AS outcome FROM edit_outcomes) \
          SELECT '{unit}' AS unit, j.change_seq, j.feature_id, j.op, j.outcome, j.reason, \
                 '{silver}' AS silver_iceberg_snapshot_id, '{batch}' AS export_batch_id, \
-                to_timestamp({judged_at}) AS judged_at_utc \
-         FROM judged j LEFT JOIN ({previous}) p USING (change_seq) \
-         WHERE coalesce(p.outcome, 'applied') <> j.outcome;"
+                to_timestamp({judged_at}) AS judged_at_utc, \
+                coalesce(p.outcome, 'applied') <> j.outcome AS moved \
+         FROM judged j LEFT JOIN ({previous}) p USING (change_seq); \
+         CREATE OR REPLACE TEMP TABLE outcome_changes AS \
+         SELECT * EXCLUDE (moved) FROM outcome_judged WHERE moved OR {whole};"
     ))?;
     let (changed, newly_stale): (i64, i64) = connection.query_row(
-        "SELECT count(*), count(*) FILTER (WHERE outcome = 'stale') FROM outcome_changes",
-        [],
+        "SELECT count(*) FILTER (WHERE moved OR ?), count(*) FILTER (WHERE moved AND outcome = 'stale') \
+         FROM outcome_judged",
+        [whole],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     Ok((u64::try_from(changed)?, u64::try_from(newly_stale)?))
@@ -388,6 +397,7 @@ fn step(name: &str) -> anyhow::Result<Step> {
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
     let step = step(&settings::required(&format!("{ENV}_STEP"))?)?;
+    let whole = code_change::whole(code_change::rebuild()?.as_deref());
     let work = PathBuf::from(settings::required(&format!("{ENV}_OUTPUT_DIR"))?);
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let committer = LakehouseDataCommitter::from_env().await?;
@@ -396,7 +406,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let (mut changed_any, mut newly_stale) = (false, 0);
     for name in UNITS {
         let summary = fold(
-            step,
+            (step, whole),
             &unit(name)?,
             &work.join(name),
             (&catalog, &committer, &read),
@@ -421,7 +431,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 /// One unit's `step` in its own stage under `work`. Returns its summary.
 async fn fold(
-    step: Step,
+    (step, whole): (Step, bool),
     unit: &Unit,
     work: &std::path::Path,
     (catalog, committer, read): (&IcebergRestCatalog, &LakehouseDataCommitter, &LakehouseRead),
@@ -455,6 +465,7 @@ async fn fold(
                 unit.name,
                 stale_head,
                 (silver, &batch, now),
+                whole,
             )?;
             if counts.0 > 0 {
                 let (shape, recorded) = target(catalog, committer, STALE_TABLE).await?;

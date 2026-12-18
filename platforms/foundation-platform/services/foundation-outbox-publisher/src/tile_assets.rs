@@ -14,7 +14,8 @@
 //!   its current rows and digest sum as the head's partition states record them, or its build
 //!   version where they record no sum; reported with the head's snapshot.
 //! - `partition`: exports the prefix's served rows (`STEP_PREFIX`, a 시도) at the served table's head
-//!   and bakes them, unless R2 holds their archive; reports the partition with its input version.
+//!   and bakes them, unless R2 holds their archive under the run's code version (a rebuild's, else
+//!   the lane's); reports the partition with its input version.
 //! - `merge`: merges the partitions `STEP_PARTITIONS` lists (a JSON array of the partitions the
 //!   `partition` runs reported) for the head as it is then, and gates the result; a prefix behind
 //!   the head is a refusal, as a gate's is (root ADR-0618 §2 "한 스냅숏"); reports its evidence.
@@ -27,11 +28,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{ensure, Context as _};
-use foundation_publisher_core::pipes;
+use foundation_publisher_core::{code_change, pipes};
 use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Head, Partition};
 use uuid::Uuid;
 
-use crate::gold_versions_commit::{base, fingerprint_text, PartitionStates};
+use crate::gold_versions_commit::{base, code_version, fingerprint_text, PartitionStates};
 use crate::kind_versions_build::BOUNDARY_SERVED_BUILD;
 use crate::parcel_boundary_handoff_export::{self, Request};
 use crate::polygon_handoff_export::{self, polygon_unit};
@@ -196,7 +197,9 @@ async fn bake_partition() -> anyhow::Result<()> {
         })
         .await?;
     }
-    let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id).await;
+    // Dagster gives a rebuild only while the lane's code moved, and then the lane's version is it.
+    let code = code_change::rebuild()?.map_or_else(code_version, Ok)?;
+    let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id, &code).await;
     remove(&work);
     let partition = baked?;
     pipes::outcome(

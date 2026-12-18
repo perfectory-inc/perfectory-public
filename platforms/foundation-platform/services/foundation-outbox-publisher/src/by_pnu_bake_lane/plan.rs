@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{bail, ensure, Context};
+use foundation_publisher_core::code_change;
 use serde_json::Value;
 
 const STATE_SCHEMA: &str = "foundation-platform.by_pnu_serving_state.v2";
@@ -270,6 +271,7 @@ pub(super) fn full_before_change_set(
     pinned: Option<&str>,
     gold_now: &str,
     forced: Option<&str>,
+    rebuild: Option<&str>,
 ) -> Option<String> {
     if let Some(pinned) = pinned {
         return Some(format!(
@@ -291,6 +293,11 @@ pub(super) fn full_before_change_set(
     }
     if let Some(reason) = forced {
         return Some(format!("forced by the operator: {reason}"));
+    }
+    if let Some(version) = rebuild.filter(|_| code_change::whole(rebuild)) {
+        return Some(format!(
+            "the lane's code moved to {version}: a bake records no code version, so it bakes whole again"
+        ));
     }
     if served.schemas == Schemas::Breaks {
         return Some(format!(

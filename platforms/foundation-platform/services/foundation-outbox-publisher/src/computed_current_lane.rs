@@ -1,11 +1,12 @@
 //! `run-computed-current-table`: one computed current table (root ADR-0656) as its own AWS lane, so
 //! its Dagster asset is that table alone (owner 2026-12-17, the per-table Dagster redesign's first
 //! step). Its lane's contract names the table (`TABLE`); the run computes it again when an input
-//! head or the day (KST) moved since its rows, and nothing otherwise. Dagster starts it when an
-//! input's data version changes and at the day's beat.
+//! head or the day (KST) moved since its rows, or while its code moved (`code_change::whole`), and
+//! nothing otherwise. Dagster starts it when an input's data version changes and at the day's beat.
 
 use anyhow::Context;
 use foundation_publisher_core::{
+    code_change,
     lakehouse_data_commit::{Computed, LakehouseDataCommitter},
     pipes,
 };
@@ -26,9 +27,14 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         .iter()
         .find(|computed| computed.contract.table_name.as_str() == name)
         .with_context(|| format!("{PREFIX}_TABLE is {name:?}: not a computed current table"))?;
+    let rebuild = code_change::rebuild()?;
     let done = LakehouseDataCommitter::from_env()
         .await?
-        .compute_current(&DuckDbCurrentRows, computed)
+        .compute_current(
+            &DuckDbCurrentRows,
+            computed,
+            code_change::whole(rebuild.as_deref()),
+        )
         .await?;
     let word = match done {
         Computed::WaitingFor(input) => {

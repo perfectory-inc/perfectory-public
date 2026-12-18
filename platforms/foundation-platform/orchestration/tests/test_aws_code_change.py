@@ -26,10 +26,6 @@ DECIDES = re.compile(r"\bcode_change::(?:owed|moved|whole|rebuild)\(|\.is_owed\(
 PENDING = {
     "run-silver-refresh": (34, "thread 2"),
     "export-industrial-complex-gold-profiles": (1, "thread 2"),
-    "run-by-pnu-bake": (21, "thread 1"),
-    "run-tile-step": (4, "thread 1"),
-    "run-map-edit-fold": (2, "thread 1"),
-    "run-computed-current-table": (1, "thread 1"),
     "sync-search-names": (1, "thread 4"),
     "run-listing-version-load": (1, "thread 4"),
     "run-gold-versions": (2, "thread 3"),  # unit official price, place link

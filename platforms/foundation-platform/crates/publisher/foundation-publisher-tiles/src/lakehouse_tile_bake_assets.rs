@@ -279,6 +279,8 @@ fn fresh_work(config: &Config, label: &str) -> anyhow::Result<PathBuf> {
 }
 
 /// Bakes the prefix `prefix` from its handoff (`handoff`, `summary`), unless R2 holds its archive.
+/// The recipe holds the lane's `code_version`: an archive is named after the code it was baked under,
+/// so a code change bakes every prefix again and releases it, however alike the tiles come out.
 ///
 /// # Errors
 /// The handoff, the active release or R2 cannot be read, the bake fails, or its own maxzoom gate
@@ -287,6 +289,7 @@ pub async fn bake_partition(
     (prefix, input_version): (&str, &str),
     (handoff, summary): (PathBuf, PathBuf),
     run_id: &str,
+    code_version: &str,
 ) -> anyhow::Result<Partition> {
     let (config, contract) = step_config((handoff, summary.clone()), run_id)?;
     let served: ServedSummary =
@@ -317,7 +320,10 @@ pub async fn bake_partition(
         .context("the handoff reader stopped")??
     };
     let srid = served.geometry_srid;
-    let recipe_inputs = bake_inputs(&contract.images, srid, &active.layer, &columns, &config);
+    let recipe_inputs = format!(
+        "{} code_version={code_version}",
+        bake_inputs(&contract.images, srid, &active.layer, &columns, &config)
+    );
     let key = partition_key(
         &config.unit_key,
         prefix,

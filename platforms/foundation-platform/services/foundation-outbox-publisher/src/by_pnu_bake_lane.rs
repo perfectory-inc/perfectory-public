@@ -15,6 +15,8 @@
 //!   state folder, which the lane saves as its state object after every run, cut or not;
 //! - the operator's full bake is the attended run's reason (`FORCE_FULL_REASON`, from its run tag),
 //!   not a console request file;
+//! - a code change bakes the lane whole: while Dagster gives the run the lane's unsettled code version
+//!   (`code_change::rebuild`), it bakes a full generation even of the Gold head the packs already reflect;
 //! - a takeover bakes the head of the lane's table whole: the takeover verdict is the T17 compare
 //!   (coordinator 2026-12-04), not the host's build pair;
 //! - the edition barrier is read from the parcel source contract ([`plan::edition_barrier`]);
@@ -42,6 +44,7 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_core::{
     by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
+    code_change,
     lakehouse_catalog::{CatalogSettings, TokenHandover},
     pipes,
 };
@@ -102,6 +105,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         work: PathBuf::from(lane_env("OUTPUT_DIR")?),
         state: PathBuf::from(lane_env("STATE_DIR")?),
         forced: settings::one(&format!("{PREFIX}_FORCE_FULL_REASON"))?,
+        rebuild: code_change::rebuild()?,
         prefixes: plan::prefixes(settings::one(&format!("{PREFIX}_PREFIXES"))?.as_deref())?,
         driver: (lane.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
         tokens: block_on(async { TokenHandover::open(&CatalogSettings::from_env()?).await })
@@ -135,6 +139,8 @@ struct Lane {
     /// What a cut run leaves to resume: kept as the lane's state object.
     state: PathBuf,
     forced: Option<String>,
+    /// The code version the run rebuilds under, unsettled: the packs are baked whole again under it.
+    rebuild: Option<String>,
     /// An attended run's PNU prefixes: a full bake bakes their shards alone and publishes nothing.
     prefixes: Vec<String>,
     /// [`STORAGE_DRIVER`] under the lane's name for it, set on every step.
@@ -188,7 +194,11 @@ impl Lane {
         };
         findings.gold_snapshot = Some(head.clone());
         findings.served_snapshot = served.reflected.clone();
-        if served.reflected.as_deref() == Some(head.as_str()) && !served.takeover() {
+        let rebuild = self.rebuild.as_deref();
+        if served.reflected.as_deref() == Some(head.as_str())
+            && !served.takeover()
+            && !code_change::whole(rebuild)
+        {
             self.log(&format!(
                 "nothing to do: the served section packs (highest generation {}, {} patches) already reflect Gold snapshot {head}",
                 served.base, served.live_patches
@@ -234,8 +244,13 @@ impl Lane {
             ));
         }
         let prefixes = first.as_deref().unwrap_or(&self.prefixes);
-        let full =
-            plan::full_before_change_set(&served, pinned.as_deref(), &head, self.forced.as_deref());
+        let full = plan::full_before_change_set(
+            &served,
+            pinned.as_deref(),
+            &head,
+            self.forced.as_deref(),
+            rebuild,
+        );
         let (mode, reason, change, delta) = match full {
             Some(reason) => (Mode::Full, reason, None, None),
             None => {

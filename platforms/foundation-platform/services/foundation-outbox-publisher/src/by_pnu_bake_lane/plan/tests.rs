@@ -94,7 +94,7 @@ fn packs_of_the_replaced_table_are_a_takeover_baked_whole() {
         panic!("cut over")
     };
     assert!(served.takeover());
-    let reason = full_before_change_set(&served, None, "900", None).expect("full");
+    let reason = full_before_change_set(&served, None, "900", None, None).expect("full");
     assert!(reason.contains("takeover"), "{reason}");
 }
 
@@ -111,7 +111,7 @@ fn packs_of_another_format_are_switched_as_a_takeover_is() -> anyhow::Result<()>
     };
     assert!(served.takeover());
     assert_eq!(served.switched_from(), "the served pack format");
-    let reason = full_before_change_set(&served, None, "900", None).expect("full");
+    let reason = full_before_change_set(&served, None, "900", None, None).expect("full");
     assert!(reason.contains("pack format"), "{reason}");
     assert!(takeover_first(&served, None, &[])?.is_some());
     Ok(())
@@ -167,21 +167,32 @@ fn a_takeover_s_first_run_bakes_one_sido_alone_and_the_next_the_rest_once_it_hel
 #[test]
 fn a_full_generation_is_chosen_for_the_host_script_s_reasons() {
     let served = lane();
-    assert_eq!(full_before_change_set(&served, None, "900", None), None);
-    assert!(full_before_change_set(&served, Some("850"), "900", None)
-        .expect("pinned")
-        .contains("pinned to Gold snapshot 850"));
+    assert_eq!(
+        full_before_change_set(&served, None, "900", None, None),
+        None
+    );
     assert!(
-        full_before_change_set(&served, None, "900", Some("rebuilt in Lakekeeper"))
+        full_before_change_set(&served, Some("850"), "900", None, None)
+            .expect("pinned")
+            .contains("pinned to Gold snapshot 850")
+    );
+    assert!(
+        full_before_change_set(&served, None, "900", Some("rebuilt in Lakekeeper"), None)
             .expect("forced")
             .contains("rebuilt in Lakekeeper")
     );
+    let code = "1111111111111111111111111111111111111111111111111111111111111111";
+    assert!(
+        full_before_change_set(&served, None, "900", None, Some(code))
+            .expect("a code change")
+            .contains(code)
+    );
     let mut many = served.clone();
     many.live_patches = 10;
-    assert!(full_before_change_set(&many, None, "900", None).is_some());
+    assert!(full_before_change_set(&many, None, "900", None, None).is_some());
     let mut breaks = served;
     breaks.schemas = Schemas::Breaks;
-    assert!(full_before_change_set(&breaks, None, "900", None).is_some());
+    assert!(full_before_change_set(&breaks, None, "900", None, None).is_some());
 }
 
 #[test]

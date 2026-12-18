@@ -105,7 +105,7 @@ fn judged(outcomes: &[(i64, Option<&str>)]) -> anyhow::Result<Connection> {
 #[test]
 fn with_no_record_only_the_stale_edits_are_appended() -> anyhow::Result<()> {
     let connection = judged(&[(1, None), (2, Some("source_changed"))])?;
-    let counts = stage_outcome_changes(&connection, "complex", None, (7, "batch-1", 0))?;
+    let counts = stage_outcome_changes(&connection, "complex", None, (7, "batch-1", 0), false)?;
     assert_eq!(counts, (1, 1));
     let (seq, reason, silver): (i64, String, String) = connection.query_row(
         "SELECT change_seq, reason, silver_iceberg_snapshot_id FROM outcome_changes",
@@ -116,6 +116,18 @@ fn with_no_record_only_the_stale_edits_are_appended() -> anyhow::Result<()> {
         (seq, reason.as_str(), silver.as_str()),
         (2, "source_changed", "7")
     );
+    Ok(())
+}
+
+#[test]
+fn a_code_change_records_every_edit_s_outcome_and_only_the_moved_ones_as_newly_stale(
+) -> anyhow::Result<()> {
+    let connection = judged(&[(1, None), (2, Some("source_changed"))])?;
+    let counts = stage_outcome_changes(&connection, "complex", None, (7, "batch-1", 0), true)?;
+    assert_eq!(counts, (2, 1));
+    let rows: i64 =
+        connection.query_row("SELECT count(*) FROM outcome_changes", [], |row| row.get(0))?;
+    assert_eq!(rows, 2);
     Ok(())
 }
 
