@@ -137,7 +137,7 @@ resource "aws_ecs_service" "listing_api" {
   name             = local.listing_api_service.name
   cluster          = aws_ecs_cluster.platform.id
   task_definition  = aws_ecs_task_definition.listing_api.arn
-  desired_count    = local.listing_api_service.desired_count
+  desired_count    = local.listing_api_service.scaling.min_tasks
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
@@ -156,4 +156,8 @@ resource "aws_ecs_service" "listing_api" {
   }
   wait_for_steady_state = true
   depends_on            = [aws_iam_role_policy.listing_api_execution, terraform_data.database_bootstrap]
+  # Application Auto Scaling owns the count from here (autoscaling.tf).
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }

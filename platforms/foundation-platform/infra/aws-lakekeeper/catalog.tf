@@ -315,7 +315,7 @@ resource "aws_ecs_service" "catalog" {
   name             = "${local.name}-catalog"
   cluster          = aws_ecs_cluster.lakekeeper.id
   task_definition  = aws_ecs_task_definition.catalog.arn
-  desired_count    = local.catalog.desired_count
+  desired_count    = local.catalog.scaling.min_tasks
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
@@ -336,6 +336,10 @@ resource "aws_ecs_service" "catalog" {
   }
   wait_for_steady_state = true
   depends_on            = [terraform_data.catalog_migrate]
+  # Application Auto Scaling owns the count from here (autoscaling.tf).
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }
 
 output "catalog_url" {

@@ -23,11 +23,12 @@ from aws_stack import body, references
 CONTRACT = aws_stack.contract()
 SCALED = {process["name"]: process["scaling"] for process in CONTRACT["dagster"]["services"].values() if "scaling" in process}
 SCALED[CONTRACT["identity"]["service"]["name"]] = CONTRACT["identity"]["service"]["scaling"]
+SCALED[CONTRACT["listing_api"]["service"]["name"]] = CONTRACT["listing_api"]["service"]["scaling"]
 
 
 class CountFollowsTheLoad(unittest.TestCase):
     def test_each_scaling_is_bounded_and_aims_below_saturation(self):
-        self.assertEqual(sorted(SCALED), ["dagster-webserver", "perfectory-platform-identity"])
+        self.assertEqual(sorted(SCALED), ["dagster-webserver", "perfectory-platform-identity", "perfectory-platform-listing-api"])
         for name, scaling in SCALED.items():
             self.assertEqual(set(scaling), {"min_tasks", "max_tasks", "cpu_target_percent"}, name)
             self.assertLessEqual(1, scaling["min_tasks"], name)
@@ -35,6 +36,8 @@ class CountFollowsTheLoad(unittest.TestCase):
             self.assertLess(0, scaling["cpu_target_percent"], name)
             self.assertLess(scaling["cpu_target_percent"], 100, name)
         self.assertNotIn("scaling", CONTRACT["dagster"]["services"]["daemon"], "a deployment has one daemon")
+        # The index lane writes the one engine its Cloud Map name finds: a second data API task would serve a stale index.
+        self.assertNotIn("scaling", CONTRACT["data_api"]["service"])
 
     def test_the_launch_checklist_names_only_what_launch_still_changes(self):
         launch = {path: wanted for path, wanted in CONTRACT["at_launch"].items() if path != "reason"}
@@ -51,6 +54,7 @@ class CountFollowsTheLoad(unittest.TestCase):
         scaled = body("local.scaled_services")
         self.assertIn("local.dagster.services", references(scaled))
         self.assertIn("local.identity_service.scaling", references(scaled))
+        self.assertIn("local.listing_api_service.scaling", references(scaled))
         target = body("aws_appautoscaling_target.service")
         self.assertEqual(target["for_each"], "${local.scaled_services}")
         self.assertEqual((target["service_namespace"], target["scalable_dimension"]), ("ecs", "ecs:service:DesiredCount"))
@@ -71,7 +75,8 @@ class CountFollowsTheLoad(unittest.TestCase):
     def test_a_scaled_service_leaves_its_count_to_application_auto_scaling(self):
         identity = body("aws_ecs_service.identity")
         self.assertEqual(identity["desired_count"], "${local.identity_service.scaling.min_tasks}")
-        for address in ("aws_ecs_service.identity", "aws_ecs_service.dagster"):
+        self.assertEqual(body("aws_ecs_service.listing_api")["desired_count"], "${local.listing_api_service.scaling.min_tasks}")
+        for address in ("aws_ecs_service.identity", "aws_ecs_service.dagster", "aws_ecs_service.listing_api"):
             [lifecycle] = body(address)["lifecycle"]
             self.assertEqual(lifecycle["ignore_changes"], ["${desired_count}"], address)
 
