@@ -7,12 +7,12 @@ use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 use serde_json::{json, Value};
 
 use super::{
-    export_changes, export_official_links, export_parcels, export_snapshot, newest_snapshot,
-    read_edition_parcels, stage_append, stage_crosswalk, stage_unit, AppendUnit, PolygonCounts,
-    APPEND_FILE, CHANGE_TABLE, CROSSWALK_TABLE, LINKS_FILE, PARCELS_FILE, POLYGON_GATE,
-    RECORDED_FILE, REQUESTS_FILE, SNAPSHOT_FILE,
+    export_changes, export_official_links, export_snapshot, newest_snapshot, read_edition_parcels,
+    stage_append, stage_crosswalk, stage_unit, write_append, AppendUnit, PolygonCounts,
+    APPEND_FILE, CHANGE_TABLE, CROSSWALK_TABLE, LINKS_FILE, POLYGON_GATE, RECORDED_FILE,
+    SNAPSHOT_FILE,
 };
-use crate::duckdb_parquet_stage::DuckDbParquetStage;
+use crate::{duckdb_parquet_stage::DuckDbParquetStage, legal_dong_code_change_stage::ChangeRow};
 
 fn contract(table: &str) -> anyhow::Result<&'static lakehouse_domain::LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
@@ -105,71 +105,6 @@ fn the_official_links_are_every_files_dated_links() -> anyhow::Result<()> {
 }
 
 #[test]
-fn each_parcel_request_is_answered_and_an_edition_not_loaded_is_named() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
-    stage.connection().execute_batch(
-        "CREATE TABLE parcels AS SELECT * FROM (VALUES
-           ('9999910100100010000', '1대', '\\x01'::BLOB, 'edition-1'),
-           ('9999910100100020000', '2전', '\\x02'::BLOB, 'edition-1'),
-           ('9999910100100030000', '3전', NULL, 'edition-1'),
-           ('9999910900100010000', '1대', '\\x03'::BLOB, 'edition-1'),
-           ('9999910200100010000', '1대', '\\x04'::BLOB, 'edition-2'),
-           ('9999910200100090000', '9대', '\\x05'::BLOB, 'edition-2'),
-           ('9999910300100020000', '2전', '\\x06'::BLOB, 'edition-2')
-         ) t(pnu, jibun, geometry_wkb, source_snapshot_id);",
-    )?;
-    std::fs::write(
-        directory.path().join(REQUESTS_FILE),
-        json!([
-            {"edition": "209901", "snapshot_id": "edition-1", "codes": ["9999910100"], "key": [], "lots_of": null},
-            {"edition": "209902", "snapshot_id": "edition-2", "codes": ["9999910200", "9999910300"], "key": [], "lots_of": 0},
-            {"edition": "209903", "snapshot_id": "edition-3", "codes": ["9999910200"], "key": [], "lots_of": null},
-            {"edition": "209902", "snapshot_id": "edition-2", "codes": [], "key": [], "lots_of": null},
-            {"edition": "209902", "snapshot_id": "edition-2", "codes": ["9999910200"], "key": [], "lots_of": 2}
-        ])
-        .to_string(),
-    )?;
-    let answers = export_parcels(&stage, "parcels", directory.path(), None)?;
-    let shape = answers
-        .iter()
-        .map(|answer| (answer.present, answer.file.is_some(), answer.rows))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        shape,
-        [
-            // The two parcels with a boundary under the code.
-            (true, true, 2),
-            // Only the 지번 the earlier edition held: lot 9 is left out.
-            (true, true, 2),
-            // Not loaded: named, not "no parcels".
-            (false, false, 0),
-            (true, false, 0),
-            // Bound by an edition that is not loaded: no 지번 is asked for.
-            (true, false, 0),
-        ]
-    );
-    let first = std::fs::read_to_string(
-        directory
-            .path()
-            .join(answers[0].file.as_deref().context("file")?),
-    )?;
-    let row: Value = serde_json::from_str(first.lines().next().context("line")?)?;
-    assert_eq!(
-        row,
-        json!({"pnu": "9999910100100010000", "jibun": "1대", "wkb": "AQ=="})
-    );
-    assert_eq!(
-        read(&directory.path().join(PARCELS_FILE))?[2],
-        json!({"present": false, "file": null, "rows": 0})
-    );
-    // A shadow run's one 시도: no code is under 98, so no parcel is read.
-    let shadow = export_parcels(&stage, "parcels", directory.path(), Some("98"))?;
-    assert!(shadow.iter().all(|answer| answer.file.is_none()));
-    Ok(())
-}
-
-#[test]
 fn the_rows_to_append_are_staged_by_their_load_unit_in_order() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
@@ -221,6 +156,72 @@ fn the_rows_to_append_are_staged_by_their_load_unit_in_order() -> anyhow::Result
         .join("\n"),
     )?;
     assert!(stage_append(&stage, changes, directory.path()).is_err());
+    Ok(())
+}
+
+#[test]
+fn the_rows_a_run_decides_are_written_in_load_order_and_staged_back() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let changes = contract(CHANGE_TABLE.as_str())?;
+    let at = chrono::DateTime::from_timestamp(4_070_908_800, 500).context("a time")?;
+    let row = |unit: &str, old: &str| ChangeRow {
+        change_key: format!("pair|x|{old}|9999910100"),
+        kind: "pair".to_owned(),
+        old_code: Some(old.to_owned()),
+        new_code: Some("9999910100".to_owned()),
+        level: Some("dong".to_owned()),
+        effective_date: Some("20990101".to_owned()),
+        source: "rule".to_owned(),
+        rule_verdict: None,
+        detail: None,
+        derivation_run_id: unit.to_owned(),
+        recorded_at_utc: at,
+    };
+    // Steward rows by decision file (their units' order), then the run's changes.
+    let steward = [
+        row("steward:b", "9999910200"),
+        row("steward:a", "9999910500"),
+        row("steward:b", "9999910600"),
+    ];
+    let lines = write_append(
+        directory.path(),
+        changes,
+        &steward,
+        &[row("run-2", "9999910300")],
+    )?;
+    assert_eq!(lines, 4);
+    let units = stage_append(&stage, changes, directory.path())?;
+    let unit = |unit: &str, steward, rows| AppendUnit {
+        unit: unit.to_owned(),
+        steward,
+        rows,
+    };
+    assert_eq!(
+        units,
+        [
+            unit("steward:a", true, 1),
+            unit("steward:b", true, 2),
+            unit("run-2", false, 1)
+        ]
+    );
+    stage_unit(&stage, changes, &units[1])?;
+    let staged: Vec<(String, Option<String>, i64)> = stage
+        .connection()
+        .prepare("SELECT old_code, rule_verdict, epoch_us(recorded_at_utc) FROM pair_unit")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    // The instant in whole seconds, as the table recorded it; a blank field stays null.
+    assert_eq!(
+        staged,
+        [
+            ("9999910200".to_owned(), None, 4_070_908_800_000_000),
+            ("9999910600".to_owned(), None, 4_070_908_800_000_000)
+        ]
+    );
+    // A run that decided nothing writes an empty file, which stages nothing.
+    assert_eq!(write_append(directory.path(), changes, &[], &[])?, 0);
+    assert!(stage_append(&stage, changes, directory.path())?.is_empty());
     Ok(())
 }
 

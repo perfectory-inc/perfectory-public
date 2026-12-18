@@ -2789,7 +2789,7 @@
         "reason": "V-World 토지고유번호 변경이력 (MK/30527), the collection half of the host job (W101e 2026-12-03, coordinator: S moves silver.parcel_number_change_history to Lakekeeper, so its collector moves to AWS in or before S). A handoff lane: it runs only while the host job is off (S's switch turns it off). Bronze only: every listed file content-addressed, a release the ledger holds (file number and provider update date, root ADR-0168) skipped, so it keeps no state of its own (state: ledger); the AWS load parcel_number_change_history_silver reads the objects and checks their shape. The V-World login is the edition lane's slot (perfectory-platform/source/vworld-dataset-login, coordinator 2026-12-03)."
       },
       "lineage_stewardship": {
-        "$comment": "Root ADR-0635 (W121): the 법정동 pairing, the crosswalk build and the pairing's steward lists (STEPS=pairing), each step the publisher's own command or the pairing rules as plain Python; the derive, the fold and the queue are lineage_derive's (coordinator 2026-12-03). xlarge: the whole cycle's host peak was 7.1 GB (2026-11-26, journal, read-only). The pairing's first runs (2026-12-18, one 시도 shadows d74fecaa at 16 GB and 9c11ed03 at 30 GB) were killed in the Rust validate: each abolished code held its own copy of its edition pair's land sets; one shared copy per pair since. DuckDB itself held 9.3 of its 9.7 GB (its statement metrics). It reads the editions the collector accepted.",
+        "$comment": "Root ADR-0635 (W121): the 법정동 pairing, the crosswalk build and the pairing's steward lists (STEPS=pairing), each step the publisher's own command (the pairing rules are the publisher's, SSOT 25); the derive, the fold and the queue are lineage_derive's (coordinator 2026-12-03). xlarge: the whole cycle's host peak was 7.1 GB (2026-11-26, journal, read-only). The pairing's first runs (2026-12-18, one 시도 shadows d74fecaa at 16 GB and 9c11ed03 at 30 GB) were killed in the Rust validate: each abolished code held its own copy of its edition pair's land sets; one shared copy per pair since, and the shadow 50bc492d peaked at 11.0 GB. It reads the editions the collector accepted.",
         "role": "lineage-stewardship",
         "command": "run-lineage-stewardship",
         "size": "xlarge",
@@ -2798,9 +2798,6 @@
         "secrets": [],
         "environment": {
           "STEPS": "pairing"
-        },
-        "platform_files": {
-          "PAIRING_RULES": "infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"
         },
         "work_dirs": [],
         "write_prefixes": [],
