@@ -198,7 +198,7 @@ def cloudfront_totals(services: dict[str, dict], hours: list[int], now: datetime
     for page in cloudwatch.get_paginator("get_metric_data").paginate(
             MetricDataQueries=queries, StartTime=now - datetime.timedelta(hours=max(hours)), EndTime=now):
         for result in page["MetricDataResults"]:
-            series.setdefault(result["Id"], {}).update(zip(result["Timestamps"], result["Values"]))
+            series.setdefault(result["Id"], {}).update(zip(result["Timestamps"], result["Values"], strict=True))
     totals = {}
     for index, name in enumerate(sorted(distributions)):
         requests, rates = series.get(f"r{index}", {}), series.get(f"e{index}", {})
