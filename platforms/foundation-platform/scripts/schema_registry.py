@@ -70,6 +70,7 @@ WIRE_STRING_ALLOWED = (
     ":(exclude)platforms/foundation-platform/contracts/schema-registry/**",
     # The registry's subjects are declared in their lanes' definitions (root ADR-0418).
     ":(exclude)platforms/foundation-platform/definitions/**",
+    ":(exclude)platforms/foundation-platform/datasets/**",
     ":(exclude)platforms/foundation-platform/contracts/by-pnu-documents/**",
     ":(exclude)*.generated.ts",
     ":(exclude)platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/host_document_schemas.rs",

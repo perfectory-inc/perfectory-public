@@ -21,6 +21,7 @@ COPY Cargo.toml /platform/Cargo.toml
 COPY crates /platform/crates
 COPY services /platform/services
 COPY infra/lakehouse/contracts /platform/infra/lakehouse/contracts
+COPY datasets /platform/datasets
 COPY contracts/schema-registry /platform/contracts/schema-registry
 COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.json
 COPY config/search-index.contract.json /platform/config/search-index.contract.json
@@ -65,6 +66,7 @@ COPY config /opt/foundation-platform/current/config
 COPY definitions /opt/foundation-platform/current/definitions
 COPY contracts /opt/foundation-platform/current/contracts
 COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/contracts
+COPY datasets /opt/foundation-platform/current/datasets
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
 # A load lane holds its tables to their data contracts with the quality job's own evaluation and its retry
 # (aws/collect_lane.py contract_checks, W109f).

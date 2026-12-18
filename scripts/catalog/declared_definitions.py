@@ -46,6 +46,10 @@ MAP = "docs/data-pipeline-map.md"
 ENDPOINTS = "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
 EXAMPLE = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json"
 DEFINITIONS = "platforms/foundation-platform/definitions"
+# A dataset is a folder (repo overhaul v3): its definition is the folder's dataset.definition.json, its group the
+# file's `group`.
+DATASETS = "platforms/foundation-platform/datasets"
+DATASET_FILE = "dataset.definition.json"
 LANE_INDEX = "platforms/foundation-platform/config/by-pnu-lane-index.v1.json"
 NAMING = "platforms/foundation-platform/config/naming.contract.json"
 # What the Lakekeeper catalog holds (root ADR-0624 §2, ADR-0626 §9): the tables of the components that have
@@ -883,18 +887,30 @@ def write_definitions(directory, platform, definitions):
             dump({"$schema": SCHEMA, **definition}), encoding="utf-8", newline="\n")
 
 
+def definition_files(root):
+    """{group: path} of every group's definition file under `root`: `<group>.definition.json` in DEFINITIONS and each
+    dataset folder's DATASET_FILE, named by its `group`."""
+    files = {path.name[: -len(SUFFIX)]: path for path in sorted((root / DEFINITIONS).glob(f"*{SUFFIX}"))
+             if path.name != PLATFORM_FILE}
+    for path in sorted((root / DATASETS).rglob(DATASET_FILE)):
+        group = read_json(path).get("group")
+        if not group or group in files:
+            raise DefinitionError(f"{path.relative_to(root).as_posix()}: group {group!r} is missing or another file's too")
+        files[group] = path
+    # In file name order, as the flat directory read them: the generated artifacts list items in this order.
+    return dict(sorted(files.items(), key=lambda item: item[0] + SUFFIX))
+
+
 def read_definitions(directory):
     """The platform file and every group's definition: the definition files, then one per HUB family
     lane (`family_definitions`) from the family files of the same tree."""
     platform = read_json(directory / PLATFORM_FILE)
     definitions = {}
-    for path in sorted(directory.glob(f"*{SUFFIX}")):
-        if path.name == PLATFORM_FILE:
-            continue
+    root = directory.parents[len(pathlib.PurePosixPath(DEFINITIONS).parts) - 1]
+    for group, path in definition_files(root).items():
         definition = read_json(path)
         definition.pop("$schema", None)
-        definitions[path.name[: -len(SUFFIX)]] = definition
-    root = directory.parents[len(pathlib.PurePosixPath(DEFINITIONS).parts) - 1]
+        definitions[group] = definition
     for group, definition in family_definitions(root / FAMILY_CONTRACTS).items():
         if group in definitions:
             raise DefinitionError(f"{group}{SUFFIX}: a HUB family lane's definition is derived from its family "
@@ -1100,7 +1116,7 @@ def with_generated(paths):
     paths = set(paths)
     generator = ("scripts/catalog/declared_definitions.py", "scripts/catalog/definition.v1.schema.json", AWS,
                  LISTING)
-    if any(path.startswith((DEFINITIONS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
+    if any(path.startswith((DEFINITIONS + "/", DATASETS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
         paths |= set(GENERATED)
     return paths
 
@@ -1118,11 +1134,11 @@ def check(root):
     problems = [f"{path}: generated from {DEFINITIONS} (root ADR-0418); remove it from git: git rm --cached {path}"
                 for path in tracked(root, GENERATED)]
     problems += naming_problems(root, {path: json.loads(text) for path, text in files.items() if path in (NAMING, GRAPH, R2)})
-    for path in sorted((root / DEFINITIONS).glob(f"*{SUFFIX}")):
+    for path in definition_files(root).values():
         for node in read_json(path).get("assets", []):
             written = [field for field in TABLE_FIELDS if field in node]
             if node.get("type") in TABLE_TYPES and written:
-                problems.append(f"{DEFINITIONS}/{path.name}: {node['id']} writes {written}; a table node's name is its "
+                problems.append(f"{path.relative_to(root).as_posix()}: {node['id']} writes {written}; a table node's name is its "
                                 "data contract's, filled from the contract artifact (SSOT item 6): delete them")
     for path, text in files.items():
         target = root / path
@@ -1136,10 +1152,11 @@ def _git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=True).stdout
 
 
-def _files(root, rev, directory, pattern="*"):
+def _files(root, rev, directory, pattern="*", recursive=False):
     """{name: bytes} of the files directly in `directory` at `rev`, read by one `git cat-file --batch`:
     a `git show` per file made the schema-registry guard 22 s on CI (budget 15 s)."""
-    listed = subprocess.run(["git", "-C", str(root), "ls-tree", f"{rev}:{directory}"], capture_output=True, check=False)
+    listed = subprocess.run(["git", "-C", str(root), "ls-tree", *(["-r"] if recursive else []), f"{rev}:{directory}"],
+                            capture_output=True, check=False)
     blobs = [(fields.split()[2], name) for fields, name in
              (line.split("\t", 1) for line in listed.stdout.decode().splitlines()) if fields.split()[1] == "blob" and pathlib.PurePosixPath(name).match(pattern)]
     if not blobs:
@@ -1175,6 +1192,9 @@ def show(root, rev, path):
         directory.mkdir(parents=True)
         for name, data in _files(root, rev, DEFINITIONS).items():
             (directory / name).write_bytes(data)
+        for name, data in _files(root, rev, DATASETS, DATASET_FILE, recursive=True).items():
+            (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
+            (tree / DATASETS / name).write_bytes(data)
         family = tree / FAMILY_CONTRACTS
         family.mkdir(parents=True)
         for name, data in _files(root, rev, FAMILY_CONTRACTS, FAMILY_GLOB).items():

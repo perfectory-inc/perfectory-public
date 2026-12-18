@@ -339,6 +339,7 @@
         "platforms/foundation-platform/scripts/ops/internal_http.py",
         "scripts/verify/foundation-dagster-aws.sh",
         "platforms/foundation-platform/definitions/**",
+        "platforms/foundation-platform/datasets/**",
         "platforms/foundation-platform/contracts/data/**",
         "platforms/foundation-platform/orchestration/dagster/**",
         "platforms/foundation-platform/orchestration/tests/**"
@@ -393,6 +394,7 @@
       "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. The reconciler's test reads the Lakekeeper declaration generated from the definitions (2026-12-03: a refused name stopped every aws-apply), so a definition change selects the publisher.",
       "foundation-outbox-publisher": [
         "platforms/foundation-platform/definitions",
+        "platforms/foundation-platform/datasets",
         "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
       ]
     }
@@ -827,6 +829,7 @@
         "name": "declared-definitions-reproduce-artifacts-self-test",
         "paths": [
           "platforms/foundation-platform/definitions/**",
+          "platforms/foundation-platform/datasets/**",
           "scripts/catalog/declared_definitions.py",
           "scripts/catalog/definition.v1.schema.json",
           "platforms/foundation-platform/orchestration/jobs.v1.json",
