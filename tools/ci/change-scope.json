@@ -807,7 +807,6 @@
           "**/*.py",
           ".shellcheckrc",
           "ruff.toml",
-          "tools/ci/lint-baseline.json",
           "aqua.yaml",
           "aqua-checksums.json"
         ]
