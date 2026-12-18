@@ -1,6 +1,7 @@
-//! The list's filter (root ADR-0658 slice 5): CQL2 in its JSON encoding, Basic CQL2 and `in`, over
-//! the properties the contract marks `x-listing.filter` and the place attributes of the filter
-//! catalog's `places` section (root ADR-0655 decision 4), and no other. Each queryable has one owner:
+//! The list's filter (root ADR-0658 slice 5): CQL2 in its JSON encoding, over its queryables alone.
+//!
+//! Basic CQL2 and `in`, over the properties the contract marks `x-listing.filter` and the place
+//! attributes of the filter catalog's `places` section (root ADR-0655 decision 4). Each queryable has one owner:
 //! a listing property is read from the listing's document, a place attribute from its place's row of
 //! `gold.place_filter_attribute` (its `x-filter.column`). A place attribute whose `x-filter.op` is
 //! `prefix` takes CQL2 `like` with a pattern of digits and a final `%`, and no other `like`.
@@ -358,13 +359,10 @@ fn property_of(value: &Value, names: &BTreeMap<String, Queryable>) -> Result<Que
     let name = value["property"]
         .as_str()
         .ok_or("the first argument is a {\"property\": name}")?;
-    if let Some(queryable) = names.get(name) {
-        Ok(queryable.clone())
-    } else {
-        Err(format!(
-            "{name} is not a queryable (GET /v1/listings/queryables)"
-        ))
-    }
+    names
+        .get(name)
+        .cloned()
+        .ok_or_else(|| format!("{name} is not a queryable (GET /v1/listings/queryables)"))
 }
 
 /// A string, number or boolean.

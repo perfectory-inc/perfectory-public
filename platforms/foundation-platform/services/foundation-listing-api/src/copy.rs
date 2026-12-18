@@ -216,7 +216,7 @@ impl ListingCopy {
                     self.work.clone(),
                     self.places.clone(),
                 );
-                tokio::task::spawn_blocking(move || build(&read, &work, heads, places)).await??
+                tokio::task::spawn_blocking(move || build(&read, &work, heads, &places)).await??
             } else {
                 Arc::default()
             };
@@ -237,7 +237,7 @@ fn build(
     read: &LakehouseRead,
     work: &std::path::Path,
     heads: Heads,
-    places: Places,
+    places: &Places,
 ) -> anyhow::Result<Arc<[Arc<Listed>]>> {
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, read)?;
     let connection = stage.connection();
@@ -276,7 +276,7 @@ fn build(
         BTreeMap::new()
     };
     let attributes = match heads.attributes {
-        Some(head) => place_rows(connection, &places, head)?,
+        Some(head) => place_rows(connection, places, head)?,
         None => BTreeMap::new(),
     };
     rows.into_iter()

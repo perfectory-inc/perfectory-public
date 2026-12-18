@@ -21,6 +21,9 @@ inputs=(
   "platforms/foundation-platform/config/aws-platform.contract.json"
   "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
   "platforms/foundation-platform/config/listing.contract.json"
+  # The place attributes the listing filters take (LISTING_FILTERS) and the 지목 table their chips name.
+  "platforms/foundation-platform/config/filter-catalog.contract.json"
+  "platforms/foundation-platform/config/land-categories.contract.json"
   # Where a runtime spells a bucket (BUCKET_SPELLINGS, SSOT item 40).
   "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs"
   "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
