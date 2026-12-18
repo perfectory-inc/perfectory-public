@@ -108,9 +108,6 @@ import source_read_checks  # noqa: E402
 import task_lane  # noqa: E402
 import tile_lane  # noqa: E402
 
-# The acceptance gates' list reader (root ADR-0647), beside the contracts it reads; appended, so no module of the jobs
-# directory shadows one of this location's.
-sys.path.append(str(HERE.parents[2] / "infra" / "lakehouse" / "spark" / "jobs"))
 import acceptance_gates  # noqa: E402
 
 GROUP = "collect"

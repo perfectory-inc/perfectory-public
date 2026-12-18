@@ -137,10 +137,11 @@ def publish(files: dict[str, str], now: datetime, previous: dict | None) -> tupl
 # Layout and write amplification (root ADR-0314 §3, §4). A table its readers prune by key is one
 # whose contract writes it range-distributed by its sort order: the leading sort column is its
 # cluster key. The layout measure is the one lakehouse_maintenance re-sorts a table on (root
-# ADR-0344 §5), loaded from beside this script in the release tree; both bounds are acceptance gates,
+# ADR-0344 §5), table_layout.py beside this script; both bounds are acceptance gates,
 # their numbers and reasons in contracts/acceptance-gates.contract.json (root ADR-0647).
 CONTRACTS = "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-sys.path.append(str(Path(__file__).resolve().parents[2] / "infra/lakehouse/spark/jobs"))
+sys.path.append(str(Path(__file__).resolve().parent))
+sys.path.append(str(Path(__file__).resolve().parents[2] / "orchestration/dagster"))
 import acceptance_gates  # noqa: E402
 import table_layout  # noqa: E402
 

@@ -1,6 +1,6 @@
 """The acceptance gates' numbers, read from their one list (root ADR-0647).
 
-`contracts/acceptance-gates.contract.json` declares every bound that accepts or refuses data as one ODCS v3.1.0
+`infra/lakehouse/contracts/acceptance-gates.contract.json` declares every bound that accepts or refuses data as one ODCS v3.1.0
 DataQuality entry: what the gate measures, its numbers, each number's unit and reason. A gate's code asks this
 module for its numbers by the gate's id and never writes one itself; scripts/guard/acceptance-gates-come-from-the-list.sh
 refuses a bound written as a number in a gate's code. The gate is still judged where it runs, before anything is
@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = "foundation-platform.acceptance_gates.v1"
-PATH = Path(__file__).resolve().parents[2] / "contracts" / "acceptance-gates.contract.json"
+PATH = Path(__file__).resolve().parents[2] / "infra" / "lakehouse" / "contracts" / "acceptance-gates.contract.json"
 # ODCS v3.1.0 DataQualityOperators, the ones that compare a measured number with one bound.
 OPERATORS = {
     "mustBeLessThan": (operator.lt, "<"),

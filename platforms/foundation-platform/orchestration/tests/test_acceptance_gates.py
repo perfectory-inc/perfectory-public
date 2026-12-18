@@ -2,8 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 
-JOBS_DIR = Path(__file__).resolve().parents[1] / "jobs"
-sys.path.insert(0, str(JOBS_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dagster"))
 
 import acceptance_gates  # noqa: E402
 
