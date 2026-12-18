@@ -93,6 +93,7 @@ jobs:
           set -euo pipefail
           if [ "$AFFECTED" = true ]; then
             python3 scripts/ci/test_foundation_ci_scope.py
+            python3 scripts/ci/test_dagster_defs_diff.py
             python3 scripts/ci/test_foundation_postgres_production_shape.py
             python3 scripts/ci/test_production_shape_fetch.py
             python3 scripts/ci/test_parcel_promotions_check.py
