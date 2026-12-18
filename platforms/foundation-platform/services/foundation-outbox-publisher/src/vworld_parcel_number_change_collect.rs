@@ -32,7 +32,7 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_PARCEL_NUMBER_CHANGE";
 const SUMMARY: &str = "vworld-parcel-number-change-json";
 /// The source contract: the dataset, its expected listing and its file patterns.
 const CONTRACT_JSON: &str = include_str!(
-    "../../../infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json"
+    "../../../datasets/gold/lineage-stewardship/vworld-parcel-number-change-history.contract.json"
 );
 
 /// `collect-vworld-parcel-number-change`.
