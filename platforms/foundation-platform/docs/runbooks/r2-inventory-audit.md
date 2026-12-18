@@ -27,7 +27,8 @@ Cloudflare R2 bucket의 현재 object를 읽기 전용으로 수집한 뒤 Found
 | `control/evidence/` | `control_evidence` | `keep` | 운영 증거. 지우지 않는다 |
 | by-PNU 서빙 키(manifest·base 객체·patch 객체·교체된 manifest 이력, pack 레인 manifest·이력) | `*_by_pnu_serving_*` | `keep` | `r2_layout::by_pnu` 가 알아보는 키 (루트 ADR-0147·0141·0190) |
 | `gold/vector-tiles/artifacts/`, `gold/vector-tiles/manifests/`, `gold/vector-tiles/releases/` | `runtime_spatial_artifact` | `keep` | 불변 공간 산출물·manifest |
-| `gold/v<숫자>/…`, `gold/parcel-marker-anchor-pbf/`, `gold/parcel-marker-anchor-aggregate-pbf/`, `gold/parcel-marker-anchor-runtime/`, `gold/parcel-marker-anchors/`(`artifacts/` 포함, 앵커 파이프라인은 루트 ADR-0413 으로 은퇴) | `legacy_gold_artifact` | `review` | 옛 Gold 배치. **보호 대상이 아니다** — 아래 "보호되는 것과 아닌 것" |
+| `gold/parcel-marker-anchor-pbf/`, `gold/parcel-marker-anchor-aggregate-pbf/`, `gold/parcel-marker-anchor-runtime/`, `gold/parcel-marker-anchors/`(`artifacts/` 포함) | `retired_parcel_marker_anchor_artifact` | `delete_candidate` | 앵커 파이프라인·읽는 곳·Postgres 표가 모두 은퇴했다(루트 ADR-0413, ADR-0658 조각 5). 읽는 곳이 없다 |
+| `gold/v<숫자>/…` | `legacy_gold_artifact` | `review` | 옛 Gold 배치. **보호 대상이 아니다** — 아래 "보호되는 것과 아닌 것" |
 | `work/` | `work_artifact` | `keep` | 한 번의 실행의 작업 공간(Silver 레인의 Bronze 객체 하나의 부분), work/ 관리 규칙으로 만료(루트 ADR-0626 §6-1). 2026-11-28 까지는 `silver-handoff/` |
 | `media/display|received/sha256/<hex>.<ext>`, `media/document/sha256/<hex>.pdf`, `media/rendition/ladder=<n>/…` | `media_object` | `keep` | 미디어 저장소 하나의 꼴(루트 ADR-0626 §6-1) |
 | `bronze/source=*/ingest_date=*/run_id=*/partition=*` | `legacy_date_partitioned_bronze` | `review` | legacy date-partitioned Bronze object; migrate before deletion |
@@ -229,7 +230,7 @@ manifest 의 모든 키에 대해 다음을 거부하고, 하나라도 걸리면
 - 날짜 분할 Bronze 인데 classification 이 `legacy_date_partitioned_bronze` 가 아닌 항목
 - 허용 prefix 밖의 키(`EXECUTE=true` 에는 허용 prefix 가 필수, dry-run 은 주었을 때만 검사)
 
-**보호되지 않는 것:** audit 가 `review` 로 두는 나머지 — `gold/v<숫자>/…` 와 옛 `gold/parcel-marker-anchor*` 배치
+**보호되지 않는 것:** audit 가 `review` 로 두는 나머지 — `gold/v<숫자>/…`
 (`legacy_gold_artifact`), `unknown`(예: `gold/vector-tiles/runtime-manifest.json`), 날짜 분할 Bronze. 이 키들은
 audit 의 후보 파일에는 들어가지 않지만, manifest 에 `delete_candidate` 로 적혀 있으면 삭제 명령은 지운다(테스트
 `delete_plan_allows_explicitly_audited_legacy_spatial_layouts` 가 `gold/v1/…` 삭제 허용을 고정한다). 그래서 운영자는:

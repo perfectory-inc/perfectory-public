@@ -407,15 +407,21 @@ mod tests {
 
     #[test]
     fn delete_plan_allows_explicitly_audited_legacy_spatial_layouts() -> anyhow::Result<()> {
+        assert_delete_candidate_object(
+            &candidate("gold/v1/parcels/0/0/0.pbf", "legacy_gold_artifact"),
+            &[],
+        )?;
         for key in [
-            "gold/v1/parcels/0/0/0.pbf",
             "gold/parcel-marker-anchor-pbf/legacy/manifest.json",
             "gold/parcel-marker-anchor-aggregate-pbf/legacy/manifest.json",
             "gold/parcel-marker-anchor-runtime/legacy/manifest.json",
             "gold/parcel-marker-anchors/legacy/manifest.json",
             "gold/parcel-marker-anchors/artifacts/018f0000-0000-7000-8000-000000000003/manifest.json",
         ] {
-            assert_delete_candidate_object(&candidate(key, "legacy_gold_artifact"), &[])?;
+            assert_delete_candidate_object(
+                &candidate(key, "retired_parcel_marker_anchor_artifact"),
+                &[],
+            )?;
         }
         Ok(())
     }

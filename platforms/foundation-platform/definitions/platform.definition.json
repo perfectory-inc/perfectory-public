@@ -1322,7 +1322,6 @@
       "serving-lineage-stewardship",
       "serving-normalization",
       "serving-outbox",
-      "serving-parcel-marker",
       "serving-publication",
       "serving-spatial-schema",
       "serving-tile-artifact",
