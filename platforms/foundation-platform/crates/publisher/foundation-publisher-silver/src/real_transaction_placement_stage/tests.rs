@@ -67,6 +67,7 @@ pub struct Deal {
     pub amount: i64,
     pub land: f64,
     pub building: Option<f64>,
+    pub name: Option<String>,
     pub cancelled: bool,
 }
 
@@ -81,6 +82,7 @@ impl Deal {
             amount: 50000,
             land: 1000.0,
             building: Some(500.0),
+            name: None,
             cancelled: false,
         }
     }
@@ -101,6 +103,10 @@ impl Deal {
         let building = self
             .building
             .map_or_else(|| "NULL".to_owned(), |b| format!("{b:?}"));
+        let name = self
+            .name
+            .as_ref()
+            .map_or_else(|| "NULL".to_owned(), |n| format!("'{n}'"));
         let cancel_date = if self.cancelled {
             "DATE '2098-04-01'"
         } else {
@@ -108,7 +114,7 @@ impl Deal {
         };
         format!(
             "('{dataset}', '{ym}', '{key}', DATE '{day}', {amount}, NULL, NULL, NULL, '{address}', '{jibun}', \
-             '{bonbun}', '{bubun}', '일반', '공장', NULL, {building}, 'total_floor', {land:?}, 'plottage', NULL, \
+             '{bonbun}', '{bubun}', '일반', '공장', {name}, {building}, 'total_floor', {land:?}, 'plottage', NULL, \
              2001, '계획관리', NULL, NULL, '중개거래', {cancelled}, {cancel_date})",
             dataset = self.dataset,
             ym = self.day.get(..7).unwrap_or_default().replace('-', ""),
@@ -123,7 +129,7 @@ impl Deal {
 }
 
 /// The tables `place` reads: `deals`, the code pairs, the snapshot, the served `parcels` and their
-/// `land`, `ownership` rows; no titles, no 토지이동이력, no 부속지번 and no lineage.
+/// `land`, `ownership` rows; no titles, no 토지이동이력, no 부속지번, no housing projects and no lineage.
 pub fn inputs(
     deals: &[String],
     pairs: &[(&str, &str)],
@@ -165,6 +171,7 @@ pub fn inputs(
            erased_at VARCHAR); \
          CREATE TABLE titles (pnu VARCHAR, approval_year INTEGER, floor_area_m2 DOUBLE); \
          CREATE TABLE sub_parcels (mgmt_key VARCHAR, pnu VARCHAR, sub_pnu VARCHAR); \
+         CREATE TABLE permits (mgmt_key VARCHAR, pnu VARCHAR, cmplx_nm VARCHAR); \
          CREATE TABLE ownership (pnu VARCHAR, ownership_changed_on VARCHAR, ownership_change_reason VARCHAR); \
          INSERT INTO ownership {ownership}; \
          CREATE TABLE lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, grade VARCHAR, \
@@ -598,5 +605,87 @@ fn a_register_ahead_of_the_served_edition_is_read_on_the_served_parcels() -> any
     assert_eq!(on.len(), 3);
     assert!(on.iter().all(|p| p.starts_with(OLD)), "{on:?}");
     assert!(on.contains(&other) && on.contains(&pick));
+    Ok(())
+}
+
+/// `(row_key, pnu, place_complex_key, place_complex_via)` of one placed row.
+type Linked = (String, Option<String>, Option<String>, Option<String>);
+
+/// An apartment deal no parcel takes is linked to its 주택인허가 project by the first exact key that
+/// names any, only when it names one (root ADR-0662): evidence, never a place.
+#[test]
+fn an_apartment_deal_no_parcel_takes_is_linked_to_the_one_project_an_exact_key_names(
+) -> anyhow::Result<()> {
+    let apartment = |key: &str, address: &str, jibun: &str, name: &str| {
+        let mut deal = Deal::new(key, address, jibun, "2098-03-10");
+        deal.dataset = "real_transaction_apartment_trade".to_owned();
+        deal.name = Some(name.to_owned());
+        deal.row()
+    };
+    let served = pnu(OLD, 1, 0);
+    let deals = [
+        // The lot is the project's 대표지번.
+        apartment("k-1", OLD_NAME, "500", "아무 이름"),
+        // The same lot and name under the other 법정동 of the 시군구 (a block lot).
+        apartment("k-2", OTHER_NAME, "600", "합성 힐스 아파트"),
+        // No lot: the 법정동 and the name.
+        apartment("k-3", OLD_NAME, "", "합성파크"),
+        // No lot, a name of one 법정동 of the 시군구, another than the deal's.
+        apartment("k-4", OTHER_NAME, "", "합성타워"),
+        // The 법정동 and name name two projects: none.
+        apartment("k-5", OLD_NAME, "", "합성자이"),
+        // A name of two 법정동s of the 시군구, neither the deal's: none.
+        apartment("k-6", OTHER_NAME, "", "합성푸르지오"),
+        // On a served parcel: placed, not asked.
+        apartment("k-7", OLD_NAME, "1", "합성마을"),
+        // Not an apartment: not asked.
+        deal("k-8", OLD_NAME, "500", "2098-03-10", 1000.0),
+    ];
+    // `inputs` builds `land` from VALUES, so it takes one row.
+    let land = [(served.clone(), "대", 1000.0)];
+    let connection = inputs(&deals, &[], std::slice::from_ref(&served), &land, &[])?;
+    connection.execute_batch(&format!(
+        "INSERT INTO permits VALUES ('p-1', '{p1}', '합성마을(1단지)'), ('p-2', '{p2}', '합성힐스'), \
+           ('p-3', '{p3}', '합성파크'), ('p-4', '{p4}', '합성타워'), ('p-5a', '{p5a}', '합성자이'), \
+           ('p-5b', '{p5b}', '합성 자이'), ('p-6a', '{p6a}', '합성푸르지오'), ('p-6b', '{p6b}', '합성푸르지오'), \
+           ('p-7', '{served}', '합성마을');",
+        p1 = pnu(OLD, 500, 0),
+        p2 = pnu(OLD, 600, 0),
+        p3 = pnu(OLD, 700, 0),
+        p4 = pnu(OLD, 800, 0),
+        p5a = pnu(OLD, 900, 0),
+        p5b = pnu(OLD, 901, 0),
+        p6a = pnu(OLD, 950, 0),
+        p6b = pnu(NEW, 950, 0),
+    ))?;
+    let counts = place(&connection, &inference(false))?;
+    assert_eq!(counts.complex_linked, 4);
+    let rows: Vec<Linked> = connection
+        .prepare(
+            "SELECT row_key, pnu, place_complex_key, place_complex_via FROM placed ORDER BY row_key",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+        .collect::<Result<_, _>>()?;
+    let linked = |key: &str, project: Option<&str>, via: Option<&str>, on: Option<&str>| {
+        (
+            key.to_owned(),
+            on.map(str::to_owned),
+            project.map(str::to_owned),
+            via.map(str::to_owned),
+        )
+    };
+    assert_eq!(
+        rows,
+        [
+            linked("k-1", Some("p-1"), Some("lot"), None),
+            linked("k-2", Some("p-2"), Some("district_lot_name"), None),
+            linked("k-3", Some("p-3"), Some("dong_name"), None),
+            linked("k-4", Some("p-4"), Some("district_name"), None),
+            linked("k-5", None, None, None),
+            linked("k-6", None, None, None),
+            linked("k-7", None, None, Some(served.as_str())),
+            linked("k-8", None, None, None),
+        ]
+    );
     Ok(())
 }

@@ -122,6 +122,7 @@ customProperties:
       - "gold.place_id_bridge"
       - "silver.building_register_sub_parcel"
       - "silver.building_register_title"
+      - "silver.housing_permit_act_outline"
       - "silver.land_characteristic"
       - "silver.land_ownership"
       - "silver.land_transfer_history"

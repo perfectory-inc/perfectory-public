@@ -4,6 +4,8 @@
 -- - a masked lot takes the scoring's rows (`inferred`, root ADR-0662): a linked deal its one parcel (a
 --   bundle's every parcel), a deal no candidate links each listed candidate's, every row with its tier,
 --   the accuracy its probability band measured (or that the band is unmeasured), a bundle's parcels and the days its area and zone are of;
+-- - an apartment deal no parcel takes keeps the 주택인허가 project an exact key linked it to
+--   (`complex_links`: place_complex_key, place_complex_via), evidence only;
 -- - a deal on a current parcel stays there (`attached_via` NULL); one on a retired parcel follows the
 --   lineage (`carry`: successor_pnu, source_pnu, hop, path, walked by `lineage_carry` over the official
 --   1:1 links only; a split or merge carries nothing, root ADR-0645 §5) to every current successor; one
@@ -13,8 +15,10 @@ WITH linked AS (
   SELECT r.* EXCLUDE (pnu, place_identity_grade),
          coalesce(r.pnu, i.pnu) AS pnu,
          coalesce(i.place_identity_grade, r.place_identity_grade) AS place_identity_grade,
-         i.place_tier, i.place_accuracy, i.place_accuracy_state, i.place_lots, i.place_area_as_of, i.place_zone_as_of
+         i.place_tier, i.place_accuracy, i.place_accuracy_state, i.place_lots, i.place_area_as_of, i.place_zone_as_of,
+         c.place_complex_key, c.place_complex_via
   FROM resolved r LEFT JOIN inferred i ON i.row_id = r.row_id
+  LEFT JOIN complex_links c ON c.row_id = r.row_id
 ),
 sales AS (
   SELECT * EXCLUDE (pnu, pnu_candidate), coalesce(pnu, pnu_candidate) AS source_pnu FROM linked

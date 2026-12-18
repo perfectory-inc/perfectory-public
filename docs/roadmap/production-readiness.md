@@ -255,6 +255,7 @@ last_reviewed: 2026-11-07
 | 건물 | 호별 전유·공용 면적 (`silver.building_register_unit_area`) | `building` | — | 화면 |
 | 건물 | 주택인허가 기본개요 (`silver.housing_permit_basis_outline`) | `parcel-building-permits` | — | 화면 |
 | 건물 | 세대별 기준일 공시가격 (`silver.unit_official_price`) | `building`<br>`unit-price` | — | 화면 |
+| 건물 | 주택인허가 행위개요 (`silver.housing_permit_act_outline`) | `parcel-real-transaction (꺼짐)` | — | 길 있음·꺼짐 |
 | 건물 | 건축인허가 지역지구구역 (`silver.building_permit_district_zone`) | — | — | 없음 |
 | 건물 | 건축인허가 전유공용면적 (`silver.building_permit_exclusive_common_area`) | — | — | 없음 |
 | 건물 | 건축인허가 주택유형 (`silver.building_permit_housing_type`) | — | — | 없음 |
@@ -262,7 +263,6 @@ last_reviewed: 2026-11-07
 | 건물 | 건축인허가 오수정화시설 (`silver.building_permit_sewage_facility`) | — | — | 없음 |
 | 건물 | 건축인허가 호별전유공용면적 (`silver.building_permit_unit_exclusive_common_area`) | — | — | 없음 |
 | 건물 | 건축인허가 호별개요 (`silver.building_permit_unit_outline`) | — | — | 없음 |
-| 건물 | 주택인허가 행위개요 (`silver.housing_permit_act_outline`) | — | — | 없음 |
 | 건물 | 주택인허가 행위호전유공용면적 (`silver.housing_permit_act_unit_exclusive_common_area`) | — | — | 없음 |
 | 건물 | 주택인허가 부대시설 (`silver.housing_permit_ancillary_facility`) | — | — | 없음 |
 | 건물 | 주택인허가 부설주차장 (`silver.housing_permit_annex_parking`) | — | — | 없음 |

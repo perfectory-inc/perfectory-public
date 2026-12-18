@@ -122,6 +122,7 @@ fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Res
         (TEST.pnu_query("ownership"), "rt_ownership", 0),
         (TEST.pnu_query("land_history"), "rt_land_history", 0),
         (TEST.pnu_query("sub_parcels"), "rt_sub_parcels", 0),
+        (TEST.pnu_query("permits"), "rt_permits", 0),
     ] {
         assert_eq!(
             spool_by_part(&connection, &query, name, "", &dir_text)?,

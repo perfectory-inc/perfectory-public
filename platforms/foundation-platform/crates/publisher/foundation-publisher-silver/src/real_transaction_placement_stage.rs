@@ -60,6 +60,19 @@ pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_st
 /// The lineage's run markers, read with it (`current_lineage`).
 pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
+/// The HUB family lane whose table is the 주택인허가 행위개요: each housing project's 단지명 and
+/// 대표지번, which an apartment deal no parcel takes is linked to (`complex.sql`, root ADR-0662).
+const PERMIT_LANE: &str = "housing-permit-act-outline";
+
+/// The 주택인허가 행위개요 table, [`PERMIT_LANE`]'s. When the family files cannot be read it is the
+/// lane id, a name nothing pins, so the read fails rather than skips (the contract tests refuse the
+/// files first).
+#[must_use]
+pub fn permit_source() -> &'static str {
+    lakehouse_domain::hub_family_lane_by_id(PERMIT_LANE)
+        .map_or(PERMIT_LANE, |lane| lane.table.table_name.as_str())
+}
+
 /// The PNU-keyed inputs and the tables `place` reads them as.
 pub const PNU_INPUTS: [(&str, &str); 6] = [
     (PARCEL_SOURCE.as_str(), "parcels"),
@@ -96,6 +109,9 @@ pub use scoring::{
     pairs_sql, scoring, Scoring, CANDIDATE, LINKED, MEASURED, SCORED_GRADE, UNMEASURED,
 };
 
+/// `complex.sql`: an apartment deal no parcel takes, linked to its 주택인허가 project by an exact key.
+pub const COMPLEX_SQL: &str = include_str!("real_transaction_placement_stage/complex.sql");
+
 /// `placed.sql`: every deal with the PNU it is placed on.
 pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/placed.sql");
 
@@ -112,6 +128,8 @@ pub struct PlacementCounts {
     pub lineage_sources: u64,
     /// Candidates the walk found for them.
     pub lineage_candidates: u64,
+    /// Apartment deals no parcel takes that an exact key links to one 주택인허가 project.
+    pub complex_linked: u64,
 }
 
 fn count(connection: &duckdb::Connection, sql: &str) -> anyhow::Result<u64> {
@@ -267,7 +285,8 @@ CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, place_lots VARCHA
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `titles` (the main buildings' `pnu`,
 /// `approval_year`, `floor_area_m2`), `ownership` (every edition's `pnu`, `ownership_changed_on`,
 /// `ownership_change_reason`: the sales), `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`,
-/// `erased_at`), `sub_parcels` (`mgmt_key`, `pnu`, `sub_pnu`: a register's site) and, to follow the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`,
+/// `erased_at`), `sub_parcels` (`mgmt_key`, `pnu`, `sub_pnu`: a register's site), `permits`
+/// (`mgmt_key`, `pnu`, `cmplx_nm`: the housing projects, [`permit_rows_into`]) and, to follow the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`,
 /// `grade`, `evidence_kind`, `evidence_ref`). The registers are left on the served parcels (`registers.sql`).
 ///
 /// # Errors
@@ -349,6 +368,7 @@ pub fn place_from(
     }
     let (lineage_sources, lineage_candidates) =
         crate::lineage_carry_stage::carry_tables(connection)?;
+    connection.execute_batch(COMPLEX_SQL)?;
     connection.execute_batch(PLACED_SQL)?;
     Ok(PlacementCounts {
         deals: count(connection, "SELECT count(*) FROM deals")?,
@@ -359,6 +379,7 @@ pub fn place_from(
         )?,
         lineage_sources,
         lineage_candidates,
+        complex_linked: count(connection, "SELECT count(*) FROM complex_links")?,
     })
 }
 
@@ -649,6 +670,27 @@ pub fn pnu_rows_into(
         }
     }
     Ok(())
+}
+
+/// Leaves `table` as the `permits` [`place`] reads: each housing project's current `mgmt_key`,
+/// `pnu` (its 대표지번) and `cmplx_nm`, of the rows `rows` keeps by their `pnu`.
+///
+/// # Errors
+/// A pin missing or a SQL error.
+pub fn permit_rows_into(
+    connection: &duckdb::Connection,
+    source: &Source<'_>,
+    table: &str,
+    rows: &str,
+) -> anyhow::Result<()> {
+    current_rows_into(
+        connection,
+        source,
+        permit_source(),
+        &["mgmt_key", "pnu", "cmplx_nm"],
+        table,
+        rows,
+    )
 }
 
 #[cfg(test)]

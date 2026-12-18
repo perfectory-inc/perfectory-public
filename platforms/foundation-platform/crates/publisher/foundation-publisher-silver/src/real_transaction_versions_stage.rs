@@ -51,7 +51,7 @@ pub const BUILT_TABLE: &str =
 
 /// The spools the stage writes, each row with the part that reads it, and the table
 /// `placement::place` reads each as.
-const PART_TABLES: [(&str, &str); 8] = [
+const PART_TABLES: [(&str, &str); 9] = [
     ("rt_deals", "deals_raw"),
     ("rt_parcels", "parcels"),
     ("rt_land", "land"),
@@ -59,6 +59,7 @@ const PART_TABLES: [(&str, &str); 8] = [
     ("rt_ownership", "ownership"),
     ("rt_land_history", "land_history"),
     ("rt_sub_parcels", "sub_parcels"),
+    ("rt_permits", "permits"),
     ("rt_lineage", "lineage"),
 ];
 /// The (dataset, 계약 달) pairs the whole Silver holds: `history_coverage` reads every one.
@@ -349,6 +350,7 @@ impl KindVersionsStage for RealTransactionKind {
             placement::OWNERSHIP_SOURCE.as_str(),
             placement::LAND_HISTORY_SOURCE.as_str(),
             placement::SUB_PARCEL_SOURCE.as_str(),
+            placement::permit_source(),
             placement::LINEAGE_SOURCE.as_str(),
             placement::LINEAGE_RUN_SOURCE.as_str(),
             placement::CODE_CHANGE_SOURCE.as_str(),
@@ -489,6 +491,23 @@ impl KindVersionsStage for RealTransactionKind {
             connection.execute_batch(&format!("DROP TABLE {table};"))?;
             read_millis.insert(input.to_string(), elapsed(at));
         }
+        // The housing projects, by their 대표지번's 시군구: an apartment deal no parcel takes is linked
+        // to its project (evidence only, root ADR-0662).
+        let at = Instant::now();
+        placement::permit_rows_into(connection, source, "permits", "TRUE")?;
+        unkeyed.insert(
+            "rt_permits",
+            spool_by_part(
+                connection,
+                &self.pnu_query("permits"),
+                "rt_permits",
+                suffix,
+                dir_text,
+            )?,
+        );
+        connection.execute_batch("DROP TABLE permits;")?;
+        read_millis.insert(placement::permit_source().to_owned(), elapsed(at));
+
         let side = if suffix.is_empty() { "new" } else { "base" };
         tracing::info!(side, ?unkeyed, "rows without a 시군구 are not spooled");
         Ok(read_millis)

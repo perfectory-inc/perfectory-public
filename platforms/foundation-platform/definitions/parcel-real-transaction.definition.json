@@ -16,6 +16,7 @@
         "silver-land-ownership-to-gold-parcel-real-transaction",
         "silver-land-transfer-history-to-gold-parcel-real-transaction",
         "silver-building-register-sub-parcel-to-gold-parcel-real-transaction",
+        "silver-housing-permit-act-outline-to-gold-parcel-real-transaction",
         "silver-parcel-lineage-to-gold-parcel-real-transaction",
         "silver-parcel-lineage-run-to-gold-parcel-real-transaction",
         "silver-legal-dong-code-change-to-gold-parcel-real-transaction",
@@ -177,6 +178,17 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "description": "the building registers' 부속지번 the masked-lot inference reads: a register's site is one candidate (root ADR-0662)"
+    },
+    {
+      "from": "silver-housing-permit-act-outline",
+      "to": "gold-parcel-real-transaction",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the 주택인허가 행위개요 projects (단지명, 대표지번) an apartment deal no parcel takes is linked to by an exact key, evidence only until the place registry holds a project (root ADR-0662)"
     },
     {
       "from": "silver-parcel-lineage",
