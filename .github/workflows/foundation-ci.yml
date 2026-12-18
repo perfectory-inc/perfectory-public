@@ -85,6 +85,9 @@ jobs:
         id: jobs
         working-directory: .
         env:
+          # The crate selector reads `cargo metadata --no-deps`, which any cargo answers: the runner's own, not the
+          # rust-toolchain.toml pin rustup otherwise installs first (20 s of this job, on every run's critical path).
+          RUSTUP_TOOLCHAIN: stable
           AFFECTED: ${{ steps.select.outputs.affected }}
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -231,33 +234,32 @@ jobs:
           path: ~/.cache/perfectory/apt
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
 
-      # On a pull request only when the publisher is among the crates it verifies (root
-      # ADR-0269): verify no longer builds the publisher otherwise, and compiling it here ran
-      # past the 300 s limit below (#673). Every other event still runs it; a change to the
-      # installer alone is the Windows job's gate on pull requests.
+      # The Windows gate's inputs (tools/ci/change-scope.json jobs.static-release-toolchain-windows) and its verifier
+      # crate: a change that only reaches the publisher re-linked the whole publisher here, 52-80 s of every worker
+      # branch's critical path (CI speed, owner 2026-12-18). A worker branch leaves it to the push to main with its
+      # Windows twin (postsubmit); main, a manual run and the nightly run select it by path.
       - name: Verify exact static-release executable toolchain
         working-directory: ${{ github.workspace }}
         shell: bash
         env:
-          CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
+          FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
+          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           set -euo pipefail
-          selected=0
-          python3 scripts/ci/change_scope.py crates --workspace platforms/foundation-platform \
-            --includes foundation-outbox-publisher || selected=$?
-          if [ "$selected" -eq 3 ]; then
+          gate="$RUNNER_TEMP/static-release-toolchain.env"
+          python3 scripts/ci/foundation_ci_scope.py --gate static-release-toolchain-windows \
+            --event-name "$FOUNDATION_CI_EVENT_NAME" --base "$FOUNDATION_CI_BASE" --head "$FOUNDATION_CI_HEAD" \
+            --github-env "$gate"
+          if ! grep -qx 'FOUNDATION_CI_GATE_SELECTED=true' "$gate"; then
             exit 0
           fi
-          [ "$selected" -eq 0 ] || exit "$selected"
           tool_directory="$RUNNER_TEMP/static-release-toolchain"
           python3 scripts/tiles/static_release_toolchain_contract.py install \
             --destination "$tool_directory" --platform linux-x86_64 --timeout-seconds 30
           export PATH="$tool_directory:$PATH"
           cd platforms/foundation-platform
-          timeout --foreground 300s cargo run --locked -p foundation-outbox-publisher -- \
-            verify-static-release-toolchain
+          timeout --foreground 300s cargo run --locked -p foundation-publisher-tiles --bin verify-static-release-toolchain
 
 
   suites:
