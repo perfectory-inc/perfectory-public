@@ -95,6 +95,7 @@ read_cache_limit "repos/$target/actions/cache/storage-limit" \
   max_cache_size_gb "$max_size" size_state
 read_cache_limit "repos/$target/actions/cache/retention-limit" \
   max_cache_retention_days "$max_retention" retention_state
+# shellcheck disable=SC2154  # read_cache_limit sets size_state and retention_state by name
 if [ "$size_state" != "$retention_state" ]; then
   echo "FAIL actions-cache-controls: cache storage and retention controls disagree" >&2
   exit 1

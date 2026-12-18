@@ -91,7 +91,7 @@ push() {
 output="$(push)" || fail "the first push failed"
 [ -e "$work/registry/$commit-publisher" ] && [ -e "$work/registry/$commit-files" ] || fail "an image was not pushed under <commit>-<name>"
 [[ "$output" == *"release-push: ghcr.io/example-org/foundation-release:release-$commit"* ]] || fail "the release tag was not pushed: $output"
-[[ "$(grep '^copy ' "$work/registry/calls" | tail -n 1)" == *":release-$commit" ]] || fail "the release tag was not the last copy"
+[[ "$(grep '^copy ' "$work/registry/calls" | tail -n 1 || true)" == *":release-$commit" ]] || fail "the release tag was not the last copy"
 
 output="$(push)" || fail "pushing the same release again failed"
 [[ "$output" == *"already published with this manifest"* ]] || fail "the same release again was not a pass: $output"

@@ -53,7 +53,7 @@ trap cleanup EXIT
 
 bash scripts/ci/materialize-public-candidate-tree.sh . "$snapshot" >/dev/null
 
-snapshot_mount="$(cd "$snapshot" && pwd -W 2>/dev/null || pwd -P)"
+snapshot_mount="$(cd "$snapshot" && { pwd -W 2>/dev/null || pwd -P; })"
 MSYS_NO_PATHCONV=1 docker run --pull=never --rm \
   --network none \
   --read-only \

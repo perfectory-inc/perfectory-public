@@ -106,11 +106,13 @@ PY
 
 fail() { echo "FAIL declared-definitions-reproduce-artifacts-self-test: $1" >&2; exit 1; }
 
-if ! bash "$checker" "$(fixture real none)" >/dev/null 2>&1; then
+real="$(fixture real none)"
+if ! bash "$checker" "$real" >/dev/null 2>&1; then
   fail "the real definitions are refused"
 fi
 for edit in tracked hand-edit edge-id twice stale-order foreign-check undeclared-bucket; do
-  if bash "$checker" "$(fixture "$edit" "$edit")" >/dev/null 2>&1; then
+  edited="$(fixture "$edit" "$edit")"
+  if bash "$checker" "$edited" >/dev/null 2>&1; then
     fail "a fixture with edit '$edit' passed"
   fi
 done

@@ -16,8 +16,8 @@ fixture_git "$repo" init -q
 fixture_git "$repo" config user.email guard@example.invalid
 fixture_git "$repo" config user.name guard
 
-a="$(printf 'a%.0s' $(seq 64))"
-b="$(printf 'b%.0s' $(seq 64))"
+printf -v a 'a%.0s' {1..64}
+printf -v b 'b%.0s' {1..64}
 contract() {
   printf '{"container_images": {%s}}\n' "$1" >"$repo/tools/technology-versions.contract.json"
 }

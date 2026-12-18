@@ -45,7 +45,7 @@ capture="$test_root/curl.args"
 gh_called="$test_root/gh.called"
 reader() {
   PATH="$test_root/bin:$PATH" CURL_ARGUMENT_CAPTURE="$capture" GH_CALLED="$gh_called" \
-    bash scripts/github/show-public-repository-identity.sh "$@"
+    bash scripts/github/show-public-repository-identity.sh
 }
 reader >"$test_root/candidate.json"
 python3 scripts/github/github-policy-json.py validate-repository-identity \

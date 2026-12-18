@@ -41,8 +41,8 @@ cp "$SOURCE_GIT_INDEX" "$SAFE_GIT_DIR/index"
 # Present the isolated metadata through a normal worktree-local .git pointer.
 # An ambient GIT_DIR/GIT_WORK_TREE would leak into nested synthetic-repository
 # tests and redirect their writes into this disposable metadata mount.
-SAFE_GIT_CONFIG="$(cd "$SAFE_GIT_DIR" \
-  && printf '%s/config\n' "$(pwd -W 2>/dev/null || pwd -P)")"
+safe_git_dir_native="$(cd "$SAFE_GIT_DIR" && { pwd -W 2>/dev/null || pwd -P; })"
+SAFE_GIT_CONFIG="$safe_git_dir_native/config"
 MSYS_NO_PATHCONV=1 git config --file "$SAFE_GIT_CONFIG" core.worktree /work
 SAFE_GIT_POINTER="$SAFE_GIT_ROOT/worktree.git"
 printf 'gitdir: /perfectory-git\n' >"$SAFE_GIT_POINTER"
@@ -92,8 +92,9 @@ GIT_DIR_MOUNT="$(cd "$SAFE_GIT_DIR" && { pwd -W 2>/dev/null || pwd; })"
 if [ -d "$REPO/.git" ]; then
   GIT_METADATA_MOUNT="$GIT_DIR_MOUNT"
 else
-  GIT_METADATA_MOUNT="$(cd "$(dirname "$SAFE_GIT_POINTER")" \
-    && printf '%s/%s\n' "$(pwd -W 2>/dev/null || pwd)" "$(basename "$SAFE_GIT_POINTER")")"
+  pointer_dir="$(dirname "$SAFE_GIT_POINTER")"
+  pointer_dir_native="$(cd "$pointer_dir" && { pwd -W 2>/dev/null || pwd; })"
+  GIT_METADATA_MOUNT="$pointer_dir_native/${SAFE_GIT_POINTER##*/}"
 fi
 # xtask runs from /work (repo root) so it reads the root .cargo/config.toml alias
 # and resolves area paths itself; it accepts the dir form ("$AREA") too.

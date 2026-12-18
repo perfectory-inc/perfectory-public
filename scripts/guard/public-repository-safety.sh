@@ -68,7 +68,7 @@ non_executable_shebang_scripts="$(
     if [[ "$first_line" == '#!'* ]] && [ "$mode" != 100755 ]; then
       printf '%s %s\n' "$mode" "$script_path"
     fi
-  done < <(git ls-files --stage -z -- ':(glob)**/scripts/**')
+  done < <(git ls-files --stage -z -- ':(glob)**/scripts/**' || true)
 )"
 if [ -n "$non_executable_shebang_scripts" ]; then
   fail "tracked shebang scripts must be executable in the Git index:\n$non_executable_shebang_scripts"
@@ -88,7 +88,7 @@ scripts_without_interpreter="$(
     if [[ "$first_line" != '#!'* ]]; then
       printf '%s\n' "$script_path"
     fi
-  done < <(git ls-files -z -- 'scripts/*.sh')
+  done < <(git ls-files -z -- 'scripts/*.sh' || true)
 )"
 if [ -n "$scripts_without_interpreter" ]; then
   fail "tracked scripts must begin with an interpreter line; these look like leftover fixtures:\n$scripts_without_interpreter"
@@ -349,6 +349,7 @@ while IFS= read -r workflow_reference_line; do
     workflow_reference_found=0
     while IFS= read -r workflow_candidate; do
       [ -n "$workflow_candidate" ] || continue
+      # shellcheck disable=SC2254  # a reference may name a glob, such as .github/workflows/release-*.yml
       case "$workflow_candidate" in
         $workflow_reference)
           workflow_reference_found=1
@@ -361,7 +362,7 @@ while IFS= read -r workflow_reference_line; do
   done < <(
     printf '%s\n' "$workflow_reference_line" \
       | grep -oE '`\.github/workflows/[^`[:space:]]+\.ya?ml`' \
-      | sed -E 's/^`//; s/`$//'
+      | sed -E 's/^`//; s/`$//' || true
   )
 done < <(
   git grep -n -I -E '`\.github/workflows/[^`[:space:]]+\.ya?ml`' \

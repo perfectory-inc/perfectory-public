@@ -55,6 +55,8 @@ readable() {
   return 1
 }
 
+images="$(json 'print("\n".join(n + " " + i["oci_manifest"] for n, i in m["images"].items()))')"
+[ -n "$images" ] || { echo "FAIL release-push: the manifest names no images" >&2; exit 1; }
 while read -r name digest; do
   skopeo copy --quiet --retry-times 3 --preserve-digests --digestfile "$work/pushed" "oci:$release:$name" "docker://$repository:$commit-$name"
   pushed="$(tr -d '\r\n' <"$work/pushed")"
@@ -64,7 +66,7 @@ while read -r name digest; do
     exit 1
   }
   echo "release-push: $repository@$digest ($name)"
-done < <(json 'print("\n".join(n + " " + i["oci_manifest"] for n, i in m["images"].items()))')
+done <<<"$images"
 
 tag="$repository:release-$commit"
 if skopeo inspect --raw "docker://$tag" >/dev/null 2>&1; then

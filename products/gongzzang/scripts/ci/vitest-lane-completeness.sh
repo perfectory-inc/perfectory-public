@@ -67,9 +67,12 @@ missing="$(comm -23 "$discovered" "$collected")"
 if [ -n "$missing" ]; then
   echo "FAIL vitest-lane-completeness: these test files are collected by no Vitest project," >&2
   echo "  so neither lane runs them and both lanes stay green:" >&2
-  printf '    %s\n' $missing >&2
+  mapfile -t missing_files <<<"$missing"
+  printf '    %s\n' "${missing_files[@]}" >&2
   echo "  Move them under a lane's directory, or widen a project's include." >&2
   exit 1
 fi
 
-echo "OK vitest-lane-completeness (collected=$(wc -l <"$collected"), discovered=$(wc -l <"$discovered"))"
+collected_count=$(wc -l <"$collected")
+discovered_count=$(wc -l <"$discovered")
+echo "OK vitest-lane-completeness (collected=${collected_count}, discovered=${discovered_count})"

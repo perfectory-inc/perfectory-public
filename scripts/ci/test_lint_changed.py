@@ -8,7 +8,8 @@ import lint_changed as lint
 class Selection(unittest.TestCase):
     def test_each_tool_reads_its_own_files(self):
         migration = "platforms/foundation-platform/migrations/20991231000000_x.sql"
-        picked = lint.selected(["a.sh", "b.py", "c.md", migration, "products/gongzzang/migrations/20991231000000_y.sql"])
+        picked = lint.selected(["a.sh", "b.py", "c.md", migration, "products/gongzzang/migrations/20991231000000_y.sql",
+                                "tools/semgrep/rules/fixture.sh"])
         self.assertEqual(picked, {"shellcheck": ["a.sh"], "ruff": ["b.py"], "squawk": [migration]})
 
     def test_squawk_holds_only_the_migrations_after_the_rule(self):

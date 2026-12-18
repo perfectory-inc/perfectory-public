@@ -6,6 +6,7 @@ cd "$SCRIPT_DIR"
 
 if [ -z "${DATABASE_URL:-}" ] && [ -f .env ]; then
   set -a
+  # shellcheck disable=SC1090,SC2312  # the developer's own .env; an unreadable one leaves DATABASE_URL unset
   source <(tr -d '\r' < .env)
   set +a
 fi
@@ -15,6 +16,12 @@ if [ -z "${DATABASE_URL:-}" ]; then
   exit 1
 fi
 SQLX_BIN="${SQLX_BIN:-sqlx}"
+# A probe that answers 1; a failed psql stops the test rather than reading as "absent".
+sql_true() {
+  local value
+  value=$(psql "$DATABASE_URL" -t -A -c "$1") || { echo "FAIL: psql could not run: $1" >&2; exit 1; }
+  [ "$value" = 1 ]
+}
 
 "$SQLX_BIN" database drop -y >/dev/null 2>&1 || true
 "$SQLX_BIN" database create
@@ -46,7 +53,7 @@ EXPECTED_TABLES=(
 )
 
 for t in "${EXPECTED_TABLES[@]}"; do
-  if ! grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_tables where schemaname='public' and tablename='$t';"); then
+  if ! sql_true "select 1 from pg_tables where schemaname='public' and tablename='$t';"; then
     echo "FAIL: missing table $t" >&2
     exit 1
   fi
@@ -60,7 +67,7 @@ FORBIDDEN_TABLES=(
 )
 
 for t in "${FORBIDDEN_TABLES[@]}"; do
-  if grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_tables where schemaname='public' and tablename='$t';"); then
+  if sql_true "select 1 from pg_tables where schemaname='public' and tablename='$t';"; then
     echo "FAIL: Foundation-owned table must not exist in the Gongzzang database: $t" >&2
     exit 1
   fi
@@ -75,7 +82,7 @@ if [ "$COUNT" != "$EXPECTED_COUNT" ]; then
   exit 1
 fi
 
-if ! grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_extension where extname='postgis';"); then
+if ! sql_true "select 1 from pg_extension where extname='postgis';"; then
   echo "FAIL: postgis extension not loaded" >&2
   exit 1
 fi
@@ -98,7 +105,7 @@ if [ "$GEOM_INDEX_COUNT" != "0" ]; then
   exit 1
 fi
 
-if ! grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_constraint where conrelid='listing'::regclass and conname='listing_transaction_fields_chk';"); then
+if ! sql_true "select 1 from pg_constraint where conrelid='listing'::regclass and conname='listing_transaction_fields_chk';"; then
   echo "FAIL: listing_transaction_fields_chk missing (V003_01)" >&2
   exit 1
 fi
@@ -117,12 +124,12 @@ for tbl in business_verification_queue listing_review_queue; do
   fi
 done
 
-if ! grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_constraint where conrelid='featured_content'::regclass and conname='featured_content_time_bound_chk';"); then
+if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::regclass and conname='featured_content_time_bound_chk';"; then
   echo "FAIL: featured_content_time_bound_chk missing (V003_03)" >&2
   exit 1
 fi
 
-if ! grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_constraint where conrelid='\"user\"'::regclass and conname='user_roles_valid_chk';"); then
+if ! sql_true "select 1 from pg_constraint where conrelid='\"user\"'::regclass and conname='user_roles_valid_chk';"; then
   echo "FAIL: user_roles_valid_chk missing (V003_05)" >&2
   exit 1
 fi

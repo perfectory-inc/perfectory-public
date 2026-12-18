@@ -266,7 +266,7 @@ require(tags == {
 PY
 
 # gitleaks is one release in aqua.yaml, which refuses any download aqua-checksums.json holds no SHA-256 for.
-if [ "$(grep -Ec '^  - name: gitleaks/gitleaks@v[0-9]+\.[0-9]+\.[0-9]+$' aqua.yaml)" -ne 1 ] \
+if [ "$(grep -Ec '^  - name: gitleaks/gitleaks@v[0-9]+\.[0-9]+\.[0-9]+$' aqua.yaml || true)" -ne 1 ] \
   || ! grep -Eq '^  require_checksum: true$' aqua.yaml \
   || ! grep -q '"github_release/github.com/gitleaks/gitleaks/' aqua-checksums.json; then
   echo "FAIL public-github-policy: gitleaks release/checksum SSOT is malformed" >&2

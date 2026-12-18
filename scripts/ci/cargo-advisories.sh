@@ -24,7 +24,9 @@ check() {
   shift
   local dirs=("$@")
   if [ "${#dirs[@]}" -eq 0 ]; then
-    mapfile -t dirs < <(git ls-files '*Cargo.lock' | xargs -r -n1 dirname | sort -u)
+    local locks
+    locks=$(git ls-files '*Cargo.lock')
+    mapfile -t dirs < <(printf '%s' "$locks" | xargs -r -n1 dirname | sort -u || true)
     every=1
   fi
   # The ignores each workspace did not encounter, one id a line per workspace.

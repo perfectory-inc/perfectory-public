@@ -29,7 +29,9 @@ node --test "$here/edge-relay.test.mjs" "$here/common.test.mjs" >/dev/null
 work=$(mktemp -d)
 trap 'rm -rf "$work" "$SCRATCH"' EXIT
 
+# shellcheck disable=SC2034  # read by common.sh's cf_get and preview_origin
 CF_TOKEN=$(cf_token)
+# shellcheck disable=SC2034  # read by common.sh's cf_get and preview_origin
 CF_ACCOUNT=$(cf_account)
 # Visitors open the front door's name (CloudFront in Seoul, root ADR-0461); the app is built for it.
 # The workers.dev name stays the door's origin and is checked too.
@@ -52,6 +54,8 @@ manifest_url="https://${tiles_host}/runtime-manifest"
 # The preview has no identity, no session store and no Rust API (lib/preview.ts). These values only
 # satisfy apps/web/lib/env.ts: reserved .invalid hosts and throwaway random strings, never production.
 random() { node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))'; }
+session_secret=$(random)
+internal_auth_secret=$(random)
 vars=(
   "NEXT_PUBLIC_GONGZZANG_READ_ONLY_PREVIEW=1"
   "NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID=${NAVER_MAPS_CLIENT_ID}"
@@ -69,8 +73,8 @@ vars=(
   "ZITADEL_AUDIENCE=gongzzang-web-preview"
   "ZITADEL_REDIRECT_URI=${origin}/api/auth/callback"
   "REDIS_URL=rediss://session.gongzzang-preview.invalid:6379"
-  "SESSION_SECRET=$(random)"
-  "INTERNAL_AUTH_SECRET=$(random)"
+  "SESSION_SECRET=${session_secret}"
+  "INTERNAL_AUTH_SECRET=${internal_auth_secret}"
 )
 
 echo "== build (${NODE_VERIFY_IMAGE}, @opennextjs/cloudflare ${OPENNEXT_VERSION})"
@@ -155,6 +159,6 @@ expect 404 "${origin}/profile"
 expect 404 "${origin}/api/proxy/listings"
 # The workers.dev name answers only CloudFront; a visitor there moves to the front door (edge-relay.mjs).
 expect 301 "${workers_dev}/listings"
-[[ "$(curl -s -o /dev/null -w '%{redirect_url}' "${workers_dev}/listings?p=x")" == "${origin}/listings?p=x" ]] ||
+[[ "$(curl -s -o /dev/null -w '%{redirect_url}' "${workers_dev}/listings?p=x" || true)" == "${origin}/listings?p=x" ]] ||
   { echo "FAILED ${workers_dev}/listings does not move to ${origin}/listings" >&2; exit 1; }
 echo "preview is live: ${origin}/listings"

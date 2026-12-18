@@ -50,6 +50,8 @@ from change_scope import scope_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SHELL_SUFFIXES = (".sh",)
+# Semgrep rule fixtures: scripts that break a rule on purpose (ruff.toml excludes the same folder).
+SHELL_FIXTURES = "tools/semgrep/rules/"
 PYTHON_SUFFIXES = (".py",)
 # The migrations the expand/contract rule covers: the foundation database's (the data host and AWS).
 MIGRATIONS = "platforms/foundation-platform/migrations/"
@@ -92,7 +94,7 @@ def held_to_expand_contract(path: str) -> bool:
 
 
 def selected(paths: list[str]) -> dict[str, list[str]]:
-    return {"shellcheck": [path for path in paths if path.endswith(SHELL_SUFFIXES)],
+    return {"shellcheck": [path for path in paths if path.endswith(SHELL_SUFFIXES) and not path.startswith(SHELL_FIXTURES)],
             "ruff": [path for path in paths if path.endswith(PYTHON_SUFFIXES)],
             "squawk": [path for path in paths if path.endswith(".sql") and held_to_expand_contract(path)]}
 

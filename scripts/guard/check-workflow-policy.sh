@@ -30,7 +30,8 @@ if [ -n "$self_test_mode" ]; then
     echo "FAIL workflow-policy: unknown third argument" >&2
     exit 2
   }
-  fixture_root="$(dirname "$(realpath "$selected_actions")")"
+  selected_real="$(realpath "$selected_actions")"
+  fixture_root="$(dirname "$selected_real")"
   workflow_real="$(realpath "$workflow_dir")"
   case "$workflow_real" in "$fixture_root"/*) ;; *) exit 2 ;; esac
   if [ "$fixture_root" = "$repository_root" ]; then
@@ -49,7 +50,8 @@ native() {
 shopt -s nullglob
 workflows=()
 for workflow in "$workflow_dir"/*.yml "$workflow_dir"/*.yaml; do
-  workflows+=("$(native "$(realpath "$workflow")")")
+  workflow_real="$(realpath "$workflow")"
+  workflows+=("$(native "$workflow_real")")
 done
 if [ "${#workflows[@]}" -eq 0 ]; then
   echo "FAIL workflow-policy: no workflow files found in $workflow_dir" >&2
@@ -88,8 +90,9 @@ if ! python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["c
   exit 1
 fi
 
+context_native="$(native "$context")"
 if ! bash "$repository_root/scripts/ci/conftest.sh" test --combine --no-color \
-  --policy tools/conftest/workflow --namespace workflow --data "$(native "$context")" \
+  --policy tools/conftest/workflow --namespace workflow --data "$context_native" \
   "${workflows[@]}" >&2; then
   echo "FAIL workflow-policy: a workflow breaks a repository contract (see the failures above)" >&2
   exit 1

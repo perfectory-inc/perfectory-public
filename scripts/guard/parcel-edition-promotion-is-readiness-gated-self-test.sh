@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-guard="$(pwd -P)/scripts/guard/parcel-edition-promotion-is-readiness-gated.sh"
+repository_root="$(pwd -P)"
+guard="$repository_root/scripts/guard/parcel-edition-promotion-is-readiness-gated.sh"
 real="platforms/foundation-platform/infra/lakehouse/contracts/vworld-parcel-source-objects.json"
 test_root="$(mktemp -d)"
 if command -v cygpath >/dev/null 2>&1; then test_root="$(cygpath -m "$test_root")"; fi
@@ -32,6 +33,6 @@ contract = json.loads(path.read_text(encoding="utf-8"))
 contract["served_edition"] = next(name for name in sorted(contract["editions"]) if name != contract["served_edition"])
 path.write_text(json.dumps(contract, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
-if bash "$guard" "$(pwd -P)" "$test_root/hand/contract.json" >/dev/null 2>&1; then fail "accepted a served edition moved by hand"; fi
+if bash "$guard" "$repository_root" "$test_root/hand/contract.json" >/dev/null 2>&1; then fail "accepted a served edition moved by hand"; fi
 
 echo "OK parcel-edition-promotion-is-readiness-gated-self-test"

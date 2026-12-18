@@ -45,8 +45,8 @@ if [ ! -x "$materializer" ]; then
 fi
 "$materializer" "$source_repo" "$snapshot"
 
-if [ "$(cat "$snapshot/tracked.txt")" != "working tree" ] \
-  || [ "$(cat "$snapshot/untracked.txt")" != "new candidate" ] \
+if [ "$(<"$snapshot/tracked.txt")" != "working tree" ] \
+  || [ "$(<"$snapshot/untracked.txt")" != "new candidate" ] \
   || [ -e "$snapshot/ignored.txt" ] \
   || [ -e "$snapshot/.pnpm-store" ] \
   || [ -e "$snapshot/scripts/guard/__pycache__" ] \
@@ -74,7 +74,7 @@ fi
 trusted_snapshot="$test_root/trusted-snapshot"
 PERFECTORY_TRUSTED_GIT_INDEX_FILE="$poison_index" \
   "$materializer" "$source_repo" "$trusted_snapshot" >/dev/null
-if [ "$(cat "$trusted_snapshot/ignored.txt")" != "must stay private" ]; then
+if [ "$(<"$trusted_snapshot/ignored.txt")" != "must stay private" ]; then
   echo "FAIL public-tree-snapshot-self-test: explicit trusted index was not materialized" >&2
   exit 1
 fi
@@ -139,7 +139,7 @@ git -C "$guard_repo" init --quiet
 git -C "$guard_repo" add .
 while IFS= read -r script_path; do
   git -C "$guard_repo" update-index --chmod=+x -- "$script_path"
-done < <(git -C "$guard_repo" ls-files 'scripts/**')
+done < <(git -C "$guard_repo" ls-files 'scripts/**' || true)
 link_blob="$(printf '../private-evidence\n' \
   | git -C "$guard_repo" hash-object -w --stdin)"
 git -C "$guard_repo" update-index --add --cacheinfo \

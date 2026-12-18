@@ -55,7 +55,7 @@ while IFS='=' read -r name value; do
       exit 1
       ;;
   esac
-done < <(env)
+done < <(env || true)
 
 if [ "$found" -eq 0 ]; then
   echo "FAIL required-job-result: no REQUIRED_RESULT_* inputs" >&2

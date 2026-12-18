@@ -316,18 +316,19 @@ PY
 
 write_unit_fixture '{"class": "batch", "memory_max": "1G", "measured_peak": "300M", "measured": "fixture"}'
 expect_pass "every unit rendered from its entry"
-grep -qx 'MemoryHigh=921M' "$fixture/unit-memory/fixture-job.service" && grep -qx 'OOMScoreAdjust=500' "$fixture/unit-memory/fixture-job.service" || {
+if ! grep -qx 'MemoryHigh=921M' "$fixture/unit-memory/fixture-job.service" \
+  || ! grep -qx 'OOMScoreAdjust=500' "$fixture/unit-memory/fixture-job.service"; then
   echo "FAIL $name: the rendered job unit lacks MemoryHigh=921M or OOMScoreAdjust=500" >&2
   exit 1
-}
+fi
 grep -qx 'Environment=FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES=1073741824' "$fixture/unit-memory/fixture-job.service" || {
   echo "FAIL $name: the rendered job unit lacks its declared disk (root ADR-0622)" >&2
   exit 1
 }
-grep -q '^Memory' < <(sed -n '/^\[Install\]/,$p' "$fixture/unit-memory/fixture-job.service") && {
+if sed -n '/^\[Install\]/,$p' "$fixture/unit-memory/fixture-job.service" | grep -q '^Memory'; then
   echo "FAIL $name: memory lines rendered outside [Service]" >&2
   exit 1
-}
+fi
 sed -i 's/^MemoryMax=1G$/MemoryMax=2G/' "$fixture/unit-memory/fixture-job.service"
 expect_fail "a unit whose MemoryMax was edited by hand"
 write_unit_fixture '{"class": "batch", "memory_max": "1G", "measured_peak": "300M", "measured": "fixture"}' "" "no-render"
