@@ -22,8 +22,8 @@ pub fn pnu(code: &str, main: u32, sub: u32) -> String {
 
 /// `place_inference` as the contract holds it (root ADR-0662); `scored` gives 공장창고 a model of two
 /// comparisons, area exact (m 0.8, u 0.01) or else, and a sale 0..120 days after the deal (m 0.5,
-/// u 0.01) or else, whose p >= 0.9 measured 0.98 and 0.05..0.9 measured 0.4; otherwise no dataset is
-/// scored.
+/// u 0.01) or else, whose p >= 0.9 measured 0.995 (Wilson low 0.992, over the 0.99 bar: linked) and
+/// 0.05..0.9 measured 0.4; otherwise no dataset is scored.
 pub fn inference(scored: bool) -> Value {
     let (models, accuracy) = if scored {
         (
@@ -38,13 +38,13 @@ pub fn inference(scored: bool) -> Value {
                      "m_probability": 0.5, "u_probability": 0.01},
                     {"sql_condition": "ELSE", "m_probability": 0.5, "u_probability": 0.99}]}]}}),
             json!({INDUSTRIAL: [
-                {"p_min": 0.9, "p_max": 1.0, "precision": 0.98},
-                {"p_min": 0.05, "p_max": 0.9, "precision": 0.4}]}),
+                {"p_min": 0.9, "p_max": 1.0, "precision": 0.995, "precision_wilson_low": 0.992},
+                {"p_min": 0.05, "p_max": 0.9, "precision": 0.4, "precision_wilson_low": 0.35}]}),
         )
     } else {
         (json!({}), json!({}))
     };
-    json!({"prior_in_block": 0.95, "min_pair_weight": -6.0, "link_floor": 0.9, "candidate_floor": 0.05,
+    json!({"prior_in_block": 0.95, "min_pair_weight": -6.0, "precision_bar": 0.99, "candidate_floor": 0.05,
            "max_candidates": 5, "ownership_causes": ["소유권이전"],
            "bundle": {"min_parcels": 2, "max_parcels": 3, "max_sold_same_day": 6, "days_before_sale": 365},
            "models": models, "accuracy": accuracy})
@@ -281,7 +281,7 @@ fn scored(connection: &Connection) -> anyhow::Result<Vec<Scored>> {
 #[test]
 fn a_masked_lot_is_linked_to_the_parcel_its_weights_single_out() -> anyhow::Result<()> {
     // Root ADR-0662: 300 matches the area and was sold 29 days after the deal (w = log2 80 + log2 50);
-    // 300-1 and 301 match neither. p of 300 is about 0.9999: linked, with its band's 0.98.
+    // 300-1 and 301 match neither. p of 300 is about 0.9999, in the band that measured 0.995: linked.
     let (pick, neighbour, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
     let land = [
@@ -305,7 +305,7 @@ fn a_masked_lot_is_linked_to_the_parcel_its_weights_single_out() -> anyhow::Resu
     );
     assert_eq!(
         scored(&connection)?,
-        [("m-1".to_owned(), pick, LINKED.to_owned(), 0.98, None)]
+        [("m-1".to_owned(), pick, LINKED.to_owned(), 0.995, None)]
     );
     Ok(())
 }
@@ -342,10 +342,10 @@ fn parcels_sold_together_are_one_bundle_and_no_deal_spreads_over_its_main_lot() 
                 "m-1".to_owned(),
                 first,
                 LINKED.to_owned(),
-                0.98,
+                0.995,
                 lots.clone()
             ),
-            ("m-1".to_owned(), second, LINKED.to_owned(), 0.98, lots),
+            ("m-1".to_owned(), second, LINKED.to_owned(), 0.995, lots),
         ]
     );
     Ok(())
@@ -353,8 +353,8 @@ fn parcels_sold_together_are_one_bundle_and_no_deal_spreads_over_its_main_lot() 
 
 #[test]
 fn a_deal_no_candidate_links_lists_its_candidates_with_their_accuracy() -> anyhow::Result<()> {
-    // Two parcels match the area and neither was sold: each p is about 0.5, under link_floor, so
-    // both are listed as candidates with the 0.05..0.9 band's 0.4.
+    // Two parcels match the area and neither was sold: each p is about 0.5, a band whose Wilson low
+    // is under the bar, so both are listed as candidates with that band's 0.4.
     let (first, second) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
     let land = [

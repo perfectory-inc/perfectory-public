@@ -254,7 +254,7 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
         (
             json!("inferred_score"),
             json!("linked"),
-            json!(0.98),
+            json!(0.995),
             Value::Null
         )
     );
@@ -277,7 +277,7 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
             comparables[0]["place_tier"].clone(),
             comparables[0]["place_accuracy"].clone()
         ),
-        (json!(pick), json!("linked"), json!(0.98))
+        (json!(pick), json!("linked"), json!(0.995))
     );
     Ok(())
 }

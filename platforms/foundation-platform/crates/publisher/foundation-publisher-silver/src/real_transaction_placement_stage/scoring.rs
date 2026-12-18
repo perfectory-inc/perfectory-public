@@ -6,9 +6,11 @@
 //! row names, by its land register row) and every bundle (parcels of one 법정동·산 sold by
 //! 소유권이전 on one day, their areas summed). A pair's weight is the sum of its comparisons'
 //! log2(m/u), each comparison the first of its levels whose SQL holds (Splink's own `CASE`); a
-//! deal's probabilities are normalised over its candidates. The best candidate at or over
-//! `link_floor` is linked; under it the candidates at or over `candidate_floor` are listed. Every
-//! row carries the accuracy its probability band measured, which the API serves.
+//! deal's probabilities are normalised over its candidates. The best candidate is linked when the
+//! band of its probability measured a precision whose Wilson low end reaches `precision_bar`
+//! (coordinator 2026-12-18: the band's measurement decides, not a probability per dataset);
+//! otherwise the candidates at or over `candidate_floor` are listed. Every row carries the precision
+//! its band measured, which the API serves.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,9 +22,9 @@ use super::LOT_BIN;
 
 /// The grade of a scored row (root ADR-0662).
 pub const SCORED_GRADE: &str = "inferred_score";
-/// A linked deal's tier: its best candidate reached `link_floor`.
+/// A linked deal's tier: its best candidate's band measured `precision_bar` at its Wilson low end.
 pub const LINKED: &str = "linked";
-/// A listed candidate's tier: no candidate of the deal reached `link_floor`.
+/// A listed candidate's tier: the deal's best candidate's band did not.
 pub const CANDIDATE: &str = "candidate";
 /// The columns a level's SQL may read of the deal (`_l`) and of the candidate (`_r`): the names the
 /// models were trained on (Splink appends the side).
@@ -43,8 +45,21 @@ pub struct Level {
 pub struct Model {
     /// Each comparison's levels, in Splink's order.
     pub comparisons: Vec<Vec<Level>>,
-    /// `(p_min, p_max, precision)`: a band holds `p_min <= p < p_max` (1.0 inclusive).
-    pub bands: Vec<(f64, f64, f64)>,
+    /// The bands of probability, each holding `low <= p < high` (1.0 inclusive).
+    pub bands: Vec<Band>,
+}
+
+/// One band of probability and what it measured.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Band {
+    /// `p_min`.
+    pub low: f64,
+    /// `p_max`.
+    pub high: f64,
+    /// The measured precision, which the API serves.
+    pub precision: f64,
+    /// The low end of its 95% Wilson interval, which decides a link.
+    pub wilson_low: f64,
 }
 
 /// `place_inference` as the scoring reads it.
@@ -55,8 +70,8 @@ pub struct Scoring {
     /// A pair under this weight is left out of its deal's normalising sum (it still counts in N), as
     /// the training's prediction left it out.
     pub min_pair_weight: f64,
-    /// The best candidate's probability that links a deal.
-    pub link_floor: f64,
+    /// The Wilson low end a band's measured precision reaches for its best candidates to be linked.
+    pub precision_bar: f64,
     /// The probability a listed candidate reaches.
     pub candidate_floor: f64,
     /// The candidates a deal lists at most.
@@ -160,15 +175,21 @@ fn model_of(dataset: &str, model: &Value, bands: &Value) -> anyhow::Result<Model
             number(&band["p_max"], "p_max")?,
         );
         let precision = number(&band["precision"], "precision")?;
+        let wilson_low = number(&band["precision_wilson_low"], "precision_wilson_low")?;
         ensure!(
-            low < high && (0.0..=1.0).contains(&precision),
+            low < high && (0.0..=precision).contains(&wilson_low) && precision <= 1.0,
             "{dataset}: the band {band} is not a band"
         );
-        ranges.push((low, high, precision));
+        ranges.push(Band {
+            low,
+            high,
+            precision,
+            wilson_low,
+        });
     }
-    ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ranges.sort_by(|a, b| a.low.total_cmp(&b.low));
     ensure!(
-        ranges.windows(2).all(|w| w[0].1 <= w[1].0),
+        ranges.windows(2).all(|w| w[0].high <= w[1].low),
         "{dataset}: bands overlap"
     );
     Ok(Model {
@@ -204,7 +225,7 @@ pub fn scoring(inference: &Value) -> anyhow::Result<Scoring> {
     Ok(Scoring {
         prior_in_block: number(&inference["prior_in_block"], "prior_in_block")?,
         min_pair_weight: number(&inference["min_pair_weight"], "min_pair_weight")?,
-        link_floor: number(&inference["link_floor"], "link_floor")?,
+        precision_bar: number(&inference["precision_bar"], "precision_bar")?,
         candidate_floor: number(&inference["candidate_floor"], "candidate_floor")?,
         max_candidates: whole(&inference["max_candidates"], "max_candidates")?,
         ownership_causes: inference["ownership_causes"]
@@ -337,14 +358,18 @@ fn comparison_sql(levels: &[Level]) -> String {
     sql
 }
 
-/// The accuracy of a probability `p`, from the bands its dataset measured (NULL outside them).
-fn accuracy_sql(bands: &[(f64, f64, f64)]) -> String {
+/// A band's measurement (`what`) for the probability `s._p`, from its dataset's bands (NULL outside
+/// them).
+fn band_sql(bands: &[Band], what: fn(&Band) -> f64) -> String {
     let mut sql = String::from("CASE");
-    for (low, high, precision) in bands {
-        let below = if *high >= 1.0 { "<=" } else { "<" };
+    for band in bands {
+        let below = if band.high >= 1.0 { "<=" } else { "<" };
         let _ = write!(
             sql,
-            " WHEN s._p >= {low:?} AND s._p {below} {high:?} THEN {precision:?}"
+            " WHEN s._p >= {:?} AND s._p {below} {:?} THEN {:?}",
+            band.low,
+            band.high,
+            what(band)
         );
     }
     sql.push_str(" END");
@@ -393,28 +418,33 @@ summed AS (
          row_number() OVER (PARTITION BY row_id ORDER BY _w DESC, candidate) AS _rank
   FROM weighed
 ),
-scored AS (
+probable AS (
   SELECT *, ({q:?} / _n) * pow(2, _w) / (({q:?} / _n) * _sum + (1 - {q:?})) AS _p
   FROM summed
 ),
-best AS (SELECT row_id, max(_p) FILTER (WHERE _rank = 1) AS _top FROM scored GROUP BY row_id),
+scored AS (SELECT s.*, {accuracy} AS _accuracy, {wilson} AS _wilson_low FROM probable s),
+best AS (
+  SELECT row_id, coalesce(max(_wilson_low) FILTER (WHERE _rank = 1), 0) >= {bar:?} AS _linked
+  FROM scored GROUP BY row_id
+),
 kept AS (
-  SELECT s.*, b._top, {accuracy} AS _accuracy FROM scored s JOIN best b USING (row_id)
-  WHERE (b._top >= {link:?} AND s._rank = 1)
-     OR (b._top < {link:?} AND s._p >= {listed:?} AND s._rank <= {most})
+  SELECT s.*, b._linked FROM scored s JOIN best b USING (row_id)
+  WHERE (b._linked AND s._rank = 1)
+     OR (NOT b._linked AND s._p >= {listed:?} AND s._rank <= {most})
 ),
 unnested AS (SELECT *, unnest(lots) AS pnu FROM kept)
 SELECT row_id, pnu, CASE WHEN len(lots) > 1 THEN lots END AS place_lots,
        '{SCORED_GRADE}' AS place_identity_grade,
-       CASE WHEN _top >= {link:?} THEN '{LINKED}' ELSE '{CANDIDATE}' END AS place_tier,
+       CASE WHEN _linked THEN '{LINKED}' ELSE '{CANDIDATE}' END AS place_tier,
        _accuracy AS place_accuracy, area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of, _p
 FROM unnested
 QUALIFY row_number() OVER (PARTITION BY row_id, pnu ORDER BY _p DESC, candidate) = 1",
         floor = scoring.min_pair_weight,
-        link = scoring.link_floor,
+        bar = scoring.precision_bar,
         listed = scoring.candidate_floor,
         most = scoring.max_candidates,
-        accuracy = accuracy_sql(&model.bands),
+        accuracy = band_sql(&model.bands, |b| b.precision),
+        wilson = band_sql(&model.bands, |b| b.wilson_low),
     )
 }
 
@@ -430,7 +460,14 @@ mod tests {
         let model = &scoring.models[INDUSTRIAL];
         assert!(model.comparisons[0][0].weight.abs() < f64::EPSILON);
         assert!((model.comparisons[0][1].weight - 80.0_f64.log2()).abs() < 1e-12);
-        assert_eq!(model.bands, vec![(0.05, 0.9, 0.4), (0.9, 1.0, 0.98)]);
+        assert_eq!(
+            model
+                .bands
+                .iter()
+                .map(|b| (b.low, b.high, b.precision))
+                .collect::<Vec<_>>(),
+            vec![(0.05, 0.9, 0.4), (0.9, 1.0, 0.995)]
+        );
         Ok(())
     }
 
