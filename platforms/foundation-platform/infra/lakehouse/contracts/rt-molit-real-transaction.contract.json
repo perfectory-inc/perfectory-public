@@ -58,350 +58,197 @@
     "mutable_columns": ["해제사유발생일", "등기일자"]
   },
   "place_inference": {
-    "$comment": "Root ADR-0351 (사장 결정 2026-10-31). Inferring the parcel of a masked lot, read by place_identity_resolver.enabled_levels / infer_masked. A level links a dataset's deals only when its `measured` precision for that dataset reaches precision_bar on at least min_measured_rows; a level not measured for a dataset is not used. Measured read-only 2026-10-31: API deals 2024-01..2025-12 (공장창고 every 시군구, 상업업무 80 시군구) and 2025-01..06 (토지, 단독다가구, ground truth: 40 시군구), candidates from ai-server Trino over silver.land_characteristic 20260519 and the current main buildings of silver.building_register_title.",
-    "precision_bar": 0.99,
-    "min_measured_rows": 200,
-    "area_tolerance_m2": 0.05,
-    "zone_subdivisions": {
-      "관리지역": ["계획관리지역", "생산관리지역", "보전관리지역"]
-    },
-    "zone_subdivisions_reason": "A deal names the 용도지역 of its day; the land file names today's. 관리지역 was split into 계획·생산·보전관리지역 (국토의 계획 및 이용에 관한 법률, 2003, subdivided by each 시군 by 2014), so a deal that says 관리지역 matches a parcel whose zone is one of the three. Measured 2026-11-11 (read-only Trino, 법정동 xxhash 1% sample, 93,735 masked 토지 deals): 9,589 (10.2%) had no parcel of their zone in range, 8,802 of them before 2015, and the 15 largest (deal zone, parcel zone) pairs were all 관리지역 against the three.",
-    "ownership_window_days": [
-      0,
-      120
-    ],
-    "ownership_causes": [
-      "소유권이전"
-    ],
-    "ownership_causes_reason": "Root ADR-0370, measured 2026-11-03 (read-only Trino, silver.land_ownership, 80,446,851 rows, base 2024-12): the file's 소유권변동원인 has no 매매; a sale is 소유권이전 (57,881,656 rows), beside 주소변경, 소유권보존, 성명(명칭)변경 and others. The file keeps each owner's last change only and is as of 2024-12, so a deal later than about 2024-09 cannot be confirmed by it and a parcel resold since the deal no longer shows the deal's change.",
-    "precision_judged_on": "precision_wilson_low",
-    "precision_judged_on_reason": "Root ADR-0370: a level is used when the low end of the 95% Wilson interval of its measured precision reaches precision_bar, not the point estimate.",
-    "levels": [
-      {
-        "grade": "inferred_ownership_change",
-        "evidence": [
-          "lot_range",
-          "zone",
-          "jimok",
-          "land_area",
-          "ownership_change"
-        ],
-        "measured": {
-          "real_transaction_industrial_trade": {
-            "precision": 0.9908,
-            "precision_wilson_low": 0.9894,
-            "rows": 18778,
-            "deals": 94458,
-            "coverage": 0.3439,
-            "ambiguous": 0.0037,
-            "method": "independent_registers: of the masked deals (지분 거래 excluded) the ownership level (본번 range, 용도지역, 지목, 대지·계약면적 ±0.05 m², a 소유권이전 0-120 days after the contract on any owner row of the parcel, as infer_masked reads it) and the building register (사용승인 연도, 연면적 ±0.05 m²) each narrow to one parcel, the share where the two are the same; a lower bound on the level's precision, since a disagreement may be the building register's (a factory over two lots registered on one); silver.real_transaction 일반 deals contracted 2012-06..2024-09-02",
-            "measured_on": "2026-11-03"
-          },
-          "real_transaction_commercial_trade": {
-            "precision": 0.9904,
-            "precision_wilson_low": 0.9851,
-            "rows": 1986,
-            "deals": 4679,
-            "coverage": 0.5738,
-            "ambiguous": 0.0135,
-            "method": "independent_registers: of the masked deals (지분 거래 excluded) the ownership level (본번 range, 용도지역, 지목, 대지·계약면적 ±0.05 m², a 소유권이전 0-120 days after the contract on any owner row of the parcel, as infer_masked reads it) and the building register (사용승인 연도, 연면적 ±0.05 m²) each narrow to one parcel, the share where the two are the same; a lower bound on the level's precision, since a disagreement may be the building register's (a factory over two lots registered on one); rt.molit exports 2024-01..2024-04, nationwide",
-            "measured_on": "2026-11-03"
-          },
-          "real_transaction_detached_house_trade": {
-            "precision": 0.9882,
-            "precision_wilson_low": 0.9859,
-            "rows": 10337,
-            "deals": 22968,
-            "coverage": 0.6569,
-            "ambiguous": 0.027,
-            "method": "independent_registers: of the masked deals (지분 거래 excluded) the ownership level (본번 range, 용도지역, 지목, 대지·계약면적 ±0.05 m², a 소유권이전 0-120 days after the contract on any owner row of the parcel, as infer_masked reads it) and the building register (사용승인 연도, 연면적 ±0.05 m²) each narrow to one parcel, the share where the two are the same; a lower bound on the level's precision, since a disagreement may be the building register's (a factory over two lots registered on one); rt.molit exports 2024-01..2024-06, nationwide",
-            "measured_on": "2026-11-03"
-          }
-        },
-        "not_measured_reason": "real_transaction_land_trade: bare land has no building register to measure against. Measured 2026-11-03 on rt.molit exports 2024-01..2024-02 (49,311 masked deals, 지분 excluded): the level links 55.7% (27,450), 1.0% ambiguous; of the deals the ownership evidence without area (본번 range, 용도지역, 지목, 소유권이전 in the window) and the land register's area each narrow to one parcel, 95.46% (9,378 of 9,824, Wilson low 95.03%) are the same parcel, a bound that does not reach the bar. Both come from the 토지대장 office, so it is not recorded as the level's measurement."
-      },
-      {
-        "grade": "inferred_attributes",
-        "evidence": [
-          "lot_range",
-          "zone",
-          "jimok",
-          "land_area",
-          "registers_agree"
-        ],
-        "measured": {
-          "real_transaction_industrial_trade": {
-            "precision": 0.9866,
-            "precision_wilson_low": 0.9832,
-            "rows": 5585,
-            "deals": 12496,
-            "coverage": 0.4409,
-            "ambiguous": 0.1002,
-            "method": "independent_registers: of the masked deals both registers narrow to one parcel, the share where the land register's parcel (area, 용도지역) is the building register's (사용승인 연도, 연면적); a lower bound on one register's precision, since a disagreement may be either register's",
-            "measured_on": "2026-10-31"
-          },
-          "real_transaction_commercial_trade": {
-            "precision": 0.9846,
-            "precision_wilson_low": 0.9801,
-            "rows": 3693,
-            "deals": 9019,
-            "coverage": 0.4031,
-            "ambiguous": 0.221,
-            "method": "independent_registers: of the masked deals both registers narrow to one parcel, the share where the land register's parcel (area, 용도지역) is the building register's (사용승인 연도, 연면적); a lower bound on one register's precision, since a disagreement may be either register's",
-            "measured_on": "2026-10-31"
-          },
-          "real_transaction_detached_house_trade": {
-            "precision": 0.9795,
-            "precision_wilson_low": 0.9697,
-            "rows": 1171,
-            "deals": 3353,
-            "coverage": 0.3421,
-            "ambiguous": 0.3907,
-            "method": "independent_registers: of the masked deals both registers narrow to one parcel, the share where the land register's parcel (area, 용도지역) is the building register's (사용승인 연도, 연면적); a lower bound on one register's precision, since a disagreement may be either register's",
-            "measured_on": "2026-10-31"
-          }
-        },
-        "not_measured_reason": "real_transaction_land_trade: bare land has no building register to cross-check; it waits for the ownership level"
-      },
-      {
-        "grade": "inferred_same_main_lot_group",
-        "$comment": "Root ADR-0405 (사장 결정 2026-11-04): the ownership level's evidence, but the link is to the 본번 필지 묶음 of the one parcel it leaves (every current parcel of that 법정동, 산 flag and 본번; place_identity_resolver.MAIN_LOT_GROUP), not to that parcel: the deal carries pnu_group and no pnu, and every parcel of the group shows it as 추정 · 같은 본번 with the others. Enabled for a dataset only on its own measurement, like every level.",
-        "evidence": [
-          "lot_range",
-          "zone",
-          "jimok",
-          "land_area",
-          "ownership_change"
-        ],
-        "measured": {
-          "real_transaction_industrial_trade": {
-            "precision": 0.9963,
-            "precision_wilson_low": 0.9953,
-            "rows": 19483,
-            "right": 19411,
-            "deals": 94458,
-            "coverage": 0.3439,
-            "ambiguous": 0.0037,
-            "method": "independent_registers, scored by group (root ADR-0405, the evidence_checks `lot_group` row): of the masked deals (지분 거래 excluded) the ownership evidence (본번 range, 용도지역, 지목, 대지면적 ±0.05 m², a 소유권이전 0-120 days after the contract) and the building register (사용승인 연도, 연면적 ±0.05 m²) each narrow to one parcel, the share where the building register's parcel is in the 본번 group (법정동, 산, 본번) of the ownership evidence's parcel; coverage and ambiguous are the ownership level's, since this level links exactly the deals that evidence narrows to one parcel; silver.real_transaction 일반 deals 2010-2026 (coverage: 2012-06..2024-09-02)",
-            "measured_on": "2026-11-04"
-          },
-          "real_transaction_commercial_trade": {
-            "precision": 0.995,
-            "precision_wilson_low": 0.9908,
-            "rows": 1986,
-            "right": 1976,
-            "deals": 4679,
-            "coverage": 0.5738,
-            "ambiguous": 0.0135,
-            "method": "independent_registers, scored by group (root ADR-0405, the evidence_checks `lot_group` row): of the masked deals (지분 거래 excluded) the ownership evidence (본번 range, 용도지역, 지목, 대지면적 ±0.05 m², a 소유권이전 0-120 days after the contract) and the building register (사용승인 연도, 연면적 ±0.05 m²) each narrow to one parcel, the share where the building register's parcel is in the 본번 group (법정동, 산, 본번) of the ownership evidence's parcel; coverage and ambiguous are the ownership level's, since this level links exactly the deals that evidence narrows to one parcel; rt.molit exports 2024-01..2024-04, nationwide",
-            "measured_on": "2026-11-04"
-          },
-          "real_transaction_detached_house_trade": {
-            "precision": 0.9949,
-            "precision_wilson_low": 0.9933,
-            "rows": 10337,
-            "right": 10284,
-            "deals": 22968,
-            "coverage": 0.6569,
-            "ambiguous": 0.027,
-            "method": "independent_registers, scored by group (root ADR-0405, the evidence_checks `lot_group` row): of the masked deals (지분 거래 excluded) the ownership evidence (본번 range, 용도지역, 지목, 대지면적 ±0.05 m², a 소유권이전 0-120 days after the contract) and the building register (사용승인 연도, 연면적 ±0.05 m²) each narrow to one parcel, the share where the building register's parcel is in the 본번 group (법정동, 산, 본번) of the ownership evidence's parcel; coverage and ambiguous are the ownership level's, since this level links exactly the deals that evidence narrows to one parcel; rt.molit exports 2024-01..2024-06, nationwide",
-            "measured_on": "2026-11-04"
-          }
-        },
-        "not_measured_reason": "real_transaction_land_trade: bare land has no building register to measure the group against (root ADR-0370 §토지)"
-      }
-    ],
-    "below_bar": {
-      "$comment": "Root ADR-0483 §4: the one switch for a dataset whose 본번 group measurement is under precision_bar. `shown` false (the default, until the owner decides) leaves its masked deals unlinked (jibun_masked); true links them by the inferred_same_main_lot_group level's evidence under the grade inferred_same_main_lot_group_below_bar, and the screen says label_ko (place_identity_resolver.below_bar_level). Only a dataset `measured` here, at or above `floor` on at least min_measured_rows, can be shown. Switching changes every masked deal of the dataset, so the 실거래 Gold rebuilds whole once (a declared exception, root ADR-0312).",
-      "shown": true,
-      "decision": "the owner, 2026-11-11 (relayed by the coordinator, W53c): option A, show the masked 토지 deals at the 본번 group level as label_ko; the categories over precision_bar keep their own grade (inferred_same_main_lot_group)",
-      "label_reason": "label_ko is label_ko_template with the newest measurement's same-parcel precision (the gating one or a later holdout, by measured_on) as a whole percent: place_identity_resolver.below_bar_label, which test_place_id_join compares with label_ko and the web test with its message, so a new measurement cannot leave the old number on the screen. 2026-11-11: the gating measurement says 95.46%, the two fresh holdouts 94.37% and 91.31%, so the screen says 91%. The floor still judges the gating measurement (the owner's decision A shows the deals; the fresh lower bounds 93.47% and 90.56% are under it, reported to the owner).",
-      "floor": 0.95,
-      "label_ko_template": "추정 · 정확도 약 {percent}%",
-      "label_ko": "추정 · 정확도 약 91%",
-      "measured": {
-        "real_transaction_land_trade": {
-          "precision": 0.9546,
-          "precision_wilson_low": 0.9503,
-          "rows": 9824,
-          "right": 9378,
-          "deals": 49311,
-          "coverage": 0.557,
-          "ambiguous": 0.01,
-          "method": "independent_registers on rt.molit exports 2024-01..2024-02 (49,311 masked deals, 지분 excluded; the inferred_ownership_change level's not_measured_reason): the ownership evidence without area (본번 range, 용도지역, 지목, 소유권이전 in the window) and the land register's area each narrow to one parcel, the share where the two are the same parcel. The same parcel lies in its 본번 group, so this is a lower bound on the group level's precision. Both come from the 토지대장 office, so it is not recorded as a level's measurement and does not reach precision_bar.",
-          "measured_on": "2026-11-03",
-          "holdouts": [
-            {
-              "rows": 2913,
-              "right": 2749,
-              "precision": 0.9437,
-              "precision_wilson_low": 0.9347,
-              "group_right": 2787,
-              "group_precision": 0.9567,
-              "group_precision_wilson_low": 0.9487,
-              "deals": 14333,
-              "coverage": 0.5613,
-              "ambiguous": 0.0111,
-              "method": "a fresh holdout, disjoint from the measurement above: silver.real_transaction 토지 deals contracted 2024-03..2024-08 in the 법정동s whose xxhash64 is 0 mod 10 (지분 excluded), read-only Trino 2026-11-11; the same two pieces of evidence (본번 range + 용도지역 + 지목 + a 소유권이전 0-120 days after the contract on any owner row of silver.land_ownership; the 20260519 land characteristic's area ±0.05 m² + 용도지역) each narrowing to one parcel. `right` counts the same parcel (the measurement above's score), `group_right` the same 본번 group (the level's own link); coverage and ambiguous are the level's (all five checks) over the sampled deals",
-              "measured_on": "2026-11-11"
-            },
-            {
-              "rows": 5856,
-              "right": 5347,
-              "precision": 0.9131,
-              "precision_wilson_low": 0.9056,
-              "group_right": 5471,
-              "group_precision": 0.9343,
-              "group_precision_wilson_low": 0.9276,
-              "deals": 29974,
-              "method": "a second fresh holdout, disjoint from both above: silver.real_transaction 토지 deals contracted 2023-01..2023-12 in the 법정동s whose xxhash64 is 3 mod 10 (지분 excluded), read-only Trino 2026-11-11 (W53d), the same two pieces of evidence as the holdout above, each narrowing to one parcel. Deals under the 2026-07-01 전남광주 codes (12…) have no parcel of their 법정동 in the land file and are not in `rows` (#1307)",
-              "measured_on": "2026-11-11"
-            }
-          ]
-        }
-      }
-    },
-    "evidence_checks": {
-      "$comment": "Root ADR-0370 §4 (2026-11-04, read-only): other evidence weighed for the ownership level, measured as the level is (agreement with the building register's one parcel on masked deals, 지분 excluded). None is used by enabled_levels: a check, not a level. `lot_group` scores a disagreement whose two parcels share the 본번 (300 and 300-1: one plant over two lots) as agreement, i.e. the precision of linking a deal to the 본번 필지 묶음 instead of one PNU; the owner turned it on as its own level, inferred_same_main_lot_group (root ADR-0405, 2026-11-04).",
-      "real_transaction_industrial_trade": {
-        "period": "silver.real_transaction 일반 deals 2010-2026 (backfill as of 2026-11-04)",
-        "single_parcel": {
-          "rows": 19483,
-          "right": 19298,
-          "precision": 0.9905,
-          "precision_wilson_low": 0.989
-        },
-        "land_rows_only_ownership": {
-          "rows": 19482,
-          "right": 19302,
-          "precision": 0.9908,
-          "precision_wilson_low": 0.9893
-        },
-        "plus_registered_factory": {
-          "rows": 4458,
-          "right": 4420,
-          "precision": 0.9915,
-          "precision_wilson_low": 0.9883,
-          "method": "the candidate also holds a silver.registered_factory row (공장등록, 179,948 of 220,705 rows with a PNU)"
-        },
-        "lot_group": {
-          "rows": 19483,
-          "right": 19411,
-          "neighbour_disagreements": 113,
-          "disagreements": 185,
-          "precision": 0.9963,
-          "precision_wilson_low": 0.9953
-        },
-        "not_available": "the 공장창고 export has no 등기일자 (silver registration_date null on every row), so an exact registration-date match cannot be tested; 개별공시지가 is held for 2026 only, so a deal-price band against it is not period-true",
-        "measured_on": "2026-11-04"
-      },
+    "$comment": "Root ADR-0662, superseding ADR-0351's level ladder and ADR-0405's 본번 group. A masked lot (3**) is scored by Fellegi-Sunter weights Splink 5 trained (real_transaction_placement_stage/scoring.rs renders the SQL): its candidates are every parcel of its 법정동·산·본번 range as it was on the contract day (silver.land_transfer_history's [moved_at, erased_at) row holding the day, a closed parcel too; a parcel no row names by its land register row) and every bundle of 2 to 3 parcels of one 법정동·산 sold by 소유권이전 on one day (areas summed, valid for the days_before_sale before the sale). A pair's weight is the sum of its comparisons' log2(m/u), each comparison the first level whose sql_condition holds; p = (prior/N)·2^w / ((prior/N)·Σ2^w + 1 − prior) over the deal's N candidates, a pair under min_pair_weight left out of the sum (as the training's prediction left it). The best candidate at or over link_floor is linked (place_tier linked); otherwise up to max_candidates at or over candidate_floor are listed (place_tier candidate). Every row carries the precision its band of p measured (accuracy), which the API serves and the screen shows.",
+    "prior_in_block": 0.95,
+    "min_pair_weight": -6,
+    "link_floor": 0.9,
+    "candidate_floor": 0.05,
+    "max_candidates": 5,
+    "ownership_causes": ["소유권이전"],
+    "ownership_causes_reason": "Root ADR-0370, measured 2026-11-03 (read-only Trino, silver.land_ownership, 80,446,851 rows, base 2024-12): the file's 소유권변동원인 has no 매매; a sale is 소유권이전 (57,881,656 rows), beside 주소변경, 소유권보존, 성명(명칭)변경 and others. The file keeps each owner's last change only and is as of 2024-12, so a deal later than about 2024-09 cannot be confirmed by it and a parcel resold since the deal no longer shows the deal's change. Root ADR-0662: every edition's rows are read (the 2024-12 base loaded 2025-08, the 2025-12 base loaded 2026-10), so an owner a later edition replaced still names the day it bought; owner_file_end is the newest sale day the read holds, and a deal after it is not judged by the owner.",
+    "bundle": {"min_parcels": 2, "max_parcels": 3, "max_sold_same_day": 6, "days_before_sale": 365},
+    "bundle_reason": "Root ADR-0662 §4: a deal that names one masked lot but sold several parcels is found by the evidence that they changed hands together (소유권이전 on one day, 2 to 6 parcels of one 법정동·산 that day), not by spreading it over every parcel of its 본번 (ADR-0405 put one deal on up to 303 parcels). Measured 2026-12-17 (충북, test half): bundles linked at p >= 0.9 — 공장창고 72, 상업업무 136, 단독다가구 105, 토지 14.",
+    "models": {
       "real_transaction_commercial_trade": {
-        "period": "rt.molit exports 2024-01..2024-04",
-        "single_parcel": {
-          "rows": 1986,
-          "right": 1967,
-          "precision": 0.9904,
-          "precision_wilson_low": 0.9851
-        },
-        "land_rows_only_ownership": {
-          "rows": 1990,
-          "right": 1975,
-          "precision": 0.9925,
-          "precision_wilson_low": 0.9876
-        },
-        "lot_group": {
-          "rows": 1986,
-          "right": 1976,
-          "precision": 0.995,
-          "precision_wilson_low": 0.9908
-        },
-        "measured_on": "2026-11-04"
+        "probability_two_random_records_match": 0.0001,
+        "comparisons": [
+          {
+            "output_column_name": "area",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.8018379281537177, "u_probability": 0.0003296747993586327},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.007685881370091897, "u_probability": 0.0037441637927158994},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.022723475355054302, "u_probability": 0.015231403879458906},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.16775271512113618, "u_probability": 0.9806947575284666}
+            ]
+          },
+          {
+            "output_column_name": "zone",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.9829328914664457, "u_probability": 0.09137098585223445},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.017067108533554268, "u_probability": 0.014147765551313722},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025000000000000022, "u_probability": 0.8944812485964518}
+            ]
+          },
+          {
+            "output_column_name": "owner",
+            "comparison_levels": [
+              {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.5590720795360398, "u_probability": 0.007269518446928313},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.03512841756420878, "u_probability": 0.02046390452979242},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.1951946975973488, "u_probability": 0.23934784435666862},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.21060480530240266, "u_probability": 0.7329187326666107}
+            ]
+          }
+        ]
       },
       "real_transaction_detached_house_trade": {
-        "period": "rt.molit exports 2024-01..2024-06",
-        "single_parcel": {
-          "rows": 10337,
-          "right": 10215,
-          "precision": 0.9882,
-          "precision_wilson_low": 0.9859
-        },
-        "land_rows_only_ownership": {
-          "rows": 10386,
-          "right": 10272,
-          "precision": 0.989,
-          "precision_wilson_low": 0.9868
-        },
-        "lot_group": {
-          "rows": 10337,
-          "right": 10284,
-          "precision": 0.9949,
-          "precision_wilson_low": 0.9933
-        },
-        "measured_on": "2026-11-04"
-      }
-    },
-    "ground_truth_checks": {
-      "ownership_evidence_real_transaction_industrial_trade": {
-        "rows": 3586,
-        "truth_changed_in_window": 3166,
-        "linked": 1732,
-        "right": 1693,
-        "precision": 0.9775,
-        "precision_wilson_low": 0.9694,
-        "method": "provider ground truth for the ownership evidence (root ADR-0370): the unmasked 공장창고 집합 deals of silver.real_transaction contracted 2024-01..2024-09-02 with a current pnu, the 본번 masked as the provider masks it, matched on 본번 range + 용도지역 + 사용승인 연도 + a 소유권이전 0-120 days after the contract on any owner row; 88.3% of the true parcels show such a change. Without the ownership evidence the same rows link 872, 847 right (97.13%). Those rows carry no 대지면적, so the level's area evidence cannot be tested on them",
-        "measured_on": "2026-11-03"
-      },
-      "real_transaction_apartment_trade": {
-        "rows": 3000,
-        "linked": 425,
-        "right": 414,
-        "precision": 0.9741,
-        "coverage": 0.1417,
-        "ambiguous": 0.8347,
-        "method": "provider ground truth: an unmasked lot masked as the provider masks it (the 본번's first digit kept), matched on 본번 range + 용도지역 + 사용승인 연도; those rows carry no 대지면적, so the area evidence the masked rows use cannot be tested on them",
-        "measured_on": "2026-10-31"
-      },
-      "real_transaction_officetel_trade": {
-        "rows": 2488,
-        "linked": 299,
-        "right": 299,
-        "precision": 1.0,
-        "coverage": 0.1202,
-        "ambiguous": 0.7894,
-        "method": "provider ground truth: an unmasked lot masked as the provider masks it (the 본번's first digit kept), matched on 본번 range + 용도지역 + 사용승인 연도; those rows carry no 대지면적, so the area evidence the masked rows use cannot be tested on them",
-        "measured_on": "2026-10-31"
-      },
-      "real_transaction_row_house_trade": {
-        "rows": 3000,
-        "linked": 212,
-        "right": 209,
-        "precision": 0.9858,
-        "coverage": 0.0707,
-        "ambiguous": 0.903,
-        "method": "provider ground truth: an unmasked lot masked as the provider masks it (the 본번's first digit kept), matched on 본번 range + 용도지역 + 사용승인 연도; those rows carry no 대지면적, so the area evidence the masked rows use cannot be tested on them",
-        "measured_on": "2026-10-31"
+        "probability_two_random_records_match": 0.0001,
+        "comparisons": [
+          {
+            "output_column_name": "area",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.7912911155331851, "u_probability": 0.0006239187771191969},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.0037457567599204025, "u_probability": 0.0035241957592429787},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.013578368254711459, "u_probability": 0.014888970817617198},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.19138475945218308, "u_probability": 0.9809629146460206}
+            ]
+          },
+          {
+            "output_column_name": "zone",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.95, "u_probability": 0.000927734375},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.025000000000000022, "u_probability": 0.0031250000000000028},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025000000000000022, "u_probability": 0.8000000000000007}
+            ]
+          },
+          {
+            "output_column_name": "owner",
+            "comparison_levels": [
+              {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.6831323890904835, "u_probability": 0.005875440658049354},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.060868547348706545, "u_probability": 0.013616100572622311},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.022825705255764953, "u_probability": 0.0211142819838472},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.23317335830504507, "u_probability": 0.9593941767854811}
+            ]
+          }
+        ]
       },
       "real_transaction_industrial_trade": {
-        "rows": 176,
-        "linked": 41,
-        "right": 41,
-        "precision": 1.0,
-        "coverage": 0.233,
-        "ambiguous": 0.642,
-        "method": "provider ground truth: an unmasked lot masked as the provider masks it (the 본번's first digit kept), matched on 본번 range + 용도지역 + 사용승인 연도; those rows carry no 대지면적, so the area evidence the masked rows use cannot be tested on them",
-        "measured_on": "2026-10-31"
+        "probability_two_random_records_match": 0.0001,
+        "comparisons": [
+          {
+            "output_column_name": "area",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.7122844827586207, "u_probability": 0.0002895852725204261},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00646551724137931, "u_probability": 0.0029620436446375015},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.04310344827586207, "u_probability": 0.012117075188747543},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.23814655172413793, "u_probability": 0.9846312958940945}
+            ]
+          },
+          {
+            "output_column_name": "zone",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.9768443726440496, "u_probability": 0.17839118343804716},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.023155627355950458, "u_probability": 0.006257081058811412},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025000000000000022, "u_probability": 0.8153517355031414}
+            ]
+          },
+          {
+            "output_column_name": "owner",
+            "comparison_levels": [
+              {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.5605815831987075, "u_probability": 0.008749196204134922},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.031233171782444804, "u_probability": 0.02135661256065005},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.14593430263866453, "u_probability": 0.1677156608663458},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.2622509423801831, "u_probability": 0.8021785303688692}
+            ]
+          }
+        ]
       },
-      "real_transaction_commercial_trade": {
-        "rows": 1929,
-        "linked": 380,
-        "right": 374,
-        "precision": 0.9842,
-        "coverage": 0.197,
-        "ambiguous": 0.7112,
-        "method": "provider ground truth: an unmasked lot masked as the provider masks it (the 본번's first digit kept), matched on 본번 range + 용도지역 + 사용승인 연도; those rows carry no 대지면적, so the area evidence the masked rows use cannot be tested on them",
-        "measured_on": "2026-10-31"
+      "real_transaction_land_trade": {
+        "probability_two_random_records_match": 0.0001,
+        "comparisons": [
+          {
+            "output_column_name": "area",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.7284122562674095, "u_probability": 0.0005339146178195008},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.0038997214484679664, "u_probability": 0.00319746611348295},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.016434540389972146, "u_probability": 0.014325370779615702},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.2512534818941504, "u_probability": 0.9819432484890819}
+            ]
+          },
+          {
+            "output_column_name": "zone",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.9117895329206528, "u_probability": 0.1625689555647081},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.025000000000000022, "u_probability": 0.0031250000000000028},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.08821046707934721, "u_probability": 0.8374310444352919}
+            ]
+          },
+          {
+            "output_column_name": "jimok",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "jimok_l IS NULL OR jimok_r IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "jimok_l = jimok_r", "m_probability": 0.8763231197771588, "u_probability": 0.16516917597539257},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.12367688022284122, "u_probability": 0.8348308240246074}
+            ]
+          },
+          {
+            "output_column_name": "owner",
+            "comparison_levels": [
+              {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.6716217862800049, "u_probability": 0.003577919127669241},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.03621298891190447, "u_probability": 0.011547781311525064},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.008115023760204704, "u_probability": 0.010998788429501742},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.284050201047886, "u_probability": 0.973875511131304}
+            ]
+          }
+        ]
       }
-    }
+    },
+    "accuracy": {
+      "real_transaction_commercial_trade": [
+        {"p_min": 0.99, "p_max": 1.0, "judged": 2326, "right": 2316, "precision": 0.9957, "precision_wilson_low": 0.9921},
+        {"p_min": 0.95, "p_max": 0.99, "judged": 782, "right": 757, "precision": 0.968, "precision_wilson_low": 0.9532},
+        {"p_min": 0.9, "p_max": 0.95, "judged": 238, "right": 222, "precision": 0.9328, "precision_wilson_low": 0.8936},
+        {"p_min": 0.5, "p_max": 0.9, "judged": 487, "right": 396, "precision": 0.8131, "precision_wilson_low": 0.7761},
+        {"p_min": 0.2, "p_max": 0.5, "judged": 1803, "right": 1183, "precision": 0.6561, "precision_wilson_low": 0.6339},
+        {"p_min": 0.05, "p_max": 0.2, "judged": 1965, "right": 222, "precision": 0.113, "precision_wilson_low": 0.0997}
+      ],
+      "real_transaction_detached_house_trade": [
+        {"p_min": 0.99, "p_max": 1.0, "judged": 2324, "right": 2304, "precision": 0.9914, "precision_wilson_low": 0.9867},
+        {"p_min": 0.95, "p_max": 0.99, "judged": 597, "right": 583, "precision": 0.9765, "precision_wilson_low": 0.961},
+        {"p_min": 0.9, "p_max": 0.95, "judged": 259, "right": 250, "precision": 0.9653, "precision_wilson_low": 0.9353},
+        {"p_min": 0.5, "p_max": 0.9, "judged": 423, "right": 377, "precision": 0.8913, "precision_wilson_low": 0.858},
+        {"p_min": 0.2, "p_max": 0.5, "judged": 3498, "right": 2895, "precision": 0.8276, "precision_wilson_low": 0.8147},
+        {"p_min": 0.05, "p_max": 0.2, "judged": 2085, "right": 383, "precision": 0.1837, "precision_wilson_low": 0.1677}
+      ],
+      "real_transaction_industrial_trade": [
+        {"p_min": 0.99, "p_max": 1.0, "judged": 719, "right": 710, "precision": 0.9875, "precision_wilson_low": 0.9764},
+        {"p_min": 0.95, "p_max": 0.99, "judged": 247, "right": 242, "precision": 0.9798, "precision_wilson_low": 0.9535},
+        {"p_min": 0.9, "p_max": 0.95, "judged": 52, "right": 51, "precision": 0.9808, "precision_wilson_low": 0.8988},
+        {"p_min": 0.5, "p_max": 0.9, "judged": 69, "right": 49, "precision": 0.7101, "precision_wilson_low": 0.5943},
+        {"p_min": 0.2, "p_max": 0.5, "judged": 411, "right": 291, "precision": 0.708, "precision_wilson_low": 0.6623},
+        {"p_min": 0.05, "p_max": 0.2, "judged": 571, "right": 106, "precision": 0.1856, "precision_wilson_low": 0.1559}
+      ],
+      "real_transaction_land_trade": [
+        {"p_min": 0.99, "p_max": 1.0, "judged": 4344, "right": 4153, "precision": 0.956, "precision_wilson_low": 0.9495},
+        {"p_min": 0.95, "p_max": 0.99, "judged": 350, "right": 160, "precision": 0.4571, "precision_wilson_low": 0.4057},
+        {"p_min": 0.9, "p_max": 0.95, "judged": 85, "right": 28, "precision": 0.3294, "precision_wilson_low": 0.2388},
+        {"p_min": 0.5, "p_max": 0.9, "judged": 268, "right": 62, "precision": 0.2313, "precision_wilson_low": 0.1849},
+        {"p_min": 0.2, "p_max": 0.5, "judged": 1085, "right": 908, "precision": 0.8369, "precision_wilson_low": 0.8137},
+        {"p_min": 0.05, "p_max": 0.2, "judged": 1354, "right": 173, "precision": 0.1278, "precision_wilson_low": 0.111}
+      ]
+    },
+    "accuracy_method": "Measured 2026-12-17, read-only copies of 충북 (43), deals 2006-01..2026-11, the test half of a hash split (the train half fitted m from labels, u from 5M random pairs, Splink 5.0.0 on DuckDB 2.0.1; scratch scripts fs3.py and to_contract.py in the coordinator's masked-lot-matching-scripts). Truth: a building dataset's deal is right when its linked parcel is the one parcel whose main building register title matches the deal's 사용승인 year and floor area (independent of the model's comparisons); a 토지 deal by two views that label each other (area·zone·지목 against the owner's sale 0..120 days after), a band's precision the lower of the two. precision_wilson_low is the 95% Wilson low end. 토지's bands are not monotone (its owner-unique truth is noisy): the API serves each band's own number."
   },
   "silver_load": {
     "$comment": "What one Silver load takes (plan-silver-load-objects): the Bronze objects no commit of silver.real_transaction records, within window_days, at most max_objects a load.",

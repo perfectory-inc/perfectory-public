@@ -269,10 +269,10 @@
       },
       "revision": {
         "major": 1,
-        "revision": 2,
+        "revision": 3,
         "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v1",
-        "decision": "docs/adr/0479-the-real-transaction-history-fills-every-category-s-recent-years-first-and-the-lane-publishes-before-it-is-whole-saying-from-when.md",
-        "reason": "real_transaction.coverage, an optional array: the datasets whose history is not held whole yet, each with the month it is held from, so the lane publishes while the history fills newest first and the screen says from when (root ADR-0479)"
+        "decision": "docs/adr/0662-a-masked-lot-is-scored-by-fellegi-sunter-weights-trained-with-splink-and-held-in-the-contract.md",
+        "reason": "A scored masked lot's place_tier, place_accuracy, place_lots, place_area_as_of and place_zone_as_of, optional on a deal and (tier, accuracy, lots) on a comparable: the API always carries how sure a masked lot's parcel is and the screen picks what to show (root ADR-0662). main_lot_group_pnus stays, always empty, and main_lot_group_key/size are no longer written, until the next major removes them."
       },
       "consumers": [
         {
@@ -361,12 +361,20 @@
               "required": false
             },
             {
-              "path": "real_transaction.transactions_omitted",
-              "required": true
+              "path": "real_transaction.transactions[].place_tier",
+              "required": false
             },
             {
-              "path": "real_transaction.main_lot_group_pnus",
+              "path": "real_transaction.transactions[].place_accuracy",
               "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].place_lots",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions_omitted",
+              "required": true
             },
             {
               "path": "real_transaction.comparables",
@@ -405,7 +413,11 @@
               "required": false
             },
             {
-              "path": "real_transaction.comparables[].main_lot_group_size",
+              "path": "real_transaction.comparables[].place_tier",
+              "required": false
+            },
+            {
+              "path": "real_transaction.comparables[].place_accuracy",
               "required": false
             },
             {

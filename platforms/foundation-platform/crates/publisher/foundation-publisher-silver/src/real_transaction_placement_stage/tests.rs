@@ -20,9 +20,34 @@ pub fn pnu(code: &str, main: u32, sub: u32) -> String {
     format!("{code}1{main:04}{sub:04}")
 }
 
-pub fn inference(levels: &Value) -> Value {
-    json!({"precision_bar": 0.99, "min_measured_rows": 200, "area_tolerance_m2": 0.05,
-           "ownership_window_days": [0, 120], "ownership_causes": ["소유권이전"], "levels": levels})
+/// `place_inference` as the contract holds it (root ADR-0662); `scored` gives 공장창고 a model of two
+/// comparisons, area exact (m 0.8, u 0.01) or else, and a sale 0..120 days after the deal (m 0.5,
+/// u 0.01) or else, whose p >= 0.9 measured 0.98 and 0.05..0.9 measured 0.4; otherwise no dataset is
+/// scored.
+pub fn inference(scored: bool) -> Value {
+    let (models, accuracy) = if scored {
+        (
+            json!({INDUSTRIAL: {"comparisons": [
+                {"output_column_name": "area", "comparison_levels": [
+                    {"sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
+                    {"sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.8, "u_probability": 0.01},
+                    {"sql_condition": "ELSE", "m_probability": 0.2, "u_probability": 0.99}]},
+                {"output_column_name": "owner", "comparison_levels": [
+                    {"sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
+                    {"sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0",
+                     "m_probability": 0.5, "u_probability": 0.01},
+                    {"sql_condition": "ELSE", "m_probability": 0.5, "u_probability": 0.99}]}]}}),
+            json!({INDUSTRIAL: [
+                {"p_min": 0.9, "p_max": 1.0, "precision": 0.98},
+                {"p_min": 0.05, "p_max": 0.9, "precision": 0.4}]}),
+        )
+    } else {
+        (json!({}), json!({}))
+    };
+    json!({"prior_in_block": 0.95, "min_pair_weight": -6.0, "link_floor": 0.9, "candidate_floor": 0.05,
+           "max_candidates": 5, "ownership_causes": ["소유권이전"],
+           "bundle": {"min_parcels": 2, "max_parcels": 3, "max_sold_same_day": 6, "days_before_sale": 365},
+           "models": models, "accuracy": accuracy})
 }
 
 /// One 공장창고 deal of 5억, 500 m² of building, as `DocumentSparkTest.deal` builds it by default.
@@ -98,7 +123,7 @@ impl Deal {
 }
 
 /// The tables `place` reads: `deals`, the code pairs, the snapshot, the served `parcels` and their
-/// `land`, `ownership` rows; no titles and no lineage.
+/// `land`, `ownership` rows; no titles, no 토지이동이력 and no lineage.
 pub fn inputs(
     deals: &[String],
     pairs: &[(&str, &str)],
@@ -134,7 +159,10 @@ pub fn inputs(
          CREATE TABLE code_names AS SELECT * FROM (VALUES ('{OLD}', '{OLD_NAME}', '존재'), \
            ('{NEW}', '{NEW_NAME}', '존재'), ('{OTHER}', '{OTHER_NAME}', '존재')) AS t(region_cd, full_name, status); \
          CREATE TABLE parcels AS SELECT * FROM (VALUES {parcels}) AS t(pnu); \
-         CREATE TABLE land AS SELECT * FROM (VALUES {land}) AS t(pnu, land_category, area_m2, zone_name_1); \
+         CREATE TABLE land AS SELECT * FROM (VALUES {land}) \
+           AS t(pnu, land_category, area_m2, zone_name_1, data_reference_date); \
+         CREATE TABLE land_history (pnu VARCHAR, land_category VARCHAR, area_m2 DOUBLE, moved_at VARCHAR, \
+           erased_at VARCHAR); \
          CREATE TABLE titles (pnu VARCHAR, approval_year INTEGER, floor_area_m2 DOUBLE); \
          CREATE TABLE ownership (pnu VARCHAR, ownership_changed_on VARCHAR, ownership_change_reason VARCHAR); \
          INSERT INTO ownership {ownership}; \
@@ -145,7 +173,9 @@ pub fn inputs(
         parcels = parcels.iter().map(|p| format!("('{p}')")).collect::<Vec<_>>().join(", "),
         land = land
             .iter()
-            .map(|(p, category, area)| format!("('{p}', '{category}', {area}, '계획관리지역')"))
+            .map(|(p, category, area)| {
+                format!("('{p}', '{category}', {area}, '계획관리지역', '2098-01-01')")
+            })
             .collect::<Vec<_>>()
             .join(", "),
         ownership = values(
@@ -183,7 +213,7 @@ fn a_legal_dong_code_change_re_places_a_deal_already_loaded() -> anyhow::Result<
     let deals = [deal("a-1", OLD_NAME, "12", "2098-03-10", 1000.0)];
     let land = [(factory.clone(), "공장용지", 1000.0)];
     let before = inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?;
-    place(&before, &inference(&json!([])))?;
+    place(&before, &inference(false))?;
     let rows = placed(&before)?;
     assert!(
         rows.iter()
@@ -197,7 +227,7 @@ fn a_legal_dong_code_change_re_places_a_deal_already_loaded() -> anyhow::Result<
         &land,
         &[],
     )?;
-    place(&after, &inference(&json!([])))?;
+    place(&after, &inference(false))?;
     assert_eq!(
         placed(&after)?,
         [(
@@ -210,7 +240,7 @@ fn a_legal_dong_code_change_re_places_a_deal_already_loaded() -> anyhow::Result<
 }
 
 #[test]
-fn an_unmasked_lot_stays_on_its_current_parcel_and_a_masked_one_without_a_level_is_unplaced(
+fn an_unmasked_lot_stays_on_its_current_parcel_and_a_masked_one_without_a_model_is_unplaced(
 ) -> anyhow::Result<()> {
     let (factory, house) = (pnu(OTHER, 5, 0), pnu(OTHER, 7, 0));
     let deals = [
@@ -222,7 +252,7 @@ fn an_unmasked_lot_stays_on_its_current_parcel_and_a_masked_one_without_a_level_
         (house.clone(), "대", 300.0),
     ];
     let connection = inputs(&deals, &[], &[factory.clone(), house], &land, &[])?;
-    place(&connection, &inference(&json!([])))?;
+    place(&connection, &inference(false))?;
     let rows = placed(&connection)?;
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!((rows[0].0.as_str(), rows[0].1.as_deref()), ("m-1", None));
@@ -233,10 +263,25 @@ fn an_unmasked_lot_stays_on_its_current_parcel_and_a_masked_one_without_a_level_
     Ok(())
 }
 
+/// `(row_key, pnu, place_tier, place_accuracy, place_lots)` of every scored row, sorted.
+type Scored = (String, String, String, f64, Option<String>);
+
+fn scored(connection: &Connection) -> anyhow::Result<Vec<Scored>> {
+    Ok(connection
+        .prepare(
+            "SELECT row_key, pnu, place_tier, place_accuracy, CAST(place_lots AS VARCHAR) FROM placed \
+             WHERE place_tier IS NOT NULL ORDER BY row_key, pnu",
+        )?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+        })?
+        .collect::<Result<_, _>>()?)
+}
+
 #[test]
-fn a_main_lot_group_deal_is_a_row_on_every_parcel_of_the_group() -> anyhow::Result<()> {
-    // Root ADR-0405: the evidence leaves 300; the deal is linked to the 본번 300 group (300, 300-1), not
-    // to 300 alone, and 301 (another 본번) does not carry it.
+fn a_masked_lot_is_linked_to_the_parcel_its_weights_single_out() -> anyhow::Result<()> {
+    // Root ADR-0662: 300 matches the area and was sold 29 days after the deal (w = log2 80 + log2 50);
+    // 300-1 and 301 match neither. p of 300 is about 0.9999: linked, with its band's 0.98.
     let (pick, neighbour, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
     let land = [
@@ -248,21 +293,88 @@ fn a_main_lot_group_deal_is_a_row_on_every_parcel_of_the_group() -> anyhow::Resu
     let connection = inputs(
         &deals,
         &[],
-        &[pick.clone(), neighbour.clone(), other],
+        &[pick.clone(), neighbour, other],
         &land,
         &ownership,
     )?;
-    let levels = json!([{
-        "grade": "inferred_same_main_lot_group",
-        "evidence": ["lot_range", "zone", "jimok", "land_area", "ownership_change"],
-        "measured": {INDUSTRIAL: {"precision": 0.9963, "precision_wilson_low": 0.9953, "rows": 19483}}}]);
-    place(&connection, &inference(&levels))?;
-    let grade = Some("inferred_same_main_lot_group".to_owned());
+    place(&connection, &inference(true))?;
+    let grade = Some(SCORED_GRADE.to_owned());
     assert_eq!(
         placed(&connection)?,
+        [("m-1".to_owned(), Some(pick.clone()), grade)]
+    );
+    assert_eq!(
+        scored(&connection)?,
+        [("m-1".to_owned(), pick, LINKED.to_owned(), 0.98, None)]
+    );
+    Ok(())
+}
+
+#[test]
+fn parcels_sold_together_are_one_bundle_and_no_deal_spreads_over_its_main_lot() -> anyhow::Result<()>
+{
+    // 300 (500 m²) and 300-1 (300 m²) were sold on one day; their 800 m² is the deal's. The bundle is
+    // linked (both parcels, their list on each row); 301, of the same 본번 range, carries nothing.
+    let (first, second, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (first.clone(), "공장용지", 500.0),
+        (second.clone(), "공장용지", 300.0),
+        (other.clone(), "공장용지", 900.0),
+    ];
+    let ownership = [
+        (first.clone(), "2098-05-01", "소유권이전"),
+        (second.clone(), "2098-05-01", "소유권이전"),
+    ];
+    let connection = inputs(
+        &deals,
+        &[],
+        &[first.clone(), second.clone(), other],
+        &land,
+        &ownership,
+    )?;
+    place(&connection, &inference(true))?;
+    let lots = Some(format!("[{first}, {second}]"));
+    assert_eq!(
+        scored(&connection)?,
         [
-            ("m-1".to_owned(), Some(pick), grade.clone()),
-            ("m-1".to_owned(), Some(neighbour), grade),
+            (
+                "m-1".to_owned(),
+                first,
+                LINKED.to_owned(),
+                0.98,
+                lots.clone()
+            ),
+            ("m-1".to_owned(), second, LINKED.to_owned(), 0.98, lots),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_deal_no_candidate_links_lists_its_candidates_with_their_accuracy() -> anyhow::Result<()> {
+    // Two parcels match the area and neither was sold: each p is about 0.5, under link_floor, so
+    // both are listed as candidates with the 0.05..0.9 band's 0.4.
+    let (first, second) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (first.clone(), "공장용지", 800.0),
+        (second.clone(), "공장용지", 800.0),
+    ];
+    let ownership = [(pnu(OTHER, 999, 0), "2098-06-01", "소유권이전")];
+    let connection = inputs(
+        &deals,
+        &[],
+        &[first.clone(), second.clone()],
+        &land,
+        &ownership,
+    )?;
+    place(&connection, &inference(true))?;
+    assert_eq!(
+        scored(&connection)?,
+        [
+            ("m-1".to_owned(), first, CANDIDATE.to_owned(), 0.4, None),
+            ("m-1".to_owned(), second, CANDIDATE.to_owned(), 0.4, None),
         ]
     );
     Ok(())
@@ -285,22 +397,18 @@ fn a_register_ahead_of_the_served_edition_is_read_on_the_served_parcels() -> any
     let connection = inputs(
         &deals,
         &[(OLD, NEW)],
-        &[pick.clone(), neighbour.clone(), other.clone()],
+        &[pick.clone(), neighbour, other.clone()],
         &land,
         &ownership,
     )?;
-    let levels = json!([{
-        "grade": "inferred_same_main_lot_group",
-        "evidence": ["lot_range", "zone", "jimok", "land_area", "ownership_change"],
-        "measured": {INDUSTRIAL: {"precision": 0.9963, "precision_wilson_low": 0.9953, "rows": 19483}}}]);
-    place(&connection, &inference(&levels))?;
-    let grade = Some("inferred_same_main_lot_group".to_owned());
+    place(&connection, &inference(true))?;
     assert_eq!(
         placed(&connection)?,
-        [
-            ("m-1".to_owned(), Some(pick.clone()), grade.clone()),
-            ("m-1".to_owned(), Some(neighbour), grade),
-        ]
+        [(
+            "m-1".to_owned(),
+            Some(pick.clone()),
+            Some(SCORED_GRADE.to_owned())
+        )]
     );
     // The land is left on the served parcels, for the documents.
     let mut on: Vec<String> = connection

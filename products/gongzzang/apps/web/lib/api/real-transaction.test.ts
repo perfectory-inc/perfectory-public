@@ -1,15 +1,11 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ko from "@/lib/i18n/ko.json";
 import {
+  accuracyPercent,
   coverageGroups,
   fetchRealTransaction,
   formatManwon,
   industrialRegion,
-  isBelowBar,
   isInferred,
-  isMainLotGroup,
   lotOfPnu,
 } from "./real-transaction";
 
@@ -71,7 +67,8 @@ const document = () => ({
         jibun_raw: "3**",
         pnu: null,
         place_identity_grade: null,
-        main_lot_group_size: null,
+        place_tier: null,
+        place_accuracy: null,
       },
       {
         deal_date: "2098-03-02",
@@ -83,8 +80,9 @@ const document = () => ({
         build_year: 2010,
         jibun_raw: "4**",
         pnu,
-        place_identity_grade: "inferred_attributes",
-        main_lot_group_size: null,
+        place_identity_grade: "inferred_score",
+        place_tier: "linked",
+        place_accuracy: 0.9957,
       },
     ],
     comparables_from: "2095-05-01",
@@ -143,39 +141,30 @@ describe("real transaction edge", () => {
     expect(isInferred(null)).toBe(false);
   });
 
-  it("names a 본번 group link and the group's other parcels as 지번 (root ADR-0405)", async () => {
+  it("carries a scored deal's tier, accuracy and bundle as the API serves them (root ADR-0662)", async () => {
     const neighbour = "9999900000100050001";
-    const grouped = document();
-    grouped.real_transaction.transactions = [
+    const scored = document();
+    scored.real_transaction.transactions = [
       deal("2098-02-01", {
         jibun_raw: "5**",
-        place_identity_grade: "inferred_same_main_lot_group",
+        place_identity_grade: "inferred_score",
+        place_tier: "linked",
+        place_accuracy: 0.9957,
+        place_lots: [pnu, neighbour],
       }),
     ];
-    grouped.real_transaction.main_lot_group_pnus = [pnu, neighbour];
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(grouped)));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(scored)));
     const found = await fetchRealTransaction(pnu);
-    expect(found?.mainLotGroupOthers).toEqual([neighbour]);
-    expect(isMainLotGroup("inferred_same_main_lot_group")).toBe(true);
-    expect(isMainLotGroup("inferred_attributes")).toBe(false);
-    expect(isInferred("inferred_same_main_lot_group")).toBe(true);
-    // Root ADR-0483 §4: the below-bar link is a 본번 group link the screen labels by its precision.
-    expect(isMainLotGroup("inferred_same_main_lot_group_below_bar")).toBe(true);
-    expect(isBelowBar("inferred_same_main_lot_group_below_bar")).toBe(true);
-    expect(isBelowBar("inferred_same_main_lot_group")).toBe(false);
-    // The screen's words are the 실거래 contract's label for the switch it shows (ADR-0483 §4).
-    const contract = JSON.parse(
-      readFileSync(
-        resolve(
-          __dirname,
-          "../../../../../../platforms/foundation-platform/infra/lakehouse/contracts/rt-molit-real-transaction.contract.json",
-        ),
-        "utf8",
-      ),
-    );
-    expect(JSON.stringify(ko)).toContain(
-      `"inferredBelowBar":"${contract.place_inference.below_bar.label_ko}"`,
-    );
+    const [linked] = found?.transactions ?? [];
+    expect([linked?.place_tier, linked?.place_accuracy, linked?.place_lots]).toEqual([
+      "linked",
+      0.9957,
+      [pnu, neighbour],
+    ]);
+    expect(isInferred("inferred_score")).toBe(true);
+    expect(accuracyPercent(0.9957)).toBe(100);
+    expect(accuracyPercent(0.4571)).toBe(46);
+    expect(accuracyPercent(null)).toBeNull();
     expect(lotOfPnu(neighbour)).toBe("5-1");
     expect(lotOfPnu("9999900000203000000")).toBe("산 300");
   });

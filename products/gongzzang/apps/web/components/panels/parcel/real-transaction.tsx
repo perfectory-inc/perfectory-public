@@ -3,15 +3,16 @@
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import {
+  accuracyPercent,
+  CANDIDATE_TIER,
   type Comparable,
   coverageGroups,
   type Deal,
   formatManwon,
   industrialRegion,
-  isBelowBar,
   isInferred,
-  isMainLotGroup,
   isShareDeal,
+  LINKED_TIER,
   lotOfPnu,
   type RealTransaction,
 } from "@/lib/api/real-transaction";
@@ -60,16 +61,17 @@ export function ParcelRealTransactionsCard({ data }: { data: RealTransaction }) 
             badges={[
               deal.cancelled ? t("cancelled", { date: deal.cancel_date ?? "" }) : null,
               isShareDeal(deal) ? t("share") : null,
-              inferredBadge(t, deal.place_identity_grade),
+              inferredBadge(t, deal),
+              deal.place_lots && deal.place_lots.length > 1
+                ? t("bundleLots", { lots: deal.place_lots.map(lotOfPnu).join(", ") })
+                : null,
             ]}
           />
         ))}
       </ul>
-      {data.transactions.some((deal) => isMainLotGroup(deal.place_identity_grade)) && (
+      {data.transactions.some((deal) => deal.place_tier === CANDIDATE_TIER) && (
         <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-          {data.mainLotGroupOthers.length > 0
-            ? t("mainLotGroupOthers", { lots: data.mainLotGroupOthers.map(lotOfPnu).join(", ") })
-            : t("mainLotGroupAlone")}
+          {t("candidateNote")}
         </p>
       )}
       {data.transactions_omitted > 0 && (
@@ -129,12 +131,7 @@ export function ParcelComparablesCard({ data }: { data: RealTransaction }) {
                 : t("datasets.real_transaction_industrial_trade")
             }
             rows={comparableRows(t, deal)}
-            badges={[
-              inferredBadge(t, deal.place_identity_grade),
-              deal.main_lot_group_size != null
-                ? t("mainLotGroupSize", { count: deal.main_lot_group_size })
-                : null,
-            ]}
+            badges={[inferredBadge(t, deal)]}
           />
         ))}
       </ul>
@@ -143,13 +140,16 @@ export function ParcelComparablesCard({ data }: { data: RealTransaction }) {
 }
 
 /**
- * 추정 · 정확도 약 <measured %> for a link under the bar (root ADR-0483 §4), 추정 · 같은 본번 for a 본번 group
- * link, 추정 for any other inferred one (root ADR-0351, ADR-0405).
+ * A scored masked lot says its tier and the accuracy its band measured: 추정 · 정확도 N% when linked,
+ * 후보 · 정확도 N% when this parcel is one of its candidates (root ADR-0662); any other inferred link
+ * says 추정 (root ADR-0351).
  */
-function inferredBadge(t: T, grade: string | null | undefined): string | null {
-  if (isBelowBar(grade)) return t("inferredBelowBar");
-  if (isMainLotGroup(grade)) return t("inferredSameMainLot");
-  return isInferred(grade) ? t("inferred") : null;
+function inferredBadge(t: T, deal: Deal | Comparable): string | null {
+  const percent = accuracyPercent(deal.place_accuracy);
+  if (deal.place_tier === CANDIDATE_TIER)
+    return percent == null ? t("candidate") : t("candidateAccuracy", { percent });
+  if (deal.place_tier === LINKED_TIER && percent != null) return t("inferredAccuracy", { percent });
+  return isInferred(deal.place_identity_grade) ? t("inferred") : null;
 }
 
 function DealItem({

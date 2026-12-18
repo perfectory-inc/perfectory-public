@@ -50,12 +50,13 @@ pub const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, real_
 
 /// The spools the stage writes, each row with the part that reads it, and the table
 /// `placement::place` reads each as.
-const PART_TABLES: [(&str, &str); 6] = [
+const PART_TABLES: [(&str, &str); 7] = [
     ("rt_deals", "deals_raw"),
     ("rt_parcels", "parcels"),
     ("rt_land", "land"),
     ("rt_titles", "titles"),
     ("rt_ownership", "ownership"),
+    ("rt_land_history", "land_history"),
     ("rt_lineage", "lineage"),
 ];
 /// The (dataset, 계약 달) pairs the whole Silver holds: `history_coverage` reads every one.
@@ -301,6 +302,7 @@ impl KindVersionsStage for RealTransactionKind {
             placement::LAND_SOURCE.as_str(),
             placement::TITLE_SOURCE.as_str(),
             placement::OWNERSHIP_SOURCE.as_str(),
+            placement::LAND_HISTORY_SOURCE.as_str(),
             placement::LINEAGE_SOURCE.as_str(),
             placement::LINEAGE_RUN_SOURCE.as_str(),
             placement::CODE_CHANGE_SOURCE.as_str(),
@@ -422,9 +424,15 @@ impl KindVersionsStage for RealTransactionKind {
             (placement::LAND_SOURCE, "land", "rt_land"),
             (placement::TITLE_SOURCE, "titles", "rt_titles"),
             (placement::OWNERSHIP_SOURCE, "ownership", "rt_ownership"),
+            (
+                placement::LAND_HISTORY_SOURCE,
+                "land_history",
+                "rt_land_history",
+            ),
         ] {
             let at = Instant::now();
-            // The edition names the parcels only; a register is read by its own current rows.
+            // The edition names the parcels only; a register is read by its own current rows (the
+            // owners by every edition's: the sales).
             placement::pnu_rows_into(connection, source, input.as_str(), table, "registers")?;
             unkeyed.insert(
                 name,

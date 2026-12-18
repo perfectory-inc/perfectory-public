@@ -2,13 +2,12 @@
 //!
 //! The rules of `placed_deals` in `real_transaction_silver_to_gold.py` and the resolver functions it
 //! calls (W81c slice 1): an unmasked lot is carried to its current parcel (`deals.sql`, `resolve.sql`);
-//! a masked lot (`3**`) is inferred level by level from the evidence the 실거래 contract enables
-//! (`inference_sql`, rendered here from `place_inference`); a deal the 본번 group level links is a
-//! row on every current parcel of the group; a deal on a retired parcel follows the lineage
-//! (`placed.sql`, over the candidates `lineage_carry` walks).
+//! a masked lot (`3**`) is scored by the Fellegi-Sunter weights the 실거래 contract holds (`scoring`,
+//! root ADR-0662, rendered from `place_inference`) and takes its linked parcel or its listed
+//! candidates; a deal on a retired parcel follows the lineage (`placed.sql`, over the candidates
+//! `lineage_carry` walks).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use anyhow::{ensure, Context as _};
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
@@ -24,7 +23,7 @@ use crate::parcel_nearby_stage::Source;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// The 실거래 Silver.
 pub const RT_SOURCE: lakehouse_domain::TableName =
@@ -50,17 +49,21 @@ pub const TITLE_SOURCE: lakehouse_domain::TableName =
 /// The land owners.
 pub const OWNERSHIP_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LAND_OWNERSHIP.table_name;
+/// The 토지이동이력: a parcel's 지목 and area over the days each held (root ADR-0662).
+pub const LAND_HISTORY_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY.table_name;
 /// The parcel lineage.
 pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
 pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The PNU-keyed inputs and the tables `place` reads them as.
-pub const PNU_INPUTS: [(&str, &str); 4] = [
+pub const PNU_INPUTS: [(&str, &str); 5] = [
     (PARCEL_SOURCE.as_str(), "parcels"),
     (LAND_SOURCE.as_str(), "land"),
     (TITLE_SOURCE.as_str(), "titles"),
     (OWNERSHIP_SOURCE.as_str(), "ownership"),
+    (LAND_HISTORY_SOURCE.as_str(), "land_history"),
 ];
 /// The key a 법정동 name is looked up by, the one rule for both sides.
 ///
@@ -81,413 +84,11 @@ pub const RESOLVE_SQL: &str = include_str!("real_transaction_placement_stage/res
 /// `masked.sql`: the masked lots as the inference reads them.
 pub const MASKED_SQL: &str = include_str!("real_transaction_placement_stage/masked.sql");
 
-/// The evidence a level may name (`place_identity_resolver.EVIDENCE`).
-pub const EVIDENCE: [&str; 8] = [
-    "lot_range",
-    "zone",
-    "jimok",
-    "land_area",
-    "building_year",
-    "floor_area",
-    "registers_agree",
-    "ownership_change",
-];
-/// The parcel-row evidence the candidate join itself checks (`PARCEL_EVIDENCE`).
-const PARCEL_EVIDENCE: [&str; 3] = ["zone", "jimok", "land_area"];
-/// The grades a level may link with (`INFERRED_GRADES`).
-pub const INFERRED_GRADES: [&str; 3] = [
-    "inferred_ownership_change",
-    "inferred_attributes",
-    MAIN_LOT_GROUP,
-];
-/// The 본번 group level: one parcel's evidence, a claim on its group (root ADR-0405).
-pub const MAIN_LOT_GROUP: &str = "inferred_same_main_lot_group";
-/// The 본번 group level on a dataset measured under the bar, while the owner's switch shows it.
-pub const MAIN_LOT_GROUP_BELOW_BAR: &str = "inferred_same_main_lot_group_below_bar";
-/// A PNU's 법정동 (10), 산 flag (1) and 본번 (4): the key of its 본번 group.
-pub const MAIN_LOT_KEY_LENGTH: usize = 15;
 /// 본번 per bin of the candidate join.
 pub const LOT_BIN: u32 = 10;
 
-/// One inference level a dataset may link by.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Level {
-    /// The grade a link by this level carries.
-    pub grade: String,
-    /// The evidence every candidate must fit.
-    pub evidence: Vec<String>,
-}
-
-/// What `place_inference` gives every level: the area tolerance, the ownership window and causes, and
-/// the 용도지역 a deal's zone has been split into since.
-#[derive(Debug, Clone, PartialEq)]
-pub struct InferenceRules {
-    /// `area_tolerance_m2`.
-    pub tolerance_m2: f64,
-    /// `ownership_window_days`: days from the contract to the sale the land file records.
-    pub ownership_window_days: (i64, i64),
-    /// `ownership_causes`: the change reasons that are a sale.
-    pub ownership_causes: Vec<String>,
-    /// `zone_subdivisions`: a deal's zone → the zones it was split into.
-    pub zone_subdivisions: BTreeMap<String, Vec<String>>,
-}
-
-fn number(value: &Value, what: &str) -> anyhow::Result<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
-        .ok_or_else(|| anyhow::anyhow!("place_inference {what} is not a number: {value}"))
-}
-
-fn level_of(level: &Value) -> anyhow::Result<Level> {
-    let grade = level["grade"].as_str().unwrap_or_default().to_owned();
-    let evidence: Vec<String> = level["evidence"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.as_str().map(str::to_owned))
-        .collect();
-    let unknown: Vec<&String> = evidence
-        .iter()
-        .filter(|e| !EVIDENCE.contains(&e.as_str()))
-        .collect();
-    if !unknown.is_empty() || !INFERRED_GRADES.contains(&grade.as_str()) {
-        anyhow::bail!("place_inference level {grade} names {unknown:?} or an unknown grade");
-    }
-    Ok(Level { grade, evidence })
-}
-
-/// The datasets the contract measured a level for (and the below-bar switch), in name order.
-#[must_use]
-pub fn measured_datasets(inference: &Value) -> Vec<String> {
-    let mut found: BTreeSet<String> = BTreeSet::new();
-    for level in inference["levels"].as_array().into_iter().flatten() {
-        if let Some(measured) = level["measured"].as_object() {
-            found.extend(measured.keys().cloned());
-        }
-    }
-    if let Some(measured) = inference["below_bar"]["measured"].as_object() {
-        found.extend(measured.keys().cloned());
-    }
-    found.into_iter().collect()
-}
-
-/// The levels a dataset links by, strongest first.
-///
-/// `enabled_levels` (root ADR-0370, ADR-0483 §4): those
-/// whose measured `precision_wilson_low` reaches `precision_bar` on at least `min_measured_rows`, then
-/// the 본번 group level as `MAIN_LOT_GROUP_BELOW_BAR` when the owner's switch shows it for a dataset
-/// measured under the bar at or above its `floor`.
-///
-/// # Errors
-/// A level naming unknown evidence or grade, a missing number, or a switch naming no group level.
-pub fn enabled_levels(inference: &Value, dataset: &str) -> anyhow::Result<Vec<Level>> {
-    let bar = number(&inference["precision_bar"], "precision_bar")?;
-    let minimum = number(&inference["min_measured_rows"], "min_measured_rows")?;
-    let mut levels = Vec::new();
-    let every = inference["levels"].as_array().cloned().unwrap_or_default();
-    for level in &every {
-        let parsed = level_of(level)?;
-        let measured = &level["measured"][dataset];
-        if measured.is_object()
-            && number(&measured["precision_wilson_low"], "precision_wilson_low")? >= bar
-            && number(&measured["rows"], "rows")? >= minimum
-        {
-            levels.push(parsed);
-        }
-    }
-    let below = &inference["below_bar"];
-    let measured = &below["measured"][dataset];
-    let shown = below["shown"].as_bool().unwrap_or(false)
-        && measured.is_object()
-        && number(&measured["precision_wilson_low"], "precision_wilson_low")?
-            >= number(&below["floor"], "floor")?
-        && number(&measured["rows"], "rows")? >= minimum;
-    if shown && !levels.iter().any(|level| level.grade == MAIN_LOT_GROUP) {
-        let group = every
-            .iter()
-            .find(|level| level["grade"].as_str() == Some(MAIN_LOT_GROUP))
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "place_inference.below_bar shows {MAIN_LOT_GROUP}, which no level names"
-                )
-            })?;
-        levels.push(Level {
-            grade: MAIN_LOT_GROUP_BELOW_BAR.to_owned(),
-            ..level_of(group)?
-        });
-    }
-    Ok(levels)
-}
-
-/// `place_inference`'s values every level reads.
-///
-/// # Errors
-/// A missing or malformed value.
-pub fn inference_rules(inference: &Value) -> anyhow::Result<InferenceRules> {
-    let window = inference["ownership_window_days"]
-        .as_array()
-        .filter(|w| w.len() == 2)
-        .ok_or_else(|| {
-            anyhow::anyhow!("place_inference.ownership_window_days is not [low, high]")
-        })?;
-    let day = |v: &Value| {
-        v.as_i64()
-            .ok_or_else(|| anyhow::anyhow!("ownership_window_days holds {v}"))
-    };
-    let strings = |v: &Value| -> Vec<String> {
-        v.as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|s| s.as_str().map(str::to_owned))
-            .collect()
-    };
-    Ok(InferenceRules {
-        tolerance_m2: number(&inference["area_tolerance_m2"], "area_tolerance_m2")?,
-        ownership_window_days: (day(&window[0])?, day(&window[1])?),
-        ownership_causes: strings(&inference["ownership_causes"]),
-        zone_subdivisions: inference["zone_subdivisions"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter(|(key, _)| !key.starts_with('$'))
-            .map(|(zone, parts)| (zone.clone(), strings(parts)))
-            .collect(),
-    })
-}
-
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
-}
-
-fn sets(levels: &[Level]) -> Vec<Vec<&'static str>> {
-    let mut out = Vec::new();
-    for level in levels {
-        out.push(
-            EVIDENCE
-                .iter()
-                .copied()
-                .filter(|e| *e != "registers_agree" && level.evidence.iter().any(|x| x == e))
-                .collect(),
-        );
-        if level.evidence.iter().any(|e| e == "registers_agree") {
-            out.push(vec!["zone", "land_area"]);
-            out.push(vec!["zone", "building_year", "floor_area"]);
-        }
-    }
-    out
-}
-
-/// The SQL of one evidence check over a candidate row (`infer_masked`'s `checks`).
-fn check(name: &str, rules: &InferenceRules) -> String {
-    let tolerance = rules.tolerance_m2;
-    match name {
-        "zone" => {
-            let split: Vec<String> = rules
-                .zone_subdivisions
-                .iter()
-                .flat_map(|(zone, parts)| parts.iter().map(move |part| quoted(&format!("{zone}|{part}"))))
-                .collect();
-            let split = if split.is_empty() { "''".to_owned() } else { split.join(", ") };
-            format!(
-                "(zone IS NULL OR zone_name_1 = zone OR concat_ws('|', zone, zone_name_1) IN ({split}))"
-            )
-        }
-        "jimok" => "(jimok IS NULL OR land_category = jimok)".to_owned(),
-        "land_area" => format!("(land_area_m2 IS NOT NULL AND abs(area_m2 - land_area_m2) < {tolerance:?})"),
-        "building_year" => {
-            "(building_year IS NOT NULL AND list_contains(coalesce(_years, []), building_year))".to_owned()
-        }
-        "floor_area" => format!(
-            "(floor_area_m2 IS NOT NULL AND (abs(_floor_sum - floor_area_m2) < {tolerance:?} \
-             OR len(list_filter(coalesce(_floors, []), lambda f: abs(f - floor_area_m2) < {tolerance:?})) > 0))"
-        ),
-        "ownership_change" => "_owner_ok".to_owned(),
-        _ => "true".to_owned(),
-    }
-}
-
-/// The inference of one dataset's masked deals (`infer_masked`), as one `SELECT`.
-///
-/// It reads the tables the
-/// caller holds: `masked` (masked.sql, this dataset's rows), `land_parcels` (`pnu`, `land_category`,
-/// `area_m2`, `zone_name_1`: the land register of the served parcels), `titles` (`pnu`,
-/// `approval_year`, `floor_area_m2`: the main buildings, under the PNU the register gives, put under each
-/// served form of its code by `served_forms` as a candidate is: root ADR-0646 PR 4a), `ownership` (`pnu`, `ownership_changed_on`,
-/// `ownership_change_reason`), `crosswalk` and `group_parcels` (`pnu`).
-///
-/// Returns `row_id`, `pnu`, `pnu_group` (the sorted current parcels of a 본번 group; `pnu` is then
-/// NULL), `place_identity_grade`, `pnu_unresolved_reason`, `pnu_candidate_count`.
-#[must_use]
-pub fn inference_sql(levels: &[Level], rules: &InferenceRules) -> String {
-    if levels.is_empty() {
-        return "SELECT row_id, NULL::VARCHAR AS pnu, NULL::VARCHAR[] AS pnu_group, \
-                'unresolved' AS place_identity_grade, 'jibun_masked' AS pnu_unresolved_reason, \
-                NULL::INTEGER AS pnu_candidate_count FROM masked"
-            .to_owned();
-    }
-    let every = sets(levels);
-    let joined: Vec<&str> = PARCEL_EVIDENCE
-        .iter()
-        .copied()
-        .filter(|e| every.iter().all(|set| set.contains(e)))
-        .collect();
-    let asked: Vec<&str> = EVIDENCE
-        .iter()
-        .copied()
-        .filter(|e| every.iter().any(|set| set.contains(e)))
-        .collect();
-    let mut sql = candidates_sql(&joined, rules);
-    evidence_sql(&mut sql, &asked, rules);
-    let tried: Vec<String> = levels
-        .iter()
-        .enumerate()
-        .map(|(rank, level)| level_sql(&mut sql, rank, level, rules))
-        .collect();
-    outcome_sql(&mut sql, levels.len() - 1, &tried);
-    sql
-}
-
-/// The candidate join: every served parcel of a masked deal's 법정동, 산 flag and 본번 range that fits
-/// the parcel-row evidence every level asks for.
-fn candidates_sql(joined: &[&str], rules: &InferenceRules) -> String {
-    let mut sql = String::new();
-    let _ = write!(
-        sql,
-        "WITH carried AS (\n  SELECT p.pnu, p.land_category, p.area_m2, p.zone_name_1,\n         \
-         coalesce(x.current_code, substr(p.pnu, 1, 10)) AS _dong, substr(p.pnu, 11, 1) AS _mountain,\n         \
-         CAST(floor(TRY_CAST(substr(p.pnu, 12, 4) AS INTEGER) / {LOT_BIN}) AS INTEGER) AS _bin\n  \
-         FROM land_parcels p LEFT JOIN crosswalk x ON x.old_code = substr(p.pnu, 1, 10)\n),\n\
-         binned AS (\n  SELECT m.*, unnest(range(CAST(floor(lot_low / {LOT_BIN}) AS INTEGER), \
-         CAST(floor(lot_high / {LOT_BIN}) AS INTEGER) + 1)) AS _bin FROM masked m\n),\n\
-         joined AS (\n  SELECT d.* EXCLUDE (_bin), c.pnu AS candidate, c.land_category, c.area_m2, c.zone_name_1\n  \
-         FROM binned d JOIN carried c\n    ON c._dong = d.legal_dong_code\n   \
-         AND c._mountain = CASE WHEN d.lot_mountain THEN '2' ELSE '1' END\n   AND c._bin = d._bin\n   \
-         AND TRY_CAST(substr(c.pnu, 12, 4) AS INTEGER) BETWEEN d.lot_low AND d.lot_high\n"
-    );
-    for name in joined {
-        let _ = writeln!(sql, "   AND {}", check(name, rules));
-    }
-    sql.push_str("),\n");
-    sql
-}
-
-/// The building and ownership evidence the levels ask for, joined to the candidates.
-fn evidence_sql(sql: &mut String, asked: &[&str], rules: &InferenceRules) {
-    let from = if asked
-        .iter()
-        .any(|e| *e == "building_year" || *e == "floor_area")
-    {
-        sql.push_str(
-            "buildings AS (\n  SELECT pnu, list(DISTINCT approval_year) AS _years, list(floor_area_m2) AS _floors,\n         \
-             sum(floor_area_m2) AS _floor_sum\n  FROM titles GROUP BY 1\n),\n\
-             with_buildings AS (\n  SELECT j.*, b._years, b._floors, b._floor_sum FROM joined j \
-             LEFT JOIN buildings b ON b.pnu = j.candidate\n),\n",
-        );
-        "with_buildings"
-    } else {
-        "joined"
-    };
-    if asked.contains(&"ownership_change") {
-        let causes: Vec<String> = rules.ownership_causes.iter().map(|c| quoted(c)).collect();
-        let causes = if causes.is_empty() {
-            "NULL".to_owned()
-        } else {
-            causes.join(", ")
-        };
-        let (low, high) = rules.ownership_window_days;
-        let _ = write!(
-            *sql,
-            "sold AS (\n  SELECT pnu AS candidate, list(DISTINCT CAST(ownership_changed_on AS DATE)) AS _sold_on\n  \
-             FROM ownership WHERE ownership_change_reason IN ({causes}) AND ownership_changed_on IS NOT NULL\n  \
-             GROUP BY pnu\n),\ncandidates AS (\n  SELECT f.*, coalesce(len(list_filter(s._sold_on, \
-             lambda day: date_diff('day', f.deal_date, day) BETWEEN {low} AND {high})) > 0, false) AS _owner_ok\n  \
-             FROM {from} f LEFT JOIN sold s ON s.candidate = f.candidate\n),\n"
-        );
-    } else {
-        let _ = writeln!(
-            *sql,
-            "candidates AS (SELECT *, false AS _owner_ok FROM {from}),"
-        );
-    }
-}
-
-/// One level's outcome per deal: how many candidates fit and, for one, which.
-fn level_sql(sql: &mut String, rank: usize, level: &Level, rules: &InferenceRules) -> String {
-    let fits: Vec<String> = level
-        .evidence
-        .iter()
-        .filter(|e| e.as_str() != "registers_agree")
-        .map(|e| check(e, rules))
-        .collect();
-    let fits = if fits.is_empty() {
-        "true".to_owned()
-    } else {
-        fits.join(" AND ")
-    };
-    let grade = quoted(&level.grade);
-    if level.evidence.iter().any(|e| e == "registers_agree") {
-        let land = format!("{} AND {}", check("zone", rules), check("land_area", rules));
-        let build = format!(
-            "{} AND {} AND {}",
-            check("zone", rules),
-            check("building_year", rules),
-            check("floor_area", rules)
-        );
-        let _ = write!(
-            *sql,
-            "level_{rank} AS (\n  SELECT row_id, {rank} AS _rank, {grade} AS _grade,\n    \
-             list_sort(list(DISTINCT candidate) FILTER ({fits})) AS _set,\n    \
-             list_sort(list(DISTINCT candidate) FILTER ({land})) AS _land,\n    \
-             list_sort(list(DISTINCT candidate) FILTER ({build})) AS _build\n  FROM candidates GROUP BY row_id\n),\n\
-             level_{rank}_sized AS (\n  SELECT *, coalesce(len(_land), 0) AS _nl, coalesce(len(_build), 0) AS _nb,\n    \
-             coalesce(len(_land), 0) = 1 AND coalesce(len(_build), 0) = 1 AND _land = _build AS _agreed\n  \
-             FROM level_{rank} WHERE coalesce(len(_set), 0) > 0\n),\n\
-             level_{rank}_out AS (\n  SELECT row_id, _rank, _grade,\n    \
-             CASE WHEN _agreed THEN len(_set)\n         \
-             ELSE greatest(_nl, _nb, CASE WHEN _nl = 1 AND _nb = 1 THEN 2 ELSE 0 END) END AS _count,\n    \
-             CASE WHEN _agreed THEN _set[1] END AS _pnu\n  FROM level_{rank}_sized\n),\n"
-        );
-    } else {
-        let _ = write!(
-            *sql,
-            "level_{rank}_out AS (\n  SELECT row_id, {rank} AS _rank, {grade} AS _grade, count(DISTINCT candidate) AS _count,\n    \
-             min(candidate) AS _pnu\n  FROM candidates WHERE {fits} GROUP BY row_id\n),\n"
-        );
-    }
-    format!("SELECT * FROM level_{rank}_out")
-}
-
-/// The first level that linked each deal, its 본번 group, and why an unlinked deal is not.
-fn outcome_sql(sql: &mut String, last: usize, tried: &[String]) {
-    let groups: Vec<String> = [MAIN_LOT_GROUP, MAIN_LOT_GROUP_BELOW_BAR]
-        .iter()
-        .map(|g| quoted(g))
-        .collect();
-    let groups = groups.join(", ");
-    let _ = write!(
-        *sql,
-        "tried AS (\n  {}\n),\n\
-         linked AS (\n  SELECT row_id, arg_min(_pnu, _rank) AS _pnu, arg_min(_grade, _rank) AS _grade,\n         \
-         arg_min(_count, _rank) AS _count\n  FROM tried WHERE _count = 1 GROUP BY row_id\n),\n\
-         last AS (SELECT row_id, _count AS _last FROM tried WHERE _rank = {last}),\n\
-         members AS (\n  SELECT substr(pnu, 1, {MAIN_LOT_KEY_LENGTH}) AS _key, list_sort(list(DISTINCT pnu)) AS _members\n  \
-         FROM group_parcels GROUP BY 1\n),\n\
-         grouped AS (\n  SELECT l.row_id, l._grade, l._count,\n    \
-         CASE WHEN l._grade IN ({groups}) THEN list_sort(list_distinct(list_concat(coalesce(m._members, []), [l._pnu]))) END AS _group,\n    \
-         CASE WHEN l._grade NOT IN ({groups}) THEN l._pnu END AS _pnu\n  \
-         FROM linked l LEFT JOIN members m ON m._key = CASE WHEN l._grade IN ({groups}) \
-         THEN substr(l._pnu, 1, {MAIN_LOT_KEY_LENGTH}) END\n)\n\
-         SELECT m.row_id, g._pnu AS pnu, g._group AS pnu_group,\n       \
-         coalesce(g._grade, 'unresolved') AS place_identity_grade,\n       \
-         CASE WHEN g._pnu IS NOT NULL OR g._group IS NOT NULL THEN NULL\n            \
-         WHEN coalesce(t._last, 0) > 1 THEN 'inference_ambiguous' ELSE 'inference_no_candidate' END AS pnu_unresolved_reason,\n       \
-         CAST(coalesce(g._count, t._last, 0) AS INTEGER) AS pnu_candidate_count\n\
-         FROM (SELECT DISTINCT row_id FROM masked) m LEFT JOIN grouped g ON g.row_id = m.row_id \
-         LEFT JOIN last t ON t.row_id = m.row_id",
-        tried.join("\n  UNION ALL BY NAME\n  ")
-    );
-}
+mod scoring;
+pub use scoring::{scoring, Scoring, CANDIDATE, LINKED, SCORED_GRADE};
 
 /// `placed.sql`: every deal with the PNU it is placed on.
 pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/placed.sql");
@@ -517,7 +118,7 @@ fn has_table(connection: &duckdb::Connection, name: &str) -> anyhow::Result<bool
         connection,
         &format!(
             "SELECT count(*) FROM duckdb_tables() WHERE table_name = {}",
-            quoted(name)
+            scoring::quoted(name)
         ),
     )? > 0)
 }
@@ -645,24 +246,23 @@ CREATE OR REPLACE TEMP TABLE carry_sources AS
 pub const REGISTERS_SQL: &str = include_str!("real_transaction_placement_stage/registers.sql");
 
 /// The registers [`REGISTERS_SQL`] reads on the served parcels.
-const REGISTERS: [&str; 3] = ["land", "titles", "ownership"];
+const REGISTERS: [&str; 4] = ["land", "titles", "ownership", "land_history"];
 
-const INFERENCE_SETUP_SQL: &str = "
-CREATE OR REPLACE TABLE land_parcels AS
-  SELECT * FROM land WHERE pnu IN (SELECT pnu FROM parcels WHERE pnu IS NOT NULL);
-CREATE OR REPLACE VIEW group_parcels AS SELECT pnu FROM parcels;
-CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, pnu_group VARCHAR[], place_identity_grade VARCHAR,
-  pnu_unresolved_reason VARCHAR, pnu_candidate_count INTEGER);";
+const INFERRED_SQL: &str = "
+CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, place_lots VARCHAR[],
+  place_identity_grade VARCHAR, place_tier VARCHAR, place_accuracy DOUBLE, place_area_as_of DATE,
+  place_zone_as_of DATE);";
 
 /// Places every deal and leaves `placed`.
 ///
 /// The caller has loaded `deals_raw` (the Silver's current rows, the job's `DEAL_COLUMNS`),
 /// `code_changes`, `code_names` (the newest code snapshot), `code_current_read` (the codes'
 /// resolution), `parcels` (`pnu`), `land` (`pnu`,
-/// `land_category`, `area_m2`, `zone_name_1`), `titles` (the main buildings' `pnu`, `approval_year`,
-/// `floor_area_m2`), `ownership` (`pnu`, `ownership_changed_on`, `ownership_change_reason`) and, to follow
-/// the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`, `grade`, `evidence_kind`,
-/// `evidence_ref`). `land`, `titles` and `ownership` are left on the served parcels (`registers.sql`).
+/// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `titles` (the main buildings' `pnu`,
+/// `approval_year`, `floor_area_m2`), `ownership` (every edition's `pnu`, `ownership_changed_on`,
+/// `ownership_change_reason`: the sales), `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`,
+/// `erased_at`) and, to follow the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`,
+/// `grade`, `evidence_kind`, `evidence_ref`). The registers are left on the served parcels (`registers.sql`).
 ///
 /// # Errors
 /// A malformed `place_inference`, a lineage grade not known, or a SQL error.
@@ -702,18 +302,15 @@ pub fn place_from(
     connection.execute_batch(DEALS_SQL)?;
     connection.execute_batch(RESOLVE_SQL)?;
     connection.execute_batch(MASKED_SQL)?;
-    connection.execute_batch(INFERENCE_SETUP_SQL)?;
-    let rules = inference_rules(inference)?;
-    for dataset in measured_datasets(inference) {
-        let levels = enabled_levels(inference, &dataset)?;
-        if levels.is_empty() {
-            continue;
-        }
+    let scoring = scoring(inference)?;
+    connection.execute_batch(&scoring::candidates_sql(&scoring))?;
+    connection.execute_batch(INFERRED_SQL)?;
+    for (dataset, model) in &scoring.models {
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = {};
-             INSERT INTO inferred SELECT * FROM ({}) WHERE pnu IS NOT NULL OR pnu_group IS NOT NULL;",
-            quoted(&dataset),
-            inference_sql(&levels, &rules)
+             INSERT INTO inferred SELECT * EXCLUDE (_p) FROM ({});",
+            scoring::quoted(dataset),
+            scoring::scored_sql(&scoring, model)
         ))?;
     }
     if has_table(connection, "lineage")? {
@@ -951,7 +548,13 @@ pub fn pnu_rows_into(
             connection,
             source,
             LAND_SOURCE.as_str(),
-            &["pnu", "land_category", "area_m2", "zone_name_1"],
+            &[
+                "pnu",
+                "land_category",
+                "area_m2",
+                "zone_name_1",
+                "data_reference_date",
+            ],
             table,
         )?,
         Some(TITLE_SOURCE) => {
@@ -972,13 +575,28 @@ pub fn pnu_rows_into(
                  ALTER TABLE {table} DROP COLUMN main_or_annex_kind;"
             ))?;
         }
-        _ => current_rows_into(
+        Some(LAND_HISTORY_SOURCE) => current_rows_into(
             connection,
             source,
-            OWNERSHIP_SOURCE.as_str(),
-            &["pnu", "ownership_changed_on", "ownership_change_reason"],
+            LAND_HISTORY_SOURCE.as_str(),
+            &["pnu", "land_category", "area_m2", "moved_at", "erased_at"],
             table,
         )?,
+        _ => {
+            // Every edition's rows: an owner a later edition replaced still names the day it bought,
+            // and a sale is evidence of the deal on that day (root ADR-0662).
+            let contract = contract_of(OWNERSHIP_SOURCE.as_str())?;
+            let from = crate::duckdb_parquet_stage::with_contract_columns(
+                connection,
+                contract,
+                &source.of(OWNERSHIP_SOURCE.as_str())?,
+            )?;
+            connection.execute_batch(&format!(
+                "CREATE OR REPLACE TABLE {table} AS
+                   SELECT DISTINCT pnu, ownership_changed_on, ownership_change_reason FROM {from}
+                   WHERE pnu IS NOT NULL AND ownership_changed_on IS NOT NULL;"
+            ))?;
+        }
     }
     Ok(())
 }

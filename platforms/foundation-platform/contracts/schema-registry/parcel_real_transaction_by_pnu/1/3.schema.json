@@ -175,7 +175,7 @@
                 ]
               },
               "place_identity_grade": {
-                "description": "How the deal reached this parcel: code_exact, code_superseded, or inferred_* (the screen says 추정, root ADR-0351); inferred_same_main_lot_group places it on every parcel of its 본번 group, listed in main_lot_group_pnus (the screen says 추정 · 같은 본번, root ADR-0405).",
+                "description": "How the deal reached this parcel: code_exact, code_superseded, or inferred_score, a masked lot (3**) scored by the Fellegi-Sunter weights the 실거래 contract holds (root ADR-0662; place_tier and place_accuracy say how sure). Documents written before ADR-0662 may carry the earlier inferred_* grades.",
                 "type": [
                   "string",
                   "null"
@@ -183,6 +183,45 @@
               },
               "attached_via": {
                 "description": "The lineage path when the deal's parcel was split or merged since (root ADR-0113).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "place_tier": {
+                "description": "For a scored deal (inferred_score, root ADR-0662): linked when its best candidate's probability reached the contract's link_floor (this parcel, or a bundle's, is the deal's), candidate when none did and this parcel is one of the deal's listed candidates; null otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "place_accuracy": {
+                "description": "For a scored deal: the precision the band of its probability measured (0..1), which the screen shows as 정확도 N%.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "place_lots": {
+                "description": "For a scored deal linked to a bundle (parcels sold together on one day): every parcel of the bundle, this one among them; null otherwise.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9]{19}$"
+                }
+              },
+              "place_area_as_of": {
+                "description": "For a scored deal: the day the candidate's area (and 지목) was recorded as of (its 토지이동이력 row), null when it is today's land register's.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "place_zone_as_of": {
+                "description": "For a scored deal: the reference day of the land register the candidate's 용도지역 was compared from; with deal_date it says how far apart the two were.",
                 "type": [
                   "string",
                   "null"
@@ -199,7 +238,7 @@
           "type": "integer"
         },
         "main_lot_group_pnus": {
-          "description": "The current parcels of this parcel's 본번 group (same 법정동, 산 flag and 본번), sorted, when a deal reached it by inferred_same_main_lot_group; empty otherwise (root ADR-0405).",
+          "description": "Empty since root ADR-0662 removed the 본번 group (ADR-0405); required until the next major removes it.",
           "type": "array",
           "items": {
             "type": "string",
@@ -261,7 +300,7 @@
                 ]
               },
               "pnu": {
-                "description": "The parcel the deal is linked to, when it is linked to one (null for a 본번 group link).",
+                "description": "The parcel the deal is linked to (null for a listed candidate, root ADR-0662).",
                 "type": [
                   "string",
                   "null"
@@ -274,18 +313,43 @@
                 ]
               },
               "main_lot_group_key": {
-                "description": "For a deal linked to a 본번 group (root ADR-0405): the group's 15 digits (법정동, 산 flag, 본번).",
+                "description": "No longer written since root ADR-0662 removed the 본번 group (ADR-0405).",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "main_lot_group_size": {
-                "description": "For a deal linked to a 본번 group: how many current parcels the group holds.",
+                "description": "No longer written since root ADR-0662 removed the 본번 group (ADR-0405).",
                 "type": [
                   "integer",
                   "null"
                 ]
+              },
+              "place_tier": {
+                "description": "For a scored deal (inferred_score, root ADR-0662): linked when its best candidate's probability reached the contract's link_floor (this parcel, or a bundle's, is the deal's), candidate when none did and this parcel is one of the deal's listed candidates; null otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "place_accuracy": {
+                "description": "For a scored deal: the precision the band of its probability measured (0..1), which the screen shows as 정확도 N%.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "place_lots": {
+                "description": "For a scored deal linked to a bundle (parcels sold together on one day): every parcel of the bundle, this one among them; null otherwise.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9]{19}$"
+                }
               }
             }
           }

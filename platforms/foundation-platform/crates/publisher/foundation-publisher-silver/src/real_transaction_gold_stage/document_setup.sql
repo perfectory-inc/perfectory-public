@@ -1,11 +1,12 @@
 -- The parts of the 실거래 documents keyed by a 법정동, built once for the whole build: its comparables
 -- and its region statistics (document.sql reads them, one 시군구 at a time). The rules and the JSON
 -- text are document.sql's.
--- Comparables: one row per deal (the lowest PNU it is placed on, if any), newest first. A 본번 group
--- deal is one comparable: its group's key and size, no one PNU (root ADR-0405).
+-- Comparables: one row per deal (the lowest PNU it is placed on, a linked one before a listed
+-- candidate's, if any), newest first; a candidate's comparable names no PNU (root ADR-0662).
 CREATE OR REPLACE TEMP TABLE rt_comparables AS
 WITH by_deal AS (
-  SELECT * FROM placed QUALIFY row_number() OVER (PARTITION BY row_id ORDER BY pnu ASC NULLS LAST) = 1
+  SELECT * FROM placed
+  QUALIFY row_number() OVER (PARTITION BY row_id ORDER BY place_tier = 'candidate' NULLS FIRST, pnu ASC NULLS LAST) = 1
 ),
 ranked AS (
   SELECT *, row_number() OVER (PARTITION BY legal_dong ORDER BY deal_date DESC, row_id) AS _n

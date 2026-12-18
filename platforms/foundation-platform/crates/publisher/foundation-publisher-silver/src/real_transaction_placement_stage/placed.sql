@@ -1,10 +1,9 @@
 -- Every deal with the PNU it is placed on (NULL for none), the rules of `placed_deals` in
 -- `real_transaction_silver_to_gold.py` and `placed` / `servable` in `onbid_public_auction_silver_to_gold.py`:
 --
--- - a masked lot takes the inference's link (`inferred`: row_id, pnu, pnu_group, place_identity_grade;
---   only the deals it linked);
--- - a deal the 본번 group level links is a row on each current parcel of its group, with the group's
---   key and size;
+-- - a masked lot takes the scoring's rows (`inferred`, root ADR-0662): a linked deal its one parcel (a
+--   bundle's every parcel), a deal no candidate links each listed candidate's, every row with its tier,
+--   the accuracy its probability band measured, a bundle's parcels and the days its area and zone are of;
 -- - a deal on a current parcel stays there (`attached_via` NULL); one on a retired parcel follows the
 --   lineage (`carry`: successor_pnu, source_pnu, hop, path, walked by `lineage_carry` over the official
 --   1:1 links only; a split or merge carries nothing, root ADR-0645 §5) to every current successor; one
@@ -14,18 +13,11 @@ WITH linked AS (
   SELECT r.* EXCLUDE (pnu, place_identity_grade),
          coalesce(r.pnu, i.pnu) AS pnu,
          coalesce(i.place_identity_grade, r.place_identity_grade) AS place_identity_grade,
-         i.pnu_group AS _group
+         i.place_tier, i.place_accuracy, i.place_lots, i.place_area_as_of, i.place_zone_as_of
   FROM resolved r LEFT JOIN inferred i ON i.row_id = r.row_id
 ),
-keyed AS (
-  SELECT * EXCLUDE (_group, pnu),
-         CASE WHEN _group IS NOT NULL THEN substr(_group[1], 1, 15) END AS main_lot_group_key,
-         CAST(CASE WHEN _group IS NOT NULL THEN len(_group) END AS INTEGER) AS main_lot_group_size,
-         unnest(coalesce(_group, [pnu])) AS pnu
-  FROM linked
-),
 sales AS (
-  SELECT * EXCLUDE (pnu, pnu_candidate), coalesce(pnu, pnu_candidate) AS source_pnu FROM keyed
+  SELECT * EXCLUDE (pnu, pnu_candidate), coalesce(pnu, pnu_candidate) AS source_pnu FROM linked
 ),
 current AS (SELECT DISTINCT pnu FROM parcels),
 known AS (

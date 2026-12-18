@@ -720,7 +720,6 @@ describe("parcel panel categories", () => {
       as_of_month: "2098-05-01",
       transactions: [deal],
       transactions_omitted: 0,
-      main_lot_group_pnus: [],
       comparables: [
         {
           deal_date: "2098-03-02",
@@ -737,7 +736,6 @@ describe("parcel panel categories", () => {
         { dataset_slug: "real_transaction_apartment_rent", from_month: null },
       ],
       transactionTotal: 1,
-      mainLotGroupOthers: [],
     };
     try {
       renderPanel(parcel());
@@ -757,33 +755,40 @@ describe("parcel panel categories", () => {
     }
   });
 
-  it("labels a 본번 group deal 추정 · 같은 본번 and lists the group's other parcels", async () => {
+  it("labels a scored deal by its tier and measured accuracy, and names a bundle's parcels", async () => {
+    const masked = {
+      dataset_slug: "real_transaction_industrial_trade",
+      deal_amount_10k_krw: 52300,
+      jibun_raw: "3**",
+      cancelled: false,
+      place_identity_grade: "inferred_score",
+    };
     reads.realTransaction = {
       as_of_month: "2098-05-01",
       transactions: [
         {
-          dataset_slug: "real_transaction_industrial_trade",
+          ...masked,
           deal_date: "2098-02-01",
-          deal_amount_10k_krw: 52300,
-          jibun_raw: "3**",
-          cancelled: false,
-          place_identity_grade: "inferred_same_main_lot_group",
+          place_tier: "linked",
+          place_accuracy: 0.9957,
+          place_lots: ["9999900000103000001", "9999900000103000002"],
         },
+        { ...masked, deal_date: "2098-01-05", place_tier: "candidate", place_accuracy: 0.4571 },
       ],
       transactions_omitted: 0,
-      main_lot_group_pnus: [],
       comparables: [],
       comparables_from: "2095-05-01",
       region: { datasets: [] },
-      transactionTotal: 1,
-      mainLotGroupOthers: ["9999900000103000001", "9999900000103000002"],
+      transactionTotal: 2,
     };
     try {
       renderPanel(parcel());
       const bar = await screen.findByRole("navigation", { name: "필지 정보 갈래" });
-      fireEvent.click(within(bar).getByRole("button", { name: "실거래 1" }));
-      expect(await screen.findByText("추정 · 같은 본번")).toBeTruthy();
-      expect(screen.getByText(/같은 본번의 다른 필지: 300-1, 300-2/)).toBeTruthy();
+      fireEvent.click(within(bar).getByRole("button", { name: "실거래 2" }));
+      expect(await screen.findByText("추정 · 정확도 100%")).toBeTruthy();
+      expect(screen.getByText("함께 거래된 필지 300-1, 300-2")).toBeTruthy();
+      expect(screen.getByText("후보 · 정확도 46%")).toBeTruthy();
+      expect(screen.getByText(/후보 거래는 지번이 가려져/)).toBeTruthy();
     } finally {
       reads.realTransaction = null;
     }

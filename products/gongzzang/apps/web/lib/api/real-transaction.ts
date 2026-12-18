@@ -5,15 +5,14 @@ import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transactio
 
 // A parcel's 국토교통부 실거래 are their own by-PNU document on the parcel edge (`parcel-real-transaction`
 // lane, root ADR-0350, ADR-0371): the parcel's own deals and, for a 공장용지·창고용지 parcel, the newest
-// 공장창고 deals of its 법정동. Amounts are the provider's 만원; a deal linked by inference has an
-// `inferred_*` grade and the panel says 추정 (root ADR-0351). The document's shape is the schema
+// 공장창고 deals of its 법정동. Amounts are the provider's 만원; a masked lot's deal carries its tier
+// (linked or a listed candidate) and the accuracy its band measured, which the panel shows (root
+// ADR-0662). The document's shape is the schema
 // registry's (root ADR-0336), narrowed to what the panel reads; this file only extends it.
 export const RealTransactionDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type RealTransaction = z.infer<typeof RealTransactionDocumentSchema>["real_transaction"] & {
   transactionTotal: number;
-  /** The other current parcels of this parcel's 본번 group, when a deal reached it by that group. */
-  mainLotGroupOthers: string[];
 };
 export type Deal = RealTransaction["transactions"][number];
 export type Comparable = RealTransaction["comparables"][number];
@@ -37,27 +36,16 @@ export async function fetchRealTransaction(
   return {
     ...document.real_transaction,
     transactionTotal: document.transaction_total ?? document.real_transaction.transactions.length,
-    mainLotGroupOthers: document.real_transaction.main_lot_group_pnus.filter((p) => p !== pnu),
   };
 }
 
-/** The grade of a deal linked to every parcel of its 본번 group, not to one parcel (root ADR-0405). */
-export const MAIN_LOT_GROUP_GRADE = "inferred_same_main_lot_group";
+/** A scored masked lot's tier: its parcel (or bundle) is linked, or this parcel is one candidate (root ADR-0662). */
+export const LINKED_TIER = "linked";
+export const CANDIDATE_TIER = "candidate";
 
-/**
- * The same 본번 group link for a dataset measured under the 99% bar, shown only while the owner's one
- * switch shows it (the 실거래 contract's `place_inference.below_bar`, root ADR-0483 §4).
- */
-export const MAIN_LOT_GROUP_BELOW_BAR_GRADE = "inferred_same_main_lot_group_below_bar";
-
-/** Whether the deal reached this parcel as one of its 본번 group: the screen says 추정 · 같은 본번. */
-export function isMainLotGroup(grade: string | null | undefined): boolean {
-  return grade === MAIN_LOT_GROUP_GRADE || grade === MAIN_LOT_GROUP_BELOW_BAR_GRADE;
-}
-
-/** Whether the link is under the bar: the screen says its measured precision (the contract's below_bar.label_ko). */
-export function isBelowBar(grade: string | null | undefined): boolean {
-  return grade === MAIN_LOT_GROUP_BELOW_BAR_GRADE;
+/** The measured accuracy as a whole percent (0.9957 → 100, 0.4571 → 46), or null when the deal carries none. */
+export function accuracyPercent(accuracy: number | null | undefined): number | null {
+  return accuracy == null ? null : Math.round(accuracy * 100);
 }
 
 /** A PNU's lot as a 지번: 산 flag, 본번 and 부번 (9999900000203000001 → "산 300-1"). */

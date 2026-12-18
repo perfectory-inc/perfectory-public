@@ -28,7 +28,7 @@ use chrono::{Datelike, NaiveDate};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// The months the trailing period covers (`REGION_MONTHS` of the Spark job).
 pub const REGION_MONTHS: u32 = 12;
@@ -41,7 +41,7 @@ pub const COMPARABLE_COUNT: u32 = 20;
 const DOCUMENT_BUDGET: u32 = 256 * 1024 - 1024;
 /// A deal as the document carries it (`TRANSACTION_FIELDS`): the provider's columns as the Silver
 /// names them, and how it was placed.
-const TRANSACTION_FIELDS: [&str; 24] = [
+const TRANSACTION_FIELDS: [&str; 29] = [
     "dataset_slug",
     "deal_date",
     "deal_amount_10k_krw",
@@ -66,9 +66,14 @@ const TRANSACTION_FIELDS: [&str; 24] = [
     "cancel_date",
     "place_identity_grade",
     "attached_via",
+    "place_tier",
+    "place_accuracy",
+    "place_lots",
+    "place_area_as_of",
+    "place_zone_as_of",
 ];
 /// A comparable deal (`COMPARABLE_FIELDS`).
-const COMPARABLE_FIELDS: [&str; 12] = [
+const COMPARABLE_FIELDS: [&str; 13] = [
     "deal_date",
     "deal_amount_10k_krw",
     "land_area_m2",
@@ -79,8 +84,9 @@ const COMPARABLE_FIELDS: [&str; 12] = [
     "jibun_raw",
     "pnu",
     "place_identity_grade",
-    "main_lot_group_key",
-    "main_lot_group_size",
+    "place_tier",
+    "place_accuracy",
+    "place_lots",
 ];
 
 const REGION_STATS_SQL: &str = include_str!("real_transaction_gold_stage/region_stats.sql");
@@ -279,8 +285,8 @@ fn coverage_json(coverage: &[Coverage]) -> anyhow::Result<String> {
 
 /// The JSON object of `fields`, as a `DuckDB` text expression over `placed`'s columns (`types`:
 /// name → `DuckDB` type), in their order: every key, a missing value null, a date as its ISO
-/// text, a double as `json_double` writes it, and a comparable's `pnu`
-/// none for a 본번 group deal (root ADR-0405).
+/// text, a double as `json_double` writes it, a list of strings as JSON, and a comparable's `pnu`
+/// none for a listed candidate (root ADR-0662).
 fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Result<String> {
     let parts = fields
         .iter()
@@ -290,9 +296,10 @@ fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Resul
                 .with_context(|| format!("placed has no column {field}"))?;
             let value = match kind.as_str() {
                 "VARCHAR" if *field == "pnu" => {
-                    "to_json(CASE WHEN main_lot_group_key IS NULL THEN pnu END)".to_owned()
+                    "to_json(CASE WHEN place_tier IS DISTINCT FROM 'candidate' THEN pnu END)"
+                        .to_owned()
                 }
-                "VARCHAR" => format!("to_json({field})"),
+                "VARCHAR" | "VARCHAR[]" => format!("to_json({field})"),
                 "DATE" => format!("'\"' || CAST({field} AS VARCHAR) || '\"'"),
                 "DOUBLE" => format!("json_double({field})"),
                 "BIGINT" | "INTEGER" | "SMALLINT" | "TINYINT" | "HUGEINT" | "BOOLEAN" => {

@@ -32,8 +32,8 @@ type Documents = BTreeMap<String, (Value, i64, Option<String>, Option<String>, S
 type GoldRow = (String, String, i64, Option<String>, Option<String>, String);
 
 /// Places `deals` and builds the Gold rows for 2098-05 with every parcel's place id `P-<pnu>`.
-fn documents(connection: &Connection, levels: &Value, as_of: &str) -> anyhow::Result<Documents> {
-    place(connection, &inference(levels))?;
+fn documents(connection: &Connection, scored: bool, as_of: &str) -> anyhow::Result<Documents> {
+    place(connection, &inference(scored))?;
     connection.execute_batch(
         "CREATE OR REPLACE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id, \
          CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until FROM parcels",
@@ -168,7 +168,7 @@ fn a_factory_parcel_carries_its_dongs_factory_deals_masked_ones_too() -> anyhow:
         (house.clone(), "대", 300.0),
     ];
     let connection = inputs(&deals, &[], &[factory.clone(), house.clone()], &land, &[])?;
-    let docs = documents(&connection, &json!([]), "2098-05-03")?;
+    let docs = documents(&connection, false, "2098-05-03")?;
     let (document, total, ..) = &docs[&factory];
     assert_eq!(*total, 1);
     let comparables = document["comparables"]
@@ -219,7 +219,9 @@ fn a_factory_parcel_carries_its_dongs_factory_deals_masked_ones_too() -> anyhow:
 }
 
 #[test]
-fn a_main_lot_group_deal_shows_on_every_parcel_of_the_group() -> anyhow::Result<()> {
+fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Result<()> {
+    // Root ADR-0662: the deal is linked to 300 alone; 300-1, of the same 본번, shows nothing of it, and
+    // the dong's comparable names 300 with the link's tier and accuracy.
     let (pick, neighbour, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
     let deals = rows(&[Deal::new("m-1", OTHER_NAME, "3**", "2098-04-02").land(800.0)]);
     let land = [
@@ -231,45 +233,40 @@ fn a_main_lot_group_deal_shows_on_every_parcel_of_the_group() -> anyhow::Result<
     let connection = inputs(
         &deals,
         &[],
-        &[pick.clone(), neighbour.clone(), other.clone()],
+        &[pick.clone(), neighbour.clone(), other],
         &land,
         &ownership,
     )?;
-    let levels = json!([{
-        "grade": "inferred_same_main_lot_group",
-        "evidence": ["lot_range", "zone", "jimok", "land_area", "ownership_change"],
-        "measured": {INDUSTRIAL: {"precision": 0.9963, "precision_wilson_low": 0.9953, "rows": 19483}}}]);
-    let docs = documents(&connection, &levels, "2098-05-03")?;
-    for parcel in [&pick, &neighbour] {
-        let (document, total, id, group, _) = &docs[parcel];
-        let deals = document["transactions"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        assert_eq!(deals.len(), 1);
-        assert_eq!(
-            (deals[0]["place_identity_grade"].clone(), *total),
-            (json!("inferred_same_main_lot_group"), 1)
-        );
-        assert_eq!(document["main_lot_group_pnus"], json!([pick, neighbour]));
-        assert_eq!(id.as_deref(), Some(format!("P-{parcel}").as_str()));
-        assert_eq!(
-            group.as_deref(),
-            Some(format!("[\"P-{pick}\",\"P-{neighbour}\"]").as_str())
-        );
-    }
-    let (other_doc, other_total, _, other_group, _) = &docs[&other];
+    let docs = documents(&connection, true, "2098-05-03")?;
+    let (document, total, id, group, _) = &docs[&pick];
+    let deals = document["transactions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(*total, 1);
     assert_eq!(
         (
-            other_doc["transactions"].clone(),
-            *other_total,
-            other_doc["main_lot_group_pnus"].clone()
+            deals[0]["place_identity_grade"].clone(),
+            deals[0]["place_tier"].clone(),
+            deals[0]["place_accuracy"].clone(),
+            deals[0]["place_lots"].clone(),
         ),
-        (json!([]), 0, json!([]))
+        (
+            json!("inferred_score"),
+            json!("linked"),
+            json!(0.98),
+            Value::Null
+        )
     );
-    assert_eq!(*other_group, None);
-    // One comparable for the deal: the group's key and size, no one PNU.
-    let comparables = other_doc["comparables"]
+    assert_eq!(document["main_lot_group_pnus"], json!([]));
+    assert_eq!(id.as_deref(), Some(format!("P-{pick}").as_str()));
+    assert_eq!(*group, None);
+    let (neighbour_doc, neighbour_total, ..) = &docs[&neighbour];
+    assert_eq!(
+        (neighbour_doc["transactions"].clone(), *neighbour_total),
+        (json!([]), 0)
+    );
+    let comparables = neighbour_doc["comparables"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -277,10 +274,10 @@ fn a_main_lot_group_deal_shows_on_every_parcel_of_the_group() -> anyhow::Result<
     assert_eq!(
         (
             comparables[0]["pnu"].clone(),
-            comparables[0]["main_lot_group_key"].clone(),
-            comparables[0]["main_lot_group_size"].clone()
+            comparables[0]["place_tier"].clone(),
+            comparables[0]["place_accuracy"].clone()
         ),
-        (Value::Null, json!(pick[..15]), json!(2))
+        (json!(pick), json!("linked"), json!(0.98))
     );
     Ok(())
 }
@@ -295,17 +292,17 @@ fn the_document_is_its_fields_in_order_and_the_digest_holds_content_only() -> an
     let land = [(factory.clone(), "공장용지", 1000.0)];
     let first = documents(
         &inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?,
-        &json!([]),
+        false,
         "2098-05-03",
     )?;
     let again = documents(
         &inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?,
-        &json!([]),
+        false,
         "2098-05-28",
     )?;
     assert_eq!(first[&factory].4, again[&factory].4);
     let connection = inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?;
-    documents(&connection, &json!([]), "2098-05-03")?;
+    documents(&connection, false, "2098-05-03")?;
     let (text, grade): (String, String) = connection.query_row(
         "SELECT g.real_transaction_json, p.place_identity_grade FROM gold_rows g JOIN placed p USING (pnu)",
         [],
@@ -323,9 +320,12 @@ fn the_document_is_its_fields_in_order_and_the_digest_holds_content_only() -> an
          \"land_area_m2\":1000.0,\"land_area_kind\":\"plottage\",\"floor\":null,\"build_year\":2001,\
          \"land_use\":\"계획관리\",\"jimok\":null,\"jibun_raw\":\"5\",\"share_dealing_type\":null,\
          \"dealing_gbn\":\"중개거래\",\"cancelled\":false,\"cancel_date\":null,\
-         \"place_identity_grade\":\"{grade}\",\"attached_via\":null}}],\"transactions_omitted\":0,\
+         \"place_identity_grade\":\"{grade}\",\"attached_via\":null,\"place_tier\":null,\
+         \"place_accuracy\":null,\"place_lots\":null,\"place_area_as_of\":null,\"place_zone_as_of\":null}}],\
+         \"transactions_omitted\":0,\
          \"main_lot_group_pnus\":[],\"comparables\":[{{{deal},\"pnu\":\"{factory}\",\
-         \"place_identity_grade\":\"{grade}\",\"main_lot_group_key\":null,\"main_lot_group_size\":null}}],\
+         \"place_identity_grade\":\"{grade}\",\"place_tier\":null,\"place_accuracy\":null,\
+         \"place_lots\":null}}],\
          \"comparables_from\":\"2095-05-01\",\"region\":{{\"legal_dong_code\":\"{OTHER}\",\"from\":\"2097-05-01\",\
          \"datasets\":[{{\"dataset_slug\":\"{INDUSTRIAL}\",\"deal_count\":1,\"cancelled_count\":0,\
          \"land_price_per_m2_10k_krw\":{{\"p25\":50.0,\"median\":50.0,\"p75\":50.0}},\
@@ -402,7 +402,7 @@ fn past_the_document_bound_the_oldest_deals_are_left_out() -> anyhow::Result<()>
         &land,
         &[],
     )?;
-    let docs = documents(&connection, &json!([]), "2098-05-03")?;
+    let docs = documents(&connection, false, "2098-05-03")?;
     let (document, total, ..) = &docs[&factory];
     let kept = document["transactions"]
         .as_array()
