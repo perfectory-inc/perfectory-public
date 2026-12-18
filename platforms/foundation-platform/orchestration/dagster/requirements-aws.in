@@ -9,6 +9,9 @@ dagster-webserver==1.13.27
 dagster-postgres==0.29.27
 dagster-aws==0.29.27
 pyyaml==6.0.3
+# Restoring a snapshot another account shared needs restore_db_instance_from_db_snapshot's KmsKeyId,
+# which botocore 1.44.10 lacks (aws/restored_database.py).
+boto3==1.45.3
 # Held as requirements.in holds it: dagster-postgres builds a bare postgresql:// URL while installing
 # psycopg2, which SQLAlchemy 2.1 hands to psycopg (3).
 sqlalchemy<2.1
