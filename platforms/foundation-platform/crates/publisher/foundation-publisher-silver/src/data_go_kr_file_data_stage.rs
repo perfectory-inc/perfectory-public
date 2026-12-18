@@ -61,12 +61,12 @@ const SOURCE_CONTRACTS: [(&str, &str); 4] = [
         "silver_files",
     ),
     (
-        include_str!("../../../../infra/lakehouse/contracts/industryland-or-kr.contract.json"),
+        include_str!("../../../../datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json"),
         "silver_files",
     ),
     (
         include_str!(
-            "../../../../infra/lakehouse/contracts/industrial-land-sale-notice.contract.json"
+            "../../../../datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json"
         ),
         "silver_files",
     ),

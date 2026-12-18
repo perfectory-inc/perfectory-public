@@ -2622,7 +2622,7 @@
       "industrial_land_sale_notice_factoryon_collect": {
         "role": "collect-sale-notice-factoryon",
         "command": "collect-industrial-land-sale-notices",
-        "beat": "industrial-land-sale-notice.contract.json#/sources/factoryon/beat",
+        "beat": "@datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json#/sources/factoryon/beat",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2637,7 +2637,7 @@
       "industrial_land_sale_notice_ilis_collect": {
         "role": "collect-sale-notice-ilis",
         "command": "collect-industrial-land-sale-notices",
-        "beat": "industrial-land-sale-notice.contract.json#/sources/ilis/beat",
+        "beat": "@datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json#/sources/ilis/beat",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2653,7 +2653,7 @@
       "industrial_land_sale_notice_kicox_collect": {
         "role": "collect-sale-notice-kicox",
         "command": "collect-industrial-land-sale-notices",
-        "beat": "industrial-land-sale-notice.contract.json#/sources/kicox/beat",
+        "beat": "@datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json#/sources/kicox/beat",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2686,7 +2686,7 @@
       "industrial_complex_notice_collect": {
         "role": "collect-complex-notice",
         "command": "collect-industrial-complex-notice-attachments",
-        "beat": "industryland-or-kr.contract.json#/beat",
+        "beat": "@datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json#/beat",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -3026,7 +3026,7 @@
       "industrial_complex_address_source_collect": {
         "role": "collect-industrial-complex-address",
         "command": "collect-industrial-complex-address-source",
-        "beat": "industryland-or-kr.contract.json#/address_source/beat",
+        "beat": "@datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json#/address_source/beat",
         "size": "medium",
         "handover": "none",
         "state": "ledger",

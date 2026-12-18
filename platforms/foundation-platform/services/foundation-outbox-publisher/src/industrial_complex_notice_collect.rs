@@ -45,9 +45,10 @@ use crate::bronze_object_storage::{
 use crate::media_store::{spool_response, store_spooled, MediaStore, Spooled, Stored};
 use foundation_shared_kernel::settings;
 
-/// `infra/lakehouse/contracts/industryland-or-kr.contract.json`, as compiled in.
-pub(crate) const CONTRACT_JSON: &str =
-    include_str!("../../../infra/lakehouse/contracts/industryland-or-kr.contract.json");
+/// `datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json`, as compiled in.
+pub(crate) const CONTRACT_JSON: &str = include_str!(
+    "../../../datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json"
+);
 const PROVIDER: &str = "industryland.or.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_NOTICE";
 const USER_AGENT: &str =
