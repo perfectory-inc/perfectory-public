@@ -274,7 +274,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         release = {"dagster_image": "i@sha256:" + "a" * 64, "dagster_service_image": "i@sha256:" + "b" * 64,
                    "maintenance_image": "i@sha256:" + "d" * 64, "runtime_image": "i@sha256:" + "c" * 64,
                    "raon_image": "i@sha256:" + "e" * 64, "console_image": "i@sha256:" + "f" * 64,
-                   "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64}
+                   "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64, "matching_image": None}
         out = io.StringIO()
         with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module, "images", return_value=release), \
                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
@@ -300,10 +300,12 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                 mock.patch.object(self.module, "images", return_value={"dagster_image": "a", "dagster_service_image": "b",
                                                                        "maintenance_image": "m", "runtime_image": "c",
                                                                        "raon_image": "x", "console_image": "y",
-                                                                       "identity_image": "z", "tiles_image": "t"}):
+                                                                       "identity_image": "z", "tiles_image": "t",
+                                                                       "matching_image": "n"}):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
         self.assertEqual(sorted(values), ["console_image", "dagster_image", "dagster_service_image", "identity_image",
-                                          "maintenance_image", "raon_image", "release_commit", "runtime_image", "tiles_image"])
+                                          "maintenance_image", "matching_image", "raon_image", "release_commit", "runtime_image",
+                                          "tiles_image"])
         self.assertEqual(values["release_commit"], "1" * 40)
 
     def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:

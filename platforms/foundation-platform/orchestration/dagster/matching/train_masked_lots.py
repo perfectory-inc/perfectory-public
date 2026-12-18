@@ -26,6 +26,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 
 BANDS = [(0.999, 1.01), (0.995, 0.999), (0.99, 0.995), (0.95, 0.99), (0.9, 0.95), (0.5, 0.9), (0.2, 0.5), (0.05, 0.2)]
@@ -227,7 +228,8 @@ def run(export, inference, memory="12GB"):
     import duckdb
 
     con = duckdb.connect()
-    temp = os.path.join(export, "train.tmp")
+    # The container's own disk: the export's volume is the export container's, read-only here (infra/aws matching.tf).
+    temp = os.path.join(tempfile.gettempdir(), "train_masked_lots")
     con.execute(f"SET memory_limit='{memory}'; SET temp_directory='{temp}'; SET max_temp_directory_size='40GB'; "
                 "SET lambda_syntax='ENABLE_SINGLE_ARROW'")
     for name in ("pairs", "sub_parcels"):
@@ -242,7 +244,7 @@ def pipes_main():
 
     with open_dagster_pipes() as pipes:
         extras = pipes.extras
-        results = run(extras["export"], extras["place_inference"])
+        results = run(extras["export"], extras["place_inference"], extras["memory"])
         for dataset, (_, measured) in results.items():
             pipes.log.info(f"train {dataset}: linked {measured['linked_top_deals']} of {measured['deals_test']} test deals")
         pipes.report_asset_materialization(metadata={

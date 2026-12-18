@@ -60,8 +60,8 @@ class TheKeyLetsEachReaderDecryptItsOwn(unittest.TestCase):
         self.assertEqual(conditions["aws:PrincipalArn"]["values"], ["arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}*"])
         self.assertEqual(conditions["kms:ViaService"]["values"], ["${local.via_ssm}"])
         self.assertEqual(conditions["kms:EncryptionContext:PARAMETER_ARN"]["values"], ["${local.parameter_arn}/principal/*/client_secret"])
-        # The run roles sit under that path: the lanes' and the maintenance Spark task's execution role.
-        for name in ("lane", "maintenance_spark_execution"):
+        # The run roles sit under that path: the lanes', the maintenance Spark task's and the matching task's execution role.
+        for name in ("lane", "maintenance_spark_execution", "matching_execution"):
             self.assertEqual(aws_stack.stack(STACK)["resource"]["aws_iam_role"][name]["path"], "${local.contract.ecs.run_role_path}", name)
         # No statement is made per lane.
         readers_text = body("local.secret_readers", LAKEKEEPER)
@@ -105,6 +105,9 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
         # W135: a task lane's own task reads its lane's catalog client, as the lane's run role does.
         "data.aws_iam_policy_document.task_lane": "${local.lakekeeper_parameters}/principal/${statement.value}/client_secret",
         "data.aws_iam_policy_document.maintenance_spark_execution": '${local.maintenance_client["client_secret"]}',
+        # Root ADR-0662 §5: the matching task injects its own principal's client, as the maintenance task does.
+        "data.aws_iam_policy_document.matching_execution":
+            '${local.matching_catalog["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET"]}',
     }
 
     def test_a_lane_role_cannot_decrypt_another_lane_s_parameter(self) -> None:

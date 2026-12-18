@@ -50,13 +50,13 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 # The record's image whose digest each variable takes.
 VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", "maintenance_image": "maintenance",
              "runtime_image": "runtime", "raon_image": "raon", "console_image": "console", "identity_image": "identity",
-             "tiles_image": "tiles"}
+             "tiles_image": "tiles", "matching_image": "matching"}
 # Images a record of an older release does not name: the variable is null there (the stack then defines nothing
 # that runs it), never an error. maintenance: root ADR-0632, first built by the release that added it; raon: the RAON
 # archives' x86 task (root ADR-0170, 2026-12-03 W123h note), likewise; console and identity: the staff console and the
 # identity runtime for the services that leave the data host (W130), likewise; tiles: the map tile bakes' task (W135),
-# likewise.
-LATER_IMAGES = {"maintenance", "raon", "console", "identity", "tiles"}
+# likewise; matching: the masked-lot training task (root ADR-0662 §5), likewise.
+LATER_IMAGES = {"maintenance", "raon", "console", "identity", "tiles", "matching"}
 
 
 def images_contract() -> dict:

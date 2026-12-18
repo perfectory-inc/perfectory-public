@@ -23,6 +23,16 @@ variable "maintenance_image" {
   }
 }
 
+variable "matching_image" {
+  description = "The release's masked-lot training image by digest (root ADR-0662 §5: Splink on DuckDB, Dagster Pipes and the training program), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no matching task definition yet."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.matching_image == null || (startswith(coalesce(var.matching_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.matching_image, "-"), "${local.contract.images.repository}@"))))
+    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+  }
+}
+
 variable "dagster_service_image" {
   description = "The release's AWS Dagster image by digest (the webserver and the daemon: Dagster, its instance and workspace files, no location's code), from the commit's verified record (scripts/deploy/aws-release-images.py writes it). It changes only when its inputs do, so a code release leaves the service running."
   type        = string

@@ -44,6 +44,8 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   reports it (W109f);
 - each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py,
   root ADR-0632);
+- the masked-lot models are trained only when their job is launched, each run approved on its own (matching.py,
+  root ADR-0662 §5);
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
   files as the dynamic partitions of `collect/<job>/files`; on_missing() starts a run of each new one, which records
   each file as its partition with its Bronze object, and Dagster's run retries run a failed one again (root ADR-0623,
@@ -95,6 +97,7 @@ import contract_rules  # noqa: E402
 import edition_lane  # noqa: E402
 import findings  # noqa: E402
 import maintenance  # noqa: E402
+import matching  # noqa: E402
 import observed  # noqa: E402
 import operator_requests  # noqa: E402
 import outbox  # noqa: E402
@@ -1490,7 +1493,8 @@ def definitions():
     # Root ADR-0642: the audit chain's import and witness, defined once the contract's audit.enabled is on.
     # W135: the stores outside the catalog that a lane observes (observed.py).
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables, materialized_by=materialized_by), relay,
-                             audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform))
+                             audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
+                             matching.definitions(platform))
 
 
 defs = definitions()

@@ -25,6 +25,14 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
+  # The masked-lot training's principal (root ADR-0662 §5), where the catalog declares tables (prod): `select` on every
+  # one of them (reconciler.tf), its slot read only by the matching task's execution role (infra/aws matching.tf), which
+  # sits under the run-role path as the maintenance task's does.
+  matching_principals = length(local.declared.tables) == 0 ? {} : { (local.platform.matching.principal) = {
+    declared             = true
+    scopes               = [local.env.identity.scope]
+    access_token_minutes = local.env.identity.lane_access_token_minutes
+  } }
   # The platform's readers (root ADR-0648 decision 6), where the catalog declares tables (prod): one principal per
   # reader, each with `select` on every declared table (reconciler.tf) and nothing else, its client decrypted by that
   # reader's role alone (parameters.tf). {principal: the role that reads its client}: the check task's now (infra/aws
@@ -50,7 +58,7 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals, local.reader_principals, local.service_principals)
+  principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals, local.matching_principals, local.reader_principals, local.service_principals)
   # A lane's run role name, the same text as infra/aws collect.tf's (IAM's 64 cap, incident: B2 plan).
   project          = local.platform.tags.project
   collect          = local.platform.collect

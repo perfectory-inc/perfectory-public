@@ -242,7 +242,7 @@
         "applied_by": "ci",
         "after": "ci",
         "after_reason": "Beside the catalog, not after it (W136, 2026-12-16): its job runs after the CI's own, whatever its result, as the catalog's canary does. Until then it ran after Lakekeeper prod, as the switch runbook orders the switch (docs/runbooks/lakekeeper.md, 구성 요소 전환), because on 2026-12-01 21:24Z platform went first and ILIS's new load lane, started only by its inputs, found its slot empty (written 21:26Z) and never ran again until a person started it (W109g). A load lane that meets its slot not yet written now waits for it (collect.waiting_load_cron) instead of failing, and the catalog's prod apply runs on every release (the reconciler runs the release's image), so the order held every platform apply 6-11 min (the canary, a database snapshot and the apply) for a case the wait already covers. The catalog stacks read only what the platform already holds (its VPC and security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
-        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image", "release_commit"]
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image", "matching_image", "release_commit"]
       },
       "ci": {
         "dir": "infra/aws-ci",
@@ -466,6 +466,19 @@
     "spark_container": "spark",
     "size": {"cpu": 256, "memory": 512},
     "reason": "Root ADR-0632: Iceberg's own maintenance of the Lakekeeper catalog's tables. Its assets are the AWS code location's (orchestration/dagster/aws/maintenance.py); a run is the location's own small task (`size`), with the role <tags.project>-<role> under ecs.run_role_path, and it starts one ECS task of the task definition `spark_family` through Dagster Pipes (dagster_aws.pipes.PipesECSClient, root ADR-0632 §1): the stock Spark image with Iceberg's runtime (orchestration/dagster/Dockerfile.maintenance, the release's `maintenance_image`). That task's execution role, <tags.project>-<spark_execution_role>, is the one reader of the catalog client slot of the principal `principal` (infra/aws-lakekeeper identity.tf), which holds `write` on every declared table (the reconciler grants it as it grants a lane), and it injects the client into the container. No code server of its own: a second always-on location cost about 12 USD a month for a job of minutes a day (owner, 2026-12-02). What it does and when is infra/lakehouse/contracts/lakehouse-maintenance.contract.json `aws`."
+  },
+  "matching": {
+    "principal": "matching",
+    "role": "matching-run",
+    "execution_role": "matching-task-execution",
+    "family": "perfectory-platform-matching",
+    "export_container": "export",
+    "train_container": "train",
+    "size": {"cpu": 256, "memory": 512},
+    "task": {"cpu": 4096, "memory": 16384, "ephemeral_gib": 100},
+    "train_memory": "12GB",
+    "sido": "43",
+    "reason": "Root ADR-0662 §5: the masked-lot models' training. Its asset is the AWS code location's (orchestration/dagster/aws/matching.py), with no automation: its job runs only when launched, each run approved on its own (coordinator 2026-12-18). A run is the location's own small task (`size`), with the role <tags.project>-<role> under ecs.run_role_path, and it starts one ECS task of the task definition `family` (`task`: Fargate ARM64, its own volume of ephemeral_gib) through Dagster Pipes: the container `export_container` (the code location's image) writes the scoring pairs of one 시도 (`sido` unless the run's config names another) into the volume with the publisher's export-scoring-pairs, as the principal `principal` (infra/aws-lakekeeper identity.tf: select on every declared table, nothing else), whose client the task's execution role <tags.project>-<execution_role> alone injects; when it succeeded, the container `train_container` (orchestration/dagster/Dockerfile.matching, the release's `matching_image`) trains with DuckDB's memory at train_memory and reports each dataset's model and bands into the materialization. Nothing is written to object storage: the export ends with the task, and the weights reach the scoring only by a contract change of place_inference."
   },
   "outbox": {
     "role": "outbox-relay",
