@@ -1,5 +1,7 @@
 "use client";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { toCql2 } from "@/lib/listings/filters";
 import { fetchListingFeatures } from "@/lib/listings/platform";
 import { foundationVectorFillLayerId } from "@/lib/map/foundation-vector-fill-layers";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
@@ -8,10 +10,6 @@ import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useListingsStore } from "@/stores/listings";
 import { ZoningLayerToggle } from "./zoning-layer-toggle";
-
-function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === "AbortError";
-}
 
 export function ListingMap() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -30,26 +28,20 @@ export function ListingMap() {
     pushPanelRef.current = pushPanel;
   }, [pushPanel]);
 
-  // The listings the filter bar keeps, in the box: the list's own question, as GeoJSON.
+  // The listings the filter bar keeps, in the box: the list's own question, as GeoJSON. Keyed on
+  // values: the map comes to rest again and again on the same box, and each must not refetch.
+  const { data: points } = useQuery({
+    queryKey: ["platform-listing-features", toCql2(filters) ?? "", box?.join(",") ?? ""],
+    queryFn: ({ signal }) => fetchListingFeatures(filters, box ?? [0, 0, 0, 0], signal),
+    enabled: box !== null,
+  });
   useEffect(() => {
-    if (!mapboxInstance || !box) return;
-    const controller = new AbortController();
-    fetchListingFeatures(filters, box, controller.signal)
-      .then((points) => {
-        const source = mapboxInstance.getSource?.(LISTING_POINT_SOURCE_ID) as
-          | { setData?: (data: unknown) => void }
-          | undefined;
-        source?.setData?.(points);
-      })
-      .catch((err: unknown) => {
-        if (isAbortError(err)) return;
-        console.warn(
-          "[ListingMap] listing points unavailable",
-          err instanceof Error ? err.message : String(err),
-        );
-      });
-    return () => controller.abort();
-  }, [mapboxInstance, filters, box]);
+    if (!mapboxInstance || !points) return;
+    const source = mapboxInstance.getSource?.(LISTING_POINT_SOURCE_ID) as
+      | { setData?: (data: unknown) => void }
+      | undefined;
+    source?.setData?.(points);
+  }, [mapboxInstance, points]);
 
   useEffect(() => {
     let cancelled = false;
