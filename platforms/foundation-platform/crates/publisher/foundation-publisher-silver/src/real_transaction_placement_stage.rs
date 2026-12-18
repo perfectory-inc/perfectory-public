@@ -23,7 +23,7 @@ use crate::parcel_nearby_stage::Source;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "7";
+pub const CODE_VERSION: &str = "8";
 
 /// The 실거래 Silver.
 pub const RT_SOURCE: lakehouse_domain::TableName =
@@ -185,14 +185,24 @@ pub(crate) fn crosswalk_tables_from(
 ///
 /// `rt_molit_real_transaction.dong_index` (the 실거래 load's own reading of a deal's 시군구 and 법정동
 /// names, not `address_pnu`'s): a current (`존재`) code wins over an abolished one, and a name two
-/// codes of the same standing share is left out. 시도·시군구 rows (`…00000`) are not 법정동s.
+/// codes of the same standing share is left out. 시도·시군구 rows (`…00000`) are not 법정동s, nor is
+/// an 읍·면 with 리 under it (`…00` whose first eight digits a 리 code shares): its lots are its 리's,
+/// so an address that stops at it names no lot's 법정동 (`legal_dong_not_found`, coordinator 12-18).
 fn dong_index<'a>(
     rows: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
 ) -> BTreeMap<String, String> {
+    let rows = rows
+        .into_iter()
+        .filter(|(code, _, _)| code.len() == 10 && code.bytes().all(|b| b.is_ascii_digit()))
+        .collect::<Vec<_>>();
+    let with_ri = rows
+        .iter()
+        .filter(|(code, _, _)| &code[8..] != "00")
+        .map(|(code, _, _)| &code[..8])
+        .collect::<BTreeSet<_>>();
     let mut by_rank: BTreeMap<String, BTreeMap<u8, BTreeSet<&str>>> = BTreeMap::new();
     for (code, name, status) in rows {
-        let ten_digits = code.len() == 10 && code.bytes().all(|b| b.is_ascii_digit());
-        if !ten_digits || code.get(5..) == Some("00000") {
+        if &code[5..] == "00000" || (&code[8..] == "00" && with_ri.contains(&code[..8])) {
             continue;
         }
         let rank = u8::from(status != crate::legal_dong_code_snapshot_stage::EXISTS);
@@ -715,6 +725,24 @@ mod address_tests {
             ("99999103", "Short", "존재"),
         ]);
         assert_eq!(index, map(&[("Synth City Eastgu Adong", "9999910100")]));
+    }
+
+    /// An 읍·면 with 리 under it holds no lot of its own: an address that stops at it finds no code,
+    /// its 리 and a 동 with nothing under it do.
+    #[test]
+    fn an_eup_or_myeon_with_ri_under_it_is_no_lot_holding_dong() {
+        let index = dong_index([
+            ("9999931000", "Synth City Synth Myeon", "존재"),
+            ("9999931021", "Synth City Synth Myeon Ari", "존재"),
+            ("9999910100", "Synth City Adong", "존재"),
+        ]);
+        assert_eq!(
+            index,
+            map(&[
+                ("Synth City Adong", "9999910100"),
+                ("Synth City Synth Myeon Ari", "9999931021"),
+            ])
+        );
     }
 
     /// The key, as `DuckDB` renders it for `source`.
