@@ -252,7 +252,7 @@ def load(area: Path = AREA) -> Contract:
         old_names = entry.get("renamed_from", [])
         if old_names and len(old_names) != len(derived):
             raise ContractError(f"cloudflare token {entry['name']!r}: renamed_from names one old name per value {derived}")
-        for old, new in zip(old_names, derived):
+        for old, new in zip(old_names, derived, strict=False):  # no renamed_from: nothing to pair
             if not NAME.match(old) or old == new or old in renamed:
                 raise ContractError(f"cloudflare token {entry['name']!r}: {old!r} is not a distinct old name")
             renamed[old] = new

@@ -266,7 +266,7 @@ def seed(db: Database, tables: list[str], hints: dict, settings: dict, made_by: 
                         raise
         for key in parents.get(table, []):
             parent = f"{key['parent_schema']}.{key['parent']}"
-            pairs = [(child, parent_column) for child, parent_column in zip(key["columns"], key["parent_columns"])
+            pairs = [(child, parent_column) for child, parent_column in zip(key["columns"], key["parent_columns"], strict=True)
                      if child not in generated and f"{table}.{child}" not in hints]
             if parent in seeded:
                 for child, parent_column in pairs:

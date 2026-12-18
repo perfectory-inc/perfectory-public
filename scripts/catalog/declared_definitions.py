@@ -184,7 +184,7 @@ def items_of(documents, name):
         if not isinstance(found, list) or not all(isinstance(item, dict) and key in item for item in found):
             raise DefinitionError(f"{SLOTS[name][0]} {'.'.join(path)}: a list of objects each with `{key}`")
         ids = [item[key] for item in found]
-        return ids, dict(zip(ids, found)), len(ids) != len(set(ids))
+        return ids, dict(zip(ids, found, strict=True)), len(ids) != len(set(ids))
     if not isinstance(found, dict):
         raise DefinitionError(f"{SLOTS[name][0]} {'.'.join(path)}: an object keyed by name")
     return list(found), dict(found), False

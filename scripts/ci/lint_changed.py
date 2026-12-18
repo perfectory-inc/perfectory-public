@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """ShellCheck, ruff and squawk over the shell files, Python files and foundation migrations a change
-touches, judged by reviewdog on the lines the change adds.
+touches, judged by reviewdog file by file.
 
   lint_changed.py check       the files this change touches (a pull request, or a push read as one:
                               CHANGE_SCOPE_BASE...CHANGE_SCOPE_HEAD; elsewhere, HEAD since it left origin/main)
   lint_changed.py fix FILE... ruff's safe fixes in place (the pre-commit hook; never fails the commit)
 
-The tree had no shell or Python linter, so a run over every file reports hundreds of findings
-(2026-12-18: 32 ruff, 233 ShellCheck). Every finding goes to reviewdog (`-reporter=local
--filter-mode=added -fail-level=any`, the diff of the change): a line the change adds or edits must be
-clean; a line it does not touch is not judged, so the old findings need no list. No pull-request
+Every finding goes to reviewdog (`-reporter=local -filter-mode=file -fail-level=any`, the diff of the
+change): a file the change touches must be clean as a whole. The tree's findings were fixed on 2026-12-18
+(32 ruff, 233 ShellCheck); what is left sits only in files due for deletion (the Spark tests, the retired
+host's scripts) and in products/gongzzang/infra, so no list of old findings is kept. No pull-request
 reporter: the verdict is this command's exit code (dev-tools table ③, coordinator 2026-12-18).
 
 The incident this prevents: AGENTS.md polices "an exit code a pipe or a command substitution hides"
@@ -148,9 +148,9 @@ def run_squawk(executable: Path, files: list[str]) -> list[Diagnostic]:
 
 
 def judge(diagnostics: list[Diagnostic], base: str, head: str, reviewdog: Path) -> int:
-    """reviewdog's verdict on the lines the change adds: its exit code, its report on stdout."""
+    """reviewdog's verdict on the files the change touches: its exit code, its report on stdout."""
     lines = "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in diagnostics)
-    result = subprocess.run([str(reviewdog), "-f=rdjsonl", "-reporter=local", "-filter-mode=added", "-fail-level=any",
+    result = subprocess.run([str(reviewdog), "-f=rdjsonl", "-reporter=local", "-filter-mode=file", "-fail-level=any",
                              f"-diff=git diff --no-renames {base}...{head}"], cwd=ROOT, input=lines, text=True,
                             encoding="utf-8", check=False)
     return result.returncode
@@ -207,11 +207,11 @@ def main(argv: list[str] | None = None) -> int:
     if diagnostics:
         reviewdog = arguments.reviewdog or pinned("reviewdog")
         if judge(diagnostics, base, head, reviewdog) != 0:
-            print("FAIL lint: a line this change adds has the finding above. Fix it, or silence that line with its reason "
+            print("FAIL lint: a file this change touches has the finding above. Fix it, or silence that line with its reason "
                   "(`# shellcheck disable=SCnnnn` / `# noqa: CODE` / `-- squawk-ignore <rule>` on a migration's "
                   "contract step, root ADR-0616 §2-5).", file=sys.stderr)
             return 1
-    print(f"OK lint: {checked}, the lines the change adds")
+    print(f"OK lint: {checked}, each file whole")
     return 0
 
 
