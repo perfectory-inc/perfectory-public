@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/vworld-land-ownership-source-objects.json"
+        "platforms/foundation-platform/datasets/silver/land-ownership/vworld-land-ownership-source-objects.json"
       ],
       "catalog": "lakekeeper"
     }
