@@ -115,6 +115,7 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
+      - "gold.place_id_bridge"
       - "silver.building_energy_monthly_electricity"
       - "silver.building_energy_monthly_gas"
       - "silver.legal_dong_code_change"

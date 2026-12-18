@@ -119,6 +119,7 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
+      - "gold.place_id_bridge"
       - "silver.building_maintenance_regular_inspection_history"
       - "silver.building_permit_annex_parking"
       - "silver.building_permit_basis_outline"

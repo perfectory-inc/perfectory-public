@@ -11,7 +11,8 @@
       "pipeline_graph_edges": [
         "silver-building-register-sub-parcel-to-gold-parcel-sub-parcel",
         "silver-parcel-boundary-to-gold-parcel-sub-parcel",
-        "silver-legal-dong-code-change-to-gold-parcel-sub-parcel"
+        "silver-legal-dong-code-change-to-gold-parcel-sub-parcel",
+        "gold-place-id-bridge-to-gold-parcel-sub-parcel"
       ],
       "commits": "as_it_goes",
       "expected_outcome": {
@@ -107,6 +108,17 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage.rs"
       ],
       "description": "재편으로 바뀐 코드의 행을 양 끝 모두 서빙 코드로 읽는다(루트 ADR-0329 §3). 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-parcel-sub-parcel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
     },
     {
       "from": "gold-parcel-sub-parcel",

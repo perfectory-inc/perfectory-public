@@ -15,7 +15,8 @@
         "silver-building-register-unit-to-gold-building-profile",
         "silver-building-register-unit-area-to-gold-building-profile",
         "silver-unit-official-price-to-gold-building-profile",
-        "silver-legal-dong-code-change-to-gold-building-profile"
+        "silver-legal-dong-code-change-to-gold-building-profile",
+        "gold-place-id-bridge-to-gold-building-profile"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -170,6 +171,17 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_profile_stage.rs"
       ],
       "description": "법정동 코드 변경: 서빙 필지의 형태로 PNU 를 맞춘다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
     },
     {
       "from": "gold-building-profile",

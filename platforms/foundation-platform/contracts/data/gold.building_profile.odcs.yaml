@@ -117,6 +117,7 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
+      - "gold.place_id_bridge"
       - "silver.building_register_floor"
       - "silver.building_register_title"
       - "silver.building_register_unit"

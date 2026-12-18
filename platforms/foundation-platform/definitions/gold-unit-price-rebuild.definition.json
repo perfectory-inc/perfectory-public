@@ -14,7 +14,8 @@
         "silver-building-register-unit-to-gold-unit-official-price",
         "silver-unit-official-price-to-gold-unit-official-price",
         "silver-legal-dong-code-change-to-gold-unit-official-price",
-        "gold-building-profile-to-gold-unit-official-price"
+        "gold-building-profile-to-gold-unit-official-price",
+        "gold-place-id-bridge-to-gold-unit-official-price"
       ],
       "commits": "at_end",
       "expected_outcome": {
@@ -111,6 +112,17 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "description": "표제부·전유부는 건물 프로필의 가장 새 빌드 커밋이 읽은 스냅숏에 핀한다(gold-panel-rebuild.contract.json pins_from 의 건물 Gold 의 판 표, 루트 ADR-0190): 두 문서가 한 호를 같은 PNU 아래에 둔다. 표의 데이터가 아니라 그 커밋이 적은 핀을 읽는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
     },
     {
       "from": "gold-unit-official-price",

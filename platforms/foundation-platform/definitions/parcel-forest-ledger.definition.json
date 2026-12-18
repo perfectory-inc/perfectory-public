@@ -126,6 +126,17 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
       ],
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다(루트 ADR-0329 §3). 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-parcel-forest-ledger",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
     }
   ],
   "aws_jobs": [
@@ -137,7 +148,8 @@
       "pipeline_graph_edges": [
         "silver-land-forest-ledger-to-gold-parcel-forest-ledger",
         "silver-parcel-boundary-to-gold-parcel-forest-ledger",
-        "silver-legal-dong-code-change-to-gold-parcel-forest-ledger"
+        "silver-legal-dong-code-change-to-gold-parcel-forest-ledger",
+        "gold-place-id-bridge-to-gold-parcel-forest-ledger"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
