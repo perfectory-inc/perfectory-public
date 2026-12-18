@@ -99,7 +99,8 @@ fi
 took=$((SECONDS - started))
 [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" || true)" = installed ] || fail "$package is not installed after the fallback install"
 for host in "${listed[@]}"; do
-  grep -F "://$host/" <<<"$output" | grep -qF "mirror did not answer in" || fail "the runner's blocked mirror $host was not probed out: $output"
+  host_lines="$(grep -F "://$host/" <<<"$output" || true)"
+  grep -qF "mirror did not answer in" <<<"$host_lines" || fail "the runner's blocked mirror $host was not probed out: $output"
 done
 grep -q '^PERFECTORY_APT_CACHE_SAVE=[0-9a-f]\{64\}$' "$test_root/env" || fail "the download did not ask the workflow to save the cache"
 ls "$cache"/*/complete >/dev/null 2>&1 || fail "the downloaded set was not kept in the cache"

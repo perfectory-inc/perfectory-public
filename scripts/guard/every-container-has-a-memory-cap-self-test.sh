@@ -325,7 +325,8 @@ grep -qx 'Environment=FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES=1073741824' "$fi
   echo "FAIL $name: the rendered job unit lacks its declared disk (root ADR-0622)" >&2
   exit 1
 }
-if sed -n '/^\[Install\]/,$p' "$fixture/unit-memory/fixture-job.service" | grep -q '^Memory'; then
+install_section="$(sed -n '/^\[Install\]/,$p' "$fixture/unit-memory/fixture-job.service")"
+if grep -q '^Memory' <<<"$install_section"; then
   echo "FAIL $name: memory lines rendered outside [Service]" >&2
   exit 1
 fi
