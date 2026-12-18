@@ -401,21 +401,22 @@ mod tests {
     /// whole history at once.
     #[test]
     fn a_first_build_from_the_copied_history_picks_what_the_rule_picks() -> anyhow::Result<()> {
+        // Keys of two parts at the first cut (`aa`, `ab`) and several at the second; not PNUs, so
+        // the reserved range's one 시도 does not hide a part.
         let latest = LakehouseCurrentRowLatest {
-            key: &["pnu"],
+            key: &["code"],
             newest_first: &["seq"],
-            removal_column: Some("row_state"),
+            removal_column: Some("marker"),
             keep_ties: false,
         };
-        let columns = ["pnu", "seq", "row_state", "value"];
+        let columns = ["code", "seq", "marker", "value"];
         let connection = Connection::open_in_memory()?;
         connection.execute_batch(
-            "CREATE TABLE history (pnu VARCHAR, seq BIGINT, row_state VARCHAR, value VARCHAR); \
+            "CREATE TABLE history (code VARCHAR, seq BIGINT, marker VARCHAR, value VARCHAR); \
              INSERT INTO history VALUES \
-               ('9999910100100010000', 1, NULL, 'old'), ('9999910100100010000', 2, NULL, 'new'), \
-               ('9999920100100020000', 1, NULL, 'kept'), \
-               ('9899910100100030000', 1, NULL, 'gone'), ('9899910100100030000', 2, 'removed', NULL), \
-               ('9899920100100040000', 3, NULL, 'other sido');",
+               ('aa101', 1, NULL, 'old'), ('aa101', 2, NULL, 'new'), ('aa102', 1, NULL, 'kept'), \
+               ('ab201', 1, NULL, 'gone'), ('ab201', 2, 'removed', NULL), \
+               ('ab301', 3, NULL, 'other part');",
         )?;
         let dir = tempfile::tempdir()?;
         build_all(&connection, latest, "history", &columns, dir.path())?;
@@ -425,10 +426,10 @@ mod tests {
             digest(&connection, &format!("({whole})"), &columns)?
         );
         let values: Vec<String> = connection
-            .prepare("SELECT value FROM foundation_next ORDER BY pnu")?
+            .prepare("SELECT value FROM foundation_next ORDER BY code")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
-        assert_eq!(values, ["other sido", "new", "kept"]);
+        assert_eq!(values, ["new", "kept", "other part"]);
         assert_eq!(
             std::fs::read_dir(dir.path())?.count(),
             0,
