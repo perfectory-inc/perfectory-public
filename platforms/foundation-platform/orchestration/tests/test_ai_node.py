@@ -48,6 +48,8 @@ class TheContractsAgree(unittest.TestCase):
         self.assertEqual(NODE["host"]["hostname"], STACK["host"])
         self.assertEqual(monitoring["region"], AWS["region"])
         self.assertIn("/", monitoring["disks"])
+        playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
+        self.assertIn('AWS_REGION: "{{ contract.monitoring.region }}"', playbook)
 
     def test_the_owner_s_other_project_is_preserved(self) -> None:
         self.assertIn("/data/icity-*", [entry["path"] for entry in NODE["foreign_data"]])

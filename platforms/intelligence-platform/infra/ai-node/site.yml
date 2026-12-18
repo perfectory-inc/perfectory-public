@@ -16,6 +16,9 @@
     - name: Load the CloudWatch agent's configuration
       ansible.builtin.command:
         argv: ["{{ cloudwatch }}/bin/amazon-cloudwatch-agent-ctl", -a, fetch-config, -m, onPremise, -s, -c, "file:{{ cloudwatch }}/etc/amazon-cloudwatch-agent.json"]
+      # onPremise fetch-config asks the shared config for a region and the SSM agent's credentials carry none.
+      environment:
+        AWS_REGION: "{{ contract.monitoring.region }}"
       changed_when: true
   tasks:
     - name: The node runs the contract's system
