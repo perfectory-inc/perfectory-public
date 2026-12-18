@@ -23,7 +23,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/definitions/gold-complex-catalog.definition.json",
+        "platforms/foundation-platform/datasets/gold/complex-catalog/dataset.definition.json",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/complex_catalog_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/complex_catalog_versions_build.rs"
       ],
