@@ -39,7 +39,7 @@ class EveryLaneIsHeldToItsCadence(unittest.TestCase):
                     continue
                 policy = graph.get(key).freshness_policy
                 with self.subTest(job_id=job_id, asset=key.to_user_string()):
-                    if collect_lane.started_by_hand(lane):
+                    if lane.get("started_by") == collect_lane.HAND:
                         self.assertIsNone(policy)  # a person starts it; nothing is late
                     elif collect_lane.started_by_inputs(lane):
                         if hours:
