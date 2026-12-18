@@ -745,7 +745,7 @@ describe("parcel panel categories", () => {
       const realTransaction = within(bar).getByRole("button", { name: "실거래 1" });
       fireEvent.click(realTransaction);
       expect(await screen.findByText("5억 2,300만원")).toBeTruthy();
-      expect(anchors()).toEqual(["이 필지의 실거래", "같은 법정동 공장·창고 거래"]);
+      expect(anchors()).toEqual(["이 필지의 실거래", "같은 동 참고 거래"]);
       expect(screen.getByText("지번 4**")).toBeTruthy();
       expect(screen.getByText("추정")).toBeTruthy();
       // Root ADR-0479: a category not held whole says from when, in its own words; no source line.
