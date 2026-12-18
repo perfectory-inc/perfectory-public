@@ -99,6 +99,10 @@ class TheRule(unittest.TestCase):
         self.assertEqual(code_change.outcome(collect_lane.MATERIALIZES, rebuild), collect_lane.MATERIALIZES)
         self.assertEqual(code_change.outcome(collect_lane.WAITING, rebuild), collect_lane.WAITING)
         self.assertEqual(code_change.outcome("unchanged", {}), "unchanged")
+        self.assertEqual(code_change.outcome("unchanged", rebuild, {code_change.REBUILT_UNDER: "v2"}), "unchanged",
+                         "it read the version, which owed nothing to write")
+        self.assertEqual(code_change.outcome("unchanged", rebuild, {code_change.REBUILT_UNDER: "v1"}),
+                         code_change.NOT_REBUILT, "another version")
         effective = {**rebuild, collect_lane.CODE_VERSION_ENV: "built-under"}
         self.assertEqual(code_change.outcome("unchanged", effective), "unchanged", "told its tables' own version")
 
@@ -106,6 +110,7 @@ class TheRule(unittest.TestCase):
         part = (PLATFORM / PART).read_text(encoding="utf-8")
         short = code_change.REBUILD_ENV.removeprefix("FOUNDATION_PLATFORM_")
         self.assertIn(f"pub const REBUILD_ENV: &str = foundation_shared_kernel::settings::names::{short};", part)
+        self.assertIn(f'pub const REBUILT_UNDER: &str = "{code_change.REBUILT_UNDER}";', part)
         naming = json.loads((PLATFORM / "config" / "environment-variable-naming.contract.json").read_text(encoding="utf-8"))
         self.assertIn(code_change.REBUILD_ENV, json.dumps(naming))
 

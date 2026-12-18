@@ -90,9 +90,13 @@ class ACodeChange(unittest.TestCase):
         self.assertEqual(settled(), {first.run_id}, "the new version is not settled")
         self.assertTrue(run().success)
         self.assertEqual(len(called), 2, "held again without the owner's approval")
-        said[0] = "changed"
-        rebuilt = run({module.APPROVED_TAG: "cost estimate approved"})
-        self.assertEqual(settled(), {rebuilt.run_id})
+        # A command that read the version and found it owed nothing to write names it (code_change.REBUILT_UNDER).
+        owed_nothing = dict(base.ran("unchanged"))
+        owed_nothing["report"] = collect_lane.Report(outcome="unchanged",
+                                                     summary={module.code_change.REBUILT_UNDER: "new-code"})
+        with mock.patch.object(base, "ran", lambda word: owed_nothing):
+            read = run({module.APPROVED_TAG: "cost estimate approved"})
+        self.assertEqual(settled(), {read.run_id}, "it read the version, which owed nothing to write")
 
     def test_a_held_gold_that_commits_by_sido_probes_one_sido_and_settles_only_when_nothing_moved(self):
         # Owner 2026-12-17: a code change builds one 시도 first (its partition, sido_partitions); the same result lets

@@ -938,7 +938,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             raise collect_lane.deterministic_failure(context, str(error)) from None
         # A command that wrote nothing under a rebuild did not read the version (code_change.outcome); a probe judges
         # its own result.
-        word = result["outcome"] if probe is not None else code_change.outcome(result["outcome"], extra)
+        word = result["outcome"] if probe is not None else code_change.outcome(result["outcome"], extra, result["report"].summary)
         if result["report"].outcome is None:
             context.log.warning(f"{job_id}: the command reported no outcome; it counts as {word}, as on the host")
         read = None if load else source_read_checks.read(job_id, word)
