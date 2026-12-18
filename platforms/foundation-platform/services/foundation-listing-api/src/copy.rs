@@ -5,9 +5,9 @@
 //! newest id first, for the filter to judge, each with its place's point: its `place_id`'s current
 //! code in the place registry and the centre of that parcel's boundary (the contract's
 //! `x-listing.place_registry` at its head and `place_boundaries` through its current table at its
-//! head, root ADR-0656 §7), and with its place's row of `x-listing.place_attributes` (the current
-//! row of its `place_id` at the table's head, the columns the place queryables read; root ADR-0655
-//! E1). A list asks the catalog for the four heads at most once every [`CHECKED_FOR`] and builds the
+//! head, root ADR-0656 §7), and with its place's row of `x-listing.place_attributes` (the row of
+//! its `place_id` in that table's current table at its head, the columns the place queryables read;
+//! root ADR-0655 E1). A list asks the catalog for the four heads at most once every [`CHECKED_FOR`] and builds the
 //! copy again when one moved, so a version the load lane appended is listed within that much of its
 //! commit.
 
@@ -60,8 +60,9 @@ struct Places {
     /// A versioned table: read through its current table.
     boundaries: &'static LakehouseTableContract,
     boundaries_current: TableName,
-    /// A versions table keyed by `place_id`: read as its current rows.
+    /// A versioned table with a `place_id` column: read through its current table.
     attributes: &'static LakehouseTableContract,
+    attributes_current: TableName,
     /// The columns of `attributes` the place queryables read.
     columns: Arc<[String]>,
 }
@@ -119,11 +120,10 @@ impl ListingCopy {
             attributes.as_str(),
         )
         .with_context(|| format!("{attributes} has no contract"))?;
-        anyhow::ensure!(
-            attributes.current_row_latest().is_some() && attributes.current_row_predicate.is_none(),
-            "{} keeps no newest row per key",
-            attributes.table_name
-        );
+        let attributes_current = attributes
+            .current_table()
+            .with_context(|| format!("{} keeps no current table", attributes.table_name))?
+            .table_name;
         let columns = crate::filter::Queryables::from_contract(&contract)?
             .place_columns()
             .into_iter()
@@ -135,6 +135,7 @@ impl ListingCopy {
                 boundaries,
                 boundaries_current,
                 attributes,
+                attributes_current,
                 columns,
             },
             catalog: catalog_from_env().await?,
@@ -199,7 +200,14 @@ impl ListingCopy {
                 }
                 None => None,
             },
-            attributes: head(&self.catalog, self.places.attributes.table_name).await?,
+            attributes: match head(&self.catalog, self.places.attributes.table_name).await? {
+                Some(pin) => {
+                    self.catalog
+                        .load_current_pin(self.places.attributes, pin)
+                        .await?
+                }
+                None => None,
+            },
         };
         if held.heads != Some(heads) {
             held.listings = if heads.listings.is_some() {
@@ -295,27 +303,19 @@ fn want<'a>(connection: &Connection, places: impl Iterator<Item = &'a str>) -> a
     Ok(())
 }
 
-/// The current row of each wanted place in the place attributes table at `head`, as an object of
+/// The row of each wanted place in the place attributes' current table at `head`, as an object of
 /// the queryables' columns.
 fn place_rows(
     connection: &Connection,
     places: &Places,
     head: i64,
 ) -> anyhow::Result<BTreeMap<String, Value>> {
-    let table = places.attributes.table_name;
-    let latest = places
-        .attributes
-        .current_row_latest()
-        .with_context(|| format!("{table} keeps no newest row per key"))?;
-    let mut columns: Vec<&str> = places.columns.iter().map(String::as_str).collect();
-    columns.push("place_id");
-    let current = latest.current_rows_sql(
-        &table_at(table.as_str(), SnapshotPin::head(head))?,
-        &columns,
-        "CAST(place_id AS VARCHAR) IN (SELECT place_id FROM wanted)",
-    );
+    let table = places.attributes_current;
+    let current = table_at(table.as_str(), SnapshotPin::head(head))?;
     let mut statement = connection.prepare(&format!(
-        "SELECT CAST(place_id AS VARCHAR), to_json(c)::VARCHAR FROM ({current}) c"
+        "SELECT CAST(place_id AS VARCHAR), to_json(c)::VARCHAR FROM (SELECT place_id, {columns} \
+         FROM {current} WHERE CAST(place_id AS VARCHAR) IN (SELECT place_id FROM wanted)) c",
+        columns = places.columns.join(", "),
     ))?;
     let rows: Vec<(String, String)> = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

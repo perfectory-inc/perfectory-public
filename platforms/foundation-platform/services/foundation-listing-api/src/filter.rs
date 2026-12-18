@@ -2,7 +2,7 @@
 //! the properties the contract marks `x-listing.filter` and the place attributes of the filter
 //! catalog's `places` section (root ADR-0655 decision 4), and no other. Each queryable has one owner:
 //! a listing property is read from the listing's document, a place attribute from its place's row of
-//! `gold.place_filter_attributes` (its `x-filter.column`). A place attribute whose `x-filter.op` is
+//! `gold.place_filter_attribute` (its `x-filter.column`). A place attribute whose `x-filter.op` is
 //! `prefix` takes CQL2 `like` with a pattern of digits and a final `%`, and no other `like`.
 //!
 //! The service judges it itself over the copy's public documents. The Rust CQL2 libraries do not fit:
@@ -28,7 +28,7 @@ pub const FILTER_CATALOG: &str = include_str!("../../../config/filter-catalog.co
 pub enum Attribute {
     /// The listing document's property of this name.
     Listing(String),
-    /// The place row's column of this name (`gold.place_filter_attributes`).
+    /// The place row's column of this name (`gold.place_filter_attribute`).
     Place(String),
 }
 
