@@ -91,19 +91,10 @@ pub(crate) fn verify_workspace_hack(dir: &Path, log: &mut FailureLog) {
     }
 }
 
-pub(crate) fn verify_cargo(
-    area: &Area,
-    dir: &Path,
-    selection: &Selection,
-    step: CargoStep,
-    log: &mut FailureLog,
-) {
+pub(crate) fn verify_cargo(area: &Area, dir: &Path, selection: &Selection, log: &mut FailureLog) {
     let dir = dir.to_path_buf();
-    let (lint, test) = (step != CargoStep::Test, step != CargoStep::Lint);
-    if lint {
-        log.absorb(cargo_reporting(&dir, &["fmt", "--all", "--", "--check"]));
-        verify_workspace_hack(&dir, log);
-    }
+    log.absorb(cargo_reporting(&dir, &["fmt", "--all", "--", "--check"]));
+    verify_workspace_hack(&dir, log);
     let Some(clippy) = clippy_command(selection) else {
         eprintln!(
             "xtask: {}: this pull request changes no crate; clippy and the Rust tests have nothing to verify",
@@ -111,13 +102,8 @@ pub(crate) fn verify_cargo(
         );
         return;
     };
-    if lint {
-        let args: Vec<&str> = clippy.iter().map(String::as_str).collect();
-        log.absorb(cargo_reporting(&dir, &args));
-    }
-    if !test {
-        return;
-    }
+    let args: Vec<&str> = clippy.iter().map(String::as_str).collect();
+    log.absorb(cargo_reporting(&dir, &args));
 
     // The Rust tests run under cargo-nextest: one process per test, as many at once as the
     // machine has cores, where `cargo test` ran each test binary after the last (root ADR-0205).

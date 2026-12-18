@@ -8,7 +8,6 @@
 //! Usage (from the repository root):
 //!   cargo xtask verify <area|all>   # area slugs: tools/areas.contract.json, plus `tooling`
 //!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches (ADR-0269)
-//!   XTASK_CARGO_STEP=lint|test cargo xtask verify <area> --part cargo   # half the cargo checks, two runners
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
 //!   cargo xtask npm <command>   # npm overrides, lockfiles and advisory patches (ADR-0158; src/npm.rs)
 //!   cargo xtask ci <command>    # CI steps: install-cargo-deny, osv-gate, postgres-production-shape (src/ci.rs)
@@ -614,8 +613,6 @@ fn main() {
     // A pull request verifies only the crates its change reaches (root ADR-0269).
     let affected = args.iter().any(|arg| arg == "--affected");
     args.retain(|arg| arg != "--affected");
-    let step = cargo_step(std::env::var("XTASK_CARGO_STEP").ok().as_deref())
-        .unwrap_or_else(|| fail_usage("XTASK_CARGO_STEP must be unset, `lint` or `test`"));
     match args.first().map(String::as_str) {
         Some("verify") => {
             // One log for the whole gate. A failing repository guard used to end the run before any
@@ -631,9 +628,6 @@ fn main() {
                     "usage: cargo xtask verify <area|all> [--part cargo|suites] [--affected]",
                 )
             });
-            if step != CargoStep::Both && part != VerifyPart::Cargo {
-                fail_usage("XTASK_CARGO_STEP splits `--part cargo` only");
-            }
             // The repository guard runs once per CI run, in `required/repository` (`verify tooling`),
             // and with `verify all`; never once per area (root ADR-0313: it ran six times per merge
             // group and took 9.3 of rust-quality's 10.7 minutes on a pull request that selected no crate).
@@ -645,11 +639,11 @@ fn main() {
                 Some("all") => {
                     for area in AREAS {
                         eprintln!("\n=== xtask verify {} ===", area.slug);
-                        verify(area, part, affected, step, &mut log);
+                        verify(area, part, affected, &mut log);
                     }
                 }
                 Some(name) => match AREAS.iter().find(|a| a.slug == name || a.dir == name) {
-                    Some(area) => verify(area, part, affected, step, &mut log),
+                    Some(area) => verify(area, part, affected, &mut log),
                     None => fail_usage(&format!(
                         "unknown area '{name}'. known: {}, all",
                         AREAS.iter().map(|a| a.slug).collect::<Vec<_>>().join(", ")
@@ -753,24 +747,6 @@ enum VerifyPart {
     Suites,
 }
 
-/// Which half of `--part cargo` a CI runner takes (CI speed, owner 2026-12-18): `XTASK_CARGO_STEP` unset is both;
-/// `lint` is fmt, the workspace hack and clippy, `test` the Rust tests, so two runners verify one change at once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CargoStep {
-    Both,
-    Lint,
-    Test,
-}
-
-fn cargo_step(value: Option<&str>) -> Option<CargoStep> {
-    match value {
-        None | Some("") => Some(CargoStep::Both),
-        Some("lint") => Some(CargoStep::Lint),
-        Some("test") => Some(CargoStep::Test),
-        Some(_) => None,
-    }
-}
-
 fn verify_part(flag: Option<&str>, value: Option<&str>) -> Option<VerifyPart> {
     match (flag, value) {
         (None, None) => Some(VerifyPart::Whole),
@@ -789,7 +765,7 @@ fn selection_for(area: &Area, affected: bool, log: &mut FailureLog) -> Option<Se
     log.absorb(crate_selection(area))
 }
 
-fn verify(area: &Area, part: VerifyPart, affected: bool, step: CargoStep, log: &mut FailureLog) {
+fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
     let dir = repo_root().join(area.dir);
     if part == VerifyPart::Suites {
         ensure_apt(area.apt_deps);
@@ -804,7 +780,7 @@ fn verify(area: &Area, part: VerifyPart, affected: bool, step: CargoStep, log: &
         ensure_apt(area.apt_deps);
     }
     match part {
-        VerifyPart::Cargo => return verify_cargo(area, &dir, &selection, step, log),
+        VerifyPart::Cargo => return verify_cargo(area, &dir, &selection, log),
         VerifyPart::Suites => return verify_suites(area, &dir, affected, log),
         VerifyPart::Whole => {}
     }
@@ -817,7 +793,7 @@ fn verify(area: &Area, part: VerifyPart, affected: bool, step: CargoStep, log: &
     run_beside(
         log,
         &format!("{} python/node verification", area.slug),
-        |log| verify_cargo(area, &dir, &selection, step, log),
+        |log| verify_cargo(area, &dir, &selection, log),
         |log| verify_suites(area, &dir, affected, log),
     );
 }
