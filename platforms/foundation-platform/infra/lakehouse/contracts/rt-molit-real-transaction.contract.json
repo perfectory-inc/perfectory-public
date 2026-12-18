@@ -65,7 +65,7 @@
     "candidate_floor": 0.05,
     "max_candidates": 5,
     "ownership_causes": ["소유권이전"],
-    "ownership_causes_reason": "Root ADR-0370, measured 2026-11-03 (read-only Trino, silver.land_ownership, 80,446,851 rows, base 2024-12): the file's 소유권변동원인 has no 매매; a sale is 소유권이전 (57,881,656 rows), beside 주소변경, 소유권보존, 성명(명칭)변경 and others. The file keeps each owner's last change only and is as of 2024-12, so a deal later than about 2024-09 cannot be confirmed by it and a parcel resold since the deal no longer shows the deal's change. Root ADR-0662: every edition's rows are read (the 2024-12 base loaded 2025-08, the 2025-12 base loaded 2026-10), so an owner a later edition replaced still names the day it bought; owner_file_end is the newest sale day the read holds, and a deal after it is not judged by the owner.",
+    "ownership_causes_reason": "Root ADR-0370, measured 2026-11-03 (read-only Trino, silver.land_ownership, 80,446,851 rows, base 2024-12): the file's 소유권변동원인 has no 매매; a sale is 소유권이전 (57,881,656 rows), beside 주소변경, 소유권보존, 성명(명칭)변경 and others. The file keeps each owner's last change only and is as of 2024-12, so a deal later than about 2024-09 cannot be confirmed by it and a parcel resold since the deal no longer shows the deal's change. Root ADR-0662: every edition's rows are read (the 2024-12 base loaded 2025-08, the 2025-12 base loaded 2026-10), so an owner a later edition replaced still names the day it bought; owner_file_end is the newest sale day the read holds, and a deal after it is not judged by the owner. Root ADR-0662: every edition's rows are read (the 2024-12 base loaded 2025-08, the 2025-12 base loaded 2026-10), so an owner a later edition replaced still names the day it bought; owner_file_end is the newest sale day the read holds, and a deal after it is not judged by the owner.",
     "bundle": {"min_parcels": 2, "max_parcels": 3, "max_sold_same_day": 6, "days_before_sale": 365},
     "bundle_reason": "Root ADR-0662 §4: a deal that names one masked lot but sold several parcels is found by the evidence that they changed hands together (소유권이전 on one day, 2 to 6 parcels of one 법정동·산 that day), not by spreading it over every parcel of its 본번 (ADR-0405 put one deal on up to 303 parcels). Measured 2026-12-17 (충북, test half): bundles linked at p >= 0.9 — 공장창고 72, 상업업무 136, 단독다가구 105, 토지 14.",
     "models": {
@@ -76,29 +76,29 @@
             "output_column_name": "area",
             "comparison_levels": [
               {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.8018379281537177, "u_probability": 0.0003296747993586327},
-              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.007685881370091897, "u_probability": 0.0037441637927158994},
-              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.022723475355054302, "u_probability": 0.015231403879458906},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.16775271512113618, "u_probability": 0.9806947575284666}
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.801838, "u_probability": 0.000329675},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00768588, "u_probability": 0.00374416},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.0227235, "u_probability": 0.0152314},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.167753, "u_probability": 0.980695}
             ]
           },
           {
             "output_column_name": "zone",
             "comparison_levels": [
               {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.9829328914664457, "u_probability": 0.09137098585223445},
-              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.017067108533554268, "u_probability": 0.014147765551313722},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025000000000000022, "u_probability": 0.8944812485964518}
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.982933, "u_probability": 0.091371},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.0170671, "u_probability": 0.0141478},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025, "u_probability": 0.894481}
             ]
           },
           {
             "output_column_name": "owner",
             "comparison_levels": [
               {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
-              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.5590720795360398, "u_probability": 0.007269518446928313},
-              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.03512841756420878, "u_probability": 0.02046390452979242},
-              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.1951946975973488, "u_probability": 0.23934784435666862},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.21060480530240266, "u_probability": 0.7329187326666107}
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.559072, "u_probability": 0.00726952},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.0351284, "u_probability": 0.0204639},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.195195, "u_probability": 0.239348},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.210605, "u_probability": 0.732919}
             ]
           }
         ]
@@ -110,29 +110,29 @@
             "output_column_name": "area",
             "comparison_levels": [
               {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.7912911155331851, "u_probability": 0.0006239187771191969},
-              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.0037457567599204025, "u_probability": 0.0035241957592429787},
-              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.013578368254711459, "u_probability": 0.014888970817617198},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.19138475945218308, "u_probability": 0.9809629146460206}
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.791291, "u_probability": 0.000623919},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00374576, "u_probability": 0.0035242},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.0135784, "u_probability": 0.014889},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.191385, "u_probability": 0.980963}
             ]
           },
           {
             "output_column_name": "zone",
             "comparison_levels": [
               {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.95, "u_probability": 0.000927734375},
-              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.025000000000000022, "u_probability": 0.0031250000000000028},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025000000000000022, "u_probability": 0.8000000000000007}
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.95, "u_probability": 0.000927734},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.025, "u_probability": 0.003125},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025, "u_probability": 0.8}
             ]
           },
           {
             "output_column_name": "owner",
             "comparison_levels": [
               {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
-              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.6831323890904835, "u_probability": 0.005875440658049354},
-              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.060868547348706545, "u_probability": 0.013616100572622311},
-              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.022825705255764953, "u_probability": 0.0211142819838472},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.23317335830504507, "u_probability": 0.9593941767854811}
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.683132, "u_probability": 0.00587544},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.0608685, "u_probability": 0.0136161},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.0228257, "u_probability": 0.0211143},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.233173, "u_probability": 0.959394}
             ]
           }
         ]
@@ -144,29 +144,29 @@
             "output_column_name": "area",
             "comparison_levels": [
               {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.7122844827586207, "u_probability": 0.0002895852725204261},
-              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00646551724137931, "u_probability": 0.0029620436446375015},
-              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.04310344827586207, "u_probability": 0.012117075188747543},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.23814655172413793, "u_probability": 0.9846312958940945}
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.712284, "u_probability": 0.000289585},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00646552, "u_probability": 0.00296204},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.0431034, "u_probability": 0.0121171},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.238147, "u_probability": 0.984631}
             ]
           },
           {
             "output_column_name": "zone",
             "comparison_levels": [
               {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.9768443726440496, "u_probability": 0.17839118343804716},
-              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.023155627355950458, "u_probability": 0.006257081058811412},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025000000000000022, "u_probability": 0.8153517355031414}
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.976844, "u_probability": 0.178391},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.0231556, "u_probability": 0.00625708},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025, "u_probability": 0.815352}
             ]
           },
           {
             "output_column_name": "owner",
             "comparison_levels": [
               {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
-              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.5605815831987075, "u_probability": 0.008749196204134922},
-              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.031233171782444804, "u_probability": 0.02135661256065005},
-              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.14593430263866453, "u_probability": 0.1677156608663458},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.2622509423801831, "u_probability": 0.8021785303688692}
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.560582, "u_probability": 0.0087492},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.0312332, "u_probability": 0.0213566},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.145934, "u_probability": 0.167716},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.262251, "u_probability": 0.802179}
             ]
           }
         ]
@@ -178,37 +178,37 @@
             "output_column_name": "area",
             "comparison_levels": [
               {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.7284122562674095, "u_probability": 0.0005339146178195008},
-              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.0038997214484679664, "u_probability": 0.00319746611348295},
-              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.016434540389972146, "u_probability": 0.014325370779615702},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.2512534818941504, "u_probability": 0.9819432484890819}
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.728412, "u_probability": 0.000533915},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00389972, "u_probability": 0.00319747},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.0164345, "u_probability": 0.0143254},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.251253, "u_probability": 0.981943}
             ]
           },
           {
             "output_column_name": "zone",
             "comparison_levels": [
               {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.9117895329206528, "u_probability": 0.1625689555647081},
-              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.025000000000000022, "u_probability": 0.0031250000000000028},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.08821046707934721, "u_probability": 0.8374310444352919}
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.91179, "u_probability": 0.162569},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.025, "u_probability": 0.003125},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.0882105, "u_probability": 0.837431}
             ]
           },
           {
             "output_column_name": "jimok",
             "comparison_levels": [
               {"label": "null", "sql_condition": "jimok_l IS NULL OR jimok_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "jimok_l = jimok_r", "m_probability": 0.8763231197771588, "u_probability": 0.16516917597539257},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.12367688022284122, "u_probability": 0.8348308240246074}
+              {"label": "exact", "sql_condition": "jimok_l = jimok_r", "m_probability": 0.876323, "u_probability": 0.165169},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.123677, "u_probability": 0.834831}
             ]
           },
           {
             "output_column_name": "owner",
             "comparison_levels": [
               {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
-              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.6716217862800049, "u_probability": 0.003577919127669241},
-              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.03621298891190447, "u_probability": 0.011547781311525064},
-              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.008115023760204704, "u_probability": 0.010998788429501742},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.284050201047886, "u_probability": 0.973875511131304}
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.671622, "u_probability": 0.00357792},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.036213, "u_probability": 0.0115478},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.00811502, "u_probability": 0.0109988},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.28405, "u_probability": 0.973876}
             ]
           }
         ]
