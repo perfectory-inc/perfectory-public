@@ -47,6 +47,26 @@
         "$comment": "손 확인: 사실이 가리키는 쪽을 그림으로 그려 값·구분·열(기정/변경)을 사람이 대조한다. measured 의 한 줄은 (fact_kind, method, page_method) 하나의 마지막 측정이다. checked 가 hand_checked_sample_min 이상이고 correct/checked 가 min_precision 이상인 줄만 화면에 실린다. 규칙을 고치면 고친 뒤 새로 뽑은 표본으로 다시 잰다.",
         "hand_checked_sample_min": 30,
         "min_precision": 0.98,
+        "labels": {
+          "$comment": "숫자 관문 #20(코디네이터 2026-12-18): 손 확인 한 건을 사실 하나의 라벨로 레이크하우스 R2 버킷에 쌓는다. 한 번 손으로 잰 measured 대신, 사실 run 마다 그 판의 사실을 라벨과 대조해 (fact_kind, method, page_method) 의 정밀도를 다시 잰다(대조 검사는 다음 단계, 그때까지 measured 가 화면을 정한다). 라벨은 실데이터라 공개 저장소에 두지 않는다. 확인 세션 하나가 객체 하나이고 덮어쓰지 않는다(append-only): 같은 사실의 라벨이 여럿이면 labeled_at_utc 가 가장 늦은 것이 그 사실의 판정이다. 라벨은 사실 판(extractor_version)에 묶이므로, 규칙을 고쳐 판이 바뀌면 새 판의 사실을 새로 확인한다.",
+          "bucket": "lakehouse",
+          "object_key_pattern": "intelligence/document-fact-labels/{extractor_version}/{labeled_on}/{session_id}.jsonl",
+          "format": "jsonl",
+          "fields": {
+            "sha256": "사실이 나온 문서의 해시(document_fact.sha256)",
+            "extractor_version": "사실 판(document_fact.extractor_version)",
+            "fact_kind": "document_fact.fact_kind",
+            "fact_index": "document_fact.fact_index",
+            "method": "document_fact.method",
+            "page_method": "인용이 가리키는 쪽의 방법(document_text_page.method)",
+            "verdict": "correct 또는 wrong",
+            "wrong_parts": "wrong 일 때 틀린 곳: value, section, column 중 하나 이상(맞으면 빈 목록)",
+            "compared_against": "page_image 또는 page_text: 쪽 그림과 대조했는지, 쪽 텍스트와만 대조했는지",
+            "labeled_by": "확인한 사람의 직원 식별자(이름 아님)",
+            "labeled_at_utc": "확인 시각, ISO 8601 UTC",
+            "note": "선택: 틀린 까닭"
+          }
+        },
         "measured": [
           {"fact_kind": "land_use_area", "method": "rule", "page_method": "text_layer", "checked": 30, "correct": 21, "measured_on": "2026-11-13",
            "note": "운영 표에서 새로 뽑은 표본(사실 141 개·문서 11 건 중 30 개, 2026-11-13 run). 값을 쪽 텍스트의 표와 대조했다(쪽 그림 대조가 아니다). 틀린 9 개는 문서 2 건에 몰려 있다: (1) 단계별 토지이용계획 표(합계·1단계·2단계 열)에서 단지 전체가 아니라 단계 열을 읽었고 기정 표의 값도 섞였다, (2) 공원 세부시설 조서(시설명·부호·부지면적)를 토지이용계획 표로 읽었다. 두 표 모두 자기 합계로는 닫혀서 table_total 검산을 지난다. 그 두 문서의 사실은 전체 141 개 중 36 개다. 2026-11-11 의 30/30 은 표본 97 문서(노트북)에서 잰 값이었다. 규칙을 고친 뒤 새 표본으로 다시 잰다."},
