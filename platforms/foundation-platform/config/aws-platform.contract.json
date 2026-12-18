@@ -3387,7 +3387,7 @@
         "cpu": 512,
         "memory": 4096
       },
-      "desired_count": 0,
+      "desired_count": 1,
       "api_port": 8080,
       "log_prefix": "data-api",
       "index_sido": "28",
@@ -3414,7 +3414,7 @@
     "tunnel": "perfectory-data-api",
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
     "hostname": "data-api.perfectory.io",
-    "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain. Until the edge Worker with the key system stands in front of it (ADR-0655 decision 6), Cloudflare Access lets in staff alone (the console's policy), so nothing public is served before the key check exists.",
+    "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain, behind Cloudflare Access: staff (the console's policy) and the API edge Worker (api_edge, its Access service token) alone reach it. The public reaches the data API through the edge (api.perfectory.io) only, as the listing API, and the key check joins that Worker when the key ledger exists (ADR-0655 decision 6).",
     "reason": "Root ADR-0655 decision 3 and ADR-0657 §3 (coordinator msg_9eddba484fe8, option A): the domain-1 data API is one always-on task of four containers: the index's init (the code location's foundation-outbox-publisher sync-search-names, once, on an empty index; the same subcommand the Dagster lane runs, so the index has one writer path), Meilisearch (engine_image, pinned and mirrored like every image AWS runs), foundation-data-api on api_port (loopback) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task's catalog identity is catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads: {contract: [field paths]}), generated into the declaration's services (scripts/catalog/declared_definitions.py), never a hand grant; its client is injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf) and the process keeps one Cognito token until shortly before it expires (lakehouse_rest_catalog TOKENS). Dagster runs of index_lane reach Meilisearch at that lane's environment.URL (its Cloud Map name in the platform namespace and its port, which data-api.tf reads from it), the only inbound the task takes."
   },
   "listing_api": {
@@ -3453,7 +3453,8 @@
     "hostname": "api.perfectory.io",
     "compatibility_date": "2026-04-26",
     "apis": {
-      "listing_api": "docs/openapi/listing.v1.json"
+      "listing_api": "docs/openapi/listing.v1.json",
+      "data_api": "docs/openapi/data.v1.json"
     },
     "rate_limit": {
       "namespace_id": "1005",
@@ -3461,7 +3462,7 @@
       "period": 10
     },
     "rate_limit_reason": "Per visitor address (CF-Connecting-IP) at the Worker, Cloudflare's Workers Rate Limiting binding as the by-PNU Workers' (r2-connections.contract.json visitor_rate_limit, whose namespaces are 1001-1004). 120 in 10 seconds is a list page every tenth of a second, well over a person's scrolling. A server that calls for many people (the web preview's relay, a product's BFF) shares one address and so one allowance until the key ledger counts per key.",
-    "reason": "Root ADR-0655 decision 6 (coordinator 2026-12-17, decision A): one Worker is the API platform's public edge, in front of each API service's hostname (its block's hostname, behind Access). apis names each service by its block and the OpenAPI document its routes come from: the Worker serves exactly the paths and methods those documents declare (infra/identity-edge api-edge.tf builds the route table from them; nothing is written in the Worker's code), every other path is 404. It reaches a service's hostname with one Access service token (the policy api-edge on each service's Access application) and limits each visitor (rate_limit). The listing API's GET routes are the first; the data API joins here; the public key check joins the same Worker when the key ledger exists. infra/identity-edge applies it with the edge apply token (Workers Scripts Edit, Workers Routes Edit on the zone)."
+    "reason": "Root ADR-0655 decision 6 (coordinator 2026-12-17, decision A): one Worker is the API platform's public edge, in front of each API service's hostname (its block's hostname, behind Access). apis names each service by its block and the OpenAPI document its routes come from: the Worker serves exactly the paths and methods those documents declare (infra/identity-edge api-edge.tf builds the route table from them; nothing is written in the Worker's code), every other path is 404. It reaches a service's hostname with one Access service token (the policy api-edge on each service's Access application) and limits each visitor (rate_limit). The listing API's and the data API's GET routes are fronted; the public key check joins the same Worker when the key ledger exists. infra/identity-edge applies it with the edge apply token (Workers Scripts Edit, Workers Routes Edit on the zone)."
   },
   "trail": {
     "name": "perfectory-platform-management",
