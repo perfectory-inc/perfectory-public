@@ -68,7 +68,7 @@ class ReleaseFixture(unittest.TestCase):
     def source_helper(self, helper, mode="--current", env=None):
         script = 'source "$1" "$2"; printf "%s\\n" "$RELEASE_ROOT" "$PUBLISHER_BIN" "$RELEASE_JARS_DIR" "$SPARK_RELEASE_JARS"'
         return subprocess.run(["bash", "-eu", "-c", script, "test", str(helper), mode],
-                              env=env or dict(os.environ), text=True, capture_output=True)
+                              env=env or dict(os.environ), text=True, capture_output=True, check=False)
 
 
 class AdmittedRuntimeTests(ReleaseFixture):
@@ -78,7 +78,7 @@ class AdmittedRuntimeTests(ReleaseFixture):
         # `source file` with no arguments hands it the caller's arguments.
         script = 'set -- complex; source "$0"; printf "%s" "$PUBLISHER_BIN"'
         result = subprocess.run(["bash", "-eu", "-c", script, str(self.base / "current/scripts/ops" / HELPER)],
-                                text=True, capture_output=True)
+                                text=True, capture_output=True, check=False)
         self.assertEqual(result.returncode, 65)
         self.assertEqual(result.stdout, "")
         self.assertIn("exactly one of --current or --installed", result.stderr)
@@ -136,14 +136,14 @@ class AdmittedRuntimeTests(ReleaseFixture):
         helper = self.base / "current/scripts/ops" / HELPER
         script = 'source "$1" --current; printf "%s" "$FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TIPPECANOE_IMAGE"'
         env = dict(os.environ, FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TIPPECANOE_IMAGE="foundation-tippecanoe:2.79.0-local")
-        result = subprocess.run(["bash", "-eu", "-c", script, "test", str(helper)], env=env, text=True, capture_output=True)
+        result = subprocess.run(["bash", "-eu", "-c", script, "test", str(helper)], env=env, text=True, capture_output=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, TIPPECANOE_IMAGE)
         # A build that recorded no tippecanoe image (the hand-built tag era) is refused.
         manifest = json.loads((self.artifacts / "build.json").read_text())
         del manifest["tippecanoe_image"]
         (self.artifacts / "build.json").write_text(json.dumps(manifest))
-        result = subprocess.run(["bash", "-eu", "-c", script, "test", str(helper)], env=env, text=True, capture_output=True)
+        result = subprocess.run(["bash", "-eu", "-c", script, "test", str(helper)], env=env, text=True, capture_output=True, check=False)
         self.assertEqual(result.returncode, 65)
         self.assertEqual(result.stdout, "")
         self.assertIn("records no tippecanoe image", result.stderr)

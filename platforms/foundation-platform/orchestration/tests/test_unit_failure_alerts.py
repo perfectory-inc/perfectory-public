@@ -55,7 +55,7 @@ class NotifyUnitFailure(unittest.TestCase):
 
     def run_script(self, *args, **stubs):
         result = subprocess.run(["bash", str(SCRIPT), *args], env={**self.env, **stubs},
-                                capture_output=True, text=True, encoding="utf-8")
+                                capture_output=True, text=True, encoding="utf-8", check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         return [json.loads(line) for line in self.calls.read_text(encoding="utf-8").splitlines()]
 

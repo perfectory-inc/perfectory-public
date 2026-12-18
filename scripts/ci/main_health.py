@@ -167,7 +167,7 @@ def gating_workflows(root: Path = ROOT) -> frozenset[str]:
 
 
 def gh(*args: str) -> str:
-    out = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
+    out = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", check=False)
     if out.returncode != 0:
         raise GitHubUnreadable(f"gh {' '.join(args[:3])}: {redact(out.stderr).strip()}")
     return out.stdout

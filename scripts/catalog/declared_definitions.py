@@ -250,7 +250,7 @@ def split(documents):
                 "artifacts": {}, "order": {}}
     for path in SOURCE_ARTIFACTS:
         platform["artifacts"][path] = copy.deepcopy(documents[path])
-    for name, (path, where, shape, key, section) in SLOTS.items():
+    for name, (path, where, shape, _key, section) in SLOTS.items():
         ids, items, duplicated = items_of(documents, name)
         if duplicated:
             raise DefinitionError(f"{path} {'.'.join(where)}: an id is listed twice; one definition owns one id")
@@ -1111,7 +1111,7 @@ def show(root, rev, path):
     """The text of generated artifact `path` at commit `rev`: generated from that commit's definitions,
     or that commit's file before the definitions existed. Derived artifacts use this tree's renderers."""
     has_definitions = subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{rev}:{DEFINITIONS}"],
-                                     capture_output=True).returncode == 0
+                                     capture_output=True, check=False).returncode == 0
     if not has_definitions:
         return _git(root, "show", f"{rev}:{path}").decode("utf-8")
     with tempfile.TemporaryDirectory() as scratch:
