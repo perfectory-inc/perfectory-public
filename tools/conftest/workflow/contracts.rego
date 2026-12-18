@@ -13,7 +13,7 @@
 #   branch's push (root ADR-0661), aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
 #   exceptions are the R2 compiler cache's names in its three workflows (root ADR-0294) and the edge environment's.
-# - triggers and the terminal job: a required check that never starts in the merge queue (root
+# - triggers and the terminal job: a required check that never starts on a pull request (root
 #   ADR-0155), or a gate that reports green without its jobs (identity-ci once named one test inside
 #   one lane target, so `live_provisioning` never ran — root ADR-0011).
 # - the Action allowlist: a third-party Action outside the audited list (tools/github/selected-actions.json), in a
@@ -82,8 +82,8 @@ conditional_steps := {
 	["Fill pinned release binaries", cache_writer_if],
 	["Restore apt package cache", foundation_gate_if],
 	["Save apt package cache", apt_cache_save_if],
-	# Root ADR-0627: the plan role only on a pull request from a branch of this repository and in the merge queue (its
-	# 2026-12-15 addendum, W136); the alarm when an AWS job failed.
+	# Root ADR-0627: the plan role only on a worker branch's push (its 2026-12-15 addendum, W136); the alarm when an AWS
+	# job failed.
 	["Assume the plan role", "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/') }}"],
 	["Tell the alarm channel the apply failed", "${{ failure() }}"],
 	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
@@ -157,7 +157,7 @@ release_trigger(document) if {
 # Root ADR-0627 §5: aws-apply.yml runs once the release build on main has finished, or by hand. The
 # release build runs on no pull request, and the apply takes none of its artifacts.
 # W126f item 7, W126g: codeql.yml analyzes main by schedule or by hand, never on a push (a superseded analysis left
-# every main commit a cancelled check the host's deploy refused) nor a pull request (the merge queue is runner-bound).
+# every main commit a cancelled check the host's deploy refused) nor a pull request (the shared runners are the bound).
 codeql_trigger(document) if {
 	trigger_names(document) == {"schedule", "workflow_dispatch"}
 }
@@ -616,17 +616,9 @@ deny contains msg if {
 
 deny contains msg if {
 	some [path, document] in workflows
-	"merge_group" in trigger_names(document)
-	triggers(document).merge_group != null
-	msg := sprintf("%s: merge_group admits no filter; it must run for every queued group", [path])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
 	not scheduled(path, document)
-	some event in ["pull_request", "merge_group"]
-	not event in trigger_names(document)
-	msg := sprintf("%s: a required workflow must run on %s (root ADR-0155)", [path, event])
+	not "pull_request" in trigger_names(document)
+	msg := sprintf("%s: a required workflow must run on pull_request (root ADR-0155)", [path])
 }
 
 # --- steps and runners ----------------------------------------------------------------------------

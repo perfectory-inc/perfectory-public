@@ -17,7 +17,6 @@ import os
 import re
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
@@ -30,16 +29,11 @@ SELECTOR = "scripts/ci/change_scope.py"
 WORKFLOWS = ".github/workflows"
 # A change to how scope is decided can change every decision.
 RUN_ALL = frozenset({CONTRACT, SELECTOR})
-# A manual run and the nightly schedule run everything: the safety net under every narrowed run. The
-# merge queue narrows like a pull request, against its base (root ADR-0313). That base
-# (`merge_group.base_sha`) is the queue entry ahead of it, and main's tip only for the first entry
-# (measured 2026-11-12: #1332's run compared against #1331's queue commit while main was still one
-# behind). So a queue run verifies its own pull request's change and nothing ahead of it, which is
-# sound only because the queue merges a pull request whose own run is green (ALLGREEN, root
-# ADR-0552; scripts/guard/public-github-policy.sh refuses any other strategy).
+# A manual run and the nightly schedule run everything: the safety net under every narrowed run.
 ALWAYS_RUN_EVENTS = frozenset({"workflow_dispatch", "schedule"})
-# The events that narrow; a scoped workflow that takes one also keeps a schedule (checked).
-NARROWED_EVENTS = frozenset({"pull_request", "merge_group"})
+# The events that narrow (a push is read as one through `presubmit`); a scoped workflow that takes a pull request also
+# keeps a schedule (checked).
+NARROWED_EVENTS = frozenset({"pull_request"})
 # A push to a worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
 # against the commit where it left main. There is no pull request and no merge queue; main is checked after each push,
 # narrowed the same way against the commit the push moved it from (MAIN_REF, owner 2026-12-17 B: no required checks,
@@ -179,51 +173,6 @@ def decide(
     return False, f"none of {len(changed)} changed paths is an input"
 
 
-def tree_of(root: Path, commit: str) -> str | None:
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", f"{commit}^{{tree}}"], check=True, capture_output=True, text=True
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return out or None
-
-
-def queue_runs(repository: str, workflow: str, token: str, api: str = "https://api.github.com") -> list[dict]:
-    """The latest successful merge-queue runs of one workflow, newest first."""
-    request = urllib.request.Request(
-        f"{api}/repos/{repository}/actions/workflows/{workflow}/runs?event=merge_group&status=success&per_page=50",
-        headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}", "User-Agent": "change-scope"},
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)["workflow_runs"]
-
-
-def queue_verified(event: str, tree: str | None, runs) -> str | None:
-    """On a push to main, the merge-queue run that passed on this exact tree, if any (root ADR-0313).
-    The queue tests the commit main is then moved to; running again on the push only repeated a
-    verdict already given (Foundation CI's median was 21 minutes after every merge). Keyed by the
-    tree, not the commit: the same tree is the same input to every job. Unreadable runs: None."""
-    if event != "push" or not tree:
-        return None
-    try:
-        found = next((run for run in runs() if (run.get("head_commit") or {}).get("tree_id") == tree), None)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"change-scope: merge-queue runs unreadable, running everything: {error}", file=sys.stderr)
-        return None
-    return str(found.get("html_url") or found.get("id")) if found else None
-
-
-def push_verified_by_queue(workflow: str) -> str | None:
-    """`queue_verified` for this run, from the GitHub environment; None outside Actions."""
-    repository, token = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", "")
-    event, head = os.environ.get("CHANGE_SCOPE_EVENT", ""), os.environ.get("CHANGE_SCOPE_HEAD", "")
-    if event != "push" or not repository or not token or not head:
-        return None
-    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-    return queue_verified(event, tree_of(ROOT, head), lambda: queue_runs(repository, workflow, token, api))
-
-
 def presubmit(event: str, base: str, head: str, ref: str, root: Path = ROOT) -> tuple[str, str]:
     """(event, base) as every selector compares: a push to a worker branch (`PRESUBMIT_REF`) is a pull request
     based on its merge base with main, a push to main (`MAIN_REF`) one based on the commit it moved main from (its
@@ -257,7 +206,7 @@ def git_changed_paths(root: Path, base: str, head: str) -> set[str] | None:
     if not base or not head or set(base) == {"0"}:
         return None
     # Three dots: what the head adds since it left the base, not what the base
-    # gained meanwhile. Equal to two dots when the base is an ancestor (push, queue).
+    # gained meanwhile. Equal to two dots when the base is an ancestor (a push).
     command = ["git", "-C", str(root), "diff", "--name-only", "-z", "--no-renames", f"{base}...{head}"]
     try:
         out = subprocess.run(command, check=True, capture_output=True).stdout
@@ -321,10 +270,10 @@ def check_postsubmit(workflow: str, text: str, jobs: frozenset[str]) -> list[str
 def check_workflow(workflow: str, text: str) -> list[str]:
     errors = []
     on_block = text.split("\njobs:\n", 1)[0]
-    # The merge queue narrows (root ADR-0313); the nightly full run is what still sees an input no
+    # A pull request narrows (root ADR-0313); the nightly full run is what still sees an input no
     # contract declares.
-    if re.search(r"^  merge_group:", on_block, re.MULTILINE) and not re.search(r"^  schedule:", on_block, re.MULTILINE):
-        errors.append(f"{workflow}: a scoped workflow the merge queue narrows keeps a `schedule:` full run")
+    if re.search(r"^  pull_request:", on_block, re.MULTILINE) and not re.search(r"^  schedule:", on_block, re.MULTILINE):
+        errors.append(f"{workflow}: a scoped workflow a pull request narrows keeps a `schedule:` full run")
     if re.search(r"^\s+paths(-ignore)?:", on_block, re.MULTILINE):
         errors.append(f"{workflow}: a scoped workflow keeps no `paths:` filter; its inputs live in {CONTRACT}")
     jobs = _jobs(text)
@@ -684,8 +633,8 @@ def unlisted_reads(root: Path, workflow: str, globs: list[str], tracked: list[st
 
 # --- crates: which workspace crates a pull request affects (root ADR-0269) ------------------------
 
-# A pull request and the merge queue narrow to crates (root ADR-0313). A push to main the queue did
-# not verify, the nightly run and a manual run verify every crate.
+# A pull request (and a push, read as one through `presubmit`) narrows to crates (root ADR-0313). The nightly run and
+# a manual run verify every crate.
 CRATE_SELECT_EVENTS = NARROWED_EVENTS
 
 
@@ -1010,19 +959,12 @@ def suite_answer(
 ) -> tuple[str, set[str], set[str], str]:
     """("all" or "some", test files, Node package directories, why). "some" with nothing selected
     runs nothing. Every event but a pull request, an unknown comparison, and a run-all input (the
-    toolchain, a workflow, xtask, this selector) answer "all"; so does the merge queue for a workspace the change
-    reaches (below)."""
+    toolchain, a workflow, xtask, this selector) answer "all"."""
     if decide_crates(contract, workspace, event, changed, members, {})[0] is None:
         return "all", set(), set(), decide_crates(contract, workspace, event, changed, members, {})[3]
     run, reason = decide_suites(contract, workspace, event, changed, members, reads)
     if not run:
         return "some", set(), set(), reason
-    # Presubmit affected, merge gate full (coordinator 2026-12-16): the merge queue is the last gate before main, and no
-    # static selection sees a path a test builds from a contract's value (#2491 broke main through one). A pull request
-    # stays narrowed; the queue runs every suite of a workspace the change reaches. Measured on the runner: the whole
-    # suite job took 9.6-14.0 min (seven scheduled runs, 2026-12-10..16), within the queue's longest jobs (12-14 min).
-    if event == "merge_group":
-        return "all", set(), set(), "the merge queue runs every suite of a workspace the change reaches"
     selected, nodes, why = select_suite_modules(workspace, changed or set(), tracked, graph())
     if selected is None:
         return "all", set(), set(), why
@@ -1131,12 +1073,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if errors else 0
 
     event, base, head = scope_env()
-    verified = push_verified_by_queue(args.workflow)
-    if verified:
-        run, reason = False, f"the merge queue passed this tree: {verified}"
-    else:
-        changed = git_changed_paths(ROOT, base, head)
-        run, reason = decide(load_contract(), args.workflow, event, changed)
+    run, reason = decide(load_contract(), args.workflow, event, git_changed_paths(ROOT, base, head))
     print(json.dumps({"workflow": args.workflow, "event": event, "run": run, "reason": reason}, ensure_ascii=False))
     output = os.environ.get("GITHUB_OUTPUT")
     if output:

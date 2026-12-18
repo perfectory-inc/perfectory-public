@@ -32,5 +32,5 @@ runs:
       with:
         workspaces: ${{ inputs.workspaces }}
         shared-key: ${{ inputs.shared-key }}
-        # Only main writes the shared caches; a pull request, the merge queue and a w/ branch read them.
+        # Only main writes the shared caches; a pull request and a w/ branch read them.
         save-if: ${{ inputs.save == 'main' && github.ref == 'refs/heads/main' }}

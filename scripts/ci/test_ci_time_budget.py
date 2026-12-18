@@ -163,18 +163,16 @@ class RunnerWaitTest(unittest.TestCase):
     def test_percentiles_per_week_and_event(self):
         samples = [
             {"event": "pull_request", "run_started_at": "2030-01-07T01:00:00Z", "waits": [1.0, 2.0, 3.0, 100.0]},
-            {"event": "merge_group", "run_started_at": "2030-01-08T01:00:00Z", "waits": [7.0]},
             {"event": "push", "run_started_at": "2030-01-14T01:00:00Z", "waits": [9.0]},
         ]
         rows = {(r["week_start"], r["event"]): r for r in tb.queue_trend(samples, [MONDAY])}
         self.assertEqual(len(rows), len(tb.QUEUE_EVENTS))
         pr = rows[("2030-01-07", "pull_request")]
         self.assertEqual((pr["runs"], pr["jobs"], pr["p50"], pr["p90"], pr["max"]), (1, 4, 2.0, 100.0, 100.0))
-        self.assertEqual(rows[("2030-01-07", "merge_group")]["p50"], 7.0)
         self.assertIsNone(rows[("2030-01-07", "push")]["p50"], "next week's run is not this week's")
 
-    def test_queue_runs_are_not_pull_request_attempts(self):
-        runs = [run("a", "X", 0, 5), dict(run("b", "X", 0, 50), event="merge_group")]
+    def test_a_scheduled_run_is_not_a_pull_request_attempt(self):
+        runs = [run("a", "X", 0, 5), dict(run("b", "X", 0, 50), event="schedule")]
         self.assertEqual([a["head_sha"] for a in tb.group_attempts(runs)], ["a"])
 
     def test_a_worker_branch_push_is_an_attempt_and_mains_push_is_not(self):
@@ -188,7 +186,7 @@ class RunnerWaitTest(unittest.TestCase):
             runs = tmp / "runs.json"
             runs.write_text(json.dumps([
                 dict(run("a", "W", 0, 5), id=1, jobs=[job(40), job(60)]),
-                dict(run("b", "W", 0, 9), id=2, event="merge_group", jobs=[job(300)]),
+                dict(run("b", "W", 0, 9), id=2, event="push", head_branch="main", jobs=[job(300)]),
             ]), encoding="utf-8")
             trend, summary = tmp / "trend.json", tmp / "summary.md"
             now = (MONDAY + timedelta(weeks=1, hours=1)).isoformat()
@@ -197,7 +195,7 @@ class RunnerWaitTest(unittest.TestCase):
                                           "--out", str(trend), "--markdown", str(summary)]), 0)
             text = summary.read_text(encoding="utf-8")
             self.assertIn("| 2030-01-07 | pull_request | 1 | 2 | 40 | 60 | 60 | 60 |", text)
-            self.assertIn("| 2030-01-07 | merge_group | 1 | 1 | 300 |", text)
+            self.assertIn("| 2030-01-07 | push | 1 | 1 | 300 |", text)
             data = json.loads(trend.read_text(encoding="utf-8"))
             self.assertEqual(data["weeks"][0]["count"], 1)
             self.assertEqual({r["event"] for r in data["runner_wait"]}, set(tb.QUEUE_EVENTS))

@@ -1,9 +1,9 @@
 name: ci-compiler-cache-fill
 # The one writer of CI's compiler cache (root ADR-0294 path B, W126e). Every other run reads the store and never writes
-# it: a pull request's or the merge queue's compile can then never put an object in what main's release build signs.
-# After each push to main this compiles what the merge group verified for that push, with the merge group's own
-# commands, image, environment and flags (sccache keys a compile by its arguments, environment and directory, so only
-# the same command makes the objects the next pull request hits), and writes it with environment ci-cache-write's key
+# it: a pull request's or a worker branch's compile can then never put an object in what main's release build signs.
+# After each push to main this compiles what Foundation CI verified for that push, with its own commands, image,
+# environment and flags (sccache keys a compile by its arguments, environment and directory, so only the same command
+# makes the objects the next pull request hits), and writes it with environment ci-cache-write's key
 # pair, which only main enters. The nightly run compiles every crate and the whole slice: the backstop.
 # It gates nothing: a failure here leaves required/foundation alone and main-health reports it as a warning.
 on:
@@ -25,7 +25,7 @@ defaults:
     working-directory: platforms/foundation-platform
 
 jobs:
-  # What the merge group ran for this push (foundation_ci_scope.py, the scope job's own question), or everything.
+  # What Foundation CI ran for this push (foundation_ci_scope.py, the scope job's own question), or everything.
   select:
     name: Select what the push changed
     runs-on: ubuntu-24.04
@@ -41,11 +41,11 @@ jobs:
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Select the jobs the merge group ran
+      - name: Select the jobs Foundation CI ran
         id: select
         working-directory: .
         env:
-          CHANGE_SCOPE_EVENT: ${{ github.event_name == 'push' && 'merge_group' || github.event_name }}
+          CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.after || github.sha }}
         run: |
@@ -111,7 +111,7 @@ jobs:
       - name: Verify (fmt, clippy, test)
         working-directory: ${{ github.workspace }}
         env:
-          CHANGE_SCOPE_EVENT: ${{ github.event_name == 'push' && 'merge_group' || github.event_name }}
+          CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.after || github.sha }}
         run: cargo xtask verify foundation --part cargo --affected

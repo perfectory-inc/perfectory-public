@@ -1,7 +1,7 @@
 name: ci-cache-budget
 # Daily check of the repository's Actions cache against tools/ci/actions-cache-budget.contract.json
 # (root ADR-0269). It gates no pull request: a red run here means GitHub is about to evict, or has
-# evicted, a cache the merge queue needs, or a job saves a cache nobody budgeted.
+# evicted, a cache pull requests and worker branches need, or a job saves a cache nobody budgeted.
 on:
   schedule:
     - cron: "47 22 * * *"

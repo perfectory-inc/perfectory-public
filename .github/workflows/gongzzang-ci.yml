@@ -13,9 +13,8 @@ on:
     branches: ["w/**", main]
   pull_request:
     branches: [main]
-  merge_group:
   # A pull request verifies only the crates it reaches (root ADR-0269); every night
-  # main verifies every crate, as the merge queue does.
+  # main verifies every crate.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
   # p50 176 s, p90 767 s beside the day's pull requests (20 runners in all).
@@ -62,8 +61,8 @@ jobs:
         working-directory: .
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow gongzzang-ci.yml
 
   rust:
@@ -99,8 +98,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: cargo xtask verify gongzzang --affected
       # Release artifact build stays in the area (not part of `verify`).
       - run: cargo build --release

@@ -9,9 +9,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  merge_group:
     # Intentionally unfiltered so required/gongzzang-sqlx always reports.
-  # The merge queue narrows to this area's inputs (root ADR-0313); every night main runs it whole.
+  # A pull request narrows to this area's inputs (root ADR-0313); every night main runs it whole.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
   # p50 176 s, p90 767 s beside the day's pull requests (20 runners in all).
@@ -59,8 +58,8 @@ jobs:
         working-directory: .
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow gongzzang-sqlx-prepare.yml
 
   drift-check:

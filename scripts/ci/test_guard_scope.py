@@ -91,8 +91,6 @@ class SelectTest(unittest.TestCase):
         f = Fixture(self)
         for event in ("push", "schedule", "workflow_dispatch", ""):
             self.assertEqual(f.select(set(), event), ALL, event)
-        # Root ADR-0313: the merge queue narrows as a pull request does.
-        self.assertEqual(f.select({"areas/a/one.txt"}, "merge_group"), f.select({"areas/a/one.txt"}))
         self.assertEqual(f.select(None), ALL)
 
     def test_runner_library_and_selectors_run_everything(self) -> None:

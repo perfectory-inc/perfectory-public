@@ -11,7 +11,7 @@ last_reviewed: 2026-11-05
 
 | 종류 | 형식 | 예시 |
 |------|------|------|
-| 메인 | `main` | (보호 브랜치, PR + merge queue 로만 반영) |
+| 메인 | `main` | (보호 브랜치, 출시 전엔 `w/<작업>` 가지를 rebase 해 직접 push, 루트 ADR-0661) |
 | 기능 | `feat/<topic>` | `feat/listing-search-api` |
 | 버그 | `fix/<topic>` | `fix/auth-token-leak` |
 | 잡일 | `chore/<topic>` | `chore/update-deps` |
@@ -96,10 +96,10 @@ Change·관련 이슈). 이 문서는 그 내용을 복사하지 않는다.
 
 정본은 `../../../../tools/github/main-ruleset.json` 이다. 요지:
 
-- PR 필수, **squash merge** 만 허용, merge queue 로 병합 (한 PR = main 의 한 커밋)
-- main 직접 push·force push·삭제 금지, linear history
-- 필수 `required/*` status check 전부 통과 + 리뷰 스레드 해결
-- 필수 승인 수는 단독 maintainer 기간 `0` — 두 번째 maintainer 가 생기면 올린다
+- 출시 전에는 PR·머지 큐·필수 검사가 없다(루트 ADR-0661). `w/<작업>` 가지에 push 해 영향받는 검사가 초록인 것을
+  보고, rebase 해서 main 에 push 한다(`../../../../tools/github/README.md` §main 에 넣기)
+- main force push·삭제 금지, linear history
+- PR(Renovate 등)은 **squash merge** 만 허용
 
 ## 5. 태그 + 릴리즈
 

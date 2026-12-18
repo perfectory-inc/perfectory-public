@@ -154,7 +154,7 @@ build_binaries() {
 }
 
 # The compiler cache's one writer (root ADR-0294 path B, .github/workflows/ci-compiler-cache-fill.yml) runs this build
-# alone after a push to main, with the same image, environment and flags, so the merge queue's slice reads its objects.
+# alone after a push to main, with the same image, environment and flags, so a later run's slice reads its objects.
 if [[ "${BOUNDARY_SLICE_BUILD_ONLY:-}" == 1 ]]; then
   bash "$REPO_ROOT/scripts/ci/docker-pull.sh" "$RUST_TOOLCHAIN_IMAGE"
   build_binaries
