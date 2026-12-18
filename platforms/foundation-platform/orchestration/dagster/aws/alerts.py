@@ -59,6 +59,7 @@ from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_C
 # Dagster's own clock: what it stamps events with, and what its tests freeze (dagster._core.test_utils.freeze_time).
 from dagster._time import get_current_timestamp
 
+import code_change
 import collect_lane
 import findings
 import sido_partitions
@@ -271,7 +272,7 @@ def asset_lane(instance, key):
 
 def settled(instance, key, partition=None):
     """The newest materialization record of `key` whose run did not wait (outcome collect_lane.WAITING, or HELD for a
-    current table not built yet) and covered the
+    current table not built yet), did not leave its new code version unread (code_change.NOT_REBUILT) and covered the
     whole table (not one 시도: sido_partitions.ONE_SIDO), None without one: what the asset last settled. A run that waits for an input materializes the asset at its unchanged data version
     (definitions.collector; Dagster Pipes wants every selected asset of a step that opened a session), and Dagster then
     takes it as the asset's latest, with the code version and input versions of a run that read nothing (coordinator
@@ -290,7 +291,7 @@ def settled_in(instance, key, partition):
         for record in page.records:
             metadata = record.asset_materialization.metadata or {}
             outcome = metadata.get("outcome")
-            if (outcome is None or outcome.value not in (collect_lane.WAITING, collect_lane.HELD)) \
+            if (outcome is None or outcome.value not in (collect_lane.WAITING, collect_lane.HELD, code_change.NOT_REBUILT)) \
                     and sido_partitions.ONE_SIDO not in metadata and record.partition_key == partition:
                 return record
         if not page.has_more:

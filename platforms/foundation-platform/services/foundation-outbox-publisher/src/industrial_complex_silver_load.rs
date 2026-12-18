@@ -37,12 +37,11 @@ use anyhow::{bail, ensure, Context};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+    code_change, lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     industrial_complex_silver_stage::{stage_export, CHANGED_ROWS, TABLE},
-    silver_load_plan::derivation,
 };
 use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
 use serde_json::{json, Value};
@@ -200,7 +199,7 @@ async fn plan_in(work: &Path) -> anyhow::Result<()> {
         .load_ingested_batch_objects(TABLE)
         .await?
         .with_context(|| format!("{TABLE} does not exist"))?;
-    let derivation = derivation()?;
+    let derivation = code_change::rebuild()?;
     let unrecorded = chosen
         .iter()
         .filter(|(_, object)| object.is_owed(&recorded, derivation.as_deref()))

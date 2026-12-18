@@ -92,6 +92,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import alerts  # noqa: E402
 import audit  # noqa: E402
+import code_change  # noqa: E402
 import collect_lane  # noqa: E402
 import contract_rules  # noqa: E402
 import edition_lane  # noqa: E402
@@ -537,22 +538,9 @@ def first_build_environment(tags, sido=""):
     return {FIRST_BUILD_ENV: reason} if reason and not sido else {}
 
 
-# A load's run that held instead of running its command (held), or whose versions build held for an input's current table
-# not built yet (collect_lane.HELD): its outcome.
+# A load's run that held instead of running its command (code_change.held), or whose versions build held for an input's
+# current table not built yet (collect_lane.HELD): its outcome.
 HELD = collect_lane.HELD
-
-
-def held(lane, tags, versions):
-    """The code version a load's run is held at, None to run it: `versions` are (the code version, the code version of
-    what it last settled or None) of each asset the run selected, as collect_lane.derivation_environment takes them. A load whose
-    assets settled under another code version runs only with APPROVED_TAG: its run would re-derive or rebuild the whole
-    table under the new code (collect_lane.derivation_environment), a national run (owner 2026-12-17). One never settled, one
-    unchanged and a collector (its code starts nothing, start_condition) run."""
-    if not collect_lane.started_by_inputs(lane) or (tags.get(APPROVED_TAG) or "").strip():
-        return None
-    changed = sorted({now for now, before in versions if now is not None and before is not None and before != now})
-    return changed[0] if changed else None
-
 
 
 # A probe (owner 2026-12-17): a held run of a table cut into 시도 (sido_partitions) whose partition is the contract's one
@@ -577,7 +565,7 @@ def code_environment(instance, key, versions, partition=None):
 
 def settled_code_version(instance, key, partition=None):
     """The code version of what asset `key` (partition `partition`) last settled (alerts.settled), None without it: a run
-    that waited read nothing under its code version, so a Silver load re-derives at its next run (derivation_environment)."""
+    that waited read nothing under its code version, so its next run rebuilds (code_change.environment)."""
     record = alerts.settled(instance, key, partition)
     provenance = extract_data_provenance_from_entry(record.event_log_entry) if record is not None else None
     return provenance.code_version if provenance is not None else None
@@ -839,7 +827,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             return [(collect_lane.asset_code_version(lane, each, cuts.get(each)), settled_code_version(context.instance, each, part))
                     for each in keys if each in context.selected_asset_keys]
         versions = versions_in(partition)
-        hold = held(lane, context.run.tags, versions)
+        hold = code_change.held(lane, bool((context.run.tags.get(APPROVED_TAG) or "").strip()), versions)
         probe = partition if hold is not None and partition == probe_sido else None
         # Another held 시도 builds under the code its tables were built under once the probe's 시도 changed nothing.
         probed = code_environment(context.instance, key, versions_in(probe_sido), probe_sido) \
@@ -862,14 +850,14 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             return
         try:
             # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), an attended
-            # bake's reason for a full generation (collect_lane.FULL_BAKE_REASON_TAG), a Silver load's code version
-            # while it re-derives (collect_lane.derivation_environment: the selected assets' code versions against
-            # their last materialization's, Dagster's provenance), and the log filter of the publisher's DuckDB engine
+            # bake's reason for a full generation (collect_lane.FULL_BAKE_REASON_TAG), a load's code version while
+            # it rebuilds (code_change.environment: the selected assets' code versions against what they last
+            # settled, Dagster's provenance), and the log filter of the publisher's DuckDB engine
             # line (collect_lane.engine_log_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
                      **first_build_environment(context.run.tags, config.sido),
-                     **collect_lane.derivation_environment(lane, versions),
+                     **code_change.environment(lane, versions),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys),
                      # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
@@ -948,7 +936,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             if retried and not (stopped or spent):
                 raise Failure(str(error), allow_retries=True) from None
             raise collect_lane.deterministic_failure(context, str(error)) from None
-        word = result["outcome"]
+        # A command that wrote nothing under a rebuild did not read the version (code_change.outcome); a probe judges
+        # its own result.
+        word = result["outcome"] if probe is not None else code_change.outcome(result["outcome"], extra)
         if result["report"].outcome is None:
             context.log.warning(f"{job_id}: the command reported no outcome; it counts as {word}, as on the host")
         read = None if load else source_read_checks.read(job_id, word)
@@ -1015,6 +1005,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             context.log.warning(f"{job_id}: held: {text}")
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                            metadata={**metadata, alerts.NOT_JUDGED: text, HELD: text})
+        elif word == code_change.NOT_REBUILT:
+            # The command left the new code version unread (code_change.outcome): no alarm, the lane stays held and
+            # on the owner's January list until it rebuilds.
+            text = f"not rebuilt: the command reported {result['outcome']} under {extra[code_change.REBUILD_ENV]}"
+            context.log.warning(f"{job_id}: {text}")
+            done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
+                                           metadata={**metadata, alerts.NOT_JUDGED: text})
         else:
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
                                            or word in ("waiting", "skipped"), metadata=metadata)

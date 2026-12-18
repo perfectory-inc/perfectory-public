@@ -30,6 +30,7 @@
 pub mod acceptance_gates;
 pub mod building_link_evidence;
 pub mod by_pnu_gateway_contract;
+pub mod code_change;
 pub mod compose_labels;
 pub mod free_space;
 // Generated from the schema registry, laid out by its generator (scripts/schema_registry.py).

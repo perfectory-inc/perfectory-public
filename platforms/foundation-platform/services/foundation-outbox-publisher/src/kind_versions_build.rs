@@ -24,6 +24,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     administrative_boundary_served_stage,
     building_energy_stage::ENERGY,
@@ -345,7 +346,7 @@ async fn run_by_sido(
     let unchanged = if states.sidos.is_empty() {
         base.as_ref().is_some_and(|base| {
             moved.is_empty()
-                && base.code_version == code
+                && !code_change::moved(Some(&base.code_version), &code)
                 && base.served_edition.as_deref() == Some(edition.as_str())
                 && base.as_of == as_of
         })
@@ -386,7 +387,7 @@ async fn run_by_sido(
     let every_pnu = rehearsal.is_some()
         || !lost.is_empty()
         || base.as_ref().is_none_or(|base| {
-            base.code_version != code
+            code_change::moved(Some(&base.code_version), &code)
             || base.served_edition.as_deref() != Some(edition.as_str())
             || moved.iter().any(|input| whole.contains(&input.as_str()))
             || !base.pins.keys().all(|input| pins.contains_key(input))
@@ -397,7 +398,7 @@ async fn run_by_sido(
         });
     // A moved code version or served edition explains a change of any size (root ADR-0346).
     let moved_code_or_edition = base.as_ref().and_then(|base| {
-        if base.code_version != code {
+        if code_change::moved(Some(&base.code_version), &code) {
             Some(format!("the code version moved to {code}"))
         } else if base.served_edition.as_deref() != Some(edition.as_str()) {
             Some(format!(
@@ -813,7 +814,7 @@ async fn run_by_sido(
             })
             .transpose()?;
         let explained = from.as_ref().and_then(|from| {
-            if from.code_version != code {
+            if code_change::moved(Some(&from.code_version), &code) {
                 Some(format!("the code version moved to {code}"))
             } else if from.served_edition != edition {
                 Some(format!(

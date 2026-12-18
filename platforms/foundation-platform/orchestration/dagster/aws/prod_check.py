@@ -97,6 +97,7 @@ from redact import redact  # noqa: E402
 
 # The lanes' Lakekeeper client names (parameters, the declaration), the same text the catalog's stack writes.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import code_change  # noqa: E402
 import collect_lane  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -376,7 +377,8 @@ def runs_of(context, run_filter, limit, url=None):
 
 
 # The assets with their own stale causes (Dagster's: CODE is "has a new code version" against the latest materialization)
-# and their latest materialization's labels: a probe of one 시도 that found another result (definitions.PROBE).
+# and their latest materialization's labels: a probe of one 시도 that found another result (definitions.PROBE), a run
+# that left its new code version unread (outcome code_change.NOT_REBUILT).
 STALE_QUERY = """query Stale {
   assetNodes { assetKey { path } jobNames staleCauses { key { path } category dependency { path } }
     assetMaterializations(limit: 1) { metadataEntries { label ... on TextMetadataEntry { text } } } }
@@ -386,10 +388,11 @@ PROBE_LABEL = "perfectory-platform/probe"
 
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
-    (definitions.held keeps such a load from running without the owner's approval), with the price of a national run
+    (code_change.held keeps such a load from running without the owner's approval), with the price of a national run
     estimated from its newest successful run: its hours at its size class (contract collect.size_classes) at the
     contract's on-demand Fargate price (checks.code_changed). A lane whose latest materialization is a probe that found
-    another result (PROBE_LABEL "differs ...") is on it too, as Dagster takes that run's code as the asset's."""
+    another result (PROBE_LABEL "differs ...") or a run that left its new code version unread (code_change.NOT_REBUILT)
+    is on it too, as Dagster takes that run's code as the asset's."""
     price, lanes = context.contract["checks"]["code_changed"], context.contract["collect"]["lanes"]
     url = webserver(context)
     nodes = (graphql(context, STALE_QUERY, {}, url).get("assetNodes")) or []
@@ -397,9 +400,10 @@ def code_changed_lanes(args, context):
     for node in nodes:
         path = node["assetKey"]["path"]
         latest = (node.get("assetMaterializations") or [{}])[0].get("metadataEntries") or []
-        differs = any(entry.get("label") == PROBE_LABEL and str(entry.get("text", "")).startswith("differs")
+        unsettled = any(entry.get("label") == PROBE_LABEL and str(entry.get("text", "")).startswith("differs")
+                      or entry.get("label") == "outcome" and entry.get("text") == code_change.NOT_REBUILT
                       for entry in latest)
-        if not differs and not any(cause["category"] == "CODE" and cause["dependency"] is None
+        if not unsettled and not any(cause["category"] == "CODE" and cause["dependency"] is None
                                    and cause["key"]["path"] == path for cause in node.get("staleCauses") or []):
             continue
         for job in node.get("jobNames") or []:

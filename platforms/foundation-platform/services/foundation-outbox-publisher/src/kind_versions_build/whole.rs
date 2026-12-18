@@ -9,6 +9,7 @@
 use std::{path::Path, time::Instant};
 
 use anyhow::{ensure, Context};
+use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     process_memory,
@@ -70,10 +71,9 @@ pub(super) async fn run(
         .map_or_else(std::collections::BTreeSet::new, |base| {
             versions::moved(base, &pins)
         });
-    if base
-        .as_ref()
-        .is_some_and(|base| moved.is_empty() && base.code_version == code)
-    {
+    if base.as_ref().is_some_and(|base| {
+        moved.is_empty() && !code_change::moved(Some(&base.code_version), &code)
+    }) {
         write_summary(
             &summary_path,
             &json!({
@@ -157,7 +157,7 @@ pub(super) async fn run(
         || {
             Ok(base
                 .as_ref()
-                .filter(|base| base.code_version != code)
+                .filter(|base| code_change::moved(Some(&base.code_version), &code))
                 .map(|_| format!("the code version moved to {code}")))
         },
     )?;

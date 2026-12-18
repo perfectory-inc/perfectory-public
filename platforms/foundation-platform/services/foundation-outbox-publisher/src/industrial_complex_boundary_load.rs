@@ -14,13 +14,13 @@ use std::{path::PathBuf, sync::Mutex, time::Instant};
 
 use anyhow::{ensure, Context};
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
+use foundation_publisher_core::code_change;
 use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     industrial_complex_boundary_stage::{
         contract, stage_edition, Staged, COMPLEXES, EDITION_ROWS, SOURCE_SLUG, TABLE,
     },
-    silver_load_plan::derivation,
 };
 use foundation_shared_kernel::settings;
 use serde_json::{json, Value};
@@ -59,7 +59,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .load_ingested_batch_objects(TABLE)
         .await?
         .with_context(|| format!("{TABLE} does not exist"))?;
-    let derivation = derivation()?;
+    let derivation = code_change::rebuild()?;
     let todo: Vec<_> = zips
         .iter()
         .filter(|object| object.is_owed(&recorded, derivation.as_deref()))
