@@ -160,6 +160,11 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 locals {
   subnets        = sort(data.aws_subnets.private.ids)
   egress_subnets = sort(data.aws_subnets.egress.ids)
+  # The catalog and authz follow their database (coordinator 2026-12-18): with it Single-AZ, in its zone, the NAT's
+  # (platform contract network.egress.runs_zone_reason, W147), so a run's catalog call, the catalog's queries and its
+  # R2 reads stay in one zone (12-17: 0.23 USD across zones left); that zone's loss takes the database anyway. Multi-AZ
+  # (at launch), every zone.
+  service_subnets = local.databases.instance.multi_az ? local.subnets : local.egress_subnets
   # Every container logs to the rig's group under its own prefix.
   logs = { for prefix in ["database-bootstrap", "authz-migrate", "authz", "catalog-migrate", "catalog", "reconciler", "probe"] : prefix => {
     logDriver = "awslogs"

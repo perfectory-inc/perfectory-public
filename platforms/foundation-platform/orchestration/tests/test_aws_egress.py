@@ -117,7 +117,9 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
                 self.assertIn(network["subnets"], ("${[for subnet in aws_subnet.private : subnet.id]}", "${local.subnets}",
                                                    "${local.dagster_processes[each.key].subnets}",
                                                    # The data API: one task, in the NAT's zone (W136).
-                                                   "${local.egress_subnets}"), name)
+                                                   "${local.egress_subnets}",
+                                                   # Lakekeeper's catalog and authz: their database's zone or zones.
+                                                   "${local.service_subnets}"), name)
 
     def test_the_runs_go_out_in_the_nat_s_zone_and_the_webserver_in_every_zone(self) -> None:
         # W136 (2026-12-11): every run sat in the daemon's zone, 2c, and the NAT in 2a; 2,438 GB crossed zones on 12-10.
@@ -128,6 +130,16 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
         self.assertEqual(processes["webserver"]["subnets"], "${[for subnet in aws_subnet.private : subnet.id]}")
         self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["private_subnets"])
         self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["subnets"], "${sort(data.aws_subnets.private.ids)}")
+
+    def test_lakekeeper_s_services_sit_in_their_single_az_database_s_zone(self) -> None:
+        # Coordinator 2026-12-18: one catalog task and one authz task, placed in either zone, put every run's catalog
+        # call and their own database queries and R2 reads across a zone while the database is Single-AZ in the NAT's.
+        lakekeeper = aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")
+        self.assertEqual(lakekeeper["locals"]["service_subnets"],
+                         "${local.databases.instance.multi_az ? local.subnets : local.egress_subnets}")
+        for name in ("catalog", "authz"):
+            [network] = lakekeeper["resource"]["aws_ecs_service"][name]["network_configuration"]
+            self.assertEqual(network["subnets"], "${local.service_subnets}", name)
 
 
     def test_every_task_that_is_no_service_goes_out_in_the_nat_s_zone(self) -> None:

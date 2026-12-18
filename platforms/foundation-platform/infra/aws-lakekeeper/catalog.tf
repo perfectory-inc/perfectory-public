@@ -327,7 +327,7 @@ resource "aws_ecs_service" "catalog" {
     rollback = true
   }
   network_configuration {
-    subnets          = local.subnets
+    subnets          = local.service_subnets
     security_groups  = [aws_security_group.catalog.id]
     assign_public_ip = false
   }
