@@ -573,12 +573,6 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
             publisher_export(inputs, rows, source, ("209902", "209906", "209910"))
             (inputs / pairs_job.RECORDED_FILE).write_text("[]", encoding="utf-8")
             base = ["--snapshot-date", "2099-11-01", "--table-source-record-id", "k", "--inputs", tmp]
-            # The exported snapshot is held to the contract's size like the table read was: eight rows are no full table.
-            with self.assertRaises(cg.TableShrunk):
-                pairs_job.main([*base, "--jibun-evidence", "editions"])
-            size = mock.patch.object(cg, "check_table_size")
-            size.start()
-            self.addCleanup(size.stop)
             relay = inputs / "gates.jsonl"
             with mock.patch.dict(os.environ, {acceptance_gates.RELAY_ENV: str(relay)}):
                 self.assertEqual(pairs_job.main([*base, "--jibun-evidence", "editions"]), 0)

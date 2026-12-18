@@ -16,7 +16,6 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest import mock
 from xml.sax.saxutils import escape
 
 SPARK_DIR = Path(__file__).resolve().parents[1]
@@ -134,13 +133,11 @@ class FullTableTest(unittest.TestCase):
             cg.check_table_size(len(as_rows(empty)), None)  # an empty full table is still refused
 
     def test_a_table_thirty_percent_smaller_is_refused(self):
-        floor, _ = cg.table_size_bounds()
-        previous = int(floor.value) * 2
+        previous = 2_000
         cg.check_table_size(previous, previous)
         with self.assertRaisesRegex(cg.TableShrunk, "fewer than the previous"):
             cg.check_table_size(int(previous * 0.7), previous)
-        with self.assertRaisesRegex(cg.TableShrunk, "below the floor"):
-            cg.check_table_size(int(floor.value) - 1, None)
+        cg.check_table_size(1, None)  # a first table has no floor
 
 
 
@@ -1001,13 +998,7 @@ class HandoffTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.state = self.root / "state"
-        # The floor is the acceptance gate's business (FullTableTest); here a small one keeps the tables small.
         self.contract = json.loads(json.dumps(CONTRACT))
-        _, shrink = cg.table_size_bounds()
-        small = acceptance_gates.Bound(cg.SIZE_GATE, "rows", "mustBeGreaterOrEqualTo", 10)
-        floor = mock.patch.object(cg, "table_size_bounds", return_value=(small, shrink))
-        floor.start()
-        self.addCleanup(floor.stop)
         self.rows = merged_table(n_extra=40)
 
     def tearDown(self):

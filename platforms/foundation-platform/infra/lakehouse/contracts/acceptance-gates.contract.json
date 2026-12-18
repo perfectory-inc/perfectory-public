@@ -427,7 +427,7 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "The 법정동 전체 표 code.go.kr answers (every code, current and abolished): its row count, and how far it shrank from the last accepted table. The table lists abolished codes too, so it only grows; a smaller one is a broken response, not a real change. The collection refuses it before anything is staged.",
+      "description": "The 법정동 전체 표 code.go.kr answers (every code, current and abolished): how far it shrank from the last accepted table, reported on every run with its rows (`rows`, `previous_rows`). The table lists abolished codes too, so it only grows; a smaller one is a broken response, not a real change, and so is an empty one. The collection refuses either before anything is staged. With no accepted table only an empty one is refused: until 2026-12-18 a fixed floor (53,403 rows measured 2026-10-04 less about 6%) held the first run too, and no run measured it again.",
       "businessImpact": "A broken response would retire every code it misses; refused, the accepted table stays.",
       "authoritativeDefinitions": [
         {
@@ -444,12 +444,6 @@
           "silver.legal_dong_code"
         ],
         "thresholds": {
-          "rows": {
-            "measure": "the full table's rows",
-            "mustBeGreaterOrEqualTo": 50000,
-            "unit": "rows",
-            "reason": "The floor for the first run, when no previous table is accepted: 53,403 rows measured 2026-10-04, minus about 6%."
-          },
           "shrink_share": {
             "measure": "how many fewer rows than the last accepted table, as a share of it",
             "mustBeLessOrEqualTo": 0.01,

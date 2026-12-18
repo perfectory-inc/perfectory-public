@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::{
     html_tables, previous_row_count_in, rows_digest, same_day_table_in, stage_snapshot, unescape,
-    CodeRow, FullTableContract, SIZE_GATE, TABLE,
+    CodeRow, FullTableContract, TABLE,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -167,13 +167,12 @@ fn a_reference_is_read_as_html_unescape_reads_it() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_table_under_the_floor_or_shrunk_is_refused() -> anyhow::Result<()> {
+fn an_empty_or_shrunk_table_is_refused_and_a_first_one_has_no_floor() -> anyhow::Result<()> {
     let contract = FullTableContract::compiled()?;
-    let floor = foundation_publisher_core::acceptance_gates::threshold_count(SIZE_GATE, "rows")?;
-    contract.check_table_size(floor, None)?;
-    assert!(contract.check_table_size(floor - 1, None).is_err());
-    contract.check_table_size(floor * 2, Some(floor * 2))?;
-    assert!(contract.check_table_size(floor, Some(floor * 2)).is_err());
+    contract.check_table_size(1, None)?;
+    assert!(contract.check_table_size(0, None).is_err());
+    contract.check_table_size(2_000, Some(2_000))?;
+    assert!(contract.check_table_size(1_000, Some(2_000)).is_err());
     Ok(())
 }
 
@@ -261,7 +260,7 @@ fn the_sites_empty_result_notice_is_no_rows() -> anyhow::Result<()> {
         anyhow::bail!("another notice was read as no rows");
     };
     assert!(format!("{error:#}").contains("1 cells"), "{error:#}");
-    // An empty full table is still refused by its floor.
+    // An empty full table is still refused.
     assert!(contract.check_table_size(0, None).is_err());
     Ok(())
 }

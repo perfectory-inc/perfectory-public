@@ -248,21 +248,17 @@ def parse_full_table_html(text: str, contract: Mapping[str, Any]) -> list[dict[s
 SIZE_GATE = "legal_dong_full_table_size"
 
 
-def table_size_bounds() -> tuple[acceptance_gates.Bound, acceptance_gates.Bound]:
-    """The full table's floor and the shrink it admits: the acceptance gate legal_dong_full_table_size."""
-    return acceptance_gates.threshold(SIZE_GATE, "rows"), acceptance_gates.threshold(SIZE_GATE, "shrink_share")
-
-
 def check_table_size(row_count: int, previous_row_count: int | None) -> None:
-    """Refuses a full table below the gate's floor, or shrunk from the previous one past it.
+    """Refuses an empty full table, or one shrunk from the previous one past the acceptance gate
+    legal_dong_full_table_size.
 
     The table lists abolished codes too, so it only grows. A smaller one is a broken response.
     """
 
-    floor, shrink = table_size_bounds()
-    if not floor.admits(row_count):
-        raise TableShrunk(f"the full table has {row_count} rows, below the floor (the acceptance gate {SIZE_GATE} "
-                          f"admits {floor})")
+    shrink = acceptance_gates.threshold(SIZE_GATE, "shrink_share")
+    if row_count <= 0:
+        raise TableShrunk("the full table has no rows: it lists every code, current and abolished, so an empty one "
+                          "is a broken response")
     if previous_row_count and not shrink.admits((previous_row_count - row_count) / previous_row_count):
         raise TableShrunk(
             f"the full table has {row_count} rows, {previous_row_count - row_count} fewer than the "

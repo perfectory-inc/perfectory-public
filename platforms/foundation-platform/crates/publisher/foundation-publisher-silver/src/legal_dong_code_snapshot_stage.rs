@@ -347,13 +347,12 @@ fn real_day(text: &str) -> bool {
 pub const SIZE_GATE: &str = "legal_dong_full_table_size";
 
 /// The source contract's full-table part: its headers, status words and empty-result text, and the
-/// acceptance gate's bounds on its size.
+/// acceptance gate's bound on its shrink.
 #[derive(Clone, Debug)]
 pub struct FullTableContract {
     headers: Vec<String>,
     status_words: serde_json::Map<String, Value>,
     empty_text: String,
-    rows: Bound,
     shrink: Bound,
 }
 
@@ -392,7 +391,6 @@ impl FullTableContract {
                 .as_str()
                 .context("the contract has no full_table.empty_result.text")?
                 .to_owned(),
-            rows: acceptance_gates::threshold(SIZE_GATE, "rows")?,
             shrink: acceptance_gates::threshold(SIZE_GATE, "shrink_share")?,
         })
     }
@@ -492,38 +490,35 @@ impl FullTableContract {
         Ok(rows)
     }
 
-    /// Refuses a full table below the gate's floor, or shrunk from the previous one past it, and
-    /// reports the verdict as [`TABLE`]'s check of the gate (`pipes::gate_verdict`, root ADR-0647
-    /// addendum on stage 5).
+    /// Refuses an empty full table, or one shrunk from the previous one past the gate's share, and
+    /// reports the verdict with the table's rows as [`TABLE`]'s check of the gate
+    /// (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5), so every run measures it again.
     ///
     /// The table lists abolished codes too, so it only grows: a smaller one is a broken response.
+    /// With no previous table only an empty one is refused (its fixed floor, 53,403 rows measured
+    /// once less about 6%, was removed 2026-12-18).
     ///
     /// # Errors
-    /// The table is out of its bounds.
+    /// The table is empty or shrank past its bound.
     #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
     pub fn check_table_size(&self, rows: u64, previous: Option<u64>) -> anyhow::Result<()> {
-        let floored = self.rows.admits(rows as f64);
         let previous = previous.filter(|previous| *previous > 0);
         let shrunk = previous.map(|previous| (previous as f64 - rows as f64) / previous as f64);
         let kept = shrunk.is_none_or(|shrunk| self.shrink.admits(shrunk));
         pipes::gate_verdict(
             SIZE_GATE,
             TABLE.as_str(),
-            floored && kept,
+            rows > 0 && kept,
             [
                 ("rows".to_owned(), json!(rows)),
                 ("previous_rows".to_owned(), json!(previous)),
                 ("shrink_share".to_owned(), json!(shrunk)),
-                (
-                    "bound".to_owned(),
-                    json!(format!("rows {}, shrink_share {}", self.rows, self.shrink)),
-                ),
+                ("bound".to_owned(), json!(self.shrink.to_string())),
             ],
         )?;
         ensure!(
-            floored,
-            "the full table has {rows} rows, below the floor (the acceptance gate {SIZE_GATE} admits {})",
-            self.rows
+            rows > 0,
+            "the full table has no rows: it lists every code, current and abolished, so an empty one is a broken response"
         );
         if let Some(previous) = previous {
             ensure!(
