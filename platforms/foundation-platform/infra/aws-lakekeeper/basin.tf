@@ -19,8 +19,9 @@ locals {
   # holds it, the gateway contract's by_pnu_lanes rule; a lane with a gateway block of its own writes that folder
   # itself) and the table it bakes now (the lane index's).
   basin_lane_tables = { for lane in jsondecode(file("${path.module}/../../config/by-pnu-lane-index.v1.json")).lanes : lane.lane => lane.gold_tables[0] }
+  basin_prefixes = jsondecode(file("${path.module}/../../config/collect-lane-prefixes.v1.json")).lanes
   basin_lanes = { for id, lane in local.platform.collect.lanes : id => {
-    manifest = coalesce(one([for prefix in lane.write_prefixes : "${prefix}manifest.json" if endswith(prefix, "/by-pnu/")]), "${lane.write_prefixes[0]}by-pnu/manifest.json")
+    manifest = coalesce(one([for prefix in local.basin_prefixes[id].write_prefixes : "${prefix}manifest.json" if endswith(prefix, "/by-pnu/")]), "${local.basin_prefixes[id].write_prefixes[0]}by-pnu/manifest.json")
     table    = local.basin_lane_tables[lane.environment.LANE]
   } if lane.command == "run-by-pnu-bake" }
 }

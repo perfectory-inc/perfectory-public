@@ -26,9 +26,11 @@ locals {
   # the tile derivatives bucket (root ADR-0618 2026-12-09 addendum 5); every other lane has none.
   # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
   # wrote it (basin_reads; infra/aws-lakekeeper/basin.tf, root ADR-0564 §6-5 2026-12-10 addendum); none once Basin is off.
+  # Each lane's prefixes, a Silver refresh lane's from its source contract (generated, SSOT item 35).
+  lane_prefixes = jsondecode(file("${path.module}/../../config/collect-lane-prefixes.v1.json")).lanes
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
-    write_prefixes = concat(lane.write_prefixes, ["${local.collect.state_prefix}${id}/"])
-    read_prefixes  = try(lane.read_prefixes, [])
+    write_prefixes = concat(local.lane_prefixes[id].write_prefixes, ["${local.collect.state_prefix}${id}/"])
+    read_prefixes  = local.lane_prefixes[id].read_prefixes
     tile_prefixes  = try(concat(lane.tiles.r2_prefixes, [local.tile_runtime_manifest.object_key, local.tile_runtime_manifest.copies_prefix]), [])
     basin_reads    = local.basin_on && lane.command == "run-by-pnu-bake"
     } }, {
@@ -48,9 +50,9 @@ locals {
   # A lane's work/<source>/ prefixes (contract collect.work_store): the ones it writes and the ones it only reads, in the
   # work store's bucket (work.tf), not on R2.
   work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"
-  lane_work = { for id, lane in local.collect.lanes : id => {
-    write = [for prefix in lane.write_prefixes : prefix if startswith(prefix, "work/")]
-    read  = [for prefix in try(lane.read_prefixes, []) : prefix if startswith(prefix, "work/") && !contains(lane.write_prefixes, prefix)]
+  lane_work = { for id, prefixes in local.lane_prefixes : id => {
+    write = [for prefix in prefixes.write_prefixes : prefix if startswith(prefix, "work/")]
+    read  = [for prefix in prefixes.read_prefixes : prefix if startswith(prefix, "work/") && !contains(prefixes.write_prefixes, prefix)]
   } }
   # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda
   # (edge-probe.tf), each of which may invoke this alias alone.

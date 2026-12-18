@@ -187,6 +187,7 @@
         "platforms/foundation-platform/config/aws-platform.contract.json",
         "platforms/foundation-platform/config/lakekeeper-*.contract.json",
         "platforms/foundation-platform/config/lakekeeper-declaration.v1.json",
+        "platforms/foundation-platform/config/collect-lane-prefixes.v1.json",
         "platforms/foundation-platform/config/r2-connections.contract.json",
         "platforms/foundation-platform/config/worker-deploys.contract.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json",
