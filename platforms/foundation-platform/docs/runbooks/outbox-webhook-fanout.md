@@ -2,14 +2,13 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-18
 ---
 
 # Outbox 웹훅 전달 운영 런북
 
 `foundation-outbox-publisher`는 매니페스트가 아닌 Catalog 이벤트와 직원 Identity 이벤트를 HTTP 웹훅
-엔드포인트로 전달한다. Gongzzang·Dawneer의 소비자 캐시 무효화와 Gongzzang의 필지 마커 앵커 가져오기
-작업 등록에 사용한다. 벡터 타일 매니페스트 승격·롤백 이벤트는 먼저 정본 R2 포인터를 발행한다.
+엔드포인트로 전달한다. Gongzzang·Dawneer의 소비자 캐시 무효화에 쓰는 길이다(지금 운영에는 끝점이 없다). 벡터 타일 매니페스트 승격·롤백 이벤트는 먼저 정본 R2 포인터를 발행한다.
 
 ## 설정
 
@@ -41,23 +40,22 @@ cargo run -p foundation-outbox-publisher -- run
 `x-foundation-platform-signature` 값은 `v1=<hmac_sha256_hex>` 형식이다. 서명 대상은
 `<x-foundation-platform-timestamp>.<raw JSON request body>`이며
 `FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_SECRET`으로 HMAC-SHA256을 계산한다. 시크릿은 배포 시크릿
-저장소에 두고 소비자의 `FOUNDATION_PLATFORM_WEBHOOK_SECRET`과 함께 교체한다.
+저장소에 두고 소비자의 검증 비밀과 함께 교체한다.
 
 소비자용 봉투 fixture는 `docs/events/webhook/outbox-webhook-envelope.v1.example.json`이며 CI에서 검증한다.
 
 수신자 계약 fixture는 `docs/events/webhook/receiver-contract.v1.example.json`이다. Gongzzang·Dawneer
 수신자 slug, 엔드포인트 경로, 필수 멱등성 키, 허용할 2xx 확인 응답, 최대 확인 지연시간, 확인 본문,
-캐시 무효화 효과와 앵커 가져오기 등록 효과를 기록하며 CI에서 검증한다.
+캐시 무효화 효과를 기록하며 CI에서 검증한다.
 
 2xx가 아닌 응답은 발행 시도를 실패로 처리하고 `retry_count`를 늘리며, 재시도할 수 있도록 이벤트를
 미발행 상태로 둔다.
 
 ## 필지 마커 앵커 스냅샷 이벤트
 
-이 이벤트(`catalog.parcel_marker_anchor.snapshot.published.v1`)를 내던 앵커 artifact 내보내기 명령은
-2026-11-04 root ADR-0413 으로 은퇴했다(지도에 그 층이 없고, 작업이 돌리지 않았다). 이벤트 스키마와
-수신자 계약은 소비자(Gongzzang) 쪽 정리가 끝날 때까지 남는다. 마커는 나중에 기존 타일 bake 안의
-tippecanoe `--cluster-distance` 단위로 다시 만든다.
+없다. 이 이벤트(`catalog.parcel_marker_anchor.snapshot.published.v1`)를 내던 앵커 artifact 내보내기 명령은
+2026-11-04 root ADR-0413 으로 은퇴했고, 이벤트 스키마·수신자 계약과 Gongzzang 의 가져오기·수신은
+2026-12-18 에 지웠다. 마커는 나중에 기존 타일 bake 안의 tippecanoe `--cluster-distance` 단위로 다시 만든다.
 
 ## 검증
 
@@ -81,7 +79,7 @@ cargo test -p foundation-outbox --test publish_roundtrip tick_delivers_catalog_e
 
 이 검사는 실제 outbox worker를 통한 foundation-platform 발신 전달을 증명한다. Gongzzang·Dawneer의
 수신 엔드포인트 구현·배포까지 증명하지는 않는다. M3.2 전환 전에는 지원하는 모든 수신자 계약 이벤트를
-배포된 소비자에 보내고, 멱등성 있는 캐시 무효화와 앵커 가져오기 등록을 확인하는 교차 저장소 E2E를
+배포된 소비자에 보내고, 멱등성 있는 캐시 무효화를 확인하는 교차 저장소 E2E를
 실행해야 한다.
 
 ### 배포 수신자 E2E (교차 저장소)
@@ -94,9 +92,8 @@ cargo test -p foundation-outbox --test publish_roundtrip tick_delivers_catalog_e
 
 - `/foundation-platform/events` 수신 엔드포인트를 노출하고
   `FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_SECRET`을 사용해야 한다.
-- `docs/events/webhook/receiver-contract.v1.example.json`의 모든 이벤트(골드 포인터 캐시 무효화와
-  필지 마커 앵커 스냅샷 작업 등록)를 받아 계약 지연시간 안에 요구된 확인 본문을 반환해야 한다.
-- 자체 테스트에서 캐시 무효화가 멱등적이며 실제 캐시 계층에 연결됐고, 앵커 스냅샷이 내구성 있는
-  가져오기 작업을 등록한다는 것을 증명해야 한다.
+- `docs/events/webhook/receiver-contract.v1.example.json`의 모든 이벤트(골드 포인터 캐시 무효화)를 받아
+  계약 지연시간 안에 요구된 확인 본문을 반환해야 한다.
+- 자체 테스트에서 캐시 무효화가 멱등적이며 실제 캐시 계층에 연결됐음을 증명해야 한다.
 
 루프백·문서·자리표시자 호스트는 배포 수신자 증거로 인정하지 않는다.

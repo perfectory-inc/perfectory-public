@@ -11,10 +11,10 @@ use catalog_application::ports::CatalogRepository;
 use catalog_domain::{
     ActiveTileSource, Blueprint, CanonicalIcebergSnapshotId, CatalogError, ComplexNotice,
     DigitalTwinAsset, DynamicPostgisSource, FeatureIdProperty, FileAsset, IndustrialComplex,
-    IndustryGroup, IndustryGroupMember, ManifestGeneration, MarkerTileRequest,
-    ParcelIndustryAssignment, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage,
-    RuntimeTilesUrlTemplate, ServingGeneration, ServingSourceKind, SpatialLayer,
-    StaticPmtilesSource, VectorTileRuntimeManifest,
+    IndustryGroup, IndustryGroupMember, ManifestGeneration, ParcelIndustryAssignment,
+    PublicationUnit, RuntimeTileLayer, RuntimeTileLineage, RuntimeTilesUrlTemplate,
+    ServingGeneration, ServingSourceKind, SpatialLayer, StaticPmtilesSource,
+    VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{
     ComplexId, FileAssetId, NoticeId, ParcelId, SourceRecordId, VectorTileDataRevisionId,
@@ -403,53 +403,6 @@ impl CatalogRepository for PgCatalogRepository {
         // published.
         let mut connection = self.pool.acquire().await.map_err(map_sqlx)?;
         load_active_vector_tile_runtime_manifest(&mut connection).await
-    }
-
-    async fn get_marker_tile(&self, request: MarkerTileRequest) -> Result<Vec<u8>, CatalogError> {
-        let z = i32::from(request.z);
-        let x = i32::try_from(request.x).map_err(|error| {
-            CatalogError::Infrastructure(format!("marker tile x overflow: {error}"))
-        })?;
-        let y = i32::try_from(request.y).map_err(|error| {
-            CatalogError::Infrastructure(format!("marker tile y overflow: {error}"))
-        })?;
-        let layer = request.layer.wire_name();
-
-        sqlx::query_scalar::<_, Vec<u8>>(
-            "WITH bounds AS (
-                 SELECT
-                     ST_TileEnvelope($1::integer, $2::integer, $3::integer) AS mercator_geom,
-                     ST_Transform(ST_TileEnvelope($1::integer, $2::integer, $3::integer), 4326)
-                         AS wgs84_geom
-             ),
-             features AS (
-                 SELECT
-                     pma.pnu::text AS id,
-                     pma.pnu::text AS pnu,
-                     $4::text AS kind,
-                     1::integer AS count,
-                     pma.pnu::text AS detail_ref,
-                     pma.algorithm,
-                     pma.algorithm_version,
-                     pma.source_geometry_version,
-                     ST_AsMVTGeom(ST_Transform(pma.anchor_point, 3857), bounds.mercator_geom) AS geom
-                 FROM catalog.parcel_marker_anchor pma
-                 CROSS JOIN bounds
-                 WHERE pma.is_active
-                   -- EPSG:4326 anchor point intersects EPSG:4326 tile bounds.
-                   AND ST_Intersects(pma.anchor_point, bounds.wgs84_geom)
-             )
-             -- EPSG:3857 feature geom was produced by ST_AsMVTGeom above.
-             SELECT COALESCE(ST_AsMVT(features, $4::text), decode('', 'hex'))
-             FROM features",
-        )
-        .bind(z)
-        .bind(x)
-        .bind(y)
-        .bind(layer)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(map_sqlx)
     }
 }
 

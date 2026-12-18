@@ -86,14 +86,6 @@ fn canonical_route_label_bounds_dynamic_metric_cardinality() {
         "/catalog/v1/map-edits/{unit}"
     );
     assert_eq!(
-        super::canonical_route_label("/map/v1/marker-tiles/contract"),
-        "/map/v1/marker-tiles/contract"
-    );
-    assert_eq!(
-        super::canonical_route_label("/map/v1/marker-tiles/parcel_anchor/12/3494/1591.pbf"),
-        "/map/v1/marker-tiles/{layer}/{z}/{x}/{y}.pbf"
-    );
-    assert_eq!(
         super::canonical_route_label("/catalog/v1/parcels/by-pnu/9999900101100090000/buildings"),
         "/catalog/v1/parcels/by-pnu/{pnu}"
     );

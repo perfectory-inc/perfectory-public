@@ -58,7 +58,7 @@ cargo run -p foundation-outbox-publisher -- delete-r2-candidates
 
 - 인벤토리 감사가 `keep` 으로 분류하는 모든 키(`audit_keeps`, 루트 ADR-0264): `__r2_data_catalog/`,
   `control/evidence/`, `gold/manifest.json`, by-PNU 서빙 키, `gold/vector-tiles/{artifacts,manifests,releases}/`,
-  `gold/parcel-marker-anchors/artifacts/`, `silver-handoff/` 등
+  `silver-handoff/` 등
 - `warehouse/` 전부
 - 날짜 분할이 아닌 `bronze/source=…` 전부
 

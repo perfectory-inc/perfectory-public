@@ -14,7 +14,6 @@ pub const VECTOR_TILE_MANIFEST_ROOT: &str = "gold/vector-tiles/manifests";
 // `vector_tile_release_key`, which now derives the whole key from
 // `catalog_domain::STATIC_RELEASE_OBJECT_ROOT`, so keeping a second copy of the root would only
 // reintroduce the drift this change removed.
-pub const PARCEL_MARKER_ANCHOR_ARTIFACT_ROOT: &str = "gold/parcel-marker-anchors/artifacts";
 pub const BRONZE_CATALOG_RECOVERY_EVIDENCE_ROOT: &str = "control/evidence/bronze-catalog-recovery";
 pub const PARCEL_PUBLICATION_EXECUTION_EVIDENCE_ROOT: &str =
     "control/evidence/parcel-publication/execution";
@@ -54,13 +53,6 @@ pub fn vector_tile_release_key(publication_unit: &str, release_id: &str) -> anyh
     Ok(catalog_domain::static_release_pmtiles_object_key(
         publication_unit,
         VectorTileReleaseId::new(release_id),
-    ))
-}
-
-pub fn parcel_marker_anchor_artifact_prefix(artifact_id: &str) -> anyhow::Result<String> {
-    let artifact_id = parse_artifact_id(artifact_id, "parcel marker anchor artifact_id")?;
-    Ok(format!(
-        "{PARCEL_MARKER_ANCHOR_ARTIFACT_ROOT}/{artifact_id}"
     ))
 }
 
@@ -181,9 +173,8 @@ mod tests {
     use super::{
         bronze_catalog_recovery_evidence_key, industrial_complex_gold_profile_key,
         is_bronze_catalog_recovery_evidence_key, is_industrial_complex_gold_profile_key,
-        is_parcel_publication_execution_evidence_key, parcel_marker_anchor_artifact_prefix,
-        parcel_publication_execution_evidence_key, vector_tile_artifact_prefix,
-        vector_tile_manifest_key, vector_tile_release_key,
+        is_parcel_publication_execution_evidence_key, parcel_publication_execution_evidence_key,
+        vector_tile_artifact_prefix, vector_tile_manifest_key, vector_tile_release_key,
     };
     use crate::profile_gateway_contract::profile_gateway_policy;
 
@@ -217,10 +208,6 @@ mod tests {
             "gold/vector-tiles/manifests/018f0000-0000-7000-8000-000000000001.json"
         );
         assert_eq!(
-            parcel_marker_anchor_artifact_prefix(ID)?,
-            "gold/parcel-marker-anchors/artifacts/018f0000-0000-7000-8000-000000000001"
-        );
-        assert_eq!(
             vector_tile_release_key("parcels", ID)?,
             "gold/vector-tiles/releases/parcels-018f0000-0000-7000-8000-000000000001.pmtiles"
         );
@@ -236,7 +223,6 @@ mod tests {
         for invalid in ["2026-07-14", "v1", "version=1"] {
             assert!(vector_tile_artifact_prefix(invalid).is_err());
             assert!(vector_tile_manifest_key(invalid).is_err());
-            assert!(parcel_marker_anchor_artifact_prefix(invalid).is_err());
             assert!(vector_tile_release_key("parcels", invalid).is_err());
             assert!(industrial_complex_gold_profile_key(invalid).is_err());
         }

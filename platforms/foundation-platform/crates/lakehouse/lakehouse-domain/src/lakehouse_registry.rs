@@ -585,7 +585,7 @@ impl LakehouseStorageNamespace {
 pub struct LakehouseDataAsset {
     /// Stable asset identifier.
     pub id: LakehouseDataAssetId,
-    /// Stable qualified name, e.g. `gongzzang.gold.listing_marker_tiles`.
+    /// Stable qualified name, e.g. `gongzzang.gold.listing_photo_media`.
     pub qualified_name: String,
     /// Service that owns the data body.
     pub owner_service: LakehouseOwnerService,

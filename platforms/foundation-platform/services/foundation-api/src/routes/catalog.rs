@@ -15,15 +15,15 @@ use catalog_application::{
 };
 use catalog_domain::{
     Blueprint, CatalogError, ComplexNotice, DigitalTwinAsset, FileAsset, IndustrialComplex,
-    IndustrialComplexKind, IndustryGroup, IndustryGroupMember, MarkerTileRequest,
-    ParcelIndustryAssignment, SpatialLayer,
+    IndustrialComplexKind, IndustryGroup, IndustryGroupMember, ParcelIndustryAssignment,
+    SpatialLayer,
 };
 use foundation_contracts::catalog::{
     ArchiveComplexRequest, BlueprintResponse, ComplexNoticeResponse, DigitalTwinAssetResponse,
     FileAssetResponse, IndustrialComplexGoldPointerResponse, IndustrialComplexResponse,
-    IndustryGroupMemberResponse, IndustryGroupResponse, MarkerTileContractResponse,
-    ParcelIndustryAssignmentResponse, RegisterComplexRequest, SpatialLayerResponse,
-    UpdateComplexRequest, VectorTileRuntimeManifestResponse,
+    IndustryGroupMemberResponse, IndustryGroupResponse, ParcelIndustryAssignmentResponse,
+    RegisterComplexRequest, SpatialLayerResponse, UpdateComplexRequest,
+    VectorTileRuntimeManifestResponse,
 };
 use foundation_shared_kernel::ids::{ComplexId, ParcelId, StaffId};
 use lakehouse_application::RecordLakehouseBatchRunInput;
@@ -36,13 +36,6 @@ use super::ApiError;
 
 use crate::identity_authorization::AuthorizedPrincipal;
 use crate::state::AppState;
-
-const MARKER_TILE_CONTENT_TYPE: &str = "application/x-protobuf";
-const MARKER_TILE_CACHE_CONTROL: &str = "public, max-age=30";
-const FOUNDATION_PLATFORM_RUNTIME_ENV: &str =
-    foundation_shared_kernel::settings::names::RUNTIME_ENV;
-const DB_MARKER_TILE_REFERENCE_ENABLED_ENV: &str =
-    foundation_shared_kernel::settings::names::DB_MARKER_TILE_REFERENCE_ENABLED;
 
 #[utoipa::path(
     post,
@@ -445,70 +438,6 @@ pub async fn get_vector_tile_runtime_manifest(
 }
 
 #[utoipa::path(
-    get,
-    path = "/map/v1/marker-tiles/contract",
-    operation_id = "getMarkerTileContract",
-    responses((status = 200, body = MarkerTileContractResponse))
-)]
-pub async fn get_marker_tile_contract() -> Json<MarkerTileContractResponse> {
-    Json(MarkerTileContractResponse::pnu_anchor_pbf())
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MarkerTilePath {
-    pub layer: String,
-    pub z: u8,
-    pub x: u32,
-    pub y_pbf: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MarkerTileQuery {
-    pub filter_hash: String,
-}
-
-#[utoipa::path(
-    get,
-    path = "/map/v1/marker-tiles/{layer}/{z}/{x}/{y}.pbf",
-    operation_id = "getMarkerTile",
-    params(
-        ("layer" = String, Path),
-        ("z" = u8, Path),
-        ("x" = u32, Path),
-        ("y" = u32, Path),
-        ("filter_hash" = String, Query)
-    ),
-    responses((status = 200, content_type = "application/x-protobuf", body = Vec<u8>))
-)]
-pub async fn get_marker_tile(
-    State(state): State<Arc<AppState>>,
-    Path(path): Path<MarkerTilePath>,
-    Query(query): Query<MarkerTileQuery>,
-) -> Result<Response, ApiError> {
-    if !db_reference_marker_tile_enabled() {
-        return Err(ApiError::Forbidden(
-            "database-backed marker tile reference endpoint is disabled in production runtime"
-                .to_owned(),
-        ));
-    }
-
-    let y = parse_marker_tile_y_pbf(&path.y_pbf)?;
-    let request = MarkerTileRequest::new(&path.layer, path.z, path.x, y, &query.filter_hash)
-        .map_err(|error| ApiError::BadRequest(error.to_string()))?;
-    let tile = state.catalog_repo.get_marker_tile(request).await?;
-    let mut response = tile.into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static(MARKER_TILE_CONTENT_TYPE),
-    );
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static(MARKER_TILE_CACHE_CONTROL),
-    );
-    Ok(response)
-}
-
-#[utoipa::path(
     post,
     path = "/catalog/v1/lakehouse/batch-runs",
     operation_id = "recordLakehouseBatchRun",
@@ -728,37 +657,6 @@ fn parcel_industry_assignment_response(
         version: assignment.version,
         updated_at: assignment.updated_at,
     }
-}
-
-fn parse_marker_tile_y_pbf(raw: &str) -> Result<u32, ApiError> {
-    let y = raw
-        .strip_suffix(".pbf")
-        .ok_or_else(|| ApiError::BadRequest("marker tile path must end with .pbf".to_owned()))?;
-    y.parse::<u32>()
-        .map_err(|error| ApiError::BadRequest(format!("invalid marker tile y coordinate: {error}")))
-}
-
-/// HTTP 응답으로 매핑되는 공용 에러.
-fn db_reference_marker_tile_enabled() -> bool {
-    db_reference_marker_tile_enabled_from_vars(crate::environment::lookup)
-}
-
-fn db_reference_marker_tile_enabled_from_vars(lookup: impl Fn(&str) -> Option<String>) -> bool {
-    if let Some(raw) = lookup(DB_MARKER_TILE_REFERENCE_ENABLED_ENV) {
-        return matches!(
-            raw.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        );
-    }
-
-    let runtime_env = lookup(FOUNDATION_PLATFORM_RUNTIME_ENV);
-    !is_production_runtime_name(runtime_env.as_deref())
-}
-
-fn is_production_runtime_name(runtime_env: Option<&str>) -> bool {
-    runtime_env.map(str::trim).is_some_and(|value| {
-        value.eq_ignore_ascii_case("production") || value.eq_ignore_ascii_case("prod")
-    })
 }
 
 fn request_id_from_headers(headers: &HeaderMap) -> Option<String> {

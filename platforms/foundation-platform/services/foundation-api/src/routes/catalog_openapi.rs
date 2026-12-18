@@ -7,14 +7,13 @@ use foundation_contracts::catalog::{
     IndustrialComplexListResponse, IndustrialComplexLotSalesStatusValue, IndustrialComplexResponse,
     IndustrialComplexSidoFacetEntry, IndustrialComplexStatusValue, IndustryGroupMemberResponse,
     IndustryGroupResponse, ManufacturerResponse, MapEditRequest, MapEditResponse,
-    MarkerTileContractResponse, ParcelCharacteristicResponse, ParcelForestLedgerResponse,
-    ParcelIndustryAssignmentResponse, ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse,
-    ParcelTransferEventResponse, ParcelZoningResponse, RegisterComplexRequest,
-    SpatialLayerResponse, UnitOfficialPriceResponse, UnitResponse, UpdateComplexRequest,
-    VectorTileDynamicPostgisResponse, VectorTilePublicationUnitResponse,
-    VectorTileRuntimeLayerResponse, VectorTileRuntimeLineageResponse,
-    VectorTileRuntimeManifestResponse, VectorTileRuntimeSourceResponse,
-    VectorTileStaticPmtilesResponse,
+    ParcelCharacteristicResponse, ParcelForestLedgerResponse, ParcelIndustryAssignmentResponse,
+    ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse,
+    ParcelZoningResponse, RegisterComplexRequest, SpatialLayerResponse, UnitOfficialPriceResponse,
+    UnitResponse, UpdateComplexRequest, VectorTileDynamicPostgisResponse,
+    VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
+    VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
+    VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
 };
 use utoipa::openapi::info::LicenseBuilder;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
@@ -48,8 +47,6 @@ use super::{HealthResponse, ReadinessResponse};
         super::catalog::list_industry_groups,
         super::catalog::list_parcel_industry_assignments,
         super::catalog::get_vector_tile_runtime_manifest,
-        super::catalog::get_marker_tile_contract,
-        super::catalog::get_marker_tile,
         super::catalog::map_edits::append_map_edit,
         super::catalog::record_lakehouse_batch_run
     ),
@@ -73,7 +70,6 @@ use super::{HealthResponse, ReadinessResponse};
         IndustryGroupMemberResponse,
         IndustryGroupResponse,
         ManufacturerResponse,
-        MarkerTileContractResponse,
         ParcelIndustryAssignmentResponse,
         MapEditRequest,
         MapEditResponse,

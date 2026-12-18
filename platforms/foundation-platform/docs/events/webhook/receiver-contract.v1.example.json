@@ -29,20 +29,6 @@
           "required_effect": "invalidate_catalog_cache"
         }
       ]
-    },
-    {
-      "event_type": "catalog.parcel_marker_anchor.snapshot.published.v1",
-      "envelope_ref": "docs/events/webhook/parcel-marker-anchor-snapshot-envelope.v1.example.json",
-      "consumers": [
-        {
-          "slug": "gongzzang",
-          "required_effect": "enqueue_anchor_projection_import"
-        },
-        {
-          "slug": "dawneer",
-          "required_effect": "enqueue_anchor_projection_import"
-        }
-      ]
     }
   ],
   "consumers": [

@@ -11,10 +11,10 @@ use catalog_domain::{
     Blueprint, BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError, CatalogMutationKind,
     ComplexMutation, ComplexNotice, DigitalTwinAsset, FileAsset, IndustrialComplex,
     IndustrialComplexDevelopmentStage, IndustrialComplexKind, IndustrialComplexLotSalesStatus,
-    IndustrialComplexStatus, IndustryGroup, IndustryGroupMember, MarkerTileRequest,
-    ParcelIndustryAssignment, RequestFingerprint, RequestFingerprintBuilder, RuntimeTileLayer,
-    RuntimeTileLineage, RuntimeTilesUrlTemplate, ServingGeneration, SpatialLayer,
-    ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileRuntimeManifest,
+    IndustrialComplexStatus, IndustryGroup, IndustryGroupMember, ParcelIndustryAssignment,
+    RequestFingerprint, RequestFingerprintBuilder, RuntimeTileLayer, RuntimeTileLineage,
+    RuntimeTilesUrlTemplate, ServingGeneration, SpatialLayer, ValidatedPmtilesArtifact,
+    VectorTileBuildOutcome, VectorTileRuntimeManifest,
 };
 use chrono::NaiveDate;
 use foundation_shared_kernel::ids::{
@@ -707,12 +707,6 @@ pub trait CatalogRepository: Send + Sync {
     async fn get_active_vector_tile_runtime_manifest(
         &self,
     ) -> Result<Option<VectorTileRuntimeManifest>, CatalogError>;
-
-    /// Renders a validated marker tile request as MVT/PBF bytes.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access or `PostGIS` tile encoding fails.
-    async fn get_marker_tile(&self, request: MarkerTileRequest) -> Result<Vec<u8>, CatalogError>;
 }
 
 /// Mutation boundary that writes Catalog state and matching outbox events atomically.

@@ -229,38 +229,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/map/v1/marker-tiles/contract": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getMarkerTileContract"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/map/v1/marker-tiles/{layer}/{z}/{x}/{y}.pbf": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getMarkerTile"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/metrics": {
         parameters: {
             query?: never;
@@ -844,41 +812,6 @@ export interface components {
             replayed: boolean;
             /** @description The publication unit the edit belongs to. */
             unit: string;
-        };
-        /** @description Public contract for PNU-anchor backed marker tile endpoints. */
-        MarkerTileContractResponse: {
-            /**
-             * Format: int32
-             * @description Highest zoom level served by aggregate anchor artifacts.
-             */
-            aggregate_anchor_max_zoom: number;
-            /** @description Public launch marker requests must not be based on arbitrary bbox inputs. */
-            bbox_marker_runtime_forbidden: boolean;
-            /** @description Database-backed reference endpoint must not be treated as the launch hot path. */
-            db_reference_endpoint_launch_forbidden: boolean;
-            /** @description Intended scope for the database-backed marker endpoint. */
-            db_reference_endpoint_scope: string;
-            /** @description Default filter identity for the supported anchor layer. */
-            default_filter_hash: string;
-            /** @description Successful marker responses must not silently drop eligible records. */
-            dropped_marker_success_forbidden: boolean;
-            /** @description Canonical marker tile endpoint shape. */
-            endpoint_template: string;
-            /**
-             * Format: int32
-             * @description Lowest zoom level where exact parcel anchors may be requested.
-             */
-            exact_anchor_min_zoom: number;
-            /** @description Canonical launch runtime for static marker tiles. */
-            launch_runtime_source: string;
-            /** @description Canonical source for marker positions. Current value: `pnu_anchor`. */
-            position_source: string;
-            /** @description Wire response format for map-wide marker surfaces. Current value: `mvt_pbf`. */
-            response_format: string;
-            /** @description Runtime manifest endpoint consumed before clients materialize tile URLs. */
-            runtime_manifest_endpoint: string;
-            /** @description Marker layers currently supported by the public tile endpoint. */
-            supported_layers: string[];
         };
         /** @description One parcel's newest cadastral characteristics (root ADR-0087). */
         ParcelCharacteristicResponse: {
@@ -1787,51 +1720,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
-                };
-            };
-        };
-    };
-    getMarkerTileContract: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MarkerTileContractResponse"];
-                };
-            };
-        };
-    };
-    getMarkerTile: {
-        parameters: {
-            query: {
-                filter_hash: string;
-            };
-            header?: never;
-            path: {
-                layer: string;
-                z: number;
-                x: number;
-                y: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/x-protobuf": number[];
                 };
             };
         };

@@ -15,7 +15,6 @@ pub const NAMES: &[&str] = &[
     foundation_shared_kernel::settings::names::CORS_ALLOWED_ORIGINS,
     foundation_shared_kernel::settings::names::DB_ACQUIRE_TIMEOUT_MS,
     foundation_shared_kernel::settings::names::DB_IDLE_TIMEOUT_SECONDS,
-    foundation_shared_kernel::settings::names::DB_MARKER_TILE_REFERENCE_ENABLED,
     foundation_shared_kernel::settings::names::DB_MAX_CONNECTIONS,
     foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS,
     foundation_shared_kernel::settings::names::DB_STARTUP_TIMEOUT_MS,
@@ -62,7 +61,7 @@ fn command() -> clap::Command {
 /// value is the builders' to refuse).
 ///
 /// The environment is read once, the first time a setting is asked for: it does not change for the
-/// life of the process, and the marker tiles ask on every request. A name not [`declared`] is a
+/// life of the process, and handlers ask on every request. A name not [`declared`] is a
 /// programming error: a debug build stops on it, a release build reads nothing.
 #[must_use]
 pub fn lookup(name: &str) -> Option<String> {

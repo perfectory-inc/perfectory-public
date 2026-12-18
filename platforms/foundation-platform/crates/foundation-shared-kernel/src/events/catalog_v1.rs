@@ -41,9 +41,6 @@ pub enum CatalogEvent {
     /// A parcel was given a kind for the first time.
     #[serde(rename = "catalog.parcel.kind_assigned.v1")]
     ParcelKindAssigned(ParcelKindAssignedV1),
-    /// A parcel marker anchor artifact snapshot was published.
-    #[serde(rename = "catalog.parcel_marker_anchor.snapshot.published.v1")]
-    ParcelMarkerAnchorSnapshotPublished(ParcelMarkerAnchorSnapshotPublishedV1),
     /// A v2 single-source spatial runtime manifest was published.
     #[serde(rename = "catalog.vector_tile_runtime_manifest.published.v2")]
     VectorTileRuntimeManifestPublished(VectorTileRuntimeManifestPublishedV2),
@@ -243,32 +240,13 @@ pub struct ParcelKindAssignedV1 {
     pub assigned_at: DateTime<Utc>,
 }
 
-/// Event emitted when parcel marker anchor artifacts are published.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ParcelMarkerAnchorSnapshotPublishedV1 {
-    /// Payload schema version. Always `1` for this event type.
-    pub schema_version: u32,
-    /// Immutable anchor snapshot id for idempotent consumer imports.
-    pub anchor_snapshot_id: String,
-    /// Source geometry version represented by this artifact snapshot.
-    pub source_geometry_version: String,
-    /// Absolute URL for the anchor artifact manifest.
-    pub artifact_manifest_url: String,
-    /// SHA-256 checksum for the manifest-defined artifact snapshot.
-    pub artifact_checksum_sha256: String,
-    /// Accepted anchor row count represented by the artifact snapshot.
-    pub row_count: u64,
-    /// UTC timestamp when the snapshot was published.
-    pub published_at: DateTime<Utc>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         CatalogEvent, IndustrialComplexArchivedV1, IndustrialComplexCreatedV1,
         IndustrialComplexCreatedV2, IndustrialComplexCreatedV3,
-        IndustrialComplexGoldPointerPublishedV1, ParcelMarkerAnchorSnapshotPublishedV1,
-        VectorTileRuntimeManifestPublishedV2, VectorTileRuntimeUnitSelectionV2,
+        IndustrialComplexGoldPointerPublishedV1, VectorTileRuntimeManifestPublishedV2,
+        VectorTileRuntimeUnitSelectionV2,
     };
     use crate::ids::{
         ComplexId, StaffId, VectorTileDataRevisionId, VectorTileReleaseId,
@@ -416,33 +394,6 @@ mod tests {
         assert!(json.contains("operator_staff_id"));
         assert!(json.contains("archive-req-1"));
         assert!(json.contains("duplicate source record"));
-        let _back: CatalogEvent = serde_json::from_str(&json)?;
-        Ok(())
-    }
-
-    #[test]
-    fn parcel_marker_anchor_snapshot_published_serializes_tag() -> Result<(), serde_json::Error> {
-        let event = CatalogEvent::ParcelMarkerAnchorSnapshotPublished(
-            ParcelMarkerAnchorSnapshotPublishedV1 {
-                schema_version: 1,
-                anchor_snapshot_id: "anchor-snapshot-018f0000-0000-7000-8000-000000000001"
-                    .into(),
-                source_geometry_version: "iceberg:parcel-boundaries-snapshot-001".into(),
-                artifact_manifest_url:
-                    "https://foundation-platform.example.com/gold/parcel-marker-anchors/artifacts/018f0000-0000-7000-8000-000000000001/manifest.json"
-                        .into(),
-                artifact_checksum_sha256:
-                    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
-                row_count: 39_862_470,
-                published_at: Utc::now(),
-            },
-        );
-
-        let json = serde_json::to_string(&event)?;
-
-        assert!(json.contains("catalog.parcel_marker_anchor.snapshot.published.v1"));
-        assert!(json.contains("artifact_manifest_url"));
-        assert!(json.contains("artifact_checksum_sha256"));
         let _back: CatalogEvent = serde_json::from_str(&json)?;
         Ok(())
     }

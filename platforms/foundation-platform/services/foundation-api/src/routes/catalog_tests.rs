@@ -1,10 +1,9 @@
 use super::{
-    db_reference_marker_tile_enabled_from_vars, get_marker_tile, get_marker_tile_contract,
     industrial_complex_list_response, industrial_complex_response, list_complex_blueprints,
-    request_id_from_headers, ApiError, MarkerTilePath, MarkerTileQuery,
+    request_id_from_headers, ApiError,
 };
 use crate::state::AppState;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::Json;
 use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
@@ -43,106 +42,6 @@ fn request_id_from_headers_trims_empty_values() {
         request_id_from_headers(&headers),
         Some("rollback-req-1".to_owned())
     );
-}
-
-#[tokio::test]
-async fn marker_tile_contract_handler_exposes_pnu_anchor_pbf_contract() {
-    let Json(response) = get_marker_tile_contract().await;
-
-    assert_eq!(response.response_format, "mvt_pbf");
-    assert_eq!(response.position_source, "pnu_anchor");
-    assert!(response.bbox_marker_runtime_forbidden);
-    assert!(response.dropped_marker_success_forbidden);
-    assert_eq!(
-        response.launch_runtime_source,
-        "r2_cdn_vector_tile_manifest"
-    );
-    assert_eq!(
-        response.runtime_manifest_endpoint,
-        "/catalog/v1/vector-tiles/runtime-manifest"
-    );
-    assert!(response.db_reference_endpoint_launch_forbidden);
-    assert_eq!(
-        response.db_reference_endpoint_scope,
-        "diagnostics_bounded_proof_admin"
-    );
-    assert_eq!(response.aggregate_anchor_max_zoom, 11);
-    assert_eq!(response.exact_anchor_min_zoom, 12);
-    assert_eq!(
-        response.endpoint_template,
-        "/map/v1/marker-tiles/{layer}/{z}/{x}/{y}.pbf?filter_hash={hash}"
-    );
-    assert_eq!(response.supported_layers, vec!["parcel_anchor".to_owned()]);
-    assert_eq!(response.default_filter_hash, "all-active-v1");
-}
-
-#[test]
-fn db_reference_marker_tile_gate_is_closed_by_default_in_production() {
-    fn enabled(entries: &[(&str, &str)]) -> bool {
-        db_reference_marker_tile_enabled_from_vars(|key| {
-            entries
-                .iter()
-                .find(|(entry_key, _)| *entry_key == key)
-                .map(|(_, value)| (*value).to_owned())
-        })
-    }
-
-    assert!(!enabled(&[(
-        foundation_shared_kernel::settings::names::RUNTIME_ENV,
-        "production"
-    )]));
-    assert!(!enabled(&[(
-        foundation_shared_kernel::settings::names::RUNTIME_ENV,
-        "prod"
-    )]));
-    assert!(enabled(&[(
-        foundation_shared_kernel::settings::names::RUNTIME_ENV,
-        "development"
-    )]));
-    assert!(enabled(&[
-        (
-            foundation_shared_kernel::settings::names::RUNTIME_ENV,
-            "production"
-        ),
-        (
-            foundation_shared_kernel::settings::names::DB_MARKER_TILE_REFERENCE_ENABLED,
-            "true"
-        ),
-    ]));
-    assert!(!enabled(&[
-        (
-            foundation_shared_kernel::settings::names::RUNTIME_ENV,
-            "development"
-        ),
-        (
-            foundation_shared_kernel::settings::names::DB_MARKER_TILE_REFERENCE_ENABLED,
-            "false"
-        ),
-    ]));
-}
-
-#[tokio::test]
-async fn marker_tile_handler_rejects_unsupported_product_layer_before_db_read() {
-    let state = Arc::new(AppState::bootstrap_for_test().expect("bootstrap app state"));
-    let result = get_marker_tile(
-        State(state),
-        Path(MarkerTilePath {
-            layer: "listing".to_owned(),
-            z: 0,
-            x: 0,
-            y_pbf: "0.pbf".to_owned(),
-        }),
-        Query(MarkerTileQuery {
-            filter_hash: "all-active-v1".to_owned(),
-        }),
-    )
-    .await;
-
-    assert!(matches!(
-        result,
-        Err(ApiError::BadRequest(message))
-            if message.contains("unsupported marker tile layer")
-    ));
 }
 
 #[test]

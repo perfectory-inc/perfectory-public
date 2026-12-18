@@ -576,10 +576,6 @@ const AREAS: &[Area] = &[
                     },
                     LaneTarget::Test {
                         package: "catalog-infrastructure",
-                        test: "marker_tile_reads",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
                         test: "operator_action_ledger",
                     },
                     LaneTarget::Test {

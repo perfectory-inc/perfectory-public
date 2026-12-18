@@ -16,8 +16,7 @@ use crate::r2_command_support::{
     resolve_path, utc_now, write_json_file,
 };
 use crate::r2_layout::{
-    is_bronze_catalog_recovery_evidence_key, PARCEL_MARKER_ANCHOR_ARTIFACT_ROOT,
-    VECTOR_TILE_ARTIFACT_ROOT, VECTOR_TILE_MANIFEST_ROOT,
+    is_bronze_catalog_recovery_evidence_key, VECTOR_TILE_ARTIFACT_ROOT, VECTOR_TILE_MANIFEST_ROOT,
 };
 use foundation_shared_kernel::settings;
 
@@ -828,19 +827,16 @@ fn is_current_spatial_artifact(key: &str) -> bool {
     [
         VECTOR_TILE_ARTIFACT_ROOT,
         VECTOR_TILE_MANIFEST_ROOT,
-        PARCEL_MARKER_ANCHOR_ARTIFACT_ROOT,
         catalog_domain::STATIC_RELEASE_OBJECT_ROOT,
     ]
     .iter()
     .any(|root| has_path_root(key, root))
 }
 
+/// Every parcel marker anchor layout (`gold/parcel-marker-anchor-pbf/`, `-aggregate-pbf/`, `-runtime/`,
+/// `gold/parcel-marker-anchors/`): the pipeline that wrote them and its readers retired (root ADR-0413).
 fn is_legacy_spatial_artifact(key: &str) -> bool {
-    key.starts_with("gold/parcel-marker-anchor-pbf/")
-        || key.starts_with("gold/parcel-marker-anchor-aggregate-pbf/")
-        || key.starts_with("gold/parcel-marker-anchor-runtime/")
-        || (key.starts_with("gold/parcel-marker-anchors/")
-            && !has_path_root(key, PARCEL_MARKER_ANCHOR_ARTIFACT_ROOT))
+    key.starts_with("gold/parcel-marker-anchor")
 }
 
 fn has_path_root(key: &str, root: &str) -> bool {
@@ -1096,7 +1092,6 @@ mod tests {
         let canonical = [
             "gold/vector-tiles/artifacts/018f0000-0000-7000-8000-000000000001/manifest.json",
             "gold/vector-tiles/manifests/018f0000-0000-7000-8000-000000000002.json",
-            "gold/parcel-marker-anchors/artifacts/018f0000-0000-7000-8000-000000000003/manifest.json",
         ];
         for key in canonical {
             let classification = classify_key(key);
@@ -1110,6 +1105,7 @@ mod tests {
             "gold/parcel-marker-anchor-aggregate-pbf/legacy/manifest.json",
             "gold/parcel-marker-anchor-runtime/legacy/manifest.json",
             "gold/parcel-marker-anchors/legacy/manifest.json",
+            "gold/parcel-marker-anchors/artifacts/018f0000-0000-7000-8000-000000000003/manifest.json",
         ];
         for key in legacy {
             let classification = classify_key(key);

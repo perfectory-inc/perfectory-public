@@ -1,7 +1,6 @@
 //! axum 라우터 조립.
 
 use std::collections::BTreeMap;
-use std::path::Path as FsPath;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -242,14 +241,6 @@ fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route(
             "/catalog/v1/vector-tiles/runtime-manifest",
             get(catalog::get_vector_tile_runtime_manifest),
-        )
-        .route(
-            "/map/v1/marker-tiles/contract",
-            get(catalog::get_marker_tile_contract),
-        )
-        .route(
-            "/map/v1/marker-tiles/{layer}/{z}/{x}/{y_pbf}",
-            get(catalog::get_marker_tile),
         )
         .route(
             "/catalog/v1/map-edits/{unit}",
@@ -843,10 +834,6 @@ fn canonical_route_label(path: &str) -> String {
         ["catalog", "v1", "lakehouse", "batch-runs"] => {
             "/catalog/v1/lakehouse/batch-runs".to_owned()
         }
-        ["map", "v1", "marker-tiles", "contract"] => "/map/v1/marker-tiles/contract".to_owned(),
-        ["map", "v1", "marker-tiles", _, _, _, y_pbf] if is_pbf_tile_segment(y_pbf) => {
-            "/map/v1/marker-tiles/{layer}/{z}/{x}/{y}.pbf".to_owned()
-        }
         ["catalog", "v1", "map-edits", _] => "/catalog/v1/map-edits/{unit}".to_owned(),
         ["catalog", "v1", "parcels", _, "industry-assignments"] => {
             "/catalog/v1/parcels/{id}/industry-assignments".to_owned()
@@ -880,12 +867,6 @@ fn canonical_route_label(path: &str) -> String {
         }
         _ => path.to_owned(),
     }
-}
-
-fn is_pbf_tile_segment(segment: &str) -> bool {
-    FsPath::new(segment)
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("pbf"))
 }
 
 fn cors_layer_from_env() -> CorsLayer {

@@ -8,8 +8,7 @@ use std::collections::BTreeMap;
 
 use catalog_domain::{
     IndustrialComplexDevelopmentStage, IndustrialComplexKind, IndustrialComplexLotSalesStatus,
-    IndustrialComplexStatus, ALL_ACTIVE_MARKER_FILTER_HASH, PARCEL_ANCHOR_MARKER_TILE_LAYER,
-    PNU_ANCHOR_PBF_MARKER_TILE_CONTRACT,
+    IndustrialComplexStatus,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -696,77 +695,6 @@ pub struct ParcelIndustryAssignmentResponse {
     pub version: i64,
     /// UTC timestamp of the last canonical Catalog update.
     pub updated_at: DateTime<Utc>,
-}
-
-/// Public contract for PNU-anchor backed marker tile endpoints.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct MarkerTileContractResponse {
-    /// Wire response format for map-wide marker surfaces. Current value: `mvt_pbf`.
-    pub response_format: String,
-    /// Canonical source for marker positions. Current value: `pnu_anchor`.
-    pub position_source: String,
-    /// Public launch marker requests must not be based on arbitrary bbox inputs.
-    pub bbox_marker_runtime_forbidden: bool,
-    /// Successful marker responses must not silently drop eligible records.
-    pub dropped_marker_success_forbidden: bool,
-    /// Canonical launch runtime for static marker tiles.
-    pub launch_runtime_source: String,
-    /// Runtime manifest endpoint consumed before clients materialize tile URLs.
-    pub runtime_manifest_endpoint: String,
-    /// Database-backed reference endpoint must not be treated as the launch hot path.
-    pub db_reference_endpoint_launch_forbidden: bool,
-    /// Intended scope for the database-backed marker endpoint.
-    pub db_reference_endpoint_scope: String,
-    /// Highest zoom level served by aggregate anchor artifacts.
-    pub aggregate_anchor_max_zoom: u8,
-    /// Lowest zoom level where exact parcel anchors may be requested.
-    pub exact_anchor_min_zoom: u8,
-    /// Canonical marker tile endpoint shape.
-    pub endpoint_template: String,
-    /// Marker layers currently supported by the public tile endpoint.
-    pub supported_layers: Vec<String>,
-    /// Default filter identity for the supported anchor layer.
-    pub default_filter_hash: String,
-}
-
-impl MarkerTileContractResponse {
-    /// Returns the canonical PNU-anchor backed MVT/PBF marker tile contract.
-    #[must_use]
-    pub fn pnu_anchor_pbf() -> Self {
-        let contract = PNU_ANCHOR_PBF_MARKER_TILE_CONTRACT;
-        Self {
-            response_format: contract.response_format.to_owned(),
-            position_source: contract.position_source.to_owned(),
-            bbox_marker_runtime_forbidden: contract.bbox_marker_runtime_forbidden,
-            dropped_marker_success_forbidden: contract.dropped_marker_success_forbidden,
-            launch_runtime_source: contract.launch_runtime_source.to_owned(),
-            runtime_manifest_endpoint: contract.runtime_manifest_endpoint.to_owned(),
-            db_reference_endpoint_launch_forbidden: contract.db_reference_endpoint_launch_forbidden,
-            db_reference_endpoint_scope: contract.db_reference_endpoint_scope.to_owned(),
-            aggregate_anchor_max_zoom: contract.aggregate_anchor_max_zoom,
-            exact_anchor_min_zoom: contract.exact_anchor_min_zoom,
-            endpoint_template: contract.endpoint_template.to_owned(),
-            supported_layers: vec![PARCEL_ANCHOR_MARKER_TILE_LAYER.to_owned()],
-            default_filter_hash: ALL_ACTIVE_MARKER_FILTER_HASH.to_owned(),
-        }
-    }
-}
-
-/// Minimal marker feature metadata mirrored by PBF marker tile properties.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct MarkerTileFeatureResponse {
-    /// Product-owned object id or aggregate id.
-    pub id: String,
-    /// Parcel identity used to resolve the anchor.
-    pub pnu: String,
-    /// Stable marker kind for style selection.
-    pub kind: String,
-    /// Number of records represented by this feature.
-    pub count: u64,
-    /// Optional deterministic display priority.
-    pub rank: Option<u32>,
-    /// Opaque lookup reference for details.
-    pub detail_ref: String,
 }
 
 /// Foundation-owned v2 runtime manifest response.

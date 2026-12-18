@@ -74,10 +74,10 @@ async fn webhook_broadcaster_signs_event_body_with_timestamped_hmac() -> TestRes
         .ok_or("test timestamp must be valid")?;
     let event = EventEnvelope {
         event_id,
-        event_type: "catalog.parcel_marker_anchor.snapshot.published.v1".to_owned(),
+        event_type: "catalog.industrial_complex.gold_pointer.published.v1".to_owned(),
         payload: json!({
-            "type": "catalog.parcel_marker_anchor.snapshot.published.v1",
-            "anchor_snapshot_id": "anchor-snapshot-20260528T120000Z"
+            "type": "catalog.industrial_complex.gold_pointer.published.v1",
+            "complex_id": "ic-001"
         }),
         occurred_at,
         scope: OutboxScope::Catalog,

@@ -13,15 +13,6 @@
   },
   "public_routes": [
     {
-      "id": "foundation_platform.public.marker_tile_contract",
-      "method": "GET",
-      "path": "/map/v1/marker-tiles/contract",
-      "handler": "catalog::get_marker_tile_contract",
-      "exposure": "public_contract",
-      "runtime_launch_allowed": true,
-      "edge_policy_required": true
-    },
-    {
       "id": "foundation_platform.public.runtime_manifest_v2",
       "method": "GET",
       "path": "/catalog/v1/vector-tiles/runtime-manifest",
@@ -37,29 +28,14 @@
       "activation_gate": "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED"
     }
   ],
-  "diagnostic_reference_routes": [
-    {
-      "id": "foundation_platform.diagnostic.marker_tile_db_reference",
-      "method": "GET",
-      "path": "/map/v1/marker-tiles/:layer/:z/:x/:y_pbf",
-      "canonical_metric_path": "/map/v1/marker-tiles/:layer/:z/:x/:y.pbf",
-      "handler": "catalog::get_marker_tile",
-      "scope": "diagnostics_bounded_proof_admin",
-      "runtime_launch_allowed": false,
-      "production_default_enabled": false,
-      "local_default_enabled": true,
-      "env_override": "FOUNDATION_PLATFORM_DB_MARKER_TILE_REFERENCE_ENABLED",
-      "adr": "docs/adr/0008-pnu-anchor-pbf-marker-tile-contract.md"
-    }
-  ],
+  "diagnostic_reference_routes": [],
   "service_identity_policies": [
     {
       "id": "foundation_platform.consumer.gongzzang_catalog_reads",
       "consumer": "gongzzang",
       "provider": "foundation-platform",
       "allowed_surfaces": [
-        "/catalog/v1/vector-tiles/runtime-manifest",
-        "/map/v1/marker-tiles/contract"
+        "/catalog/v1/vector-tiles/runtime-manifest"
       ],
       "allowed_service_surfaces": [],
       "enforcement": {
@@ -183,7 +159,6 @@
       "provider": "foundation-platform",
       "allowed_surfaces": [
         "/catalog/v1/vector-tiles/runtime-manifest",
-        "/map/v1/marker-tiles/contract",
         "/catalog/v1/complexes/:id/blueprints"
       ],
       "allowed_service_surfaces": [],
