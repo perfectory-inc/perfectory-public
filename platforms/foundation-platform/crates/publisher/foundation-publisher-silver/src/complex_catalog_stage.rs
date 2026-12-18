@@ -64,6 +64,9 @@ const SILVER_COLUMNS: &[&str] = &[
     "development_method_raw",
     "development_purpose_raw",
     "invited_industries_raw",
+    "hierarchy_level",
+    "parent_official_complex_code",
+    "parent_method",
     "source_snapshot_id",
 ];
 

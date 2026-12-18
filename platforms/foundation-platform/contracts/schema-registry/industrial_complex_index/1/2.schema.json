@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_index major 1 revision 1",
+  "title": "foundation-platform.industrial_complex_index major 1 revision 2",
   "description": "Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge (root ADR-0456), complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -86,6 +86,32 @@
               "string",
               "null"
             ]
+          },
+          "hierarchy_level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "ILIS's level of the complex in its tree (sub_dan): 0 a complex, 1 or 2 a part of one. A list counts and sums level 0 or null only, so a complex and its parts are not counted twice."
+          },
+          "parent_official_complex_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The official code of the complex this one is a part of; null when it is a complex or its parent is not known."
+          },
+          "parent_method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "official",
+              "inferred_code_scheme",
+              null
+            ],
+            "description": "How the parent is known: official (ILIS states it) or inferred_code_scheme (a level-1 code's first five characters and 0, a complex ILIS lists at level 0). An official value replaces an inferred one when ILIS states it (root ADR-0329)."
           },
           "profile_object_key": {
             "type": "string"

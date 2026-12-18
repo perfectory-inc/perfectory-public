@@ -95,7 +95,7 @@ const VALID_SUMMARY_JSON: &str = r#"{
             "invalid_checksum_count": 0,
             "invalid_region_code_count": 0
         },
-        "column_count": 35,
+        "column_count": 38,
         "columns": [
             "complex_id",
             "official_complex_code",
@@ -126,6 +126,9 @@ const VALID_SUMMARY_JSON: &str = r#"{
             "development_method_raw",
             "development_purpose_raw",
             "invited_industries_raw",
+            "hierarchy_level",
+            "parent_official_complex_code",
+            "parent_method",
             "source_record_id",
             "source_snapshot_id",
             "valid_from_utc",

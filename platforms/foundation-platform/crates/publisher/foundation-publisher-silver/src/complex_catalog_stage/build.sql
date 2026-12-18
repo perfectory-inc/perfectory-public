@@ -61,7 +61,9 @@ SELECT *,
          'designation_basis_law_raw': designation_basis_law_raw,
          'development_method_raw': development_method_raw,
          'development_purpose_raw': development_purpose_raw,
-         'invited_industries_raw': invited_industries_raw, 'calculated_area_sqm': calculated_area_sqm,
+         'invited_industries_raw': invited_industries_raw, 'hierarchy_level': hierarchy_level,
+         'parent_official_complex_code': parent_official_complex_code, 'parent_method': parent_method,
+         'calculated_area_sqm': calculated_area_sqm,
          'parcel_count': parcel_count, 'boundary_object_key': boundary_object_key})::VARCHAR) AS row_digest
 FROM (
   SELECT c.complex_id, c.official_complex_code, c.complex_name AS name, c.complex_kind AS kind, c.status,
@@ -76,6 +78,7 @@ FROM (
          c.lot_sales_status, c.lot_sales_status_raw, c.business_period_raw,
          c.business_period_start_month, c.business_period_end_month, c.designation_basis_law_raw,
          c.development_method_raw, c.development_purpose_raw, c.invited_industries_raw,
+         c.hierarchy_level, c.parent_official_complex_code, c.parent_method,
          -- The Spark job's constants: no calculated area, no parcel count, no boundary artifact (the
          -- served table holds none on any of its 1,442 rows, 2026-11-22).
          CAST(NULL AS DECIMAL(18, 2)) AS calculated_area_sqm, CAST(0 AS BIGINT) AS parcel_count,

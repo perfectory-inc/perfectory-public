@@ -29,6 +29,9 @@ pub mod industrial_complex_boundary_silver_plan;
 /// Bronze JSONL normalization helpers for the industrial-complex profile source.
 pub mod industrial_complex_bronze_raw_plan;
 
+/// Where an industrial complex sits in ILIS's tree: its level and its parent.
+pub mod industrial_complex_hierarchy_plan;
+
 /// Silver handoff helpers for canonical industrial-complex rows.
 pub mod industrial_complex_silver_plan;
 
@@ -121,6 +124,9 @@ pub use industrial_complex_bronze_raw_plan::{
     IndustrialComplexBronzeRawPlanError, IndustrialComplexBronzeRawRow,
     IndustrialComplexBronzeRawRowsInput, IndustrialComplexBronzeSourceRecord,
     INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
+};
+pub use industrial_complex_hierarchy_plan::{
+    resolve_complex_hierarchy, ComplexHierarchy, ParentMethod, SourceHierarchyRecord,
 };
 pub use industrial_complex_silver_plan::{
     build_industrial_complex_silver_handoff, normalize_industrial_complex_silver_rows,

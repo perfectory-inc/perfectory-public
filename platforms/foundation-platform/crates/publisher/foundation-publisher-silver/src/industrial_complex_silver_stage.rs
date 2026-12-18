@@ -24,7 +24,8 @@ use lakehouse_domain::{
     industrial_complex_jsonl_transport::{
         bronze_industrial_complexes_raw_jsonl_columns,
         INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES, INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,
-        INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES, INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
+        INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
+        INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES, INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
     },
     LakehouseTableContract,
 };
@@ -58,6 +59,17 @@ pub struct StagedComplexes {
     /// Of those, the complexes that are new or whose content changed: what is appended.
     pub changed: u64,
 }
+
+/// The acceptance gate a complex's area against its parts' is judged by.
+pub const PARTS_GATE: &str = "industrial_complex_parts_add_up";
+
+/// Per complex with parts: its code, whether its area is not its parts' sum, where every one states
+/// an area (the gate's measure).
+const PARTS_SQL: &str = "SELECT p.official_complex_code, \
+       count(c.official_area_sqm) = count(*) AND p.official_area_sqm IS NOT NULL \
+         AND p.official_area_sqm <> sum(c.official_area_sqm) AS mismatched \
+     FROM complex_rows c JOIN complex_rows p ON p.official_complex_code = c.parent_official_complex_code \
+     GROUP BY p.official_complex_code, p.official_area_sqm ORDER BY 1";
 
 /// The stage relation of the complexes [`stage_export`] found new or changed: what the pass adds.
 pub const CHANGED_ROWS: &str = "complex_rows_changed";
@@ -98,6 +110,7 @@ pub fn checksum_sql(contract: &LakehouseTableContract) -> anyhow::Result<String>
             // An instant as UTC text: the cast to a plain timestamp is UTC without ICU.
             "timestamp" => format!("strftime(CAST(\"{name}\" AS TIMESTAMP), '%Y-%m-%dT%H:%M:%SZ')"),
             decimal if decimal.starts_with("decimal(") => format!("CAST(\"{name}\" AS VARCHAR)"),
+            "int" => format!("CAST(\"{name}\" AS VARCHAR)"),
             other => bail!("{name}: a {other} column has no checksum text"),
         };
         fields.push(format!("\"{name}\" := CAST({text} AS VARCHAR)"));
@@ -187,6 +200,15 @@ fn gates(contract: &LakehouseTableContract) -> Vec<(String, String)> {
                 false,
             ),
             "development_stage is outside the allowed domain".to_owned(),
+        ),
+        (
+            format!(
+                "{} OR (parent_official_complex_code IS NULL) <> (parent_method IS NULL) \
+                 OR parent_official_complex_code = official_complex_code \
+                 OR hierarchy_level < 0 OR hierarchy_level > 9",
+                domain("parent_method", INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES, false)
+            ),
+            "parent_method is outside the allowed domain, or the tree breaks its rules: a parent and how it is known are stated together, a complex is not its own parent, and a level is one digit".to_owned(),
         ),
         (
             "development_progress_percent IS NOT NULL AND (development_progress_percent < 0 OR development_progress_percent > 100)".to_owned(),
@@ -363,6 +385,7 @@ pub fn stage_export(
         .execute_batch(&ROWS_SQL.replace("{checksum}", &checksum_sql(contract)?))
         .context("DuckDB could not build the rows of the export")?;
     refuse_invalid(connection, contract)?;
+    judge_parts(connection)?;
 
     let compared = contract
         .columns
@@ -396,6 +419,40 @@ pub fn stage_export(
     let (rows, changed) = (count("complex_rows")?, count(CHANGED_ROWS)?);
     ensure!(rows > 0, "the export holds no complex");
     Ok(StagedComplexes { rows, changed })
+}
+
+/// Reports the export's verdict of [`PARTS_GATE`]: a complex whose area is not its parts' sum
+/// fails the table's check (a warning: the rows load as built), with up to five of their codes.
+///
+/// # Errors
+/// The counts cannot be read, the gate's bound is unreadable, or the verdict is not reported.
+#[allow(clippy::cast_precision_loss)] // complex counts far below 2^52
+fn judge_parts(connection: &Connection) -> anyhow::Result<()> {
+    let bound =
+        foundation_publisher_core::acceptance_gates::threshold(PARTS_GATE, "mismatched_complexes")?;
+    let families: Vec<(String, bool)> = connection
+        .prepare(PARTS_SQL)?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mismatched: Vec<&str> = families
+        .iter()
+        .filter(|(_, off)| *off)
+        .map(|(code, _)| code.as_str())
+        .collect();
+    foundation_publisher_core::pipes::gate_verdict(
+        PARTS_GATE,
+        TABLE.as_str(),
+        bound.admits(mismatched.len() as f64),
+        [
+            ("with_parts".to_owned(), serde_json::json!(families.len())),
+            ("mismatched".to_owned(), serde_json::json!(mismatched.len())),
+            (
+                "sample".to_owned(),
+                serde_json::json!(mismatched.iter().take(5).collect::<Vec<_>>()),
+            ),
+            ("bound".to_owned(), serde_json::json!(bound.to_string())),
+        ],
+    )
 }
 
 #[cfg(test)]

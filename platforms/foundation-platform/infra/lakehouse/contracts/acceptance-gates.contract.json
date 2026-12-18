@@ -656,6 +656,38 @@
           }
         }
       }
+    },
+    {
+      "id": "industrial_complex_parts_add_up",
+      "name": "An industrial complex's area is the sum of its parts'",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "consistency",
+      "severity": "warning",
+      "description": "Of an industrial-complex export's complexes that ILIS lists parts of (silver.industrial_complex.parent_official_complex_code, official or inferred from the code scheme), those whose official area differs from the sum of their parts' official areas, counted where the complex and every part state an area. The Silver load judges every export over all its complexes, before it stages anything.",
+      "businessImpact": "The Dagster asset check fails (WARN, not blocking: the rows load as built) and is the lane's incident, so a part the code-scheme rule gave the wrong complex, or a tree ILIS changed, is said where the tree is loaded and not found by a list that counts a complex twice.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0329-official-evidence-supersedes-a-recorded-inference-automatically.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_silver_stage.rs"
+        ],
+        "tables": [
+          "silver.industrial_complex"
+        ],
+        "thresholds": {
+          "mismatched_complexes": {
+            "measure": "complexes of one export whose official area is not the sum of their parts' official areas",
+            "mustBeLessOrEqualTo": 0,
+            "unit": "complexes",
+            "reason": "Measured 2026-12-18 on ILIS's public list (1,481 complexes, sub_dan 0: 1,378, 1: 87, 2: 16): each of the 38 complexes with level-1 parts states exactly the sum of their areas, and the served index (gold snapshot 5815749345082223734) agrees on all 38. Any one off is a part under the wrong complex or a tree that changed, and both are worth a look."
+          }
+        }
+      }
     }
   ]
 }

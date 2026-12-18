@@ -360,6 +360,15 @@ fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
     *metrics.entry(name.to_owned()).or_insert(0) += 1;
 }
 
+/// The columns the handoff always leaves null: the row is current, and the Catalog aggregate holds
+/// no ILIS tree (only the profile load states one).
+const NULL_COLUMNS: [&str; 4] = [
+    "valid_to_utc",
+    "hierarchy_level",
+    "parent_official_complex_code",
+    "parent_method",
+];
+
 /// Renders one row as the JSON object a `silver.industrial_complex` writer consumes.
 ///
 /// Written as a name/value table rather than a run of `insert` calls so the emitted key set is
@@ -369,7 +378,7 @@ fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
 fn row_to_json_value(row: &IndustrialComplexSilverRow) -> JsonValue {
     let required = |value: &String| JsonValue::String(value.clone());
     let optional = optional_string_json;
-    let entries: [(&str, JsonValue); 35] = [
+    let entries: [(&str, JsonValue); 34] = [
         ("complex_id", required(&row.complex_id)),
         (
             "official_complex_code",
@@ -454,7 +463,6 @@ fn row_to_json_value(row: &IndustrialComplexSilverRow) -> JsonValue {
             "valid_from_utc",
             JsonValue::String(timestamp_json(row.valid_from_utc)),
         ),
-        ("valid_to_utc", JsonValue::Null),
         (
             "ingested_at_utc",
             JsonValue::String(timestamp_json(row.ingested_at_utc)),
@@ -464,6 +472,7 @@ fn row_to_json_value(row: &IndustrialComplexSilverRow) -> JsonValue {
     JsonValue::Object(
         entries
             .into_iter()
+            .chain(NULL_COLUMNS.map(|name| (name, JsonValue::Null)))
             .map(|(name, value)| (name.to_owned(), value))
             .collect::<JsonMap<_, _>>(),
     )

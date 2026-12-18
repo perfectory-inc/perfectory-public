@@ -79,6 +79,9 @@ fn the_rows_are_read_as_the_spark_frame_read_them() -> anyhow::Result<()> {
     assert_eq!(plain["valid_to_utc"], Value::Null);
     assert_eq!(plain["valid_from_utc"], "2099-01-01 00:00:00");
     assert_eq!(plain["ingested_at_utc"], "2099-01-03 04:05:06");
+    assert_eq!(plain["hierarchy_level"], 1);
+    assert_eq!(plain["parent_official_complex_code"], "999990");
+    assert_eq!(plain["parent_method"], "inferred_code_scheme");
 
     let padded = &rows[1];
     // Spark's `trim` before the id seed: the id is the trimmed code's.
@@ -209,6 +212,19 @@ fn the_spark_refusals_hold_before_anything_is_staged() -> anyhow::Result<()> {
             "present together",
         ),
         (
+            with(&[("parent_method", "guessed".into())]),
+            "parent_method is outside",
+        ),
+        (with(&[("parent_method", Value::Null)]), "stated together"),
+        (
+            with(&[("parent_official_complex_code", "99999A".into())]),
+            "not its own parent",
+        ),
+        (
+            with(&[("hierarchy_level", 10.into())]),
+            "a level is one digit",
+        ),
+        (
             with(&[("complex_id", "not-a-uuid".into())]),
             "complex_id must be a lowercase UUID",
         ),
@@ -240,4 +256,34 @@ fn the_spark_refusals_hold_before_anything_is_staged() -> anyhow::Result<()> {
         .context("a line without a transport column was not refused")?;
     assert!(message.contains("missing the column developer_name"));
     Ok(())
+}
+
+#[test]
+fn a_complex_whose_area_is_not_its_parts_sum_is_named() -> anyhow::Result<()> {
+    let connection = duckdb::Connection::open_in_memory()?;
+    connection.execute_batch(
+        "CREATE TABLE complex_rows (official_complex_code VARCHAR, \
+           parent_official_complex_code VARCHAR, official_area_sqm DECIMAL(18, 2)); \
+         INSERT INTO complex_rows VALUES \
+           ('999990', NULL, 30.00), ('999991', '999990', 10.00), ('999992', '999990', 20.00), \
+           ('999980', NULL, 30.00), ('999981', '999980', 10.00), ('999982', '999980', 10.00), \
+           ('999970', NULL, 30.00), ('999971', '999970', NULL), \
+           ('999960', NULL, NULL), ('999961', '999960', 10.00), ('999950', NULL, 5.00);",
+    )?;
+    let families: Vec<(String, bool)> = connection
+        .prepare(super::PARTS_SQL)?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    // Only the complex whose stated parts do not add up; a missing area judges nothing.
+    assert_eq!(
+        families,
+        [
+            ("999960".to_owned(), false),
+            ("999970".to_owned(), false),
+            ("999980".to_owned(), true),
+            ("999990".to_owned(), false),
+        ]
+    );
+    // The gate list names the table for the gate, so the verdict is the table's check.
+    super::judge_parts(&connection)
 }

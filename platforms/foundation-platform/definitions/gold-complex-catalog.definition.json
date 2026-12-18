@@ -85,10 +85,10 @@
       },
       "revision": {
         "major": 1,
-        "revision": 1,
+        "revision": 2,
         "schema_version": "foundation-platform.industrial_complex_index.v1",
-        "decision": "docs/adr/0456-industrial-complexes-are-served-from-the-catalog-edge-as-one-index-and-per-complex-profiles.md",
-        "reason": "the first document: every complex's list fields and the key of its current profile, so the list and the panel read the parcel edge and not a product API's copy"
+        "decision": "docs/adr/0329-official-evidence-supersedes-a-recorded-inference-automatically.md",
+        "reason": "hierarchy_level, parent_official_complex_code and parent_method, optional: where the complex sits in ILIS's tree and how its parent is known (official, or inferred from the code scheme until ILIS states it, root ADR-0329), so the list counts and sums the complexes of level 0 and not a complex and its parts twice"
       },
       "consumers": [
         {
@@ -147,6 +147,10 @@
             {
               "path": "complexes[].official_area_sqm",
               "required": false
+            },
+            {
+              "path": "complexes[].hierarchy_level",
+              "required": false
             }
           ]
         }
@@ -163,10 +167,10 @@
       },
       "revision": {
         "major": 1,
-        "revision": 2,
+        "revision": 3,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "decision": "docs/adr/0477-foundation-hands-intelligence-documents-and-place-ids-and-takes-back-cited-facts-in-tables-only-intelligence-writes.md",
-        "reason": "document_facts, optional: the facts the complex's notice attachments state that foundation admits for the panel (gold.complex_document_facts), each with its notice and page, so the panel shows them labelled AI 추출 with their source (root ADR-0477 §5)"
+        "decision": "docs/adr/0329-official-evidence-supersedes-a-recorded-inference-automatically.md",
+        "reason": "attributes.hierarchy_level, attributes.parent_official_complex_code and attributes.parent_method, optional: the Gold row's place in ILIS's tree and how its parent is known (official, or inferred from the code scheme until ILIS states it, root ADR-0329)"
       },
       "consumers": [
         {

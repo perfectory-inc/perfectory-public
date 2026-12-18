@@ -24,6 +24,8 @@ use lakehouse_domain::{
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use thiserror::Error;
 
+use crate::industrial_complex_hierarchy_plan::ComplexHierarchy;
+
 /// Number of unresolved complex codes named in a [`IndustrialComplexBronzeRawPlanError`] message.
 const MISSING_ADDRESS_SAMPLE_LIMIT: usize = 5;
 
@@ -371,10 +373,12 @@ impl IndustrialComplexAddress {
     }
 }
 
-/// Injected `official_complex_code` to [`IndustrialComplexAddress`] resolution.
+/// Injected `official_complex_code` to [`IndustrialComplexAddress`] resolution, with what the same
+/// ILIS source says of each complex's place in its tree.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct IndustrialComplexAddressBook {
     entries: BTreeMap<String, IndustrialComplexAddress>,
+    hierarchy: BTreeMap<String, ComplexHierarchy>,
 }
 
 impl IndustrialComplexAddressBook {
@@ -406,6 +410,18 @@ impl IndustrialComplexAddressBook {
     #[must_use]
     pub fn get(&self, official_complex_code: &str) -> Option<&IndustrialComplexAddress> {
         self.entries.get(official_complex_code)
+    }
+
+    /// Records one complex's place in the tree; a later record for the same code replaces it.
+    pub fn insert_hierarchy(&mut self, official_complex_code: &str, hierarchy: ComplexHierarchy) {
+        self.hierarchy
+            .insert(official_complex_code.trim().to_owned(), hierarchy);
+    }
+
+    /// Returns one complex's place in the tree, or `None` when the source said nothing of it.
+    #[must_use]
+    pub fn hierarchy(&self, official_complex_code: &str) -> Option<&ComplexHierarchy> {
+        self.hierarchy.get(official_complex_code)
     }
 
     /// Returns the number of resolutions.
@@ -534,6 +550,8 @@ pub struct IndustrialComplexBronzeRawRow {
     pub development_purpose_raw: Option<String>,
     /// Industry types the complex set out to attract, verbatim.
     pub invited_industries_raw: Option<String>,
+    /// Where the complex sits in ILIS's tree; empty when ILIS said nothing of it.
+    pub hierarchy: ComplexHierarchy,
     /// Stable lineage id pointing at the Bronze object and the source row key.
     pub source_record_id: String,
     /// Source-snapshot lineage id derived from the source slug and snapshot month.
@@ -628,11 +646,17 @@ pub fn normalize_industrial_complex_bronze_raw_rows(
                 sample: official_complex_code.clone(),
             })?
             .clone();
+        let hierarchy = input
+            .addresses
+            .hierarchy(official_complex_code.as_str())
+            .cloned()
+            .unwrap_or_default();
 
         rows.push(normalize_one_row(
             record,
             official_complex_code,
             address,
+            hierarchy,
             &RowLineage {
                 bronze_object_key: bronze_object_key.as_str(),
                 source_snapshot_id: source_snapshot_id.as_str(),
@@ -657,6 +681,7 @@ fn normalize_one_row(
     record: &IndustrialComplexBronzeSourceRecord,
     official_complex_code: String,
     address: IndustrialComplexAddress,
+    hierarchy: ComplexHierarchy,
     lineage: &RowLineage<'_>,
 ) -> Result<IndustrialComplexBronzeRawRow, IndustrialComplexBronzeRawPlanError> {
     // Parsed once and destructured, so the two derived columns cannot come from two different
@@ -744,6 +769,7 @@ fn normalize_one_row(
         development_method_raw: optional_text(record.development_method_raw.as_deref()),
         development_purpose_raw: optional_text(record.development_purpose_raw.as_deref()),
         invited_industries_raw: optional_text(record.invited_industries_raw.as_deref()),
+        hierarchy,
         source_snapshot_id: lineage.source_snapshot_id.to_owned(),
         valid_from_utc: lineage.valid_from_utc,
         ingested_at_utc: lineage.ingested_at_utc,
@@ -810,6 +836,16 @@ fn column_value(row: &IndustrialComplexBronzeRawRow, column: &str) -> Option<Jso
         "development_method_raw" => optional_string_json(row.development_method_raw.as_ref()),
         "development_purpose_raw" => optional_string_json(row.development_purpose_raw.as_ref()),
         "invited_industries_raw" => optional_string_json(row.invited_industries_raw.as_ref()),
+        "hierarchy_level" => row.hierarchy.level.map_or(JsonValue::Null, JsonValue::from),
+        "parent_official_complex_code" => {
+            optional_str_json(row.hierarchy.parent.as_ref().map(|(code, _)| code.as_str()))
+        }
+        "parent_method" => optional_str_json(
+            row.hierarchy
+                .parent
+                .as_ref()
+                .map(|(_, method)| method.wire_name()),
+        ),
         "source_record_id" => JsonValue::String(row.source_record_id.clone()),
         "source_snapshot_id" => JsonValue::String(row.source_snapshot_id.clone()),
         "valid_from_utc" => JsonValue::String(timestamp_json(row.valid_from_utc)),

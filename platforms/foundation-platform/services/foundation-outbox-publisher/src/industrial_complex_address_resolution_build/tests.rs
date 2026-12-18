@@ -1,15 +1,15 @@
-use super::{json_text, read_source_notices, write_resolution_jsonl};
+use super::{hierarchy_record, json_text, read_source_notices, write_resolution_jsonl};
 
 use std::{env, fs, path::PathBuf};
 
 use lakehouse_application::{
-    resolve_industrial_complex_addresses, IndustrialComplexAddressGranularity,
-    IndustrialComplexAddressResolutionError, IndustrialComplexAddressResolutionInput,
-    ResolutionTier, ResolvedAdministrativeCode, ResolvedComplexAddress, SourceComplexRecord,
-    SourceNoticeRecord,
+    resolve_complex_hierarchy, resolve_industrial_complex_addresses, ComplexHierarchy,
+    IndustrialComplexAddressGranularity, IndustrialComplexAddressResolutionError,
+    IndustrialComplexAddressResolutionInput, ParentMethod, ResolutionTier,
+    ResolvedAdministrativeCode, ResolvedComplexAddress, SourceComplexRecord, SourceNoticeRecord,
 };
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 const COMPLEX_DATASET: &str = "industrylandorkr__industrial_complex_list";
@@ -467,7 +467,7 @@ fn codeless_line() -> ResolvedComplexAddress {
 fn the_written_resolution_carries_the_granularity_and_the_tier() -> anyhow::Result<()> {
     let path = temp_path("industrial-complex-address-resolution").join("addresses.jsonl");
 
-    write_resolution_jsonl(&path, &[resolved_line()])?;
+    write_resolution_jsonl(&path, &[resolved_line()], &BTreeMap::new())?;
 
     let written = fs::read_to_string(&path)?;
     let line = serde_json::from_str::<serde_json::Value>(written.trim())?;
@@ -491,7 +491,7 @@ fn the_written_resolution_carries_the_granularity_and_the_tier() -> anyhow::Resu
 fn a_resolution_without_a_code_omits_both_code_keys() -> anyhow::Result<()> {
     let path = temp_path("industrial-complex-address-resolution-codeless").join("addresses.jsonl");
 
-    write_resolution_jsonl(&path, &[codeless_line()])?;
+    write_resolution_jsonl(&path, &[codeless_line()], &BTreeMap::new())?;
 
     let written = fs::read_to_string(&path)?;
     let line = serde_json::from_str::<serde_json::Value>(written.trim())?;
@@ -511,10 +511,10 @@ fn a_resolution_without_a_code_omits_both_code_keys() -> anyhow::Result<()> {
 #[test]
 fn an_existing_resolution_is_never_overwritten() -> anyhow::Result<()> {
     let path = temp_path("industrial-complex-address-resolution-append-only").join("a.jsonl");
-    write_resolution_jsonl(&path, &[resolved_line()])?;
+    write_resolution_jsonl(&path, &[resolved_line()], &BTreeMap::new())?;
     let first = fs::read_to_string(&path)?;
 
-    let error = write_resolution_jsonl(&path, &[resolved_line()])
+    let error = write_resolution_jsonl(&path, &[resolved_line()], &BTreeMap::new())
         .expect_err("a rerun must not replace the resolution");
 
     assert!(format!("{error:#}").contains("append-only"), "{error:#}");
@@ -527,9 +527,77 @@ fn an_existing_resolution_is_never_overwritten() -> anyhow::Result<()> {
 fn an_empty_resolution_is_not_written_at_all() {
     let path = temp_path("industrial-complex-address-resolution-empty").join("a.jsonl");
 
-    let error =
-        write_resolution_jsonl(&path, &[]).expect_err("an empty resolution must not be written");
+    let error = write_resolution_jsonl(&path, &[], &BTreeMap::new())
+        .expect_err("an empty resolution must not be written");
 
     assert!(format!("{error:#}").contains("zero addresses"), "{error:#}");
     assert!(!path.exists());
+}
+
+/// ILIS's list row states the level (`sub_dan`) and leaves the parent (`danji_up_cd`) empty; the
+/// part's parent is then the marked inference, and a level-2 row stays without one.
+#[test]
+fn the_list_rows_level_and_empty_parent_read_as_the_tree() {
+    let rows = [
+        json!({"danji_cd": "999990", "sub_dan": "0", "danji_up_cd": null}),
+        json!({"danji_cd": "999991", "sub_dan": "1", "danji_up_cd": null}),
+        json!({"danji_cd": "99999A", "sub_dan": "2", "danji_up_cd": ""}),
+        json!({"sub_dan": "1"}),
+    ];
+    let records = rows.iter().filter_map(hierarchy_record).collect::<Vec<_>>();
+    assert_eq!(records.len(), 3, "a row without danji_cd joins nothing");
+    let tree = resolve_complex_hierarchy(&records);
+    assert_eq!(
+        tree["999991"].parent,
+        Some(("999990".to_owned(), ParentMethod::InferredCodeScheme))
+    );
+    assert_eq!(
+        tree["99999A"],
+        ComplexHierarchy {
+            level: Some(2),
+            parent: None
+        }
+    );
+}
+
+#[test]
+fn the_written_resolution_carries_the_tree_only_where_stated() -> anyhow::Result<()> {
+    let path = temp_path("industrial-complex-address-resolution-tree").join("addresses.jsonl");
+    let mut tree = BTreeMap::new();
+    tree.insert(
+        "111010".to_owned(),
+        ComplexHierarchy {
+            level: Some(1),
+            parent: Some(("999990".to_owned(), ParentMethod::InferredCodeScheme)),
+        },
+    );
+    tree.insert(
+        "446400".to_owned(),
+        ComplexHierarchy {
+            level: Some(0),
+            parent: None,
+        },
+    );
+
+    write_resolution_jsonl(&path, &[resolved_line(), codeless_line()], &tree)?;
+
+    let written = fs::read_to_string(&path)?;
+    let lines = written
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(lines[0]["hierarchy_level"], 1);
+    assert_eq!(lines[0]["parent_official_complex_code"], "999990");
+    assert_eq!(lines[0]["parent_method"], "inferred_code_scheme");
+    assert_eq!(lines[1]["hierarchy_level"], 0);
+    let codeless = lines[1]
+        .as_object()
+        .expect("a resolution line is an object");
+    assert!(
+        !codeless.contains_key("parent_official_complex_code"),
+        "{written}"
+    );
+    assert!(!codeless.contains_key("parent_method"), "{written}");
+    fs::remove_dir_all(path.parent().expect("parent"))?;
+    Ok(())
 }

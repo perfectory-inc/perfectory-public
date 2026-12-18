@@ -4224,6 +4224,21 @@
           "required": false
         },
         {
+          "name": "hierarchy_level",
+          "logical_type": "int",
+          "required": false
+        },
+        {
+          "name": "parent_official_complex_code",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "parent_method",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "source_record_id",
           "logical_type": "string",
           "required": true
@@ -6549,6 +6564,21 @@
         },
         {
           "name": "invited_industries_raw",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "hierarchy_level",
+          "logical_type": "int",
+          "required": false
+        },
+        {
+          "name": "parent_official_complex_code",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "parent_method",
           "logical_type": "string",
           "required": false
         },
@@ -10379,6 +10409,21 @@
         },
         {
           "name": "invited_industries_raw",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "hierarchy_level",
+          "logical_type": "int",
+          "required": false
+        },
+        {
+          "name": "parent_official_complex_code",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "parent_method",
           "logical_type": "string",
           "required": false
         },
@@ -25548,6 +25593,9 @@
         "development_method_raw",
         "development_purpose_raw",
         "invited_industries_raw",
+        "hierarchy_level",
+        "parent_official_complex_code",
+        "parent_method",
         "source_record_id",
         "source_snapshot_id",
         "valid_from_utc",
@@ -25581,6 +25629,10 @@
         "planned",
         "in_progress",
         "completed"
+      ],
+      "parent_method": [
+        "official",
+        "inferred_code_scheme"
       ]
     }
   }
