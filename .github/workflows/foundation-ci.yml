@@ -890,10 +890,8 @@ jobs:
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'dagster-aws') }}
     name: AWS Dagster tests
     runs-on: ubuntu-24.04
-    # Installs the AWS code location's hashed lock into its Python base (about a minute), runs its tests, then `dg check
-    # defs` and the definitions diff against the base (two more location loads, added 2026-12-18). On main 2026-12-18
-    # the whole took 13.4-14.2 min when it passed and ran into the old 15 min limit on 8 of 10 runs.
-    timeout-minutes: 30
+    # Installs the AWS code location's hashed lock into its Python base (about a minute) and runs its tests.
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
