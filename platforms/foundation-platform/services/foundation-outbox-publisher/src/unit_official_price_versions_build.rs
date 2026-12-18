@@ -27,6 +27,7 @@
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
 use anyhow::Context;
+use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{sql_path, DuckDbParquetStage, LakehouseRead},
     remote_lakehouse_job::{append_release, CompareRelease, CompareTarget, ReleaseAppend},
@@ -78,6 +79,27 @@ fn plan(prices: &BTreeSet<String>, units: &BTreeSet<String>, held: &BTreeSet<Str
         plan.compose.push(vintage.clone());
     }
     plan
+}
+
+/// The vintages a run takes as held: `held`, the table's, less its newest when a new code version
+/// (`rebuild`) owes it again (`recorded`, the objects `main` records, lacks it under that version).
+/// Only the newest is composed again: an older edition is history, and a release older than a held
+/// edition is refused (versions are appended in edition order), so the new code rebuilds the
+/// newest and every vintage after it.
+fn held_under(
+    mut held: BTreeSet<String>,
+    recorded: &BTreeSet<String>,
+    rebuild: Option<&str>,
+) -> BTreeSet<String> {
+    if let Some(newest) = held.last().cloned() {
+        let object = vintage_object(&newest);
+        if rebuild.is_some()
+            && code_change::owed(recorded, std::iter::once(object.as_str()), rebuild)
+        {
+            held.remove(&newest);
+        }
+    }
+    held
 }
 
 /// The snapshot `table` is read at (`IcebergRestCatalog::load_input_pin`: a compaction moves
@@ -226,10 +248,19 @@ async fn build(one: bool) -> anyhow::Result<()> {
         };
         return waiting(missing.as_str());
     };
+    let rebuild = code_change::rebuild()?;
+    let recorded = catalog
+        .load_ingested_batch_objects(TABLE)
+        .await?
+        .unwrap_or_default();
     let plan = plan(
         &editions(&catalog, PRICE_TABLE).await?,
         &editions(&catalog, EXCLUSIVE_TABLE).await?,
-        &editions(&catalog, TABLE).await?,
+        &held_under(
+            editions(&catalog, TABLE).await?,
+            &recorded,
+            rebuild.as_deref(),
+        ),
     );
     if plan.compose.is_empty() && plan.waiting.is_some() {
         return waiting(EXCLUSIVE_TABLE.as_str());
@@ -259,7 +290,10 @@ async fn build(one: bool) -> anyhow::Result<()> {
         let batch = pins.batch();
         let compose_dir = work.join("compose");
         let part = compose_part(&work, &pins, &compose_dir)?;
-        let objects = [vintage_object(vintage)];
+        let objects = [code_change::recorded_as(
+            &vintage_object(vintage),
+            rebuild.as_deref(),
+        )];
         let parts = [part];
         let report = append_release(
             &target,
@@ -271,7 +305,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
                 expected_rows: None,
                 work_store: None,
                 unkept: &[],
-                rebuild: None,
+                rebuild: rebuild.as_deref(),
             },
         )
         .await?;
@@ -301,10 +335,33 @@ async fn build(one: bool) -> anyhow::Result<()> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{plan, vintage_object, Plan};
+    use foundation_publisher_core::code_change;
+
+    use super::{held_under, plan, vintage_object, Plan};
 
     fn set(items: &[&str]) -> BTreeSet<String> {
         items.iter().map(|&item| item.to_owned()).collect()
+    }
+
+    #[test]
+    fn a_new_code_version_composes_the_newest_held_vintage_again_once() {
+        let held = set(&["2024", "2025"]);
+        let plain = BTreeSet::from([vintage_object("2024"), vintage_object("2025")]);
+        assert_eq!(held_under(held.clone(), &plain, None), held, "no new code");
+        assert_eq!(held_under(held.clone(), &plain, Some("v2")), set(&["2024"]));
+        let rebuilt = BTreeSet::from([code_change::recorded_as(
+            &vintage_object("2025"),
+            Some("v2"),
+        )]);
+        assert_eq!(
+            held_under(held.clone(), &rebuilt, Some("v2")),
+            held,
+            "rebuilt under it"
+        );
+        assert_eq!(
+            held_under(BTreeSet::new(), &plain, Some("v2")),
+            BTreeSet::new()
+        );
     }
 
     #[test]

@@ -236,6 +236,9 @@ struct CanonicalLoadSummary {
     /// Gold columns this load does not write, because `catalog.industrial_complex` has no column
     /// for them. Recorded so a reader of this summary sees what the API still cannot serve.
     gold_columns_not_loaded: Vec<&'static str>,
+    /// The code version this run rebuilt under (`code_change::REBUILT_UNDER`): every run upserts
+    /// every current Gold row, so one under a new version rebuilt what it owes.
+    rebuilt_under: Option<String>,
 }
 
 const COLUMNS_LEFT_NULL: &[&str] = &["primary_bjdong_code"];
@@ -318,6 +321,7 @@ impl CanonicalLoadSummary {
             skipped_rows: plan.skipped.clone(),
             columns_left_null: COLUMNS_LEFT_NULL,
             gold_columns_not_loaded: gold_columns_not_loaded(),
+            rebuilt_under: foundation_publisher_core::code_change::rebuild()?,
         })
     }
 }

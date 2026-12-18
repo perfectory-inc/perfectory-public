@@ -22,6 +22,7 @@ use anyhow::{bail, ensure, Context};
 use chrono::DateTime;
 use foundation_listing_api::{append, newest, published, Contract};
 use foundation_outbox::ObjectStorageService;
+use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{
     content_addressed_key, settings, MediaFormat, ObjectKeyPrefix, Sha256Hex,
 };
@@ -367,6 +368,8 @@ pub async fn run() -> anyhow::Result<()> {
         "parcels": parcels.len(), "read": read, "not_published": skipped,
         "written": written, "unchanged": unchanged, "photos_missing": photos_missing,
         "differing_fields": differing,
+        // Every run reads every listing, so one under a new code version rebuilt what it owes.
+        code_change::REBUILT_UNDER: code_change::rebuild()?,
     });
     if !differing.is_empty() {
         bail!("the listing API serves listings otherwise than they were written: {summary}");
