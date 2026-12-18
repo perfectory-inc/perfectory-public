@@ -255,13 +255,27 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertEqual(node.freshness_policy.fail_window.to_timedelta(), datetime.timedelta(hours=bound))
 
 
-def ran(word, state_read=None, state_written=None):
-    """What collect_lane.collect returns for a run whose command reported `word` and no Pipes message the step yields."""
+class Committed:
+    """A Pipes session whose command committed snapshot `snapshot` of each of `tables` (the publisher's
+    commit_line::report): the tables' data versions (root ADR-0663 §2)."""
+
+    def __init__(self, tables, snapshot):
+        self.tables, self.snapshot = tables, snapshot
+
+    def get_results(self, implicit_materializations=False):
+        return [dagster.MaterializeResult(asset_key=dagster.AssetKey(["iceberg", *table.split(".", 1)]),
+                                          metadata={"snapshot_id": dagster.MetadataValue.text(self.snapshot)})
+                for table in self.tables]
+
+
+def ran(word, state_read=None, state_written=None, committed=(), snapshot="7"):
+    """What collect_lane.collect returns for a run whose command reported `word` and committed `committed` (tables)
+    at `snapshot`, and no other Pipes message the step yields."""
     sys.path.insert(0, str(AWS))
     import collect_lane
 
     return {"outcome": word, "state_read": state_read, "state_written": state_written, "seconds": 1.0,
-            "report": collect_lane.Report(outcome=word)}
+            "report": collect_lane.Report(outcome=word, record=Committed(committed, snapshot) if committed else None)}
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
@@ -402,11 +416,12 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(set(self.versions(first).values()), {collect_lane.WAITING},
                          "no version yet: the waiting one, which names no run that wrote")
         self.assertEqual({module.alerts.settled(instance, each) for each in keys}, {None})
-        wrote, _ = self.run_lane(lambda *a, **k: ran("changed"), instance)
+        tables = collect_lane.lakekeeper_declaration()["lanes"][self.JOB]["write"]
+        wrote, _ = self.run_lane(lambda *a, **k: ran("changed", committed=tables), instance)
         result, _ = self.run_lane(waits, instance)
         self.assertTrue(result.success)
         self.assertFalse(self.checks(result)["ready"])
-        self.assertEqual(set(self.versions(result).values()), {wrote.run_id}, "nothing downstream starts")
+        self.assertEqual(set(self.versions(result).values()), {"7"}, "nothing downstream starts")
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in keys}, {wrote.run_id})
         written = {each: instance.fetch_materializations(each, limit=2).records[-1] for each in keys}
         self.assertEqual({each: module.settled_code_version(instance, each) for each in keys},
@@ -847,7 +862,8 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         definitions = [definition for definition in module.defs.assets
                        if getattr(definition, "node_def", None) and definition.node_def.name == self.LOAD]
         checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{self.LOAD}_contract"]
-        result = ran(word)
+        tables = collect_lane.lakekeeper_declaration()["lanes"][self.LOAD]["write"]
+        result = ran(word, committed=tables if word == "changed" else ())
         with mock.patch.object(collect_lane, "collect", lambda *a, **k: result),                 mock.patch.object(collect_lane, "contract_checks", lambda job_id, tables, *rest, **named: judged(tables)),                 mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
             job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
             return job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False)
@@ -875,13 +891,12 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         # rows they read (the shared commit's row_account on its materialization); a table the run did not commit,
         # or committed in another run, has nothing to explain: {}.
         module, _ = load()
-        instance = dagster.DagsterInstance.ephemeral()
         account = {"unit": "rows", "property": "pnu", "whole": False, "from_empty": False,
                    "groups": {"99": {"read": 3, "dropped": {"unresolved_pnu": 1}, "replaced": 0}}}
-        for table, run in (("silver.mine", "run-1"), ("silver.earlier", "run-0")):
-            instance.report_runless_asset_event(dagster.AssetMaterialization(
-                asset_key=module.table_key(table), metadata={module.ROW_ACCOUNT: account},
-                tags={module.DATA_VERSION_TAG: run}))
+        events = {module.table_key(table): mock.Mock(run_id=run, asset_materialization=dagster.AssetMaterialization(
+            asset_key=module.table_key(table), metadata={module.ROW_ACCOUNT: account, module.SNAPSHOT_ID: "5"}))
+            for table, run in (("silver.mine", "run-1"), ("silver.earlier", "run-0"))}
+        instance = mock.Mock(get_latest_materialization_event=events.get)
         self.assertEqual(module.row_accounts(instance, ["silver.mine", "silver.earlier", "silver.never"], "run-1"),
                          {"silver.mine": account, "silver.earlier": {}, "silver.never": {}})
 
