@@ -13,9 +13,7 @@
 #   branch's push (root ADR-0661), aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
 #   exceptions are the R2 compiler cache's names in its three workflows (root ADR-0294) and the edge environment's.
-# - triggers and the terminal job: a required check that never starts on a pull request (root
-#   ADR-0155), or a gate that reports green without its jobs (identity-ci once named one test inside
-#   one lane target, so `live_provisioning` never ran — root ADR-0011).
+# - triggers: a gate that never starts on a pull request (root ADR-0155).
 # - the Action allowlist: a third-party Action outside the audited list (tools/github/selected-actions.json), in a
 #   workflow or in one of this repository's own composite Actions (.github/actions/<name>/action.yml), the only local
 #   Actions a workflow may use (root ADR-0155 덧붙임 2026-12-18).
@@ -32,10 +30,6 @@ import rego.v1
 
 # GitHub-hosted only. ubuntu-24.04-arm builds what AWS runs on Graviton natively (root ADR-0620).
 trusted_runners := {"ubuntu-24.04", "ubuntu-24.04-arm", "windows-2022"}
-
-terminal_run := "bash scripts/ci/require-successful-needs.sh"
-
-scoped_terminal_if := "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}"
 
 # CI's compiler cache (root ADR-0294 path B): the endpoint and the store's pair (the repository's pair reads,
 # environment ci-cache-write's writes). foundation-ci reads it; the release build and the cache's fill workflow
@@ -294,7 +288,7 @@ release_signer(path, document) if {
 }
 
 # A report workflow (schedule and workflow_dispatch only, root ADR-0203), the release build and the
-# AWS apply after it gate no pull request, so they carry no PR trigger and no required/* context.
+# AWS apply after it gate no pull request, so they carry no PR trigger.
 scheduled(path, document) if schedule_only(document)
 
 scheduled(path, document) if release_signer(path, document)
@@ -645,173 +639,14 @@ deny contains msg if {
 	msg := sprintf("%s: job %s must use a literal trusted hosted runner (%v)", [path, id, object.get(job, "runs-on", null)])
 }
 
-# --- the required/* context and the terminal job ----------------------------------------------------
-
-required_jobs(document) := {id |
-	some id, job in jobs(document)
-	is_string(job.name)
-	startswith(job.name, "required/")
-}
+# --- jobs ----------------------------------------------------------------------------------------
+# A workflow's verdict is its jobs' own: no terminal job gathers them, as no ruleset requires a context
+# (root ADR-0661) and one more job at the end of every run waited for a runner (root ADR-0324 덧붙임 2026-12-18).
 
 deny contains msg if {
 	some [path, document] in workflows
 	count(jobs(document)) == 0
 	msg := sprintf("%s: has no jobs", [path])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	scheduled(path, document)
-	count(required_jobs(document)) != 0
-	msg := sprintf("%s: a workflow that gates no pull request must not define a required/* context", [path])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	not scheduled(path, document)
-	count(required_jobs(document)) != 1
-	msg := sprintf("%s: must define exactly one job-level required/* context", [path])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	count(jobs(document)) == 1
-	some id in required_jobs(document)
-	jobs(document)[id]["if"]
-	msg := sprintf("%s: the single required job must not be conditional", [path])
-}
-
-# The terminal job of a multi-job workflow: the only required/* job, it needs every other job and
-# fails unless each one succeeded (scripts/ci/require-successful-needs.sh).
-terminal(path, document) := [id, jobs(document)[id]] if {
-	not scheduled(path, document)
-	count(jobs(document)) > 1
-	count(required_jobs(document)) == 1
-	some id in required_jobs(document)
-}
-
-others(document, terminal_id) := {id | some id, _ in jobs(document); id != terminal_id}
-
-scoped(document) if jobs(document).scope
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	scoped(document)
-	object.get(job, "if", null) != scoped_terminal_if
-	msg := sprintf("%s: a scoped terminal job must use the exact if: of root ADR-0324", [path])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	not scoped(document)
-	object.get(job, "if", null) != "${{ always() }}"
-	msg := sprintf("%s: the terminal job must use exactly if: ${{ always() }}", [path])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	some key in ["strategy", "env"]
-	job[key]
-	msg := sprintf("%s: the terminal job must not define %s", [path, key])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	not terminal_steps(steps(job))
-	msg := sprintf("%s: the terminal job must have one checkout step and one result step {name, env, working-directory: ., run: %s}", [path, terminal_run])
-}
-
-terminal_steps(all) if {
-	count(all) == 2
-	count([step | some step in all; checkout_step(step)]) == 1
-	count([step | some step in all; result_step(step)]) == 1
-}
-
-checkout_step(step) if {
-	object.keys(step) == {"uses", "with"}
-	regex.match(`^actions/checkout@[0-9a-f]+$`, step.uses)
-}
-
-result_step(step) if {
-	object.keys(step) == {"name", "env", "working-directory", "run"}
-	step.run == terminal_run
-	step["working-directory"] == "."
-}
-
-needs_list(job) := job.needs if is_array(job.needs)
-
-needs_list(job) := [job.needs] if is_string(job.needs)
-
-needs_list(job) := [] if not job.needs
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	needs := needs_list(job)
-	not exact_needs(needs, others(document, id))
-	msg := sprintf("%s: the terminal job must need every other job exactly once (needs %v, jobs %v)", [path, needs, others(document, id)])
-}
-
-exact_needs(needs, expected) if {
-	count(needs) == count({need | some need in needs})
-	{need | some need in needs} == expected
-}
-
-result_variable(id) := concat("", ["REQUIRED_RESULT_", upper(replace(id, "-", "_"))])
-
-result_value(env, id) if regex.match(sprintf(`^\$\{\{\s*needs\.%s\.result\s*\}\}$`, [id]), env[result_variable(id)])
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	some step in steps(job)
-	result_step(step)
-	some other in others(document, id)
-	not result_value(step.env, other)
-	msg := sprintf("%s: terminal result mapping drift for %s (expected %s: ${{ needs.%s.result }})", [path, other, result_variable(other), other])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	some step in steps(job)
-	result_step(step)
-	some key, _ in step.env
-	not admitted_terminal_variable(document, id, key)
-	msg := sprintf("%s: the terminal step passes %s, which is no result mapping or scope answer", [path, key])
-}
-
-admitted_terminal_variable(document, terminal_id, key) if {
-	some other in others(document, terminal_id)
-	key == result_variable(other)
-}
-
-admitted_terminal_variable(document, _, "CHANGE_SCOPE_RUN") if scoped(document)
-
-admitted_terminal_variable(document, _, "CHANGE_SCOPE_SKIPPED") if scoped(document)
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	scoped(document)
-	some step in steps(job)
-	result_step(step)
-	not regex.match(`^\$\{\{\s*needs\.scope\.outputs\.affected\s*\}\}$`, object.get(step.env, "CHANGE_SCOPE_RUN", ""))
-	msg := sprintf("%s: the terminal step must pass CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }} (root ADR-0202)", [path])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	[id, job] := terminal(path, document)
-	some step in steps(job)
-	result_step(step)
-	skipped := step.env.CHANGE_SCOPE_SKIPPED
-	not regex.match(`^\$\{\{\s*needs\.scope\.outputs\.skipped\s*\}\}$`, skipped)
-	msg := sprintf("%s: CHANGE_SCOPE_SKIPPED must be ${{ needs.scope.outputs.skipped }} (root ADR-0324)", [path])
 }
 
 # --- Actions, across every workflow ------------------------------------------------------

@@ -438,18 +438,9 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.workflow = FOUNDATION_WORKFLOW.read_text(encoding="utf-8")
 
-    def test_required_foundation_aggregates_the_scope_and_nine_jobs(self) -> None:
-        self.assertIn(
-            "needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, "
-            "postgres-integration, compose-smoke, release-image, "
-            "aws-images, dagster-aws]",
-            self.workflow,
-        )
-        # The nine jobs and the area scope job (root ADR-0313, ADR-0345, the AWS Dagster tests, the AWS images' check run).
-        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 10)
-        # Root ADR-0324: the scope job names the jobs with no work; each gate and the result read it.
+    def test_every_foundation_job_reads_the_scope(self) -> None:
+        # Root ADR-0324: the scope job names the jobs with no work; each job reads it.
         self.assertIn("--skipped-jobs", self._job_section("scope"))
-        self.assertIn("CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}", self.workflow)
         jobs = ("rust-quality", "suites", "supply-chain", "postgres-integration", scope.RELEASE_JOB, scope.AWS_IMAGES_JOB,
                 *scope.GATES)
         for job in jobs:

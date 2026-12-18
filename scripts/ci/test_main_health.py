@@ -47,10 +47,10 @@ class FailedJobsTest(unittest.TestCase):
         jobs = [
             {"name": "Rust quality", "conclusion": "failure", "steps": [{"conclusion": "success"}, {"conclusion": "failure"}]},
             {"name": "Spark", "conclusion": "failure", "steps": []},  # the runner died (root ADR-0421)
-            {"name": "required/foundation", "conclusion": "failure", "steps": [{"conclusion": "failure"}]},
+            {"name": "required/docs", "conclusion": "failure", "steps": [{"conclusion": "failure"}]},  # a real job
             {"name": "Docs", "conclusion": "success", "steps": [{"conclusion": "success"}]},
         ]
-        self.assertEqual(mh.failed_jobs(jobs), ["Rust quality"])
+        self.assertEqual(mh.failed_jobs(jobs), ["Rust quality", "required/docs"])
 
 
 class RenderTest(unittest.TestCase):

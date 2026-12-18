@@ -214,7 +214,6 @@
         "platforms/identity-platform/config/identity-runtime-endpoints.contract.json",
         "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
         "scripts/ci/install-tofu.sh",
-        "scripts/ci/require-successful-needs.sh",
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "platforms/intelligence-platform/config/ai-node.contract.json",
         "platforms/intelligence-platform/infra/ai-node/**",

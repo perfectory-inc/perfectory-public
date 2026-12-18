@@ -35,19 +35,7 @@ BUILD_JOB = """\
     runs-on: ubuntu-24.04
     steps:
       - run: cargo xtask verify example
-"""
-REQUIRED_JOB = """\
-  required:
-    name: required/example
-    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
-    needs: [scope, build]
-    steps:
-      - name: Require
-        env:
-          CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }}
-          REQUIRED_RESULT_SCOPE: ${{ needs.scope.result }}
-          REQUIRED_RESULT_BUILD: ${{ needs.build.result }}
-        run: bash scripts/ci/require-successful-needs.sh
+      - run: bash scripts/ci/example-setup.sh
 """
 ON_BLOCK = "name: example\non:\n  pull_request:\n    branches: [main]\n  schedule:\n    - cron: '0 0 * * *'\n"
 
@@ -79,13 +67,12 @@ class Fixture:
             ".cargo/config.toml": "",
             "rust-toolchain.toml": "",
             "scripts/ci/apt-install.sh": "",
-            "scripts/ci/require-successful-needs.sh": "",
             "scripts/ci/example-setup.sh": "",
             "docs/guide.md": "",
             "platforms/other/src/lib.rs": "",
             ".github/workflows/guard.yml": ON_BLOCK + "jobs:\n  guard:\n    runs-on: ubuntu-24.04\n",
         }
-        self.workflow(ON_BLOCK + "jobs:\n" + SCOPE_JOB + BUILD_JOB + REQUIRED_JOB)
+        self.workflow(ON_BLOCK + "jobs:\n" + SCOPE_JOB + BUILD_JOB)
 
     def workflow(self, text: str, name: str = "example-ci.yml") -> None:
         self.files[f".github/workflows/{name}"] = text
@@ -174,7 +161,7 @@ class DecideTest(unittest.TestCase):
         fixture = Fixture(self)
         for path in (
             ".github/workflows/example-ci.yml",  # the workflow itself
-            "scripts/ci/require-successful-needs.sh",  # a file the workflow names
+            "scripts/ci/example-setup.sh",  # a file the workflow names
             cs.CONTRACT,
             cs.SELECTOR,
         ):
@@ -335,7 +322,7 @@ class CheckTest(unittest.TestCase):
 
     def test_missing_scope_job_is_refused(self) -> None:
         fixture = Fixture(self)
-        fixture.workflow(ON_BLOCK + "jobs:\n" + BUILD_JOB + REQUIRED_JOB)
+        fixture.workflow(ON_BLOCK + "jobs:\n" + BUILD_JOB)
         self.assertRejected(fixture, "job `scope` must run")
 
     def test_scope_job_for_another_workflow_is_refused(self) -> None:
@@ -343,18 +330,7 @@ class CheckTest(unittest.TestCase):
         fixture.workflow(fixture.files[".github/workflows/example-ci.yml"].replace("--workflow example-ci.yml", "--workflow other.yml"))
         self.assertRejected(fixture, "job `scope` must run")
 
-    def test_required_job_without_scope_result_is_refused(self) -> None:
-        fixture = Fixture(self)
-        fixture.workflow(fixture.files[".github/workflows/example-ci.yml"].replace("          CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }}\n", ""))
-        self.assertRejected(fixture, "required job must pass")
-
-    def test_required_job_that_always_runs_is_refused(self) -> None:
-        """Root ADR-0324: an untouched area's required job is skipped, not run to say so."""
-        fixture = Fixture(self)
-        fixture.workflow(fixture.files[".github/workflows/example-ci.yml"].replace(cs.REQUIRED_IF, "${{ always() }}"))
-        self.assertRejected(fixture, "the required job must run `if:")
-
-    def test_a_scope_job_listing_skipped_jobs_gates_each_job_and_the_result_on_it(self) -> None:
+    def test_a_scope_job_listing_skipped_jobs_gates_each_job_on_it(self) -> None:
         fixture = Fixture(self)
         listing = (
             fixture.files[".github/workflows/example-ci.yml"]
@@ -363,10 +339,7 @@ class CheckTest(unittest.TestCase):
         )
         fixture.workflow(listing)
         self.assertRejected(fixture, "job `build` must run only `if: " + cs.job_if("build"))
-        self.assertRejected(fixture, "must pass `CHANGE_SCOPE_SKIPPED")
-        gated = listing.replace(cs.SCOPE_IF, cs.job_if("build")).replace(
-            "          " + cs.SCOPE_ENV + "\n", "          " + cs.SCOPE_ENV + "\n          " + cs.SKIPPED_ENV + "\n"
-        )
+        gated = listing.replace(cs.SCOPE_IF, cs.job_if("build"))
         fixture.workflow(gated)
         self.assertEqual(fixture.errors(), [])
         # Another job's name in the condition does not gate this one.

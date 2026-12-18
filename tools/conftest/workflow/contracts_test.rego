@@ -12,13 +12,6 @@ ctx := {
 
 checkout := {"uses": "actions/checkout@2222222222222222222222222222222222222222", "with": {"persist-credentials": false}}
 
-terminal_result_step := {
-	"name": "Require every gate",
-	"env": {"REQUIRED_RESULT_BUILD": "${{ needs.build.result }}", "REQUIRED_RESULT_TEST": "${{ needs.test.result }}"},
-	"working-directory": ".",
-	"run": "bash scripts/ci/require-successful-needs.sh",
-}
-
 # Conftest's YAML parser reads the bare `on` key as `true`; the fixture keeps that shape.
 valid := {
 	"name": "synthetic",
@@ -31,10 +24,6 @@ valid := {
 			{"name": "Tool", "uses": "example/tool@1111111111111111111111111111111111111111"},
 		]},
 		"test": {"name": "Test", "runs-on": "windows-2022", "steps": [{"run": "echo synthetic"}]},
-		"required": {
-			"name": "required/example", "if": "${{ always() }}", "needs": ["build", "test"],
-			"runs-on": "ubuntu-24.04", "steps": [checkout, terminal_result_step],
-		},
 	},
 }
 
@@ -244,60 +233,13 @@ test_unsafe_defaults_are_refused if {
 	refused(one(object.union(valid, {"defaults": {"run": {"working-directory": "/tmp"}}})))
 }
 
-test_required_step_name_spoof_is_refused if {
-	document := json.patch(valid, [
-		{"op": "replace", "path": "/jobs/required/name", "value": "Aggregate"},
-		{"op": "replace", "path": "/jobs/required/steps/1/name", "value": "required/example"},
-	])
-	refused(one(document))
-}
-
-test_incomplete_terminal_needs_is_refused if refused(one(with_job("required", "needs", ["build"])))
-
-test_unchecked_terminal_result_is_refused if {
-	refused(one(json.patch(valid, [{"op": "remove", "path": "/jobs/required/steps/1/env/REQUIRED_RESULT_TEST"}])))
-}
-
-test_terminal_extra_step_is_refused if {
-	refused(one(with_job("required", "steps", [checkout, terminal_result_step, {"run": "echo"}])))
-}
-
-test_terminal_non_root_working_directory_is_refused if {
-	refused(one(json.patch(valid, [{"op": "replace", "path": "/jobs/required/steps/1/working-directory", "value": "products"}])))
-}
-
-test_terminal_step_condition_is_refused if {
-	refused(one(json.patch(valid, [{"op": "add", "path": "/jobs/required/steps/1/if", "value": "${{ always() }}"}])))
-}
-
-test_terminal_with_plain_always_in_scoped_workflow_is_refused if {
-	scoped := json.patch(valid, [
-		{"op": "add", "path": "/jobs/scope", "value": {"name": "Change scope", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
-		{"op": "replace", "path": "/jobs/required/needs", "value": ["scope", "build", "test"]},
-		{"op": "add", "path": "/jobs/required/steps/1/env/REQUIRED_RESULT_SCOPE", "value": "${{ needs.scope.result }}"},
-		{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_RUN", "value": "${{ needs.scope.outputs.affected }}"},
-	])
-	refused(one(scoped))
-	accepted(one(json.patch(scoped, [{"op": "replace", "path": "/jobs/required/if", "value": scoped_terminal_if}])))
-}
-
-test_scope_answer_without_scope_job_is_refused if {
-	refused(one(json.patch(valid, [{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_RUN", "value": "${{ needs.scope.outputs.affected }}"}])))
-}
-
-test_single_conditional_required_job_is_refused if {
-	single := object.union(valid, {"jobs": {"required": {"name": "required/example", "if": "github.event_name == 'push'", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}}})
-	refused(one(single))
-}
-
-test_scheduled_report_has_no_required_context if {
+test_scheduled_report_is_accepted if {
 	report := {
 		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
 		"permissions": {"contents": "read"},
 		"jobs": {"report": {"name": "Report", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
 	}
 	accepted(array.concat(one(valid), named("report.yml", report)))
-	refused(array.concat(one(valid), named("report.yml", json.patch(report, [{"op": "replace", "path": "/jobs/report/name", "value": "required/report"}]))))
 }
 
 advisory := {
@@ -420,8 +362,7 @@ test_security_events_write_only_in_the_daily_advisory_scan if {
 	refused(array.concat(one(valid), named("dependency-advisories.yml", object.union(scanner, {"true": {"push": {"branches": ["main"]}}}))))
 }
 
-# W126f item 7, W126g: CodeQL writes code scanning alerts from its schedule on main, never a push or a pull request,
-# and is no required context.
+# W126f item 7, W126g: CodeQL writes code scanning alerts from its schedule on main, never a push or a pull request.
 test_codeql_runs_on_main_and_takes_only_security_events if {
 	codeql := {
 		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
@@ -510,7 +451,7 @@ aws_plan := object.union(valid, {"true": object.union(valid["true"], {"push": {"
 	"name": "Plan", "runs-on": "ubuntu-24.04",
 	"permissions": {"contents": "read", "id-token": "write"},
 	"steps": [{"run": "echo"}],
-}, "required": object.union(valid.jobs.required, {"needs": ["build", "test", "plan"], "steps": [checkout, object.union(terminal_result_step, {"env": object.union(terminal_result_step.env, {"REQUIRED_RESULT_PLAN": "${{ needs.plan.result }}"})})]})})})
+}})})
 
 test_the_aws_plan_takes_a_token_only_in_its_plan_job if {
 	accepted(named("aws-plan.yml", aws_plan))
@@ -577,51 +518,6 @@ test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
 
 with_jobs(jobs) := json.patch(advisory, [{"op": "replace", "path": "/jobs", "value": jobs}])
 
-# A scoped workflow (root ADR-0202, ADR-0324): the terminal step carries the scope answer exactly when a `scope` job
-# exists, and the terminal job is skipped only when the area is untouched.
-scoped_workflow := json.patch(valid, [
-	{"op": "add", "path": "/jobs/scope", "value": {"name": "Change scope", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
-	{"op": "replace", "path": "/jobs/required/needs", "value": ["scope", "build", "test"]},
-	{"op": "add", "path": "/jobs/required/steps/1/env/REQUIRED_RESULT_SCOPE", "value": "${{ needs.scope.result }}"},
-	{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_RUN", "value": "${{ needs.scope.outputs.affected }}"},
-	{"op": "replace", "path": "/jobs/required/if", "value": scoped_terminal_if},
-])
-
-test_scoped_workflow_is_accepted if accepted(one(scoped_workflow))
-
-test_scoped_terminal_skipped_on_a_failed_scope_is_refused if {
-	weaker := "${{ always() && needs.scope.outputs.affected == 'true' }}"
-	refused(one(json.patch(scoped_workflow, [{"op": "replace", "path": "/jobs/required/if", "value": weaker}])))
-}
-
-test_scope_job_skip_list_is_accepted if {
-	accepted(one(json.patch(scoped_workflow, [{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_SKIPPED", "value": "${{ needs.scope.outputs.skipped }}"}])))
-}
-
-test_skip_list_without_scope_job_is_refused if {
-	refused(one(json.patch(valid, [{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_SKIPPED", "value": "${{ needs.scope.outputs.skipped }}"}])))
-}
-
-test_forged_skip_list_is_refused if {
-	refused(one(json.patch(scoped_workflow, [{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_SKIPPED", "value": "[]"}])))
-}
-
-test_scoped_terminal_without_scope_answer_is_refused if {
-	refused(one(json.patch(scoped_workflow, [{"op": "remove", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_RUN"}])))
-}
-
-test_forged_scope_answer_is_refused if {
-	refused(one(json.patch(scoped_workflow, [{"op": "replace", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_RUN", "value": "false"}])))
-}
-
-test_terminal_extra_command_is_refused if {
-	refused(one(json.patch(valid, [{"op": "replace", "path": "/jobs/required/steps/1/run", "value": "bash scripts/ci/require-successful-needs.sh; echo done"}])))
-}
-
-test_terminal_missing_working_directory_is_refused if {
-	refused(one(json.patch(valid, [{"op": "remove", "path": "/jobs/required/steps/1/working-directory"}])))
-}
-
 test_step_continue_on_error_is_refused if {
 	refused(one(with_job("test", "steps", [{"continue-on-error": true, "run": "echo"}])))
 }
@@ -653,23 +549,11 @@ test_scheduled_report_with_a_push_trigger_is_refused if {
 	refused(array.concat(one(valid), named("report.yml", report)))
 }
 
-test_a_schedule_only_required_context_is_named_as_the_reason if {
-	report := {
-		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
-		"permissions": {"contents": "read"},
-		"jobs": {"report": {"name": "required/report", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
-	}
-	denials := deny with input as array.concat(one(valid), named("report.yml", report)) with data.context as ctx
-	some msg in denials
-	contains(msg, "gates no pull request must not define a required")
-}
-
 # Root ADR-0276 §3, §9: the release build's signing job.
 test_the_release_build_signing_job_refuses_each_widening if {
 	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/true/pull_request", "value": {"branches": ["main"]}}]))))
 	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/permissions/id-token", "value": "write"}]))))
 	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "replace", "path": "/jobs/sign/permissions/contents", "value": "write"}]))))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "replace", "path": "/jobs/sign/name", "value": "required/release"}]))))
 }
 
 # Root ADR-0269, ADR-0421: actions: write stays job-level, beside contents: read, in schedule-only files.

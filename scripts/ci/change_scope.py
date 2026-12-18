@@ -2,8 +2,8 @@
 """Decide whether a pull-request workflow does its work, from the changed paths (root ADR-0202).
 
 `tools/ci/change-scope.json` is the one place an area's inputs are written. Every
-scoped workflow starts on every pull request and reports its required context; its
-`scope` job runs `select`, and the other jobs run only when the answer is `true`.
+scoped workflow starts on every pull request; its `scope` job runs `select`, and the
+other jobs run only when the answer is `true`. The workflow's verdict is its jobs' own.
 `check` refuses a workflow that is in neither list, a scoped workflow that keeps a
 `paths:` filter or skips the shared scope job, and an input glob that names nothing.
 """
@@ -53,13 +53,8 @@ CHECKOUT_ROOT = re.compile(r"\$GITHUB_WORKSPACE/|\$\{GITHUB_WORKSPACE\}/|\$\{\{ 
 # A local action a step uses (`uses: ./.github/actions/rust-setup`) is read through its action.yml.
 LOCAL_ACTION = re.compile(r"^\s*(?:-\s+)?uses:\s*\./([\w./-]+?)/?\s*(?:#.*)?$", re.MULTILINE)
 SCOPE_IF = "${{ needs.scope.outputs.affected == 'true' }}"
-SCOPE_ENV = "CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }}"
-# Root ADR-0324: an untouched area's required job is skipped (GitHub counts that as passing); a
-# failed or cancelled scope job still runs it, and it fails.
-REQUIRED_IF = "${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}"
 # A scope job that outputs `skipped` (the jobs it found with no work) gates each job on it too.
 SKIPPED_OUTPUT = "skipped: ${{ steps.jobs.outputs.skipped }}"
-SKIPPED_ENV = "CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}"
 # aws-apply applies only a commit whose release is whole: every file the AWS plan takes (but its own workflow) is a release
 # input, or a change to it alone waits for the next release (coordinator 2026-12-18).
 PLANNED, RELEASED = "aws-plan.yml", "foundation-release-build.yml"
@@ -295,14 +290,6 @@ def check_workflow(workflow: str, text: str) -> list[str]:
     lists_skipped = SKIPPED_OUTPUT in scope
     for job, block in jobs.items():
         if job == "scope":
-            continue
-        if re.search(r"^    name: required/", block, re.MULTILINE):
-            if SCOPE_ENV not in block:
-                errors.append(f"{workflow}: the required job must pass `{SCOPE_ENV}` to its result check")
-            if lists_skipped and SKIPPED_ENV not in block:
-                errors.append(f"{workflow}: the required job must pass `{SKIPPED_ENV}` to its result check")
-            if f"    if: {REQUIRED_IF}\n" not in block:
-                errors.append(f"{workflow}: the required job must run `if: {REQUIRED_IF}`")
             continue
         needs = re.search(r"^    needs: \[([^\]]*)\]", block, re.MULTILINE)
         if not needs or "scope" not in [n.strip() for n in needs.group(1).split(",")]:

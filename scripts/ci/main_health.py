@@ -91,12 +91,11 @@ def source(run: dict) -> str | None:
 
 
 def failed_jobs(jobs: list[dict]) -> list[str]:
-    """The jobs a step failed in. `required/*` only repeats the jobs it gathers."""
+    """The jobs a step failed in."""
     return sorted(
         job["name"]
         for job in jobs
         if job.get("conclusion") == "failure"
-        and not job["name"].startswith("required/")
         and any(step.get("conclusion") == "failure" for step in job.get("steps") or [])
     )
 

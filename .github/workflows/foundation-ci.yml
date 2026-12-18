@@ -46,7 +46,7 @@ env:
 
 jobs:
   # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json). An untouched
-  # area skips every job below and required/foundation still reports success.
+  # area skips every job below and the run succeeds.
   scope:
     name: Change scope
     runs-on: ubuntu-24.04
@@ -921,30 +921,3 @@ jobs:
             exit 0
           fi
           bash scripts/verify/foundation-dagster-aws.sh
-
-  required:
-    name: required/foundation
-    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
-    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, compose-smoke, release-image, aws-images, dagster-aws]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Require every Foundation gate
-        env:
-          CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }}
-          CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}
-          REQUIRED_RESULT_SCOPE: ${{ needs.scope.result }}
-          REQUIRED_RESULT_RUST_QUALITY: ${{ needs.rust-quality.result }}
-          REQUIRED_RESULT_SUITES: ${{ needs.suites.result }}
-          REQUIRED_RESULT_STATIC_RELEASE_TOOLCHAIN_WINDOWS: ${{ needs.static-release-toolchain-windows.result }}
-          REQUIRED_RESULT_SUPPLY_CHAIN: ${{ needs.supply-chain.result }}
-          REQUIRED_RESULT_POSTGRES_INTEGRATION: ${{ needs.postgres-integration.result }}
-          REQUIRED_RESULT_COMPOSE_SMOKE: ${{ needs.compose-smoke.result }}
-          REQUIRED_RESULT_RELEASE_IMAGE: ${{ needs.release-image.result }}
-          REQUIRED_RESULT_AWS_IMAGES: ${{ needs.aws-images.result }}
-          REQUIRED_RESULT_DAGSTER_AWS: ${{ needs.dagster-aws.result }}
-        working-directory: .
-        run: bash scripts/ci/require-successful-needs.sh

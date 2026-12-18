@@ -86,21 +86,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py presubmit --ref origin/main
-
-  required:
-    name: required/aws
-    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
-    needs: [scope, plan]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Require the AWS plan
-        env:
-          CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }}
-          REQUIRED_RESULT_SCOPE: ${{ needs.scope.result }}
-          REQUIRED_RESULT_PLAN: ${{ needs.plan.result }}
-        working-directory: .
-        run: bash scripts/ci/require-successful-needs.sh

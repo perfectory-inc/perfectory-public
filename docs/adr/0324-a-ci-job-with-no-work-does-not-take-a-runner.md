@@ -87,3 +87,20 @@ Foundation 게이트와 `required/*` 에는 아직 적용되지 않았다.
 ---
 
 2026-11-20 개정 주: Foundation 의 PR 은 경로로 고르는 게이트 전부와 Postgres 통합 시험을 머지 큐에 맡긴다(큐·수동·야간 실행의 선택은 그대로다): [ADR-0580](./0580-a-runner-is-taken-only-by-a-job-whose-work-outweighs-its-setup-and-the-release-dry-run-runs-once-in-the-merge-queue.md) 3항.
+
+## 덧붙임 2026-12-18 — `required/*` 모음 잡을 지운다 (3·4·5항의 터미널 부분)
+
+필수 검사가 어디에도 없다(사장 결정 2026-12-17 B: main 은 자동 되돌리기가 지킨다). 그래서 여러 잡 워크플로
+10개(aws-plan·dawneer-ci·foundation-ci·gongzzang-ci·gongzzang-db-migrations·gongzzang-frontend·
+gongzzang-sqlx-prepare·gongzzang-walking-skeleton·identity-ci·intelligence-ci)의 `required:` 터미널 잡은
+아무것도 막지 않으면서 실행마다 러너 잡 하나를 끝에 줄 세웠다. 2026-12-18 측정: w/ 푸시 한 번에 러너 잡 약
+24개 — scope 약 7, required 약 7, 진짜 일 약 10. 실행은 scope → 일 → required 로 세 겹 줄을 선다.
+
+- 10개 워크플로에서 `required:` 잡을 지운다. `scripts/ci/require-successful-needs.sh` 와 4항의
+  `CHANGE_SCOPE_SKIPPED` 계약, 5항의 터미널 `if:` 검사(`check-workflow-policy.sh`·conftest
+  `contracts.rego`·`change_scope.py check`)를 같이 지운다.
+- 남는 것: 1항(scope 잡이 할 일 없는 잡을 이름 댐)과 각 잡의 정확한 `if:`(`change_scope.py check` 가 고정).
+  잡 하나짜리 `required/docs`·`required/repository`·`required/secrets` 는 진짜 일을 하는 잡이라 그대로다.
+- 판정은 진짜 잡이 한다: `main_health.py` 는 `required/` 이름을 빼던 규칙을 지우고 실패한 잡을 그대로 센다.
+- 4항이 막던 위험(잡 `if:` 가 틀려 조용히 건너뜀)은 `change_scope.py check` 의 정확한 문자열 고정과 밤 전체
+  실행이 맡는다.

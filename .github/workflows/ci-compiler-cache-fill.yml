@@ -5,7 +5,7 @@ name: ci-compiler-cache-fill
 # environment and flags (sccache keys a compile by its arguments, environment and directory, so only the same command
 # makes the objects the next pull request hits), and writes it with environment ci-cache-write's key
 # pair, which only main enters. The nightly run compiles every crate: the backstop.
-# It gates nothing: a failure here leaves required/foundation alone and main-health reports it as a warning.
+# It gates nothing: a failure here leaves Foundation CI alone and main-health reports it as a warning.
 on:
   push:
     branches: [main]

@@ -10,7 +10,7 @@ on:
     branches: ["w/**", main]
   pull_request:
     branches: [main]
-    # Intentionally unfiltered so required/gongzzang-frontend always reports.
+    # Unfiltered: a run narrows itself (root ADR-0202).
   # A pull request narrows to this area's inputs (root ADR-0313); every night main runs it whole.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json).
-  # An untouched area skips every job below and required/* still reports success.
+  # An untouched area skips every job below and the run succeeds.
   scope:
     name: Change scope
     runs-on: ubuntu-24.04
@@ -231,21 +231,3 @@ jobs:
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-gongzzang-${{ runner.os }}-pnpm-${{ hashFiles('products/gongzzang/pnpm-lock.yaml') }}
-
-  required:
-    name: required/gongzzang-frontend
-    if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
-    needs: [scope, frontend]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Require the frontend gate
-        env:
-          CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }}
-          REQUIRED_RESULT_SCOPE: ${{ needs.scope.result }}
-          REQUIRED_RESULT_FRONTEND: ${{ needs.frontend.result }}
-        working-directory: .
-        run: bash scripts/ci/require-successful-needs.sh

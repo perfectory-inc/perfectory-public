@@ -35,7 +35,6 @@ required_files=(
   tools/pinned-artifacts.json
   scripts/ci/materialize-public-candidate-tree.sh
   scripts/ci/materialize-public-candidate-tree.py
-  scripts/ci/require-successful-needs.sh
   scripts/ci/change_scope.py
   tools/ci/change-scope.json
   scripts/github/github-policy-json.py

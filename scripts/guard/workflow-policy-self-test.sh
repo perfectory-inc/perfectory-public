@@ -58,28 +58,13 @@ jobs:
     runs-on: windows-2022
     steps:
       - run: echo synthetic
-  required:
-    name: required/example
-    if: ${{ always() }}
-    needs: [build, test]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@2222222222222222222222222222222222222222
-        with:
-          persist-credentials: false
-      - name: Require every gate
-        env:
-          REQUIRED_RESULT_BUILD: ${{ needs.build.result }}
-          REQUIRED_RESULT_TEST: ${{ needs.test.result }}
-        working-directory: .
-        run: bash scripts/ci/require-successful-needs.sh
 YAML
 
 "$checker" "$test_root/valid" "$test_root/actions.json" >/dev/null
 
 # Everything the policy judges is a Rego unit test (tools/conftest/workflow/contracts_test.rego, run above).
 # What stays here is what Rego cannot see: actionlint's refusal before the policy, the context JSON
-# assembled by the checker, and the shared terminal helper script.
+# assembled by the checker.
 expect_rejected() {
   local label="$1"
   shift
@@ -106,70 +91,5 @@ expect_rejected actionlint-duplicate-key "$test_root/actionlint-duplicate" "$tes
 sed 's#example/tool@1111111111111111111111111111111111111111#example/other@1111111111111111111111111111111111111111#' \
   "$test_root/actions.json" >"$test_root/actions-drift.json"
 expect_rejected action-outside-the-audited-list "$test_root/valid" "$test_root/actions-drift.json"
-
-# The shared terminal helper itself is fail closed: at least one result is
-# required and every mapped dependency must have succeeded.
-REQUIRED_RESULT_BUILD=success REQUIRED_RESULT_TEST=success \
-  scripts/ci/require-successful-needs.sh >/dev/null
-if scripts/ci/require-successful-needs.sh >/dev/null 2>&1; then
-  echo "FAIL workflow-policy-self-test: terminal helper accepted no dependencies" >&2
-  exit 1
-fi
-if REQUIRED_RESULT_BUILD=success REQUIRED_RESULT_TEST=failure \
-  scripts/ci/require-successful-needs.sh >/dev/null 2>&1; then
-  echo "FAIL workflow-policy-self-test: terminal helper accepted a failed dependency" >&2
-  exit 1
-fi
-if REQUIRED_RESULT_BUILD=success REQUIRED_RESULT_TEST=skipped \
-  scripts/ci/require-successful-needs.sh >/dev/null 2>&1; then
-  echo "FAIL workflow-policy-self-test: terminal helper accepted a skipped dependency" >&2
-  exit 1
-fi
-
-# A scoped workflow (root ADR-0202) may skip its gated jobs only when its scope
-# job succeeded and answered an explicit `false`.
-scoped_ok() {
-  env "$@" scripts/ci/require-successful-needs.sh >/dev/null 2>&1
-}
-scoped_ok CHANGE_SCOPE_RUN=false REQUIRED_RESULT_SCOPE=success REQUIRED_RESULT_BUILD=skipped || {
-  echo "FAIL workflow-policy-self-test: terminal helper refused an untouched scoped area" >&2
-  exit 1
-}
-for refused in   "CHANGE_SCOPE_RUN=true REQUIRED_RESULT_SCOPE=success REQUIRED_RESULT_BUILD=skipped"   "CHANGE_SCOPE_RUN=false REQUIRED_RESULT_SCOPE=failure REQUIRED_RESULT_BUILD=skipped"   "CHANGE_SCOPE_RUN=false REQUIRED_RESULT_SCOPE=skipped REQUIRED_RESULT_BUILD=skipped"   "CHANGE_SCOPE_RUN= REQUIRED_RESULT_SCOPE=success REQUIRED_RESULT_BUILD=skipped"   "CHANGE_SCOPE_RUN=false REQUIRED_RESULT_SCOPE=success REQUIRED_RESULT_BUILD=failure"   "CHANGE_SCOPE_RUN=false REQUIRED_RESULT_BUILD=skipped"; do
-  # shellcheck disable=SC2086 # each case is a list of NAME=value words
-  if scoped_ok $refused; then
-    echo "FAIL workflow-policy-self-test: terminal helper accepted: $refused" >&2
-    exit 1
-  fi
-done
-
-# Root ADR-0324: in a touched area, exactly the jobs the scope job listed may be skipped.
-scoped_ok CHANGE_SCOPE_RUN=true REQUIRED_RESULT_SCOPE=success 'CHANGE_SCOPE_SKIPPED=["kafka-integration", "build"]' \
-  REQUIRED_RESULT_BUILD=skipped REQUIRED_RESULT_KAFKA_INTEGRATION=skipped REQUIRED_RESULT_TEST=success || {
-  echo "FAIL workflow-policy-self-test: terminal helper refused jobs the scope job skipped" >&2
-  exit 1
-}
-scoped_ok CHANGE_SCOPE_RUN=false REQUIRED_RESULT_SCOPE=success 'CHANGE_SCOPE_SKIPPED=[]' REQUIRED_RESULT_BUILD=skipped || {
-  echo "FAIL workflow-policy-self-test: terminal helper refused an untouched area with an empty skip list" >&2
-  exit 1
-}
-# shellcheck disable=SC2089,SC2090  # each case is a list of NAME=value words, its quotes literal
-for refused in \
-  'CHANGE_SCOPE_SKIPPED=["build"] REQUIRED_RESULT_TEST=skipped' \
-  'CHANGE_SCOPE_SKIPPED=["build"] REQUIRED_RESULT_BUILD=failure' \
-  'CHANGE_SCOPE_SKIPPED=["scope"] REQUIRED_RESULT_BUILD=success' \
-  'CHANGE_SCOPE_SKIPPED=build REQUIRED_RESULT_BUILD=skipped' \
-  'CHANGE_SCOPE_SKIPPED= REQUIRED_RESULT_BUILD=skipped' \
-  'CHANGE_SCOPE_SKIPPED=["Build;x"] REQUIRED_RESULT_BUILD=skipped'; do
-  # shellcheck disable=SC2086 # each case is a list of NAME=value words
-  if scoped_ok CHANGE_SCOPE_RUN=true REQUIRED_RESULT_SCOPE=success $refused; then
-    echo "FAIL workflow-policy-self-test: terminal helper accepted: $refused" >&2
-    exit 1
-  fi
-done
-if scoped_ok REQUIRED_RESULT_SCOPE=success 'CHANGE_SCOPE_SKIPPED=["build"]' REQUIRED_RESULT_BUILD=skipped; then
-  echo "FAIL workflow-policy-self-test: terminal helper took a skip list without a scope answer" >&2
-  exit 1
-fi
 
 echo "OK workflow-policy-self-test"

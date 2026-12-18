@@ -2,7 +2,7 @@
 """Select Foundation CI's expensive integration gates from changed repository paths.
 
 The workflow always starts. Its `scope` job asks `--skipped-jobs` which jobs have no work, and
-those never take a runner (root ADR-0324); required/foundation admits exactly those as skipped.
+those never take a runner (root ADR-0324).
 A job that runs still asks `--gate` for itself and guards every step, as before.
 """
 

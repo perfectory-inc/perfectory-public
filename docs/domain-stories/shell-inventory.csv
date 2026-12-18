@@ -68,7 +68,6 @@ scripts/ci/lychee-docs.sh,74,true,ci,xtask,CI helper script invoked from .github
 scripts/ci/materialize-public-candidate-tree.sh,24,true,ci,xtask,CI helper script invoked from .github/workflows
 scripts/ci/opengrep.sh,25,true,ci,xtask,CI helper script invoked from scripts/guard/semgrep-rules*.sh
 scripts/ci/osv-vulnerability-gate.sh,130,true,ci,xtask,CI helper script invoked from .github/workflows
-scripts/ci/require-successful-needs.sh,45,true,ci,xtask,CI helper script invoked from .github/workflows
 scripts/ci/reuse-lint.sh,64,true,ci,xtask,CI helper script invoked from .github/workflows
 scripts/ci/rust-setup.sh,70,true,ci,xtask,CI helper script invoked from .github/workflows
 scripts/ci/zizmor.sh,25,true,ci,xtask,CI helper script invoked from scripts/guard/zizmor-workflows.sh
