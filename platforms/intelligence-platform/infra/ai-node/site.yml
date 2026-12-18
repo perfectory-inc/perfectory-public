@@ -98,6 +98,14 @@
         mode: "0644"
       notify: Load the CloudWatch agent's configuration
 
+    # A handler fires only on a change, so a load that failed once would never be retried: a stopped agent asks again.
+    - name: A stopped CloudWatch agent loads its configuration too
+      ansible.builtin.command:
+        argv: ["{{ cloudwatch }}/bin/amazon-cloudwatch-agent-ctl", -a, status]
+      register: cloudwatch_agent
+      changed_when: (cloudwatch_agent.stdout | from_json).status != "running"
+      notify: Load the CloudWatch agent's configuration
+
     # The GPU unit (contract gpu_unit): the kernel and the NVIDIA driver, one unit. GRUB boots only a kernel that has
     # the installed driver's module (files/ai-node-boot-kernel.sh, which also keeps an apt hook). Last in the play:
     # a move ends it with a reboot.
