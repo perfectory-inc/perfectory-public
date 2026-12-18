@@ -1704,7 +1704,7 @@
           "snapshot": "arn:aws:rds:ap-northeast-2:673325085549:snapshot:gongzzang-member-export-2026-12-18",
           "snapshot_key": "arn:aws:kms:ap-northeast-2:673325085549:key/d84698ae-9097-48c5-8941-a0c1d46d6985",
           "instance_class": "db.t4g.micro",
-          "max_hours": 3,
+          "max_hours": 1,
           "hourly_usd": 0.21,
           "reason": "The old Gongzzang's database (prod-gongzzang-api-db, PostgreSQL 18.3, 1,000 GB allocated, in its account's private network), which no part of this platform may reach: the coordinator copied its snapshot under a key of its own (snapshot_key, alias gongzzang-member-export; the default aws/rds key cannot be shared) and shared both with this account (2026-12-18). The lane's role may restore that one snapshot, use that one key, and change and delete only the instances it restores (infra/aws/collect.tf). max_hours bounds a restored instance's life when its run could not delete it: three hours is the restore's wait, the read and room. hourly_usd: what the restored instance costs an hour (gp3 at the snapshot's 1,000 GB about 0.18 and the micro instance about 0.025, Seoul on-demand), which a person's launch adds to its task's price to bound the run (prod_check.whole_run_seconds). The lane's job is started by a person alone (started_by hand): a condition would ask again after each failed run, each restoring a database."
         }
@@ -3146,7 +3146,7 @@
         "legal_dong_code_current": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the current 법정동 code table's first fill (thread 3), under 0.01 USD" },
         "silver_refresh_real_estate_broker_member": { "scope": "whole", "max_cost_usd": 0.08, "approved": "coordinator 2026-12-18: one refresh (thread 3), about 0.04 USD; the ceiling is twice that" },
         "gongzzang_listing_import": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-18: the listings' photos into our storage (thread 4), under 0.05 USD" },
-        "gongzzang_member_import": { "scope": "whole", "max_cost_usd": 0.65, "approved": "coordinator 2026-12-18: one run reading the old members' schema (names and estimated rows, no row), the restored database included, at most about 0.65 USD" },
+        "gongzzang_member_import": { "scope": "whole", "max_cost_usd": 0.15, "approved": "owner 2026-12-19 (coordinator): one run reading the old members' schema (names and estimated rows, no row) before 12-22, the restored database included, at most 0.15 USD; with backups off (restored_database.py) the copy is up well within the run's 40 minutes" },
         "listing_version_silver_load": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-18: the listing store's versions into silver.listing_version (thread 4), a small task like the import's (39 s), under 0.05 USD" },
         "silver_industrial_complexes": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the Silver load re-derives every complex (65 s for a run of what is new, 2026-12-16), about 0.01 USD" },
         "gold_complex_catalog_versions_build": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the catalog build of 1,442 complexes, about 0.02 USD at xlarge" },
