@@ -26,12 +26,11 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
     let p1_deals = json!({"transactions": [
         deal(industrial, "2099-05-03", false, "code_exact"),
         deal(industrial, "2099-09-01", true, "code_exact"),
-        deal(industrial, "2099-11-01", false, MAIN_LOT_GROUP),
-        // A dataset no level is measured on: the bar places none of its inferred deals.
-        deal("synthetic_unmeasured", "2099-12-01", false, "inferred_attributes"),
+        // A scored masked lot, linked or not, is not confirmed (root ADR-0662).
+        deal(industrial, "2099-11-01", false, SCORED_GRADE),
     ]});
     let p2_deals = json!({"transactions": [
-        deal("synthetic_unmeasured", "2099-06-01", false, "inferred_ownership_change"),
+        deal(industrial, "2099-06-01", false, SCORED_GRADE),
     ]});
     connection.execute_batch(&format!(
         r#"
@@ -153,38 +152,7 @@ fn each_attribute_is_read_from_its_gold_s_current_row() -> anyhow::Result<()> {
 }
 
 #[test]
-fn the_precision_bar_is_the_real_transaction_contract_s() -> anyhow::Result<()> {
-    let inference = inference()?;
-    let grades = |inference: &Value| -> anyhow::Result<Vec<String>> {
-        let mut found = Vec::new();
-        for dataset in measured_datasets(inference) {
-            for level in enabled_levels(inference, &dataset)? {
-                found.push(format!("'{dataset}:{}'", level.grade));
-            }
-        }
-        Ok(found)
-    };
-    let sql = confirmed_deal_sql(inference)?;
-    for grade in grades(inference)? {
-        assert_eq!(
-            sql.contains(&grade),
-            !grade.contains(MAIN_LOT_GROUP),
-            "{grade} in {sql}"
-        );
-    }
-    // With no bar every measured level is enabled: each but the 본번 group's places its deals.
-    let mut open = inference.clone();
-    open["precision_bar"] = json!(0.0);
-    open["min_measured_rows"] = json!(0);
-    let opened = confirmed_deal_sql(&open)?;
-    let enabled = grades(&open)?;
-    assert!(enabled.iter().any(|grade| !grade.contains(MAIN_LOT_GROUP)));
-    for grade in enabled {
-        assert_eq!(
-            opened.contains(&grade),
-            !grade.contains(MAIN_LOT_GROUP),
-            "{grade} in {opened}"
-        );
-    }
-    Ok(())
+fn only_a_deal_its_address_placed_is_confirmed() {
+    let sql = confirmed_deal_sql();
+    assert!(sql.contains(&format!("'{SCORED_GRADE}'")), "{sql}");
 }

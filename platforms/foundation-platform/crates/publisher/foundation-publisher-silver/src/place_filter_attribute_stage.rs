@@ -11,13 +11,11 @@
 //! - `has_building`: the building profile names a title on the parcel (a row of unlinked units
 //!   alone is no building).
 //! - `last_trade_ym`: the newest contract month (`YYYYMM`) of the parcel's own 실거래 deals that
-//!   are not cancelled and are placed on the parcel at or above the 실거래 contract's
-//!   `precision_bar` ([`confirmed_deal_sql`]).
+//!   are not cancelled and that their address placed ([`confirmed_deal_sql`]).
 //!
 //! The shared driver cuts the table by 시도 and appends the parcels whose digest moved.
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
@@ -30,9 +28,7 @@ use crate::kind_versions_stage::{
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
-use crate::real_transaction_placement_stage::{
-    enabled_levels, measured_datasets, INFERRED_GRADES, MAIN_LOT_GROUP, MAIN_LOT_GROUP_BELOW_BAR,
-};
+use crate::real_transaction_placement_stage::SCORED_GRADE;
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = GOLD_PLACE_FILTER_ATTRIBUTE.table_name;
@@ -45,9 +41,6 @@ pub const TRADE_SOURCE: &str = "gold.parcel_real_transaction";
 
 /// The one table of 지목: a category's legal name and its code.
 const LAND_CATEGORIES: &str = include_str!("../../../../config/land-categories.contract.json");
-/// The 실거래 contract: its `place_inference` holds the precision bar.
-const RT_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
 
 /// The documents of `targets` (or every served PNU the bridge places), one row each, inserted into
 /// `built`. An empty row set loads its columns as text, so each is cast to its type.
@@ -137,70 +130,30 @@ fn jimok_sql(name: &str) -> anyhow::Result<String> {
     Ok(format!("CASE trim({name}) {} END", branches.join(" ")))
 }
 
-/// Whether a deal of a 실거래 document (`deal`, a struct of its `dataset_slug` and
-/// `place_identity_grade`) is placed on its parcel at or above the contract's `precision_bar`.
+/// Whether a deal of a 실거래 document (`deal`, a struct of its `place_identity_grade`) is
+/// confirmed on its parcel: its address placed it.
 ///
-/// A deal its address placed is: only a masked lot is inferred. An inferred deal is when its grade
-/// is a level the bar enables for its dataset (`enabled_levels`, the placement's one reading of the
-/// bar). A 본번 group grade never is: it claims the group, not the parcel (root ADR-0405).
-///
-/// # Errors
-/// A malformed `place_inference`.
-pub fn confirmed_deal_sql(inference: &Value) -> anyhow::Result<String> {
-    let groups = [MAIN_LOT_GROUP, MAIN_LOT_GROUP_BELOW_BAR];
-    let inferred = INFERRED_GRADES
-        .iter()
-        .chain(&groups)
-        .map(|grade| quoted(grade))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut confirmed = Vec::new();
-    for dataset in measured_datasets(inference) {
-        for level in enabled_levels(inference, &dataset)? {
-            if !groups.contains(&level.grade.as_str()) {
-                confirmed.push(quoted(&format!("{dataset}:{}", level.grade)));
-            }
-        }
-    }
-    let by_level = if confirmed.is_empty() {
-        "false".to_owned()
-    } else {
-        format!(
-            "deal.dataset_slug || ':' || deal.place_identity_grade IN ({})",
-            confirmed.join(", ")
-        )
-    };
-    Ok(format!(
-        "(coalesce(deal.place_identity_grade NOT IN ({inferred}), false) OR coalesce({by_level}, false))"
-    ))
+/// A masked lot is scored (root ADR-0662, [`SCORED_GRADE`]), and its row carries the accuracy its
+/// probability band measured; the 실거래 contract names no bar a scored deal counts as confirmed
+/// at, so no scored deal counts here.
+// shortcut: scored deals never count, until the 실거래 contract names a confirmation bar.
+#[must_use]
+pub fn confirmed_deal_sql() -> String {
+    format!(
+        "coalesce(deal.place_identity_grade <> {}, false)",
+        quoted(SCORED_GRADE)
+    )
 }
 
 /// The newest month (`YYYYMM`) of the confirmed, uncancelled deals of a 실거래 document `document`.
-///
-/// # Errors
-/// A malformed `place_inference`.
-fn last_trade_sql(document: &str, inference: &Value) -> anyhow::Result<String> {
-    Ok(format!(
+fn last_trade_sql(document: &str) -> String {
+    format!(
         "list_max(list_transform(list_filter(from_json(json_extract({document}, '$.transactions'), \
-         '[{{\"dataset_slug\":\"VARCHAR\",\"deal_date\":\"VARCHAR\",\"cancelled\":\"BOOLEAN\",\
-         \"place_identity_grade\":\"VARCHAR\"}}]'), \
+         '[{{\"deal_date\":\"VARCHAR\",\"cancelled\":\"BOOLEAN\",\"place_identity_grade\":\"VARCHAR\"}}]'), \
          lambda deal: deal.deal_date IS NOT NULL AND NOT coalesce(deal.cancelled, false) AND {}), \
          lambda deal: replace(left(deal.deal_date, 7), '-', '')))",
-        confirmed_deal_sql(inference)?
-    ))
-}
-
-/// The 실거래 contract's `place_inference`, read once.
-fn inference() -> anyhow::Result<&'static Value> {
-    static INFERENCE: OnceLock<Option<Value>> = OnceLock::new();
-    INFERENCE
-        .get_or_init(|| {
-            serde_json::from_str::<Value>(RT_CONTRACT)
-                .ok()
-                .map(|contract| contract["place_inference"].clone())
-        })
-        .as_ref()
-        .context("rt-molit-real-transaction.contract.json is not JSON")
+        confirmed_deal_sql()
+    )
 }
 
 /// One row set: a Gold's current rows, each read as the expressions `columns` over it (`m`).
@@ -269,10 +222,7 @@ impl PlaceFilterAttributes {
                 "trades",
                 TRADE_SOURCE,
                 &["real_transaction_json"],
-                vec![(
-                    last_trade_sql("m.real_transaction_json", inference()?)?,
-                    "last_trade_ym",
-                )],
+                vec![(last_trade_sql("m.real_transaction_json"), "last_trade_ym")],
             ),
         ])
     }
