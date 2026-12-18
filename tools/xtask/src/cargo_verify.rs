@@ -234,55 +234,17 @@ pub(crate) fn path_with(directory: &Path) -> std::ffi::OsString {
 }
 
 /// The directory holding the pinned `cargo-<tool>` (`cargo-nextest`, root ADR-0205;
-/// `cargo-hakari`, root ADR-0269), fetched on first use.
+/// `cargo-hakari`, root ADR-0269), installed on first use.
 ///
-/// The version and checksums live in `tools/<tool>.env`; the one pinned fetcher
-/// (`scripts/ci/fetch_pinned.py`, root ADR-0197) downloads and verifies the archive, so CI
-/// restores it from its cache and a laptop fetches it once. Any failure is a recorded failure:
-/// the check did not run, which is never a pass.
+/// aqua.yaml pins it and aqua installs and verifies it (`aqua_tool`), so CI restores it from its
+/// cache and a laptop fetches it once. Any failure is a recorded failure: the check did not run,
+/// which is never a pass.
 pub(crate) fn pinned_tool_dir(tool: &str, log: &mut FailureLog) -> Option<PathBuf> {
-    let root = repo_root();
-    let pins_file = format!("tools/{tool}.env");
-    let variable = format!("{}_VERSION=", tool.to_uppercase().replace('-', "_"));
-    let pins = std::fs::read_to_string(root.join(&pins_file)).unwrap_or_default();
-    let Some(version) = pins
-        .lines()
-        .find_map(|line| line.strip_prefix(variable.as_str()))
-        .map(str::trim)
-        .filter(|version| !version.is_empty())
-    else {
-        log.record(format!("{pins_file} does not pin {variable}<version>"));
-        return None;
-    };
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    let dir = PathBuf::from(home)
-        .join(".cache/perfectory/bin")
-        .join(format!("{tool}-{version}"));
-    let member = if cfg!(windows) {
-        format!("{tool}.exe")
-    } else {
-        tool.to_owned()
-    };
-    let binary = dir.join(&member);
-    if binary.is_file() {
-        return Some(dir);
+    match aqua_tool(&repo_root(), tool) {
+        Ok(binary) => binary.parent().map(Path::to_path_buf),
+        Err(message) => {
+            log.record(format!("could not install the pinned {tool}: {message}"));
+            None
+        }
     }
-    let fetched = run_reporting(
-        Command::new("python3")
-            .current_dir(&root)
-            .args([
-                "scripts/ci/fetch_pinned.py",
-                "tool",
-                tool,
-                "--member",
-                &member,
-            ])
-            .arg("--output")
-            .arg(&binary),
-    );
-    if let Err(message) = fetched {
-        log.record(format!("could not install the pinned {tool}: {message}"));
-        return None;
-    }
-    Some(dir)
 }

@@ -1,75 +1,16 @@
 {
   "schema_version": 1,
-  "description": "Where each checksum-pinned release binary CI uses is downloaded from. The versions and SHA-256 values stay in the env file each entry names; this file only says how to spell the asset URL for a platform, and (ci) which CI runner systems prefetch it: false for a tool only the server fetches, a list for the systems whose jobs run it, absent for every system it is pinned for. scripts/ci/fetch_pinned.py is the only reader and the only downloader (root ADR-0197).",
+  "description": "Where each checksum-pinned release file CI uses is downloaded from, for what aqua does not install (root ADR-0197, its 2026-12-18 aqua addendum): aqua itself, the binaries baked into images (sccache, cosign) and the contracts' files. Every CLI tool CI and the guards run is in aqua.yaml instead. The versions and SHA-256 values stay in the env file each entry names; this file only says how to spell the asset URL for a platform, and (ci) which CI runner systems prefetch it: false for a tool only the server fetches, a list for the systems whose jobs run it, absent for every system it is pinned for. scripts/ci/fetch_pinned.py is the only reader and the only downloader.",
   "tools": {
-    "actionlint": {
+    "aqua": {
       "ci": ["linux"],
-      "pins": "tools/actionlint.env",
-      "version_variable": "ACTIONLINT_VERSION",
-      "sha256_variable": "ACTIONLINT_{OS}_{ARCH}_SHA256",
+      "pins": "tools/aqua.env",
+      "version_variable": "AQUA_VERSION",
+      "sha256_variable": "AQUA_{OS}_{ARCH}_SHA256",
       "os": {"linux": "linux", "darwin": "darwin", "windows": "windows"},
       "arch": {"x86_64": "amd64", "aarch64": "arm64"},
       "extension": {"linux": "tar.gz", "darwin": "tar.gz", "windows": "zip"},
-      "url": "https://github.com/rhysd/actionlint/releases/download/v{version}/actionlint_{version}_{os}_{arch}.{extension}"
-    },
-    "gitleaks": {
-      "ci": ["linux"],
-      "pins": "tools/gitleaks.env",
-      "version_variable": "GITLEAKS_VERSION",
-      "sha256_variable": "GITLEAKS_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "darwin": "darwin", "windows": "windows"},
-      "arch": {"x86_64": "x64", "aarch64": "arm64"},
-      "extension": {"linux": "tar.gz", "darwin": "tar.gz", "windows": "zip"},
-      "url": "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_{os}_{arch}.{extension}"
-    },
-    "osv-scanner": {
-      "ci": ["linux"],
-      "pins": "tools/osv-scanner.env",
-      "version_variable": "OSV_SCANNER_VERSION",
-      "sha256_variable": "OSV_SCANNER_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "darwin": "darwin", "windows": "windows"},
-      "arch": {"x86_64": "amd64", "aarch64": "arm64"},
-      "extension": {"linux": "", "darwin": "", "windows": ".exe"},
-      "url": "https://github.com/google/osv-scanner/releases/download/v{version}/osv-scanner_{os}_{arch}{extension}"
-    },
-    "opengrep": {
-      "ci": ["linux"],
-      "pins": "tools/opengrep.env",
-      "version_variable": "OPENGREP_VERSION",
-      "sha256_variable": "OPENGREP_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "manylinux", "darwin": "osx", "windows": "windows"},
-      "arch": {"x86_64": "x86"},
-      "extension": {"linux": "", "darwin": "", "windows": ".exe"},
-      "url": "https://github.com/opengrep/opengrep/releases/download/v{version}/opengrep_{os}_{arch}{extension}"
-    },
-    "docker-compose": {
-      "ci": ["linux"],
-      "pins": "tools/docker-compose.env",
-      "version_variable": "DOCKER_COMPOSE_VERSION",
-      "sha256_variable": "DOCKER_COMPOSE_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "darwin": "darwin", "windows": "windows"},
-      "arch": {"x86_64": "x86_64", "aarch64": "aarch64"},
-      "extension": {"linux": "", "darwin": "", "windows": ".exe"},
-      "url": "https://github.com/docker/compose/releases/download/v{version}/docker-compose-{os}-{arch}{extension}"
-    },
-    "conftest": {
-      "ci": ["linux"],
-      "pins": "tools/conftest.env",
-      "version_variable": "CONFTEST_VERSION",
-      "sha256_variable": "CONFTEST_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "Linux", "darwin": "Darwin", "windows": "Windows"},
-      "arch": {"x86_64": "x86_64", "aarch64": "arm64"},
-      "extension": {"linux": "tar.gz", "darwin": "tar.gz", "windows": "zip"},
-      "url": "https://github.com/open-policy-agent/conftest/releases/download/v{version}/conftest_{version}_{os}_{arch}.{extension}"
-    },
-    "cargo-deny": {
-      "pins": "tools/cargo-deny.env",
-      "version_variable": "CARGO_DENY_VERSION",
-      "sha256_variable": "CARGO_DENY_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux"},
-      "arch": {"x86_64": "amd64"},
-      "extension": {"linux": "tar.gz"},
-      "url": "https://github.com/EmbarkStudios/cargo-deny/releases/download/{version}/cargo-deny-{version}-x86_64-unknown-linux-musl.{extension}"
+      "url": "https://github.com/aquaproj/aqua/releases/download/v{version}/aqua_{os}_{arch}.{extension}"
     },
     "sccache": {
       "pins": "tools/sccache.env",
@@ -80,59 +21,6 @@
       "extension": {"linux": "tar.gz"},
       "url": "https://github.com/mozilla/sccache/releases/download/v{version}/sccache-v{version}-{arch}-unknown-linux-musl.{extension}"
     },
-    "cargo-nextest": {
-      "ci": ["linux"],
-      "pins": "tools/cargo-nextest.env",
-      "version_variable": "CARGO_NEXTEST_VERSION",
-      "sha256_variable": "CARGO_NEXTEST_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "windows": "windows"},
-      "arch": {"x86_64": "amd64"},
-      "target": {"linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-msvc"},
-      "extension": {"linux": "tar.gz", "windows": "zip"},
-      "url": "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-{version}/cargo-nextest-{version}-{target}.{extension}"
-    },
-    "cargo-hakari": {
-      "ci": ["linux"],
-      "pins": "tools/cargo-hakari.env",
-      "version_variable": "CARGO_HAKARI_VERSION",
-      "sha256_variable": "CARGO_HAKARI_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "windows": "windows"},
-      "arch": {"x86_64": "amd64"},
-      "target": {"linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-msvc"},
-      "extension": {"linux": "tar.gz", "windows": "zip"},
-      "url": "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-{version}/cargo-hakari-{version}-{target}.{extension}"
-    },
-    "zizmor": {
-      "ci": ["linux"],
-      "pins": "tools/zizmor.env",
-      "version_variable": "ZIZMOR_VERSION",
-      "sha256_variable": "ZIZMOR_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "darwin": "darwin", "windows": "windows"},
-      "arch": {"x86_64": "x86_64"},
-      "target": {"linux": "unknown-linux-gnu", "darwin": "apple-darwin", "windows": "pc-windows-msvc"},
-      "extension": {"linux": "tar.gz", "darwin": "tar.gz", "windows": "zip"},
-      "url": "https://github.com/zizmorcore/zizmor/releases/download/v{version}/zizmor-{arch}-{target}.{extension}"
-    },
-    "lychee": {
-      "ci": ["linux"],
-      "pins": "tools/lychee.env",
-      "version_variable": "LYCHEE_VERSION",
-      "sha256_variable": "LYCHEE_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "darwin": "darwin", "windows": "windows"},
-      "arch": {"x86_64": "x86_64"},
-      "target": {"linux": "unknown-linux-gnu", "darwin": "apple-darwin", "windows": "pc-windows-msvc"},
-      "extension": {"linux": "tar.gz", "darwin": "tar.gz", "windows": "zip"},
-      "url": "https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-{arch}-{target}.{extension}"
-    },
-    "syft": {
-      "pins": "tools/syft.env",
-      "version_variable": "SYFT_VERSION",
-      "sha256_variable": "SYFT_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux"},
-      "arch": {"x86_64": "amd64"},
-      "extension": {"linux": "tar.gz"},
-      "url": "https://github.com/anchore/syft/releases/download/v{version}/syft_{version}_{os}_{arch}.{extension}"
-    },
     "cosign": {
       "ci": false,
       "pins": "tools/cosign.env",
@@ -142,36 +30,6 @@
       "arch": {"x86_64": "amd64", "aarch64": "arm64"},
       "extension": {"linux": ""},
       "url": "https://github.com/sigstore/cosign/releases/download/v{version}/cosign-{os}-{arch}"
-    },
-    "shellcheck": {
-      "pins": "tools/shellcheck.env",
-      "version_variable": "SHELLCHECK_VERSION",
-      "sha256_variable": "SHELLCHECK_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "darwin": "darwin"},
-      "arch": {"x86_64": "x86_64", "aarch64": "aarch64"},
-      "extension": {"linux": "tar.gz", "darwin": "tar.gz"},
-      "url": "https://github.com/koalaman/shellcheck/releases/download/v{version}/shellcheck-v{version}.{os}.{arch}.{extension}"
-    },
-    "ruff": {
-      "ci": ["linux"],
-      "pins": "tools/ruff.env",
-      "version_variable": "RUFF_VERSION",
-      "sha256_variable": "RUFF_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "darwin": "darwin", "windows": "windows"},
-      "arch": {"x86_64": "x86_64", "aarch64": "aarch64"},
-      "target": {"linux": "unknown-linux-gnu", "darwin": "apple-darwin", "windows": "pc-windows-msvc"},
-      "extension": {"linux": "tar.gz", "darwin": "tar.gz", "windows": "zip"},
-      "url": "https://github.com/astral-sh/ruff/releases/download/{version}/ruff-{arch}-{target}.{extension}"
-    },
-    "squawk": {
-      "ci": ["linux"],
-      "pins": "tools/squawk.env",
-      "version_variable": "SQUAWK_VERSION",
-      "sha256_variable": "SQUAWK_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux", "darwin": "darwin"},
-      "arch": {"x86_64": "x64", "aarch64": "arm64"},
-      "extension": {"linux": "", "darwin": ""},
-      "url": "https://github.com/sbdchd/squawk/releases/download/v{version}/squawk-{os}-{arch}{extension}"
     }
   },
   "contracts": [

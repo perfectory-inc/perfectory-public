@@ -17,9 +17,7 @@ and fails unless the scanner reports lodash. It runs before the repository ratch
 from __future__ import annotations
 
 import json
-import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -37,20 +35,14 @@ def main() -> int:
         return 1
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
-        binary = work / ("osv-scanner.exe" if os.name == "nt" else "osv-scanner")
-        fetched = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "ci" / "fetch_pinned.py"), "tool", "osv-scanner", "--output", str(binary)], check=False
-        )
-        if fetched.returncode != 0:
-            print("FAIL osv-reads-every-document: the pinned scanner could not be fetched")
-            return 1
-        binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
         lockfile = work / "planted" / "pnpm-lock.yaml"
         lockfile.parent.mkdir()
         shutil.copyfile(FIXTURE, lockfile)
         report = work / "report.json"
+        # The scanner aqua.yaml pins, installed and checked by aqua.
         scan = subprocess.run(
-            [str(binary), "scan", "--format", "json", "--verbosity", "error", "--output-file", str(report), "-L", str(lockfile)], check=False
+            [sys.executable, str(ROOT / "scripts" / "ci" / "aqua.py"), "exec", "--", "osv-scanner",
+             "scan", "--format", "json", "--verbosity", "error", "--output-file", str(report), "-L", str(lockfile)], check=False
         )
         found = set()
         if report.exists():

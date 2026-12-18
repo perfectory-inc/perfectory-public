@@ -104,3 +104,25 @@ ADR-0155 의 2026-12-18 덧붙임으로 풀렸다(같은 저장소의 복합 액
   79줄)는 지웠다. 정적 검사가 모든 잡을 미리 보던 것과 달리, 드물게 도는 갈래의 누락은 그 갈래가 돌 때 드러난다.
 
 결정(한 내려받기 도구·캐시·재시도·체크섬)은 그대로다.
+
+## 덧붙임 — 2026-12-18, CLI 도구는 aqua 로 옮긴다(개발 도구 표 ④)
+
+CI·가드·노트북이 실행하는 CLI 도구 15개는 이제 [aqua](https://aquaproj.github.io/)(aquaproj/aqua v2.66.2, 표준
+레지스트리 v4.607.0)가 받는다. 도구별로 URL 모양·압축 풀기·체크섬 대조를 우리가 짜던 것을 오픈소스가 맡는다.
+
+- 버전은 루트 `aqua.yaml` 한 곳, SHA-256 은 `aqua-checksums.json` 한 곳(`checksum.require_checksum: true`:
+  파일에 없는 자산은 받지 않는다). 옮긴 도구의 `tools/*.env` 15개는 지웠다. 버전을 올리면
+  `python3 scripts/ci/aqua.py update-checksum --prune` 으로 두 파일을 함께 고친다.
+- 표준 레지스트리에 없는 squawk·cargo-hakari 는 `tools/aqua/registry.yaml`(aqua 의 로컬 레지스트리)에 적고,
+  `tools/aqua/policy.yaml` 이 표준과 그 로컬 레지스트리만 허용한다.
+- 호출은 `python3 scripts/ci/aqua.py exec -- <도구>`(경로가 필요하면 `install <도구>` 뒤 `which <도구>`) 하나다.
+  aqua 자신은 새 외부 GitHub Action 없이 이 결정의 내려받기 도구가 받는다(`tools/aqua.env`, `pinned-artifacts.json`
+  의 `aqua`). 그래서 "복원 없이 받지 않는다" 는 막음이 aqua 에도 그대로 걸린다.
+- aqua 의 루트(`~/.cache/perfectory/aqua`)는 같은 `.github/actions/pinned-cache` 가 같은 키로 나른다. main 의
+  `required/repository` 가 `aqua.py install` 로 채운다. 따뜻한 잡은 망에 닿지 않는다.
+- GitHub 아티팩트 증명 검증은 끈다(`AQUA_DISABLE_GITHUB_ARTIFACT_ATTESTATION`): 토큰이 없는 잡에서 aqua 2.66.1
+  부터 설치를 거부하기 때문이다. 관문은 전과 같은 SHA-256 이고, 레지스트리가 정한 cosign·SLSA 검증은 켜 둔다.
+
+이 도구에 남는 것: aqua 자신, 이미지에 굽는 sccache·cosign(도커 빌드 안과 릴리스 빌드 문맥에 파일로 들어가고
+`tools/sccache.env` 는 버킷 설정도 갖는다), 정적 릴리스 툴체인·DuckDB 확장 계약의 파일(aqua 레지스트리 밖).
+윈도 CI 잡은 계약 파일만 받으므로 aqua 를 받지 않는다. 결정(한 내려받기 경로·캐시·재시도·체크섬)은 그대로다.

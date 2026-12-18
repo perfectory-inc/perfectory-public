@@ -48,10 +48,15 @@ jobs:
       # runner meeting one 5xx from the release CDN no longer fails a pull request. The fetcher
       # verifies every file against its pin on the way in and on every read. A key that already
       # exists is left alone (the save warns and succeeds), so this writes once per pin set.
+      # aqua installs every CLI tool aqua.yaml pins into its root, which the same cache carries (root ADR-0197,
+      # its aqua addendum). shortcut: a bumped tool's old version stays in aqua's root (`aqua install` does not
+      # refresh the last-use time `aqua vacuum` reads); the cache budget's max_mb flags the growth, then bump v1.
       - name: Fill pinned release binaries
         if: github.ref == 'refs/heads/main'
         shell: bash
-        run: python3 scripts/ci/fetch_pinned.py prefetch --prune
+        run: |
+          python3 scripts/ci/fetch_pinned.py prefetch --prune
+          python3 scripts/ci/aqua.py install
       - name: Save pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
@@ -78,7 +83,7 @@ jobs:
         with:
           node-version: "24.20.0"
       # The pinned fetcher's own tests (root ADR-0197): a real HTTP server answers 500 and 504
-      # before 200, then stays down while the fetcher serves the file from its cache.
+      # before 200, then stays down while the fetcher serves the file from its cache; and aqua.py's.
       - name: Pinned release fetcher tests
         run: python3 scripts/ci/test_fetch_pinned.py -v
       # The per-crate build-time summary verify prints (root ADR-0269).

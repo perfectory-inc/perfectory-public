@@ -5,38 +5,17 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 workflow_dir="${1:-.github/workflows}"
-for command_name in mktemp python3 realpath uname; do
+for command_name in python3 realpath; do
   command -v "$command_name" >/dev/null || {
     echo "FAIL actionlint: missing command '$command_name'" >&2
     exit 1
   }
 done
 
-kernel="$(uname -s)"
-case "$kernel" in
-  Linux|Darwin) archive_type=tar.gz; executable_name=actionlint ;;
-  MINGW*|MSYS*|CYGWIN*) archive_type=zip; executable_name=actionlint.exe ;;
-  *) echo "FAIL actionlint: unsupported operating system $kernel" >&2; exit 1 ;;
-esac
-
-runtime_root="$(mktemp -d)"
-cleanup() {
-  if [ -n "${runtime_root:-}" ] && [ -d "$runtime_root" ]; then
-    rm -rf -- "$runtime_root"
-  fi
-}
-trap cleanup EXIT
-# The release, its checksum and the cache live behind the one pinned fetcher (root ADR-0197);
-# the pin itself stays in tools/actionlint.env.
-archive="$runtime_root/actionlint.$archive_type"
-python3 scripts/ci/fetch_pinned.py tool actionlint --output "$archive"
-if [ "$archive_type" = zip ]; then
-  command -v unzip >/dev/null || { echo "FAIL actionlint: unzip is required" >&2; exit 1; }
-  unzip -q "$archive" "$executable_name" -d "$runtime_root"
-else
-  command -v tar >/dev/null || { echo "FAIL actionlint: tar is required" >&2; exit 1; }
-  tar -xzf "$archive" -C "$runtime_root" "$executable_name"
-fi
+# aqua downloads, checks and caches the release aqua.yaml pins (root ADR-0197, its aqua addendum); the
+# path is resolved first so actionlint itself runs in the sanitized environment below.
+python3 scripts/ci/aqua.py install actionlint >&2
+actionlint="$(python3 scripts/ci/aqua.py which actionlint)"
 
 workflow_dir="$(realpath "$workflow_dir")"
 shopt -s nullglob
@@ -51,5 +30,5 @@ for system_name in SYSTEMROOT WINDIR COMSPEC TMP TEMP; do
     sanitized_env+=("$system_name=${!system_name}")
   fi
 done
-"${sanitized_env[@]}" "$runtime_root/$executable_name" "${workflows[@]}"
+"${sanitized_env[@]}" "$actionlint" "${workflows[@]}"
 echo "OK actionlint workflows=${#workflows[@]}"

@@ -1,8 +1,8 @@
 //! `cargo xtask ci <command>`: CI steps that were `scripts/ci/*.sh` (shell inventory, root ADR-0270).
 //!
-//! - `install-cargo-deny` puts the cargo-deny release pinned in `tools/cargo-deny.env` on the GitHub
-//!   Actions job's PATH; the one pinned fetcher (`scripts/ci/fetch_pinned.py`, root ADR-0197) downloads
-//!   and checks the archive before anything is extracted (root ADR-0155).
+//! - `install-cargo-deny` puts the cargo-deny release aqua.yaml pins on the GitHub Actions job's PATH;
+//!   aqua downloads and checks it against aqua-checksums.json (root ADR-0155, ADR-0197 and its aqua
+//!   addendum).
 //! - `osv-gate [--report-path <path>] [repository]` scans every tracked `Cargo.lock` and `pnpm-lock.yaml`
 //!   with the pinned OSV-Scanner under the one allow list `osv-scanner.toml` (root ADR-0414): an advisory
 //!   it does not list, or one whose `ignoreUntil` has passed, fails. Threat model: honest-mistake
@@ -67,37 +67,10 @@ fn install_cargo_deny(root: &Path) -> Result<(), String> {
     let github_path = std::env::var("GITHUB_PATH").map_err(|_| {
         "GITHUB_PATH is unset; this command configures a GitHub Actions job".to_owned()
     })?;
-    let runner_temp =
-        PathBuf::from(std::env::var("RUNNER_TEMP").map_err(|_| "RUNNER_TEMP is unset".to_owned())?);
-    let policy = read_policy(&root.join("tools/cargo-deny.env"))?;
-    let version = policy
-        .get("CARGO_DENY_VERSION")
-        .cloned()
-        .unwrap_or_default();
-    if !is_version(&version) {
-        return Err("unreadable version in tools/cargo-deny.env".to_owned());
-    }
-    let name = format!("cargo-deny-{version}-x86_64-unknown-linux-musl");
-    let archive = runner_temp.join(format!("{name}.tar.gz"));
-    let bin = runner_temp.join("cargo-deny").join("bin");
-    fs::create_dir_all(&bin).map_err(|error| error.to_string())?;
-    succeed(
-        Command::new("python3")
-            .arg(root.join("scripts/ci/fetch_pinned.py"))
-            .args(["tool", "cargo-deny", "--output"])
-            .arg(&archive),
-        "fetch_pinned.py tool cargo-deny",
-    )?;
-    succeed(
-        Command::new("tar")
-            .arg("xzf")
-            .arg(&archive)
-            .arg("--strip-components=1")
-            .arg("-C")
-            .arg(&bin)
-            .arg(format!("{name}/cargo-deny")),
-        "tar (cargo-deny)",
-    )?;
+    let binary = crate::process::aqua_tool(root, "cargo-deny")?;
+    let bin = binary
+        .parent()
+        .ok_or_else(|| format!("{} has no directory", binary.display()))?;
     let mut path_file = fs::OpenOptions::new()
         .append(true)
         .open(&github_path)
@@ -105,16 +78,13 @@ fn install_cargo_deny(root: &Path) -> Result<(), String> {
     std::io::Write::write_all(&mut path_file, format!("{}\n", bin.display()).as_bytes())
         .map_err(|error| error.to_string())?;
     succeed(
-        Command::new(bin.join("cargo-deny")).arg("--version"),
+        Command::new(&binary).arg("--version"),
         "cargo-deny --version",
     )
 }
 
 /// Runs the OSV ratchet over `target`'s tracked lockfiles; whether the findings are the baseline's.
 pub(crate) fn osv_gate(root: &Path, target: &Path, report: Option<&Path>) -> Result<bool, String> {
-    let policy = read_policy(&root.join("tools/osv-scanner.env"))?;
-    let (asset_key, executable) = osv_platform(std::env::consts::OS, std::env::consts::ARCH)?;
-    check_osv_policy(&policy, &asset_key)?;
     let target = std::path::absolute(target)
         .map_err(|error| format!("cannot resolve {}: {error}", target.display()))?;
     let listing = Command::new("git")
@@ -139,7 +109,7 @@ pub(crate) fn osv_gate(root: &Path, target: &Path, report: Option<&Path>) -> Res
     }
     let scan = std::env::temp_dir().join(format!("xtask-osv-{}", std::process::id()));
     fs::create_dir_all(&scan).map_err(|error| error.to_string())?;
-    let result = scan_and_check(root, &target, report, &lockfiles, &scan.join(executable));
+    let result = scan_and_check(root, &target, report, &lockfiles, &scan);
     let _ = fs::remove_dir_all(&scan);
     result
 }
@@ -149,26 +119,19 @@ fn scan_and_check(
     target: &Path,
     report: Option<&Path>,
     lockfiles: &[String],
-    binary: &Path,
+    scan_dir: &Path,
 ) -> Result<bool, String> {
-    // Downloaded, checksum-verified and cached by the one pinned fetcher (root ADR-0197).
-    succeed(
-        Command::new("python3")
-            .arg(root.join("scripts/ci/fetch_pinned.py"))
-            .args(["tool", "osv-scanner", "--output"])
-            .arg(binary),
-        "fetch_pinned.py tool osv-scanner",
-    )?;
-    make_executable(binary)?;
+    // The scanner aqua.yaml pins, installed and checksum-verified by aqua (root ADR-0197, its aqua addendum).
+    let binary = crate::process::aqua_tool(root, "osv-scanner")?;
     let report = match report {
-        None => binary.with_file_name("osv-report.json"),
+        None => scan_dir.join("osv-report.json"),
         Some(path) if path.is_absolute() => path.to_path_buf(),
         Some(path) => target.join(path),
     };
     if let Some(parent) = report.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let mut scan = Command::new(binary);
+    let mut scan = Command::new(&binary);
     scan.args([
         "scan",
         "--format",
@@ -490,99 +453,6 @@ fn self_test_refused_the_planted_column(gate_succeeded: bool, log: &str) -> bool
         && log.contains("planted_required.sql fails on tables that hold rows")
 }
 
-/// The policy's checksum key and the executable name for this platform.
-fn osv_platform(os: &str, arch: &str) -> Result<(String, &'static str), String> {
-    let architecture = match arch {
-        "x86_64" => "AMD64",
-        "aarch64" => "ARM64",
-        other => return Err(format!("unsupported architecture {other}")),
-    };
-    let (platform, executable) = match os {
-        "linux" => ("LINUX", "osv-scanner"),
-        "macos" => ("DARWIN", "osv-scanner"),
-        "windows" => ("WINDOWS", "osv-scanner.exe"),
-        other => return Err(format!("unsupported operating system {other}")),
-    };
-    Ok((
-        format!("OSV_SCANNER_{platform}_{architecture}_SHA256"),
-        executable,
-    ))
-}
-
-/// The pinned version and every platform's checksum are well formed, and this platform has one.
-fn check_osv_policy(
-    policy: &std::collections::BTreeMap<String, String>,
-    asset_key: &str,
-) -> Result<(), String> {
-    if !is_version(policy.get("OSV_SCANNER_VERSION").map_or("", String::as_str)) {
-        return Err("malformed pinned release policy".to_owned());
-    }
-    for platform in [
-        "LINUX_AMD64",
-        "LINUX_ARM64",
-        "DARWIN_AMD64",
-        "DARWIN_ARM64",
-        "WINDOWS_AMD64",
-        "WINDOWS_ARM64",
-    ] {
-        let key = format!("OSV_SCANNER_{platform}_SHA256");
-        if !is_sha256(policy.get(&key).map_or("", String::as_str)) {
-            return Err(format!("malformed checksum policy for {key}"));
-        }
-    }
-    if !is_sha256(policy.get(asset_key).map_or("", String::as_str)) {
-        return Err(format!("missing checksum {asset_key}"));
-    }
-    Ok(())
-}
-
-/// A scalar-only `KEY=value` policy file (comments and blank lines skipped).
-fn read_policy(path: &Path) -> Result<std::collections::BTreeMap<String, String>, String> {
-    let text =
-        fs::read_to_string(path).map_err(|error| format!("missing {}: {error}", path.display()))?;
-    Ok(parse_policy(&text))
-}
-
-fn parse_policy(text: &str) -> std::collections::BTreeMap<String, String> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter_map(|line| line.split_once('='))
-        .map(|(key, value)| {
-            (
-                key.trim().to_owned(),
-                value.trim().trim_matches('"').to_owned(),
-            )
-        })
-        .collect()
-}
-
-fn is_version(text: &str) -> bool {
-    let parts: Vec<&str> = text.split('.').collect();
-    parts.len() == 3
-        && parts
-            .iter()
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn is_sha256(text: &str) -> bool {
-    text.len() == 64
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-#[cfg(unix)]
-fn make_executable(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).map_err(|error| error.to_string())
-}
-
-#[cfg(not(unix))]
-fn make_executable(_path: &Path) -> Result<(), String> {
-    Ok(())
-}
-
 fn stdout(command: &mut Command) -> Result<String, String> {
     let output = command
         .output()
@@ -607,89 +477,6 @@ fn succeed(command: &mut Command, what: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn policy(text: &str) -> std::collections::BTreeMap<String, String> {
-        parse_policy(text)
-    }
-
-    fn sha(digit: char) -> String {
-        std::iter::repeat_n(digit, 64).collect()
-    }
-
-    fn full_policy() -> String {
-        let mut text = "# pinned\nOSV_SCANNER_VERSION=2.2.1\n".to_owned();
-        for platform in [
-            "LINUX_AMD64",
-            "LINUX_ARM64",
-            "DARWIN_AMD64",
-            "DARWIN_ARM64",
-            "WINDOWS_AMD64",
-            "WINDOWS_ARM64",
-        ] {
-            text.push_str(&format!("OSV_SCANNER_{platform}_SHA256={}\n", sha('a')));
-        }
-        text
-    }
-
-    #[test]
-    fn the_scanner_for_this_platform_is_named_by_os_and_architecture() {
-        assert_eq!(
-            osv_platform("linux", "x86_64"),
-            Ok(("OSV_SCANNER_LINUX_AMD64_SHA256".to_owned(), "osv-scanner"))
-        );
-        assert_eq!(
-            osv_platform("windows", "aarch64"),
-            Ok((
-                "OSV_SCANNER_WINDOWS_ARM64_SHA256".to_owned(),
-                "osv-scanner.exe"
-            ))
-        );
-        assert_eq!(
-            osv_platform("macos", "aarch64").map(|(key, _)| key),
-            Ok("OSV_SCANNER_DARWIN_ARM64_SHA256".to_owned())
-        );
-        assert!(osv_platform("freebsd", "x86_64").is_err());
-        assert!(osv_platform("linux", "riscv64").is_err());
-    }
-
-    #[test]
-    fn the_policy_needs_a_version_and_every_platforms_checksum() {
-        let key = "OSV_SCANNER_LINUX_AMD64_SHA256";
-        assert_eq!(check_osv_policy(&policy(&full_policy()), key), Ok(()));
-        let bad_version = full_policy().replace("2.2.1", "2.2");
-        assert!(check_osv_policy(&policy(&bad_version), key).is_err());
-        let bad_sum = full_policy().replace(
-            &format!("WINDOWS_ARM64_SHA256={}", sha('a')),
-            "WINDOWS_ARM64_SHA256=ABC",
-        );
-        assert!(check_osv_policy(&policy(&bad_sum), key)
-            .unwrap_err()
-            .contains("WINDOWS_ARM64"));
-        let upper = full_policy().replace(
-            &format!("LINUX_AMD64_SHA256={}", sha('a')),
-            &format!("LINUX_AMD64_SHA256={}", sha('A')),
-        );
-        assert!(
-            check_osv_policy(&policy(&upper), key).is_err(),
-            "checksums are lower-case hex"
-        );
-    }
-
-    #[test]
-    fn a_policy_file_is_scalar_key_value_lines() {
-        let read = policy("# comment\n\nCARGO_DENY_VERSION=0.18.4\r\nQUOTED=\"x\"\n");
-        assert_eq!(
-            read.get("CARGO_DENY_VERSION").map(String::as_str),
-            Some("0.18.4")
-        );
-        assert_eq!(read.get("QUOTED").map(String::as_str), Some("x"));
-        assert!(
-            is_version("0.18.4")
-                && !is_version("0.18")
-                && !is_version("v0.18.4")
-                && !is_version("0.18.x")
-        );
-    }
 
     #[test]
     fn the_shape_self_test_passes_only_when_the_required_column_was_refused_on_rows() {

@@ -5,6 +5,6 @@ curl -fsSL -o tool.tar.gz https://github.com/acme/tool/releases/download/v1/tool
 # ruleid: release-assets-come-through-the-pinned-fetcher
 wget "https://github.com/acme/tool/releases/download/v${version}/tool_linux_amd64"
 # ok: release-assets-come-through-the-pinned-fetcher
-python3 scripts/ci/fetch_pinned.py tool opengrep --output "$runtime_root/opengrep"
+python3 scripts/ci/aqua.py exec -- opengrep --version
 # ok: release-assets-come-through-the-pinned-fetcher
 curl -fsSL https://api.github.com/repos/acme/tool/releases/latest

@@ -1,4 +1,4 @@
-# zizmor (tools/zizmor.env) audits every workflow under .github/workflows; scripts/guard/zizmor-workflows.sh
+# zizmor (aqua.yaml) audits every workflow under .github/workflows; scripts/guard/zizmor-workflows.sh
 # runs it and fails on any finding. Repository-specific contracts (required contexts, the third-party
 # Action allowlist, area working directories, no write permissions or secrets in public workflows)
 # stay in scripts/guard/check-workflow-policy.sh.

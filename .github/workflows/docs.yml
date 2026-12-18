@@ -40,8 +40,8 @@ jobs:
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # lychee's own release binary, digest-pinned in tools/lychee.env and fetched by the one pinned
-      # downloader; it runs offline. No wrapper Action downloads an unverified release binary.
+      # lychee's own release binary, pinned in aqua.yaml and installed and checked by aqua; it runs
+      # offline. No wrapper Action downloads an unverified release binary.
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:

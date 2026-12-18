@@ -171,17 +171,6 @@
    "SC2016": 1,
    "SC2312": 3
   },
-  "scripts/ci/conftest.sh": {
-   "SC2034": 1,
-   "SC2312": 1
-  },
-  "scripts/ci/gitleaks-scan.sh": {
-   "SC1072": 1,
-   "SC1073": 1
-  },
-  "scripts/ci/opengrep.sh": {
-   "SC2312": 1
-  },
   "scripts/ci/release-push.sh": {
    "SC2312": 1
   },
@@ -192,9 +181,6 @@
    "SC2015": 1
   },
   "scripts/ci/sccache-setup.sh": {
-   "SC2312": 1
-  },
-  "scripts/ci/zizmor.sh": {
    "SC2312": 1
   },
   "scripts/github/check-actions-cache-controls.sh": {
@@ -248,7 +234,7 @@
    "SC2312": 1
   },
   "scripts/guard/public-github-policy.sh": {
-   "SC2312": 3
+   "SC2312": 1
   },
   "scripts/guard/public-repository-safety.sh": {
    "SC2016": 3,
@@ -299,7 +285,7 @@
    "SC2154": 1
   },
   "tools/semgrep/rules/pinned-downloads.sh": {
-   "SC2154": 2
+   "SC2154": 1
   },
   "tools/semgrep/rules/pipefail-early-exit-reader.sh": {
    "SC1050": 1,

@@ -22,12 +22,16 @@ required_files=(
   tools/github/repository-identity.json
   tools/github/legal-identity.json
   tools/github/third-party-artifact-policy.json
-  tools/actionlint.env
-  tools/gitleaks.env
+  aqua.yaml
+  aqua-checksums.json
+  tools/aqua.env
+  tools/aqua/policy.yaml
+  tools/aqua/registry.yaml
   SECURITY.md
   scripts/ci/gitleaks-scan.sh
   scripts/ci/actionlint.sh
   scripts/ci/fetch_pinned.py
+  scripts/ci/aqua.py
   tools/pinned-artifacts.json
   scripts/ci/materialize-public-candidate-tree.sh
   scripts/ci/materialize-public-candidate-tree.py
@@ -261,10 +265,10 @@ require(tags == {
 
 PY
 
-if ! grep -Eq '^GITLEAKS_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' tools/gitleaks.env \
-  || [ "$(grep -Ec '^GITLEAKS_VERSION=' tools/gitleaks.env)" -ne 1 ] \
-  || [ "$(grep -Ec '^GITLEAKS_(LINUX|DARWIN|WINDOWS)_(X64|ARM64)_SHA256=[0-9a-f]{64}$' tools/gitleaks.env)" -ne 6 ] \
-  || [ "$(grep -Ec '^GITLEAKS_(LINUX|DARWIN|WINDOWS)_(X64|ARM64)_SHA256=' tools/gitleaks.env)" -ne 6 ]; then
+# gitleaks is one release in aqua.yaml, which refuses any download aqua-checksums.json holds no SHA-256 for.
+if [ "$(grep -Ec '^  - name: gitleaks/gitleaks@v[0-9]+\.[0-9]+\.[0-9]+$' aqua.yaml)" -ne 1 ] \
+  || ! grep -Eq '^  require_checksum: true$' aqua.yaml \
+  || ! grep -q '"github_release/github.com/gitleaks/gitleaks/' aqua-checksums.json; then
   echo "FAIL public-github-policy: gitleaks release/checksum SSOT is malformed" >&2
   exit 1
 fi

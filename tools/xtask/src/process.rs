@@ -142,6 +142,30 @@ pub(crate) fn run_reporting(command: &mut Command) -> Result<(), String> {
     }
 }
 
+/// The executable of `tool` as aqua installs it from aqua.yaml: aqua downloads it, checks it against
+/// aqua-checksums.json and keeps it, and `scripts/ci/aqua.py` brings aqua itself (root ADR-0197, its aqua
+/// addendum). CI restores aqua's root from its cache, so a warm job does not reach the network.
+pub(crate) fn aqua_tool(root: &Path, tool: &str) -> Result<PathBuf, String> {
+    run_reporting(&mut aqua_command(root, "install", tool))?;
+    let found = aqua_command(root, "which", tool)
+        .output()
+        .map_err(|error| format!("could not spawn aqua which {tool}: {error}"))?;
+    let path = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    if !found.status.success() || path.is_empty() {
+        return Err(format!("aqua which {tool} failed ({})", found.status));
+    }
+    Ok(PathBuf::from(path))
+}
+
+fn aqua_command(root: &Path, subcommand: &str, tool: &str) -> Command {
+    let mut command = Command::new("python3");
+    command
+        .current_dir(root)
+        .arg("scripts/ci/aqua.py")
+        .args([subcommand, tool]);
+    command
+}
+
 /// Run `cargo <args>` in `area_dir`, reporting failure instead of exiting.
 ///
 /// `SQLX_OFFLINE` matches CI and the harness, so compile-time query checks never need a live

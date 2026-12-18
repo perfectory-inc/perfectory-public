@@ -28,9 +28,9 @@ recreated and the API stayed down about 30 minutes. A contract step that may dro
 they merge, so the rule holds the migrations after the last one applied before it (SQUAWK_AFTER): the
 earlier ones keep their findings, and need no baseline entry.
 
-The tools are checksum-pinned (tools/shellcheck.env, tools/ruff.env, tools/squawk.env) and fetched by
-scripts/ci/fetch_pinned.py. ShellCheck publishes no per-architecture Windows asset, so on Windows
-shell files are skipped with a notice unless --shellcheck names an executable; CI (Linux) judges.
+The tools are the releases aqua.yaml pins, installed and checked by aqua (scripts/ci/aqua.py). squawk
+publishes no Windows arm64 asset and aqua.yaml pins it for Linux and macOS only, so on Windows migrations
+are skipped with a notice unless --squawk names an executable; CI (Linux) judges.
 """
 
 from __future__ import annotations
@@ -40,9 +40,6 @@ import json
 import os
 import subprocess
 import sys
-import tarfile
-import tempfile
-import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -51,11 +48,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundati
 from redact import redact  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import aqua  # noqa: E402
 from change_scope import scope_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "tools" / "ci" / "lint-baseline.json"
-FETCHER = ROOT / "scripts" / "ci" / "fetch_pinned.py"
 SHELL_SUFFIXES = (".sh",)
 PYTHON_SUFFIXES = (".py",)
 # The migrations the expand/contract rule covers: the foundation database's (the data host and AWS).
@@ -66,9 +63,8 @@ TOOLS = ("shellcheck", "ruff", "squawk")
 # A change to any of these can change the verdict on a file the change does not touch, so it
 # checks every file: the settings, the pins, the baseline and this checker.
 WHOLE_TREE_INPUTS = frozenset({
-    ".shellcheckrc", "ruff.toml", ".squawk.toml", "tools/shellcheck.env", "tools/ruff.env", "tools/squawk.env",
-    "tools/pinned-artifacts.json",
-    "tools/ci/lint-baseline.json", "scripts/ci/lint_changed.py", "scripts/ci/fetch_pinned.py",
+    ".shellcheckrc", "ruff.toml", ".squawk.toml", "aqua.yaml", "aqua-checksums.json", "tools/aqua/registry.yaml",
+    "tools/ci/lint-baseline.json", "scripts/ci/lint_changed.py",
 })
 # ShellCheck takes its files as arguments; a batch stays far under any command-line limit.
 BATCH = 50
@@ -96,32 +92,12 @@ def changed_paths() -> set[str] | None:
         return None
 
 
-def pinned(tool: str, directory: Path) -> Path | None:
-    """The pinned executable for this platform, or None when the tool is not pinned here."""
-    archive = directory / f"{tool}.archive"
-    fetched = subprocess.run([sys.executable, str(FETCHER), "tool", tool, "--output", str(archive)],
-                             capture_output=True, text=True, check=False)
-    if fetched.returncode != 0:
-        if "is not pinned for" in fetched.stderr + fetched.stdout:
-            return None
-        raise SystemExit(f"FAIL lint: fetching {tool}: {redact(fetched.stderr or fetched.stdout).strip()}")
-    names = (tool, f"{tool}.exe")
-    target = directory / (names[1] if os.name == "nt" else names[0])
-    if tool == "squawk":
-        # Published as a bare executable, not an archive.
-        target.write_bytes(archive.read_bytes())
-    elif zipfile.is_zipfile(archive):
-        with zipfile.ZipFile(archive) as bundle:
-            member = next(name for name in bundle.namelist() if Path(name).name in names)
-            target.write_bytes(bundle.read(member))
-    else:
-        with tarfile.open(archive) as bundle:
-            member = next(entry for entry in bundle.getmembers() if entry.isfile() and Path(entry.name).name in names)
-            source = bundle.extractfile(member)
-            assert source is not None
-            target.write_bytes(source.read())
-    target.chmod(0o755)
-    return target
+def pinned(tool: str) -> Path | None:
+    """The pinned executable for this platform (aqua.yaml), or None when the tool is not pinned here."""
+    try:
+        return aqua.tool_path(tool)
+    except aqua.fetch_pinned.FetchError as error:
+        raise SystemExit(f"FAIL lint: installing {tool}: {redact(str(error)).strip()}") from error
 
 
 def count(findings: list[tuple[str, str]]) -> dict[str, dict[str, int]]:
@@ -237,16 +213,15 @@ def fix(files: list[str]) -> int:
     files = [path for path in files if path.endswith(PYTHON_SUFFIXES)]
     if not files:
         return 0
-    with tempfile.TemporaryDirectory(prefix="lint-fix-") as temporary:
-        try:
-            executable = pinned("ruff", Path(temporary))
-        except SystemExit as error:
-            print(f"lint fix: {error}", file=sys.stderr)
-            return 0
-        if executable is None:
-            return 0
-        subprocess.run([str(executable), "check", "--fix", "--no-cache", "--force-exclude", "--quiet", *files],
-                       cwd=ROOT, check=False)
+    try:
+        executable = pinned("ruff")
+    except SystemExit as error:
+        print(f"lint fix: {error}", file=sys.stderr)
+        return 0
+    if executable is None:
+        return 0
+    subprocess.run([str(executable), "check", "--fix", "--no-cache", "--force-exclude", "--quiet", *files],
+                   cwd=ROOT, check=False)
     return 0
 
 
@@ -254,9 +229,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("command", choices=("check", "baseline", "fix"))
     parser.add_argument("files", nargs="*", help="fix: the files to fix")
-    parser.add_argument("--shellcheck", type=Path, help="use this executable instead of the pinned download")
-    parser.add_argument("--ruff", type=Path, help="use this executable instead of the pinned download")
-    parser.add_argument("--squawk", type=Path, help="use this executable instead of the pinned download")
+    parser.add_argument("--shellcheck", type=Path, help="use this executable instead of the pinned one")
+    parser.add_argument("--ruff", type=Path, help="use this executable instead of the pinned one")
+    parser.add_argument("--squawk", type=Path, help="use this executable instead of the pinned one")
     arguments = parser.parse_args(argv)
     if arguments.command == "fix":
         return fix(arguments.files)
@@ -271,21 +246,20 @@ def main(argv: list[str] | None = None) -> int:
     runners = {"shellcheck": run_shellcheck, "ruff": run_ruff, "squawk": run_squawk}
     given = {"shellcheck": arguments.shellcheck, "ruff": arguments.ruff, "squawk": arguments.squawk}
     found: Findings = {}
-    with tempfile.TemporaryDirectory(prefix="lint-") as temporary:
-        for tool in TOOLS:
-            if not files[tool]:
-                found[tool] = {}
-                continue
-            executable = given[tool] or pinned(tool, Path(temporary))
-            if executable is None:
-                # CI is the authority: there a missing tool is a failure, not a notice.
-                if arguments.command == "baseline" or os.environ.get("GITHUB_ACTIONS") == "true":
-                    raise SystemExit(f"FAIL lint: {tool} is not pinned for this platform; pass --{tool}")
-                print(f"lint: {tool} is not pinned for this platform; {len(files[tool])} file(s) not checked here, CI checks them")
-                files[tool] = []
-                found[tool] = {}
-                continue
-            found[tool] = runners[tool](executable, files[tool])
+    for tool in TOOLS:
+        if not files[tool]:
+            found[tool] = {}
+            continue
+        executable = given[tool] or pinned(tool)
+        if executable is None:
+            # CI is the authority: there a missing tool is a failure, not a notice.
+            if arguments.command == "baseline" or os.environ.get("GITHUB_ACTIONS") == "true":
+                raise SystemExit(f"FAIL lint: {tool} is not pinned for this platform; pass --{tool}")
+            print(f"lint: {tool} is not pinned for this platform; {len(files[tool])} file(s) not checked here, CI checks them")
+            files[tool] = []
+            found[tool] = {}
+            continue
+        found[tool] = runners[tool](executable, files[tool])
     if arguments.command == "baseline":
         BASELINE.write_text(json.dumps(found, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         total = sum(number for tool in TOOLS for codes in found[tool].values() for number in codes.values())

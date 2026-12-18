@@ -499,16 +499,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.local/bin"
-          export PATH="$HOME/.local/bin:$PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          if ! command -v syft >/dev/null 2>&1; then
-            # The pin lives in tools/syft.env; the one pinned fetcher downloads, verifies and
-            # caches it (root ADR-0197).
-            archive="$RUNNER_TEMP/syft.tar.gz"
-            python3 "$GITHUB_WORKSPACE/scripts/ci/fetch_pinned.py" tool syft --output "$archive"
-            tar xzf "$archive" -C "$HOME/.local/bin" syft
-          fi
+          # aqua.yaml pins syft; aqua downloads, verifies and caches it (root ADR-0197, its aqua addendum).
+          python3 "$GITHUB_WORKSPACE/scripts/ci/aqua.py" install syft
+          syft="$(python3 "$GITHUB_WORKSPACE/scripts/ci/aqua.py" which syft)"
+          dirname "$syft" >> "$GITHUB_PATH"
 
       - name: Run supply-chain tools (cargo-deny, SBOM)
         shell: bash

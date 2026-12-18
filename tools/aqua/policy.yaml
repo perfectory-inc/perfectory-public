@@ -1,0 +1,11 @@
+# aqua's policy (scripts/ci/aqua.py passes it as AQUA_POLICY_CONFIG): the standard registry and this
+# repository's local one (tools/aqua/registry.yaml) are the only places a package may come from.
+registries:
+  - type: standard
+    ref: semver(">= 4.0.0")
+  - name: local
+    type: local
+    path: registry.yaml
+packages:
+  - registry: standard
+  - registry: local

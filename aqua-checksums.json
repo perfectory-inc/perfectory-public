@@ -1,0 +1,154 @@
+{
+  "checksums": [
+    {
+      "id": "github_release/github.com/EmbarkStudios/cargo-deny/0.21.0/cargo-deny-0.21.0-x86_64-pc-windows-msvc.tar.gz",
+      "checksum": "8C445EF95217269D3CEE234B18E2F543F8F1653F4A9801D9439DF24BFCEF4824",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/EmbarkStudios/cargo-deny/0.21.0/cargo-deny-0.21.0-x86_64-unknown-linux-musl.tar.gz",
+      "checksum": "A2170B854FF697E79E39C4C538981C9C1BDD803ADDBAE6719A4CB66B4585A903",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/anchore/syft/v1.44.0/syft_1.44.0_linux_amd64.tar.gz",
+      "checksum": "0E91737AEE2B5BAF1D255B959630194A302335D848FF97BB07921EB6205B5F5A",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/anchore/syft/v1.44.0/syft_1.44.0_windows_amd64.zip",
+      "checksum": "195E786EB84EC145854F20528992E86637C77D1968731DFE6CE850C90E28F47A",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/astral-sh/ruff/0.17.5/ruff-x86_64-pc-windows-msvc.zip",
+      "checksum": "6E1284CE4E2FA0EA7B4A28D0947F59C63E6983AA8B2E5B04402B0E59376405CA",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/astral-sh/ruff/0.17.5/ruff-x86_64-unknown-linux-musl.tar.gz",
+      "checksum": "DC94B7E225B8910FB6F55298ADA32D00E356DBD195A5FFB647847F388CB54F84",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/docker/compose/v5.1.0/docker-compose-linux-x86_64",
+      "checksum": "5633CB21E06A7C88C7CA48A9334D3D0F7F892E9605AE9E9A45F9A095D4FFCEB8",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/docker/compose/v5.1.0/docker-compose-windows-x86_64.exe",
+      "checksum": "EE84E42B93C501CB0AA2CAA84D76B5F30CA6FB92F070E289FC37BE7332C5822A",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/gitleaks/gitleaks/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
+      "checksum": "551F6FC83EA457D62A0D98237CBAD105AF8D557003051F41F3E7CA7B3F2470EB",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/gitleaks/gitleaks/v8.30.1/gitleaks_8.30.1_windows_x64.zip",
+      "checksum": "D29144DEFF3A68AA93CED33DDDF84B7FDC26070ADD4AA0F4513094C8332AFC4E",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/google/osv-scanner/v2.7.1/osv-scanner_linux_amd64",
+      "checksum": "FB7DAB19A8BD9BBE5C3189F09D4B7EE1820C9553A23BAC202648A56EFD2F6EE8",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/google/osv-scanner/v2.7.1/osv-scanner_windows_amd64.exe",
+      "checksum": "7121DCF420AEFBBF89A7F0050C4D3094E079FF93AFD334DFC96F16B02EC85800",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/guppy-rs/guppy/cargo-hakari-0.9.39/cargo-hakari-0.9.39-x86_64-pc-windows-msvc.zip",
+      "checksum": "D0A87CF9083C3C956DE0BBAE2E1FBEE4B30AD7F53C81EE7032E21EC3B6B7D3F3",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/guppy-rs/guppy/cargo-hakari-0.9.39/cargo-hakari-0.9.39-x86_64-unknown-linux-gnu.tar.gz",
+      "checksum": "699A3193A9BD1A8D914B970D3F50F3385F24FBD8B1294D0C0FF31FBE7C2C9F48",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/koalaman/shellcheck/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz",
+      "checksum": "8C3BE12B05D5C177A04C29E3C78CE89AC86F1595681CAB149B65B97C4E227198",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/koalaman/shellcheck/v0.11.0/shellcheck-v0.11.0.zip",
+      "checksum": "8A4E35AB0B331C85D73567B12F2A444DF187F483E5079CEFFA6BDA1FAA2E740E",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/lycheeverse/lychee/lychee-v0.24.2/lychee-x86_64-pc-windows-msvc.zip",
+      "checksum": "32975D1493EE1A975D6BB41E4FB56FE419CB442DED628BB772BA2E614ACFACAD",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/lycheeverse/lychee/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz",
+      "checksum": "73657A111819A30C47C08352896796F23D64E4EB2B3ED39B6D32149241566FC5",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/nextest-rs/nextest/cargo-nextest-0.9.148/cargo-nextest-0.9.148-x86_64-pc-windows-msvc.tar.gz",
+      "checksum": "BEF17504BED9D4994CF860C122E84A90D613B92E6D89584FA9E28BD53AD42E15",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/nextest-rs/nextest/cargo-nextest-0.9.148/cargo-nextest-0.9.148-x86_64-unknown-linux-musl.tar.gz",
+      "checksum": "BF92CB81450872D960FFA13857A83084D557EC0CDC141663D263BB23EF756F97",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/open-policy-agent/conftest/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz",
+      "checksum": "C3F6B2A753BD56E377A1E51A95AE3E057F926F2E9139F7D5B5DFBBAF810F7985",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/open-policy-agent/conftest/v0.71.1/conftest_0.71.1_Windows_x86_64.zip",
+      "checksum": "34D623334B5E7ED4465BF62A4CB3B092684859CD3D224BBD390925A0852B922A",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/opengrep/opengrep/v1.33.1/opengrep_manylinux_x86",
+      "checksum": "46E8133CC490F9F50518061590CE2F6BE5A08AFAEDA034471C0CEDA4B3899808",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/opengrep/opengrep/v1.33.1/opengrep_windows_x86.exe",
+      "checksum": "132E606E071BDD3928286FDDC893198A6106A90820D46E21197E0ACE1A23E0C1",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/rhysd/actionlint/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz",
+      "checksum": "8ACA8DB96F1B94770F1B0D72B6DDDCB1EBB8123CB3712530B08CC387B349A3D8",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/rhysd/actionlint/v1.7.12/actionlint_1.7.12_windows_amd64.zip",
+      "checksum": "6E7241B51E6817EA6A047693D8E6FED13B31819C9A0DD6C5A726E1592D22F6E9",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/sbdchd/squawk/v2.74.0/squawk-linux-x64",
+      "checksum": "62E2DF12169CFDC77BB5F151261CDCE419DB9B72C49816D6FBCC421314BF1083",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/zizmorcore/zizmor/v1.32.0/zizmor-x86_64-pc-windows-msvc.zip",
+      "checksum": "D284A16E09D9DF4CE2C000357E7B59BD531BE093BEA5718A1CE225B449B59D49",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/zizmorcore/zizmor/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz",
+      "checksum": "BB110CC765ECA9CD7EFB2E284A956BE5974C60027B0970F16397D86208A9957B",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.607.0/registry.yaml",
+      "checksum": "B8F6F4C568DFA650AC85E0CB543E8428280FAB6373E724784A8DD181A907DF82",
+      "algorithm": "sha256"
+    }
+  ]
+}

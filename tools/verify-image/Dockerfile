@@ -75,26 +75,30 @@ WORKDIR /toolchain
 RUN rustup toolchain install
 WORKDIR /
 
-# Warm the pinned release cache with actionlint. `scripts/guard/check-workflow-policy.sh` runs
-# `scripts/ci/actionlint.sh`, which fetches a checksum-pinned release on first use — the last thing
+# Warm aqua's root with actionlint. `scripts/guard/check-workflow-policy.sh` runs
+# `scripts/ci/actionlint.sh`, which installs a checksum-pinned release on first use — the last thing
 # in the guard chain that reached the network, and the reason a network-less run died there without
 # printing a verdict.
 #
-# The fetch runs through that script and the one pinned fetcher rather than a copy of their logic,
-# so the version and checksum keep their single home in `tools/actionlint.env` and the URL in
-# `tools/pinned-artifacts.json` (root ADR-0197). The cache sits at a fixed path rather than under a
-# home directory, so whichever user the container runs as finds it. It needs a workflow to lint
-# before it will exit zero, so it is pointed at a stub: the subject here is the cache, not this
-# file. The fetcher verifies the checksum again on every read, so a corrupted cache is caught
-# rather than trusted.
+# The install runs through that script, scripts/ci/aqua.py and the one pinned fetcher (which brings aqua
+# itself) rather than a copy of their logic, so the version keeps its single home in `aqua.yaml` and the
+# SHA-256 in `aqua-checksums.json` (root ADR-0197, its aqua addendum). aqua's root and the fetcher's cache sit
+# at fixed paths rather than under a home directory, so whichever user the container runs as finds them; the
+# root is read-only to that user, so aqua does not record when a tool was last used. It needs a workflow to
+# lint before it will exit zero, so it is pointed at a stub: the subject here is the cache, not this file.
 #
-# sccache comes the same way: the version and SHA-256 CI's scripts/ci/sccache-setup.sh fetches live
-# only in tools/sccache.env. The image carries the binary and a cache directory; it does not set
+# sccache comes through the fetcher alone: the version and SHA-256 CI's scripts/ci/sccache-setup.sh fetches
+# live only in tools/sccache.env. The image carries the binary and a cache directory; it does not set
 # RUSTC_WRAPPER, so cargo-verify.sh builds as before and a test run opts in with
 # `-e RUSTC_WRAPPER=sccache -e CARGO_INCREMENTAL=0 -v "${scratch}/sccache:/sccache"`.
-ENV PERFECTORY_PINNED_CACHE=/opt/perfectory-pinned
-COPY tools/actionlint.env tools/sccache.env tools/pinned-artifacts.json /warm/tools/
-COPY scripts/ci/actionlint.sh scripts/ci/fetch_pinned.py /warm/scripts/ci/
+ENV PERFECTORY_PINNED_CACHE=/opt/perfectory-pinned \
+    AQUA_ROOT_DIR=/opt/aquaproj-aqua \
+    AQUA_DISABLE_TRACKING=true
+COPY aqua.yaml aqua-checksums.json /warm/
+COPY tools/aqua.env tools/sccache.env tools/pinned-artifacts.json /warm/tools/
+COPY tools/aqua/ /warm/tools/aqua/
+COPY scripts/ci/actionlint.sh scripts/ci/aqua.py scripts/ci/fetch_pinned.py /warm/scripts/ci/
+COPY platforms/foundation-platform/orchestration/redaction/redact.py /warm/platforms/foundation-platform/orchestration/redaction/
 RUN set -eu; \
   mkdir -p /warm/.github/workflows; \
   printf 'name: warm\non:\n  push:\njobs:\n  warm:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: "true"\n' \
@@ -104,7 +108,7 @@ RUN set -eu; \
   tar -xzf /warm/sccache.tar.gz -C /usr/local/bin --strip-components=1 --wildcards '*/sccache'; \
   chmod 0755 /usr/local/bin/sccache; \
   /usr/local/bin/sccache --version; \
-  chmod -R a+rX "$PERFECTORY_PINNED_CACHE"; \
+  chmod -R a+rX "$PERFECTORY_PINNED_CACHE" "$AQUA_ROOT_DIR"; \
   rm -rf /warm
 # The host runs mount one shared volume here; 20G is what fits beside the per-run target volumes on
 # the data host's Docker disk (405 GB free, measured 2026-11-21).

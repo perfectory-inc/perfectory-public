@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks tracked container-runtime declarations. A Compose file is normalized by the pinned
-# `docker compose config` (tools/docker-compose.env) and judged by the Conftest policies in tools/conftest/compose: the
+# `docker compose config` (aqua.yaml) and judged by the Conftest policies in tools/conftest/compose: the
 # engine resolves anchors, `extends`, `include` and `!reset`, so no rule needs a YAML subset. A
 # Dockerfile is read by Conftest's Dockerfile parser (BuildKit's) and judged by the same directory's
 # `dockerfile` policy. The shell's docker build/run/pull lines are read here.

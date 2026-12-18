@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""The one way CI and the guards download a checksum-pinned release binary (root ADR-0197).
+"""The one way CI downloads a checksum-pinned release file aqua does not install (root ADR-0197).
+
+Every CLI tool CI and the guards run is pinned in aqua.yaml and installed by aqua (scripts/ci/aqua.py, root
+ADR-0197's 2026-12-18 aqua addendum). This brings what is left: aqua itself, the binaries baked into images
+(sccache, cosign) and the files the static-release toolchain and DuckDB extension contracts pin.
 
 Before this, six scripts each ran their own `curl` against GitHub release assets, most of them
 with no retry at all, and one 504 or 500 from the release CDN failed a whole pull request in the
@@ -228,9 +232,6 @@ def tool_pin(
         os=os_name,
         arch=arch_name,
         extension=spec["extension"][system],
-        # A release that names its assets by Rust target triple (cargo-nextest) maps each OS to
-        # its triple here; the pin variables keep the short OS and ARCH names.
-        target=spec.get("target", {}).get(system, ""),
     )
     return url, _check_sha(sha256)
 
@@ -362,7 +363,7 @@ def extract_member(archive: pathlib.Path, member: str, output: pathlib.Path) -> 
 
 def cached_member(archive: pathlib.Path, member: str) -> pathlib.Path:
     """One file of a verified archive, written once beside it in the content-addressed cache and reused by every
-    later caller: a caller that needs the tool runs it from here instead of copying it out. A copy per process
+    later caller (scripts/ci/aqua.py runs aqua from here) instead of copying it out. A copy per process
     left a 75 MB conftest in %TEMP% each time the AWS tests ran (W136, 2026-12-15: 1,652 copies, 64 GB)."""
     output = archive.parent / "members" / member
     if not output.is_file():
@@ -384,10 +385,6 @@ def _parser() -> argparse.ArgumentParser:
     tool = commands.add_parser("tool", help="fetch one registered tool for this platform")
     tool.add_argument("name")
     tool.add_argument("--output", type=pathlib.Path, required=True)
-    tool.add_argument(
-        "--member",
-        help="write this one file from inside the (zip or tar.gz) archive instead of the archive",
-    )
     prefetch = commands.add_parser("prefetch", help="fill the cache with every pin for this platform")
     prefetch.add_argument(
         "--prune", action="store_true", help="also remove cached files no current pin names"
@@ -398,11 +395,6 @@ def _parser() -> argparse.ArgumentParser:
     distribution.add_argument("contract", type=pathlib.Path)
     distribution.add_argument("name")
     distribution.add_argument("--output", type=pathlib.Path, required=True)
-    path = commands.add_parser(
-        "path", help="print the cached path of one registered tool (or one file inside it) for this platform"
-    )
-    path.add_argument("name")
-    path.add_argument("--member", help="the one file from inside the (zip or tar.gz) archive")
     commands.add_parser("list", help="print every pin for this platform")
     return parser
 
@@ -416,17 +408,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             pin = tool_pin(registry, arguments.name, system, machine)
             if pin is None:
                 raise FetchError(f"{arguments.name} is not pinned for {system}-{machine}")
-            archive = fetch(*pin)
-            if arguments.member:
-                extract_member(archive, arguments.member, arguments.output)
-            else:
-                _copy_out(archive, arguments.output)
-        elif arguments.command == "path":
-            pin = tool_pin(registry, arguments.name, system, machine)
-            if pin is None:
-                raise FetchError(f"{arguments.name} is not pinned for {system}-{machine}")
-            archive = fetch(*pin)
-            print(cached_member(archive, arguments.member) if arguments.member else archive)
+            _copy_out(fetch(*pin), arguments.output)
         elif arguments.command == "distribution":
             url, sha256, file = distribution_pin(arguments.contract, arguments.name, system, machine)
             archive = fetch(url, sha256)

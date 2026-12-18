@@ -1,7 +1,8 @@
-# The one cache of pinned release binaries (root ADR-0197, its 2026-12-18 addendum): the content-addressed
-# directory scripts/ci/fetch_pinned.py fills, under one key. A job restores it before it can reach the fetcher,
-# and the fetcher refuses to download in a GitHub Actions job that did not; main saves it after a fill. No
-# workflow names the cache's path or key itself (tools/conftest/workflow refuses one that does).
+# The one cache of pinned release binaries (root ADR-0197, its 2026-12-18 addenda): the content-addressed
+# directory scripts/ci/fetch_pinned.py fills and aqua's root (the CLI tools aqua.yaml pins, scripts/ci/aqua.py),
+# under one key. A job restores it before it can reach either, and the fetcher, which also brings aqua itself,
+# refuses to download in a GitHub Actions job that did not; main saves it after a fill. No workflow names the
+# cache's path or key itself (tools/conftest/workflow refuses one that does).
 name: Pinned release binaries
 description: Restores the pinned release binaries cache before the fetcher, or saves it on main after a fill.
 inputs:
@@ -15,7 +16,9 @@ runs:
       if: ${{ inputs.mode == 'restore' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/perfectory/pinned
+        path: |
+          ~/.cache/perfectory/pinned
+          ~/.cache/perfectory/aqua
         key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
         restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
     # What the fetcher reads to know the cache was restored before it downloads anything.
@@ -28,5 +31,7 @@ runs:
       if: ${{ inputs.mode == 'save' && github.ref == 'refs/heads/main' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/perfectory/pinned
-        key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/pinned-artifacts.json', 'tools/*.env', 'platforms/foundation-platform/config/static-release-toolchain.contract.json', 'platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json') }}
+        path: |
+          ~/.cache/perfectory/pinned
+          ~/.cache/perfectory/aqua
+        key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/pinned-artifacts.json', 'tools/*.env', 'aqua.yaml', 'aqua-checksums.json', 'tools/aqua/registry.yaml', 'platforms/foundation-platform/config/static-release-toolchain.contract.json', 'platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json') }}

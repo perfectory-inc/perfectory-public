@@ -12,12 +12,17 @@
 *
 !rust-toolchain.toml
 !tools/verify-image/Dockerfile
-# The checksum-pinned actionlint release and the script that fetches it. The image warms that
-# script's cache at build time so `workflow-policy` can run with no network; copying the version and
-# checksum into the Dockerfile instead would put the pin in two places.
-!tools/actionlint.env
+# The checksum-pinned actionlint release (aqua.yaml, aqua-checksums.json) and the script that installs it.
+# The image warms aqua's root at build time so `workflow-policy` can run with no network; copying the
+# version and checksum into the Dockerfile instead would put the pin in two places.
+!aqua.yaml
+!aqua-checksums.json
+!tools/aqua/
 !scripts/ci/actionlint.sh
-# The one pinned downloader and its registry; the image fetches actionlint and sccache through it.
+!scripts/ci/aqua.py
+!platforms/foundation-platform/orchestration/redaction/redact.py
+# The one pinned downloader and its registry; the image fetches aqua and sccache through it.
+!tools/aqua.env
 !tools/pinned-artifacts.json
 !scripts/ci/fetch_pinned.py
 # sccache's version and SHA-256, the pin CI's scripts/ci/sccache-setup.sh fetches (root ADR-0601).

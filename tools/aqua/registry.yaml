@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/aquaproj/aqua/main/json-schema/registry.json
+# aqua's local registry (aqua.yaml): the releases the standard registry does not carry. Move one to the
+# standard registry once it lands there.
+packages:
+  - type: github_release
+    repo_owner: sbdchd
+    repo_name: squawk
+    description: Linter for Postgres migrations
+    asset: squawk-{{.OS}}-{{.Arch}}
+    format: raw
+    replacements:
+      amd64: x64
+    # No Windows arm64 asset; a Windows laptop skips the SQL lint and CI (Linux) judges.
+    supported_envs:
+      - linux
+      - darwin
+  - name: guppy-rs/guppy/cargo-hakari
+    type: github_release
+    repo_owner: guppy-rs
+    repo_name: guppy
+    description: Manage workspace-hack packages to speed up builds in large workspaces
+    version_prefix: cargo-hakari-
+    asset: cargo-hakari-{{.SemVer}}-{{.Arch}}-{{.OS}}.{{.Format}}
+    format: tar.gz
+    files:
+      - name: cargo-hakari
+    replacements:
+      amd64: x86_64
+      linux: unknown-linux-gnu
+      windows: pc-windows-msvc
+    overrides:
+      - goos: windows
+        format: zip
+    supported_envs:
+      - linux/amd64
+      - windows/amd64

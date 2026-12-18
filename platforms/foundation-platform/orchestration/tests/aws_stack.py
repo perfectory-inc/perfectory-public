@@ -1,7 +1,7 @@
 """The AWS stack (infra/aws/*.tf) and the AWS Dagster instance as their parsers read them, for the tests
 that hold their rules.
 
-Parsed by the pinned conftest (tools/conftest.env, fetched as scripts/ci/conftest.sh does, root ADR-0197),
+Parsed by the pinned conftest (aqua.yaml, installed by aqua as scripts/ci/conftest.sh does, root ADR-0197),
 whose hcl2 parser is hcl2json:
 a block is the parser's block and an attribute its value. A value that is an expression is the parser's
 source text of that expression; `references` reads from it the objects it names, by HCL's traversal
@@ -29,10 +29,11 @@ TRAVERSAL = re.compile(r"(?<![\w.])((?:data\.)?[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-
 
 @functools.cache
 def _conftest() -> str:
-    """The pinned conftest for this machine, from the one pinned fetcher (what scripts/ci/conftest.sh runs)."""
-    member = "conftest.exe" if sys.platform == "win32" else "conftest"
-    found = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "scripts" / "ci" / "fetch_pinned.py"), "path", "conftest",
-                            "--member", member], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8")
+    """The pinned conftest for this machine where aqua keeps it (what scripts/ci/conftest.sh runs)."""
+    aqua = [sys.executable, "-I", "-B", str(ROOT / "scripts" / "ci" / "aqua.py")]
+    subprocess.run([*aqua, "install", "conftest"], cwd=ROOT, check=True, capture_output=True)
+    found = subprocess.run([*aqua, "which", "conftest"], cwd=ROOT, check=True, capture_output=True, text=True,
+                           encoding="utf-8")
     return found.stdout.strip().splitlines()[-1]
 
 

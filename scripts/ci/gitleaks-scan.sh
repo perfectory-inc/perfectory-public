@@ -10,7 +10,7 @@ case "$mode" in
   *) echo "FAIL gitleaks-scan: mode must be tree or all" >&2; exit 2 ;;
 esac
 
-for command_name in git mktemp python3 realpath tar uname; do
+for command_name in git mktemp python3 realpath; do
   command -v "$command_name" >/dev/null || {
     echo "FAIL gitleaks-scan: missing command '$command_name'" >&2
     exit 1
@@ -18,45 +18,9 @@ for command_name in git mktemp python3 realpath tar uname; do
 done
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-policy="$root/tools/gitleaks.env"
 config="$root/.gitleaks.toml"
-if [ ! -f "$policy" ] || [ ! -f "$config" ]; then
-  echo "FAIL gitleaks-scan: pinned tool policy or root config is missing" >&2
-  exit 1
-fi
-# shellcheck disable=SC1090 -- policy is a versioned two-scalar shell contract.
-source "$policy"
-if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$GITLEAKS_VERSION"; then
-  echo "FAIL gitleaks-scan: malformed pinned release policy" >&2
-  exit 1
-fi
-for checksum_name in \
-  GITLEAKS_LINUX_X64_SHA256 GITLEAKS_LINUX_ARM64_SHA256 \
-  GITLEAKS_DARWIN_X64_SHA256 GITLEAKS_DARWIN_ARM64_SHA256 \
-  GITLEAKS_WINDOWS_X64_SHA256 GITLEAKS_WINDOWS_ARM64_SHA256; do
-  if ! grep -Eq '^[0-9a-f]{64}$' <<<"${!checksum_name:-}"; then
-    echo "FAIL gitleaks-scan: malformed checksum policy for $checksum_name" >&2
-    exit 1
-  fi
-done
-
-kernel="$(uname -s)"
-machine="$(uname -m)"
-case "$machine" in
-  x86_64|amd64) architecture=x64 ;;
-  arm64|aarch64) architecture=arm64 ;;
-  *) echo "FAIL gitleaks-scan: unsupported architecture $machine" >&2; exit 1 ;;
-esac
-case "$kernel" in
-  Linux) platform=linux; archive_type=tar.gz; executable_name=gitleaks ;;
-  Darwin) platform=darwin; archive_type=tar.gz; executable_name=gitleaks ;;
-  MINGW*|MSYS*|CYGWIN*) platform=windows; archive_type=zip; executable_name=gitleaks.exe ;;
-  *) echo "FAIL gitleaks-scan: unsupported operating system $kernel" >&2; exit 1 ;;
-esac
-checksum_name="GITLEAKS_$(printf '%s_%s' "$platform" "$architecture" | tr '[:lower:]' '[:upper:]')_SHA256"
-expected_sha="${!checksum_name:-}"
-if ! grep -Eq '^[0-9a-f]{64}$' <<<"$expected_sha"; then
-  echo "FAIL gitleaks-scan: missing checksum for ${platform}_${architecture}" >&2
+if [ ! -f "$config" ]; then
+  echo "FAIL gitleaks-scan: root config is missing" >&2
   exit 1
 fi
 
@@ -78,23 +42,10 @@ tracked_snapshot="$scan_temp/tracked-tree"
 bash "$root/scripts/ci/materialize-public-candidate-tree.sh" \
   "$target" "$tracked_snapshot" >/dev/null
 
-archive_name="gitleaks_${GITLEAKS_VERSION}_${platform}_${architecture}.${archive_type}"
-archive="$scan_temp/$archive_name"
-# Downloaded, checksum-verified and cached by the one pinned fetcher (root ADR-0197).
-python3 "$root/scripts/ci/fetch_pinned.py" tool gitleaks --output "$archive"
-if [ "$archive_type" = zip ]; then
-  command -v unzip >/dev/null || {
-    echo "FAIL gitleaks-scan: unzip is required on Windows" >&2
-    exit 1
-  }
-  unzip -q "$archive" "$executable_name" -d "$scan_temp"
-else
-  command -v tar >/dev/null || {
-    echo "FAIL gitleaks-scan: tar is required on $platform" >&2
-    exit 1
-  }
-  tar -xzf "$archive" -C "$scan_temp" "$executable_name"
-fi
+# aqua downloads, checks and caches the release aqua.yaml pins (root ADR-0197, its aqua addendum); the path is
+# resolved first so gitleaks itself runs in the sanitized environment below.
+python3 "$root/scripts/ci/aqua.py" install gitleaks >&2
+gitleaks="$(python3 "$root/scripts/ci/aqua.py" which gitleaks)"
 
 sanitized_env=(
   env -i
@@ -110,13 +61,13 @@ done
 
 (
   cd "$tracked_snapshot"
-  "${sanitized_env[@]}" "$scan_temp/$executable_name" \
+  "${sanitized_env[@]}" "$gitleaks" \
     dir . --config "$config" --redact -v
 )
 if [ "$mode" = all ]; then
   (
     cd "$target"
-    "${sanitized_env[@]}" "$scan_temp/$executable_name" \
+    "${sanitized_env[@]}" "$gitleaks" \
       git . --config "$config" --redact -v
   )
 fi

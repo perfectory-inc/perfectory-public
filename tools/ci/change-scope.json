@@ -152,7 +152,11 @@
         "tools/container-images.env",
         "tools/host-memory-budget.contract.json",
         "tools/technology-versions.contract.json",
-        "tools/biome/**"
+        "tools/biome/**",
+        "scripts/ci/aqua.py",
+        "aqua.yaml",
+        "aqua-checksums.json",
+        "tools/aqua/**"
       ]
     },
     "aws-plan.yml": {
@@ -352,8 +356,8 @@
       ],
       "supply-chain": [
         "deny.toml",
-        "tools/cargo-deny.env",
-        "tools/syft.env",
+        "aqua.yaml",
+        "aqua-checksums.json",
         "tools/xtask/**",
         "platforms/foundation-platform/**/Cargo.toml"
       ]
@@ -368,7 +372,10 @@
       "tools/xtask/**",
       ".github/workflows/**",
       ".github/actions/**",
-      "tools/cargo-nextest.env",
+      "aqua.yaml",
+      "aqua-checksums.json",
+      "tools/aqua/**",
+      "scripts/ci/aqua.py",
       "tools/pinned-artifacts.json",
       "scripts/ci/rust-setup.sh",
       "scripts/ci/apt-install.sh",
@@ -476,7 +483,7 @@
         "name": "semgrep-rules-self-test",
         "paths": [
           "tools/semgrep/**",
-          "tools/opengrep.env"
+          "aqua.yaml"
         ]
       },
       {
@@ -531,7 +538,7 @@
         "name": "container-runtime-policy-self-test",
         "paths": [
           "tools/conftest/**",
-          "tools/conftest.env",
+          "aqua.yaml",
           "scripts/tiles/**",
           "platforms/foundation-platform/config/static-release-toolchain.contract.json",
           "tools/container-images.env"
@@ -602,14 +609,14 @@
           ".github/actions/**",
           "tools/github/**",
           "tools/conftest/workflow/**",
-          "tools/conftest.env"
+          "aqua.yaml"
         ]
       },
       {
         "name": "lefthook-policy-self-test",
         "paths": [
           "tools/conftest/lefthook/**",
-          "tools/conftest.env"
+          "aqua.yaml"
         ]
       },
       {
@@ -617,14 +624,14 @@
         "paths": [
           "lefthook.yml",
           "tools/conftest/lefthook/**",
-          "tools/conftest.env"
+          "aqua.yaml"
         ]
       },
       {
         "name": "zizmor-workflows-self-test",
         "paths": [
           ".github/zizmor.yml",
-          "tools/zizmor.env"
+          "aqua.yaml"
         ]
       },
       {
@@ -633,7 +640,7 @@
           ".github/workflows/**",
           ".github/actions/**",
           ".github/zizmor.yml",
-          "tools/zizmor.env"
+          "aqua.yaml"
         ]
       },
       {
@@ -801,9 +808,8 @@
           ".shellcheckrc",
           "ruff.toml",
           "tools/ci/lint-baseline.json",
-          "tools/shellcheck.env",
-          "tools/ruff.env",
-          "tools/pinned-artifacts.json"
+          "aqua.yaml",
+          "aqua-checksums.json"
         ]
       },
       {

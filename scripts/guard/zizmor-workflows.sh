@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GitHub Actions security audits by zizmor (tools/zizmor.env, config .github/zizmor.yml), pedantic
+# GitHub Actions security audits by zizmor (aqua.yaml, config .github/zizmor.yml), pedantic
 # persona, failing on any finding of medium severity or above. It owns the generic checks the
 # hand-written parser in check-workflow-policy.sh used to carry:
 #   - every Action and docker:// action pinned to a full commit SHA or digest (unpinned-uses):

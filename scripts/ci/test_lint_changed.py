@@ -55,8 +55,8 @@ class Ratchet(unittest.TestCase):
         self.assertEqual(lint.gone(baseline, {"shellcheck": ["kept.sh", "deleted.sh"], "ruff": ["old.py"]}), [])
 
     def test_the_settings_pins_baseline_and_checker_are_whole_tree_inputs(self):
-        for path in (".shellcheckrc", "ruff.toml", ".squawk.toml", "tools/shellcheck.env", "tools/ruff.env", "tools/squawk.env",
-                     "tools/pinned-artifacts.json", "tools/ci/lint-baseline.json", "scripts/ci/lint_changed.py"):
+        for path in (".shellcheckrc", "ruff.toml", ".squawk.toml", "aqua.yaml", "aqua-checksums.json",
+                     "tools/aqua/registry.yaml", "tools/ci/lint-baseline.json", "scripts/ci/lint_changed.py"):
             self.assertIn(path, lint.WHOLE_TREE_INPUTS)
 
     def test_a_missing_baseline_is_empty_for_every_tool(self):

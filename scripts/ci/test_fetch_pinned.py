@@ -327,7 +327,8 @@ class RegistryTest(unittest.TestCase):
         ]
         self.assertEqual(len(saves), 1)
         for name, line in saves:
-            for hashed in ("tools/pinned-artifacts.json", "tools/*.env", *registry["contracts"]):
+            for hashed in ("tools/pinned-artifacts.json", "tools/*.env", "aqua.yaml", "aqua-checksums.json",
+                           "tools/aqua/registry.yaml", *registry["contracts"]):
                 self.assertIn(f"'{hashed}'", line, f"{name} saves the pinned cache without hashing {hashed}")
 
     def test_a_server_only_tool_stays_out_of_the_ci_cache(self) -> None:
@@ -342,11 +343,48 @@ class RegistryTest(unittest.TestCase):
         registry = fetch_pinned.load_registry()
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
-            pins = root / registry["tools"]["actionlint"]["pins"]
+            pins = root / registry["tools"]["aqua"]["pins"]
             pins.parent.mkdir(parents=True)
-            pins.write_text("ACTIONLINT_VERSION=1.0.0\n", encoding="utf-8")
+            pins.write_text("AQUA_VERSION=1.0.0\n", encoding="utf-8")
             with self.assertRaisesRegex(fetch_pinned.FetchError, "must set"):
-                fetch_pinned.tool_pin(registry, "actionlint", "linux", "x86_64", root)
+                fetch_pinned.tool_pin(registry, "aqua", "linux", "x86_64", root)
+
+
+class AquaTest(unittest.TestCase):
+    """scripts/ci/aqua.py: aqua itself comes through the fetcher; a tool aqua.yaml does not pin here is None,
+    never a same-named command `aqua which` would find on PATH instead."""
+
+    def test_the_pinned_aqua_resolves_on_every_platform_ci_and_the_laptops_use(self) -> None:
+        registry = fetch_pinned.load_registry()
+        for system, machine in (("linux", "x86_64"), ("windows", "x86_64")):
+            url, _ = fetch_pinned.tool_pin(registry, "aqua", system, machine)
+            self.assertTrue(url.startswith("https://github.com/aquaproj/aqua/"), url)
+
+    def test_a_tool_not_pinned_here_is_none_and_an_install_failure_is_an_error(self) -> None:
+        import subprocess
+
+        import aqua
+
+        def answer(returncode: int, stderr: str = "", stdout: str = ""):
+            return lambda *_args, **_options: subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+        with mock.patch.object(aqua, "run", answer(1, "packages or commands aren't found in configuration files")):
+            self.assertIsNone(aqua.tool_path("squawk"))
+        with mock.patch.object(aqua, "run", answer(1, "checksum is invalid")), \
+                self.assertRaisesRegex(fetch_pinned.FetchError, "checksum is invalid"):
+            aqua.tool_path("ruff")
+        with mock.patch.object(aqua, "run", answer(0, stdout="/root/.cache/perfectory/aqua/pkgs/ruff\n")):
+            self.assertEqual(aqua.tool_path("ruff"), pathlib.Path("/root/.cache/perfectory/aqua/pkgs/ruff"))
+
+    def test_the_environment_trusts_the_local_registry_and_keeps_the_checksum_gate(self) -> None:
+        import aqua
+
+        with mock.patch.dict("os.environ", {"AQUA_POLICY_CONFIG": "other.yaml"}):
+            env = aqua.environment()
+        self.assertEqual(env["AQUA_POLICY_CONFIG"].split(fetch_pinned.os.pathsep), [str(aqua.POLICY), "other.yaml"])
+        self.assertIn("AQUA_ROOT_DIR", env)
+        config = aqua.CONFIG.read_text(encoding="utf-8")
+        self.assertIn("  require_checksum: true\n", config)
 
 
 if __name__ == "__main__":

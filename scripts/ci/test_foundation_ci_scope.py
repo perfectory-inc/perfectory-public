@@ -242,8 +242,8 @@ class FoundationCiScopeTest(unittest.TestCase):
         for path in (
             "platforms/foundation-platform/crates/catalog/catalog-domain/Cargo.toml",
             "deny.toml",
-            "tools/cargo-deny.env",
-            "tools/syft.env",
+            "aqua.yaml",
+            "aqua-checksums.json",
             "platforms/foundation-platform/Cargo.lock",
         ):
             with self.subTest(path=path):

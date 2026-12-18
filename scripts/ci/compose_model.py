@@ -7,8 +7,8 @@ Interpolation, env files and path resolution are off, so a document carries `${N
 written and no local secret reaches it. `raw(path)` is one file as the pinned Conftest's YAML parser
 reads it, for what normalization hides (where an `include:` came from).
 
-Both binaries come from the one pinned fetcher (scripts/ci/fetch_pinned.py, root ADR-0197) and are
-fetched once per process into a private directory.
+Both binaries are the releases aqua.yaml pins, run from where aqua keeps them (scripts/ci/aqua.py, root
+ADR-0197 and its aqua addendum).
 """
 
 from __future__ import annotations
@@ -20,6 +20,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import aqua  # noqa: E402
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 CONFIG = ("config", "--no-interpolate", "--no-env-resolution", "--no-path-resolution", "--format", "json")
@@ -38,23 +41,21 @@ def work() -> pathlib.Path:
     return _work
 
 
-def pinned_tool(tool: str, member: str | None = None) -> pathlib.Path:
-    """The pinned tool where the pinned cache keeps it (fetch_pinned.py path): nothing is copied per run."""
-    command = [sys.executable, str(REPOSITORY / "scripts/ci/fetch_pinned.py"), "path", tool]
-    if member:
-        command += ["--member", member]
-    found = subprocess.run(command, check=True, capture_output=True, text=True, encoding="utf-8", timeout=300)
-    binary = pathlib.Path(found.stdout.strip().splitlines()[-1])
-    binary.chmod(binary.stat().st_mode | 0o755)
+def pinned_tool(command: str) -> pathlib.Path:
+    """The pinned tool where aqua keeps it: nothing is copied per run."""
+    binary = aqua.tool_path(command)
+    if binary is None:
+        raise ComposeError(f"aqua.yaml pins no {command} for this platform")
     return binary
 
 
 def compose_binary() -> pathlib.Path:
-    return pinned_tool("docker-compose")
+    # The name docker/compose's aqua package gives the standalone binary.
+    return pinned_tool("docker-cli-plugin-docker-compose")
 
 
 def conftest_binary() -> pathlib.Path:
-    return pinned_tool("conftest", "conftest.exe" if sys.platform == "win32" else "conftest")
+    return pinned_tool("conftest")
 
 
 def _last_line(completed: subprocess.CompletedProcess) -> str:
