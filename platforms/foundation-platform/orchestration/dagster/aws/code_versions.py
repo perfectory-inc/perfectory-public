@@ -18,7 +18,8 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   include_str!s count by their bytes, so an edit of the legal-dong rule's SQL re-runs every lane that reads it
   (owner 10-31) without a raise;
 - its data files: the release files the lane is given (platform_files), a contract counted without its row-neutral
-  fields (job_code_version._lane_digest), digested where the lane runs (collect_lane.code_version).
+  fields (job_code_version._lane_digest), digested where the lane runs (collect_lane.code_version). A contract an entry
+  include_str!s counts the same way, so rewording a reason or a $comment re-runs no lane (root ADR-0663).
 
 Shared Rust that declares nothing is plumbing (commits, memory, retries) and moves no version. A plumbing change that
 changes output anyway is caught in CI by the lanes' fixture outputs: the digest of each lane's expected-row fixtures
@@ -384,8 +385,10 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
     for each in found["entry"]:
         if not (platform / each).is_file():
             raise FileNotFoundError(f"{each}, an entry of a lane, is not in {platform} (root ADR-0653)")
-        text = _code(platform, each) if each.endswith(".rs") else _read(platform, each)
-        digest.update(f"entry {each}\0{hashlib.sha256(text.encode()).hexdigest()}\n".encode())
+        # A contract it include_str!s counts without its row-neutral fields, as a lane's platform_files do.
+        part = (hashlib.sha256(_code(platform, each).encode()).hexdigest() if each.endswith(".rs")
+                else job_code_version._lane_digest(platform, each))
+        digest.update(f"entry {each}\0{part}\n".encode())
     for each, declared in found["declared"].items():
         digest.update(f"declared {each}\0{declared}\n".encode())
     return digest.hexdigest()
