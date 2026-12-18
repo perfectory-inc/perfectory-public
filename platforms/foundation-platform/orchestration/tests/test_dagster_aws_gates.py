@@ -268,6 +268,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         bake = command_source(findings.COMMAND).read_text(encoding="utf-8")
         versions = command_source(findings.VERSIONS_COMMAND).read_text(encoding="utf-8")
         edition = command_source(findings.EDITION_COMMAND).read_text(encoding="utf-8")
+        builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
         self.assertRegex(NATIONAL_CHECKS.read_text(encoding="utf-8"),
                          r"if let Some\(gate\) = check\.bound \{[^}]*gate_verdict\(\s*gate,")
         declared, unreported = set(), set()
@@ -295,6 +296,10 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     continue
                 elif spec.name == findings.BASE_PINS_HELD and lane["command"] == findings.VERSIONS_COMMAND \
                         and '"lost_base_pins"' in versions and "with_findings(" in versions:
+                    continue
+                elif spec.name == module.sido_partitions.CHECK \
+                        and lane["command"] == module.sido_partitions.VERSIONS_COMMAND and '"sidos": sidos' in builds:
+                    # The collector judges it from the build's summary `sidos` (sido_partitions.results).
                     continue
                 elif spec.name == findings.SERVED_EDITION_CURRENT and lane["command"] == findings.EDITION_COMMAND \
                         and "edition_lag: Some(" in edition and "pipes::outcome(outcome.word(), Some(" in edition:
