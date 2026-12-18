@@ -36,7 +36,8 @@ class TheLaunchChecklist(unittest.TestCase):
     def test_every_launch_value_exists_and_is_not_the_current_one(self) -> None:
         prod = contract()
         launch = {path: wanted for path, wanted in prod["at_launch"].items() if path != "reason"}
-        self.assertEqual(launch, {"catalog.desired_count": 2, "authz.desired_count": 2, "databases.instance.multi_az": True})
+        self.assertEqual(launch, {"catalog.desired_count": 2, "authz.desired_count": 2, "authz.cpu": 512, "authz.memory": 1024,
+                                  "databases.instance.multi_az": True})
         for path, wanted in launch.items():
             self.assertNotEqual(value(prod, path), wanted, f"{path} is already its launch value: take it out of at_launch")
 

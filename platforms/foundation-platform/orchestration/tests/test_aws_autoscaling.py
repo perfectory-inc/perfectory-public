@@ -38,7 +38,8 @@ class CountFollowsTheLoad(unittest.TestCase):
 
     def test_the_launch_checklist_names_only_what_launch_still_changes(self):
         launch = {path: wanted for path, wanted in CONTRACT["at_launch"].items() if path != "reason"}
-        self.assertEqual(launch, {"identity.service.scaling.min_tasks": 2}, "the sign-in survives a task or a zone from launch")
+        self.assertEqual(launch, {"identity.service.scaling.min_tasks": 2, "identity.service.size.cpu": 256, "database.multi_az": True},
+                         "the sign-in survives a task or a zone from launch, on smaller copies; the database fails over")
         for path, wanted in launch.items():
             current = CONTRACT
             for part in path.split("."):
