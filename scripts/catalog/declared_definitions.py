@@ -1060,13 +1060,15 @@ def silver_refresh_sources(root):
     hubgokr__<id with _> and its handoff work/<that source>)."""
     contracts = root / FAMILY_CONTRACTS
     lanes = {}
-    for path in sorted(contracts.glob("*.json")):
+    # A moved lane's contract sits in its dataset folder beside the definition.
+    owned = [path for path in sorted((root / DATASETS).rglob("*.json")) if path.name != DATASET_FILE]
+    for path in sorted(contracts.glob("*.json")) + owned:
         document = read_json(path)
         block = document.get("silver_refresh") if isinstance(document, dict) else None
         if not isinstance(block, dict) or "lane" not in block:
             continue
         if block["lane"] in lanes:
-            raise DefinitionError(f"{FAMILY_CONTRACTS}/{path.name}: silver_refresh.lane {block['lane']} is another contract's too")
+            raise DefinitionError(f"{path.relative_to(root).as_posix()}: silver_refresh.lane {block['lane']} is another contract's too")
         slugs = list(block["roles"].values()) if block.get("roles") else [document["source"].removeprefix("bronze/source=")]
         lanes[block["lane"]] = (slugs, [document["handoff_prefix"]] if document.get("handoff_prefix") else [])
     family = [f"hubgokr__{lane.replace('-', '_')}" for path in sorted(contracts.glob(FAMILY_GLOB)) for lane in read_json(path)["lanes"]]
@@ -1090,7 +1092,8 @@ def aws_contract(root):
         sources = sources if sources is not None else silver_refresh_sources(root)
         name = lane.get("environment", {}).get("LANE")
         if name not in sources:
-            raise DefinitionError(f"{AWS} collect.lanes.{lane_id}: LANE {name} is no Silver refresh lane of {FAMILY_CONTRACTS}")
+            raise DefinitionError(f"{AWS} collect.lanes.{lane_id}: LANE {name} is no Silver refresh lane of {FAMILY_CONTRACTS} "
+                                  f"or {DATASETS}")
         slugs, handoffs = sources[name]
         lane["write_prefixes"] = sorted(f"{prefix}/" for prefix in handoffs)
         lane["read_prefixes"] = sorted({*(f"bronze/source={slug}/" for slug in slugs), *lane["write_prefixes"]})

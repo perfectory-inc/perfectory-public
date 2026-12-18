@@ -27,7 +27,7 @@ export type ZoningFamilyKey = (typeof ZONING_FAMILIES)[number]["key"];
  * them instead of leaving them out.
  *
  * A cross-area guard compares this list with `pending_regions` in
- * `platforms/foundation-platform/infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json`
+ * `platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json`
  * (codes there are without the `D`), so keep it a literal array.
  */
 export const ZONING_PENDING_LAYER_CODES = ["D054", "D125"] as const;

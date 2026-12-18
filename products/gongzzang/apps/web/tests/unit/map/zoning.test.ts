@@ -55,7 +55,7 @@ describe("zoning pending layers (root ADR-0373 §4)", () => {
     readFileSync(
       resolve(
         __dirname,
-        "../../../../../../../platforms/foundation-platform/infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json",
+        "../../../../../../../platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
       ),
       "utf8",
     ),
