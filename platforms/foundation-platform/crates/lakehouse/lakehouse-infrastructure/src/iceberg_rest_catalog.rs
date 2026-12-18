@@ -11,6 +11,7 @@ mod rebuild;
 mod table_source;
 
 pub use allowed_tables::{AllowedTables, AllowedTablesSetting, ALLOWED_TABLES_ENV, NO_TABLES};
+pub use commits::Reshape;
 pub use rebuild::{
     onto_branch, rebuild_branch, stale_durable_copies, RebuildBranches, RebuildBranchesSetting,
     RebuildPublished, RebuildStart, REBUILD_BRANCHES_ENV, REBUILD_BRANCH_KEEPS, REBUILD_MARK,

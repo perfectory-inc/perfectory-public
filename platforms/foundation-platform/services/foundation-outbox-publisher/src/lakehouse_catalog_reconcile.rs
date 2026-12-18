@@ -24,7 +24,10 @@
 //! It brings a declared table to a changed contract in the deploy that carries the contract (root
 //! ADR-0124, 2026-12-10 addenda): it adds the optional columns the contract declares, each at its
 //! declared place (Iceberg schema evolution: a new schema of the same field ids and new ones for
-//! the added columns, no row rewritten), and it starts the rebuild of a table whose declared rebuild
+//! the added columns, no row rewritten); a table whose head was written under an older schema
+//! then gets the head's rows again under the current one (`reshape_start`, a snapshot of the same
+//! manifests that readers take for a compaction), since `DuckDB` reads a pinned snapshot under its
+//! own schema; and it starts the rebuild of a table whose declared rebuild
 //! (the environment contract's `reconciler.rebuild`) it was not made under: on a branch of the same
 //! table, `main` left as readers read it (2026-12-15 addendum 5). The lane that writes it loads the
 //! branch from Bronze (the rebuild's id is in its asset's code version, `collect_lane.code_version`)
@@ -49,7 +52,7 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{contract_layout, LakehouseDataCommitter},
+    lakehouse_data_commit::{contract_layout, reshape_start, LakehouseDataCommitter},
     lakehouse_rest_catalog,
 };
 use foundation_shared_kernel::settings;
@@ -941,6 +944,19 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 println!(
                     "{}",
                     json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed})
+                );
+            }
+            // Every table, its current table too: a pinned read sees a schema only from a snapshot.
+            if let Some(reshape) = reshape_start(&loaded).await? {
+                rest.reshape(contract.table_name, &reshape)
+                    .await
+                    .with_context(|| format!("failed to give {table}'s rows its current schema"))?;
+                loaded = catalog.load_table(loaded.identifier()).await?;
+                println!(
+                    "{}",
+                    json!({"made": "snapshot", "table": table, "from": reshape.start.parent_snapshot_id,
+                           "snapshot": reshape.start.snapshot_id, "schema": reshape.start.schema_id,
+                           "moved_current_mark": reshape.moves_current_mark})
                 );
             }
             if let Some(found) = schema_drift(loaded.metadata().current_schema(), &schema) {

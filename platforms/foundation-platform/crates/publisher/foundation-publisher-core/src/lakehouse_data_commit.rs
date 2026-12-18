@@ -22,6 +22,7 @@
 mod column_type;
 mod commit_line;
 mod current_table;
+mod head_snapshot;
 mod rebuild_view;
 pub mod row_account;
 
@@ -30,6 +31,8 @@ pub use current_table::{
     register_current_rows, Computed, CurrentRows, CurrentTableUnbuilt, COMPUTED_FROM_PROPERTY,
     CURRENT_OF_PROPERTY,
 };
+pub use head_snapshot::reshape_start;
+use head_snapshot::snapshot_on_head;
 pub use row_account::{Reason, RowAccount, Unit, Unkept};
 
 use std::{
@@ -379,41 +382,13 @@ impl LakehouseDataCommitter {
         table_name: lakehouse_domain::TableName,
     ) -> anyhow::Result<Option<RebuildStart>> {
         let table = self.load(table_name).await?;
-        let metadata = table.metadata();
-        let Some(parent_snapshot_id) = metadata.current_snapshot_id() else {
+        let Some(head) = table.metadata().current_snapshot() else {
             return Ok(None);
         };
-        let snapshot_id = loop {
-            let drawn = uuid::Uuid::new_v4().as_u64_pair().0 & 0x7fff_ffff_ffff_ffff;
-            let drawn = i64::try_from(drawn)?;
-            if drawn != 0 && metadata.snapshot_by_id(drawn).is_none() {
-                break drawn;
-            }
-        };
-        let sequence_number = metadata.last_sequence_number() + 1;
-        let manifest_list = format!(
-            "{}/metadata/snap-{snapshot_id}-rebuild-{}.avro",
-            metadata.location().trim_end_matches('/'),
-            uuid::Uuid::new_v4()
-        );
-        let output = table.file_io().new_output(&manifest_list)?;
-        iceberg::spec::ManifestListWriter::v2(
-            output.writer().await?,
-            snapshot_id,
-            Some(parent_snapshot_id),
-            sequence_number,
-        )
-        .close()
-        .await
-        .with_context(|| format!("failed to write the start of {table_name}'s rebuild"))?;
-        Ok(Some(RebuildStart {
-            snapshot_id,
-            parent_snapshot_id,
-            sequence_number,
-            timestamp_ms: chrono::Utc::now().timestamp_millis(),
-            manifest_list,
-            schema_id: metadata.current_schema_id(),
-        }))
+        let start = snapshot_on_head(&table, head, "rebuild", Vec::new())
+            .await
+            .with_context(|| format!("failed to write the start of {table_name}'s rebuild"))?;
+        Ok(Some(start))
     }
 
     /// Creates `contract`'s table when the catalog does not hold it yet, as Spark's

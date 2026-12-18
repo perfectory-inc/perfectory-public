@@ -4,14 +4,76 @@
 //! has no action that sets a reference, and adds a column only at a schema's end. The one place
 //! such a commit is made (root ADR-0124, second 2026-12-10 addendum).
 
-use reqwest::StatusCode;
+use std::collections::BTreeMap;
 
-use lakehouse_domain::LakehouseError;
+use reqwest::StatusCode;
+use serde_json::{json, Map, Value};
+
+use lakehouse_domain::{LakehouseError, CURRENT_SNAPSHOT_PROPERTY};
 use outbound_http_infrastructure::redact_transport_error;
 
 use super::{
     branch_head, lineage, main_head, unrecorded_editions, IcebergRestCatalog, IcebergSnapshotRefs,
+    RebuildStart, COMPACTION_OPERATION,
 };
+
+/// `main`'s head rows under the table's current schema, written but not committed.
+///
+/// `lakehouse_data_commit::reshape_start` writes it: a snapshot of the head's manifests whose schema
+/// is the current one. A schema commit makes no snapshot, and `DuckDB` reads a pinned snapshot under the
+/// schema it was written with (duckdb-iceberg `IcebergTable::GetSchemaVersion`): a pin on the head
+/// would not see a column added since (2026-12-18: the first build of
+/// `silver.industrial_complex__current` read the head of 12-15 and found no `hierarchy_level`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reshape {
+    /// The snapshot, its manifest list the head's manifests.
+    pub start: RebuildStart,
+    /// The head's `total-*` summary counts, which the snapshot holds unchanged.
+    pub totals: BTreeMap<String, String>,
+    /// Whether the table's [`CURRENT_SNAPSHOT_PROPERTY`] names the head: its readers' pin moves too.
+    pub moves_current_mark: bool,
+}
+
+impl Reshape {
+    /// Its commit on `main` (the REST spec's requirements and updates), while `main` is still the
+    /// head it was made on. A compaction to every reader of the table (Iceberg's `replace`: no row
+    /// changed, no pin moves).
+    #[must_use]
+    pub fn body(&self) -> Value {
+        let reshape = self;
+        let start = &reshape.start;
+        let mut summary: Map<String, Value> = reshape
+            .totals
+            .iter()
+            .map(|(key, value)| (key.clone(), Value::from(value.as_str())))
+            .collect();
+        summary.insert("operation".to_owned(), Value::from(COMPACTION_OPERATION));
+        let mut updates = vec![
+            json!({"action": "add-snapshot", "snapshot": {
+                "snapshot-id": start.snapshot_id,
+                "parent-snapshot-id": start.parent_snapshot_id,
+                "sequence-number": start.sequence_number,
+                "timestamp-ms": start.timestamp_ms,
+                "manifest-list": start.manifest_list,
+                "schema-id": start.schema_id,
+                "summary": summary
+            }}),
+            json!({"action": "set-snapshot-ref", "ref-name": "main", "type": "branch",
+               "snapshot-id": start.snapshot_id}),
+        ];
+        if reshape.moves_current_mark {
+            updates.push(json!({"action": "set-properties", "updates": {
+                CURRENT_SNAPSHOT_PROPERTY: start.snapshot_id.to_string()
+            }}));
+        }
+        json!({
+            "requirements": [
+                {"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": start.parent_snapshot_id}
+            ],
+            "updates": updates
+        })
+    }
+}
 
 impl IcebergRestCatalog {
     /// Publishes branch `branch` of `table_name` as `main` in one catalog commit and removes the
@@ -299,6 +361,33 @@ impl IcebergRestCatalog {
         .await
     }
 
+    /// Commits `reshape` to `table_name` ([`Reshape::body`]). A commit whose answer was lost is judged
+    /// by the table afterwards.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the run may not touch the table, `main` moved, or the catalog
+    /// refuses the commit.
+    pub async fn reshape(
+        &self,
+        table_name: lakehouse_domain::TableName,
+        reshape: &Reshape,
+    ) -> Result<(), LakehouseError> {
+        self.allowed.check(table_name.as_str())?;
+        let outcome = self.commit_table(table_name, reshape.body()).await;
+        if outcome.is_err()
+            && self
+                .require_refs(table_name)
+                .await?
+                .refs
+                .get("main")
+                .is_some_and(|main| main.snapshot_id == reshape.start.snapshot_id)
+        {
+            return Ok(());
+        }
+        outcome
+    }
+
     pub(super) async fn require_refs(
         &self,
         table_name: lakehouse_domain::TableName,
@@ -344,5 +433,53 @@ impl IcebergRestCatalog {
             ),
             _ => format!("Iceberg REST commit to {table_name} failed with status {status}"),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reshape(moves_current_mark: bool) -> Reshape {
+        Reshape {
+            start: RebuildStart {
+                snapshot_id: 22,
+                parent_snapshot_id: 21,
+                sequence_number: 9,
+                timestamp_ms: 1_000,
+                manifest_list: "s3://lake/t/metadata/snap-22-reshape.avro".to_owned(),
+                schema_id: 3,
+            },
+            totals: BTreeMap::from([("total-records".to_owned(), "1442".to_owned())]),
+            moves_current_mark,
+        }
+    }
+
+    #[test]
+    fn a_reshape_is_a_compaction_of_the_heads_rows_under_the_current_schema() {
+        let body = reshape(false).body();
+        assert_eq!(
+            body["requirements"],
+            json!([{"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": 21}])
+        );
+        let added = &body["updates"][0]["snapshot"];
+        assert_eq!(added["parent-snapshot-id"], 21);
+        assert_eq!(added["schema-id"], 3);
+        assert_eq!(added["summary"]["operation"], COMPACTION_OPERATION);
+        assert_eq!(added["summary"]["total-records"], "1442");
+        assert_eq!(
+            body["updates"][1],
+            json!({"action": "set-snapshot-ref", "ref-name": "main", "type": "branch", "snapshot-id": 22})
+        );
+        assert_eq!(body["updates"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn a_current_tables_readers_pin_moves_with_its_head() {
+        let body = reshape(true).body();
+        assert_eq!(
+            body["updates"][2],
+            json!({"action": "set-properties", "updates": {CURRENT_SNAPSHOT_PROPERTY: "22"}})
+        );
     }
 }

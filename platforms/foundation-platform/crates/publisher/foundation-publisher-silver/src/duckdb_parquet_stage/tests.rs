@@ -45,6 +45,7 @@ mod object_secret;
 mod pinned_head;
 mod r2_read;
 mod read_only;
+mod reshape;
 mod scan_shaped;
 mod table_at;
 mod unit_price_first_load;
