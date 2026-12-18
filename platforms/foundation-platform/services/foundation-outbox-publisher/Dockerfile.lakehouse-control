@@ -58,7 +58,7 @@ ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 COPY --from=planner /src/recipe.json /src/recipe.json
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
     if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
-    && cargo chef cook --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api --recipe-path /src/recipe.json \
+    && cargo chef cook --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api -p foundation-member-api --recipe-path /src/recipe.json \
     && if [ -n "${RUSTC_WRAPPER:-}" ]; then "${RUSTC_WRAPPER}" --stop-server; fi
 
 COPY Cargo.toml Cargo.lock /src/
@@ -76,7 +76,7 @@ COPY infra/cloudflare/foundation-platform-lakehouse-prod.bucket-lock.json /src/i
 
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
     if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
-    && cargo build --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api \
+    && cargo build --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api -p foundation-member-api \
     && if [ -n "${RUSTC_WRAPPER:-}" ]; then "${RUSTC_WRAPPER}" --stop-server; fi
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
@@ -92,6 +92,8 @@ COPY --from=rust-builder /src/target/release/foundation-outbox-publisher /usr/lo
 COPY --from=rust-builder /src/target/release/foundation-data-api /usr/local/bin/foundation-data-api
 # The listing API (root ADR-0658 §9): its task runs it from this image, whose DuckDB build reads the list's lakehouse copy.
 COPY --from=rust-builder /src/target/release/foundation-listing-api /usr/local/bin/foundation-listing-api
+# The member API (root ADR-0664 §9): its task runs it from this image, as the listing API's.
+COPY --from=rust-builder /src/target/release/foundation-member-api /usr/local/bin/foundation-member-api
 
 USER 10001:10001
 ENTRYPOINT ["foundation-outbox-publisher"]

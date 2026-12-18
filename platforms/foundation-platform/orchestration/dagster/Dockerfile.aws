@@ -52,6 +52,7 @@ COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-data-api /opt/foundation-platform/release/foundation-data-api
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-listing-api /opt/foundation-platform/release/foundation-listing-api
+COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-member-api /opt/foundation-platform/release/foundation-member-api
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 # The load test's k6 (root ADR-0649), the version contract's image: a static binary the load task runs

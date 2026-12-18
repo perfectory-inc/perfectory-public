@@ -16,6 +16,7 @@
 \getenv operator_requests_password OPERATOR_REQUESTS_PASSWORD
 \getenv staff_password STAFF_PASSWORD
 \getenv listing_password LISTING_PASSWORD
+\getenv member_password MEMBER_PASSWORD
 
 SELECT format('CREATE DATABASE %I', :'db_name')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
@@ -64,6 +65,12 @@ SELECT 'CREATE ROLE foundation_listing'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing') \gexec
 ALTER ROLE foundation_listing WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'listing_password';
 
+-- The member service's own login (contract database.foundation.member_username, root ADR-0664 §4): the member schema
+-- and the broker roster alone (foundation-runtime-grants-aws.sql), no membership of the runtime role.
+SELECT 'CREATE ROLE foundation_member'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member') \gexec
+ALTER ROLE foundation_member WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'member_password';
+
 -- The staff console's session login (contract staff.session_username, W130): it owns only its sessions' table below,
 -- as on the data host (infra/compose/bootstrap-foundation.sql), so the console never migrates.
 SELECT 'CREATE ROLE dawneer_session'
@@ -83,6 +90,7 @@ GRANT CONNECT, TEMPORARY ON DATABASE :"db_name" TO foundation_migrator, foundati
     foundation_publisher, foundation_staff;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_operator_requests;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing;
+GRANT CONNECT ON DATABASE :"db_name" TO foundation_member;
 GRANT CONNECT ON DATABASE :"db_name" TO dawneer_session;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO foundation_migrator;

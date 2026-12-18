@@ -407,6 +407,9 @@
     "listing_username": "foundation_listing",
     "listing_secret": "perfectory-platform/foundation-listing",
     "listing_reason": "The listing service's own role (root ADR-0658 §9, slice 6): USAGE on the schema listing and SELECT on its versions and the current view, nothing else (infra/aws/foundation-runtime-grants-aws.sql); the write slice adds the version's INSERT and its outbox event's. Made by the bootstrap task with the others; only the listing task's execution role injects its password (infra/aws/listing-api.tf). Its secret: 0.40 USD a month.",
+    "member_username": "foundation_member",
+    "member_secret": "perfectory-platform/foundation-member",
+    "member_reason": "The member service's own role (root ADR-0664 §4, slice 2): the only role with any right on the schema member, there SELECT (the sign-up slice adds INSERT), and outside it SELECT on the two broker roster tables a broker office reads (config/member.contract.json x-member.roster), nothing else (infra/aws/foundation-runtime-grants-aws.sql). No membership of the runtime role, so no lane run reaches a person. Made by the bootstrap task with the others; only the member task's execution role injects its password (infra/aws/member-api.tf). Its secret: 0.40 USD a month.",
       "reason": "The Bronze ledger's place (root ADR-0616 A1b, coordinator 2026-11-26): the data host's foundation schema on this instance, made by the same sqlx migrations (foundation-migrate from the release's arm64 runtime image), empty until a collector moves in (A2). The role names are the ones the migrations and infra/compose/grant-foundation-runtime.sql name (the runtime role is the one the collectors connect as on the data host). The migrator owns the schema; the runtime role reads and writes rows; each has its own secret, written write-only. Every rollout runs bootstrap, migrate, grants and finalize before the service moves (infra/aws/pre-deploy.sh)."
     },
     "reason": "Dagster's storage (runs, events, schedules; 1,001 MB on ai-server) on RDS PostgreSQL, one zone, a Graviton class sized by what it holds (class_reason; first the smallest, root ADR-0616 §1, §10), plus 0.131 USD a GB-month. The disk grows by itself up to max_allocated_storage_gb (RDS storage autoscaling, no cost until it grows; at the ceiling 13.1 USD a month): on ai-server the ledger's schema `catalog` is 527 MB and Dagster's storage 1,001 MB (measured 2026-11-26). In the private subnets only, reached from the tasks' security group only, TLS required (PostgreSQL 15+ on RDS forces SSL by default). Least privilege: Dagster and every run task connect as app_username, a role that owns only this database, with its own secret (app_secret, in the shape Secrets Manager's RDS rotation reads; the password is written write-only, never in the state). The master user (master_username, its password RDS's own in Secrets Manager) is read only by the one-off bootstrap task that creates that role (infra/aws/database-bootstrap.sql). The Bronze ledger has its own database on this instance (foundation). Deletion protection and a final snapshot, so neither an apply nor a mistaken delete removes it."
@@ -3236,6 +3239,29 @@
     "tunnel_secret": "perfectory-platform/listing-api-tunnel",
     "hostname": "listing-api.perfectory.io",
     "reason": "Root ADR-0658 §9 slice 6: the domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (loopback; the code location's image, which carries its DuckDB build and extensions) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads one listing from the store as database.foundation.listing_username, and the list from its copy of silver.listing_version, which it reads as catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads), generated into the declaration's services (scripts/catalog/declared_definitions.py service_grants), its client injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf). Nothing comes in to the task: the tunnel is its one way in."
+  },
+  "member_api": {
+    "service": {
+      "name": "perfectory-platform-member-api",
+      "size": {
+        "cpu": 256,
+        "memory": 512
+      },
+      "desired_count": 0,
+      "api_port": 8080,
+      "log_prefix": "member-api"
+    },
+    "desired_count_reason": "Owner 2026-12-19 (coordinator): what costs money runs once, after the code freeze. The task is defined and stays at no task until then; one task of 0.25 vCPU and 0.5 GB, Fargate's least as the listing API's, is about 8.3 USD a month once it is set to 1.",
+    "task": {
+      "family": "perfectory-platform-member-api",
+      "execution_role": "perfectory-platform-member-api-execution",
+      "security_group": "perfectory-platform-member-api",
+      "log_group": "/perfectory-platform/member-api"
+    },
+    "tunnel": "perfectory-member-api",
+    "tunnel_secret": "perfectory-platform/member-api-tunnel",
+    "hostname": "member-api.perfectory.io",
+    "reason": "Root ADR-0664 §9 slice 2: the domain-3 member API (services/foundation-member-api) is one always-on task of two containers, as the listing API's (listing_api): foundation-member-api on api_port (loopback; the code location's image) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). It reads the store as its own database role (database.foundation.member_username) and verifies members' tokens against the public issuer for the platform project (identity.secrets.results project_id). It reads no lakehouse table, so it has no catalog principal. Until the API edge Worker serves it, only staff reach its hostname (Access)."
   },
   "api_edge": {
     "worker": "perfectory-api-edge",

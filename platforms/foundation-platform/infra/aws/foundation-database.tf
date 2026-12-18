@@ -164,6 +164,31 @@ resource "aws_secretsmanager_secret_version" "foundation_listing" {
   secret_string_wo_version = 1
 }
 
+# The member service's role (contract database.foundation.member_*, root ADR-0664 §4): the only role on the schema member
+# (foundation-runtime-grants-aws.sql). Only the member task's execution role injects it (member-api.tf).
+resource "aws_secretsmanager_secret" "foundation_member" {
+  name        = local.foundation.member_secret
+  description = "The foundation database's member service role (the member schema and the broker roster only)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_member" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_member" {
+  secret_id = aws_secretsmanager_secret.foundation_member.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.member_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_member.random_password
+  })
+  secret_string_wo_version = 1
+}
+
 # The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*, root
 # ADR-0282 2026-12-11 addendum): SELECT on catalog.operator_action alone. Only the code servers' execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_operator_requests" {
@@ -226,6 +251,7 @@ locals {
       aws_secretsmanager_secret.foundation_operator_requests.arn,
       aws_secretsmanager_secret.foundation_staff.arn,
       aws_secretsmanager_secret.foundation_listing.arn,
+      aws_secretsmanager_secret.foundation_member.arn,
       aws_secretsmanager_secret.identity_database.arn,
       aws_secretsmanager_secret.identity_config.arn,
       aws_secretsmanager_secret.staff_session.arn,
@@ -313,6 +339,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "OPERATOR_REQUESTS_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_operator_requests.arn}:password::" },
       { name = "STAFF_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:password::" },
       { name = "LISTING_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" },
+      { name = "MEMBER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
       ], [
@@ -331,6 +358,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.foundation_operator_requests,
     aws_secretsmanager_secret_version.foundation_staff,
     aws_secretsmanager_secret_version.foundation_listing,
+    aws_secretsmanager_secret_version.foundation_member,
     aws_secretsmanager_secret_version.identity_database,
     aws_secretsmanager_secret_version.identity_config,
     aws_secretsmanager_secret_version.staff_session,
@@ -421,6 +449,7 @@ resource "terraform_data" "database_bootstrap" {
     requests_password  = aws_secretsmanager_secret_version.foundation_operator_requests.secret_string_wo_version
     staff_password     = aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version
     listing_password   = aws_secretsmanager_secret_version.foundation_listing.secret_string_wo_version
+    member_password    = aws_secretsmanager_secret_version.foundation_member.secret_string_wo_version
     identity_password  = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
     config_password    = aws_secretsmanager_secret_version.identity_config.secret_string_wo_version
     session_password   = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version

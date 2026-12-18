@@ -25,3 +25,11 @@ GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
 -- store and nothing else of the database. The write slice adds the version's INSERT and its outbox event's.
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
+
+-- The member service (root ADR-0664 §4, slice 2) is the only role with any right on the schema member: it reads a member,
+-- an office and a membership, and an office's name and standing from the broker roster (config/member.contract.json
+-- x-member.roster). The sign-up slice adds the versions' INSERT.
+GRANT USAGE ON SCHEMA member TO foundation_member;
+GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
+GRANT USAGE ON SCHEMA catalog TO foundation_member;
+GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member TO foundation_member;
