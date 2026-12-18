@@ -85,6 +85,8 @@ const UPLOAD_PART_BYTES: u64 = 8 * 1024 * 1024;
 /// read back by `IcebergRestCatalog::load_ingested_batch_objects`).
 const INGEST_BATCH_TOKEN_KEY: &str = "foundation.ingest-batch-token";
 const INGEST_BATCH_OBJECTS_KEY: &str = "foundation.ingest-batch-objects";
+/// The summary property a commit records the keys it changed in (root ADR-0314 §4).
+pub const KEYS_CHANGED_PROPERTY: &str = "foundation.keys-changed";
 /// `,` separates identities inside the summary value (`lakehouse_ingest.py`: `OBJECT_NAME_SEPARATOR`).
 const OBJECT_NAME_SEPARATOR: char = ',';
 

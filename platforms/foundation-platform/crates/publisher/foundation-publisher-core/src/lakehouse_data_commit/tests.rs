@@ -181,6 +181,41 @@ fn every_written_table_has_a_layout_and_a_bucket_is_iceberg_s_bucket() -> anyhow
 }
 
 #[test]
+fn a_commit_reports_the_share_of_bytes_it_added_and_of_keys_it_changed() {
+    use super::commit_line::write_shares;
+
+    let summary = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    };
+    let shares = |pairs: &[(&str, &str)]| write_shares(&summary(pairs)).collect::<Vec<_>>();
+    // 2026-10-26: 48,477 of 39,861,511 keys changed and the whole table was written again.
+    assert_eq!(
+        shares(&[
+            ("added-files-size", "4000"),
+            ("total-files-size", "4000"),
+            ("total-records", "39861511"),
+            (super::KEYS_CHANGED_PROPERTY, "48477"),
+        ]),
+        vec![
+            ("added_bytes_share".to_owned(), serde_json::json!(1.0)),
+            (
+                "keys_changed_share".to_owned(),
+                serde_json::json!(48_477.0 / 39_861_511.0)
+            ),
+        ]
+    );
+    // No keys recorded: only the byte share; Iceberg leaves out an added size of zero.
+    assert_eq!(
+        shares(&[("total-files-size", "10"), ("total-records", "5")]),
+        vec![("added_bytes_share".to_owned(), serde_json::json!(0.0))]
+    );
+    assert!(shares(&[("total-records", "5")]).is_empty());
+}
+
+#[test]
 fn a_commit_reports_the_rows_its_table_holds() {
     use super::commit_line::current_records;
     use lakehouse_infrastructure::iceberg_rest_catalog::CURRENT_RECORDS_KEY;
