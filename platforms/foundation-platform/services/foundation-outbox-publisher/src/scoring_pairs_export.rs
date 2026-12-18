@@ -1,7 +1,10 @@
-//! `export-scoring-pairs`: what the masked-lot models of one 시도 are trained on (root ADR-0662 §5),
+//! `export-scoring-pairs`: what the masked-lot models are trained on, for the 시도 `SIDO` lists (two
+//! digits each, comma separated, root ADR-0662 §5),
 //! as Parquet files in `OUTPUT`: `pairs.parquet` (every masked deal and candidate the scoring compares,
 //! `real_transaction_placement_stage::pairs_sql`, both sides' columns), `masked.parquet` (the masked
 //! deals), and the registers the training's truths read (`titles.parquet`, `sub_parcels.parquet`).
+//! Several 시도 are one export: the code tables and the deals are read once, each 시도's registers
+//! and candidates in turn, and every file holds them all, so the training reads one export.
 //!
 //! The pairs are the build's own: the 실거래 versions stage loads the code tables, the placement reads
 //! the registers by the same loaders, and the candidates come from the same SQL, so a model is trained
@@ -35,15 +38,30 @@ const WRITTEN: [(&str, &str); 4] = [
 
 pub(crate) async fn run() -> anyhow::Result<()> {
     let output = PathBuf::from(settings::required(settings::names::SCORING_PAIRS_OUTPUT)?);
-    let sido = settings::required(settings::names::SCORING_PAIRS_SIDO)?;
-    let summary = export(&output, &sido).await?;
+    let sidos = settings::required(settings::names::SCORING_PAIRS_SIDO)?;
+    let summary = export(&output, &sidos).await?;
     println!("{summary}");
     Ok(())
 }
 
-/// Writes the export of `sido` into `output` (created, never reused); returns its counts.
-async fn export(output: &std::path::Path, sido: &str) -> anyhow::Result<serde_json::Value> {
-    let rows = sido_range(sido)?;
+/// The 시도 of `list` (two digits each, comma separated), each with its PNU range; refused when one
+/// is not two digits, is named twice or none is named.
+fn sido_ranges(list: &str) -> anyhow::Result<Vec<(String, String)>> {
+    let mut ranges = Vec::new();
+    for sido in list.split(',').map(str::trim) {
+        ensure!(
+            ranges.iter().all(|(seen, _)| seen != sido),
+            "the 시도 {sido} is named twice"
+        );
+        ranges.push((sido.to_owned(), sido_range(sido)?));
+    }
+    Ok(ranges)
+}
+
+/// Writes the export of the 시도 `sidos` lists into `output` (created, never reused); returns its
+/// counts.
+async fn export(output: &std::path::Path, sidos: &str) -> anyhow::Result<serde_json::Value> {
+    let ranges = sido_ranges(sidos)?;
     std::fs::create_dir_all(output)?;
     ensure!(
         std::fs::read_dir(output)?.next().is_none(),
@@ -99,26 +117,56 @@ async fn export(output: &std::path::Path, sido: &str) -> anyhow::Result<serde_js
     // outside the 시도 meets no candidate. Narrow by its address's code if the read outgrows the task.
     placement::deal_rows_into(connection, &source, "deals_raw")?;
     let edition = served_edition()?;
-    for (input, table) in placement::PNU_INPUTS {
-        placement::pnu_rows_into(connection, &source, input, table, &edition, &rows)?;
-    }
-    versions::candidates(connection)?;
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all \
-           WHERE starts_with(legal_dong_code, '{sido}'); \
-         CREATE OR REPLACE TABLE training_pairs AS {};",
-        placement::pairs_sql()
-    ))?;
-    let mut counts = serde_json::Map::new();
-    for (name, query) in WRITTEN {
+    for (at, (sido, rows)) in ranges.iter().enumerate() {
+        for (input, table) in placement::PNU_INPUTS {
+            placement::pnu_rows_into(connection, &source, input, table, &edition, rows)?;
+        }
+        versions::candidates(connection)?;
         connection.execute_batch(&format!(
-            "COPY ({query}) TO '{text}/{name}.parquet' (FORMAT parquet);"
+            "CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all \
+               WHERE starts_with(legal_dong_code, '{sido}'); \
+             CREATE OR REPLACE TABLE training_pairs AS {};",
+            placement::pairs_sql()
+        ))?;
+        for (name, query) in WRITTEN {
+            connection.execute_batch(&if at == 0 {
+                format!("CREATE TABLE written_{name} AS {query};")
+            } else {
+                format!("INSERT INTO written_{name} BY NAME {query};")
+            })?;
+        }
+    }
+    let mut counts = serde_json::Map::new();
+    for (name, _) in WRITTEN {
+        connection.execute_batch(&format!(
+            "COPY written_{name} TO '{text}/{name}.parquet' (FORMAT parquet);"
         ))?;
         let count: i64 =
-            connection.query_row(&format!("SELECT count(*) FROM ({query})"), [], |row| {
+            connection.query_row(&format!("SELECT count(*) FROM written_{name}"), [], |row| {
                 row.get(0)
             })?;
         counts.insert(name.to_owned(), json!(count));
     }
+    let sido: Vec<&str> = ranges.iter().map(|(sido, _)| sido.as_str()).collect();
     Ok(json!({"scoring_pairs": {"sido": sido, "edition": edition, "rows": counts}}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sido_ranges;
+
+    #[test]
+    fn a_list_names_each_sido_once_in_two_digits() {
+        let ranges = sido_ranges("43, 11").unwrap_or_default();
+        assert_eq!(
+            ranges
+                .iter()
+                .map(|(sido, _)| sido.as_str())
+                .collect::<Vec<_>>(),
+            ["43", "11"]
+        );
+        assert!(sido_ranges("43,43").is_err());
+        assert!(sido_ranges("43,4").is_err());
+        assert!(sido_ranges("").is_err());
+    }
 }

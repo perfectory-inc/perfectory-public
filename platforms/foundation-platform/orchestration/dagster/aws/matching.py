@@ -2,7 +2,8 @@
 
 - one asset, `matching/masked_lot_models`, with no automation condition, sensor or schedule: it runs only when its job,
   `masked_lot_training_job`, is launched (a run costs money and is approved run by run, coordinator 2026-12-18), with
-  the 시도 as the run's config (the contract's matching.sido by default);
+  the 시도 as the run's config (two digits each, comma separated, one export of them all; the contract's matching.sido
+  by default);
 - the run, under the contract's matching role and the small size of a run that only waits, starts one ECS task of the
   matching task definition (aws-platform.contract.json matching, infra/aws matching.tf) through Dagster Pipes
   (dagster_aws.pipes.PipesECSClient), in the run's own cluster and network on the runs' capacity
@@ -92,8 +93,9 @@ def definitions(platform=None, train=run_training):
         sido: str = default_sido
 
     @asset(key=models_key(), group_name=KIND,
-           description="Each masked-lot dataset's Splink model and its measured bands, trained on one 시도's scoring "
-                       "pairs (root ADR-0662 §5). Launched by hand only.")
+           description="Each masked-lot dataset's Splink model and its measured bands, trained on the scoring pairs "
+                       "of the 시도 its config lists (two digits each, comma separated; root ADR-0662 §5). "
+                       "Launched by hand only.")
     def masked_lot_models(context, config: Training):
         yield from train(context, config.sido, platform).get_results()
 
