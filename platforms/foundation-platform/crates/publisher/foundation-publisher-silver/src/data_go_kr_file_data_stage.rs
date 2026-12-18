@@ -1372,8 +1372,11 @@ pub fn changed_prefixes(
     count(stage, "file_prefixes").map(Some)
 }
 
-/// The filter of [`current`] for a follow: the rows a code change can move, under a changed code
-/// (`file_prefixes`) or not linked at all; every row when the prefixes are unknown.
+/// The one rule of which rows a 법정동 code change can move.
+///
+/// Read by the file loads' [`current`] and the court auction load's search tables: the rows under
+/// a changed code (`file_prefixes`) or not linked at all (a parcel link without its PNU, an area
+/// link without its code); every row when the prefixes are unknown.
 #[must_use]
 pub fn affected_filter(link: PlaceLink, prefixes_known: bool) -> String {
     if !prefixes_known {
@@ -1382,11 +1385,15 @@ pub fn affected_filter(link: PlaceLink, prefixes_known: bool) -> String {
     let under = |column: &str| {
         format!("EXISTS (SELECT 1 FROM file_prefixes p WHERE starts_with(c.{column}, p.prefix))")
     };
-    let mut filter = format!("c.legal_dong_code IS NULL OR {}", under("legal_dong_code"));
     if link.parcel() {
-        filter = format!("{filter} OR {}", under("pnu"));
+        format!(
+            "c.pnu IS NULL OR {} OR {}",
+            under("legal_dong_code"),
+            under("pnu")
+        )
+    } else {
+        format!("c.legal_dong_code IS NULL OR {}", under("legal_dong_code"))
     }
-    filter
 }
 
 /// What [`current`] reads for a follow.

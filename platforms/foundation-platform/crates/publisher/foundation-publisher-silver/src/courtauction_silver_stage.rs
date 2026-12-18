@@ -21,7 +21,7 @@ use chrono::{DateTime, Utc};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
-use crate::data_go_kr_file_data_stage::{self, PlaceInputs};
+use crate::data_go_kr_file_data_stage::{self, PlaceInputs, PlaceLink};
 use crate::duckdb_parquet_stage::{sql_path, text_bytes, DuckDbParquetStage, PYTHON_VALUES_SQL};
 use crate::place_identity_stage;
 use crate::silver_changes::{self, content_columns, table_key};
@@ -1328,8 +1328,9 @@ pub fn appended_search(
 ///
 /// The current rows of `table` (the table as the load names it at its pinned head), by its
 /// contract's rule (`silver_changes::current_rows_of`: a key whose newest row is a removal marker
-/// has none, where the contract keeps markers), that have no PNU or a code under `file_prefixes`
-/// (every row when the prefixes are unknown), each keeping the values it was observed with, stamped
+/// has none, where the contract keeps markers), that a code change can move (the file loads'
+/// `data_go_kr_file_data_stage::affected_filter`: no PNU, or a code under `file_prefixes`;
+/// every row when the prefixes are unknown), each keeping the values it was observed with, stamped
 /// with the follow's record and instant. Returns how many.
 ///
 /// The follow names no column the contract does not: 2026-11-27 22:06Z its own `IS NULL` test of
@@ -1359,18 +1360,9 @@ pub fn follow_rows(
         &Role::staged(contract.table_name.as_str()),
         "TRUE",
     )?;
-    let under = |column: &str| {
-        format!("EXISTS (SELECT 1 FROM file_prefixes p WHERE starts_with(c.{column}, p.prefix))")
-    };
-    let affected = if prefixes_known {
-        format!(
-            "c.pnu IS NULL OR {} OR {}",
-            under("legal_dong_code"),
-            under("pnu")
-        )
-    } else {
-        "TRUE".to_owned()
-    };
+    // The one rule of which rows a code change can move (a lot through the resolver).
+    let affected =
+        data_go_kr_file_data_stage::affected_filter(PlaceLink::PlaceIdentity, prefixes_known);
     stage.connection().execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE ca_search_rows AS \
          SELECT * REPLACE ('{record}' AS source_record_id, '{snapshot}' AS source_snapshot_id, \

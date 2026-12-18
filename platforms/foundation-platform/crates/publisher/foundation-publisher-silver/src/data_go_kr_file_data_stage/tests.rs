@@ -409,10 +409,14 @@ fn a_follow_record_names_the_snapshot_and_the_newest_one_is_the_last_followed() 
 #[test]
 fn a_follow_reads_the_rows_under_a_changed_code_and_the_unlinked() {
     assert_eq!(affected_filter(PlaceLink::AdmDongViaLinkage, false), "TRUE");
+    // A parcel link is unlinked without its PNU (a row placed at its 법정동 alone is followed too, as
+    // the court auction load's search tables are), an area link without its code.
     let filter = affected_filter(PlaceLink::AddressPnu, true);
-    assert!(filter.contains("c.legal_dong_code IS NULL"), "{filter}");
-    assert!(filter.contains("c.pnu"), "{filter}");
-    assert!(!affected_filter(PlaceLink::LegalDongByNames, true).contains("c.pnu"));
+    assert!(filter.starts_with("c.pnu IS NULL OR "), "{filter}");
+    assert!(filter.contains("starts_with(c.pnu"), "{filter}");
+    let area = affected_filter(PlaceLink::LegalDongByNames, true);
+    assert!(area.starts_with("c.legal_dong_code IS NULL OR "), "{area}");
+    assert!(!area.contains("c.pnu"), "{area}");
 }
 
 #[test]
