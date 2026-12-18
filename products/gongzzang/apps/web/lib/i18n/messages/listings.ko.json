@@ -36,6 +36,76 @@
       "PriceNegotiable": {
         "true": "협의 가능",
         "false": "협의 불가"
+      },
+      "TransactionMethod": {
+        "direct": "직거래",
+        "brokerage": "중개"
+      },
+      "OccupancyStatus": {
+        "owner_occupied": "자가 사용",
+        "tenant_occupied": "임차인 사용",
+        "vacant": "공실"
+      },
+      "MoveInType": {
+        "immediate": "즉시 입주",
+        "date_specified": "날짜 지정"
+      },
+      "FacilityType": {
+        "manufacturing": "제조",
+        "warehouse": "창고",
+        "other": "기타"
+      },
+      "directions": {
+        "north": "북",
+        "northeast": "북동",
+        "east": "동",
+        "southeast": "남동",
+        "south": "남",
+        "southwest": "남서",
+        "west": "서",
+        "northwest": "북서"
+      },
+      "warehouse_purposes": {
+        "general_storage": "일반 보관",
+        "distribution_center": "물류센터",
+        "warehouse_type_store": "창고형 매장",
+        "warehouse_type_factory": "창고형 공장"
+      },
+      "insulation_ventilation_cooling": {
+        "insulation": "단열",
+        "heating_cooling": "냉난방",
+        "ventilation_system": "환기 설비",
+        "sprinkler": "스프링클러"
+      },
+      "vehicle_access_types": {
+        "one_ton_or_less": "1톤 이하",
+        "five_ton": "5톤",
+        "eleven_ton": "11톤",
+        "twenty_five_ton": "25톤"
+      },
+      "sewage_treatment_methods": {
+        "sewage_treatment_plant": "오수처리시설",
+        "septic_tank": "정화조",
+        "public_sewer": "공공하수도",
+        "self_treatment": "자체 처리"
+      },
+      "drive_in_structure": {
+        "ramp": "램프",
+        "lift": "리프트"
+      },
+      "drive_in_vehicle_type": {
+        "ton_1": "1톤",
+        "ton_5": "5톤",
+        "ton_11": "11톤",
+        "ton_25": "25톤"
+      },
+      "power_rate_type": {
+        "industrial": "산업용",
+        "general": "일반용"
+      },
+      "lifting_type": {
+        "hoist": "호이스트",
+        "crane": "크레인"
       }
     },
     "card": {
@@ -57,6 +127,76 @@
     "clearPnuFilter": "필지 필터 해제",
     "errors": {
       "fetchFailed": "매물을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+    },
+    "fields": {
+      "directions": "향",
+      "industry_codes": "업종 코드",
+      "warehouse_purposes": "창고 용도",
+      "has_floor_height": "층고",
+      "floor_height_m": "층고 (m)",
+      "door_height_m": "출입문 높이 (m)",
+      "entrance_height_m": "진입구 높이 (m)",
+      "has_floor_load": "바닥 하중",
+      "floor_load_kg_m2": "바닥 하중 (kg/㎡)",
+      "has_elevator": "엘리베이터",
+      "has_hoist_crane": "호이스트·크레인",
+      "hoist_cranes": "호이스트·크레인",
+      "has_dock": "도크",
+      "dock_count": "도크 수",
+      "dock_height_m": "도크 높이 (m)",
+      "has_clean_room": "클린룸",
+      "has_insulation_ventilation": "단열·냉난방·환기",
+      "insulation_ventilation_cooling": "단열·냉난방·환기",
+      "contract_power_kw": "계약 전력 (kW)",
+      "daily_power_usage_kwh": "하루 전력 사용량 (kWh)",
+      "power_expansion_possible": "전력 증설 가능",
+      "has_parking": "주차",
+      "parking_indoor": "옥내 주차 (대)",
+      "parking_outdoor": "옥외 주차 (대)",
+      "has_vehicle_access": "차량 진입",
+      "vehicle_access_types": "진입 가능 차량",
+      "access_road_width_m": "진입로 폭 (m)",
+      "has_water_supply": "용수",
+      "water_supply_usage_ton": "상수도 사용량 (톤)",
+      "industrial_water_usage_ton": "공업용수 사용량 (톤)",
+      "groundwater_usage_ton": "지하수 사용량 (톤)",
+      "has_sewage_treatment": "오수 처리",
+      "sewage_treatment_methods": "오수 처리 방식",
+      "sewage_treatment_capacity_ton": "오수 처리 용량 (톤)",
+      "wastewater_treatment_facility": "폐수 처리시설",
+      "wastewater_treatment_facility_capacity_ton": "폐수 처리시설 용량 (톤)",
+      "wastewater_treatment_outsourced": "폐수 위탁 처리",
+      "wastewater_treatment_outsourced_capacity_ton": "폐수 위탁 처리량 (톤)",
+      "wastewater_treatment_self": "폐수 자체 처리",
+      "wastewater_treatment_self_capacity_ton": "폐수 자체 처리량 (톤)",
+      "electricity_available": "전기 공급 가능",
+      "electricity_connected": "전기 인입",
+      "gas_available": "가스 공급 가능",
+      "gas_connected": "가스 인입",
+      "water_available": "상수도 공급 가능",
+      "water_connected": "상수도 인입",
+      "is_knowledge_center": "지식산업센터",
+      "elevator_count": "엘리베이터 (대)",
+      "has_freight_elevator": "화물용 엘리베이터",
+      "has_drive_in": "드라이브인",
+      "drive_in_structure": "드라이브인 구조",
+      "drive_in_vehicle_type": "드라이브인 차량",
+      "power_rate_type": "전기 요금제"
+    },
+    "detail": {
+      "yes": "예",
+      "price": "가격",
+      "managementFee": "관리비 (월)",
+      "transactionMethod": "거래 방식",
+      "occupancyStatus": "현재 사용",
+      "moveIn": "입주",
+      "moveInNegotiable": "{moveIn} · 협의 가능",
+      "area": "토지 면적",
+      "publishedAt": "게시",
+      "updatedAt": "수정",
+      "verified": "실소유 확인",
+      "openParcel": "필지 정보 보기",
+      "asset": "{kind} {n}"
     }
   }
 }

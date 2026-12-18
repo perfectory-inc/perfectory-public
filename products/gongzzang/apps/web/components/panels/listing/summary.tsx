@@ -1,26 +1,45 @@
 "use client";
 import { Badge } from "@gongzzang/ui";
 import { MEDIA_QUERIES_MAX } from "@gongzzang/ui/tokens.js";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { PhotoTile } from "@/components/media/photo-grid";
+import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
+import { fetchParcel, jibunOf } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
-import { formatPriceKrw } from "@/lib/listings/format";
+import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
+import { optionRows } from "@/lib/listings/options";
 import { descriptionText, type Listing } from "@/lib/listings/platform";
-import { storedPhoto } from "@/lib/media/photo-src";
+import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
+import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
 /** The cover fills the panel: the whole width of a phone, 600px on a desktop panel. */
 const COVER_SIZES = `${MEDIA_QUERIES_MAX.xl} 100vw, 600px`;
 
-/** The platform's listing (root ADR-0658): its first photo from the shared media store (root ADR-0634), kind, deal, price, PNU, description, tags. */
+type Row = readonly [string, string];
+
+/**
+ * The platform's listing (root ADR-0658): its photos from the shared media store (root ADR-0634), kind, deal, price,
+ * where it is (the parcel's address and area, the parcel panel's own read), its terms, each asset's options, the
+ * description and tags.
+ */
 export function ListingSummaryCard({
   data,
 }: {
   entry: Extract<PanelStackEntry, { kind: "listing" }>;
   data: Listing | null;
 }) {
-  const t = useTranslations("panels.listing.summary");
+  const t = useTranslations("listings.detail");
   const tListings = useTranslations("listings");
+  const tParcel = useTranslations("panels.parcel.summary");
+  const pnu = data?.primary_pnu ?? null;
+  // The parcel panel's summary read, under its key: one fetch for both panels.
+  const parcel = useQuery({
+    queryKey: ["panel", "parcel", "summary", pnu],
+    queryFn: ({ signal }) => fetchParcel(pnu ?? "", signal),
+    enabled: pnu !== null,
+    staleTime: 5 * 60_000,
+  });
   // The panel renders "empty" for a null listing before it reaches here.
   if (!data) return null;
   const kind = data.category
@@ -33,34 +52,31 @@ export function ListingSummaryCard({
           deposit: formatPriceKrw(data.deposit_krw ?? 0),
           rent: formatPriceKrw(data.monthly_rent_krw ?? 0),
         });
-  const cover = storedPhoto(data.photos?.[0] ?? "");
   const tags = data.tags ?? [];
+  const jibun = pnu ? jibunOf(pnu, tParcel("mountain")) : null;
+  const dong = parcel.data?.legal_dong;
+  const address = jibun && dong ? `${dong.name} ${jibun}` : jibun;
+  const area = parcel.data?.characteristics?.area_m2;
+
+  const terms = listingTerms(
+    data,
+    price,
+    area,
+    (key, values) => t(key, values),
+    (key) => tListings(key),
+  );
+  const assets = [...(data.assets ?? [])].sort((a, b) => a.order_number - b.order_number);
 
   return (
     <div className="flex flex-col gap-4 p-6">
-      {cover && (
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-md bg-[var(--color-surface-cream-strong)]">
-          <PhotoTile
-            store={parcelMediaStore()}
-            photo={cover}
-            alt={kind}
-            viewOriginal={t("viewOriginal")}
-            sizes={COVER_SIZES}
-          />
-        </div>
-      )}
-      <header className="flex items-center gap-2">
-        <Badge>{kind}</Badge>
-        <Badge variant="outline">{tListings(`values.DealType.${data.deal_type}`)}</Badge>
-        {data.price_negotiable && <Badge variant="outline">{tListings("card.negotiable")}</Badge>}
-      </header>
-      <dl className="grid grid-cols-2 gap-y-2 text-[length:var(--text-body-sm)]">
-        <dt className="text-[var(--color-muted)]">{t("price")}</dt>
-        <dd>{price}</dd>
-        <dt className="text-[var(--color-muted)]">PNU</dt>
-        <dd className="font-mono">{data.primary_pnu}</dd>
-      </dl>
-      <p className="whitespace-pre-wrap text-[length:var(--text-body-sm)] text-[var(--color-muted)]">
+      <ListingPhotos keys={data.photos ?? []} alt={kind} />
+      <ListingHeader data={data} kind={kind} price={price} address={address} />
+      <Rows rows={terms} />
+      {assets.map((asset, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
+        <AssetOptions key={index} asset={asset} />
+      ))}
+      <p className="whitespace-pre-wrap border-t border-[var(--color-hairline)] pt-4 text-[length:var(--text-body-sm)] text-[var(--color-muted)]">
         {descriptionText(data.description)}
       </p>
       {tags.length > 0 && (
@@ -71,5 +87,153 @@ export function ListingSummaryCard({
         </div>
       )}
     </div>
+  );
+}
+
+/** The listing's photos in its order, from the shared media store (root ADR-0634): the first as the cover, the rest a grid. */
+function ListingPhotos({ keys, alt }: { keys: readonly string[]; alt: string }) {
+  const t = useTranslations("listings");
+  const [cover, ...rest] = keys
+    .map(storedPhoto)
+    .filter((photo): photo is StoredFile => photo !== null);
+  return (
+    <>
+      {cover && (
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-md bg-[var(--color-surface-cream-strong)]">
+          <PhotoTile
+            store={parcelMediaStore()}
+            photo={cover}
+            alt={alt}
+            viewOriginal={t("card.viewOriginal")}
+            sizes={COVER_SIZES}
+          />
+        </div>
+      )}
+      {rest.length > 0 && (
+        <PhotoGrid
+          store={parcelMediaStore()}
+          photos={rest}
+          altFallback={alt}
+          viewOriginal={t("card.viewOriginal")}
+        />
+      )}
+    </>
+  );
+}
+
+/** The kind, deal and terms as badges, the price, and where it is: the parcel's address, which opens the parcel. */
+function ListingHeader({
+  data,
+  kind,
+  price,
+  address,
+}: {
+  data: Listing;
+  kind: string;
+  price: string;
+  address: string | null;
+}) {
+  const t = useTranslations("listings.detail");
+  const tListings = useTranslations("listings");
+  const { push } = usePanelStack();
+  const pnu = data.primary_pnu;
+  return (
+    <header className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge>{kind}</Badge>
+        <Badge variant="outline">{tListings(`values.DealType.${data.deal_type}`)}</Badge>
+        {data.price_negotiable && <Badge variant="outline">{tListings("card.negotiable")}</Badge>}
+        {data.real_ownership_verified && <Badge variant="outline">{t("verified")}</Badge>}
+      </div>
+      <div className="text-[length:var(--text-title-lg)] font-semibold text-[var(--color-ink)]">
+        {price}
+      </div>
+      {pnu && address && (
+        <button
+          type="button"
+          className="self-start text-left text-[length:var(--text-body-sm)] text-[var(--color-muted)] underline-offset-2 hover:underline"
+          onClick={() => push({ kind: "parcel", id: pnu, view: "summary" })}
+          title={t("openParcel")}
+        >
+          {address}
+        </button>
+      )}
+    </header>
+  );
+}
+
+type Asset = NonNullable<Listing["assets"]>[number];
+
+/** One asset's filled options (its building, land or unit options), headed by its kind and facility. */
+function AssetOptions({ asset }: { asset: Asset }) {
+  const t = useTranslations("listings");
+  const label = (key: string) => (t.has(key) ? t(key) : null);
+  const yes = t("detail.yes");
+  const rows = [
+    ...optionRows(asset.building_options as Record<string, unknown> | null, label, yes),
+    ...optionRows(asset.land_options as Record<string, unknown> | null, label, yes),
+    ...optionRows(asset.unit_options as Record<string, unknown> | null, label, yes),
+  ];
+  if (rows.length === 0) return null;
+  const kind = t(`values.AssetType.${asset.asset_type}`);
+  return (
+    <section className="flex flex-col gap-2 border-t border-[var(--color-hairline)] pt-4">
+      <h3 className="text-[length:var(--text-body)] font-semibold text-[var(--color-ink)]">
+        {asset.facility_type
+          ? `${kind} · ${t(`values.FacilityType.${asset.facility_type}`)}`
+          : kind}
+      </h3>
+      <Rows rows={rows} />
+    </section>
+  );
+}
+
+type Translate = (key: string, values?: Record<string, string>) => string;
+
+/** The listing's terms: price, fee, the parcel's area, how it is dealt, who uses it now, move-in, when it was posted. */
+function listingTerms(
+  data: Listing,
+  price: string,
+  area: number | null | undefined,
+  t: Translate,
+  tListings: Translate,
+): Row[] {
+  const rows: Row[] = [[t("price"), price]];
+  if (data.management_fee_krw) {
+    rows.push([t("managementFee"), formatPriceKrw(data.management_fee_krw)]);
+  }
+  if (area != null) rows.push([t("area"), `${formatAreaM2(area)} · ${formatAreaPyeong(area)}`]);
+  if (data.transaction_method) {
+    rows.push([
+      t("transactionMethod"),
+      tListings(`values.TransactionMethod.${data.transaction_method}`),
+    ]);
+  }
+  if (data.occupancy_status) {
+    rows.push([t("occupancyStatus"), tListings(`values.OccupancyStatus.${data.occupancy_status}`)]);
+  }
+  if (data.move_in_type) {
+    const moveIn =
+      data.move_in_type === "date_specified" && data.available_from
+        ? data.available_from.slice(0, 10)
+        : tListings(`values.MoveInType.${data.move_in_type}`);
+    rows.push([t("moveIn"), data.move_in_negotiable ? t("moveInNegotiable", { moveIn }) : moveIn]);
+  }
+  if (data.published_at) rows.push([t("publishedAt"), data.published_at.slice(0, 10)]);
+  rows.push([t("updatedAt"), data.updated_at.slice(0, 10)]);
+  return rows;
+}
+
+function Rows({ rows }: { rows: readonly Row[] }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[length:var(--text-body-sm)]">
+      {rows.map(([name, value], index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: one asset's building and unit options may share a name.
+        <div key={`${name}-${index}`} className="contents">
+          <dt className="text-[var(--color-muted)]">{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
