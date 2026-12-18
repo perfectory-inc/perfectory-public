@@ -26,10 +26,10 @@ fn coverage() -> Vec<Coverage> {
     }]
 }
 
-/// `pnu → (document, transaction_total, place_id, main_lot_group_place_ids, row_digest)`.
-type Documents = BTreeMap<String, (Value, i64, Option<String>, Option<String>, String)>;
+/// `pnu → (document, transaction_total, place_id, row_digest)`.
+type Documents = BTreeMap<String, (Value, i64, Option<String>, String)>;
 /// One `gold_rows` row as read back.
-type GoldRow = (String, String, i64, Option<String>, Option<String>, String);
+type GoldRow = (String, String, i64, Option<String>, String);
 
 /// Places `deals` and builds the Gold rows for 2098-05 with every parcel's place id `P-<pnu>`.
 fn documents(connection: &Connection, scored: bool, as_of: &str) -> anyhow::Result<Documents> {
@@ -41,8 +41,7 @@ fn documents(connection: &Connection, scored: bool, as_of: &str) -> anyhow::Resu
     gold_rows(connection, day(as_of), &coverage())?;
     let rows: Vec<GoldRow> = connection
         .prepare(
-            "SELECT pnu, real_transaction_json, transaction_total, place_id, \
-             main_lot_group_place_ids, row_digest FROM gold_rows",
+            "SELECT pnu, real_transaction_json, transaction_total, place_id, row_digest FROM gold_rows",
         )?
         .query_map([], |row| {
             Ok((
@@ -51,13 +50,12 @@ fn documents(connection: &Connection, scored: bool, as_of: &str) -> anyhow::Resu
                 row.get(2)?,
                 row.get(3)?,
                 row.get(4)?,
-                row.get(5)?,
             ))
         })?
         .collect::<Result<_, _>>()?;
     rows.into_iter()
-        .map(|(p, text, total, id, group, digest)| {
-            Ok((p, (serde_json::from_str(&text)?, total, id, group, digest)))
+        .map(|(p, text, total, id, digest)| {
+            Ok((p, (serde_json::from_str(&text)?, total, id, digest)))
         })
         .collect()
 }
@@ -238,7 +236,7 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
         &ownership,
     )?;
     let docs = documents(&connection, true, "2098-05-03")?;
-    let (document, total, id, group, _) = &docs[&pick];
+    let (document, total, id, _) = &docs[&pick];
     let deals = document["transactions"]
         .as_array()
         .cloned()
@@ -258,9 +256,8 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
             Value::Null
         )
     );
-    assert_eq!(document["main_lot_group_pnus"], json!([]));
+    assert!(document.get("main_lot_group_pnus").is_none());
     assert_eq!(id.as_deref(), Some(format!("P-{pick}").as_str()));
-    assert_eq!(*group, None);
     let (neighbour_doc, neighbour_total, ..) = &docs[&neighbour];
     assert_eq!(
         (neighbour_doc["transactions"].clone(), *neighbour_total),
@@ -300,7 +297,7 @@ fn the_document_is_its_fields_in_order_and_the_digest_holds_content_only() -> an
         false,
         "2098-05-28",
     )?;
-    assert_eq!(first[&factory].4, again[&factory].4);
+    assert_eq!(first[&factory].3, again[&factory].3);
     let connection = inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?;
     documents(&connection, false, "2098-05-03")?;
     let (text, grade): (String, String) = connection.query_row(
@@ -323,7 +320,7 @@ fn the_document_is_its_fields_in_order_and_the_digest_holds_content_only() -> an
          \"place_identity_grade\":\"{grade}\",\"attached_via\":null,\"place_tier\":null,\
          \"place_accuracy\":null,\"place_lots\":null,\"place_area_as_of\":null,\"place_zone_as_of\":null}}],\
          \"transactions_omitted\":0,\
-         \"main_lot_group_pnus\":[],\"comparables\":[{{{deal},\"pnu\":\"{factory}\",\
+         \"comparables\":[{{{deal},\"pnu\":\"{factory}\",\
          \"place_identity_grade\":\"{grade}\",\"place_tier\":null,\"place_accuracy\":null,\
          \"place_lots\":null}}],\
          \"comparables_from\":\"2095-05-01\",\"region\":{{\"legal_dong_code\":\"{OTHER}\",\"from\":\"2097-05-01\",\

@@ -64,8 +64,6 @@ documents AS (
   SELECT pnu,
          '{"as_of_month":"{build_month}","transactions":[' || array_to_string(_kept, ',')
            || '],"transactions_omitted":' || (len(coalesce(_all, [])) - len(_kept))
-           -- Always empty since the 본번 group left (root ADR-0662); schema major 1 still requires it.
-           || ',"main_lot_group_pnus":[]'
            || ',"comparables":' || coalesce(comparables, '[]')
            || ',"comparables_from":"{comparables_from}","region":{"legal_dong_code":"' || substr(pnu, 1, 10)
            || '","from":"{region_from}","datasets":' || coalesce(datasets, '[]')
@@ -77,7 +75,7 @@ documents AS (
 SELECT *, {row_digest} AS row_digest
 FROM (
   SELECT d.pnu, d.real_transaction_json, d.transaction_total, CAST(NULL AS VARCHAR) AS attached_via,
-         i.place_id, CAST(NULL AS VARCHAR) AS main_lot_group_place_ids
+         i.place_id
   FROM documents d
   LEFT JOIN place_ids i USING (pnu)
 );

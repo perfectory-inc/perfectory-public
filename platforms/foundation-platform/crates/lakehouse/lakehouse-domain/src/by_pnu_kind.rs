@@ -4,10 +4,9 @@
 //! its section of the host's panel and the content columns that section yields. Its Gold table is
 //! `gold.<lane with - as _>`: `pnu`, those columns, `attached_via` for a parcel kind (the lineage
 //! path a carried section came through, root ADR-0113 §6), then the content fingerprint and
-//! lineage every by-PNU panel has. A parcel kind whose line names `place_identity` also carries those
-//! join columns after `attached_via` (root ADR-0483): the parcel's stable `place_id` (ADR-0288 §5) and,
-//! for a kind that links rows to a 본번 group, the group's `main_lot_group_place_ids`. They are Gold's
-//! join keys, not served content. Nothing of a kind's table is written by hand.
+//! lineage every by-PNU panel has. A parcel kind whose line names `place_identity` also carries that
+//! join column after `attached_via` (root ADR-0483): the parcel's stable `place_id` (ADR-0288 §5). It is
+//! Gold's join key, not served content. Nothing of a kind's table is written by hand.
 //!
 //! A line that says `versions_table` also has its table of appended row versions beside that table
 //! (root ADR-0564 §1, `gold_versions_table`): the same columns as appended row versions, named by the
@@ -28,8 +27,8 @@ const R2_CONNECTION_CONTRACT: &str =
 /// The host whose kinds carry their sections through the parcel lineage.
 const PARCEL_HOST: &str = "parcel_by_pnu_gateway";
 /// The join columns a parcel kind line may name in `place_identity`, in the order they are added
-/// (root ADR-0483). Each is a string: a place id, or a JSON array of them.
-pub const PLACE_IDENTITY_COLUMNS: [&str; 2] = ["place_id", "main_lot_group_place_ids"];
+/// (root ADR-0483): the parcel's place id. The 본번 group's ids went with the group (root ADR-0662).
+pub const PLACE_IDENTITY_COLUMNS: [&str; 1] = ["place_id"];
 /// What the resolver adds beside `place_id` in every table that carries one.
 ///
 /// Root ADR-0646 §6.3, `place_id_join::fill_place_units`: the pack unit of the code the place was born under, where
@@ -210,7 +209,7 @@ mod tests {
                                    "columns": ["things_json", "thing_total:long"]},
                 "parcel-placed": {"host": "parcel_by_pnu_gateway", "kind": "placed",
                                   "columns": ["deals_json"],
-                                  "place_identity": ["main_lot_group_place_ids", "place_id"]},
+                                  "place_identity": ["place_id"]},
                 "building-example": {"host": "building_by_pnu_gateway", "kind": "example",
                                      "columns": ["units_json"]},
                 "whole": {"pack_only": true}}}"#,
@@ -266,8 +265,7 @@ mod tests {
                             ("attached_via", "string", false),
                             ("place_id", "string", false),
                             ("place_unit", "string", false),
-                            ("place_code_until", "string", false),
-                            ("main_lot_group_place_ids", "string", false)
+                            ("place_code_until", "string", false)
                         ],
                         lineage.to_vec()
                     ]
@@ -313,10 +311,14 @@ mod tests {
 
     #[test]
     fn a_place_identity_names_place_id_on_a_parcel_kind_only() {
-        // Root ADR-0483: the join columns are the parcel's, and a group without its parcel is no key.
+        // Root ADR-0483: the join column is the parcel's, on a parcel kind, and nothing else joins.
         for (host, joins) in [
             ("building_by_pnu_gateway", r#"["place_id"]"#),
             ("parcel_by_pnu_gateway", r#"["main_lot_group_place_ids"]"#),
+            (
+                "parcel_by_pnu_gateway",
+                r#"["place_id", "main_lot_group_place_ids"]"#,
+            ),
             ("parcel_by_pnu_gateway", r#"["place_id", "pnu_group"]"#),
         ] {
             let contract = format!(

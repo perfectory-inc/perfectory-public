@@ -28,7 +28,7 @@ use chrono::{Datelike, NaiveDate};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "2";
+pub const CODE_VERSION: &str = "3";
 
 /// The months the trailing period covers (`REGION_MONTHS` of the Spark job).
 pub const REGION_MONTHS: u32 = 12;
@@ -122,13 +122,12 @@ const JSON_DOUBLE: &str = "CREATE OR REPLACE MACRO json_double(v) AS \
 
 /// The content columns of `gold.parcel_real_transaction`, in its order: every column but the
 /// digest and the two per-commit stamps.
-pub const CONTENT_COLUMNS: [&str; 6] = [
+pub const CONTENT_COLUMNS: [&str; 5] = [
     "pnu",
     "real_transaction_json",
     "transaction_total",
     "attached_via",
     "place_id",
-    "main_lot_group_place_ids",
 ];
 
 /// The `row_digest` of a built row: the SHA-256 of `to_json` of every content column.
@@ -317,8 +316,8 @@ fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Resul
 
 /// Builds `gold_rows` for the build month of `as_of` and returns its row count.
 ///
-/// The rows are `pnu`, `real_transaction_json`, `transaction_total`, `attached_via`, `place_id`,
-/// `main_lot_group_place_ids` and `row_digest`, from the tables
+/// The rows are `pnu`, `real_transaction_json`, `transaction_total`, `attached_via`, `place_id`
+/// and `row_digest`, from the tables
 /// `real_transaction_placement_stage::place` leaves (`placed`, `deals`, `parcels`, `land`) and
 /// `place_ids(pnu, place_id)`; the caller adds the two lineage columns.
 ///

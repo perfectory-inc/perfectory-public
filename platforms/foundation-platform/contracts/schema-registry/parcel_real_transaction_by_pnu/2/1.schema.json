@@ -7,7 +7,7 @@
     "schema_version": {
       "type": "string",
       "enum": [
-        "foundation-platform.parcel_real_transaction_by_pnu.v1"
+        "foundation-platform.parcel_real_transaction_by_pnu.v2"
       ]
     },
     "schema_revision": {
@@ -189,7 +189,7 @@
                 ]
               },
               "place_tier": {
-                "description": "For a scored deal (inferred_score, root ADR-0662): linked when its best candidate's probability reached the contract's link_floor (this parcel, or a bundle's, is the deal's), candidate when none did and this parcel is one of the deal's listed candidates; null otherwise.",
+                "description": "For a scored deal (inferred_score, root ADR-0662): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); candidate otherwise, and this parcel is one of the deal's listed candidates; null otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -236,14 +236,6 @@
         "transactions_omitted": {
           "description": "The oldest deals left out to keep the document under 256 KiB.",
           "type": "integer"
-        },
-        "main_lot_group_pnus": {
-          "description": "Empty since root ADR-0662 removed the 본번 group (ADR-0405); required until the next major removes it.",
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[0-9]{19}$"
-          }
         },
         "comparables": {
           "description": "For a 공장용지·창고용지 parcel or one with a 공장창고 deal: the newest 20 uncancelled 공장창고 deals of its 법정동 since comparables_from, masked lots included.",
@@ -312,22 +304,8 @@
                   "null"
                 ]
               },
-              "main_lot_group_key": {
-                "description": "No longer written since root ADR-0662 removed the 본번 group (ADR-0405).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "main_lot_group_size": {
-                "description": "No longer written since root ADR-0662 removed the 본번 group (ADR-0405).",
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
               "place_tier": {
-                "description": "For a scored deal (inferred_score, root ADR-0662): linked when its best candidate's probability reached the contract's link_floor (this parcel, or a bundle's, is the deal's), candidate when none did and this parcel is one of the deal's listed candidates; null otherwise.",
+                "description": "For a scored deal (inferred_score, root ADR-0662): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); candidate otherwise, and this parcel is one of the deal's listed candidates; null otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -474,7 +452,6 @@
         "as_of_month",
         "transactions",
         "transactions_omitted",
-        "main_lot_group_pnus",
         "comparables",
         "comparables_from",
         "region"

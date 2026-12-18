@@ -43,7 +43,7 @@ const deal = (date: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const document = () => ({
-  schema_version: "foundation-platform.parcel_real_transaction_by_pnu.v1",
+  schema_version: "foundation-platform.parcel_real_transaction_by_pnu.v2",
   schema_revision: 1,
   pnu,
   source: { table: "gold.parcel_real_transaction", iceberg_snapshot_id: "999990000000000001" },
@@ -54,7 +54,6 @@ const document = () => ({
       deal("2097-11-03", { cancelled: true, cancel_date: "2097-12-01" }),
     ],
     transactions_omitted: 0,
-    main_lot_group_pnus: [] as string[],
     comparables: [
       {
         deal_date: "2098-04-02",

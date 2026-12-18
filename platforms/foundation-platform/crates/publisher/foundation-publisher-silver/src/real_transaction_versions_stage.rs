@@ -44,9 +44,10 @@ const RT_CONTRACT: &str =
     include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
 
 /// The table a part's rows are appended to: the replaced table's content columns, in its order.
-pub const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, real_transaction_json VARCHAR, \
-    transaction_total BIGINT, attached_via VARCHAR, place_id VARCHAR, main_lot_group_place_ids VARCHAR, \
-    row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
+pub const BUILT_TABLE: &str =
+    "CREATE OR REPLACE TABLE built (pnu VARCHAR, real_transaction_json VARCHAR, \
+    transaction_total BIGINT, attached_via VARCHAR, place_id VARCHAR, row_digest VARCHAR, \
+    source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
 
 /// The spools the stage writes, each row with the part that reads it, and the table
 /// `placement::place` reads each as.
@@ -534,7 +535,7 @@ impl KindVersionsStage for RealTransactionKind {
         };
         connection.execute_batch(&format!(
             "INSERT INTO built SELECT pnu, real_transaction_json, transaction_total, attached_via, place_id, \
-               main_lot_group_place_ids, row_digest, '{source_snapshot_id}', '{published_at_utc}' FROM gold_rows \
+               row_digest, '{source_snapshot_id}', '{published_at_utc}' FROM gold_rows \
              WHERE substr(pnu, 1, {digits}) = (SELECT part FROM {BUILD_PART}){targets};",
             digits = self.part_digits
         ))?;
