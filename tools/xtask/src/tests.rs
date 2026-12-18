@@ -413,6 +413,16 @@ fn verify_parts_parse_strictly() {
     assert_eq!(verify_part(Some("--fast"), None), None);
 }
 
+/// `XTASK_CARGO_STEP` splits the cargo half between two runners and nothing else parses.
+#[test]
+fn cargo_steps_parse_strictly() {
+    assert_eq!(cargo_step(None), Some(CargoStep::Both));
+    assert_eq!(cargo_step(Some("")), Some(CargoStep::Both));
+    assert_eq!(cargo_step(Some("lint")), Some(CargoStep::Lint));
+    assert_eq!(cargo_step(Some("test")), Some(CargoStep::Test));
+    assert_eq!(cargo_step(Some("clippy")), None);
+}
+
 /// A workflow that runs one half of an area's verify runs the other half too, or the half it
 /// left out would stop running in CI while every check stayed green (root ADR-0199).
 #[test]
@@ -430,6 +440,12 @@ fn every_workflow_that_splits_verify_runs_both_halves() {
             unpaired_verify_parts(&text),
             Vec::<String>::new(),
             "{}",
+            path.display()
+        );
+        // A job that takes one cargo step is a matrix over both, so neither stops running.
+        assert!(
+            !text.contains("XTASK_CARGO_STEP") || text.contains("step: [lint, test]"),
+            "{} splits the cargo half without running both steps",
             path.display()
         );
         split += text.matches("--part ").count();

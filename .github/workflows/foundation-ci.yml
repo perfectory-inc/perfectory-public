@@ -108,6 +108,14 @@ jobs:
     name: Rust fmt, unit tests, clippy
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Two runners split the cargo half (CI speed, owner 2026-12-18, root ADR-0661 addendum): lint is fmt, clippy and
+    # the checks that build a binary, test the Rust tests. One job took 632 s on a change that reached every crate,
+    # the slower of the two 459 s (w/t5-exp-rust-split).
+    strategy:
+      matrix:
+        step: [lint, test]
+    env:
+      XTASK_CARGO_STEP: ${{ matrix.step }}
 
     steps:
       - name: Checkout
@@ -185,6 +193,7 @@ jobs:
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           set -euo pipefail
+          [ "$XTASK_CARGO_STEP" = lint ] || exit 0
           selected=0
           python3 ../../scripts/ci/change_scope.py crates --workspace platforms/foundation-platform \
             --includes foundation-api || selected=$?
@@ -234,6 +243,7 @@ jobs:
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           set -euo pipefail
+          [ "$XTASK_CARGO_STEP" = lint ] || exit 0
           selected=0
           python3 scripts/ci/change_scope.py crates --workspace platforms/foundation-platform \
             --includes foundation-outbox-publisher || selected=$?

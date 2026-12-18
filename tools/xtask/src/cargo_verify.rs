@@ -91,11 +91,17 @@ pub(crate) fn verify_workspace_hack(dir: &Path, log: &mut FailureLog) {
     }
 }
 
-pub(crate) fn verify_cargo(area: &Area, dir: &Path, selection: &Selection, log: &mut FailureLog) {
+pub(crate) fn verify_cargo(
+    area: &Area,
+    dir: &Path,
+    selection: &Selection,
+    step: CargoStep,
+    log: &mut FailureLog,
+) {
     let started = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    verify_cargo_builds(area, dir, selection, log);
+    verify_cargo_builds(area, dir, selection, step, log);
     summarize_build_times(area.dir, started);
 }
 
@@ -118,11 +124,15 @@ pub(crate) fn verify_cargo_builds(
     area: &Area,
     dir: &Path,
     selection: &Selection,
+    step: CargoStep,
     log: &mut FailureLog,
 ) {
     let dir = dir.to_path_buf();
-    log.absorb(cargo_reporting(&dir, &["fmt", "--all", "--", "--check"]));
-    verify_workspace_hack(&dir, log);
+    let (lint, test) = (step != CargoStep::Test, step != CargoStep::Lint);
+    if lint {
+        log.absorb(cargo_reporting(&dir, &["fmt", "--all", "--", "--check"]));
+        verify_workspace_hack(&dir, log);
+    }
     let Some(clippy) = clippy_command(selection) else {
         eprintln!(
             "xtask: {}: this pull request changes no crate; clippy and the Rust tests have nothing to verify",
@@ -130,8 +140,13 @@ pub(crate) fn verify_cargo_builds(
         );
         return;
     };
-    let args: Vec<&str> = clippy.iter().map(String::as_str).collect();
-    log.absorb(cargo_reporting(&dir, &args));
+    if lint {
+        let args: Vec<&str> = clippy.iter().map(String::as_str).collect();
+        log.absorb(cargo_reporting(&dir, &args));
+    }
+    if !test {
+        return;
+    }
 
     // The Rust tests run under cargo-nextest: one process per test, as many at once as the
     // machine has cores, where `cargo test` ran each test binary after the last (root ADR-0205).

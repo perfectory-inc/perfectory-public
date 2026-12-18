@@ -60,3 +60,10 @@ fork 는 이 저장소의 가지를 push 하지 못한다. 신뢰는 ADR-0640 �
 같은 커밋은 한 번만 되돌리며(main 에 "This reverts commit <sha>" 가 있으면 멈춤), 충돌이나 push 거절은 경고만 남긴다.
 revert 는 워크플로 토큰으로 push 되어 push 워크플로를 시작하지 않으므로, 같은 잡이 빨간 워크플로를 main 에서 workflow_dispatch 로 다시 돌린다.
 저장소에 contents: write 를 쥔 잡은 이 하나뿐이다(워크플로 정책 `main_revert_job`). 되돌려진 가지의 스레드는 고쳐서 다시 올린다.
+
+## 덧붙임 2026-12-18: Rust 잡 둘로
+
+Foundation CI 의 Rust 잡은 러너 둘로 나눈다(사장 12-18 CI 속도). `lint` 는 fmt·clippy 와 바이너리를 만드는 확인(OpenAPI, 정적 릴리스
+툴체인), `test` 는 Rust 시험이다. 나누는 값은 `XTASK_CARGO_STEP` 하나이고 xtask 가 엄격히 읽으며, 한쪽만 도는 워크플로는 xtask 시험이
+막는다. 전 크레이트를 고른 같은 변경에서 한 잡 632초가 둘 중 느린 쪽 459초가 됐다. 대가는 Rust push 마다 러너 잡 하나다. 착지 뒤 24시간의
+러너 대기 p50·p90 과 모든 가지의 끝 시각을 착지 전 24시간과 한 번 비교해 어느 쪽이든 늘었으면 되돌린다.
