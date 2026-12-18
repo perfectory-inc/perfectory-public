@@ -21,6 +21,7 @@ use std::{collections::BTreeMap, path::Path, time::Instant};
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{
+    code_change,
     lakehouse_catalog::CatalogSettings,
     lakehouse_data_commit::{LakehouseDataCommitter, TableShape},
 };
@@ -499,6 +500,8 @@ async fn build() -> anyhow::Result<()> {
                 "job": JOB, "engine": "duckdb", "table": LINK, "tables": table_list,
                 "slices": names, "outcome": "unchanged", "created_tables": created,
                 "report": report, "seconds": started.elapsed().as_secs_f64(),
+                // Every run places its slices whole, so one under a new code version rebuilt them.
+                code_change::REBUILT_UNDER: code_change::rebuild()?,
             }),
         )?;
         println!("gold-versions {LINK} nothing to do: no link or panel row changed");

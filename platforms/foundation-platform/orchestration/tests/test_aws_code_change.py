@@ -20,15 +20,10 @@ PART = "crates/publisher/foundation-publisher-core/src/code_change.rs"
 # run rebuilds under. A lane decides when a module it runs calls the part, or names an item (a function, or a type with
 # its impl blocks) whose own code calls it: the shared Silver plan's TablePass (silver_load_lane).
 DECIDES = re.compile(r"\bcode_change::(?:owed|moved|whole|rebuild)\(|\.is_owed\(")
-# The lanes started by their inputs that do not decide with the shared part yet, by command, and the thread that moves
-# them onto it (coordinator 2026-12-18: each group before 12-24, the January national run at the latest). It only
-# shrinks: a command that adopts the part leaves it, and the end is an empty table.
-PENDING = {
-    "run-gold-versions": (2, "thread 3"),  # unit official price, place link
-    "load-industrial-complex-canonical": (1, "thread 3"),
-    "load-real-estate-broker-lookup": (1, "thread 3"),
-    "import-gongzzang-listings": (1, "thread 3"),
-}
+# The lanes started by their inputs that do not decide with the shared part, by command: (count, the thread that moves
+# them onto it). Empty since 2026-12-19, the end the coordinator set (2026-12-18): a new lane decides with the part or
+# names itself here.
+PENDING = {}
 
 
 def body(text, item):

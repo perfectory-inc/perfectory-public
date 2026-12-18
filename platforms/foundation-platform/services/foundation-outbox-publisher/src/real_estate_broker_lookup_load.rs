@@ -24,6 +24,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context};
 use catalog_domain::real_estate_broker::{name_key, number_key};
+use foundation_publisher_core::code_change;
 use lakehouse_domain::lakehouse::LakehouseTableContract;
 use lakehouse_domain::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
 use serde::Deserialize;
@@ -305,8 +306,11 @@ pub async fn run() -> anyhow::Result<()> {
         Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?))
     })
     .transpose()?;
+    // A new code version reloads every office, as a first load does (code_change::whole).
+    let whole = code_change::whole(code_change::rebuild()?.as_deref());
     let last = completed
         .as_ref()
+        .filter(|_| !whole)
         .map(|(_, office, member)| (office.clone(), member.clone()));
     // The batches a stopped run committed after the last completed load: their offices are loaded
     // already, and this run goes on with the rest.
