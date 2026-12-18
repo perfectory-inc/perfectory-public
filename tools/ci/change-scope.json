@@ -146,6 +146,7 @@
         "**/pnpm-lock.yaml",
         "docs/technology-stack.md",
         "docs/architecture/**",
+        "deny.toml",
         "tools/xtask/**",
         "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
@@ -286,6 +287,95 @@
     "gongzzang-sqlx-prepare.yml": [
       "*"
     ]
+  },
+  "jobs": {
+    "foundation-ci.yml": {
+      "$comment": "Which changed path calls for which Foundation CI job (SSOT 34; root ADR-0056, ADR-0324). `every-gate`: a lock, the toolchain or the selection mechanism itself, which selects every gate. A gate absent from a run's selection takes no runner; scripts/ci/foundation_ci_scope.py reads this, and `check` holds every file a job's glob reaches to be an input of the workflow too.",
+      "every-gate": [
+        ".cargo/config.toml",
+        ".github/actions/pinned-cache/action.yml",
+        ".github/actions/rust-setup/action.yml",
+        ".github/workflows/foundation-ci.yml",
+        "platforms/foundation-platform/Cargo.toml",
+        "rust-toolchain.toml",
+        "scripts/ci/foundation_ci_scope.py",
+        "**/Cargo.lock",
+        "**/pnpm-lock.yaml"
+      ],
+      "boundary-slice": [
+        "platforms/foundation-platform/config/static-release-toolchain.contract.json",
+        "tools/container-images.env",
+        "tools/verify-image/Dockerfile",
+        "platforms/foundation-platform/crates/catalog/**",
+        "platforms/foundation-platform/crates/foundation-contracts/**",
+        "platforms/foundation-platform/crates/foundation-outbox/**",
+        "platforms/foundation-platform/crates/foundation-shared-kernel/**",
+        "platforms/foundation-platform/crates/lakehouse/**",
+        "platforms/foundation-platform/crates/normalization/**",
+        "platforms/foundation-platform/crates/publisher/**",
+        "platforms/foundation-platform/migrations/**",
+        "platforms/foundation-platform/services/foundation-api/**",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/**",
+        "scripts/tiles/**"
+      ],
+      "compose-smoke": [
+        "platforms/foundation-platform/.dockerignore",
+        "platforms/foundation-platform/docker-compose.yml",
+        "platforms/foundation-platform/scripts/compose-smoke.sh",
+        "platforms/foundation-platform/crates/catalog/**",
+        "platforms/foundation-platform/crates/foundation-contracts/**",
+        "platforms/foundation-platform/crates/foundation-shared-kernel/**",
+        "platforms/foundation-platform/crates/lakehouse/**",
+        "platforms/foundation-platform/crates/normalization/**",
+        "platforms/foundation-platform/infra/compose/**",
+        "platforms/foundation-platform/infra/db/init/**",
+        "platforms/foundation-platform/migrations/**",
+        "platforms/foundation-platform/services/foundation-api/**"
+      ],
+      "static-release-toolchain-windows": [
+        "platforms/foundation-platform/config/static-release-toolchain.contract.json",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/Cargo.toml",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/Cargo.toml",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/static_release_toolchain.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/bin/verify-static-release-toolchain.rs",
+        "scripts/tiles/static_release_toolchain_contract.py",
+        "platforms/foundation-platform/tests/static_release_toolchain/**"
+      ],
+      "dagster-aws": [
+        "platforms/foundation-platform/config/r2-connections.contract.json",
+        "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
+        "platforms/foundation-platform/orchestration/jobs.v1.json",
+        "platforms/foundation-platform/orchestration/redaction/redact.py",
+        "platforms/foundation-platform/scripts/ops/data-quality-check.py",
+        "platforms/foundation-platform/scripts/ops/internal_http.py",
+        "scripts/verify/foundation-dagster-aws.sh",
+        "platforms/foundation-platform/definitions/**",
+        "platforms/foundation-platform/contracts/data/**",
+        "platforms/foundation-platform/orchestration/dagster/**",
+        "platforms/foundation-platform/orchestration/tests/**"
+      ],
+      "aws-images": [
+        "scripts/deploy/aws-images-build.py",
+        "scripts/deploy/foundation-release-build.py",
+        "scripts/deploy/foundation-release-admission.py",
+        "platforms/foundation-platform/config/aws-platform.contract.json",
+        "platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json",
+        "platforms/foundation-platform/services/foundation-api/Dockerfile",
+        "consoles/dawneer/Dockerfile",
+        "platforms/identity-platform/services/identity-api/Dockerfile",
+        "platforms/identity-platform/docker-compose.yml",
+        "platforms/foundation-platform/orchestration/dagster/**",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/**"
+      ],
+      "supply-chain": [
+        "deny.toml",
+        "tools/cargo-deny.env",
+        "tools/syft.env",
+        "tools/xtask/**",
+        "platforms/foundation-platform/**/Cargo.toml"
+      ]
+    }
   },
   "crates": {
     "$comment": "Which crates of a Cargo workspace a pull request verifies (root ADR-0269). `cargo xtask verify|integration <area> --affected` asks `change_scope.py crates --workspace <dir>`. A changed path selects the member whose directory holds it, then every member whose Rust sources name it (or a directory above it) in quotes, then every member that depends on those (nextest's rdeps()). A pull request, and a push read as one, narrows (root ADR-0313): the nightly run and a manual run verify every crate. A path matching `run_all` (from the repository root) or `run_all_in_workspace` (from the workspace directory), Rust outside every member, the selector or this file verifies every crate.",

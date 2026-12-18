@@ -342,45 +342,27 @@ class FoundationCiScopeTest(unittest.TestCase):
 
     def test_removing_a_required_route_is_detected(self) -> None:
         mutations = (
-            ("boundary-slice", "prefixes", "scripts/tiles/"),
-            (
-                "boundary-slice",
-                "prefixes",
-                "platforms/foundation-platform/crates/foundation-outbox/",
-            ),
-            (
-                "compose-smoke",
-                "prefixes",
-                "platforms/foundation-platform/infra/compose/",
-            ),
-            (
-                "compose-smoke",
-                "exact",
-                "platforms/foundation-platform/.dockerignore",
-            ),
-            (
-                "static-release-toolchain-windows",
-                "exact",
-                "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-            ),
-            (
-                "dagster-aws",
-                "prefixes",
-                "platforms/foundation-platform/orchestration/dagster/",
-            ),
-            (
-                "dagster-aws",
-                "exact",
-                "scripts/verify/foundation-dagster-aws.sh",
-            ),
+            ("boundary-slice", "scripts/tiles/**"),
+            ("boundary-slice", "platforms/foundation-platform/crates/foundation-outbox/**"),
+            ("compose-smoke", "platforms/foundation-platform/infra/compose/**"),
+            ("compose-smoke", "platforms/foundation-platform/.dockerignore"),
+            ("static-release-toolchain-windows", "platforms/foundation-platform/config/static-release-toolchain.contract.json"),
+            ("dagster-aws", "platforms/foundation-platform/orchestration/dagster/**"),
+            ("dagster-aws", "scripts/verify/foundation-dagster-aws.sh"),
         )
-        for gate, kind, route in mutations:
+        for gate, glob in mutations:
             rules = copy.deepcopy(scope.RULES)
-            rules[gate][kind].remove(route)
+            rules[gate].remove(glob)
             with self.subTest(gate=gate), self.assertRaisesRegex(
                 ValueError, "required witness is not covered"
             ):
                 scope.validate_rules(rules)
+
+    def test_the_supply_chain_reads_every_manifest_of_the_workspace(self) -> None:
+        for path in ("deny.toml", "platforms/foundation-platform/crates/catalog/catalog-domain/Cargo.toml"):
+            with self.subTest(path=path):
+                self.assertTrue(scope.supply_chain_selected([path], crates_all=False))
+        self.assertFalse(scope.supply_chain_selected(["products/gongzzang/Cargo.toml"], crates_all=False))
 
     def test_git_diff_reports_both_sides_of_a_rename(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

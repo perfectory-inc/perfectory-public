@@ -36,103 +36,16 @@ GATES = (
 # suites, the supply-chain gates and the guards (root ADR-0580: 258 pull-request runs, 2026-11-12..19, only 3 of
 # their failures were first caught by a job now listed there).
 WORKFLOW = "foundation-ci.yml"
-POSTSUBMIT = change_scope.postsubmit_jobs(change_scope.load_contract(), WORKFLOW)
+CONTRACT = change_scope.load_contract()
+POSTSUBMIT = change_scope.postsubmit_jobs(CONTRACT, WORKFLOW)
 
-# Changes to dependency locks or the path-selection mechanism itself have an
-# unbounded blast radius. Running every gate is the safe default.
-RUN_ALL_RULE = {
-    "exact": [
-        ".cargo/config.toml",
-        ".github/actions/pinned-cache/action.yml",
-        ".github/actions/rust-setup/action.yml",
-        ".github/workflows/foundation-ci.yml",
-        "platforms/foundation-platform/Cargo.toml",
-        "rust-toolchain.toml",
-        "scripts/ci/foundation_ci_scope.py",
-    ],
-    "basenames": ["Cargo.lock", "pnpm-lock.yaml"],
-}
-
-# This is the classification SSOT. Prefixes deliberately describe owned
-# components rather than individual files: an added source file then inherits the
-# correct gate without requiring a filter edit.
-RULES = {
-    "boundary-slice": {
-        "exact": [
-            "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-            "tools/container-images.env",
-            "tools/verify-image/Dockerfile",
-        ],
-        "prefixes": [
-            "platforms/foundation-platform/crates/catalog/",
-            "platforms/foundation-platform/crates/foundation-contracts/",
-            "platforms/foundation-platform/crates/foundation-outbox/",
-            "platforms/foundation-platform/crates/foundation-shared-kernel/",
-            "platforms/foundation-platform/crates/lakehouse/",
-            "platforms/foundation-platform/crates/normalization/",
-            # The publisher's lane library crates (root ADR-0200) build into the same executable.
-            "platforms/foundation-platform/crates/publisher/",
-            "platforms/foundation-platform/migrations/",
-            "platforms/foundation-platform/services/foundation-api/",
-            "platforms/foundation-platform/services/foundation-outbox-publisher/",
-            "scripts/tiles/",
-        ],
-    },
-    "compose-smoke": {
-        "exact": [
-            "platforms/foundation-platform/.dockerignore",
-            "platforms/foundation-platform/docker-compose.yml",
-            "platforms/foundation-platform/scripts/compose-smoke.sh",
-        ],
-        "prefixes": [
-            "platforms/foundation-platform/crates/catalog/",
-            "platforms/foundation-platform/crates/foundation-contracts/",
-            "platforms/foundation-platform/crates/foundation-shared-kernel/",
-            "platforms/foundation-platform/crates/lakehouse/",
-            "platforms/foundation-platform/crates/normalization/",
-            "platforms/foundation-platform/infra/compose/",
-            "platforms/foundation-platform/infra/db/init/",
-            "platforms/foundation-platform/migrations/",
-            "platforms/foundation-platform/services/foundation-api/",
-        ],
-    },
-    "static-release-toolchain-windows": {
-        "exact": [
-            "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-            # The embedded verifier is built from the tile lane crate (root ADR-0200).
-            "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/Cargo.toml",
-            "platforms/foundation-platform/services/foundation-outbox-publisher/Cargo.toml",
-            "platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs",
-            "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/static_release_toolchain.rs",
-            # The Windows gate runs the verifier through this crate's own binary (root ADR-0581).
-            "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/bin/verify-static-release-toolchain.rs",
-            "scripts/tiles/static_release_toolchain_contract.py",
-        ],
-        "prefixes": [
-            "platforms/foundation-platform/tests/static_release_toolchain/",
-        ],
-    },
-    # The AWS code location's Dagster tests, run with its own lock (scripts/verify/foundation-dagster-aws.sh): the
-    # location's code and the definitions, data contracts and declared artifacts it reads in place.
-    "dagster-aws": {
-        "exact": [
-            "platforms/foundation-platform/config/r2-connections.contract.json",
-            "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
-            "platforms/foundation-platform/orchestration/jobs.v1.json",
-            "platforms/foundation-platform/orchestration/redaction/redact.py",
-            # The AWS location's load lanes run the quality job's evaluation of the contracts (W109f).
-            "platforms/foundation-platform/scripts/ops/data-quality-check.py",
-            "platforms/foundation-platform/scripts/ops/internal_http.py",
-            "scripts/verify/foundation-dagster-aws.sh",
-        ],
-        "prefixes": [
-            "platforms/foundation-platform/definitions/",
-            "platforms/foundation-platform/contracts/data/",
-            "platforms/foundation-platform/orchestration/dagster/",
-            "platforms/foundation-platform/orchestration/tests/",
-        ],
-    },
-}
+# Which changed path calls for which job: tools/ci/change-scope.json `jobs` (SSOT 34), the one list beside the
+# workflow's own inputs, which `change_scope.py check` holds them inside. Globs name owned components rather than
+# files, so an added source file inherits its gate. A lock, the toolchain or the selection mechanism itself has an
+# unbounded blast radius: `every-gate` selects them all.
+JOB_PATHS = change_scope.job_paths(CONTRACT, WORKFLOW)
+EVERY_GATE = "every-gate"
+RULES = {gate: JOB_PATHS[gate] for gate in GATES}
 
 # The jobs `--skipped-jobs` may name besides the gates (root ADR-0324). Each has no work when:
 # rust-quality and postgres-integration: the change reaches no crate (`change_scope.py crates`);
@@ -163,35 +76,11 @@ RELEASE_EVENTS = frozenset({"workflow_dispatch"})
 # fix. A change to the publisher's crates outside its service directory is still checked by main's release build only.
 AWS_IMAGES_JOB = "aws-images"
 AWS_IMAGES_EVENTS = frozenset({"pull_request", "push", "workflow_dispatch"})
-AWS_IMAGES_RULE = {
-    "exact": [
-        "scripts/deploy/aws-images-build.py",
-        "scripts/deploy/foundation-release-build.py",
-        "scripts/deploy/foundation-release-admission.py",
-        "platforms/foundation-platform/config/aws-platform.contract.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json",
-        "platforms/foundation-platform/services/foundation-api/Dockerfile",
-        # The service images (aws-images-build.py SERVICE_IMAGES, W130).
-        "consoles/dawneer/Dockerfile",
-        "platforms/identity-platform/services/identity-api/Dockerfile",
-        "platforms/identity-platform/docker-compose.yml",
-    ],
-    "prefixes": [
-        "platforms/foundation-platform/orchestration/dagster/",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/",
-    ],
-}
+AWS_IMAGES_RULE = JOB_PATHS[AWS_IMAGES_JOB]
 WORKSPACE = "platforms/foundation-platform"
-# What cargo-deny and the SBOM read, besides every Cargo.toml of the workspace and any lock (run
-# all). Advisories change without a commit: the nightly full run and dependency-advisories.yml.
-SUPPLY_CHAIN_RULE = {
-    "exact": [
-        "deny.toml",
-        "tools/cargo-deny.env",
-        "tools/syft.env",
-    ],
-    "prefixes": ["tools/xtask/"],
-}
+# What cargo-deny and the SBOM read (every Cargo.toml of the workspace, the deny policy, the pinned tools) and any
+# lock (every-gate). Advisories change without a commit: the nightly full run and dependency-advisories.yml.
+SUPPLY_CHAIN_RULE = JOB_PATHS[SUPPLY_CHAIN_JOB]
 
 # Independent witnesses are regression guards, not a second matcher. Every
 # category must retain at least one concrete path whose removal from RULES makes
@@ -235,30 +124,20 @@ def normalize_path(raw_path: str) -> str:
     return path.as_posix()
 
 
-def _matches_rule(path: str, rule: Mapping[str, list[str]]) -> bool:
-    return path in rule.get("exact", ()) or any(
-        path.startswith(prefix) for prefix in rule.get("prefixes", ())
-    )
+def _matches_rule(path: str, globs: Iterable[str]) -> bool:
+    return any(change_scope.glob_regex(glob).match(path) for glob in globs)
 
 
 def _runs_all(path: str) -> bool:
-    return path in RUN_ALL_RULE["exact"] or PurePosixPath(path).name in RUN_ALL_RULE["basenames"]
+    return _matches_rule(path, JOB_PATHS[EVERY_GATE])
 
 
-def validate_rules(rules: Mapping[str, Mapping[str, list[str]]] = RULES) -> None:
+def validate_rules(rules: Mapping[str, list[str]] = RULES) -> None:
     if set(rules) != set(GATES):
         raise ValueError(f"gate set drift: expected {sorted(GATES)}, got {sorted(rules)}")
     for gate, rule in rules.items():
-        for kind in ("exact", "prefixes"):
-            routes = rule.get(kind)
-            if not routes or len(routes) != len(set(routes)):
-                raise ValueError(f"{gate}.{kind} must be non-empty and duplicate-free")
-            for route in routes:
-                route_without_separator = route.removesuffix("/")
-                normalized = normalize_path(route_without_separator)
-                canonical = f"{normalized}/" if kind == "prefixes" else normalized
-                if canonical != route:
-                    raise ValueError(f"noncanonical route in {gate}.{kind}: {route!r}")
+        if not rule or len(rule) != len(set(rule)):
+            raise ValueError(f"{gate} must list a non-empty, duplicate-free set of globs")
         for label, witness in REQUIRED_WITNESSES[gate].items():
             if not _matches_rule(witness, rule):
                 raise ValueError(
@@ -267,7 +146,7 @@ def validate_rules(rules: Mapping[str, Mapping[str, list[str]]] = RULES) -> None
 
 
 def classify_paths(
-    paths: Iterable[str], rules: Mapping[str, Mapping[str, list[str]]] = RULES
+    paths: Iterable[str], rules: Mapping[str, list[str]] = RULES
 ) -> set[str]:
     validate_rules(rules)
     normalized_paths = {normalize_path(path) for path in paths}
@@ -356,8 +235,6 @@ def supply_chain_selected(paths: Iterable[str] | None, crates_all: bool) -> bool
     for raw in paths:
         path = normalize_path(raw)
         if _runs_all(path) or _matches_rule(path, SUPPLY_CHAIN_RULE):
-            return True
-        if path.startswith(f"{WORKSPACE}/") and PurePosixPath(path).name == "Cargo.toml":
             return True
     return False
 

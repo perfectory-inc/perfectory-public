@@ -50,6 +50,8 @@ NAMED_FILE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)+[\w.-]+\.(?:sh|py|json|toml|
 # scripts/ci/apt-install.sh; three workflows run it as "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh"
 # and none of them took it as an input (the name was read as GITHUB_WORKSPACE/scripts/...).
 CHECKOUT_ROOT = re.compile(r"\$GITHUB_WORKSPACE/|\$\{GITHUB_WORKSPACE\}/|\$\{\{ ?github\.workspace ?\}\}/")
+# A local action a step uses (`uses: ./.github/actions/rust-setup`) is read through its action.yml.
+LOCAL_ACTION = re.compile(r"^\s*(?:-\s+)?uses:\s*\./([\w./-]+?)/?\s*(?:#.*)?$", re.MULTILINE)
 SCOPE_IF = "${{ needs.scope.outputs.affected == 'true' }}"
 SCOPE_ENV = "CHANGE_SCOPE_RUN: ${{ needs.scope.outputs.affected }}"
 # Root ADR-0324: an untouched area's required job is skipped (GitHub counts that as passing); a
@@ -93,6 +95,11 @@ def postsubmit_jobs(contract: dict, workflow: str) -> frozenset[str]:
     return frozenset(contract.get("postsubmit", {}).get(workflow, []))
 
 
+def job_paths(contract: dict, workflow: str) -> dict[str, list[str]]:
+    """Which changed path calls for which job of `workflow`: the contract's `jobs` globs (SSOT 34)."""
+    return {job: globs for job, globs in contract.get("jobs", {}).get(workflow, {}).items() if not job.startswith("$")}
+
+
 def expand_references(contract: dict) -> dict:
     """A `paths` item `@<name>` stands for every path of the workflow or guard `<name>`, so
     two entries that read the same tree write it once. One level: the named entry lists paths."""
@@ -130,6 +137,8 @@ def workflow_inputs(root: Path, workflow: str, globs: Iterable[str]) -> tuple[li
     path = f"{WORKFLOWS}/{workflow}"
     text = (root / path).read_text(encoding="utf-8")
     exact = {path} | named_files(root, text, default_working_directory(text))
+    exact |= {f"{d}/{name}" for d in LOCAL_ACTION.findall(text) for name in ("action.yml", "action.yaml")
+              if (root / d / name).is_file()}
     return [glob_regex(g) for g in globs], exact
 
 
@@ -347,6 +356,22 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
             errors.append(f"{workflow}: listed in postsubmit but no scoped workflow")
         if not isinstance(jobs, list) or not jobs or len(jobs) != len(set(jobs)):
             errors.append(f"{workflow}: postsubmit lists a non-empty, duplicate-free list of job ids or [\"*\"]")
+    for workflow in sorted(contract.get("jobs", {})):
+        if workflow not in scoped:
+            errors.append(f"{workflow}: listed in jobs but no scoped workflow")
+            continue
+        inputs = workflow_inputs(root, workflow, scoped[workflow].get("paths") or [])
+        for job, globs in sorted(job_paths(contract, workflow).items()):
+            if not isinstance(globs, list) or not globs or len(globs) != len(set(globs)):
+                errors.append(f"{workflow}: jobs.{job} lists a non-empty, duplicate-free set of globs")
+                continue
+            for glob in globs:
+                reached = [t for t in tracked if glob_regex(glob).match(t)]
+                if not reached:
+                    errors.append(f"{workflow}: jobs.{job} glob `{glob}` names no tracked file (stale)")
+                # A job input the workflow does not take never starts the workflow: an untested change.
+                for path in [t for t in reached if not matches(t, inputs)][:3]:
+                    errors.append(f"{workflow}: jobs.{job} reaches `{path}`, which is no input of the workflow")
     for name in sorted(set(scoped) | set(unscoped)):
         if not (root / WORKFLOWS / name).is_file():
             errors.append(f"{name}: listed in {CONTRACT} but no such workflow")

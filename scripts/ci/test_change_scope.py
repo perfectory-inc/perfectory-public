@@ -436,6 +436,38 @@ class PostsubmitTest(unittest.TestCase):
         self.assertTrue(any("guard.yml: listed in postsubmit but no scoped workflow" in e for e in fixture.errors()))
 
 
+class JobsTest(unittest.TestCase):
+    """SSOT 34: which path calls for which job lives beside the workflow's inputs and stays inside them."""
+
+    def test_the_accessor_skips_comments(self) -> None:
+        contract = {"jobs": {"a.yml": {"$comment": "c", "x": ["p/**"]}}}
+        self.assertEqual(cs.job_paths(contract, "a.yml"), {"x": ["p/**"]})
+        self.assertEqual(cs.job_paths(contract, "b.yml"), {})
+
+    def test_a_job_glob_inside_the_inputs_passes(self) -> None:
+        fixture = Fixture(self)
+        fixture.contract["jobs"] = {"example-ci.yml": {"$comment": "c", "build": ["platforms/example/src/**"]}}
+        self.assertEqual(fixture.errors(), [])
+
+    def test_a_job_glob_outside_the_inputs_or_stale_is_refused(self) -> None:
+        fixture = Fixture(self)
+        fixture.contract["jobs"] = {"example-ci.yml": {"build": ["platforms/other/**", "gone/**"]},
+                                    "guard.yml": {"guard": ["docs/**"]}}
+        errors = fixture.errors()
+        self.assertTrue(any("reaches `platforms/other/src/lib.rs`, which is no input" in e for e in errors), errors)
+        self.assertTrue(any("glob `gone/**` names no tracked file" in e for e in errors), errors)
+        self.assertTrue(any("guard.yml: listed in jobs but no scoped workflow" in e for e in errors), errors)
+
+    def test_a_local_action_the_workflow_uses_is_an_input(self) -> None:
+        fixture = Fixture(self)
+        fixture.files[".github/actions/setup/action.yml"] = "runs:\n  using: composite\n"
+        text = fixture.files[".github/workflows/example-ci.yml"]
+        fixture.workflow(text + "      - uses: ./.github/actions/setup  # one setup\n")
+        root = fixture.write()
+        inputs = cs.workflow_inputs(root, "example-ci.yml", [])
+        self.assertTrue(cs.matches(".github/actions/setup/action.yml", inputs))
+
+
 class ReadScanTest(unittest.TestCase):
     """A file an area's sources read outside the area must be an input (the #456 review)."""
 
