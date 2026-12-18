@@ -1,17 +1,17 @@
 {
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
-  "group": "silver-refresh-building-permit-floor-overview",
+  "group": "silver-refresh-building-permit-building-outline",
   "assets": [
     {
-      "id": "silver-building-permit-floor-overview",
+      "id": "silver-building-permit-building-outline",
       "type": "silver_table",
-      "title": "건축인허가 층별개요",
-      "description": "허가된 건물의 층마다 한 행: 층구분(지하·지상·옥탑)·층번호·층면적, 층의 주용도·구조, 건축구분. 공장·창고 동의 층별 쓰임과 면적을 말하고 관리동별개요PK·관리허가대장PK 로 동별개요·기본개요에 붙는다. 원문 24칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 행의 PNU 로 필지 문서의 목록 하나로 싣는다(루트 ADR-0402, ADR-0464).",
+      "title": "건축인허가 동별개요",
+      "description": "허가의 동마다 한 행: 주·부속 구분, 주용도, 구조·지붕, 건축면적·연면적·용적률산정연면적, 호·가구·세대 수, 승강기 수. 필지에 허가된 건물 하나하나를 말하고 관리허가대장PK 로 기본개요의 허가에 붙는다. 원문 29칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 행의 PNU 로 필지 문서의 목록 하나로 싣는다(루트 ADR-0402, ADR-0464).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-permit-floor-overview-source-objects.json",
+        "platforms/foundation-platform/datasets/silver/building-permit-building-outline/hub-building-permit-building-outline-source-objects.json",
         "ADR-0402"
       ],
       "catalog": "lakekeeper"
@@ -20,22 +20,22 @@
   "dependencies": [
     {
       "from": "source-building-hub-bulk",
-      "to": "silver-building-permit-floor-overview",
+      "to": "silver-building-permit-building-outline",
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "export-building-permit-floor-overview-silver-handoff",
+        "export-building-permit-building-outline-silver-handoff",
         "run-silver-refresh"
       ],
       "source_slugs": [
-        "hubgokr__building_permit_floor_overview"
+        "hubgokr__building_permit_building_outline"
       ],
-      "description": "건축인허가 층별개요(mart_kcy_03) 24칸을 관리층별개요PK 마다 바뀐 층만 append-only Silver 로 쌓는다(루트 ADR-0402).",
+      "description": "건축인허가 동별개요(mart_kcy_02) 29칸을 관리동별개요PK 마다 바뀐 동만 append-only Silver 로 쌓는다(루트 ADR-0402).",
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; HUB 대지구분 2 (블록) composes none (FP-ADR-0023); merged, split or recoded parcels reach their place through the one place-id bridge (root ADR-0646), not a rule of each consumer (ADR-0402)"
     },
     {
       "from": "silver-legal-dong-code-change",
-      "to": "silver-building-permit-floor-overview",
+      "to": "silver-building-permit-building-outline",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -45,7 +45,7 @@
     },
     {
       "from": "silver-sigungu-crosswalk",
-      "to": "silver-building-permit-floor-overview",
+      "to": "silver-building-permit-building-outline",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -55,7 +55,7 @@
     },
     {
       "from": "silver-legal-dong-code",
-      "to": "silver-building-permit-floor-overview",
+      "to": "silver-building-permit-building-outline",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -66,15 +66,15 @@
   ],
   "aws_jobs": [
     {
-      "id": "silver_refresh_building_permit_floor_overview",
+      "id": "silver_refresh_building_permit_building_outline",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver refresh of the 건축인허가 층별개요 lane `building-permit-floor-overview` (root ADR-0169 ②, ADR-0402): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_permit_floor_overview already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed floors' rows and a removal marker per vanished floor (lane contract compare.content_columns; root ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "description": "Silver refresh of the 건축인허가 동별개요 lane `building-permit-building-outline` (root ADR-0169 ②, ADR-0402): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_permit_building_outline already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed buildings' rows and a removal marker per vanished building (lane contract compare.content_columns; root ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-permit-floor-overview",
-        "silver-legal-dong-code-change-to-silver-building-permit-floor-overview",
-        "silver-sigungu-crosswalk-to-silver-building-permit-floor-overview",
-        "silver-legal-dong-code-to-silver-building-permit-floor-overview"
+        "source-building-hub-bulk-to-silver-building-permit-building-outline",
+        "silver-legal-dong-code-change-to-silver-building-permit-building-outline",
+        "silver-sigungu-crosswalk-to-silver-building-permit-building-outline",
+        "silver-legal-dong-code-to-silver-building-permit-building-outline"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

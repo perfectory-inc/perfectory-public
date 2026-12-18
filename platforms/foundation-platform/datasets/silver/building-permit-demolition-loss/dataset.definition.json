@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-permit-demolition-loss-source-objects.json",
+        "platforms/foundation-platform/datasets/silver/building-permit-demolition-loss/hub-building-permit-demolition-loss-source-objects.json",
         "ADR-0397"
       ],
       "catalog": "lakekeeper"

@@ -11,7 +11,7 @@
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/vworld-real-estate-broker-member-source-objects.json",
+        "platforms/foundation-platform/datasets/silver/real-estate-broker-member/vworld-real-estate-broker-member-source-objects.json",
         "ADR-0511"
       ],
       "catalog": "lakekeeper"

@@ -5,7 +5,7 @@ use crate::hub_register_silver_export::{self, Layout};
 /// The lane's source contract, embedded once: the export reads its layout and the Silver refresh
 /// reads its release rules from these same bytes (root ADR-0169).
 pub const CONTRACT_JSON: &str = include_str!(
-    "../../../../infra/lakehouse/contracts/hub-building-permit-floor-overview-source-objects.json"
+    "../../../../datasets/silver/building-permit-floor-overview/hub-building-permit-floor-overview-source-objects.json"
 );
 
 pub(crate) fn layout() -> anyhow::Result<Layout> {

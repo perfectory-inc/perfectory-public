@@ -1,18 +1,18 @@
 {
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
-  "group": "silver-refresh-building-permit-parking",
+  "group": "silver-refresh-building-register-master",
   "assets": [
     {
-      "id": "silver-building-permit-parking",
+      "id": "silver-building-register-master",
       "type": "silver_table",
-      "title": "건축인허가 주차장",
-      "description": "허가마다 한 행: 지번과 옥내·옥외 자주식, 옥내 기계식 주차 대수·면적. 물류 차량을 받을 수 있는 필지인지를 말한다. 원문 24칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 허가마다 같은 관리허가대장PK 로 붙인다(루트 ADR-0402, ADR-0452).",
+      "title": "건축물대장 총괄표제부",
+      "description": "여러 동이 선 대지마다 한 행: 대지·건축·연면적 합계, 주·부속 건축물 수, 주차 수, 허가·착공·사용승인일. 공장 단지형 대지의 규모를 말한다. 원문 64칸 보존. 필지 by-PNU 종류 parcel-register-masters 가 현재 행을 읽는다(루트 ADR-0357, ADR-0450).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-permit-parking-source-objects.json",
-        "ADR-0402"
+        "platforms/foundation-platform/datasets/silver/building-register-master/hub-building-register-master-source-objects.json",
+        "ADR-0357"
       ],
       "catalog": "lakekeeper"
     }
@@ -20,22 +20,22 @@
   "dependencies": [
     {
       "from": "source-building-hub-bulk",
-      "to": "silver-building-permit-parking",
+      "to": "silver-building-register-master",
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "export-building-permit-parking-silver-handoff",
+        "export-building-register-master-silver-handoff",
         "run-silver-refresh"
       ],
       "source_slugs": [
-        "hubgokr__building_permit_parking"
+        "hubgokr__building_register_master"
       ],
-      "description": "건축인허가 주차장(mart_kcy_10) 24칸을 관리허가대장PK 마다 바뀐 허가만 append-only Silver 로 쌓는다(루트 ADR-0402).",
+      "description": "총괄표제부(mart_djy_02) 64칸을 관리건축물대장PK 마다 바뀐 대지만 append-only Silver 로 쌓는다(루트 ADR-0357).",
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
     },
     {
       "from": "silver-legal-dong-code-change",
-      "to": "silver-building-permit-parking",
+      "to": "silver-building-register-master",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -45,7 +45,7 @@
     },
     {
       "from": "silver-sigungu-crosswalk",
-      "to": "silver-building-permit-parking",
+      "to": "silver-building-register-master",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -55,7 +55,7 @@
     },
     {
       "from": "silver-legal-dong-code",
-      "to": "silver-building-permit-parking",
+      "to": "silver-building-register-master",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -66,15 +66,15 @@
   ],
   "aws_jobs": [
     {
-      "id": "silver_refresh_building_permit_parking",
+      "id": "silver_refresh_building_register_master",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver refresh of the 건축인허가 주차장 lane `building-permit-parking` (root ADR-0169 ②, ADR-0402): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_permit_parking already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows per 관리허가대장PK in buckets by the key's first two digits and append to main only the permits whose row changed and a removal marker per permit it no longer holds (lane contract compare.content_columns; root ADR-0318), and read it back (`changed`). One release per run; 2.84M rows, 43% of the 기본개요 lane (measured 6 min), well inside the 150-minute limit. Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "description": "Silver refresh of the 총괄표제부 lane `building-register-master` (root ADR-0169 ②, ADR-0357): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_master already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed sites' rows and a removal marker per vanished site (lane contract compare.content_columns; root ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-permit-parking",
-        "silver-legal-dong-code-change-to-silver-building-permit-parking",
-        "silver-sigungu-crosswalk-to-silver-building-permit-parking",
-        "silver-legal-dong-code-to-silver-building-permit-parking"
+        "source-building-hub-bulk-to-silver-building-register-master",
+        "silver-legal-dong-code-change-to-silver-building-register-master",
+        "silver-sigungu-crosswalk-to-silver-building-register-master",
+        "silver-legal-dong-code-to-silver-building-register-master"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

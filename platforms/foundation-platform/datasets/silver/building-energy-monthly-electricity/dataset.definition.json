@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-energy-monthly-electricity-source-objects.json",
+        "platforms/foundation-platform/datasets/silver/building-energy-monthly-electricity/hub-building-energy-monthly-electricity-source-objects.json",
         "ADR-0396"
       ],
       "catalog": "lakekeeper"

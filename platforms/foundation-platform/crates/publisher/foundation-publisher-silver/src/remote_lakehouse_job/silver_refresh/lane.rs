@@ -144,11 +144,11 @@ const HAND_FILES: &[(&str, &str)] = &[
     ),
     (
         "vworld-real-estate-broker-office-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-real-estate-broker-office-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/real-estate-broker-office/vworld-real-estate-broker-office-source-objects.json"),
     ),
     (
         "vworld-real-estate-broker-member-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-real-estate-broker-member-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/real-estate-broker-member/vworld-real-estate-broker-member-source-objects.json"),
     ),
 ];
 
