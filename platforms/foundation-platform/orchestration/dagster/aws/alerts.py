@@ -50,7 +50,7 @@ import json
 import os
 
 from dagster import (AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions, RunsFilter,
-                     SensorEvaluationContext, SkipReason, sensor)
+                     SensorEvaluationContext, SkipReason, StaticPartitionsDefinition, sensor)
 from dagster._core.definitions.data_version import CachingStaleStatusResolver, StaleCauseCategory, StaleStatus
 from dagster._core.event_api import RunStatusChangeRecordsFilter
 from dagster._core.loader import LoadingContext
@@ -61,6 +61,7 @@ from dagster._time import get_current_timestamp
 
 import collect_lane
 import findings
+import sido_partitions
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
 LOCATION = "foundation-aws"
@@ -268,22 +269,29 @@ def asset_lane(instance, key):
     return (run.tags.get(collect_lane.LANE_TAG) if run is not None else None) or key.to_user_string()
 
 
-def settled(instance, key):
+def settled(instance, key, partition=None):
     """The newest materialization record of `key` whose run did not wait (outcome collect_lane.WAITING, or HELD for a
     current table not built yet) and covered the
     whole table (not one 시도: collect_lane.SIDO_TAG), None without one: what the asset last settled. A run that waits for an input materializes the asset at its unchanged data version
     (definitions.collector; Dagster Pipes wants every selected asset of a step that opened a session), and Dagster then
     takes it as the asset's latest, with the code version and input versions of a run that read nothing (coordinator
     2026-12-10, W129). Whatever asks what a lane last did, not when it last ran, reads this one: the re-derive
-    comparison (definitions.collector) and the freshness and behind judges."""
+    comparison (definitions.collector) and the freshness and behind judges. Of a partitioned table, what partition
+    `partition` last settled, else what the whole table settled before it was partitioned (sido_partitions)."""
+    record = settled_in(instance, key, partition)
+    return record if record is not None or partition is None else settled_in(instance, key, None)
+
+
+def settled_in(instance, key, partition):
+    """settled of the materializations of partition `partition` alone (None: of the whole table)."""
     cursor = None
     while True:
-        page = instance.fetch_materializations(key, limit=SETTLED_PAGE, cursor=cursor)
+        page = sido_partitions.materializations(instance, key, partition, SETTLED_PAGE, cursor)
         for record in page.records:
             metadata = record.asset_materialization.metadata or {}
             outcome = metadata.get("outcome")
             if (outcome is None or outcome.value not in (collect_lane.WAITING, collect_lane.HELD)) \
-                    and collect_lane.SIDO_TAG not in metadata:
+                    and collect_lane.SIDO_TAG not in metadata and record.partition_key == partition:
                 return record
         if not page.has_more:
             return None
@@ -414,32 +422,43 @@ def behind_loads(instance, asset_graph):
     (collect_lane.WAITING) is behind too: that materialization records the inputs' current versions, so the resolver
     reads it fresh (W129). The lane and the time are of what it last settled (settled), so a run that waits does not
     restart the day; one that never settled has no time (-inf). A partitioned asset has no stale status without its
-    partition (dagster 1.13 data_version.py), and no load is partitioned."""
+    partition (dagster 1.13 data_version.py): a table cut into 시도 (sido_partitions) is judged a partition at a time,
+    `<table>[<시도>]`; a files or editions partition is no load's table."""
     lanes = collect_lane.contract()["collect"]["lanes"]
     resolver = CachingStaleStatusResolver(instance, asset_graph, TickReads(instance))
-    keys = sorted((key for key in asset_graph.materializable_asset_keys if not asset_graph.get(key).is_partitioned),
-                  key=lambda key: key.to_user_string())
-    # Every load's latest materialization in one read, not one an asset (newest_evaluations).
+    keys = sorted(asset_graph.materializable_asset_keys, key=lambda key: key.to_user_string())
+    pairs = [(key, partition) for key in keys for partition in partitions_judged(asset_graph.get(key))]
+    # Every unpartitioned load's latest materialization in one read, not one an asset (newest_evaluations).
     latest_of = {record.asset_entry.asset_key: record.asset_entry.last_materialization
-                 for record in instance.get_asset_records(keys)}
+                 for record in instance.get_asset_records([key for key, partition in pairs if partition is None])}
     found = {}
-    for key in keys:
-        latest = latest_of.get(key)
+    for key, partition in pairs:
+        latest = latest_of.get(key) if partition is None else sido_partitions.latest(instance, key, partition)
+        shown = key.to_user_string() + (f"[{partition}]" if partition is not None else "")
         if latest is None:
             name = never_made(instance, asset_graph, key, lanes)
             if name is not None:
-                found[key.to_user_string()] = (name, float("-inf"))
+                found[shown] = (name, float("-inf"))
             continue
-        if not waited(latest) and (resolver.get_status(key) != StaleStatus.STALE or all(
-                cause.category == StaleCauseCategory.DEPENDENCIES for cause in resolver.get_stale_causes(key))):
+        if not waited(latest) and (resolver.get_status(key, partition) != StaleStatus.STALE or all(
+                cause.category == StaleCauseCategory.DEPENDENCIES
+                for cause in resolver.get_stale_causes(key, partition))):
             continue
-        record = settled(instance, key)
+        record = settled(instance, key, partition)
         event = record.event_log_entry if record is not None else latest
         run = instance.get_run_by_id(event.run_id)
         name = run.tags.get(collect_lane.LANE_TAG) if run is not None else None
         if name in lanes and collect_lane.started_by_inputs(lanes[name]):
-            found[key.to_user_string()] = (name, record.timestamp if record is not None else float("-inf"))
+            found[shown] = (name, record.timestamp if record is not None else float("-inf"))
     return found
+
+
+def partitions_judged(node):
+    """The partitions of asset graph node `node` behind_loads judges: [None] of an unpartitioned asset, each 시도 of a
+    table cut into 시도 (a static partitioning, sido_partitions), none of a files or editions partition (dynamic)."""
+    if not node.is_partitioned:
+        return [None]
+    return node.partitions_def.get_partition_keys() if isinstance(node.partitions_def, StaticPartitionsDefinition) else []
 
 
 def never_made(instance, asset_graph, key, lanes):

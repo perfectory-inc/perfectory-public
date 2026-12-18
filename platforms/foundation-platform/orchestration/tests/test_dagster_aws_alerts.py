@@ -375,7 +375,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         from types import SimpleNamespace
 
         def record(outcome):
-            return SimpleNamespace(asset_materialization=SimpleNamespace(
+            return SimpleNamespace(partition_key=None, asset_materialization=SimpleNamespace(
                 metadata={"outcome": SimpleNamespace(value=outcome)}))
 
         newest_first = [record(self.alerts.collect_lane.HELD), record(self.alerts.collect_lane.WAITING), record("changed")]

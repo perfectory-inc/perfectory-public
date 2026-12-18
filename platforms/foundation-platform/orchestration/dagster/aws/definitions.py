@@ -102,6 +102,7 @@ import observed  # noqa: E402
 import operator_requests  # noqa: E402
 import outbox  # noqa: E402
 import restored_database  # noqa: E402
+import sido_partitions  # noqa: E402
 import source_read_checks  # noqa: E402
 import task_lane  # noqa: E402
 import tile_lane  # noqa: E402
@@ -509,12 +510,12 @@ def commanded(gate):
     return any(not path.startswith(CHECK_MODULES) for path in acceptance_gates.gate(gate)["implementation"]["evaluatedBy"])
 
 
-def data_version(instance, key, wrote, run_id):
+def data_version(instance, key, wrote, run_id, partition=None):
     """The data version a run whose command ran gives asset `key` (ADR-0616 §6, 2026-12-02 addendum): the run's id when
-    it wrote something new or the asset has none yet; otherwise the asset's previous one, so nothing downstream starts.
-    """
+    it wrote something new or the asset has none yet; otherwise the asset's previous one (of its partition `partition`,
+    sido_partitions), so nothing downstream starts."""
     if not wrote:
-        previous = version_of(instance.get_latest_materialization_event(key))
+        previous = version_of(sido_partitions.latest(instance, key, partition))
         if previous:
             return DataVersion(previous)
     return DataVersion(run_id)
@@ -555,39 +556,30 @@ def held(lane, tags, versions):
 
 
 
-# A probe (owner 2026-12-17): a held load that commits a 시도 at a time builds the contract's one 시도 (collect.probe)
-# under its new code instead of holding. No key added, changed or removed (the build diffs against the head) is the same result: its
-# tables settle under the new code, and the code version the table was built under stays the lane's effective one
-# (EFFECTIVE), which its later runs give the build (code_environment), so the build sees no code change and stays
-# incremental. Rows appended are another result: that run is one 시도's (collect_lane.SIDO_TAG, settled by no one), and
-# the lane stays on the owner's January list (prod_check code-changed-lanes reads PROBE).
+# A probe (owner 2026-12-17): a held run of a table cut into 시도 (sido_partitions) whose partition is the contract's one
+# 시도 (collect.probe) builds it under the new code instead of holding. No key added, changed or removed (the build diffs
+# against the head) is the same result: the code version the table was built under stays the lane's effective one
+# (EFFECTIVE), which the other 시도' held runs then build under (code_environment of the probe's 시도), so the build sees
+# no code change and stays incremental. Rows appended are another result: the other 시도 stay held, and the lane stays
+# on the owner's January list (prod_check code-changed-lanes reads PROBE).
 EFFECTIVE = "perfectory-platform/effective-code-version"
 PROBE = "perfectory-platform/probe"
 
 
-def probe_sido(job_id, lane, job_list, platform):
-    """The 시도 a held load's run builds alone instead of holding, None for a lane that cannot: only a Gold of appended
-    row versions committed a 시도 at a time (its job commits as_it_goes, which test_aws_run_capacity ties to
-    per_sido_commits) narrows to one (`<env_prefix>_PARTITIONS`, kind_versions_build PARTITIONS_ENV)."""
-    if lane["command"] != "run-gold-versions" or collect_lane.job(job_id, job_list).get("commits") != collect_lane.AS_IT_GOES:
-        return None
-    return platform["collect"]["probe"]["sido"]
-
-
-def code_environment(instance, key, versions):
-    """The code version a run gives its build when its tables settled under their current code by a probe that changed
-    nothing: the one they were built under (EFFECTIVE); nothing otherwise."""
+def code_environment(instance, key, versions, partition=None):
+    """The code version a run gives its build when its tables (partition `partition`) settled under their current code
+    by a probe that changed nothing: the one they were built under (EFFECTIVE); nothing otherwise."""
     if not versions or any(now != before for now, before in versions):
         return {}
-    record = alerts.settled(instance, key)
+    record = alerts.settled(instance, key, partition)
     effective = (record.asset_materialization.metadata or {}).get(EFFECTIVE) if record is not None else None
     return {collect_lane.CODE_VERSION_ENV: effective.value} if effective is not None else {}
 
 
-def settled_code_version(instance, key):
-    """The code version of what asset `key` last settled (alerts.settled), None without it: a run that waited read
-    nothing under its code version, so a Silver load re-derives at its next run that reads (derivation_environment)."""
-    record = alerts.settled(instance, key)
+def settled_code_version(instance, key, partition=None):
+    """The code version of what asset `key` (partition `partition`) last settled (alerts.settled), None without it: a run
+    that waited read nothing under its code version, so a Silver load re-derives at its next run (derivation_environment)."""
+    record = alerts.settled(instance, key, partition)
     provenance = extract_data_provenance_from_entry(record.event_log_entry) if record is not None else None
     return provenance.code_version if provenance is not None else None
 
@@ -811,8 +803,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  metadata={check["field"]: int((summary or {}).get(check["field"], 0))})
                 for name, check in summary_checks.items()]
 
+    parts = sido_partitions.definition(platform) if sido_partitions.partitioned(job_id, lane, job_list) else None
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=subsets(lane, keys),
-                 retry_policy=step_retry_policy(platform),
+                 retry_policy=step_retry_policy(platform), partitions_def=parts,
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps_of(each),
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if each.path[0] == "iceberg" or each in cuts
@@ -833,7 +826,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
                               *unfetched_specs, *time_limit_specs, *stop_specs, *summary_specs, *gate_specs(keys),
                               # Whether a serving run left the service behind its Gold (findings.py, W134).
-                              *findings.specs(key, lane["command"])])
+                              *findings.specs(key, lane["command"]), *sido_partitions.specs(key, parts)])
     def collector(context):
         import boto3
 
@@ -842,11 +835,17 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         vendor = boto3.client("lambda", region_name=platform["region"])
         run_id = context.run.run_id
         launch = pipes_launcher(context, platform, key, done)
-        versions = [(collect_lane.asset_code_version(lane, each, cuts.get(each)), settled_code_version(context.instance, each))
+        partition, probe_sido = sido_partitions.run_partition(context), platform["collect"]["probe"]["sido"]
+        def versions_in(part):
+            return [(collect_lane.asset_code_version(lane, each, cuts.get(each)), settled_code_version(context.instance, each, part))
                     for each in keys if each in context.selected_asset_keys]
+        versions = versions_in(partition)
         hold = held(lane, context.run.tags, versions)
-        probe = probe_sido(job_id, lane, job_list, platform) if hold is not None else None
-        if hold is not None and probe is None:
+        probe = partition if hold is not None and partition == probe_sido else None
+        # Another held 시도 builds under the code its tables were built under once the probe's 시도 changed nothing.
+        probed = code_environment(context.instance, key, versions_in(probe_sido), probe_sido) \
+            if hold is not None and partition is not None and probe is None else {}
+        if hold is not None and probe is None and not probed:
             # A load under a code version it has not settled waits for the owner's approved national run
             # (held). It asks nothing, so it opens no Pipes session and materializes nothing: Dagster keeps
             # the asset's code version unsynced, and what it last settled stays the run before.
@@ -877,8 +876,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                      # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
                      **edition_lane.commit_environment(context.instance, job_id, lane,
                                                        export_version(job_id, lane, granted))}
-            extra.update({f"{lane['env_prefix']}_PARTITIONS": probe} if probe is not None
-                         else code_environment(context.instance, key, versions))
+            extra.update(sido_partitions.environment(lane, partition))
+            extra.update(probed or code_environment(context.instance, key, versions, partition))
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
                 # image), which reports back to this run through Pipes (task_lane.py).
@@ -905,7 +904,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             def unchanged(each):
                 # An asset with no version yet gets the waiting one: a run that read nothing is no run that wrote, so
                 # the contract checks (they judge the tables a run committed, changed_in) leave the empty table be.
-                return data_version(context.instance, each, False, collect_lane.WAITING)
+                return data_version(context.instance, each, False, collect_lane.WAITING, partition)
 
             # Dagster wants every declared check of the step: this run read nothing, which the readiness says.
             yield from in_selection(step_results(waiting.report, [
@@ -970,7 +969,6 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             metadata[PROBE] = f"{'same' if same else 'differs'} in 시도 {probe}"
             if same and summary.get("base_code_version"):
                 metadata[EFFECTIVE] = summary["base_code_version"]
-            sido = sido or ("" if same else probe)
         elif collect_lane.CODE_VERSION_ENV in extra:
             metadata[EFFECTIVE] = extra[collect_lane.CODE_VERSION_ENV]
         if sido:
@@ -1005,10 +1003,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
         def version(each):
             if each.path[0] != "iceberg":
-                return data_version(context.instance, each, wrote, run_id)
+                return data_version(context.instance, each, wrote, run_id, partition)
             # A table is at the newest snapshot that changed its rows; one the run did not commit keeps its version,
             # whatever else the run wrote (root ADR-0663 §2).
-            return DataVersion(heads[each]) if each in heads else data_version(context.instance, each, False, run_id)
+            return DataVersion(heads[each]) if each in heads else data_version(context.instance, each, False, run_id, partition)
 
         finished = finished_keys(keys, context.selected_asset_keys, result["report"])
         if word == HELD:
@@ -1028,7 +1026,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
             *unfetched, *summary_results(result["report"].summary),
-            *findings.results(key, result["report"].summary)],
+            *findings.results(key, result["report"].summary),
+            *sido_partitions.results(key, result["report"].summary, parts)],
             facts, version), context, unjudged=f"the run reported no verdict of it ({word}); a table's first version is "
                                                "judged against nothing")
         context.log.info(f"{job_id}: {word}")
@@ -1038,7 +1037,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         f"{job_id}_automation", target=keys, run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
-    job = define_asset_job(lane_job_name(job_id), selection=keys, run_tags=tags, description=(
+    job = define_asset_job(lane_job_name(job_id), selection=keys, run_tags=tags, partitions_def=parts, description=(
         f"Starts {job_id} by hand with its run's tags (root ADR-0630 §3). One run of the lane at a time: a second "
         "waits in the queue."))
     return collector, sensor, job
@@ -1268,8 +1267,8 @@ def spent_budget(metadata, max_retries):
 
 
 def spent_before(instance, loads, image, max_retries):
-    """{job_id: its tables} of `loads` ({job_id: its tables}) whose latest NOT_STOPPED check failed on a spent retry
-    budget (spent_budget) in a run of another release than `image`. A table a run plans now, or one a rule stopped, is not.
+    """{job_id: (its tables, the run's 시도 partition or None)} of `loads` ({job_id: its tables}) whose latest NOT_STOPPED
+    check failed on a spent retry budget (spent_budget) in a run of another release than `image`. A table a run plans now, or one a rule stopped, is not.
     One read of every load's checks and one of their runs, whatever the number of lanes: the code server's ticks share a
     60 s limit (alarm_on_lane_incidents timed out on every tick from 2026-12-10 19:50Z on about 160 single reads, W136)."""
     latest = instance.event_log_storage.get_latest_asset_check_execution_by_key(
@@ -1285,7 +1284,7 @@ def spent_before(instance, loads, image, max_retries):
     for job_id, keys in loads.items():
         stopped = [key for key in keys if key in spent and run_image(runs.get(spent[key])) not in (None, image)]
         if stopped:
-            found[job_id] = stopped
+            found[job_id] = (stopped, sido_partitions.of_run(runs.get(spent[stopped[0]])))
     return found
 
 
@@ -1304,9 +1303,10 @@ def release_sensor(loads, platform):
             return
         stopped = spent_before(context.instance, {job_id: keys for job_id, (keys, _, _) in loads.items()}, image,
                                collect_lane.step_retry(platform)["max_retries"])
-        for job_id, keys in sorted(stopped.items()):
+        for job_id, (keys, partition) in sorted(stopped.items()):
             every, job, alone = loads[job_id]
-            yield RunRequest(run_key=f"{job_id}@{image}", job_name=job.name, asset_selection=keys if alone else every)
+            yield RunRequest(run_key=f"{job_id}@{image}", job_name=job.name, asset_selection=keys if alone else every,
+                             partition_key=partition)
     return ask
 
 
