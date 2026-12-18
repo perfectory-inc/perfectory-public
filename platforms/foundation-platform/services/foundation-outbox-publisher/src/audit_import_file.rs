@@ -169,6 +169,29 @@ mod tests {
         serde_json::from_value(value).expect("an events file")
     }
 
+    // A file's sources are the importer's own (SSOT 31): the contract's writers name them, so a source added to the
+    // file and not to the contract (or written by another role) fails here, not at the database's refusal.
+    #[test]
+    fn every_file_source_is_one_the_contract_lets_the_importer_write() -> anyhow::Result<()> {
+        let contract: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+            "../../config/audit-events.contract.json",
+        )?)?;
+        let importer: Vec<&str> = contract["writers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|writer| writer["writer_role"] == "foundation_audit_importer")
+            .filter_map(|writer| writer["source"].as_str())
+            .collect();
+        for source in super::FILE_SOURCES {
+            assert!(
+                importer.contains(&source),
+                "{source} is no importer source of the contract"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn each_source_keeps_its_events_and_its_cursor() -> anyhow::Result<()> {
         let (events, cursors) = imported(
