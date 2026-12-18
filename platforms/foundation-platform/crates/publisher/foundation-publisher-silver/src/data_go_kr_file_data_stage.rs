@@ -56,7 +56,7 @@ const SOURCE_CONTRACTS: [(&str, &str); 4] = [
     (CONTRACT, "files"),
     (
         include_str!(
-            "../../../../infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json"
+            "../../../../datasets/gold/lineage-stewardship/vworld-parcel-number-change-history.contract.json"
         ),
         "silver_files",
     ),
