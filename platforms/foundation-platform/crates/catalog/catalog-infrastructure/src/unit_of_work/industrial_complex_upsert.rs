@@ -25,10 +25,11 @@ pub(super) async fn upsert_industrial_complexes_by_official_code(
         // By the derived id, archived or not (root ADR-0250): a code names one complex for good, so
         // a source that still lists an archived complex refreshes that row and leaves it archived
         // rather than minting a second one beside it.
-        // `sido_name` is read beside the aggregate, not into it: only this load writes it and only
-        // the 시도 facet reads it (root ADR-0426).
+        // `sido_name` and `hierarchy_level` are read beside the aggregate, not into it: only this
+        // load writes them and only the 시도 facet reads them (root ADR-0426).
         let existing_row = sqlx::query(&format!(
-            "SELECT {INDUSTRIAL_COMPLEX_COLUMNS}, sido_name AS stored_sido_name
+            "SELECT {INDUSTRIAL_COMPLEX_COLUMNS}, sido_name AS stored_sido_name,
+                    hierarchy_level AS stored_hierarchy_level
              FROM catalog.industrial_complex
              WHERE id = $1
              FOR UPDATE"
@@ -63,6 +64,11 @@ pub(super) async fn upsert_existing_industrial_complex(
     let mut changed_fields = changed_industrial_complex_fields(&existing, command);
     if stored_sido_name != command.sido_name {
         changed_fields.push("sido_name".to_owned());
+    }
+    let stored_hierarchy_level: Option<i16> =
+        row.try_get("stored_hierarchy_level").map_err(map_sqlx)?;
+    if stored_hierarchy_level != command.hierarchy_level {
+        changed_fields.push("hierarchy_level".to_owned());
     }
     if changed_fields.is_empty() {
         return Ok(UpsertIndustrialComplexOutcome {
@@ -116,6 +122,7 @@ pub(super) async fn update_industrial_complex_from_upsert(
              lot_sales_status_raw = $26,
              development_stage = $27,
              sido_name = $28,
+             hierarchy_level = $29,
              updated_at = now(),
              version = version + 1
          WHERE id = $1
@@ -157,6 +164,7 @@ pub(super) async fn update_industrial_complex_from_upsert(
             .map(IndustrialComplexDevelopmentStage::wire_name),
     )
     .bind(command.sido_name.as_deref())
+    .bind(command.hierarchy_level)
     .fetch_one(&mut **tx)
     .await;
 
@@ -187,9 +195,10 @@ pub(super) async fn insert_industrial_complex_from_upsert(
           business_period_end_month, development_progress_percent, designation_basis_law_raw,
           development_method_raw, development_purpose_raw, invited_industries_raw,
           created_at, updated_at, version, kind_raw, status_raw, lot_sales_status_raw,
-          development_stage, sido_name)
+          development_stage, sido_name, hierarchy_level)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                 $18, $19, $20::numeric, $21, $22, $23, $24, $25, $26, 1, $27, $28, $29, $30, $31)
+                 $18, $19, $20::numeric, $21, $22, $23, $24, $25, $26, 1, $27, $28, $29, $30, $31,
+                 $32)
          RETURNING {INDUSTRIAL_COMPLEX_COLUMNS}"
     ))
     .bind(ComplexId::for_official_complex_code(&command.official_complex_code).as_uuid())
@@ -231,6 +240,7 @@ pub(super) async fn insert_industrial_complex_from_upsert(
             .map(IndustrialComplexDevelopmentStage::wire_name),
     )
     .bind(command.sido_name.as_deref())
+    .bind(command.hierarchy_level)
     .fetch_one(&mut **tx)
     .await;
 

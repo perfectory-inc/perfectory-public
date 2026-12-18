@@ -140,6 +140,7 @@ async fn writes_valid_source_side_rows() -> Result<(), CatalogError> {
                     kind_raw: None,
                     status_raw: None,
                     lot_sales_status_raw: None,
+                    hierarchy_level: None,
                 },
                 IndustrialComplexCatalogRow {
                     official_complex_code: "111010".to_owned(),
@@ -171,6 +172,7 @@ async fn writes_valid_source_side_rows() -> Result<(), CatalogError> {
                     kind_raw: None,
                     status_raw: None,
                     lot_sales_status_raw: None,
+                    hierarchy_level: None,
                 },
             ],
         })
@@ -238,6 +240,7 @@ async fn rejects_placeholder_official_codes_before_writing() {
                 kind_raw: None,
                 status_raw: None,
                 lot_sales_status_raw: None,
+                hierarchy_level: None,
             }],
         })
         .await;

@@ -180,12 +180,14 @@ impl CatalogRepository for PgCatalogRepository {
     }
 
     /// One `GROUP BY` over the live rows (1,442 on 2026-11-04). `max` keeps the name when rows of one
-    /// code disagree only by some lacking it (a load that has not reached them yet).
+    /// code disagree only by some lacking it (a load that has not reached them yet). A complex counts
+    /// once: ILIS's parts of a complex (level 1 and 2) are not counted beside it.
     async fn complex_sido_facet(&self) -> Result<Vec<SidoFacetEntry>, CatalogError> {
         let rows = sqlx::query(
             "SELECT sido_code, max(sido_name) AS sido_name, COUNT(*)::bigint AS complex_count
              FROM catalog.industrial_complex
              WHERE archived_at IS NULL AND sido_code IS NOT NULL
+               AND coalesce(hierarchy_level, 0) = 0
              GROUP BY sido_code
              ORDER BY sido_code",
         )

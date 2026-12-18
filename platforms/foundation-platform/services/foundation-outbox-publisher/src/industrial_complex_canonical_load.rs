@@ -275,6 +275,7 @@ const GOLD_COLUMNS_LOADED: &[&str] = &[
     "development_method_raw",
     "development_purpose_raw",
     "invited_industries_raw",
+    "hierarchy_level",
 ];
 
 /// Gold contract columns this load does not consume.
@@ -429,6 +430,11 @@ fn plan_catalog_rows(rows: &[JsonMap<String, JsonValue>]) -> anyhow::Result<Cano
                 kind_raw: optional_row_string(row, "kind_raw"),
                 status_raw: optional_row_string(row, "status_raw"),
                 lot_sales_status_raw: optional_row_string(row, "lot_sales_status_raw"),
+                // The Silver gates hold it to one digit; a value past i16 is not a level.
+                hierarchy_level: row
+                    .get("hierarchy_level")
+                    .and_then(JsonValue::as_i64)
+                    .and_then(|level| i16::try_from(level).ok()),
             }),
             Err(reason) => skipped.push(SkippedRow {
                 official_complex_code,

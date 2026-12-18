@@ -555,6 +555,8 @@ pub struct UpsertIndustrialComplexCommand {
     pub status_raw: Option<String>,
     /// The source's words for the lot-sales status to write.
     pub lot_sales_status_raw: Option<String>,
+    /// ILIS's level of the complex in its tree to write: a count of complexes counts 0 or none.
+    pub hierarchy_level: Option<i16>,
 }
 
 /// What one upsert command did to the canonical table.
