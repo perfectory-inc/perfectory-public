@@ -1310,6 +1310,20 @@ def release_sensor(loads, platform):
     return ask
 
 
+def restored_database_sweep(platform):
+    """Deletes, every hour, each restored database whose expiry passed (restored_database.sweep): one a run could not
+    delete because its task was killed. It requests no run; the code servers' role may describe the instances and
+    delete only the restored ones (infra/aws/code-servers.tf)."""
+    @sensor(name="restored_database_sweep", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=3600,
+            description="Deletes each database restored for a lane's run whose expiry passed (root ADR-0664 §7).")
+    def sweep(context):
+        import boto3
+
+        swept = restored_database.sweep(boto3.client("rds", region_name=platform["region"]), context.log.info)
+        yield SkipReason(f"swept {', '.join(swept)}" if swept else "no restored database past its expiry")
+    return sweep
+
+
 # The materialization metadata entry the publisher records of each table a run committed: the newest snapshot that
 # changed its rows (foundation_publisher_core lakehouse_data_commit::commit_line::SNAPSHOT_ID), the table's data version.
 SNAPSHOT_ID = "snapshot_id"
@@ -1471,7 +1485,7 @@ def definitions():
     if loads:
         sensors.append(release_sensor(loads, platform))
     if any(restored_database.spec(lane) for lane in lanes.values()):
-        sensors.append(restored_database.sweep_sensor(platform))
+        sensors.append(restored_database_sweep(platform))
     # Root ADR-0282 2026-12-11 addendum: the console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,

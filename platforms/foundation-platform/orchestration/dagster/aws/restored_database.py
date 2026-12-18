@@ -141,18 +141,3 @@ def lease(rds, platform, job_id, run_id, lane, log, now=None, sleep=time.sleep, 
                "?sslmode=require")
     finally:
         delete(rds, name, log)
-
-
-def sweep_sensor(platform):
-    """Deletes, every hour, each restored database whose expiry passed (sweep): one a run could not delete because its
-    task was killed. It requests no run; the code servers' role may describe the instances and delete only the
-    restored ones (infra/aws/code-servers.tf)."""
-    import boto3
-    from dagster import DefaultSensorStatus, SkipReason, sensor
-
-    @sensor(name="restored_database_sweep", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=3600,
-            description="Deletes each database restored for a lane's run whose expiry passed (root ADR-0664 §7).")
-    def swept(context):
-        names = sweep(boto3.client("rds", region_name=platform["region"]), context.log.info)
-        yield SkipReason(f"swept {', '.join(names)}" if names else "no restored database past its expiry")
-    return swept
