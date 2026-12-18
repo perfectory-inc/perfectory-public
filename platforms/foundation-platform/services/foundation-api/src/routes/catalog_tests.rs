@@ -5,7 +5,6 @@ use super::{
 use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue};
-use axum::Json;
 use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
 use chrono::Utc;
 use foundation_contracts::catalog::ManufacturerResponse;
