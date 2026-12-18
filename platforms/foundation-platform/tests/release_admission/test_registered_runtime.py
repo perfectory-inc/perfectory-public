@@ -186,7 +186,8 @@ class PublisherBinaryTests(ReleaseFixture):
                 self.assertNotIn("--packages", text, script.name)
                 self.assertIn('FOUNDATION_PLATFORM_LAKEHOUSE_IVY_CACHE="${RELEASE_JARS_DIR}" '
                               "FOUNDATION_PLATFORM_LAKEHOUSE_IVY_MODE=ro", text, script.name)
-        self.assertEqual(found, ["intelligence-document-fact.sh", "intelligence-document-text.sh"])
+        # No host job script runs the publisher since the intelligence document jobs left (2026-12-18).
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":

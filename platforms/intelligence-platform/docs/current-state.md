@@ -55,6 +55,6 @@ intelligence-api·worker·지식 색인은 배포된 적이 없다. Foundation �
 | Foundation → Intelligence | 고시 첨부 바이트 | 공용 내용주소 저장소 `…/sha256/<해시>.<형식>`(루트 ADR-0298·0456) | 수집 작업이 꺼져 있다(ADR-0456 §6) |
 | Foundation → Intelligence | 첨부 색인 | `silver.industrial_complex_notice_attachment`(Iceberg, 읽기만) | 표 계약만(`contract_only`) |
 | Foundation → Intelligence | 필지 | `gold.place_id_registry`·`gold.place_id_bridge`(루트 ADR-0288 §5) — intelligence 는 PNU 를 만들지 않는다 | 읽는 코드 없음 |
-| Intelligence → Foundation | 텍스트·사실 | `intelligence.document_text_*`·`intelligence.document_fact*`(intelligence 만 쓰는 append-only Iceberg 표; 열은 계약의 열 + `run_id`, 레이크하우스 계약 `industrial_complex_lakehouse_contracts.json`) | 이미지는 로컬 파일만 읽고 쓰고, 표는 그 작업의 Spark 단계(`infra/lakehouse/spark/jobs/intelligence_documents.py`)만 쓴다. 첫 run 이 아직 없다 |
+| Intelligence → Foundation | 텍스트·사실 | `intelligence.document_text_*`·`intelligence.document_fact*`(intelligence 만 쓰는 append-only Iceberg 표; 열은 계약의 열 + `run_id`, 레이크하우스 계약 `industrial_complex_lakehouse_contracts.json`) | 멈춤: 호스트 작업과 그 Spark 접기는 지웠다(첫 run 없음). 표에 쓰는 길은 퍼블리셔의 Rust 단계(`intelligence_documents_stage.rs`)만 남았고, 다시 열 때 재설계한다 |
 
 R2·Iceberg·by-PNU 를 직접 읽는 intelligence 코드는 문서 텍스트 작업 전에는 없었다(`git grep` 기준: `trino`·`place_id`·`by_pnu` 0건).
