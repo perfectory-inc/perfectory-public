@@ -6,7 +6,8 @@ unchanged scripts/ops/by-pnu-edge-probe.py (GET twice, as a user reads), and put
 passed) and the number of lanes probed. One more lane, TILE_LANE, reads the map's current tiles on the tile gateway's
 public host as the web app does: the runtime manifest from the page that serves it, then one tile of every publication
 unit's active release, at its layer's lowest tile zoom under the middle of the load test's sampling box (a sampling
-input, not a place), each held to 200, the gateway's content type and a body. CloudWatch alarms judge the change and
+input, not a place), each held to 200, the gateway's content type and a body. While the data API is on, DATA_API_LANE
+reads its 시도 list through the API edge (DATA_API_URL) as a product's BFF asks it. CloudWatch alarms judge the change and
 tell the alarm topic: no state is kept here, and no PNU leaves this function (the metrics name lanes).
 """
 
@@ -131,12 +132,33 @@ def put_metrics(results: dict[str, list[str]], cloudwatch=None) -> None:
     (cloudwatch or boto3.client("cloudwatch")).put_metric_data(Namespace=namespace, MetricData=data)
 
 
+def regions_problem(answer) -> str | None:
+    """Why a /v1/regions answer lists no 시도, or None."""
+
+    try:
+        regions = json.loads(answer[2]).get("regions")
+    except (ValueError, AttributeError):
+        regions = None
+    return None if regions else "no regions in the answer"
+
+
+def probe_data_api(probe, base_url: str) -> list[str]:
+    """The data API lane's failures: the 시도 list with no parent, which reads the task's registry copy behind the edge, the
+    tunnel and Access, so a task that is down or has no copy fails it too."""
+
+    one = probe.Probe(probe.load(probe.CONTRACT), base_url)
+    one.hold("/v1/regions", "application/json", regions_problem)
+    return one.failures
+
+
 def handler(event, context):
     probe = load_probe()
     with tempfile.TemporaryDirectory(prefix="edge-probe-") as directory:
         samples = fetch_samples(context.aws_request_id, pathlib.Path(directory))
         results = probe_lanes(probe, samples)
     results[os.environ["TILE_LANE"]] = probe_tiles(probe)
+    if os.environ.get("DATA_API_LANE"):
+        results[os.environ["DATA_API_LANE"]] = probe_data_api(probe, os.environ["DATA_API_URL"])
     put_metrics(results)
     for lane, failures in sorted(results.items()):
         print(json.dumps({"lane": lane, "failed": bool(failures), "failures": len(failures)}), flush=True)

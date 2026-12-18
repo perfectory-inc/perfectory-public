@@ -189,10 +189,44 @@ class TheTileLane(unittest.TestCase):
         self.assertEqual(handler.tile_of(-180.0, 85.0, 3), (0, 0))
 
 
+class TheDataApiLane(unittest.TestCase):
+    EDGE = "https://api.example.test"
+    JSON = {"content-type": "application/json"}
+
+    def test_the_regions_list_through_the_edge_passes(self):
+        probe = TileProbe({f"{self.EDGE}/v1/regions": (200, self.JSON, b'{"parent": null, "regions": [{"code": "99"}]}')})
+        self.assertEqual(handler.probe_data_api(probe, self.EDGE), [])
+        self.assertEqual(probe.asked, [f"{self.EDGE}/v1/regions"])
+
+    def test_no_task_an_empty_list_or_a_page_fails_the_lane(self):
+        for answer in ((530, {}, b"<html>"), (200, self.JSON, b'{"regions": []}'), (200, self.JSON, b"<html>")):
+            self.assertEqual(len(handler.probe_data_api(TileProbe({f"{self.EDGE}/v1/regions": answer}), self.EDGE)), 1, answer)
+
+    def test_the_handler_reads_the_lane_only_when_the_stack_names_it(self):
+        probe = mock.Mock()
+        with mock.patch.object(handler, "load_probe", return_value=probe), \
+                mock.patch.object(handler, "fetch_samples", return_value={}), \
+                mock.patch.object(handler, "probe_lanes", return_value={}), \
+                mock.patch.object(handler, "probe_tiles", return_value=[]), \
+                mock.patch.object(handler, "probe_data_api", return_value=["down"]) as data_api, \
+                mock.patch.object(handler, "put_metrics") as put:
+            context = types.SimpleNamespace(aws_request_id="req-1")
+            with mock.patch.dict(os.environ, {"TILE_LANE": "tiles"}):
+                os.environ.pop("DATA_API_LANE", None)
+                handler.handler({}, context)
+                data_api.assert_not_called()
+            with mock.patch.dict(os.environ, {"TILE_LANE": "tiles", "DATA_API_LANE": "data-api", "DATA_API_URL": self.EDGE}):
+                handler.handler({}, context)
+        data_api.assert_called_once_with(probe, self.EDGE)
+        self.assertEqual(put.call_args.args[0], {"tiles": [], "data-api": ["down"]})
+
+
 class TheStack(unittest.TestCase):
     def test_the_alarms_lanes_are_the_by_pnu_workers_the_probe_reads(self):
         text = (STACK / "edge-probe.tf").read_text(encoding="utf-8")
-        self.assertIn('worker.smoke.lane if worker.smoke.kind == "by-pnu"], [local.edge_probe_tile_lane]', text)
+        self.assertIn('worker.smoke.lane if worker.smoke.kind == "by-pnu"], [local.edge_probe_tile_lane], keys(local.edge_probe_data_api)', text)
+        self.assertIn("local.contract.data_api.service.desired_count > 0 ?", text, "the data API lane and its alarm only while it runs")
+        self.assertIn("DATA_API_LANE = lane, DATA_API_URL = url", text, "the handler names the data API lane the alarms watch")
         self.assertIn("TILE_LANE        = local.edge_probe_tile_lane", text, "the handler names the tile lane the alarms watch")
         self.assertIn("for_each            = local.edge_probe_lanes", text)
         self.assertIn('treat_missing_data  = "breaching"', text, "a probe that stops running alarms")

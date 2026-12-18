@@ -2,15 +2,18 @@
 # Scheduler schedule starts a Lambda that reads every by-PNU Worker on its production hostname as a user does
 # (edge-probe/handler.py around the unchanged scripts/ops/by-pnu-edge-probe.py), with each lane's newest gate sample
 # read through the credential vendor's by-pnu-smoke alias (collect.tf, read-only on control/by-pnu-gate-sample/), and
-# one tile of each current map release on the tile gateway's public host (the tile lane).
+# one tile of each current map release on the tile gateway's public host (the tile lane), and, while the data API is on
+# (contract data_api.service.desired_count above 0), its 시도 list through the API edge (the data API lane).
 # It puts one metric a lane and the lanes it probed; the alarms below judge each change and tell the alarm topic,
 # which Chatbot carries to Slack (the OK through the account's one OK rule, contract alarms.ok_reason). No key or webhook is stored, and nothing remembers a verdict but CloudWatch.
 locals {
   edge_probe = local.contract.edge_probe
   # The lanes the probe reads: every by-PNU Worker the Workers deploy lists, as the probe script reads them.
   edge_probe_lanes = toset(concat([for worker in jsondecode(file("${path.module}/../../config/worker-deploys.contract.json")).workers :
-  worker.smoke.lane if worker.smoke.kind == "by-pnu"], [local.edge_probe_tile_lane]))
+  worker.smoke.lane if worker.smoke.kind == "by-pnu"], [local.edge_probe_tile_lane], keys(local.edge_probe_data_api)))
   edge_probe_tile_lane = "tiles"
+  # At 0 tasks the data API answers nothing by design: no lane, no alarm, no variables.
+  edge_probe_data_api = local.contract.data_api.service.desired_count > 0 ? { "data-api" = "https://${local.contract.api_edge.hostname}" } : {}
   edge_probe_name      = "${local.project}-edge-probe"
 }
 
@@ -81,11 +84,11 @@ resource "aws_lambda_function" "edge_probe" {
   timeout          = local.edge_probe.timeout_seconds
   memory_size      = local.edge_probe.memory_mb
   environment {
-    variables = {
+    variables = merge({
       VEND_FUNCTION    = "${aws_lambda_function.r2_vend.function_name}:${aws_lambda_alias.by_pnu_smoke.name}"
       METRIC_NAMESPACE = local.edge_probe.namespace
       TILE_LANE        = local.edge_probe_tile_lane
-    }
+    }, [for lane, url in local.edge_probe_data_api : { DATA_API_LANE = lane, DATA_API_URL = url }]...)
   }
   logging_config {
     log_format = "Text"
