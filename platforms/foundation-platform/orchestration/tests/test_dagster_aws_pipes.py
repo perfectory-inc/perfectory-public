@@ -288,9 +288,9 @@ class UnderPipes(unittest.TestCase):
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
-class TableAssetModel(unittest.TestCase):
-    """A lane on the table asset model (definitions.asset_model, owner 2026-12-17): each table is at the snapshot the
-    publisher recorded of it, and a table the run did not commit keeps its version."""
+class TableVersion(unittest.TestCase):
+    """Each table is at the snapshot the publisher recorded of it, and a table the run did not commit keeps its version
+    (root ADR-0663 §2)."""
 
     JOB = "legal_dong_code_current"
     KEY = "iceberg/silver/legal_dong_code_current"
@@ -313,17 +313,3 @@ class TableAssetModel(unittest.TestCase):
         self.assertEqual(self.run_table_lane(instance, {self.KEY: "101"}), "101", "its rows' snapshot, not the run's id")
         self.assertEqual(self.run_table_lane(instance), "101", "a run that committed nothing of it starts nothing")
         self.assertEqual(self.run_table_lane(instance, {self.KEY: "102"}), "102")
-
-
-@unittest.skipIf(dagster is None, "Dagster is not installed here")
-class AssetModelField(unittest.TestCase):
-    def test_a_lane_names_a_known_model_and_a_files_lane_none_but_lane(self):
-        module, collect_lane = collectors().load()
-        self.assertEqual(module.asset_model({}), "lane")
-        self.assertEqual(module.asset_model({"asset_model": "table"}), "table")
-        with self.assertRaises(ValueError):
-            module.asset_model({"asset_model": "tables"})
-        with self.assertRaises(ValueError):
-            module.asset_model({"asset_model": "table", "files": {}})
-        for lane in collect_lane.contract()["collect"]["lanes"].values():
-            module.asset_model(lane)

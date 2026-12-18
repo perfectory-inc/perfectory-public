@@ -893,7 +893,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
             def unchanged(each):
                 # An asset with no version yet gets the waiting one: a run that read nothing is no run that wrote, so
-                # the contract checks (they judge a run whose id is its tables' version) leave the empty table be.
+                # the contract checks (they judge the tables a run committed, changed_in) leave the empty table be.
                 return data_version(context.instance, each, False, collect_lane.WAITING)
 
             # Dagster wants every declared check of the step: this run read nothing, which the readiness says.
@@ -990,12 +990,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             context.log.info(f"{job_id}: files lacking past the bound; this step is not retried")
             collect_lane.no_run_retry(context)
 
-        heads = reported_heads(result["report"]) if asset_model(lane) == "table" else None
+        heads = reported_heads(result["report"])
 
         def version(each):
-            if heads is None or each.path[0] != "iceberg":
+            if each.path[0] != "iceberg":
                 return data_version(context.instance, each, wrote, run_id)
-            # A table the run did not commit keeps its version, whatever else the run wrote.
+            # A table is at the newest snapshot that changed its rows; one the run did not commit keeps its version,
+            # whatever else the run wrote (root ADR-0663 §2).
             return DataVersion(heads[each]) if each in heads else data_version(context.instance, each, False, run_id)
 
         finished = finished_keys(keys, context.selected_asset_keys, result["report"])
@@ -1298,26 +1299,13 @@ def release_sensor(loads, platform):
     return ask
 
 
-# How a lane's tables are versioned during the Dagster asset redesign (the contract's asset_model_reason).
-ASSET_MODELS = ("lane", "table")
-
-
-def asset_model(lane):
-    """The lane's `asset_model`; a lane of Bronze files (`files`) has no table to version."""
-    model = lane.get("asset_model", "lane")
-    if model not in ASSET_MODELS or (model == "table" and "files" in lane):
-        raise ValueError(f"asset_model {model!r} is none of {ASSET_MODELS} for a lane of tables")
-    return model
-
-
 # The materialization metadata entry the publisher records of each table a run committed: the newest snapshot that
-# changed its rows (foundation_publisher_core lakehouse_data_commit::commit_line::SNAPSHOT_ID).
+# changed its rows (foundation_publisher_core lakehouse_data_commit::commit_line::SNAPSHOT_ID), the table's data version.
 SNAPSHOT_ID = "snapshot_id"
 
 
 def reported_heads(report):
-    """{asset key: the snapshot the command recorded of it} of the tables the run changed: their data versions on the
-    table asset model (asset_model)."""
+    """{asset key: the snapshot the command recorded of it} of the tables the run changed: their data versions."""
     invocation = None if report is None else report.record
     return {} if invocation is None else {
         result.asset_key: str(result.metadata[SNAPSHOT_ID].value)
@@ -1326,10 +1314,8 @@ def reported_heads(report):
 
 
 def changed_in(event, run_id):
-    """Whether materialization `event` is of run `run_id` and that run changed the table: on the lane asset model the
-    run's id is its version, on the table model the run recorded the snapshot it committed (SNAPSHOT_ID)."""
-    if version_of(event) == run_id:
-        return True
+    """Whether materialization `event` is of run `run_id` and that run changed the table: it recorded the snapshot it
+    committed (SNAPSHOT_ID)."""
     materialization = event.asset_materialization if event else None
     return materialization is not None and event.run_id == run_id and SNAPSHOT_ID in materialization.metadata
 
@@ -1371,8 +1357,8 @@ def contract_definitions(job_id, lane, platform, declaration):
         import boto3
 
         # A run that left its tables at their previous data version wrote nothing to judge: the checks are skipped, as
-        # they were when such a run did not materialize (ADR-0616 §6, 2026-12-02 addendum). A load that wrote gives all
-        # its tables the run's id, or on the table asset model each one it committed its snapshot (changed_in).
+        # they were when such a run did not materialize (ADR-0616 §6, 2026-12-02 addendum). A load gives each table it
+        # committed that commit's snapshot (changed_in).
         run_id = context.run.run_id
         # Such a run gives no result of them: Dagster records each as skipped (a check op that is no typed event
         # stream may omit a check; 1.13.27 compute.py logs it, AssetCheckExecutionResolvedStatus.SKIPPED), so a WARN is
