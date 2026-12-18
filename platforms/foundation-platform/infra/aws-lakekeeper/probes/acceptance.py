@@ -966,18 +966,21 @@ T17_BATCH_COLUMNS = ("table", "releases_old_only", "releases_new_only", "upto", 
 # Spark loads wrote `20261019T050328Z+c1`) or a Gold build's Silver snapshot, which differ by catalog; those tables are
 # compared by Bronze object (lake-compare), not here.
 RELEASE_COLUMNS = ("vintage", "source_snapshot_id")
-LANE_CONTRACTS = "/opt/foundation-platform/current/infra/lakehouse/contracts"
+# A dataset's lane contract lives in its dataset folder; the rest still in the contracts folder.
+LANE_CONTRACTS = ("/opt/foundation-platform/current/infra/lakehouse/contracts", "/opt/foundation-platform/current/datasets")
 
 
-def release_lane_tables(directory=LANE_CONTRACTS):
+def release_lane_tables(directories=LANE_CONTRACTS):
     """The tables a release lane writes: every lane contract's silver_refresh table."""
     tables = set()
-    for name in sorted(os.listdir(directory)):
-        if name.endswith("-source-objects.json"):
-            with open(os.path.join(directory, name), encoding="utf-8") as file:
-                refresh = json.load(file).get("silver_refresh")
-            if refresh:
-                tables.add(refresh["table"])
+    for directory in directories:
+        for folder, _, names in sorted(os.walk(directory)):
+            for name in sorted(names):
+                if name.endswith("-source-objects.json"):
+                    with open(os.path.join(folder, name), encoding="utf-8") as file:
+                        refresh = json.load(file).get("silver_refresh")
+                    if refresh:
+                        tables.add(refresh["table"])
     return frozenset(tables)
 
 

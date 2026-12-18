@@ -545,7 +545,8 @@ class WriterAdmissionTest(unittest.TestCase):
         # A lane appends only the keys its release changed and a removal marker per vanished key (root ADR-0599,
         # ADR-0311 2026-12-10): its table keeps the newest version per key, so no lane writes a release whole.
         contracts = load_lakehouse_artifact()["contracts"]
-        lanes = sorted((SPARK_DIR.parent / "contracts").glob("*-source-objects.json"))
+        lanes = sorted([*(SPARK_DIR.parent / "contracts").glob("*-source-objects.json"),
+                        *(SPARK_DIR.parents[2] / "datasets").rglob("*-source-objects.json")])
         checked = 0
         for path in lanes:
             refresh = json.loads(path.read_text(encoding="utf-8")).get("silver_refresh")
