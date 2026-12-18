@@ -66,12 +66,10 @@ if [ -f "$workflow" ]; then
   fi
 fi
 
-for doc in docs/technology-stack.md; do
-  if ! grep -Fq 'FOUNDATION_PLATFORM_PRELAUNCH_SHARED' "$doc"; then
-    echo "FAIL backend-profile: $doc must document the pre-launch acknowledgement" >&2
-    fail=1
-  fi
-done
+if ! grep -Fq 'FOUNDATION_PLATFORM_PRELAUNCH_SHARED' docs/technology-stack.md; then
+  echo "FAIL backend-profile: docs/technology-stack.md must document the pre-launch acknowledgement" >&2
+  fail=1
+fi
 
 # Every operational Bronze write must cross the shared runtime/bucket preflight at the storage
 # adapter boundary. A direct call to the read/configuration builder is an escape hatch: a future

@@ -16,7 +16,7 @@ last_reviewed: 2026-11-05
 
 `YYYYMMDDHHMMSS_<snake_case>.sql` 형식이에요 — 14자리 UTC 타임스탬프 버전에
 snake_case 의도 이름을 붙여요. 모노레포 공통 규칙은
-[ADR-0001 §7](../../../docs/adr/0001-monorepo-governance-and-conventions.md)이
+ADR-0001 §7 이
 정의하고, `scripts/guard/migration-naming.sh`와 repo-guard
 `migration-version-prefixes`가 강제해요. 추가 절차 정본은 `add-migration` skill
 (`.claude/skills/add-migration/SKILL.md`)이에요.
