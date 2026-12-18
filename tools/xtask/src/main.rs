@@ -603,6 +603,10 @@ const AREAS: &[Area] = &[
                         test: "metrics_queries_match_schema",
                     },
                     LaneTarget::Test {
+                        package: "foundation-member-api",
+                        test: "store",
+                    },
+                    LaneTarget::Test {
                         package: "foundation-normalization-infrastructure",
                         test: "active_override_reader",
                     },
