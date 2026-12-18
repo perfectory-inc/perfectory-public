@@ -101,6 +101,7 @@ import matching  # noqa: E402
 import observed  # noqa: E402
 import operator_requests  # noqa: E402
 import outbox  # noqa: E402
+import restored_database  # noqa: E402
 import source_read_checks  # noqa: E402
 import task_lane  # noqa: E402
 import tile_lane  # noqa: E402
@@ -882,8 +883,14 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 # image), which reports back to this run through Pipes (task_lane.py).
                 result = task_lane.run(context, job_id, lane, platform, extra)
             else:
-                result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
-                                              lambda argv, env: launch(argv, {**env, **extra}))
+                # A lane that reads a snapshot restored for this run alone gets its address; the restored copy is
+                # deleted when the run ends, however it ends (restored_database.py, root ADR-0664 §7).
+                rds = boto3.client("rds", region_name=platform["region"]) if restored_database.spec(lane) else None
+                with restored_database.lease(rds, platform, job_id, run_id, lane, context.log.info) as source:
+                    if source is not None:
+                        extra[f"{lane['env_prefix']}_SOURCE_DATABASE_URL"] = source
+                    result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
+                                                  lambda argv, env: launch(argv, {**env, **extra}))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A lane whose command ran and said it waits is materialized at its unchanged version, as every run whose
@@ -1302,6 +1309,20 @@ def release_sensor(loads, platform):
     return ask
 
 
+def restored_database_sweep(platform):
+    """Deletes, every hour, each restored database whose expiry passed (restored_database.sweep): one a run could not
+    delete because its task was killed. It requests no run; the code servers' role may describe the instances and
+    delete only the restored ones (infra/aws/code-servers.tf)."""
+    @sensor(name="restored_database_sweep", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=3600,
+            description="Deletes each database restored for a lane's run whose expiry passed (root ADR-0664 §7).")
+    def sweep(context):
+        import boto3
+
+        swept = restored_database.sweep(boto3.client("rds", region_name=platform["region"]), context.log.info)
+        yield SkipReason(f"swept {', '.join(swept)}" if swept else "no restored database past its expiry")
+    return sweep
+
+
 # The materialization metadata entry the publisher records of each table a run committed: the newest snapshot that
 # changed its rows (foundation_publisher_core lakehouse_data_commit::commit_line::SNAPSHOT_ID), the table's data version.
 SNAPSHOT_ID = "snapshot_id"
@@ -1462,6 +1483,8 @@ def definitions():
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
     if loads:
         sensors.append(release_sensor(loads, platform))
+    if any(restored_database.spec(lane) for lane in lanes.values()):
+        sensors.append(restored_database_sweep(platform))
     # Root ADR-0282 2026-12-11 addendum: the console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,

@@ -190,6 +190,7 @@ mod audit_digest;
 mod audit_import;
 mod audit_import_file;
 mod gongzzang_listing_import;
+mod gongzzang_member_import;
 mod intelligence_documents_load;
 mod legal_dong_code_snapshot_load;
 mod legal_dong_pairing_load;
@@ -433,6 +434,9 @@ enum Command {
     /// One-off (root ADR-0658 §9): the old Gongzzang's published listings into the listing store.
     #[command(name = "import-gongzzang-listings")]
     ImportGongzzangListings,
+    /// One-off (root ADR-0664 §7): the old Gongzzang's member tables, from a copy restored for the run.
+    #[command(name = "import-gongzzang-members")]
+    ImportGongzzangMembers,
     /// Root ADR-0658 §1: the listing store's versions into `silver.listing_version`.
     #[command(name = "run-listing-version-load")]
     RunListingVersionLoad,
@@ -1041,6 +1045,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::LoadRealEstateBrokerLookup => Box::pin(real_estate_broker_lookup_load::run()),
         Command::ImportGongzzangListings => Box::pin(gongzzang_listing_import::run()),
+        Command::ImportGongzzangMembers => Box::pin(gongzzang_member_import::run()),
         Command::RunListingVersionLoad => Box::pin(listing_version_load::run()),
         Command::ImportAuditEvents => Box::pin(audit_import::run()),
         Command::PrepareAuditDigest => Box::pin(audit_digest::prepare()),
