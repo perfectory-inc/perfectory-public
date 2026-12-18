@@ -92,6 +92,7 @@
   "max_row_bytes": 1048576,
   "silver_refresh": {
     "$comment": "AWS 레인 silver_refresh_building_permit_temporary_building 의 실행 값(root ADR-0169 §3, ADR-0402). 판은 장부가 정한다. 칸 0(관리허가대장PK)은 모든 행에 있지만 2,308,148 행에 1,361,608 값이라 행을 가르지 못해 mgmt_key 는 행 글자의 SHA-256 이다(row_key, ADR-0397). 허가 키는 permit_mgmt_key 로 남긴다. compare 가 main 의 현재 행과 키마다 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 231만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 2026-09 → 2026-10 은 새 행 13,694·사라진 행 4,024 이다.",
+    "lane": "building-permit-temporary-building",
     "table": "silver.building_permit_temporary_building",
     "roles": {
       "source": "hubgokr__building_permit_temporary_building"
