@@ -188,7 +188,6 @@ scripts/verify/cargo-verify.sh,259,true,ci,xtask,Verification script run by CI /
 scripts/verify/foundation-kafka-live.sh,136,true,ci,xtask,Verification script run by CI / cargo xtask verify
 scripts/verify/foundation-r2-lakehouse-live.sh,128,true,ci,xtask,Verification script run by CI / cargo xtask verify
 scripts/verify/frontend-test.sh,60,true,ci,xtask,Verification script run by CI / cargo xtask verify
-scripts/verify/integration.sh,117,true,ci,xtask,Verification script run by CI / cargo xtask verify
 tools/npm/advisory-fix-guards.sh,29,true,ci,xtask,npm advisory-fix automation invoked by a CI workflow
 tools/npm/open-advisory-fix-pr.sh,64,true,ci,xtask,npm advisory-fix automation invoked by a CI workflow
 tools/npm/prepare-advisory-fix.sh,77,true,ci,xtask,npm advisory-fix automation invoked by a CI workflow

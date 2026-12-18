@@ -1,6 +1,6 @@
 //! Disposable-Postgres proof for the administrative identity bridge.
 //!
-//! The migration is applied by `scripts/verify/integration.sh foundation`; this test is ignored
+//! The migration is applied by Foundation CI's postgres-integration job; this test is ignored
 //! during offline verification and runs when `DATABASE_URL` is supplied.
 
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::unwrap_used)]

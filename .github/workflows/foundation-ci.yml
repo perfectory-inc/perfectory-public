@@ -656,9 +656,8 @@ jobs:
           fi
           FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
 
-      # The integration test COMMAND is the single SSOT in xtask (ADR-0004), the
-      # same one `scripts/verify/integration.sh foundation` runs locally against a
-      # disposable DB. DATABASE_URL (set above) is the already-provisioned database.
+      # The integration test COMMAND is the single SSOT in xtask (ADR-0004).
+      # DATABASE_URL (set above) is the already-provisioned database.
       - name: Run ignored integration tests (xtask SSOT)
         working-directory: ${{ github.workspace }}
         env:

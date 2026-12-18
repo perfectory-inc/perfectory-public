@@ -532,8 +532,7 @@ const AREAS: &[Area] = &[
             },
         ],
         // Foundation's DB-backed reads tests (catalog_*_reads, …) are `#[ignore]`
-        // and need a migrated + seeded Postgres. scripts/verify/integration.sh
-        // provisions one locally; CI's postgres-integration job provides its own.
+        // and need a migrated + seeded Postgres: CI's postgres-integration job provides it.
         // The backends that the Postgres sweep used to run against nothing.
         live_lanes: &[
             // Enumerated rather than "everything ignored minus the others": an
@@ -1150,8 +1149,7 @@ fn repository_guard(log: &mut FailureLog) {
 /// Run an area's live-DB integration tests against an ALREADY-provisioned database
 /// — the ADR-0004 SSOT for the *command*, so it can't drift across CI and local.
 /// `verify` (offline, DB-less) skips these; the DB is supplied by the caller via
-/// `url_vars` (CI's service container, or `scripts/verify/integration.sh`'s
-/// disposable one). xtask refuses to run without them, so a DB-less invocation can
+/// `url_vars` (CI's service container). xtask refuses to run without them, so a DB-less invocation can
 /// never masquerade as a pass — closing the "locally green, only CI runs the DB
 /// tests" gap.
 /// Run one named live-resource lane: only the targets it declares, and only
@@ -1221,9 +1219,8 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
     );
 }
 
-/// Both callers of the bare form — `.github/workflows/foundation-ci.yml` and
-/// `scripts/verify/integration.sh` — provision a Postgres and nothing else, so
-/// the bare form means the Postgres lane.
+/// The caller of the bare form, `.github/workflows/foundation-ci.yml`, provisions a
+/// Postgres and nothing else, so the bare form means the Postgres lane.
 ///
 /// It used to mean `--workspace --all-features -- --ignored`, which also ran the
 /// R2, lakehouse and public-API tests in that Postgres-only job. Each

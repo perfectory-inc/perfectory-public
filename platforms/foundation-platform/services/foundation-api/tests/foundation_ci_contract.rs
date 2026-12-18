@@ -78,18 +78,12 @@ fn foundation_ci_takes_its_inputs_and_preflights_the_static_release_toolchain() 
             )
         })
         .collect();
-    for (input, why) in [
-        ("scripts/tiles/**", "the static-release toolchain installer"),
-        (
-            "scripts/verify/integration.sh",
-            "its disposable-DB integration provisioner",
-        ),
-    ] {
-        assert!(
-            foundation_inputs.iter().any(|glob| *glob == input),
-            "Foundation CI must take {why} ({input}) as an input"
-        );
-    }
+    assert!(
+        foundation_inputs
+            .iter()
+            .any(|glob| *glob == "scripts/tiles/**"),
+        "Foundation CI must take the static-release toolchain installer (scripts/tiles/**) as an input"
+    );
     require_all(
         &foundation_ci,
         &[
@@ -104,7 +98,6 @@ fn foundation_ci_takes_its_inputs_and_preflights_the_static_release_toolchain() 
 
 #[test]
 fn canonical_foundation_migrator_is_the_only_schema_executor() {
-    let integration = read("scripts/verify/integration.sh");
     let foundation_ci = read(".github/workflows/foundation-ci.yml");
     let migrator =
         read("platforms/foundation-platform/services/foundation-api/src/bin/foundation-migrate.rs");
@@ -120,27 +113,16 @@ fn canonical_foundation_migrator_is_the_only_schema_executor() {
         "Cargo must invalidate the embedded migrator when a migration file is added or removed"
     );
 
-    for (label, contents) in [
-        ("disposable integration harness", integration.as_str()),
-        ("Foundation CI", foundation_ci.as_str()),
-    ] {
-        assert!(
-            contents.contains(canonical),
-            "{label} must invoke the canonical embedded SQLx migrator"
-        );
-        for duplicated_ledger_knowledge in ["migration_files=", "migration_ledger="] {
-            assert!(
-                !contents.contains(duplicated_ledger_knowledge),
-                "{label} must leave embedded migration/ledger validation to SQLx in foundation-migrate: {duplicated_ledger_knowledge}"
-            );
-        }
-    }
     assert!(
-        !integration.contains("_sqlx_migrations"),
-        "the disposable integration harness must not inspect SQLx's private ledger table outside foundation-migrate"
+        foundation_ci.contains(canonical),
+        "Foundation CI must invoke the canonical embedded SQLx migrator"
     );
-
-    assert!(!integration.contains("PREPARE_SQL=("));
+    for duplicated_ledger_knowledge in ["migration_files=", "migration_ledger="] {
+        assert!(
+            !foundation_ci.contains(duplicated_ledger_knowledge),
+            "Foundation CI must leave embedded migration/ledger validation to SQLx in foundation-migrate: {duplicated_ledger_knowledge}"
+        );
+    }
     assert!(!foundation_ci.contains("cargo install sqlx-cli"));
     assert!(!foundation_ci.contains("sqlx migrate run"));
 
@@ -168,14 +150,9 @@ fn canonical_foundation_migrator_is_the_only_schema_executor() {
             !build_script.contains(&migration),
             "the Cargo invalidation guard must watch the migration directory, not pin {migration}"
         );
-        for (label, contents) in [
-            ("disposable integration harness", integration.as_str()),
-            ("Foundation CI", foundation_ci.as_str()),
-        ] {
-            assert!(
-                !contents.contains(&migration),
-                "{label} must discover migrations through foundation-migrate, not pin {migration}"
-            );
-        }
+        assert!(
+            !foundation_ci.contains(&migration),
+            "Foundation CI must discover migrations through foundation-migrate, not pin {migration}"
+        );
     }
 }

@@ -11,7 +11,7 @@
 //! everything would pass every assertion here.
 //!
 //! Most tests run inside a rolled-back transaction against the harness database
-//! (`scripts/verify/integration.sh foundation`). The backfill is the exception: it can only be
+//! (Foundation CI's postgres-integration job). The backfill is the exception: it can only be
 //! observed on a database that held parcels *before* the migration ran, so it takes a disposable
 //! database and applies the migrations in two passes.
 

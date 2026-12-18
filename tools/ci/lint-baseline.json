@@ -267,9 +267,6 @@
   "scripts/verify/cargo-verify.sh": {
    "SC2312": 4
   },
-  "scripts/verify/integration.sh": {
-   "SC2140": 2
-  },
   "tools/semgrep/rules/batch-containers.sh": {
    "SC2154": 1
   },

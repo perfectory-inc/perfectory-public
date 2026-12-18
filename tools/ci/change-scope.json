@@ -229,7 +229,6 @@
         "rust-toolchain.toml",
         "scripts/tiles/**",
         "scripts/ci/ci_time_budget.py",
-        "scripts/verify/integration.sh",
         ".github/workflows/foundation-ci.yml",
         "docs/adr/**",
         "docs/architecture/administrative-boundary-versioning.md",
