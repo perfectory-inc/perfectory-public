@@ -684,7 +684,7 @@
             "measure": "complexes of one export whose official area is not the sum of their parts' official areas",
             "mustBeLessOrEqualTo": 0,
             "unit": "complexes",
-            "reason": "Measured 2026-12-18 on ILIS's public list (1,481 complexes, sub_dan 0: 1,378, 1: 87, 2: 16): each of the 38 complexes with level-1 parts states exactly the sum of their areas, and the served index (gold snapshot 5815749345082223734) agrees on all 38. Any one off is a part under the wrong complex or a tree that changed, and both are worth a look."
+            "reason": "Measured 2026-12-18 on ILIS's public list (1,481 complexes, sub_dan 0: 1,378, 1: 87, 2: 16): each of the 38 complexes with level-1 parts states exactly the sum of their areas, and the served industrial-complex index agrees on all 38. Any one off is a part under the wrong complex or a tree that changed, and both are worth a look."
           }
         }
       }

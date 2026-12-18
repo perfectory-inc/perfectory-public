@@ -70,9 +70,7 @@ describe("pageOfComplexes", () => {
     const page = pageOfComplexes(index([whole, part, unstated]), DEFAULT_COMPLEX_FILTERS);
     expect(page.total).toBe(2);
     expect(page.complexes.map((c) => c.official_complex_code)).toEqual(["999910", "999912"]);
-    expect(page.sido_facet).toEqual([
-      { sido_code: "99", sido_name: "합성시도", complex_count: 2 },
-    ]);
+    expect(page.sido_facet).toEqual([{ sido_code: "99", sido_name: "합성시도", complex_count: 2 }]);
   });
 
   it("sorts by area, the unstated last", () => {

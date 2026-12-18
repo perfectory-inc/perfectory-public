@@ -207,6 +207,10 @@ fn the_unloaded_gold_columns_are_only_the_ones_with_no_canonical_home() {
     assert_eq!(
         gold_columns_not_loaded(),
         vec![
+            // ILIS's tree: the list and its counts read it from the edge index, not this catalog.
+            "hierarchy_level",
+            "parent_official_complex_code",
+            "parent_method",
             "calculated_area_sqm",
             "parcel_count",
             "boundary_object_key",
