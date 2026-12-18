@@ -744,7 +744,7 @@ impl Lane {
             let code = self.child(
                 &format!("export-{}-by-pnu-section-packs", self.lane.name()),
                 &env,
-                &log,
+                Some(&log),
             )?;
             if code == 0 {
                 std::fs::rename(&partial, summary)?;
@@ -811,11 +811,8 @@ impl Lane {
             (self.env("PNU_PREFIX"), sido.into()),
             (self.env("VERIFY_REPORT_PATH"), report.clone().into()),
         ];
-        let code = self.child(&subcommand, &env, &self.work.join("verify.log"))?;
-        print_tail(
-            &self.work.join("verify.log"),
-            if code == 0 { 3 } else { 20 },
-        );
+        // Its output is the run's log as it goes: a check that runs past its time shows where it was.
+        let code = self.child(&subcommand, &env, None)?;
         let bytes = std::fs::read(&report)
             .with_context(|| format!("{subcommand} wrote no report (exit {code})"))?;
         Ok(serde_json::from_slice(&bytes)?)
@@ -833,31 +830,33 @@ impl Lane {
     /// A step that must succeed, its log in the run's folder and its tail in the run's output.
     fn step(&self, subcommand: &str, env: &[(String, OsString)], name: &str) -> anyhow::Result<()> {
         let log = self.work.join(format!("{name}.log"));
-        let code = self.child(subcommand, env, &log)?;
+        let code = self.child(subcommand, env, Some(&log))?;
         print_tail(&log, if code == 0 { 3 } else { 20 });
         ensure!(code == 0, "{subcommand} failed (exit {code})");
         Ok(())
     }
 
     /// The running publisher's `subcommand` with `env` over this run's environment and the lane's
-    /// store driver, its output into `log`: its exit code. Every step starts here, so none runs
+    /// store driver, its output into `log` (none: this run's own output): its exit code. Every step starts here, so none runs
     /// without the driver. A step sees no Pipes bootstrap: only this command reports to Dagster.
     fn child(
         &self,
         subcommand: &str,
         env: &[(String, OsString)],
-        log: &Path,
+        log: Option<&Path>,
     ) -> anyhow::Result<i32> {
-        let file = File::create(log).with_context(|| format!("cannot write {}", log.display()))?;
         let mut command =
             Command::new(std::env::current_exe().context("cannot locate the running publisher")?);
         command
             .arg(subcommand)
             .envs(env.iter().map(|(name, value)| (name, value)))
             .env(&self.driver.0, &self.driver.1)
-            .stdin(Stdio::null())
-            .stdout(file.try_clone()?)
-            .stderr(file);
+            .stdin(Stdio::null());
+        if let Some(log) = log {
+            let file =
+                File::create(log).with_context(|| format!("cannot write {}", log.display()))?;
+            command.stdout(file.try_clone()?).stderr(file);
+        }
         for name in pipes::BOOTSTRAP_ENV {
             command.env_remove(name);
         }
