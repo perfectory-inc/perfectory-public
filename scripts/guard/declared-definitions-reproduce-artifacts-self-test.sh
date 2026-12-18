@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves declared-definitions-reproduce-artifacts.sh holds what it claims (root ADR-0418): the real
+# Proves `declared_definitions.py check` (run by verify_change.py generated, root ADR-0418) holds what it claims: the real
 # definitions pass; a generated artifact committed to git, a hand edit of one in the tree, an edge
 # that writes its own id (it is `<from>-to-<to>`), an id two definitions both hold, an order entry
 # no definition holds, an asset check on another group's asset, and a gateway binding a bucket the
@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-checker="$(pwd -P)/scripts/guard/declared-definitions-reproduce-artifacts.sh"
+checker="$(pwd -P)/scripts/catalog/declared_definitions.py"
 definitions="platforms/foundation-platform/definitions"
 inputs=(
   "scripts/catalog/declared_definitions.py"
@@ -108,12 +108,12 @@ PY
 fail() { echo "FAIL declared-definitions-reproduce-artifacts-self-test: $1" >&2; exit 1; }
 
 real="$(fixture real none)"
-if ! bash "$checker" "$real" >/dev/null 2>&1; then
+if ! py "$checker" check --root "$real" >/dev/null 2>&1; then
   fail "the real definitions are refused"
 fi
 for edit in tracked hand-edit edge-id twice stale-order foreign-check undeclared-bucket; do
   edited="$(fixture "$edit" "$edit")"
-  if bash "$checker" "$edited" >/dev/null 2>&1; then
+  if py "$checker" check --root "$edited" >/dev/null 2>&1; then
     fail "a fixture with edit '$edit' passed"
   fi
 done

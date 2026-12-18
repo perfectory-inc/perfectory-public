@@ -831,12 +831,6 @@
       {
         "name": "declared-definitions-reproduce-artifacts-self-test",
         "paths": [
-          "@declared-definitions-reproduce-artifacts"
-        ]
-      },
-      {
-        "name": "declared-definitions-reproduce-artifacts",
-        "paths": [
           "platforms/foundation-platform/definitions/**",
           "scripts/catalog/declared_definitions.py",
           "scripts/catalog/definition.v1.schema.json",

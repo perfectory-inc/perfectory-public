@@ -63,3 +63,11 @@ ADR-0415 1단계는 정의 형식과 생성기를 두고, PR 마다 "커밋된 �
 - **생성물을 커밋하고 `--check`**: ADR-0410·0415 가 기각했다. PR 들이 같은 파일에서 충돌한다.
 - **읽는 곳 200곳을 정의를 직접 읽게 고치기**: 같은 해석을 언어마다 다시 쓴다(R4 위반). 생성된 파일 하나를 모두가 읽는 것이 하나의 해석이다.
 - **Rust `build.rs` 로 생성**: 파이썬·셸·TS 의 읽는 곳이 cargo 를 거치지 않는다.
+
+## 덧붙임 2026-12-18 — 가드 대신 verify_change generated 가 검사한다 (SSOT 26)
+
+7번의 가드 스크립트(`scripts/guard/declared-definitions-reproduce-artifacts.sh`)를 지운다. 같은 검사
+(`declared_definitions.py check`: 생성물을 git 이 추적하지 않고, 이름 등록부 밖의 버킷 표기가 없고, 표 노드가 제 이름을
+쓰지 않는다)를 `scripts/ci/verify_change.py` 의 생성기 목록이 생성 바로 뒤에 돌린다. 그 목록은 노트북·pre-push 와 매
+push 에 전부 도는 docs 작업이 같이 쓰는 하나라, 가드의 경로 목록이 따로 있을 까닭이 없다. 자체 시험은 남아 검사 자체를
+부른다.
