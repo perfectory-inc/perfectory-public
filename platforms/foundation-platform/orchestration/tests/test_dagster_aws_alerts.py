@@ -473,9 +473,10 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
 
         findings, key = self.alerts.findings, AssetKey(["collect", "x_bake"])
-        # A held first 시도 (first_sido_held is blocking: a run that reports none fails, findings.py).
+        # A held first 시도 and a held verified 시도: a bare asset that reports a check of none fails its run (a lane's
+        # in_selection reports such a check unjudged).
         found = {"gold_snapshot": "900", "served_snapshot": "900", "heads_warmed": 0, "heads_unwarmed": 0,
-                 "first_sido": {"held": True}}
+                 "first_sido": {"held": True}, "served_vs_gold": {"held": True}}
 
         @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key, findings.COMMAND))
         def lane():
