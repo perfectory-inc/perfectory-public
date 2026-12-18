@@ -214,8 +214,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         for name, lane in lanes().items():
             # A load lane may write tables only (W121: the lineage stewardship lane), and so may a beat lane the catalog
             # grants a table to write (W135: the map-edit folds append to their ledger); a collector writes objects.
-            # A lane a person alone starts (started_by hand: the old members' schema, read off a restored copy) writes nothing.
-            if lane.get("started_by") not in ("inputs", "hand") and not declaration["lanes"].get(name, {}).get("write"):
+            if lane.get("started_by") != "inputs" and not declaration["lanes"].get(name, {}).get("write"):
                 self.assertTrue(lane["write_prefixes"], f"{name} has no write prefix")
             deltas = {f"control/media_index/{table.replace('.', '/')}/"
                       for table in declaration["lanes"].get(name, {}).get("write", [])}
