@@ -375,7 +375,7 @@ Python 자산이 저마다 들고 있어서 생긴다. 이 표가 관심사마�
 | 7 | 스키마 변화 | **4 곳**: `lakehouse_catalog_reconcile.rs`(선언 → 카탈로그 조정), 호스트 Spark `lakehouse_schema_migrate.py`, `infra/aws-lakekeeper/probes/probe.py`, CI `scripts/ci/lakekeeper-migration-check.py`. 공개 스키마 레지스트리는 주제마다 revision 하나(옛 revision 공존 court_auction 11 등을 접음, 쓸 때 렌더러 한 곳에서 검증, 루트 ADR-0336 2026-12-15 덧붙임) | Iceberg 스키마 진화를 REST 커밋의 `add-schema`·`set-current-schema` 로, 조정기 하나가(https://iceberg.apache.org/spec/#schema-evolution) | W134d (레지스트리는 W134c) | 진행 중 |
 | 8 | Spot 재시작이 준비를 다시 함 | `commits: at_end` 인 작업이 있다(수는 `definitions/*.definition.json` 의 `commits` 를 센다 — 이 표에 베끼지 않는다). 스풀 **4 곳**: `kind_versions_spool_store.rs`(#2384), 수집 `content_spool.rs`, `floor_scratch`, `serving_scratch.rs` | 파티션(시도)마다 Iceberg 커밋 + Dagster run 재시도·실패 지점부터 재실행(https://docs.dagster.io/deployment/execution/run-retries) | W136 (Spot, 정리 원장 2026-12-11 두 줄), W129 (#2384 끝) | 판 빌드 스풀은 끝. at_end 38 개는 AWS 이전 뒤 |
 | 9 | 재시도가 결정적 실패도 되풀이 | **1 곳**(Dagster 정의의 collector 재시도 정책)이 모든 실패를 같게 재시도: 실거래 판 빌드가 같은 오류로 5 회 × 27 분(정리 원장 2026-12-11) | Dagster `RetryPolicy` + `Failure(allow_retries=False)`(https://docs.dagster.io/guides/build/ops/op-retries) | **없음** → 제안 W144 | 열림 |
-| 10 | 법정동 코드 변경 따라가기 | `changed_codes` 를 부르는 구현 파일 **47 개**(ADR-0329 §3 뷰를 레인마다 붙임) | 해석기 하나에서 한 번(ADR-0646 의 PNU 해석기와 같은 자리) | **없음** → 제안 W129 | 열림 |
+| 10 | 법정동 코드 변경 따라가기 | 2026-12-18 `adfd7c3f7` 에서 다시 잼: Python `views.changed_codes` 를 부르는 구현은 **0**(정의와 시험만, 25 번 Python 삭제 때 함께 지움). Rust 는 놓기 **1 곳**(해석기 `place_identity_stage`, `CODE_VERSION`), 따라가기 기록 **1 곳**(`data_go_kr_file_data_stage::follow_record`·`last_followed`, 법원경매 적재도 씀), 코드 변경으로 움직일 행 고르기 **2 곳**(`courtauction_silver_stage::follow_rows`, `data_go_kr_file_data_stage::follow_read`). Gold 는 빌드마다 `kind_versions_stage` 의 renumbering 이 현재 코드로 옮긴다 | 해석기 하나에서 한 번(ADR-0646 의 PNU 해석기와 같은 자리) | 스레드 1 (W129) | 놓기·기록은 끝. 고르기 둘을 접으면 두 Silver 레인의 코드 판이 움직여 전체 재도출이 돌므로 1 월 승인 목록 때 함께 본다 |
 | 11 | 실행마다 표 전체를 다시 씀 | 아파트 가격 Silver 실행마다 13.7 GB, 단위 면적 21.1 GB(W121g 대기열) | 바뀐 키만 덧붙이는 공용 층([ADR-0564](../adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md)) | W121g | 대기 |
 | 12 | 공급자 속도·런타임 설정·DuckDB 설정 | 각 **1 곳**: `foundation-provider-pace`(ADR-0629), `settings::required`(ADR-0410 R1), `duckdb_parquet_stage` + Semgrep | 같은 부품 유지 | — | 끝(설정의 남은 크레이트는 정리 원장) |
 | 13 | 실행 계보 (Dagster/DuckDB run) | 0 곳(ADR-0565 §7 미구현, 선언 계보만) | Dagster 자산 계보 | **없음** → 정리 원장 줄(이전·0646 을 막지 않음) | 미착수 |
@@ -394,7 +394,7 @@ Python 자산이 저마다 들고 있어서 생긴다. 이 표가 관심사마�
 (`gold.real_transaction_region_stats`, 시범 2 절과 같은 입력)로, (a) 는 시범의 열세 실행을 되풀이하고 (b) 는 Lakekeeper(v0.15.1, 뷰 지원) 위에서
 가상 환경 바꾸기와 `table_diff` 가 2·4 번을 대신하는지 잰다.
 
-**주인 없는 관심사(착수하지 않음, 제안만).** 9 재시도 분류 → W144(풀·순서와 같은 run 제어 자리), 10 법정동 따라가기 → W129(ADR-0646 해석기),
+**주인 없는 관심사(착수하지 않음, 제안만).** 9 재시도 분류 → W144(풀·순서와 같은 run 제어 자리),
 13 실행 계보 → 주인 없이 정리 원장 줄.
 
 ### 13. 호스트 은퇴 마감 — 2026-12-28 (W136)
