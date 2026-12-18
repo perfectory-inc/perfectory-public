@@ -23,12 +23,9 @@ intelligence-platform/
 └── schemas/                    이벤트 스키마
 ```
 
-문서 지도: [Intelligence docs](./docs/README.md) ·
-[전체 문서 색인 생성 안내](../../docs/README.md)
-
 이 Rust workspace가 API·검증·출처·멱등성·outbox 상태·adapter·Foundation Platform 제출을
 포함한 플랫폼 경계의 **정본 구현**입니다. 이전 Python prototype은 2026-07-08에 폐기되었고
-(`docs/adr/0001-canonical-implementation-rust.md`), 더 이상 배포 대상이나 계약 참고 집합에
+(`ITP-ADR-0001`), 더 이상 배포 대상이나 계약 참고 집합에
 포함되지 않습니다. Foundation Platform wire 계약은 이 영역과 `schemas/`에서만 정의합니다.
 
 ## 구성
@@ -69,7 +66,7 @@ intelligence-platform/
 ### 인바운드 인증(fail-closed)
 
 loopback이 아닌 주소에 bind하려면 `INTELLIGENCE_INBOUND_AUTH_MODE=identity`가 필수다. 그 밖의 모드로
-non-loopback에 bind하면 프로세스는 시작하지 않는다([루트 ADR-0216](../../docs/adr/0216-intelligence-callers-are-identity-workloads-decided-by-identity.md)).
+non-loopback에 bind하면 프로세스는 시작하지 않는다(루트 ADR-0216).
 
 - `identity`(운영): 호출자는 Identity 가 발급한 workload token 을 Bearer 로 보낸다. 보호 경로마다 필요한 동작을
   Identity `POST /identity/v1/policy/decisions` 에 묻고, 허용된 principal 만 통과한다. 호출자가 누구인지와
@@ -274,7 +271,7 @@ MODEL_RUNTIME_REASONING_EFFORT=none
 ```
 
 로컬 예시 profile은 `config/local-ollama.env.example`에 있고, 기본 모델 값은 그 파일이 정본이다
-(선택 근거: [Intelligence ADR-0006](./docs/adr/0006-default-model-follows-measured-accuracy.md)).
+(선택 근거: Intelligence ADR-0006).
 Load it through the deployment environment or secret/config mechanism; it is
 configuration data, not an executable production wrapper. Any
 non-loopback bind requires `INTELLIGENCE_INBOUND_AUTH_MODE=identity`; see

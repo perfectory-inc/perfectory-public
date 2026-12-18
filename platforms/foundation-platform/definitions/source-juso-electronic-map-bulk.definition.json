@@ -27,7 +27,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/juso-electronic-map.contract.json",
-        "docs/adr/0475-the-juso-electronic-map-is-collected-every-day-from-the-official-daily-change-linkage-with-one-approval-key.md"
+        "ADR-0475"
       ],
       "surface_kind": "scheduler"
     },
@@ -39,8 +39,8 @@
       "status": "planned",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0355-the-building-hub-juso-map-and-other-bulk-sources-are-judged-one-by-one-and-connected-in-order.md",
-        "docs/adr/0475-the-juso-electronic-map-is-collected-every-day-from-the-official-daily-change-linkage-with-one-approval-key.md",
+        "ADR-0355",
+        "ADR-0475",
         "platforms/foundation-platform/infra/lakehouse/contracts/juso-electronic-map.contract.json"
       ],
       "endpoint_catalog_group": "juso_electronic_map_bulk",

@@ -1,7 +1,7 @@
 {
   "schema_version": "gongzzang.platform_integration.exception_policy.v1",
   "platform_naming": {
-    "decision_source": "docs/adr/0048-horizontal-platform-redefinition.md",
+    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",

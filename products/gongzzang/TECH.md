@@ -12,36 +12,35 @@
 
 | 영역 | 선택 | 결정 근거 |
 |------|------|---------|
-| 백엔드 언어 | **Rust** (`tools/technology-versions.contract.json` 의 `rust_toolchain`) | 모노레포 루트 `rust-toolchain.toml` 단일 기준 → [docs/adr/0001-language-rust-ts.md](./docs/adr/0001-language-rust-ts.md) |
-| 프론트엔드 | **Next.js 16 + React 19 + TypeScript 5.9.3** | 실제 workspace manifest 기준 → [docs/adr/0003-frontend-nextjs-react19.md](./docs/adr/0003-frontend-nextjs-react19.md) |
-| DB | **PostgreSQL 17 + PostGIS** | → [docs/adr/0004-db-postgres-postgis.md](./docs/adr/0004-db-postgres-postgis.md) |
+| 백엔드 언어 | **Rust** (`tools/technology-versions.contract.json` 의 `rust_toolchain`) | 모노레포 루트 `rust-toolchain.toml` 단일 기준 → GZ-ADR-0001 |
+| 프론트엔드 | **Next.js 16 + React 19 + TypeScript 5.9.3** | 실제 workspace manifest 기준 → GZ-ADR-0003 |
+| DB | **PostgreSQL 17 + PostGIS** | → GZ-ADR-0004 |
 | HTTP 서버 | **Axum** + tokio | ADR-0001 |
 | ORM/SQL | **SQLx** (compile-time SQL 검증) | ADR-0001 |
 | 지도 | **Naver Maps SDK** (한국어/한국 시장) | ADR-0003 |
-| 인증 IdP | **Zitadel** (Go, API-first, 가벼움) | → [docs/adr/0005-auth-zitadel.md](./docs/adr/0005-auth-zitadel.md) |
-| API 계약 | **REST + OpenAPI 3.1** (utoipa + openapi-typescript) | → [docs/adr/0006-api-rest-openapi.md](./docs/adr/0006-api-rest-openapi.md) |
-| 캐시 | **moka (L1) + Valkey (L2)** | → [docs/adr/0007-cache-moka-valkey.md](./docs/adr/0007-cache-moka-valkey.md) |
+| 인증 IdP | **Zitadel** (Go, API-first, 가벼움) | → GZ-ADR-0005 |
+| API 계약 | **REST + OpenAPI 3.1** (utoipa + openapi-typescript) | → GZ-ADR-0006 |
+| 캐시 | **moka (L1) + Valkey (L2)** | → GZ-ADR-0007 |
 | 검색 | **PostgreSQL FTS** (Phase 1) → **Meilisearch** (Phase 3) | (작성 예정) |
-| 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | → [docs/adr/0011-embedding-gemini-pgvector.md](./docs/adr/0011-embedding-gemini-pgvector.md) |
-| 모노레포 | **Cargo workspace + pnpm + Turborepo** | → [docs/adr/0002-monorepo-cargo-pnpm-turbo.md](./docs/adr/0002-monorepo-cargo-pnpm-turbo.md) |
+| 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | → GZ-ADR-0011 |
+| 모노레포 | **Cargo workspace + pnpm + Turborepo** | → GZ-ADR-0002 |
 | 코드 스타일 | **Biome v2.4** (단독, 보안은 Semgrep+Snyk+gitleaks) | (작성 예정) |
-| 관측성 | **Grafana + Prometheus + Loki + Tempo + Sentry + OTel** | → [docs/adr/0008-observability-grafana-otel-sentry.md](./docs/adr/0008-observability-grafana-otel-sentry.md) |
-| 본인인증 | **NICE 평가정보** (도입 시점은 sub-project 3) | → [docs/data-sources/nice-identity.md](./docs/data-sources/nice-identity.md) |
+| 관측성 | **Grafana + Prometheus + Loki + Tempo + Sentry + OTel** | → GZ-ADR-0008 |
+| 본인인증 | **NICE 평가정보** (도입 시점은 sub-project 3) | |
 
 ---
 
 ## 2. 데이터 소스 (SSOT)
 
-V-World·data.go.kr Catalog 원천은 Foundation Platform 이 소유하고 공짱은 그 계약으로만 소비한다. 공짱이
-직접 부르는 원천과 에이전트 전용 MCP 의 구분은 [데이터 원천 README](./docs/data-sources/README.md).
+V-World·data.go.kr Catalog 원천은 Foundation Platform 이 소유하고 공짱은 그 계약으로만 소비한다.
 
-| 소스 | 운영 기관 | 진입점 | 문서 |
-|------|----------|-------|------|
-| V-World | 공간정보산업진흥원 | api.vworld.kr (REST/WMS/WFS) | [docs/data-sources/v-world.md](./docs/data-sources/v-world.md) |
-| 법제처 | 법제처 | open.law.go.kr Open API | [docs/data-sources/korean-law.md](./docs/data-sources/korean-law.md) |
-| 공공데이터포털 | 행정안전부 | data.go.kr REST | [docs/data-sources/data-go-kr.md](./docs/data-sources/data-go-kr.md) |
-| NICE 본인인증 | NICE 평가정보 | (CP 등록 후) | [docs/data-sources/nice-identity.md](./docs/data-sources/nice-identity.md) |
-| Naver Maps | 네이버 클라우드 | maps.apigw.ntruss.com | [docs/data-sources/naver-maps.md](./docs/data-sources/naver-maps.md) |
+| 소스 | 운영 기관 | 진입점 |
+|------|----------|-------|
+| V-World | 공간정보산업진흥원 | api.vworld.kr (REST/WMS/WFS) |
+| 법제처 | 법제처 | open.law.go.kr Open API |
+| 공공데이터포털 | 행정안전부 | data.go.kr REST |
+| NICE 본인인증 | NICE 평가정보 | (CP 등록 후) |
+| Naver Maps | 네이버 클라우드 | maps.apigw.ntruss.com |
 
 ---
 
@@ -119,9 +118,7 @@ crates/gongzzang-persistence → crates/{*-domain, shared-kernel, api-types} (po
 | 비즈니스 규칙 | `crates/*-domain` Rust 코드 | 테스트, 문서 |
 | API 계약 | Rust + utoipa | `openapi.json` (자동), TS 타입 (자동) |
 | DB 스키마 | `db/migration/V*.sql` | Rust 타입 (sqlx 자동) |
-| 도메인 용어 | `docs/glossary.md` | 모든 코드/UI/문서 |
-
-상세: → [docs/ssot-matrix.md](./docs/ssot-matrix.md) (작성 예정)
+| 도메인 용어 | 루트 `GLOSSARY.md` | 모든 코드/UI/문서 |
 
 ---
 
@@ -138,8 +135,6 @@ crates/gongzzang-persistence → crates/{*-domain, shared-kernel, api-types} (po
 | Compute/DB | instance profile, 실행 시간, 가용성 수준 |
 | 외부 API | billable calls, 현재 단가, 포함 quota |
 
-상세 산정식과 운영 가드: → [docs/cost/](./docs/cost/README.md)
-
 ---
 
 ## 7. 환경 변수
@@ -155,4 +150,3 @@ crates/gongzzang-persistence → crates/{*-domain, shared-kernel, api-types} (po
 - **SOC 2** Type II: B2B 진출 시 (Phase 4+)
 - **공공데이터 라이선스**: 각 데이터셋별 이용허락범위 자동 검증
 
-상세: → [docs/compliance/](./docs/compliance/README.md) (작성 예정)

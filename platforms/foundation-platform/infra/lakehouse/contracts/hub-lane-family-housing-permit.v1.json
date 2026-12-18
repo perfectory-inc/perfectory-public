@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "$comment": "건축HUB 주택인허가 대용량 파일의 계열 레인(루트 ADR-0551). 항목 하나가 Silver 레인 하나다: id 가 레인·systemd 인스턴스, hubgokr__<id> 가 Bronze 원천, silver.<id> 가 표, export-<id>-silver-handoff 가 내보내기다. 표 계약·원천 계약은 lakehouse-domain hub_lane_family 가, 작업·그래프는 scripts/catalog/declared_definitions.py 가 이 파일에서 짓는다.",
-  "decision": "docs/adr/0551-a-hub-bulk-file-becomes-a-silver-lane-by-one-contract-entry.md",
+  "decision": "ADR-0551",
   "field_layout_authority": "공공데이터포털 국토교통부_건축HUB_주택인허가정보 서비스(data.go.kr 15136560, HsPmsHubService)의 작업별 응답 항목와 2026-10 판 실측의 교차 확인. 대용량 파일은 PK 들·대지위치·(PK 와 특수지명 사이 항목)·지번 다섯·특수지명·블록·로트 순이고 나머지는 명세 순서다(ADR-0551 §3).",
   "measured_at_utc": "2026-11-12",
   "defaults": {

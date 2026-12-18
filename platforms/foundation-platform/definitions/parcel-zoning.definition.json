@@ -215,7 +215,7 @@
         "revision": 1,
         "schema_version": "foundation-platform.parcel_zoning_by_pnu.v1",
         "legacy": true,
-        "decision": "docs/adr/0083-a-parcel-learns-its-zoning-from-the-land-use-ledger.md",
+        "decision": "ADR-0083",
         "reason": "the first served document: the parcel panel's zonings section, the Gold JSON column as written"
       },
       "consumers": [

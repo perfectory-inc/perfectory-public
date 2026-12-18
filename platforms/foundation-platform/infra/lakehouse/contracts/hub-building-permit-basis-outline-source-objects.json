@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "decision": "docs/adr/0356-building-permits-land-in-silver-as-the-life-of-a-building.md",
+  "decision": "ADR-0356",
   "source": "bronze/source=hubgokr__building_permit_basis_outline",
   "measured_at_utc": "2026-10-30",
   "dataset_series": "mart_kcy_01",

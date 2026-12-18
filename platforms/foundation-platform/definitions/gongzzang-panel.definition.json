@@ -87,7 +87,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "docs/adr/0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md"
+        "ADR-0113"
       ],
       "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다(루트 ADR-0113 8항)."
     },
@@ -97,7 +97,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "docs/adr/0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md"
+        "ADR-0113"
       ],
       "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다(루트 ADR-0113 8항)."
     },
@@ -107,7 +107,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "docs/adr/0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md"
+        "ADR-0113"
       ],
       "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다(루트 ADR-0113 8항)."
     }

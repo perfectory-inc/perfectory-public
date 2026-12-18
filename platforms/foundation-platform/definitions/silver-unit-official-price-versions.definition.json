@@ -11,8 +11,8 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0101-unit-prices-preserve-every-reference-date.md",
-        "docs/adr/0317-unit-price-vintages-are-stored-as-versions-and-any-vintage-is-rebuilt-exactly.md",
+        "ADR-0101",
+        "ADR-0317",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
       ],
@@ -27,7 +27,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "docs/adr/0317-unit-price-vintages-are-stored-as-versions-and-any-vintage-is-rebuilt-exactly.md"
+        "ADR-0317"
       ]
     }
   ],

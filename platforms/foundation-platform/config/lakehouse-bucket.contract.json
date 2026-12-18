@@ -1,6 +1,6 @@
 {
   "schema_version": "foundation-platform.lakehouse_bucket.v1",
-  "decision": "docs/adr/0634-a-photo-is-resized-at-the-edge-when-it-is-viewed-from-its-stored-original-and-no-rendition-ladder-is-made.md",
+  "decision": "ADR-0634",
   "$comment": "The lakehouse bucket's lifecycle list as code (root ADR-0634 §8, coordinator 2026-12-02): infra/lakehouse-bucket applies this whole list, and nothing else writes the bucket's lifecycle (semgrep one-writer-of-the-lakehouse-lifecycle). Cloudflare's lifecycle API takes the list whole, so a rule missing here is a rule deleted at the next apply. The bucket's name is the R2 connection contract's (connections.lakehouse FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET). Seeded on 2026-12-02 from the bucket's own list, read once (5 rules; the coordinator's read-only GET), then the photo ladders' rule added. scripts/ops/r2_move.py expire and expired add and remove their area moves' rules here (root ADR-0626 §6-2, its 2026-12-02 addendum).",
   "lifecycle": {
     "rules": [

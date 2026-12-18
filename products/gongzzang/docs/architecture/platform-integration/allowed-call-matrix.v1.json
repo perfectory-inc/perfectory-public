@@ -1,7 +1,7 @@
 {
   "schema_version": "gongzzang.platform_integration.allowed_call_matrix.v1",
   "platform_naming": {
-    "decision_source": "docs/adr/0048-horizontal-platform-redefinition.md",
+    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
@@ -26,7 +26,7 @@
       ],
       "traffic_policy_id": "gongzzang_api_to_foundation_catalog",
       "service_auth_policy_id": "gongzzang_api_to_foundation_api",
-      "decision_reference": "docs/adr/0034-catalog-ownership-handover-to-foundation-platform.md",
+      "decision_reference": "GZ-ADR-0034",
       "required_controls": [
         "zitadel_workload_bearer_token_file",
         "timeout",
@@ -46,7 +46,7 @@
       "protocol": "https",
       "methods": ["GET"],
       "allowed_surfaces": ["foundation-platform-catalog-read-api"],
-      "decision_reference": "docs/adr/0030-three-service-architecture.md",
+      "decision_reference": "GZ-ADR-0030",
       "required_controls": ["not_yet_launched"]
     },
     {
@@ -68,7 +68,7 @@
         "GET /internal/lakehouse/assets/{qualified_name}/active"
       ],
       "service_auth_policy_id": "gongzzang_outbox_publisher_to_foundation_api",
-      "decision_reference": "docs/adr/0039-service-owned-lakehouse-registry-integration.md",
+      "decision_reference": "GZ-ADR-0039",
       "required_controls": [
         "zitadel_workload_bearer_token_file",
         "default_deny_authorization",

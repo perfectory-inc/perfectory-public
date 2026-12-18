@@ -10,7 +10,6 @@
       "owner": "foundation-platform",
       "title": "산업단지 Gold 포인터 발행",
       "description": "원천·파일·Gold 포인터·outbox 이벤트를 함께 발행한다.",
-      "runbook_ref": "platforms/foundation-platform/docs/runbooks/iceberg-snapshot-rollback.md",
       "evidence_refs": [
         "foundation-outbox-publisher publish-industrial-complex-gold-pointer"
       ],

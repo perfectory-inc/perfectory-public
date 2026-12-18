@@ -29,7 +29,7 @@
     "0013": "파산자산"
   },
   "item_list": {
-    "$comment": "물건목록 (data.go.kr 15157207). Only open rounds are listed: an item condition (cltrMngNo, pbctCdtnNo) leaves the list when its bidding ends, so a key absent from a complete pass is a closed round and is asked once at item_bid_result. A pass is complete only when every (prptDivCd, pvctTrgtYn) combination was read to its last page; an incomplete pass lands in Bronze but marks nothing removed. Every 3 hours, not every hour, because a full pass is about 8.8 MB gzipped and Bronze only grows: hourly would pass the owner's storage budget (perfectory-ops cost record), while the quota would allow it.",
+    "$comment": "물건목록 (data.go.kr 15157207). Only open rounds are listed: an item condition (cltrMngNo, pbctCdtnNo) leaves the list when its bidding ends, so a key absent from a complete pass is a closed round and is asked once at item_bid_result. A pass is complete only when every (prptDivCd, pvctTrgtYn) combination was read to its last page; an incomplete pass lands in Bronze but marks nothing removed. Every 3 hours, not every hour, because a full pass is about 8.8 MB gzipped and Bronze only grows: hourly would pass the owner's storage budget, while the quota would allow it.",
     "dataset_slug": "onbid_real_estate_item",
     "operation": "getRlstCltrList2",
     "path": "/OnbidRlstListSrvc2/getRlstCltrList2",

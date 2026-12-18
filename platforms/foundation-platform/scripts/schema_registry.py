@@ -62,6 +62,8 @@ TYPES = frozenset({"object", "array", "string", "integer", "number", "boolean", 
 HOST_LANES = ("parcel", "building")
 HOST_SCHEMAS = pathlib.Path("crates/publisher/foundation-publisher-core/src/host_document_schemas.rs")
 PATH = re.compile(r"^[a-z_][a-z0-9_]*(\[\])?(\.[a-z_][a-z0-9_]*(\[\])?)*$")
+# A decision is named by its id: the root ADR-NNNN or a frozen area sequence (GZ-ADR-NNNN, FP-ADR-NNNN ...).
+DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
 # Files that may spell a registered subject's wire string: the registry, the records it was
 # translated from, generated code, tests, documents. Anywhere else it is a hand-written version list.
 WIRE_STRING_ALLOWED = (
@@ -258,8 +260,8 @@ def check_subject(platform: pathlib.Path, entry: dict[str, Any], connections: di
     if not isinstance(aliases, list) or any(not isinstance(a, str) or not a.startswith(f"{subject}.v") for a in aliases) \
             or len(set(aliases)) != len(aliases) or set(aliases) & {canonical(subject, major), revision["schema_version"]}:
         fail(f"{label}: aliases are the other {subject}.v<n> strings documents were served under, each once")
-    if not (revision.get("decision") or "").startswith("docs/adr/") or not (revision.get("reason") or "").strip():
-        fail(f"{label}: names no decision (docs/adr/...) and reason")
+    if not DECISION_ID.fullmatch(revision.get("decision") or "") or not (revision.get("reason") or "").strip():
+        fail(f"{label}: names no decision (ADR-NNNN) and reason")
     path = platform / schema_file(subject, revision)
     if not path.is_file():
         return out + [f"{subject}: {label}: no schema file {schema_file(subject, revision)}"]

@@ -1,7 +1,7 @@
 {
   "$comment": "Root ADR-0170. Provider agent packages an image installs: where the bytes come from and which bytes they must be, stated once. It lives in the area's config, not tools/technology-versions.contract.json, because a release carries only this subtree and scripts/ops/raon-large-files.sh reads the pin at run time to pass it to the Dockerfiles as build arguments (RAON_DEB_URL, RAON_DEB_SHA256, which have no defaults); the build checks the downloaded bytes against the sha256 before installing them. orchestration/tests/test_raon_large_files_command.py refuses a second file that restates the URL or the checksum. host_install_forbidden names what the package leaves on a host when it is installed there directly, which the lane refuses (root ADR-0394).",
   "schema_version": 1,
-  "decision": "docs/adr/0170-large-vworld-files-come-through-the-raon-agent-on-the-data-host.md",
+  "decision": "ADR-0170",
   "packages": {
     "raonk-2018": {
       "version": "2018.2.8",
@@ -14,7 +14,7 @@
         "paths": [
           "/opt/raonk-2018"
         ],
-        "why": "The agent runs only inside the raon-batch image (ADR-0170 §5). The vendor package installed on the data host itself (July 2026, by hand) puts world-writable scripts under /opt/raonk-2018 that root's cron runs every minute, so any local account could become root; and every minute it starts the GUI agent 12 times without a display (2026-11-03 measured: 17,281 apparmor userns_create audits and about 34,560 su-l session lines a day). scripts/ops/raon-large-files.sh refuses a host where any of these paths exists; docs/runbooks/vworld-dataset-file-bronze-ingest.md has the owner's purge (root ADR-0394)."
+        "why": "The agent runs only inside the raon-batch image (ADR-0170 §5). The vendor package installed on the data host itself (July 2026, by hand) puts world-writable scripts under /opt/raonk-2018 that root's cron runs every minute, so any local account could become root; and every minute it starts the GUI agent 12 times without a display (2026-11-03 measured: 17,281 apparmor userns_create audits and about 34,560 su-l session lines a day). scripts/ops/raon-large-files.sh refuses a host where any of these paths exists (root ADR-0394)."
       }
     }
   }

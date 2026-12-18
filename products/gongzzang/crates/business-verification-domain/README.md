@@ -12,7 +12,7 @@ last_reviewed: 2026-11-05
 ## 책임
 
 - `business_verification_queue` 테이블(`migrations/20260719000105_operations_tables.sql`)에 대응하는 Aggregate를 정의해요.
-  사업자 인증의 유일한 출처는 이 큐예요 ([루트 ADR-0258](../../../../docs/adr/0258-gongzzang-business-verification-lives-only-in-its-queue-with-an-append-only-history.md)).
+  사업자 인증의 유일한 출처는 이 큐예요 (루트 ADR-0258).
 - **5-status workflow** — `pending` → `approved`/`rejected`/`needs_more_info`,
   `needs_more_info` → `pending` (재제출), `approved` → `revoked` (승인 취소).
 - **24h SLA** — `submitted_at + 24h` 로 `sla_due_at` 자동 계산.

@@ -1,7 +1,7 @@
 {
   "schema_version": "gongzzang.platform_integration.operations_policy.v1",
   "platform_naming": {
-    "decision_source": "docs/adr/0048-horizontal-platform-redefinition.md",
+    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
@@ -36,22 +36,19 @@
       "p95_latency_ms": 300,
       "p99_latency_ms": 1000,
       "timeout_ms": 5000,
-      "alert_policy": "foundation_platform_catalog_read_slo_burn",
-      "runbook": "docs/runbooks/foundation-platform-integration-operations.md"
+      "alert_policy": "foundation_platform_catalog_read_slo_burn"
     }
   ],
   "alerts": [
     {
       "id": "foundation_platform_catalog_read_slo_burn",
       "signal": "latency_or_error_budget_burn",
-      "severity": "page",
-      "runbook": "docs/runbooks/foundation-platform-integration-operations.md"
+      "severity": "page"
     },
     {
       "id": "foundation_platform_catalog_circuit_open",
       "signal": "circuit_breaker_open",
-      "severity": "page",
-      "runbook": "docs/runbooks/foundation-platform-integration-operations.md"
+      "severity": "page"
     }
   ],
   "load_fault_tests": [

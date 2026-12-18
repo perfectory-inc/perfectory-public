@@ -4,7 +4,7 @@
   "measured_at_utc": "2026-09-08",
   "dataset_series": "mart_djy_09",
   "how_measured": "코디네이터의 R2 전국 ZIP 5개 목록·크기와 최신 ZIP 부분 해제 표본 실측으로 확인했다.",
-  "field_layout_authority": "docs/catalog/building-register-field-mapping.v1.draft.md의 mart_djy_09와 코디네이터 부분 해제 표본 교차 확인",
+  "field_layout_authority": "건축물대장 필드 매핑 초안의 mart_djy_09와 코디네이터 부분 해제 표본 교차 확인",
   "unmapped_columns": "이름을 부여하지 않은 칸은 의미를 추정하지 않고 raw_columns의 원래 index로만 보존한다.",
   "load_granularity": "national",
   "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다(root ADR-0169 §2). 판을 고치는 PR 은 없다.",

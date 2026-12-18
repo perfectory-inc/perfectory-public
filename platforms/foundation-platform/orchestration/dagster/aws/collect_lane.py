@@ -864,7 +864,7 @@ def vended(client, function, job_id, run_id):
     if "refused" in answer:
         raise RunFailed(f"the vendor refused {job_id}: {answer['refused']}")
     if "inert" in answer:
-        raise NotReady(f"the vendor's secret {answer['inert']} has no value yet (docs/runbooks/aws-platform.md)")
+        raise NotReady(f"the vendor's secret {answer['inert']} has no value yet")
     return answer
 
 
@@ -905,7 +905,7 @@ def source_keys(client, platform, lane):
         except client.exceptions.ResourceNotFoundException:
             value = ""
         if not value:
-            raise NotReady(f"the source key slot {slot} has no value yet (docs/runbooks/aws-platform.md)")
+            raise NotReady(f"the source key slot {slot} has no value yet")
         if name not in fields:
             found[name] = value
             continue
@@ -914,11 +914,10 @@ def source_keys(client, platform, lane):
         except (binascii.Error, UnicodeDecodeError, ValueError):
             values = None
         if not isinstance(values, dict):
-            raise NotReady(f"the source key slot {slot} does not hold base64 of a JSON object "
-                           "(docs/runbooks/aws-platform.md)")
+            raise NotReady(f"the source key slot {slot} does not hold base64 of a JSON object")
         for field, env_name in fields[name].items():
             if not isinstance(values.get(field), str) or not values[field].strip():
-                raise NotReady(f"the source key slot {slot} has no {field} (docs/runbooks/aws-platform.md)")
+                raise NotReady(f"the source key slot {slot} has no {field}")
             found[declared_name(env_name)] = values[field]
     return found
 
@@ -955,7 +954,7 @@ def catalog_client(parameters, job_id, declaration=None, catalog=None):
     missing = [field for field, value in held.items() if not value]
     if missing:
         raise NotReady(f"the catalog client of {job_id} lacks {missing} under /{catalog['name']}/ (applied by "
-                       "infra/aws-lakekeeper, docs/runbooks/lakekeeper.md)")
+                       "infra/aws-lakekeeper)")
     return {
         env_name("LAKEHOUSE_CATALOG_PROVIDER"): "iceberg_rest",
         env_name("LAKEHOUSE_CATALOG_URI"): held["catalog_uri"],

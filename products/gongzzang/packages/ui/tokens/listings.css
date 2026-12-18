@@ -4,7 +4,7 @@
  * 매물 타입별 색상 + 지도 polygon layer 색상. packages/ui/tokens.ts 의
  * LISTING_TYPE_COLORS / MAP_LAYER_COLORS 와 *동기화* (변경 시 양쪽 모두 update).
  *
- * 도메인 어휘: docs/glossary.md
+ * 도메인 어휘: 루트 GLOSSARY.md
  *   factory=공장 / warehouse=창고 / office=사무실 / knowledge_industry_center=
  *   지식산업센터 / industrial_land=산업용지 / logistics_center=물류센터
  */

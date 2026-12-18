@@ -1,7 +1,7 @@
 # Urgent alarms reach Slack (owner, 2026-11-20) through AWS Chatbot, now Amazon Q Developer in chat
 # applications (owner, 2026-11-26): the alarm topic of dagster.tf is bound to one Slack channel. No token or
-# webhook is stored anywhere. The owner authorizes the Slack workspace once in the console
-# (docs/runbooks/aws-platform.md); which alarms reach Slack is which alarms publish to the topic, in code.
+# webhook is stored anywhere. The owner authorizes the Slack workspace once in the console;
+# which alarms reach Slack is which alarms publish to the topic, in code.
 # The service has no control plane in this account's Region, so the configuration is managed through the
 # contract's control Region; the topic stays here (config/aws-platform.contract.json, alarms.chatbot).
 

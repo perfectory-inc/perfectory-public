@@ -13,7 +13,7 @@
 # the platform stack by name and changes nothing of it but the egress rules to the catalog of the platform's tasks and
 # checks (catalog.tf).
 #
-# Applied from the laptop with the SSO profile (docs/runbooks/lakekeeper.md).
+# Applied from the laptop with the SSO profile.
 
 variable "environment" {
   description = "prod: names the contract config/lakekeeper-<environment>.contract.json and so the state key. Give it at init and at plan."

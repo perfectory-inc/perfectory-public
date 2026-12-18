@@ -246,7 +246,7 @@ def capture_with_files(keys: dict[str, str] | None = None, run=run_publisher) ->
     commits = {table: last_data_commit(metadata) for table, metadata in written.items()}
     return {
         "schema_version": SCHEMA_VERSION,
-        "decision": "docs/adr/0259-ci-migrates-the-production-table-shape.md",
+        "decision": "ADR-0259",
         "captured_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "captured_by": "platforms/foundation-platform/scripts/ops/lakehouse-production-shape.py",
         "tables": tables,

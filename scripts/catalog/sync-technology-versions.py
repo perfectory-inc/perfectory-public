@@ -95,7 +95,7 @@ class Sync:
         self.rewrite(self.matching(lambda p: str(p.parent) == ".github/workflows" and p.suffix in {".yml", ".yaml"}),
                      workflow)
         self.rewrite(
-            self.matching(lambda p: not str(p).startswith("docs/adr/") and str(p) != "scripts/catalog/test_sync_technology_versions.py"),
+            self.matching(lambda p: str(p) != "scripts/catalog/test_sync_technology_versions.py"),
             lambda _, text: re.sub(r"corepack prepare pnpm@[0-9][^\s\"'`]*", f"corepack prepare pnpm@{pnpm}", text)
             if "corepack prepare pnpm@" in text else text,
         )

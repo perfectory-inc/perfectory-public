@@ -1,6 +1,6 @@
 # The warehouse's R2 storage credential: a Cloudflare account API token of this environment only, R2 "Admin Read &
 # Write" (upstream storage-s3 "Cloudflare R2", v0.15.1: R2's temp-access-credentials endpoint accepts no other),
-# never the existing CLOUDFLARE_API_TOKEN (owner decision 2026-11-27, option A): perfectory-lakekeeper-prod. The owner puts its value once (docs/runbooks/lakekeeper.md); OpenTofu makes
+# never the existing CLOUDFLARE_API_TOKEN (owner decision 2026-11-27, option A): perfectory-lakekeeper-prod. The owner puts its value once; OpenTofu makes
 # the slot only and never holds a value.
 #
 # Lakekeeper reads no AWS secret: the reconciler (reconciler.tf) hands the credential

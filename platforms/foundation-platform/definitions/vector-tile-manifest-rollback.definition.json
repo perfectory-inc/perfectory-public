@@ -10,10 +10,7 @@
       "owner": "foundation-platform",
       "title": "지도 타일 되돌림",
       "description": "이전 타일 매니페스트 버전으로 되돌린다.",
-      "runbook_ref": "platforms/foundation-platform/docs/runbooks/iceberg-snapshot-rollback.md",
-      "evidence_refs": [
-        "platforms/foundation-platform/docs/runbooks/iceberg-snapshot-rollback.md"
-      ],
+      "evidence_refs": [],
       "surface_kind": "catalog_pointer"
     }
   ]

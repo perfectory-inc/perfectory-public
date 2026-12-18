@@ -27,7 +27,7 @@
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0550-a-broker-sign-up-is-checked-against-a-postgres-roster-loaded-by-changed-office-and-a-miss-asks-vworld-live.md",
+        "ADR-0550",
         "platforms/foundation-platform/migrations/20261112090000_a_broker_sign_up_is_checked_against_the_roster.sql"
       ],
       "tables": [

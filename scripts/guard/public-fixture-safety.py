@@ -27,7 +27,6 @@ RUNTIME_COORDINATE_FILE_MARKER = "public-repository-safety: reviewed-runtime-coo
 LOAD_POLICY_PATHS = {
     "products/gongzzang/tests/load/scenarios.v1.json",
     "products/gongzzang/tests/load/README.md",
-    "products/gongzzang/docs/testing/load.md",
 }
 FIXTURE_PATH_TOKENS = {"fixture", "fixtures", "sample", "samples", "seed", "seeds"}
 

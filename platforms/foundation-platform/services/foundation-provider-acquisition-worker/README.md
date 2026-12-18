@@ -12,4 +12,3 @@ last_reviewed: 2026-11-05
 
 - 전체 책임: [`platforms/foundation-platform/README.md`](../../README.md)
 - 수집 정본: [`docs/catalog/public-data-collection-catalog.md`](../../docs/catalog/public-data-collection-catalog.md)
-- 운영 절차: [`docs/runbooks/provider-acquisition-fargate.md`](../../docs/runbooks/provider-acquisition-fargate.md)

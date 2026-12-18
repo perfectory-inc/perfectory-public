@@ -18,4 +18,4 @@ last_reviewed: 2026-12-17
 `cargo run -p gongzzang-api --bin generate-traffic-auth-policy`.
 
 현재 상태: 이 규칙 목록을 읽어 WebACL 을 만드는 코드는 없다. Pulumi 프로그램은 지웠다
-([ADR-0660](../../../../docs/adr/0660-gongzzang-pulumi-programs-are-removed.md)).
+(ADR-0660).

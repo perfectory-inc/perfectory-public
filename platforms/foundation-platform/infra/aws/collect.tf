@@ -93,7 +93,7 @@ locals {
 # The parent of every credential the vendor mints: a dedicated Cloudflare account API token, perfectory-r2-vend-prod, R2
 # "Admin Read & Write" (R2's temp-access-credentials endpoint takes no narrower one; upstream Lakekeeper storage-s3
 # "Cloudflare R2", v0.15.1), never CLOUDFLARE_API_TOKEN and never the Lakekeeper dev rig's token. The owner puts its
-# value once (docs/runbooks/aws-platform.md); OpenTofu makes the slot only and never holds a value. The token is
+# value once; OpenTofu makes the slot only and never holds a value. The token is
 # account-wide, so the slot's own policy refuses every reader but the vendor, the applier included.
 resource "aws_secretsmanager_secret" "r2_mint_token" {
   name        = "${local.project}/r2-mint-token"
@@ -124,7 +124,7 @@ resource "aws_secretsmanager_secret_policy" "r2_mint_token" {
   block_public_policy = true
 }
 
-# A source's key (contract collect.source_secrets): put once by the owner (docs/runbooks/aws-platform.md), or minted by
+# A source's key (contract collect.source_secrets): put once by the owner, or minted by
 # the Workers deploy (collect.minted_source_secrets), read only by the roles of the lanes whose commands read it (and of
 # their files' tasks, task-lanes.tf); the slot's own policy refuses every other reader, the applier and the minter
 # included. Until it holds a value those lanes ask their source nothing.

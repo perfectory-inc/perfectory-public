@@ -1,7 +1,7 @@
 {
   "schema_version": "gongzzang.platform_integration.lakehouse_registry_policy.v1",
   "platform_naming": {
-    "decision_source": "docs/adr/0048-horizontal-platform-redefinition.md",
+    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
@@ -9,11 +9,11 @@
   "status": "active",
   "owner_service": "gongzzang",
   "decision_sources": [
-    "docs/adr/0039-service-owned-lakehouse-registry-integration.md",
-    "../../platforms/foundation-platform/docs/adr/0009-cross-service-lakehouse-registry-control-plane.md"
+    "GZ-ADR-0039",
+    "FP-ADR-0009"
   ],
   "foundation_platform_registry": {
-    "contract_ref": "../../platforms/foundation-platform/docs/adr/0009-cross-service-lakehouse-registry-control-plane.md",
+    "contract_ref": "FP-ADR-0009",
     "allowed_call_id": "gongzzang_outbox_publisher_to_foundation_lakehouse_registry",
     "api_surfaces": [
       "POST /internal/lakehouse/ingestion-runs",

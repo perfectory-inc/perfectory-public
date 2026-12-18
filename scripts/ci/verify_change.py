@@ -40,7 +40,6 @@ GENERATORS = (
     [PYTHON, "scripts/catalog/sync-technology-versions.py"],
     [PYTHON, "scripts/catalog/render-public-data-catalog.py"],
     [PYTHON, "scripts/catalog/render-pipeline-map.py"],
-    [PYTHON, "scripts/catalog/render-showing-inventory.py"],
     [PYTHON, "scripts/catalog/render-data-contracts.py"],
     [PYTHON, "scripts/catalog/pipeline_graph.py"],
 )

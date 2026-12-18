@@ -12,7 +12,7 @@
 //! BM25가 알아서 가중치를 낮춘다. 품사 규칙을 손으로 짜면 그 규칙이 틀리는 곳이
 //! 새 결함이 되고, 그 결함은 "왜 안 찾히지"로만 드러나 찾기 어렵다.
 //!
-//! [Intelligence ADR-0003]: ../../../../docs/adr/0003-korean-morphology-in-rust.md
+//! [Intelligence ADR-0003]: ITP-ADR-0003
 
 use std::borrow::Cow;
 use std::sync::OnceLock;

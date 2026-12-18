@@ -21,7 +21,6 @@
       "title": "산업단지 기본 정보",
       "description": "ILIS 주소 근거와 브이월드 산업단지 프로필로 단지마다 한 행을 쌓는다. 입력이 바뀌면 발행기 안의 DuckDB 가 바뀐 단지만 붙인다(루트 ADR-0033, ADR-0559).",
       "status": "implemented",
-      "runbook_ref": "platforms/foundation-platform/docs/runbooks/lakehouse-compute-engines.md",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"

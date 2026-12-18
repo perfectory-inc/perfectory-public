@@ -1,6 +1,5 @@
 {
   "schema_version": "foundation-platform.slo_policy.v1",
-  "runbook": "docs/runbooks/slo-alert-policy.md",
   "objectives": [
     {
       "id": "lakehouse-silver-industrial-complexes-freshness",

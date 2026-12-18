@@ -508,7 +508,7 @@ where
     );
     // Pre-download skip: if a Bronze object already exists for this job's `source_partition_key`
     // (which includes `provider_file_id`), skip the download. This is a request-fingerprint
-    // optimization (per docs/catalog/source-change-detection-policy.md) and is correct ONLY because
+    // optimization and is correct ONLY because
     // `provider_file_id` is content-stable for hub.go.kr (each published file gets a fresh OPN id, so
     // new content ⇒ new id). If a provider ever reused a file id with changed bytes, this skip would
     // miss the change — set FOUNDATION_PLATFORM_BRONZE_FORCE_REFETCH=1 to bypass it and force the

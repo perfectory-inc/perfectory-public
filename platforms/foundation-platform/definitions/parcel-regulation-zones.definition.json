@@ -128,7 +128,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_regulation_zone",
       "gold_table": "gold.parcel_regulation_zone",
-      "decision": "docs/adr/0375-a-parcel-s-regulation-zones-are-their-own-by-pnu-kind.md",
+      "decision": "ADR-0375",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/regulation_zone_stage/tests.rs"
     }
   },
@@ -146,7 +146,7 @@
         "major": 1,
         "revision": 1,
         "schema_version": "foundation-platform.parcel_regulation_zones_by_pnu.v1",
-        "decision": "docs/adr/0375-a-parcel-s-regulation-zones-are-their-own-by-pnu-kind.md",
+        "decision": "ADR-0375",
         "reason": "the first document: the zones of silver.land_use_zone_area whose polygon covers part of the parcel's, in the provider's words (layer, zone code and name) with the release date of each zone's current row; the Gold JSON column as written, nulls included"
       },
       "consumers": [

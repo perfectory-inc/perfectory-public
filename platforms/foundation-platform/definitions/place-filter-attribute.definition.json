@@ -106,7 +106,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "docs/adr/0658-listing-fields-are-declared-once-in-a-listing-contract-and-the-store-the-filters-and-the-api-schema-follow-it.md"
+        "ADR-0658"
       ],
       "description": "매물 목록·개수의 장소 쪽 필터(지역·지목·면적·용도지역·공시지가)가 이 표의 현재 행에 place_id 로 조인한다(루트 ADR-0658, ADR-0655 E1)."
     }

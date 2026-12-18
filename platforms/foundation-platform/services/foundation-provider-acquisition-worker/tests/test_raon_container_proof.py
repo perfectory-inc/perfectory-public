@@ -8,7 +8,6 @@ ENTRYPOINT = REPO_ROOT / "services/foundation-provider-acquisition-worker/script
 BATCH_ENTRYPOINT = REPO_ROOT / "services/foundation-provider-acquisition-worker/scripts/raon-batch-entrypoint.sh"
 AGENT_ENTRYPOINT = REPO_ROOT / "services/foundation-provider-acquisition-worker/scripts/raon-agent-entrypoint.sh"
 PYPROJECT = REPO_ROOT / "services/foundation-provider-acquisition-worker/pyproject.toml"
-RUNBOOK = REPO_ROOT / "docs/runbooks/provider-acquisition-fargate.md"
 NAMING_CONTRACT_COPY = (
     "COPY config/environment-variable-naming.contract.json "
     "/app/config/environment-variable-naming.contract.json"
@@ -125,23 +124,6 @@ def test_provider_acquisition_worker_installs_scrapling_browser_fetcher_extra() 
 
     assert '"scrapling[fetchers]"' in pyproject
     assert '"scrapling",' not in pyproject
-
-
-def test_runbook_documents_container_proof_before_fargate_selection() -> None:
-    runbook = RUNBOOK.read_text(encoding="utf-8")
-
-    assert "Dockerfile.raon-agent-proof" in runbook
-    assert "Dockerfile.raon-batch" in runbook
-    assert "RAON_DEB_SHA256" in runbook
-    assert "RAON_DEB_URL" in runbook
-    assert "raonk.com" not in runbook, "the package URL is pinned in one contract (root ADR-0170)"
-    # Translated by the Korean-first migration (558c5beb); anchored on the sentences the runbook now
-    # carries so a reword does not fail this and a removal does.
-    assert "관리형 후보로 깔끔하지만 이 런북에서 선택하지 않는다" in runbook
-    # Root ADR-0170 chose the data host for the VWorld RAON large files; they moved with the sweep to its AWS lane
-    # (W123k).
-    assert "ADR-0170이 데이터 호스트를 골랐고" in runbook
-    assert "x86 작업이 받는다" in runbook
 
 
 # What the base image's own layers install (buildpack-deps:bookworm, under python:3.11-bookworm): the curl

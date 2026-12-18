@@ -17,8 +17,7 @@ git clone https://github.com/UrbanWatcherKr/korean-land-mcp reference/korean-lan
 git clone https://github.com/chrisryugj/korean-law-mcp reference/korean-law-mcp
 ```
 
-각 저장소의 라이선스와 용도는 [docs/data-sources/korean-land-mcp.md](../docs/data-sources/korean-land-mcp.md),
-[docs/data-sources/korean-law.md](../docs/data-sources/korean-law.md)를 따른다.
+각 저장소의 라이선스는 그 저장소의 것을 따른다.
 
 ## 활용 방식
 

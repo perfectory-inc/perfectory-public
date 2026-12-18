@@ -9,7 +9,7 @@ last_reviewed: 2026-11-05
 
 이 k6 시나리오는 성능·스테이징 용량을 찾는 운영자 도구다. `apps/`, `services/`, `crates/`,
 `packages/`에서 가져오지 않는다. 시나리오 목록·SLO는 [`scenarios.v1.json`](scenarios.v1.json)이 정본이고,
-증거 위치·승인 대상·측정 용량은 비공개 운영자 입력이다([`docs/testing/load.md`](../../docs/testing/load.md)).
+증거 위치·승인 대상·측정 용량은 비공개 운영자 입력이다.
 
 각 시나리오는 `k6 run --summary-export`로 실행한다.
 

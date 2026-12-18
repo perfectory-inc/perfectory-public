@@ -50,5 +50,5 @@ cargo run -p gongzzang-outbox-publisher
   두 번 가져가지 않아요. 전달은 적어도 한 번 — 죽은 작업자의 행은 임차가 끝난 뒤 다시 가져가져요.
 - 시도 횟수 칼럼·실패 대기열, Prometheus 지표, 외부 메시지 중개자로 가는 출구는 없어요.
 
-지금의 전달 의미: [ADR-0032](../../docs/adr/0032-eventual-consistency-strategy.md).
+지금의 전달 의미: ADR-0032.
 실행 동작은 이 서비스와 `crates/gongzzang-outbox` 시험이 소유해요.

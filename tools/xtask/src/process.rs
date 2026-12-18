@@ -86,7 +86,7 @@ pub(crate) fn run(command: &mut Command) {
 
 /// Collects every failure of an authoritative run instead of stopping at the first.
 ///
-/// [ADR-0012](../../../docs/adr/0012-verification-results-must-mean-what-they-say.md) rule 1: an
+/// ADR-0012 rule 1: an
 /// authoritative gate reports *all* failures, because an auditor who is shown one failure cannot
 /// tell whether it is the only one. Fail-fast is useful for a local loop and is what running the
 /// individual `cargo` commands gives; `verify` and the lanes are the gate, so they are exhaustive.

@@ -9,8 +9,7 @@
 //! 정규화 없이 합칠 수 있다.
 //!
 //! 원전: Cormack, Clarke, Büttcher, *Reciprocal Rank Fusion Outperforms Condorcet and
-//! Individual Rank Learning Methods*, SIGIR 2009. 조사 기록은
-//! `docs/reference/knowledge-search-industry-cases.md`.
+//! Individual Rank Learning Methods*, SIGIR 2009.
 
 use std::collections::BTreeMap;
 

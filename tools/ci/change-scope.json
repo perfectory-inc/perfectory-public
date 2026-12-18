@@ -144,7 +144,6 @@
         "**/Cargo.lock",
         "**/pnpm-lock.yaml",
         "docs/technology-stack.md",
-        "docs/architecture/**",
         "deny.toml",
         "tools/xtask/**",
         "scripts/ci/apt-install.sh",
@@ -237,9 +236,6 @@
         "scripts/tiles/**",
         "scripts/ci/ci_time_budget.py",
         ".github/workflows/foundation-ci.yml",
-        "docs/adr/**",
-        "docs/architecture/administrative-boundary-versioning.md",
-        "docs/architecture/single-source-spatial-publication.md",
         "scripts/catalog/declared_definitions.py",
         "scripts/catalog/definition.v1.schema.json",
         "scripts/ci/aws-role.py",
@@ -996,18 +992,6 @@
         "name": "acceptance-gates-come-from-the-list",
         "paths": [
           "platforms/foundation-platform/**"
-        ]
-      },
-      {
-        "name": "document-contract-markers-self-test",
-        "paths": []
-      },
-      {
-        "name": "document-contract-markers",
-        "paths": [
-          "**/*.md",
-          "**/*.py",
-          "**/*.rs"
         ]
       },
       {

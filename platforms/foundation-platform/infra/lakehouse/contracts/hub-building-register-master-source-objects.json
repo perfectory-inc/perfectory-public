@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "decision": "docs/adr/0357-the-building-register-master-lands-in-silver-as-the-site-total.md",
+  "decision": "ADR-0357",
   "source": "bronze/source=hubgokr__building_register_master",
   "measured_at_utc": "2026-10-30",
   "dataset_series": "mart_djy_02",

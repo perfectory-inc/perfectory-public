@@ -30,7 +30,7 @@ test_jobs_form_is_refused if {
 
 test_skip_condition_is_accepted if {
 	count(deny) == 0 with input as {"pre-push": {"commands": {"docs": {
-		"run": "python3 scripts/catalog/audit-documentation.py --check",
+		"run": "python3 scripts/ci/verify_change.py generated",
 		"skip": ["merge", {"run": "! command -v python3 >/dev/null 2>&1"}],
 	}}}}
 }

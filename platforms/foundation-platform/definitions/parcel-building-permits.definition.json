@@ -268,7 +268,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_building_permit",
       "gold_table": "gold.parcel_building_permit",
-      "decision": "docs/adr/0451-a-parcel-shows-its-building-permits-as-its-own-by-pnu-kind.md",
+      "decision": "ADR-0451",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/building_permit_stage/tests.rs"
     }
   },
@@ -286,7 +286,7 @@
         "major": 1,
         "revision": 4,
         "schema_version": "foundation-platform.parcel_building_permits_by_pnu.v1",
-        "decision": "docs/adr/0511-housing-permits-and-the-rest-of-the-collected-files-reach-silver-and-the-permit-panel-shows-housing-permits.md",
+        "decision": "ADR-0511",
         "reason": "the document gains one more optional list, housing_permits ({total, records}, null when the parcel has none): the parcel's 주택인허가 기본개요 rows in the provider's words (용도·구조명, 주건축물수, 연면적, 총세대수, 승인일, 착공예정일, 착공일, 사용검사예정일, 사용검사일), newest approval first, from silver.housing_permit_basis_outline"
       },
       "consumers": [

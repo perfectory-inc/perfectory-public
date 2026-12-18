@@ -1,14 +1,14 @@
 {
   "schema_version": "gongzzang.traffic_auth_policy_registry.v1",
   "platform_naming": {
-    "decision_source": "docs/adr/0048-horizontal-platform-redefinition.md",
+    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
   "decision_sources": [
-    "../../docs/adr/0658-listing-fields-are-declared-once-in-a-listing-contract-and-the-store-the-filters-and-the-api-schema-follow-it.md",
+    "ADR-0658",
     "docs/architecture/foundation-platform-boundary.v1.json",
-    "../../platforms/foundation-platform/docs/adr/0008-pnu-anchor-pbf-marker-tile-contract.md"
+    "FP-ADR-0008"
   ],
   "policy_principles": [
     "Policy definition is centralized in this registry; enforcement can happen at edge, proxy, API, mesh, and data layers.",

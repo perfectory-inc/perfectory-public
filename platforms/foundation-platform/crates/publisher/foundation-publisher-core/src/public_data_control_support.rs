@@ -117,10 +117,9 @@ pub const BRONZE_FORCE_REFETCH_ENV: &str = "FOUNDATION_PLATFORM_BRONZE_FORCE_REF
 ///
 /// Default off (returns `false` when unset/blank), preserving the request-fingerprint pre-download
 /// skip. When set, bulk-file ingest BYPASSES that skip and re-downloads, so the post-download SHA256
-/// content check runs again — the policy's "full or hash-verified snapshot is the correctness
-/// baseline" (see `docs/catalog/source-change-detection-policy.md`). This is the escape hatch for
-/// the rare case a provider reuses a file id with changed bytes (see the
-/// `provider_file_id` content-stability assumption in that policy).
+/// content check runs again — a full or hash-verified snapshot is the correctness baseline. This is
+/// the escape hatch for the rare case a provider reuses a file id with changed bytes (the
+/// `provider_file_id` content-stability assumption).
 ///
 /// # Errors
 /// Bails when the variable is present but is not one of the accepted boolean tokens.

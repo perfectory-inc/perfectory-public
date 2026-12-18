@@ -11,8 +11,8 @@
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0115-stewards-decide-lineage-items-through-one-api-and-decisions-fold-into-the-lakehouse.md",
-        "docs/adr/0263-legal-dong-pairs-are-decided-on-the-one-steward-path.md"
+        "ADR-0115",
+        "ADR-0263"
       ],
       "tables": [
         "catalog.lineage_review_claim",

@@ -58,7 +58,7 @@
   ],
   "by_pnu_lanes": {
     "unit-price": {
-      "decision": "docs/adr/0190-unit-prices-are-their-own-gold-panel-and-by-pnu-lane.md",
+      "decision": "ADR-0190",
       "pack_only": true,
       "pack_only_reason": "a lane of one kind of data (root ADR-0190) is born serving from section packs: it never had an object lane, so its first publish is the pack-only cut-over gate and its Worker never reads objects",
       "gold_table": "gold.unit_official_price",
@@ -184,7 +184,7 @@
         "revision": 1,
         "schema_version": "foundation-platform.unit_price_by_pnu.v1",
         "legacy": true,
-        "decision": "docs/adr/0204-a-unit-price-document-is-one-building-of-one-pnu.md",
+        "decision": "ADR-0204",
         "reason": "the first served document: one building's priced units on one PNU, gold.unit_price.units_json as written"
       },
       "consumers": [

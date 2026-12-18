@@ -1,7 +1,7 @@
 {
   "$comment": "Root ADR-0175, ADR-0637. The Cloudflare Workers cloudflare-apply.yml deploys, and nothing else: scripts/deploy/worker_autodeploy.py ci deploys exactly the entries here and refuses an entry whose Wrangler config names another Worker. The Cloudflare account holds other scripts; they are not listed, so they are never touched. Names, hostnames, paths and the preview Worker are read from the entry's gateway block in config/r2-connections.contract.json (gateway, preview), never restated here; inputs are the paths whose bytes make up the Worker, so a change to any of them deploys it again. A smoke is what a deploy must see from the Worker's hostname before it counts: by-pnu reads the gateway's capabilities path until the answer names the new version, then runs the edge probe (scripts/ops/by-pnu-edge-probe.py, root ADR-0327: every lane the Worker serves and its media, GET twice) against that hostname, reading each lane's newest gate sample; http asks for one path and expects one status. containers holds the cap of the one container a deploy runs (tools/host-memory-budget.contract.json one_shot_contracts).",
   "schema_version": 1,
-  "decision": "docs/adr/0175-workers-deploy-themselves-after-the-host-deploys-main.md",
+  "decision": "ADR-0175",
   "workers": [
     {
       "id": "parcel-gateway",

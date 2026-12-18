@@ -10,7 +10,7 @@ checked against it:
                  renders; every variable a unit's or run's script requires (`${NAME:?}`, a
                  `required_env=(...)` list, Python `os.environ["NAME"]`, in the script and what it
                  sources) is supplied by a group the contract says it loads and which holds it;
-                 no runbook or script hand-writes an `EnvironmentFile=/etc/foundation-platform/...`.
+                 no script hand-writes an `EnvironmentFile=/etc/foundation-platform/...`.
     render       rewrites the units' `EnvironmentFile=` lines from the contract.
     set          on the data host, as root (foundation-release.sh env-set): writes the NAME=value
                  lines of a file into a group's file, refusing a name the group does not hold, with
@@ -71,8 +71,6 @@ TOKEN_NAME = re.compile(r"^foundation-platform-[a-z0-9]+(?:-[a-z0-9]+)*-(?:reade
 TOKEN_VALUES = {"api_token": ("TOKEN",), "r2_access_key": ("ACCESS_KEY_ID", "SECRET_ACCESS_KEY")}
 # A name in our namespace shaped like a credential; `credentials` requires it to be derived.
 CREDENTIAL = re.compile(r"(?<![A-Za-z0-9_])FOUNDATION_PLATFORM_[A-Z0-9_]*?_(?:TOKEN|ACCESS_KEY_ID|SECRET_ACCESS_KEY)(?![A-Za-z0-9_])")
-# Accepted ADRs are immutable (root ADR-0002), so they keep the names of their day: the root's and every area's.
-HISTORY = re.compile(r"(?:^|/)docs/adr/")
 
 
 class ContractError(ValueError):
@@ -445,7 +443,7 @@ def check(area: Path = AREA) -> list[str]:
             for name in sorted(required - set(consumer.needs)):
                 findings.append(f"{consumer.key}: {name} is required by its script but not in its needs")
     declared = {group.path for group in contract.groups.values()}
-    named = sorted([*(area / "docs").rglob("*.md"), *(area / "scripts").rglob("*.sh"), *(area / "scripts").rglob("*.py"),
+    named = sorted([*(area / "scripts").rglob("*.sh"), *(area / "scripts").rglob("*.py"),
                     *(area / UNIT_DIR).glob("*.service")])
     for path in named:
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
@@ -476,7 +474,7 @@ def credentials(repo: Path, area: Path = AREA) -> list[str]:
     findings = []
     for relative in sorted(filter(None, tracked.decode("utf-8").split("\0"))):
         path = repo / relative
-        if HISTORY.search(relative) or not path.is_file() or path.resolve() == own:
+        if not path.is_file() or path.resolve() == own:
             continue
         try:
             text = path.read_text(encoding="utf-8")

@@ -1,6 +1,6 @@
 -- The Dagster database's own role (root ADR-0616 A1, least privilege): the Dagster service and every
 -- run task connect as it, never as the RDS master user. Run by the bootstrap task as the master user
--- (infra/aws/foundation-database.tf, docs/runbooks/aws-platform.md) when its definition or a password's
+-- (infra/aws/foundation-database.tf) when its definition or a password's
 -- version changes. Idempotent. psql variables: app_user, db_name; the password is the environment's
 -- APP_PASSWORD (the role's secret, injected by ECS), read with \getenv so it is on no command line.
 \set ON_ERROR_STOP on

@@ -43,7 +43,7 @@ export const MEDIA_QUERIES_MAX = {
 // Listing domain colors
 // CSS variable 동기화: packages/ui/tokens/listings.css
 // 사용처: SVG fill/stroke, Mapbox/MapLibre paint property (CSS var 못 받음).
-// 도메인 어휘: docs/glossary.md (factory=공장 등)
+// 도메인 어휘: 루트 GLOSSARY.md (factory=공장 등)
 // ────────────────────────────────────────────────────────────────────────────
 
 /** 매물 타입별 핀 색상 (Tailwind 600 hue scale). */

@@ -11,7 +11,7 @@
       "status": "planned",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md"
+        "ADR-0113"
       ]
     }
   ],
@@ -22,7 +22,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "docs/adr/0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md"
+        "ADR-0113"
       ]
     }
   ]

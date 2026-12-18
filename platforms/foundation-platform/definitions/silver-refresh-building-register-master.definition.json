@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-register-master-source-objects.json",
-        "docs/adr/0357-the-building-register-master-lands-in-silver-as-the-site-total.md"
+        "ADR-0357"
       ],
       "catalog": "lakekeeper"
     }

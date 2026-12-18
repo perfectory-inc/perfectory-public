@@ -18,39 +18,32 @@ perfectory/
 ├── platforms/foundation-platform/      공공데이터·카탈로그·레이크하우스 SSOT
 ├── platforms/identity-platform/        직원·서비스 인증과 인가 정책
 ├── platforms/intelligence-platform/    LLM 정규화 제안 엔진
-├── consoles/dawneer/                   직원 통합 콘솔 (ADR-0114, 0116)
-├── docs/                               전역 문서·ADR·기술 기준
-├── scripts/                            검증·가드·자동화
+├── consoles/dawneer/                   직원 통합 콘솔
+├── docs/                               기술 스택 기준표·공공데이터 카탈로그
+├── scripts/                            검증·가드·생성기
 ├── tools/                              버전 핀·CI 계약·xtask
 └── .github/                            전역 CI/CD
 ```
 
 ## 시작 순서
 
-1. [영역 규칙](./AGENTS.md)
-2. [전역 문서 지도](./docs/README.md)
-3. 작업 영역의 `README.md`와 `AGENTS.md`
-
-전체 문서 색인과 문서 감사 보고서는 저장소에 두지 않고 필요할 때 생성합니다
-(`python3 scripts/catalog/audit-documentation.py`;
-`main`의 `docs` 워크플로 요약에도 실립니다, [ADR-0176](./docs/adr/0176-generated-docs-do-not-make-unrelated-prs-conflict.md)).
+1. [AGENTS.md](./AGENTS.md) — 지킬 것과 검증 명령
+2. [ARCHITECTURE.md](./ARCHITECTURE.md) — 영역과 데이터의 길
+3. 작업 영역의 `README.md` 와 `AGENTS.md`
 
 ## 영역 진입점
 
-| 영역 | 코드 지도 | 문서 지도 |
-|---|---|---|
-| Gongzzang | [README](./products/gongzzang/README.md) | [docs](./products/gongzzang/docs/README.md) |
-| Foundation | [README](./platforms/foundation-platform/README.md) | [docs](./platforms/foundation-platform/docs/README.md) |
-| Identity | [README](./platforms/identity-platform/README.md) | [docs](./platforms/identity-platform/docs/README.md) |
-| Intelligence | [README](./platforms/intelligence-platform/README.md) | [docs](./platforms/intelligence-platform/docs/README.md) |
+- [Gongzzang](./products/gongzzang/README.md)
+- [Foundation](./platforms/foundation-platform/README.md)
+- [Identity](./platforms/identity-platform/README.md)
+- [Intelligence](./platforms/intelligence-platform/README.md)
+- [Dawneer](./consoles/dawneer/README.md)
 
 ## 공통 기준
 
-- [기술 스택 기준표](./docs/technology-stack.md)
-- [운영 준비 작업 목록](./docs/roadmap/production-readiness.md)
-- [전역 용어집](./docs/glossary.md)
-- [전역 ADR](./docs/adr/README.md)
-- [검증 SSOT](./docs/adr/0004-verification-ssot.md)
+- [TECH.md](./TECH.md) · [기술 스택 기준표](./docs/technology-stack.md)
+- [GLOSSARY.md](./GLOSSARY.md) — 용어
+- [공공데이터 카탈로그](./docs/public-data-catalog.md)
 - [기여 안내](./CONTRIBUTING.md) · [보안 신고](./SECURITY.md)
 - Rust 검증: `bash scripts/verify/cargo-verify.sh <area-dir>` (Docker 필요)
 

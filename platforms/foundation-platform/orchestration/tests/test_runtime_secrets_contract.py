@@ -2,7 +2,7 @@
 scripts/deploy/runtime_secrets.py, config/runtime-secrets.contract.json).
 
 The repository half runs on a copy of this tree with one defect planted at a time: each is a way
-the files, the scripts' needs and the runbooks drifted apart before, and each must be refused. The
+the files and the scripts' needs drifted apart before, and each must be refused. The
 host half runs on a fake host root: names only, never values.
 """
 
@@ -75,14 +75,14 @@ def planted_tree(test):
     temp = tempfile.TemporaryDirectory(prefix="runtime-secrets-")
     test.addCleanup(temp.cleanup)
     area = pathlib.Path(temp.name)
-    for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy", "docs/runbooks"):
+    for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy"):
         shutil.copytree(AREA / relative, area / relative)
     plant_reader(area)
     return area
 
 
 class TheRepository(unittest.TestCase):
-    def test_the_units_scripts_and_runbooks_agree_with_the_contract(self):
+    def test_the_units_and_scripts_agree_with_the_contract(self):
         self.assertEqual(runtime_secrets.check(AREA), [])
 
     def test_every_unit_is_in_the_contract(self):
@@ -140,7 +140,7 @@ class PlantedDefects(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="runtime-secrets-")
         self.addCleanup(self.temp.cleanup)
         self.area = pathlib.Path(self.temp.name)
-        for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy", "docs/runbooks"):
+        for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy"):
             shutil.copytree(AREA / relative, self.area / relative)
         plant_reader(self.area)
         self.assertEqual(runtime_secrets.check(self.area), [], "the copy starts clean")
@@ -177,11 +177,11 @@ class PlantedDefects(unittest.TestCase):
         self.assertEqual(self.findings(), "", "render writes the contract's lines back")
         self.assertEqual(unit.read_text(encoding="utf-8"), text)
 
-    def test_a_runbook_that_hand_writes_an_environment_file(self):
-        runbook = self.area / "docs/runbooks/planted.md"
-        runbook.write_text("```bash\nsudo systemd-run -p EnvironmentFile=/etc/foundation-platform/recovery.env x\n```\n",
-                           encoding="utf-8")
-        self.assertIn("docs/runbooks/planted.md:2: hand-written EnvironmentFile", self.findings())
+    def test_a_script_that_hand_writes_an_environment_file(self):
+        script = self.area / "scripts/ops/planted.sh"
+        script.write_text("#!/bin/sh\nsudo systemd-run -p EnvironmentFile=/etc/foundation-platform/recovery.env x\n",
+                          encoding="utf-8")
+        self.assertIn("scripts/ops/planted.sh:2: hand-written EnvironmentFile", self.findings())
 
     def test_a_need_from_a_group_that_does_not_hold_it(self):
         contract = self.contract()
@@ -215,9 +215,9 @@ class PlantedDefects(unittest.TestCase):
         self.write_contract(contract)
         self.assertIn(f"group lakehouse-reader: holds {OLD[READER]} but not {READER}", self.findings())
 
-    def test_a_runbook_that_names_a_host_file_the_contract_does_not_declare(self):
-        runbook = self.area / "docs/runbooks/vworld-parcel-editions.md"
-        runbook.write_text(runbook.read_text(encoding="utf-8") + "\n/etc/foundation-platform/planted.env\n", encoding="utf-8")
+    def test_a_script_that_names_a_host_file_the_contract_does_not_declare(self):
+        script = self.area / "scripts/ops/planted.sh"
+        script.write_text("#!/bin/sh\ncat /etc/foundation-platform/planted.env\n", encoding="utf-8")
         self.assertIn("/etc/foundation-platform/planted.env is not a group in", self.findings())
 
     def test_a_token_recorded_twice(self):

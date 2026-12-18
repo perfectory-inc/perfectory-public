@@ -1,4 +1,4 @@
-# The Gongzzang panel framework's three seams (SP10 spec, products/gongzzang/docs/frontend/panel-sss-axes.md):
+# The Gongzzang panel framework's three seams (SP10 spec):
 # the framework does not know its kinds, the URL grammar lives in the codec, and the panel stack
 # lives in the URL, not in a store.
 #

@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0456-industrial-complexes-are-served-from-the-catalog-edge-as-one-index-and-per-complex-profiles.md",
+        "ADR-0456",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
       ],
       "surface_kind": "r2_baked_documents"

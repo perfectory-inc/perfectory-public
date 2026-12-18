@@ -394,7 +394,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "docs/adr/0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md"
+        "ADR-0646"
       ],
       "description": "건물 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(루트 ADR-0646 §6.3, PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
     },
@@ -404,7 +404,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "docs/adr/0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md"
+        "ADR-0646"
       ],
       "description": "토지특성 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(루트 ADR-0646 §6.3, PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
     }

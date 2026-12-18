@@ -13,7 +13,7 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
 **한 소스, 두 레인**(루트 ADR-0160): 필지 Worker(`foundation-parcel-gateway`, `catalog.perfectory.io`)와
 건물 Worker(`foundation-building-gateway`, `buildings.perfectory.io`)는 이 소스 하나를 레인만 바꿔 묶는다.
 필지 레인의 공개 이름은 서울 CloudFront 앞문 뒤에 있고 Worker 는 그 원점 이름(`catalog-origin.perfectory.io`)으로 답한다
-(루트 ADR-0461·0470, `config/cdn-front-door.contract.json`; 전달 경로 전체는 [전달 계층](../../../../docs/architecture/edge-delivery.md)).
+(루트 ADR-0461·0470, `config/cdn-front-door.contract.json`).
 레인은 묶을 때 정해진다(`src/lane.ts`, Wrangler 의 `define`). 배포는 레인의 설정 파일로 한다:
 `wrangler deploy -c wrangler.parcel.jsonc` / `-c wrangler.building.jsonc`. 시험은 레인마다 따로 돈다
 (`vitest.config.ts` 의 두 project; `parcel-*.test.ts` 가 필지 레인). 레인의 차이는 코드가 아니라 계약
@@ -31,7 +31,7 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
 - 묶음 전용(루트 ADR-0274, 계약 `pack_only`): 모든 레인은 manifest 의 `section_packs` 로만 답한다. 묶음 굽기는
   PNU 마다의 객체를 더 쓰지 않으므로 객체는 굽기 뒤 옛 문서이고, Worker 는 객체를 읽지 않는다 — 묶음 없는
   manifest 는 503 이다. 되돌리기는 이전 묶음 상태를 manifest 로 발행하는 것이다(발행 명령의
-  `..._ROLLBACK_TO_PREVIOUS_PACK_STATE=true`, 런북 `docs/runbooks/parcel-by-pnu-serving-bake.md` 7절). 객체는 R2 에 그대로 남는다: 지우는 것은 이 전환 배포 30일 뒤 이후의 소유자
+  `..._ROLLBACK_TO_PREVIOUS_PACK_STATE=true`). 객체는 R2 에 그대로 남는다: 지우는 것은 이 전환 배포 30일 뒤 이후의 소유자
   결정이다(append-only). 계약이 `pack_only: true` 가 아닌 레인으로는 Worker 가 시작하지 않는다.
 - manifest(`serving/buildings/by-pnu/manifest.json`) 해석 결과는 엣지에 `manifest_edge_cache_seconds` 동안
   캐시된다. 패치 수는 계약의 고정 상한 `manifest_patch_ceiling` 까지 읽는다 — 조정값 `max_patches`·
@@ -77,7 +77,7 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
     Revision). 묶음 경로를 끄던 `*_PACK_SERVING` 바인딩은 ADR-0274 로 은퇴했다 — 끌 객체 경로가 없다.
   `?packs=g{n}` 은 미리보기 Worker(바인딩 `FOUNDATION_PLATFORM_BUILDING_PACK_PREVIEW=true`, 계약
   `section_packs.preview_worker`, `wrangler.<레인>.jsonc` 의 `env.preview`)에서만 미발행 세대를 서빙하고, 운영 경로에서는
-  manifest 가 그 세대를 가리킬 때만 답한다(전환 관문, 런북 `docs/runbooks/building-section-pack-cutover.md`).
+  manifest 가 그 세대를 가리킬 때만 답한다(전환 관문).
 - **manifest 를 신뢰할 수 없으면 503** (부재·비파싱·다른 unit/schema/세대 0): 포인터 장애는
   레인 전체의 장애다. R2 읽기 실패도 503이며 `no-store`로 캐시되지 않는다. manifest 읽기도 묶음 읽기와
   같은 재시도·기한(`read_path.r2_attempts`, `r2_deadline_ms`)을 한 요청 안에서 함께 쓴다.
@@ -135,7 +135,7 @@ corepack pnpm@12.21.0 run verify:local
    없으면 Worker는 설계대로 503만 낸다.
 
 배포와 Dashboard 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 데이터 호스트가 main 을 배포한
-뒤 레인마다 미리보기 → 운영 순서로 스스로 한다(루트 ADR-0175, [런북](../../docs/runbooks/worker-autodeploy.md)). 묶음
+뒤 레인마다 미리보기 → 운영 순서로 스스로 한다(루트 ADR-0175). 묶음
 경로를 버전 비율로 켜고 끄는 카나리아는 여전히 운영자의 `by-pnu-gateway-canary.sh` 이고, 트래픽이 나뉘어 있는 동안
 자동 배포는 그 Worker 를 건드리지 않는다.
 

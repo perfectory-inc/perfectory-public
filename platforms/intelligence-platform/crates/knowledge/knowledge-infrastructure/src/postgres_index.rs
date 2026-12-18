@@ -19,7 +19,7 @@ type ChunkKey = (String, i32);
 ///
 /// 신호를 한 칼럼에 섞으면 서로를 가린다 — 제목이 정확히 맞은 문서가 긴 본문에 희석되고,
 /// 원문 일치와 형태소 일치를 구분할 수 없다. 순위를 매기는 자가 하나뿐이면 그 자가 틀렸을 때
-/// 대안이 없다. 근거는 `docs/reference/knowledge-search-industry-cases.md`.
+/// 대안이 없다.
 struct RetrieverSpec {
     /// 진단용 이름. 융합 결과에 어느 리트리버가 올렸는지가 남는다.
     name: &'static str,

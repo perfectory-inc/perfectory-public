@@ -146,7 +146,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_sub_parcel",
       "gold_table": "gold.parcel_sub_parcel",
-      "decision": "docs/adr/0399-a-parcel-shows-its-demolished-buildings-and-the-buildings-that-also-stand-on-it.md",
+      "decision": "ADR-0399",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage/tests.rs"
     }
   },
@@ -164,7 +164,7 @@
         "major": 1,
         "revision": 1,
         "schema_version": "foundation-platform.parcel_sub_parcels_by_pnu.v1",
-        "decision": "docs/adr/0399-a-parcel-shows-its-demolished-buildings-and-the-buildings-that-also-stand-on-it.md",
+        "decision": "ADR-0399",
         "reason": "the first document: a parcel's 부속지번 links from both ends, from silver.building_register_sub_parcel"
       },
       "consumers": [

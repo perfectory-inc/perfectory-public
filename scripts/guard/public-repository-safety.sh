@@ -225,22 +225,6 @@ fi
 bash scripts/guard/public-fixture-safety.sh || rc=1
 bash scripts/guard/public-doc-boundary.sh || rc=1
 
-operational_doc_evidence="$(git grep -n -I -E \
-  '현재 구현 상태|현행화 노트|State at the [0-9]{4}|Implementation Status|live[[:space:]]+(검증|evidence|result)|실제[^[:cntrl:]]{0,40}(smoke|검증)|\|[^|]*(inventory|job)[^|]*\|[[:space:]]*[0-9][0-9,]*[[:space:]]*\||[0-9][0-9,]*(\.[0-9]+)?[[:space:]]*(GB|GiB|MB|MiB)[^[:cntrl:]]{0,40}(confirmed|verified|확인|성공)|[0-9]+[[:space:]]*(건|개|files?)[^[:cntrl:]]{0,40}(변환|확인|passed|failed)' \
-  -- 'platforms/foundation-platform/docs/catalog/vworld/*.md' \
-     'platforms/foundation-platform/docs/canonical-property-data-platform-northstar.md' \
-     'platforms/foundation-platform/docs/adr/0025-bronze-catalog-recovery-evidence-sealing.md' \
-     'platforms/foundation-platform/docs/catalog/building-register-floor-normalization-rules.v1.md' \
-     'platforms/foundation-platform/docs/architecture/ai-driven-maintenance-model.md' \
-     'platforms/intelligence-platform/docs/architecture.md' \
-     'products/gongzzang/docs/adr/0022-bronze-scraping-isolated-python-service.md' \
-     'products/gongzzang/docs/adr/0044-bazel-transition-reconciliation.md' \
-     'platforms/foundation-platform/docs/runbooks/building-hub-bulk-bronze-ingest.md' \
-  2>/dev/null || true)"
-if [ -n "$operational_doc_evidence" ]; then
-  fail "private operational measurements or status snapshots are present in public architecture/catalog docs:\n$operational_doc_evidence"
-fi
-
 personal_contacts="$(git grep -n -I -i -E \
   '@(gmail\.com|naver\.com|daum\.net|hanmail\.net|hotmail\.com|outlook\.com)|[0-9]+\+[A-Za-z0-9-]+@users\.noreply\.github\.com' \
   -- . 2>/dev/null || true)"

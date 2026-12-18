@@ -11,8 +11,8 @@
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0101-unit-prices-preserve-every-reference-date.md",
-        "docs/adr/0108-retire-the-postgres-serving-projections-superseded-by-r2-bakes.md"
+        "ADR-0101",
+        "ADR-0108"
       ],
       "tables": [
         "catalog.unit_official_price",

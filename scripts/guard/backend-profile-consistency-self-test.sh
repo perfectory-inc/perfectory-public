@@ -6,7 +6,7 @@ checker="$root/scripts/guard/backend-profile-consistency.sh"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 
-mkdir -p "$fixture/platforms/foundation-platform" "$fixture/.github/workflows" "$fixture/docs" "$fixture/platforms/foundation-platform/docs/adr" "$fixture/platforms/foundation-platform/docs/runbooks"
+mkdir -p "$fixture/platforms/foundation-platform" "$fixture/.github/workflows" "$fixture/docs"
 
 write_profile() {
   local bucket="$1"
@@ -32,8 +32,6 @@ printf '%s\n' \
 printf '%s\n' \
   'FOUNDATION_PLATFORM_PRELAUNCH_SHARED' > \
   "$fixture/docs/technology-stack.md"
-cp "$fixture/docs/technology-stack.md" "$fixture/platforms/foundation-platform/docs/adr/0029-runtime-environment-backend-separation.md"
-cp "$fixture/docs/technology-stack.md" "$fixture/platforms/foundation-platform/docs/runbooks/runtime-environment-separation.md"
 bash "$checker" "$fixture" >/dev/null
 
 sed -i 's/foundation-platform-lakehouse-prod/foundation-platform-lakehouse-dev/' \

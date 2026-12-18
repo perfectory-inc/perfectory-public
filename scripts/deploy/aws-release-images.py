@@ -17,7 +17,7 @@ published by the release workflow's aws-images job), names every image of that c
    (the migrator) by digest.
 
 `--runtime-commit`: the runtime image from another release, verified the same way. A rollback moves the
-code location back and keeps the newer runtime: migrations only go forward (docs/runbooks/aws-platform.md).
+code location back and keeps the newer runtime: migrations only go forward.
 Nothing here reads a secret; `gh` needs the applier's GitHub login to read attestations.
 """
 

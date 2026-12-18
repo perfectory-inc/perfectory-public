@@ -564,7 +564,7 @@ where
     validate_inventory_file_identity(file)?;
     // Pre-download skip: if a Bronze object already exists for this file's `source_partition_key`
     // (which includes `provider_file_id` = `{download_ds_id}-{file_no}`), skip the download. This is
-    // a request-fingerprint optimization (per docs/catalog/source-change-detection-policy.md). The
+    // a request-fingerprint optimization. The
     // provider DOES reuse a file id with changed bytes — 연속지적도 (ds 30563) republishes every
     // edition under the same file numbers (root ADR-0148) — so the skip also requires the held
     // object to carry the provider update date the inventory lists (`holds_listed_release`).

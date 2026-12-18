@@ -27,7 +27,6 @@
           ]
         }
       ],
-      "runbook_ref": "platforms/foundation-platform/docs/runbooks/outbox-webhook-fanout.md",
       "evidence_refs": [],
       "surface_kind": "missing_capability"
     }

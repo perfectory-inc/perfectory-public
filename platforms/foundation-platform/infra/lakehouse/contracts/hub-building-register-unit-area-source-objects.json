@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "decision": "docs/adr/0169-silver-lanes-pick-their-source-release-from-the-ledger-and-refresh-themselves.md",
+  "decision": "ADR-0169",
   "purpose": "전유공용면적 Silver 레인(silver.building_register_unit_area)의 규칙. 원천 판은 여기 적지 않는다: Bronze 장부가 갖고, 레인이 읽는다.",
   "source": "bronze/source=hubgokr__building_register_exclusive_common_area",
   "load_granularity": "national",

@@ -114,7 +114,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
+        "ADR-0564"
       ],
       "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기, 루트 ADR-0564 §6-4, B5 W129). 넘겨받은 뒤 첫 굽기는 전량 세대다."
     }
@@ -135,7 +135,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_ownership",
       "gold_table": "gold.parcel_ownership",
-      "decision": "docs/adr/0361-a-parcel-s-owners-are-their-own-by-pnu-kind.md",
+      "decision": "ADR-0361",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/land_ownership_stage/tests.rs"
     }
   },
@@ -153,7 +153,7 @@
         "major": 1,
         "revision": 1,
         "schema_version": "foundation-platform.parcel_ownership_by_pnu.v1",
-        "decision": "docs/adr/0361-a-parcel-s-owners-are-their-own-by-pnu-kind.md",
+        "decision": "ADR-0361",
         "reason": "the first document: a parcel's own co-owners (소유구분, 거주지구분, 국가기관구분, 소유권변동원인·일자, 공유인수) and, for a collective building on it, its unit owners counted by 소유구분, from silver.land_ownership; the Gold JSON column as written, nulls included"
       },
       "consumers": [

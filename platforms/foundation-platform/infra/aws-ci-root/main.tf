@@ -3,7 +3,7 @@
 # the ci stacks carries (boundaries.tf), and the two things that hold data, the edge states' key and the Lakekeeper
 # canary's slot (slots.tf).
 #
-# Applied only from the laptop with the SSO profile (docs/runbooks/aws-platform.md, "CI 의 신원"): no role under
+# Applied only from the laptop with the SSO profile: no role under
 # ci.path may change any of it (the ceiling refuses it, and the IAM pipeline role's own policy refuses it again), so
 # what CI can grant itself is fixed here, whatever a merged change of infra/aws-ci says.
 

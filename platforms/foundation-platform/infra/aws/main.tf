@@ -5,7 +5,7 @@
 # the version contract and the host's own SQL files, and keeps mechanical constants (ports, timings) in
 # its .tf files. The provider refuses every account but the contract's, so an apply under the wrong
 # profile stops before it reads or changes anything.
-# Applied from the laptop with the SSO profile after the PR merges (docs/runbooks/aws-platform.md);
+# Applied from the laptop with the SSO profile after the PR merges;
 # no host applies it.
 
 locals {

@@ -199,7 +199,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "docs/adr/0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md"
+        "ADR-0113"
       ],
       "description": "속성을 parcel_id 로 붙이고 스냅숏마다 ID 목록·연결 파일·변경 내역을 낸다(루트 ADR-0113 6·8항)."
     },
@@ -339,7 +339,7 @@
         "revision": 2,
         "schema_version": "foundation-platform.parcel_by_pnu_profile.v2",
         "legacy": true,
-        "decision": "docs/adr/0320-a-document-schema-bump-bakes-only-the-documents-it-changes.md",
+        "decision": "ADR-0320",
         "reason": "the legal dong's names (legal_dong, root ADR-0113 §5) and the forest ledger's ownership kind name (#746), both optional: an expansion of revision 1 served under its own string before the registry existed, its v1 documents still served beside it"
       },
       "consumers": []

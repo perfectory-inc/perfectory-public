@@ -1,6 +1,6 @@
 {
  "schema_version": "foundation-platform.lakehouse_production_shape.v1",
- "decision": "docs/adr/0259-ci-migrates-the-production-table-shape.md",
+ "decision": "ADR-0259",
  "captured_at": "2026-11-07T10:55:42Z",
  "captured_by": "platforms/foundation-platform/scripts/ops/lakehouse-production-shape.py",
  "tables": {

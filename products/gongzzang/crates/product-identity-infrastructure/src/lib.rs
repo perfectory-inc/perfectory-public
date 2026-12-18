@@ -5,7 +5,7 @@
 //! - [`extractor::AuthenticatedUser`] — 핸들러용 extractor
 //! - [`role_guard::require_role`] — `UserRole` 가드 helper
 //!
-//! Contract context: `docs/adr/0005-auth-zitadel.md` and `docs/auth/README.md`.
+//! Contract context: `GZ-ADR-0005`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

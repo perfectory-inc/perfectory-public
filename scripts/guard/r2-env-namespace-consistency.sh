@@ -222,11 +222,9 @@ has_allowed_prefix() {
 }
 
 # `|| true`: an empty result is a legitimate state and `set -euo pipefail` would
-# otherwise abort with no verdict, which is worse than either answer. ADRs are immutable history and
-# keep the names of what they decided, retired ones included, so they are not read.
+# otherwise abort with no verdict, which is worse than either answer.
 discovered_names="$(
   git grep -oh -E 'FOUNDATION_PLATFORM_R2_[A-Z0-9_]+' -- \
-    ':!*docs/adr/*' \
     ':!scripts/guard/r2-env-namespace-consistency.sh' \
     ':!scripts/guard/r2-env-namespace-consistency-self-test.sh' \
     2>/dev/null | sort -u || true

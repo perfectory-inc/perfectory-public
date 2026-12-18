@@ -71,7 +71,7 @@ OBJECTS = "shape-ledger/objects/"
 HEAD = "shape-ledger/latest.json"
 HISTORY = "shape-ledger/history/"
 HEAD_SCHEMA = "foundation-platform.shape_ledger_head.v1"
-DECISION = "docs/adr/0476-production-shape-ledgers-are-published-by-the-host-and-ci-reads-them-with-no-copy.md"
+DECISION = "ADR-0476"
 WRITER_KEY = "writer.json"  # in the unit's RuntimeDirectory, minted by shape-ledger-writer-key.py
 PUBLISHED = "published.json"
 # A capture's own time is not part of its shape: the same shape captured again is the same object.

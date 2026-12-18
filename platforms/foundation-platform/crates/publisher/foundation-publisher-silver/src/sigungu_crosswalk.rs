@@ -126,7 +126,6 @@ pub const SNAPSHOT_TABLE: lakehouse_domain::TableName =
     crate::legal_dong_pairing_stage::SNAPSHOT_TABLE;
 /// The Iceberg table the crosswalk is a view of, and whose snapshot a build names (root ADR-0145).
 pub const CHANGE_TABLE: lakehouse_domain::TableName = crate::legal_dong_pairing_stage::CHANGE_TABLE;
-const RUNBOOK: &str = "docs/runbooks/legal-dong-code-changes.md";
 use lakehouse_infrastructure::COMPACTION_OPERATION as COMPACTION;
 
 /// The change table's 시도 level and 시군구 level, as a build's `level` column names them.
@@ -172,12 +171,12 @@ fn five_digits(code: &str) -> bool {
 /// # Errors
 /// Refuses when the catalog is not configured or cannot be read, the table holds no build, the
 /// build is stale or the change table moved past it, or it is not a consistent crosswalk. Every
-/// refusal names the runbook step that fixes it.
+/// refusal names the step that fixes it.
 pub async fn hub_sigungu_crosswalk() -> anyhow::Result<SigunguCrosswalk> {
     let settings = CatalogSettings::reader_from_env().with_context(|| {
         format!(
             "Refusing the export: the lakehouse catalog is not configured, so {CROSSWALK_TABLE} \
-             cannot be read ({RUNBOOK}, 'Before a hub export')"
+             cannot be read"
         )
     })?;
     let pins = CrosswalkPins::pin(&settings.rest_catalog().await?).await?;
@@ -231,7 +230,7 @@ impl CrosswalkPins {
         let head = self.crosswalk.with_context(|| {
             format!(
                 "Refusing the export: {CROSSWALK_TABLE} holds no build. The legal-dong pairing lane \
-                 writes one each time it pairs; let it run ({RUNBOOK}, 'Before a hub export')."
+                 writes one each time it pairs; let it run."
             )
         })?;
         let mut rows: Vec<Map<String, Value>> = Vec::new();
@@ -292,7 +291,7 @@ fn newest_build(rows: &[Map<String, Value>]) -> anyhow::Result<Build> {
     let first = newest.first().copied().with_context(|| {
         format!(
             "Refusing the export: {CROSSWALK_TABLE} holds no build. The legal-dong pairing lane \
-             writes one each time it pairs; let it run ({RUNBOOK}, 'Before a hub export')."
+             writes one each time it pairs; let it run."
         )
     })?;
     let mut build = Build {
@@ -358,7 +357,7 @@ fn confirm_snapshot(
     let (date, record) = newest_snapshot.with_context(|| {
         format!(
             "Refusing the export: {SNAPSHOT_TABLE} holds no full table, so build {} of \
-             {CROSSWALK_TABLE} cannot be shown current ({RUNBOOK}, 'Before a hub export')",
+             {CROSSWALK_TABLE} cannot be shown current",
             build.id
         )
     })?;
@@ -366,7 +365,7 @@ fn confirm_snapshot(
         *date == built_from && *record == build.legal_dong_snapshot_record,
         "Refusing the export: build {} of {CROSSWALK_TABLE} is stale. It was made from the \
          code.go.kr snapshot {} ({}), but the newest loaded snapshot is {date} ({record}). Let the \
-         legal-dong pairing lane run on it ({RUNBOOK}, 'Before a hub export').",
+         legal-dong pairing lane run on it.",
         build.id,
         build.legal_dong_snapshot_date,
         build.legal_dong_snapshot_record
@@ -392,8 +391,7 @@ fn confirm_change_table(
         ensure!(
             head.is_none(),
             "Refusing the export: build {id} of {CROSSWALK_TABLE} was made while {CHANGE_TABLE} \
-             held no snapshot, and it now holds {head:?}. Let the legal-dong pairing lane run \
-             ({RUNBOOK}, 'Before a hub export')."
+             held no snapshot, and it now holds {head:?}. Let the legal-dong pairing lane run."
         );
         return Ok(());
     }
@@ -420,15 +418,14 @@ fn confirm_change_table(
             bail!(
                 "Refusing the export: {CHANGE_TABLE}'s history from its head no longer reaches \
                  snapshot {named}, which build {id} of {CROSSWALK_TABLE} names, so the build cannot \
-                 be shown current. Let the legal-dong pairing lane run ({RUNBOOK}, 'Before a hub \
-                 export')."
+                 be shown current. Let the legal-dong pairing lane run."
             );
         };
         ensure!(
             snapshot.operation() == Some(COMPACTION),
             "Refusing the export: {CHANGE_TABLE} has moved past build {id} of {CROSSWALK_TABLE}: \
              its snapshot {at}, after {named} which the build names, is {:?}, not a compaction. Let \
-             the legal-dong pairing lane run ({RUNBOOK}, 'Before a hub export').",
+             the legal-dong pairing lane run.",
             snapshot.operation().unwrap_or("unknown")
         );
         at = snapshot.parent_snapshot_id.with_context(|| {

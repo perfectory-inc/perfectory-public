@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-permit-temporary-building-source-objects.json",
-        "docs/adr/0402-the-remaining-building-hub-files-worth-collecting-are-connected-now-one-lane-each.md"
+        "ADR-0402"
       ],
       "catalog": "lakekeeper"
     }

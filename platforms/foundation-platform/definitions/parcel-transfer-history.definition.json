@@ -62,7 +62,7 @@
         "revision": 1,
         "schema_version": "foundation-platform.parcel_transfer_history_by_pnu.v1",
         "legacy": true,
-        "decision": "docs/adr/0090-a-transfer-event-is-named-by-three-sequences.md",
+        "decision": "ADR-0090",
         "reason": "the first served document: the parcel panel's transfer_history section, the Gold JSON column as written"
       },
       "consumers": [

@@ -52,54 +52,11 @@ jobs:
         if: ${{ !cancelled() }}
         # Every generator writes its files and a changed one fails: the one list a laptop and the pre-push hook run
         # too (verify_change.py GENERATORS). The ODCS contracts are rendered from the Rust lakehouse contracts and
-        # the pipeline graph (root ADR-0123), the showing inventory from the definitions (production-readiness §10).
+        # the pipeline graph (root ADR-0123).
         run: python3 scripts/ci/verify_change.py generated
       - name: Test the presubmit command
         run: python3 -m unittest scripts/ci/test_verify_change.py -v
       - name: Test the version pins' writer
         run: python3 -m unittest scripts/catalog/test_sync_technology_versions.py -v
-      - name: Summarize the roadmap's showing inventory
-        run: python3 scripts/catalog/render-showing-inventory.py --summary >> "$GITHUB_STEP_SUMMARY"
-      - name: Test showing inventory renderer
-        run: python3 -m unittest scripts/catalog/test_showing_inventory.py -v
-      - name: Check documents
-        if: ${{ !cancelled() }}
-        # `--strict` fails when a maintained page has no or an unknown metadata type; `--check`
-        # fails on broken local links, English-only prose and unreferenced drafts. The report is
-        # not committed (root ADR-0176); it is in the job summary below.
-        run: python3 scripts/catalog/audit-documentation.py --check --strict
-      - name: Test document audit tool
-        run: python3 -m unittest scripts/catalog/test_audit_documentation.py -v
-      # The shrink-only ratchets `--check` runs above (dead paths, unindexed runbooks, Proposed ADRs
-      # code relies on, unrecorded supersessions): each one fails on a planted tree.
-      - name: Test document ratchets
-        run: python3 -m unittest scripts/catalog/test_documentation_ratchets.py -v
-      - name: Check ADR names, headings and numbers
-        if: ${{ !cancelled() }}
-        # The ADR index is the directory (root ADR-0176); this refuses a bad name or heading and two
-        # files with one number — the collision two parallel PRs make without a textual conflict.
-        run: python3 scripts/catalog/render-adr-index.py --check
-      - name: Test ADR index tool
-        run: python3 -m unittest scripts/catalog/test_adr_index.py -v
-      - name: Test that unrelated document branches merge cleanly
-        # Replays two branches adding adjacent ADRs and unrelated guides by the tree's own hook
-        # commands, merges them, and requires no conflict and a green merged tree (root ADR-0176).
-        run: python3 scripts/catalog/test_generated_docs_merge.py -v
-      - name: Publish document reports to the job summary
-        if: ${{ !cancelled() }}
-        # Rendered, not committed (root ADR-0176): a failure to render fails the job, so the
-        # generators stay runnable, but no PR carries their totals into a shared file.
-        run: |
-          {
-            python3 scripts/catalog/render-adr-index.py
-            echo
-            python3 scripts/catalog/render-foundation-baseline.py
-            echo
-            python3 scripts/catalog/audit-documentation.py
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Test foundation baseline tool
-        # The generator reported a flattering zero four separate ways before these cases pinned it.
-        # A stale-file check alone would keep confirming whatever wrong number it last wrote.
-        run: python3 -m unittest scripts/catalog/test_foundation_baseline.py -v
       - name: Test data contract renderer
         run: python3 -m unittest scripts/catalog/test_render_data_contracts.py -v

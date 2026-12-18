@@ -46,7 +46,7 @@ authors = ["Perfectory"]
 publish = false
 
 # Foundation workspace for Catalog, collection, lakehouse, and spatial capabilities.
-# 자세한 아키텍처는 ../../products/gongzzang/docs/adr/0030-0033 참조.
+# 자세한 아키텍처는 GZ-ADR-0030~0033.
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

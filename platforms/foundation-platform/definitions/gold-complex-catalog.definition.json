@@ -9,7 +9,6 @@
       "title": "산업단지 제공용 프로필",
       "description": "산업단지 제공용 프로필. 넘겨받기(루트 ADR-0564 §6, W103) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 정본 적재와 프로필·엣지 내보내기는 gold.industrial_complex_profile 의 현재 행을 읽는다.",
       "status": "implemented",
-      "runbook_ref": "platforms/foundation-platform/docs/runbooks/lakehouse-compute-engines.md",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
@@ -87,7 +86,7 @@
         "major": 1,
         "revision": 2,
         "schema_version": "foundation-platform.industrial_complex_index.v1",
-        "decision": "docs/adr/0329-official-evidence-supersedes-a-recorded-inference-automatically.md",
+        "decision": "ADR-0329",
         "reason": "hierarchy_level, parent_official_complex_code and parent_method, optional: where the complex sits in ILIS's tree and how its parent is known (official, or inferred from the code scheme until ILIS states it, root ADR-0329), so the list counts and sums the complexes of level 0 and not a complex and its parts twice"
       },
       "consumers": [
@@ -169,7 +168,7 @@
         "major": 1,
         "revision": 3,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "decision": "docs/adr/0329-official-evidence-supersedes-a-recorded-inference-automatically.md",
+        "decision": "ADR-0329",
         "reason": "attributes.hierarchy_level, attributes.parent_official_complex_code and attributes.parent_method, optional: the Gold row's place in ILIS's tree and how its parent is known (official, or inferred from the code scheme until ILIS states it, root ADR-0329)"
       },
       "consumers": [

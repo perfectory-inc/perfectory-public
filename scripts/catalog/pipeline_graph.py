@@ -30,6 +30,8 @@ RESOLVER_VIA = {
 # and keeps none.
 PLACE_LINK_TABLE = "gold.place_link"
 PLACE_LINK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+# A decision is named by its id: the root ADR-NNNN or a frozen area sequence (GZ-ADR-NNNN ...).
+DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
 # Root ADR-0564 §6-5: a lane's first AWS bake takes over the packs its replaced Gold served by reading that Gold once;
 # the one edge a replaced table keeps until then, and it leaves with the table.
 TAKEOVER_VIA = ("platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/"
@@ -126,9 +128,6 @@ def reconcile_inputs(root: Path) -> set[Path]:
     paths.update(p.relative_to(root) for p in (root / FOUNDATION / "migrations").glob("*.sql"))
     paths.update(p.relative_to(root) for p in family_files(root))
     paths.update(Path(step) for e in graph["edges"] for step in e.get("via", []) if (root / step).is_file())
-    # Root ADR-0400: a collection_decision names a decision record that must exist.
-    paths.update(Path(e["collection_decision"]["decision"]) for e in load_json(root / ENDPOINTS)["endpoints"]
-                 if "collection_decision" in e and (root / e["collection_decision"]["decision"]).is_file())
     return paths
 
 
@@ -233,7 +232,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
             problems.append(f"unknown collection_decision verdict: {slug}")
             continue
         adr = decision.get("decision", "")
-        if not (isinstance(adr, str) and adr.startswith("docs/adr/") and (root / adr).is_file()):
+        if not (isinstance(adr, str) and DECISION_ID.fullmatch(adr)):
             problems.append(f"collection_decision names no decision record: {slug}")
         if not str(decision.get("reason_ko", "")).strip():
             problems.append(f"collection_decision gives no reason: {slug}")
@@ -281,7 +280,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
             problems.append(f"edge via: {edge['id']}")
         else:
             for step in via:
-                if step not in commands and not (root / step).is_file():
+                if step not in commands and not DECISION_ID.fullmatch(step) and not (root / step).is_file():
                     problems.append(f"unknown via {step!r}: {edge['id']}")
         source = by_id[edge["from"]]
         target = by_id[edge["to"]]

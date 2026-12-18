@@ -30,9 +30,6 @@ foundation-platform/
 └── infra/                   DB·lakehouse·AWS·엣지 구성
 ```
 
-상세 문서는 [Foundation 문서 지도](./docs/README.md)와
-[전체 문서 색인 생성 안내](../../docs/README.md)에서 찾는다.
-
 ## 워크스페이스
 
 Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[workspace].members` 다. 이 문서는
@@ -73,10 +70,4 @@ bash scripts/verify/cargo-verify.sh platforms/foundation-platform
 ## 문서 라우팅
 
 - [AGENTS.md](./AGENTS.md) — AI 에이전트 규칙 (영역 경계·Bronze 설계 정본·Cargo 빌드 정본)
-- [docs/adr/](./docs/adr/) — 영역 결정 기록
 - [docs/openapi/](./docs/openapi/) — 공개 계약(파일 목록은 그 디렉터리)
-- [docs/runbooks/](./docs/runbooks/) — 운영 런북
-- [docs/adr/0029-runtime-environment-backend-separation.md](./docs/adr/0029-runtime-environment-backend-separation.md) — 로컬·CI·스테이징·운영 백엔드 경계
-- [docs/runbooks/runtime-environment-separation.md](./docs/runbooks/runtime-environment-separation.md) — R2 환경 런북
-- [루트 ADR-0007](../../docs/adr/0007-public-code-private-operations-boundary.md) — 공개 코드와
-  비공개 역사·운영 증거의 경계

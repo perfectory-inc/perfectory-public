@@ -8,7 +8,7 @@ last_reviewed: 2026-09-28
 # Foundation Map Edit Gateway
 
 아직 R2 기본판 타일에 접히지 않은 폴리곤 편집을 담는 Cloudflare module Worker 와 D1 저장소다.
-[ADR-0112](../../../../docs/adr/0112-map-polygon-edits-overlay-from-a-small-store-and-fold-into-bakes.md)
+ADR-0112
 의 작은 편집 저장소이며, 타일 경로(`foundation-tile-gateway`)는 이 저장소를 읽지 않는다.
 
 ## 계약
@@ -26,7 +26,7 @@ last_reviewed: 2026-09-28
   GeoJSON FeatureCollection, 속성에 unit 의 id 속성 포함). ETag 는
   `{unit}-{folded_through_change_seq}-{latest_change_seq}` 이고 `If-None-Match` 가 맞으면 304 다.
   허용되지 않은 Origin 은 403, query 는 404.
-- `POST /rum` — 공개. 공짱 웹의 실사용자 시간 측정 beacon([ADR-0255](../../../../docs/adr/0255-gongzzang-web-real-user-speed-is-measured-in-analytics-engine.md)).
+- `POST /rum` — 공개. 공짱 웹의 실사용자 시간 측정 beacon(ADR-0255).
   본문은 `{v: 1, m: [{n, l?, v}]}` 하나뿐이고, 지표 이름·레인 문법·크기 한도는 계약
   `map_edit_gateway.real_user_metrics` 가 정본이다. 항목 하나라도 어긋나면 beacon 전체를 400 으로
   버린다. 받은 값은 Workers Analytics Engine `gongzzang_web_rum` 에 (지표, 레인, 국가, 값)으로만 쓴다.
@@ -68,8 +68,7 @@ pnpm run build:check
 
 ## 배포
 
-평소에는 데이터 호스트가 main 을 배포한 뒤 D1 마이그레이션과 이 Worker 를 스스로 배포한다(루트 ADR-0175,
-[런북](../../docs/runbooks/worker-autodeploy.md)). 쓰기 토큰 secret 과 CORS 값은 처음 한 번 손으로 둔다.
+평소에는 데이터 호스트가 main 을 배포한 뒤 D1 마이그레이션과 이 Worker 를 스스로 배포한다(루트 ADR-0175). 쓰기 토큰 secret 과 CORS 값은 처음 한 번 손으로 둔다.
 
 배포와 Cloudflare 계정 변경은 로컬 구현·검증에 포함하지 않는다. 순서: `pnpm run config:render`
 → 검증 → `pnpm exec wrangler d1 migrations apply foundation-map-edits --remote` →

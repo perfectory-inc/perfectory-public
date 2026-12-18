@@ -7,7 +7,7 @@
 # It is the release's own code-location image by digest (var.code_location_image), so it exists only when an apply
 # gives one; the apply then runs it once per new definition, the way the migrations run, and a failed run fails the
 # apply. It injects the warehouse credential, so until the owner puts that value the task cannot start: prod gets
-# its image only after the owner's paste (docs/runbooks/lakekeeper.md).
+# its image only after the owner's paste.
 #
 # It runs the current release's image, whatever the canary's inputs: the declaration it checks is the current release's,
 # and so must be the table contracts and naming registry it resolves that declaration against, which are compiled into

@@ -68,15 +68,13 @@ test, build 검사를 실행한다. CI의 Node 검증 경로를 별도로 추가
 
 ## 배포
 
-평소에는 데이터 호스트가 main 을 배포한 뒤 이 Worker 를 스스로 배포한다(루트 ADR-0175,
-[런북](../../docs/runbooks/worker-autodeploy.md)). 아래는 처음 연결과 비상시의 손 배포다.
+평소에는 데이터 호스트가 main 을 배포한 뒤 이 Worker 를 스스로 배포한다(루트 ADR-0175). 아래는 처음 연결과 비상시의 손 배포다.
 
 운영자가 CORS binding을 설정하고 release 객체 존재를 확인한 뒤, 이 서비스 디렉터리에서
 `pnpm run config:render`와 검증을 거쳐 `pnpm exec wrangler deploy`로 배포한다.
 생성 구성은 계약의 alias와 서울 앞문(`config/cdn-front-door.contract.json` 의 `tiles` 문)의 원점 이름을 custom domain으로
 붙이고, 문이 `answered_by: cloudfront` 인 동안은 공개 hostname을 붙이지 않는다(그 이름은 CloudFront 배포를 가리키는
-DNS-only CNAME, 루트 ADR-0461). `workers_dev: false`로 닫는다. 전달 경로 전체는
-[전달 계층](../../../../docs/architecture/edge-delivery.md). R2 bucket 이름은 `connections.tile_derivatives.expected_values`에서 읽는다.
+DNS-only CNAME, 루트 ADR-0461). `workers_dev: false`로 닫는다. R2 bucket 이름은 `connections.tile_derivatives.expected_values`에서 읽는다.
 `keep_vars: true`는 운영 CORS 값을 보존하며 저장소에 실제 허용 origin이나 자격증명을 넣지 않는다.
 
 배포와 Cloudflare/R2 계정 변경은 로컬 구현·검증에 포함하지 않는다.

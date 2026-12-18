@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "decision": "docs/adr/0511-housing-permits-and-the-rest-of-the-collected-files-reach-silver-and-the-permit-panel-shows-housing-permits.md",
+  "decision": "ADR-0511",
   "source": "bronze/source=hubgokr__housing_permit_basis_outline",
   "measured_at_utc": "2026-11-11",
   "dataset_series": "mart_jty_01",

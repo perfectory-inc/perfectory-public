@@ -11,7 +11,7 @@
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0169-silver-lanes-pick-their-source-release-from-the-ledger-and-refresh-themselves.md"
+        "ADR-0169"
       ],
       "tables": [
         "catalog.bronze_object",

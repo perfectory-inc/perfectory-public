@@ -29,9 +29,6 @@ identity-platform/
 └── tools/                       DB 마이그레이터·workload 주체 프로비저너
 ```
 
-문서 지도: [Identity docs](./docs/README.md) ·
-[전체 문서 색인 생성 안내](../../docs/README.md)
-
 ## Quick start
 
 ```bash
@@ -51,13 +48,6 @@ bash scripts/compose-smoke.sh -- start-all
 - 모든 경로는 `/identity/v1/...` 네임스페이스를 사용한다.
 - 헬스체크: `/healthz` (liveness) · `/readyz` (readiness)
 
-## 운영
-
-- 운영 런북 목록: [docs/runbooks/](./docs/runbooks/README.md) — workload identity 발급·회전,
-  LAN 호스트 기동, 직원 콘솔 로그인 준비
-
 ## 규칙
 
-- 모노레포 공통 규칙: 루트 [AGENTS.md](../../AGENTS.md) →
-  [ADR-0001](../../docs/adr/0001-monorepo-governance-and-conventions.md)
-- 영역 결정 이력: [docs/adr/](./docs/adr/README.md)
+- 모노레포 공통 규칙: 루트 [AGENTS.md](../../AGENTS.md)

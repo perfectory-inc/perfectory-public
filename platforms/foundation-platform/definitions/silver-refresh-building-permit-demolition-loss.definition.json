@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-permit-demolition-loss-source-objects.json",
-        "docs/adr/0397-a-demolition-or-loss-report-lands-in-silver-keyed-by-its-own-content.md"
+        "ADR-0397"
       ],
       "catalog": "lakekeeper"
     }

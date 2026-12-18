@@ -16,5 +16,4 @@ Foundation의 범용 기술 어댑터를 모아 둔 내부 인프라 경계다. 
 - `foundation-disposable-database` — 시험 하나용 일회용 PostgreSQL 데이터베이스
 - `foundation-identity-token` — 플랫폼의 Zitadel 토큰 검증기 하나(`tools/token-verification.contract.json`): foundation-api 의 직원·서비스 토큰과 회원 API 의 로그인 토큰(루트 ADR-0664 §8)
 - `foundation-media-originals` — 받은 이미지의 머리 크기와, 화면이 읽지 않는 래스터(BMP·TIFF)의 무손실 PNG 표시 원본(루트 ADR-0503). 표시 크기는 볼 때 엣지에서 만든다(루트 ADR-0634)
-- 영역 문서: [`docs/README.md`](../../docs/README.md)
 - 검증: `cargo test -p outbound-http-infrastructure`

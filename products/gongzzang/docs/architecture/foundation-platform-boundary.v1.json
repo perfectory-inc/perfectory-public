@@ -1,22 +1,22 @@
 {
   "schema_version": "gongzzang.foundation_platform_boundary.v1",
   "platform_naming": {
-    "decision_source": "docs/adr/0048-horizontal-platform-redefinition.md",
+    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
   "phase": "final_horizontal_platform_boundaries_enforced",
   "decision_sources": [
-    "docs/adr/0030-three-service-architecture.md",
-    "docs/adr/0031-foundation-platform-bounded-contexts.md",
-    "docs/adr/0034-catalog-ownership-handover-to-foundation-platform.md",
-    "docs/adr/0036-static-vector-tile-runtime-contract.md",
-    "docs/adr/0037-pnu-anchor-pbf-marker-tiles.md",
-    "docs/adr/0038-listing-marker-serving-index-filter-mask.md",
-    "../../platforms/foundation-platform/docs/adr/0004-static-vector-tile-runtime-contract.md",
-    "../../platforms/foundation-platform/docs/adr/0008-pnu-anchor-pbf-marker-tile-contract.md"
+    "GZ-ADR-0030",
+    "GZ-ADR-0031",
+    "GZ-ADR-0034",
+    "GZ-ADR-0036",
+    "GZ-ADR-0037",
+    "GZ-ADR-0038",
+    "FP-ADR-0004",
+    "FP-ADR-0008"
   ],
-  "sequencing_source": "docs/adr/0034-catalog-ownership-handover-to-foundation-platform.md",
+  "sequencing_source": "GZ-ADR-0034",
   "allowed_integration_contracts": [
     {
       "kind": "http_api",
@@ -340,18 +340,6 @@
       "token": "raw_response JSONB",
       "reason": "root rules must not imply Gongzzang stores Catalog raw responses locally",
       "exit_criteria": "AGENTS.md scopes raw lineage to Gongzzang-owned external adapters and Foundation Platform-owned Catalog"
-    },
-    {
-      "path": "docs/conventions/rust.md",
-      "token": "crates/data-clients/*",
-      "reason": "blanket data-client layer rule reintroduces Catalog client ownership",
-      "exit_criteria": "active Rust conventions distinguish Foundation Platform Catalog adapters from Gongzzang-owned clients"
-    },
-    {
-      "path": "docs/conventions/testing.md",
-      "token": "crates/data-clients/*",
-      "reason": "blanket data-client coverage row reintroduces Catalog client ownership",
-      "exit_criteria": "active testing conventions distinguish db coverage from Gongzzang-owned external adapters"
     },
     {
       "path": "crates/data-clients/README.md",

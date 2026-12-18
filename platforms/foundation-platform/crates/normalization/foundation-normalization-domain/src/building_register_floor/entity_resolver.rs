@@ -19,8 +19,7 @@
 //! cleanly authoritative the rows are left as proposals for human review — this
 //! module never guesses.
 //!
-//! This is the data-fusion VOTE / MDM survivorship pattern summarized in
-//! `docs/canonical-property-data-platform-northstar.md`, kept deterministic and auditable.
+//! This is the data-fusion VOTE / MDM survivorship pattern, kept deterministic and auditable.
 //! The executable invariants live in this module and its unit tests.
 
 use super::{

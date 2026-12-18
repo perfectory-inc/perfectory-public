@@ -66,10 +66,7 @@ if [ -f "$workflow" ]; then
   fi
 fi
 
-for doc in \
-  docs/technology-stack.md \
-  platforms/foundation-platform/docs/adr/0029-runtime-environment-backend-separation.md \
-  platforms/foundation-platform/docs/runbooks/runtime-environment-separation.md; do
+for doc in docs/technology-stack.md; do
   if ! grep -Fq 'FOUNDATION_PLATFORM_PRELAUNCH_SHARED' "$doc"; then
     echo "FAIL backend-profile: $doc must document the pre-launch acknowledgement" >&2
     fail=1

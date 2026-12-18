@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Builds the read-only Gongzzang web preview from a git ref and deploys it as the one Cloudflare
 # Worker `gongzzang-web-preview` on the free plan (root ADR-0249). teardown.sh removes it.
-# Runbook: products/gongzzang/docs/runbooks/web-preview.md
 #
 #   deploy.sh [git-ref]          default origin/main
 #

@@ -20,7 +20,7 @@ last_reviewed: 2026-11-11
 - `BookmarkExternalKind` 열거 4값 (`parcel`, `court_auction`,
   `manufacturer`, `industrial_complex`). `industrial_complex` 의 `target_id` 는 레이크하우스
   산업단지 ID(UUIDv5)만이고 데이터베이스가 강제해요
-  ([루트 ADR-0226](../../../../docs/adr/0226-gongzzang-complex-target-id-is-the-lakehouse-complex-id.md)).
+  (루트 ADR-0226).
 - `BookmarkRepository` 트레이트: `Postgres` 구현은 `gongzzang-persistence`의 `PgBookmarkRepository`.
 
 ## 의존

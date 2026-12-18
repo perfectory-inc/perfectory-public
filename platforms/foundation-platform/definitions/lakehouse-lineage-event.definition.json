@@ -10,7 +10,6 @@
       "owner": "foundation-platform",
       "title": "레이크하우스 계보 이벤트",
       "description": "원천·정제·품질·산출물의 연결 근거를 발행한다.",
-      "runbook_ref": "platforms/foundation-platform/docs/runbooks/lakehouse-incident-response.md",
       "evidence_refs": [
         "foundation-outbox-publisher publish-lakehouse-lineage-event"
       ],

@@ -2,7 +2,7 @@
 # Prevents: sqlx version-ordering chaos across areas (observed 3 naming schemes), and two
 # migrations with one version: sqlx keys a migration by the 14-digit number alone, so a second
 # file with that number is refused or skipped (PR #636 and #633 both took 20261016120000).
-# Convention: YYYYMMDDHHMMSS_<snake_case>.sql (docs/adr/0001 §7); the version is unique tree-wide.
+# Convention: YYYYMMDDHHMMSS_<snake_case>.sql (ADR-0001 §7); the version is unique tree-wide.
 set -euo pipefail
 cd "${1:-$(dirname "$0")/../..}"
 shopt -s nullglob

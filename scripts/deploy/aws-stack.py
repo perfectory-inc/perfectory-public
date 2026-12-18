@@ -50,8 +50,7 @@ of `ci.stacks` without the lock, with the newest release's images, and validate 
 to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
 without credentials.
 `notify` (the aws-apply workflow, when a job fails): one custom notification to the platform's alarm topic, which
-AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule,
-docs/runbooks/aws-platform.md 'Slack 으로 잇기').
+AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule).
 Credentials are the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE. `tofu` is the
 version contract's (on PATH, or TOFU). `gh` must be able to read attestations (GH_TOKEN, or its login).
 
@@ -200,7 +199,7 @@ def slack(field: str) -> Callable[[dict, dict], str]:
         configurations = json.loads(aws("chatbot", "describe-slack-channel-configurations", "--region", chatbot["control_region"]))["SlackChannelConfigurations"]
         named = [configuration for configuration in configurations if configuration["ConfigurationName"] == chatbot["configuration_name"]]
         if len(named) != 1:
-            raise fail(f"no alarm channel {chatbot['configuration_name']}; connect Slack first (docs/runbooks/aws-platform.md)")
+            raise fail(f"no alarm channel {chatbot['configuration_name']}; connect Slack first")
         mask([named[0][field]])
         return named[0][field]
     return read
@@ -214,7 +213,7 @@ def edge_secret(name: str) -> str:
     value = os.environ.get(name, "")
     if not value:
         raise fail(f"no {name}: the edge stacks run with the secrets of GitHub environment cloudflare-prod "
-                   f"({', '.join(EDGE_SECRETS)}; docs/runbooks/edge-settings.md)")
+                   f"({', '.join(EDGE_SECRETS)})")
     return value
 
 
@@ -273,7 +272,7 @@ def source_verdict(recorded: str | None, candidate: str) -> str:
     if ancestor(candidate, recorded):
         return "skip"
     raise fail(f"the state records {recorded}, which is neither older nor newer than {candidate} in main's history: "
-               "apply infra/aws-ci from a commit of main (docs/runbooks/aws-platform.md) and the next run compares again")
+               "apply infra/aws-ci from a commit of main and the next run compares again")
 
 
 def recorded_source(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) -> str | None:
@@ -675,7 +674,7 @@ def run(arguments: argparse.Namespace) -> int:
                     print(f"FAIL aws-stack: {arguments.stack} differs from what main applies: a hand edit (drift) or an "
                           f"apply that has not converged (root ADR-0637)", file=sys.stderr)
                 else:
-                    print(f"FAIL aws-stack: {arguments.stack} has changes that only an SSO apply makes (docs/runbooks/aws-platform.md)", file=sys.stderr)
+                    print(f"FAIL aws-stack: {arguments.stack} has changes that only an SSO apply makes", file=sys.stderr)
                 return 3
             return 0
         if planned == 0:
@@ -698,7 +697,7 @@ def after_apply(name: str) -> str | None:
     ci-root is refused (2026-12-09, W133: the plan role could not read the new SSM document)."""
     if name == "ci-root":
         return ("aws-stack: next, in this same SSO session: python3 scripts/deploy/aws-stack.py apply ci "
-                "(layer 1's grants for what layer 0 just made; docs/runbooks/aws-platform.md)")
+                "(layer 1's grants for what layer 0 just made)")
     return None
 
 
@@ -841,8 +840,7 @@ def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
 def plan_every_stack(commit: str) -> tuple[str, bool]:
     """Every AWS stack (`ci.stacks` and the CI identity's fixed layer) planned without the lock with the images of
     release `commit`: (the Markdown of their names, whether every plan succeeded)."""
-    parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's "
-             "(`docs/runbooks/aws-platform.md`).", ""]
+    parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's.", ""]
     ok = True
     for name in [name for name, stack in stacks(contract()).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")]:
         summary = work_root() / f"{name}.summary.md"

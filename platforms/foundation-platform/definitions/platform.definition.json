@@ -169,7 +169,7 @@
         "cache_control": "public, max-age=31536000, immutable",
         "$max_source_pixels": "받은 이미지를 디코딩하기 전에 거부하는 픽셀 상한(압축 폭탄; 실측 최대 원본 4000×3000 = 12 MP). 저장소가 BMP·TIFF 의 PNG 표시 원본을 만들 때 쓴다(루트 ADR-0503). 루트 ADR-0634 전에는 renditions 안에 있었다.",
         "max_source_pixels": 50000000,
-        "decision": "docs/adr/0297-parcel-media-captures-originals-first-and-pre-generates-display-sizes.md",
+        "decision": "ADR-0297",
         "$display": "루트 ADR-0634. 화면의 사진 크기는 볼 때 엣지에서 원본으로부터 만든다: Cloudflare 이미지 변환의 URL 꼴 `/cdn-cgi/image/width=<폭>,fit=scale-down,format=<형식>/media/display/sha256/<해시>.<확장자>`, 존 perfectory.io 의 사진 호스트(앞문의 원천 catalog-origin.perfectory.io 와 미리보기 호스트)에서. 이 목록이 셋을 정한다: 웹의 URL 만들기 하나(photo-src.ts, edge-contract.test.ts 가 대조), infra/cdn 의 존 설정(변환 켜기·허용 원천)과 WAF 규칙(이 폭 × 형식의 옵션 접두사만 /cdn-cgi/image/ 를 지난다: 한 달의 고유 변환 ≤ 본 원본 × 폭). 형식은 URL 이 이름한다: 앞문 CloudFront 의 캐시 키에 Accept 가 없어 format=auto 는 형식 하나로 굳는다; 화면의 <picture> 가 AVIF 다음 WebP 를 낸다. max_width 는 형식의 한계다(Cloudflare 의 AVIF 1,200 px: https://developers.cloudflare.com/images/get-started/limits/). monthly_budget_usd 는 계정의 예산 알림 문턱에서 지금의 사용량 지출 위에 얹는 이미지 몫이다(대시보드 설정 하나, ADR-0634 §측정·값). 폭을 바꾸면 그달부터 새 고유 변환이다.",
         "display": {
           "widths": [
@@ -199,7 +199,7 @@
       },
       "industrial_complex_documents": {
         "purpose": "산업단지 문서를 필지 엣지(parcel lane = catalog.perfectory.io)에서 서빙한다(루트 ADR-0456). 제품 API 의 Postgres 사본을 거치지 않는다 — 레이크하우스가 중심이다. 목록 = index_object 한 장(모든 단지의 목록 칸과 그 단지 프로필의 키), 상세 = 단지마다의 Gold 프로필(profile_gateway.object_key 가 키·형식의 정본, create-only·immutable). 내보내기는 부분이다: 내용이 같은 단지는 지난 프로필을 그대로 가리키고, 바뀐 단지만 새 프로필을 쓴다. index_object 는 유일하게 덮어쓰는 객체이고, 쓰기 전에 같은 바이트를 index_history_dir/<generation>.json 에 create-only 로 남긴다(append-only 이력, by-PNU manifest·manifest-history 와 같은 모양). 읽기만 한다 — Worker 는 이 키들만 get 한다. 자리는 루트 ADR-0626 §6-1 의 serving/industrial_complex/ 다(2026-11-28 까지 gold/industrial-complex/).",
-        "decision": "docs/adr/0456-industrial-complexes-are-served-from-the-catalog-edge-as-one-index-and-per-complex-profiles.md",
+        "decision": "ADR-0456",
         "lane": "parcel",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "index_object": "serving/industrial_complex/index/current.json",
@@ -259,7 +259,7 @@
         }
       },
       "by_pnu_serving_patches": {
-        "decision": "docs/adr/0141-by-pnu-serving-publishes-changed-documents-as-patch-generations.md",
+        "decision": "ADR-0141",
         "manifest_schema_version": 2,
         "max_patches": 7,
         "manifest_patch_ceiling": 64,
@@ -272,7 +272,7 @@
           "reason": "W129, owner 2026-12-16: a by-PNU lane's takeover never bakes the whole country at once and no person starts it. Its first run bakes this 시도's shards alone and publishes nothing; the blocking first_sido_held check (orchestration/dagster/aws/findings.py) judges them, and only when it passes does the run after it bake the rest into the same generation and publish. 36 (세종) is one 시군구, the smallest whole 시도 to bake and judge."
         },
         "over_max_delta_fraction": {
-          "decision": "docs/adr/0346-a-change-set-over-the-delta-bound-goes-full-when-a-record-explains-it.md",
+          "decision": "ADR-0346",
           "reason": "Root ADR-0346 (addendum 2026-12-16, SSOT item 22): a change set over max_delta_fraction is past the measured break-even (cumulative_change_break_even_ratio), so a full bake is the cheaper way to publish it (building: 19 minutes, measured 2026-10-29). One rule says when it is no corruption: a Gold's rows follow from its code version, the bake's document schema revision and its input snapshots, which every commit of a table of appended row versions records (foundation.code-version, foundation.source-iceberg-snapshots), so the change goes full exactly when one of the three moved between the two commits (export-gold-versions-change-set names which). All three the same and the rows changed is a fingerprint drift or a wrong baseline (ADR-0099 §5), refused. 2026-12-16: gold.parcel_public_auction was refused five times by the hand list of explanations this rule replaces, 1,659 of 3,569 keys after all nine onbid Silver inputs moved."
         },
         "pnu_prefix_length": 5,
@@ -280,7 +280,7 @@
         "tombstone_max_bytes": 512
       },
       "by_pnu_section_packs": {
-        "decision": "docs/adr/0147-by-pnu-documents-are-served-from-section-packs.md",
+        "decision": "ADR-0147",
         "magic": "FPNUPACK",
         "format_version": 2,
         "max_key_bytes": 128,
@@ -340,7 +340,7 @@
         "freshness_budget_hours": 48,
         "freshness_budget_hours_reason": "root ADR-0306: the hourly serving monitor (foundation-by-pnu-serving-monitor@<lane>) fails when a lane's served manifest was published longer ago than this. Every lane is refreshed by the one daily by_pnu_serving_bake (orchestration/jobs.v1.json, 10:15 UTC), whose every publish (patch, full or reflect) rewrites published_at_utc, and its Gold is rebuilt daily; so a healthy lane is at most about 24 h plus one bake old, and a full bake took 13 h and more (2026-10-23), which 36 h would report as a breach. 48 h is two daily turns: one whole missed turn fires it, on the second day. public-auction is collected hourly but rebuilt and baked daily like the rest, so it gets no tighter bound until it bakes more often. 2026-10-28: every lane served a 10-16..10-18 manifest for 10-12 days while each monitor run passed",
         "edge_probe": {
-          "decision": "docs/adr/0327-a-worker-deploy-and-a-quarter-hourly-probe-read-what-users-read-twice.md",
+          "decision": "ADR-0327",
           "reads": 2,
           "reads_reason": "2026-10-29: every onbid photo GET after the first answered 500 on catalog.perfectory.io (the version header was set on a cache hit's immutable headers), while the HEAD check after the change and every first read passed. The edge copy is shared by every version, so the first read of a version may already be a hit and the second always is: each probe reads a document and a blob twice with GET and holds both answers",
           "read_timeout_seconds": 20,
@@ -384,7 +384,7 @@
             "pack_head_max_bytes": 1048576,
             "reason": "root ADR-0233: every pack is read by one rule, its head (prefix, header and index, kept in isolate memory) then the one document by range, passed through as stored; a request's Worker CPU must not grow with the data, so the bytes a request copies are bounded here and the bake refuses a document or a pack head past them: a document (its gzip member) at most 256 KiB, a head at most 1 MiB. Measured 2026-10-14 on the served bytes: the largest document 256,326 bytes (building), the largest head 720,333 bytes (parcel bundle, about 25,700 entries). The Worker never decompresses a member: a client that does not accept gzip is answered by the edge's own conversion (gunzip cost 5.8 ms per decompressed MB in V8, and building documents reach 11.5 MB)",
             "pages": {
-              "decision": "docs/adr/0325-a-document-past-one-request-is-served-as-pages.md",
+              "decision": "ADR-0325",
               "page_target_bytes": 196608,
               "max_pages": 64,
               "request_path": "<prefix><pnu>/<page>, page a decimal from 2 to max_pages without a leading zero; the bare <prefix><pnu> is page 1",
@@ -620,7 +620,7 @@
           ]
         },
         "patches": {
-          "decision": "docs/adr/0650-a-patched-tile-is-addressed-by-its-patch-generation-and-every-tile-answer-is-immutable.md",
+          "decision": "ADR-0650",
           "units": [
             "parcels",
             "zoning"
@@ -668,7 +668,7 @@
           },
           "parcels": {
             "editable": false,
-            "not_editable_decision": "docs/adr/0621-a-map-edit-is-pinned-to-the-source-state-it-was-made-over-and-a-build-applies-it-only-while-that-state-holds.md",
+            "not_editable_decision": "ADR-0621",
             "feature_id_property": "pnu",
             "feature_id_pattern": "[0-9]{19}",
             "properties": {}
@@ -723,7 +723,7 @@
         }
       },
       "by_pnu_lane_rule": {
-        "decision": "docs/adr/0193-each-data-kind-is-its-own-gold-table-and-by-pnu-lane.md",
+        "decision": "ADR-0193",
         "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). Everything else follows from it: its Gold table gold.<lane with - as _> (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via), its build (a line naming its own producer: gold-panel-rebuild.contract.json kind_tables; a section of the host panel: its AWS versions build from the section's one copy, land_section_stage.rs, root ADR-0193 addendum 2026-12-16), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
         "latency_p95_max_ms": 700,
         "latency_p95_max_ms_reason": "every kind lane's pack-only gate (나) bound on its own cold and warm p95, with the host lane as its baseline (the same Worker and placement serve both): the slowest cold pack p95 a lane served at its cut-over (parcel generation 1, 1,379 ms from ai-server, root ADR-0162), so a slow host read cannot hide a slow kind inside the increase bound The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's (root ADR-0463): on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
@@ -753,7 +753,7 @@
     },
     "tools/host-memory-budget.contract.json": {
       "schema_version": 1,
-      "decision": "docs/adr/0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md",
+      "decision": "ADR-0118",
       "rule": "Every compose service states mem_limit. On the shared host, the caps of the services that stay up, plus the largest one-shot job, plus host_reserved, fit in physical_memory. Compose states literal caps or required parameters whose numeric values live in the referenced source contract; this file names those bindings, the host, which compose projects run there, and what is outside the caps.",
       "memory_parameters": {
         "FOUNDATION_PLATFORM_NATIVE_MEMORY_MIB": {
@@ -792,7 +792,7 @@
       "projects": [],
       "one_shot_contracts": [],
       "systemd_units": {
-        "decision": "docs/adr/0455-one-job-cannot-take-the-host-every-unit-declares-its-memory-and-batch-is-killed-first.md",
+        "decision": "ADR-0455",
         "rule": "Every systemd unit file under `units` has one entry here, and nowhere else states its memory: scripts/ci/unit_memory.py renders its MemoryHigh= (memory_high_of_max of the cap, the soft bound where the kernel throttles and reclaims before it kills), MemoryMax= (memory_max, the hard cap) and OOMScoreAdjust= (its class's) into the unit, and every-container-has-a-memory-cap.sh refuses a unit file without an entry, a unit whose lines differ from its rendering, and a cap that alone, beside every service that stays up and host_reserved, would not fit physical_memory. memory_max is at least memory_max_over_peak times measured_peak (the highest `memory peak` systemd logged for the unit file's runs, page cache included), unless headroom_why says why a decided bound is closer; a unit with no peak yet says in measured why, and its first runs under the cap log one. A unit that starts containers holds only its script: the containers are the Docker daemon's cgroups, capped by compose or their contract.",
         "units": "platforms/foundation-platform/infra/systemd",
         "memory_max_over_peak": 1.5,
@@ -824,7 +824,7 @@
         }
       },
       "compose_oom": {
-        "decision": "docs/adr/0455-one-job-cannot-take-the-host-every-unit-declares-its-memory-and-batch-is-killed-first.md",
+        "decision": "ADR-0455",
         "rule": "A compose service states oom_score_adj exactly when it is named here, with its class's value; every-container-has-a-memory-cap.sh compares the merged compose model with this list (root ADR-0455 §6). Docker has no memory.high; mem_limit is the hard cap every service already states. A service two host projects both run (the runtime project includes the lakehouse services) is named under each.",
         "classes": {
           "critical": {
@@ -876,12 +876,12 @@
     "platforms/foundation-platform/contracts/schema-registry/registry.json": {
       "$comment": "Root ADR-0336: the one registry of the schemas Foundation publishes to users and downstream. A subject is one kind of published document with one revision, the one its producer writes (2026-12-15 addendum: the best version is the first, no older revision stays beside it); a change replaces it with the next revision, held by scripts/schema_registry.py check --base to standard schema evolution: within its major FULL compatible with the revision it replaces (an optional field added leaves stored documents as they are; readers take a missing field as empty), still reading every string stored documents carry, and a rename or a removal is a new major. A document names its subject and major in `schema_version` (`<subject>.v<major>`), and from the first revision registered here on its revision in `schema_revision`; consumers check the subject and the major only. A revision marked `legacy` was served before the registry and keeps the string it was served under; `aliases` are the other strings of the major stored documents were served under before the registry, and no later major may take one. `consumers` is each reader's pact: the paths it reads, a `required` one being a path it cannot do without, which the revision must guarantee. Every kind lane (a by_pnu_lanes line with a host) has its subject here and states no version; the lanes written whole (the parcel and building documents and pages, the unit price) keep their earlier mechanism (their own document_schema_version, contracts/by-pnu-documents) until they are moved one at a time.",
       "schema_version": 1,
-      "decision": "docs/adr/0336-every-published-schema-lives-in-one-registry-and-ci-holds-every-consumer-to-it.md",
+      "decision": "ADR-0336",
       "subjects": null
     },
     "platforms/foundation-platform/config/naming.contract.json": {
       "schema_version": 1,
-      "decision": "docs/adr/0626-every-kind-of-data-name-has-one-home-every-other-spelling-is-generated-and-a-name-outside-the-rules-is-refused.md",
+      "decision": "ADR-0626",
       "$comment": "Root ADR-0626 §1: the one home of each kind of data name; every other spelling is generated from here or checked against it. Generated from platform.definition.json, never committed (root ADR-0418). Readers: collection-domain source_slug.rs (providers), lakehouse-domain naming.rs (table rules and renames; the guard G2 and the catalog reconciler's G3), scripts/catalog/declared_definitions.py (G1), scripts/guard/names-are-declared-once.py (G4).",
       "identifier": {
         "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",

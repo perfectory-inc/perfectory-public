@@ -81,7 +81,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md",
+        "ADR-0564",
         "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/gold_versions_table.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
@@ -96,7 +96,7 @@
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md",
+        "ADR-0564",
         "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/gold_versions_table.rs"
       ]
     }
@@ -262,7 +262,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
+        "ADR-0564"
       ],
       "description": "레인의 넘겨받기 PR 이 종류 줄의 gold_table 을 이 표로 바꾸면(판정 equal 뒤, 루트 ADR-0564 §6) 레인의 굽기가 이 표의 현재 행을 읽는다. 그때까지 아무도 읽지 않는 그림자다."
     }
@@ -283,7 +283,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_real_transaction",
       "gold_table": "gold.parcel_real_transaction",
-      "decision": "docs/adr/0479-the-real-transaction-history-fills-every-category-s-recent-years-first-and-the-lane-publishes-before-it-is-whole-saying-from-when.md",
+      "decision": "ADR-0479",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage/document_tests.rs",
       "first_publish_waits_for_history": [
         "real_transaction_industrial_trade",
@@ -306,7 +306,7 @@
         "major": 2,
         "revision": 2,
         "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v2",
-        "decision": "docs/adr/0662-a-masked-lot-is-scored-by-fellegi-sunter-weights-trained-with-splink-and-held-in-the-contract.md",
+        "decision": "ADR-0662",
         "reason": "place_accuracy_state, optional on a deal and a comparable: measured, or unmeasured when the band's two independent truths neither agree nor both reach precision_bar, so the screen shows 정확도 미측정 instead of a number and such a band is never linked (root ADR-0662 addendum, one rule for every dataset). Revision 1 was major 2: the 본번 group fields went, pre-launch, with no old field beside the new one."
       },
       "consumers": [

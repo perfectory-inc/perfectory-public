@@ -27,8 +27,7 @@ Each result is one Dagster Pipes `report_asset_check` line on stdout, the unit's
 ran the unit logs it as the evaluation of the check contract_checks.py declares from the same file
 (orchestration/dagster/run_jobs.py). Dagster's event log keeps every evaluation: that is the
 append-only record of what was checked. The results went to DataHub's assertions until 2026-11-23, and
-DataHub held 35 of the contracts, so the others' results were only printed
-(docs/designs/data-catalog-datahub-vs-dagster.md).
+DataHub held 35 of the contracts, so the others' results were only printed.
 
 A contract checked for the first time is report-only for REPORT_ONLY_DAYS: its failures are reported at
 WARN, printed as `warned`, and do not fail the run, so a rule nobody ran before does not page on its

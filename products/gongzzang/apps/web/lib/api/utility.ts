@@ -1,8 +1,7 @@
 import type { Energy } from "./energy";
 
-// 인입 가능성: what public data says about whether a parcel is reached by city gas and a road
-// (platforms/foundation-platform/docs/catalog/parcel-utility-connectivity-sources.md). Every signal
-// is read from a document the panel already has; none is a separate fetch. A signal is evidence, not
+// 인입 가능성: what public data says about whether a parcel is reached by city gas and a road.
+// Every signal is read from a document the panel already has; none is a separate fetch. A signal is evidence, not
 // a ruling: no public source says a line can be connected, so a parcel without one shows nothing,
 // never "없음".
 

@@ -63,7 +63,7 @@ def render(graph: dict, catalog: dict) -> str:
         # No whole-graph totals here (root ADR-0176): a line that every new dataset rewrites made
         # two PRs adding unrelated datasets conflict. The rows below are one per entry.
         f'정본: [파이프라인 그래프](../{GRAPH.as_posix()}) · [원천 카탈로그](../{ENDPOINTS.as_posix()}) · ',
-        '[결정 ADR-0086](./adr/0086-the-pipeline-graph-names-every-dataset-once.md).', '',
+        '결정 ADR-0086.', '',
         '## 원천 가족별 전체 범위', '',
         '| 원천 | 수집규모 | 연결 상태 |', '|---|---:|---|',
     ]

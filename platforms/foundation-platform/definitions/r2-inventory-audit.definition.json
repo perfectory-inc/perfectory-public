@@ -10,7 +10,6 @@
       "owner": "foundation-platform",
       "title": "객체 저장소 재고 감사",
       "description": "저장 공간의 객체 재고와 삭제 후보를 확인한다.",
-      "runbook_ref": "platforms/foundation-platform/docs/runbooks/r2-inventory-audit.md",
       "evidence_refs": [
         "scripts/r2"
       ],

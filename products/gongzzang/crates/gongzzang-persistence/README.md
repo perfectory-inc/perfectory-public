@@ -26,7 +26,7 @@ last_reviewed: 2026-11-11
 
 - 지금 모든 쿼리는 실행 시점 `sqlx::query` / `query_as` / `query_scalar` + `.bind()`로 작성해요. 컴파일 시점
   매크로(`query!` 계열)와 커밋된 `.sqlx/` 메타데이터는 없어요(마지막 캐시는
-  [루트 ADR-0232](../../../../docs/adr/0232-gongzzang-zitadel-subject-lives-only-in-external-account.md) 때 지워졌어요).
+  루트 ADR-0232 때 지워졌어요).
 - 스키마 정합성은 `tests/*_integration.rs`가 마이그레이션된 DB에 대해 검증해요(`integration` feature,
   CI는 `cargo xtask integration gongzzang postgres`).
 - `unwrap`/`expect` 금지(워크스페이스 린트 `deny`): 모든 오류는 `RepoError`로 매핑해요.

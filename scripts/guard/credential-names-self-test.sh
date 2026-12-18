@@ -47,10 +47,4 @@ probe "the retired catalog writer name" "$retired" yes
 probe "a made-up credential name" "${prefix}_LAKEHOUSE_ADMIN_TOKEN" yes
 probe "an R2_ spelling of a derived name" "${prefix}_R2_LAKEHOUSE_READER_ACCESS_KEY_ID" yes
 probe "a derived name" "${prefix}_LAKEHOUSE_CATALOG_READER_TOKEN" no
-# An Accepted ADR keeps the names of its day.
-mkdir -p "$fixture/docs/adr"
-printf '%s\n' "$retired" >"$fixture/docs/adr/0001-history.md"
-git -C "$fixture" add docs/adr/0001-history.md
-bash "$checker" "$fixture" >/dev/null 2>&1 || { echo "FAIL $name: an ADR's retired name was refused" >&2; exit 1; }
-
 echo "OK $name"

@@ -39,8 +39,7 @@ pub const INDUSTRIAL_COMPLEX_BOUNDARY_SRID: i32 = 5186;
 
 /// `boundary_kind` for a boundary the authority itself published.
 ///
-/// The allowed values are `official`, `derived`, `corrected`, and `draft`
-/// (`docs/catalog/industrial-complex-lakehouse-poc.md` §4.2). This source is the designation
+/// The allowed values are `official`, `derived`, `corrected`, and `draft`. This source is the designation
 /// boundary as published, so it is `official`; the contract gate "active official boundary is at
 /// most one per `complex_id`" is about exactly this value.
 pub const BOUNDARY_KIND_OFFICIAL: &str = "official";

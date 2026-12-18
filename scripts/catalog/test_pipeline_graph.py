@@ -158,7 +158,7 @@ def main() -> None:
         decision_case("unknown verdict", "unknown collection_decision verdict",
                       lambda eps: first(eps, "disabled_api_duplicate")["collection_decision"].update(verdict="later"))
         decision_case("decision record that does not exist", "names no decision record",
-                      lambda eps: first(eps, "disabled_api_duplicate")["collection_decision"].update(decision="docs/adr/9999-none.md"))
+                      lambda eps: first(eps, "disabled_api_duplicate")["collection_decision"].update(decision="no-such-decision"))
         decision_case("blank reason", "gives no reason",
                       lambda eps: first(eps, "disabled_api_duplicate")["collection_decision"].update(reason_ko=" "))
         decision_case("collected endpoint that says it is not", "still says it is not collected",

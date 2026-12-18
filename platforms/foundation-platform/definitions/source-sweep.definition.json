@@ -11,8 +11,8 @@
       "status": "partial",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "docs/adr/0355-the-building-hub-juso-map-and-other-bulk-sources-are-judged-one-by-one-and-connected-in-order.md",
-        "docs/adr/0511-housing-permits-and-the-rest-of-the-collected-files-reach-silver-and-the-permit-panel-shows-housing-permits.md"
+        "ADR-0355",
+        "ADR-0511"
       ],
       "endpoint_catalog_group": "building_hub_bulk",
       "unmapped_status": "collected_only"

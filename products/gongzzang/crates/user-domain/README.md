@@ -31,5 +31,3 @@ last_reviewed: 2026-11-05
 
 - `shared-kernel` — `Email`, `Id<UserMarker>`, `BrokerLicense`, `MutationContext`
 - 그 밖에는 `chrono`, `serde`, `thiserror`, `async-trait`만 (DB·HTTP 의존 없음)
-
-→ [ADR 0001](../../docs/adr/0001-language-rust-ts.md), [Rust 컨벤션](../../docs/conventions/rust.md)

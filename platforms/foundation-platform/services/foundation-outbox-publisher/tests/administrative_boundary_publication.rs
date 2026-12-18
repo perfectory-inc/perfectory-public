@@ -292,7 +292,7 @@ async fn a_promotion_moves_the_pointer_to_the_load_its_release_names() -> TestRe
 /// The second promotion needs a second *revision*, not merely a second load.
 /// `vector_tile_release_unit_revision_snapshot_kind_key` admits one dynamic release per
 /// `(unit, revision, snapshot)`, so re-publishing the same revision and promoting it again is a
-/// state the schema refuses ([ADR-0013](../../../../../docs/adr/0013-release-uniqueness-admits-both-source-kinds.md)).
+/// state the schema refuses (ADR-0013).
 /// That is also the only way the `+ 1` branch is reachable at all.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]

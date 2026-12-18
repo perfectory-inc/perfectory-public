@@ -1,7 +1,7 @@
 {
   "$comment": "The acceptance gates: every bound that accepts or refuses data, declared once (root ADR-0647). One entry is one ODCS v3.1.0 DataQuality object (type custom, engine foundation): `description` says what the gate measures, `businessImpact` what a failure does, `authoritativeDefinitions` the decision, and `implementation` its numbers. `implementation.thresholds.<name>` compares a measured value by one ODCS operator (mustBeLessThan, mustBeLessOrEqualTo, mustBeGreaterThan, mustBeGreaterOrEqualTo); `implementation.arguments.<name>` is a parameter of the measure (a floor, a minimum sample). Every number carries its `unit` and its `reason`: the measurement it was set from, or, when none was recorded, the commit that set it and `measured: false`. `implementation.evaluatedBy` names the files that read the gate by its id; the gate is judged there, in the run, before anything is written (a run refuses), and a Dagster asset check of that id shows it. Readers: acceptance_gates.py (infra/lakehouse/spark/jobs) and foundation_publisher_core::acceptance_gates. scripts/guard/acceptance-gates-come-from-the-list.sh holds the shape and refuses a bound written as a number in a gate's code.",
   "schema_version": "foundation-platform.acceptance_gates.v1",
-  "decision": "docs/adr/0647-every-acceptance-gate-is-one-odcs-quality-entry-in-one-list-and-its-run-reads-its-numbers-from-there.md",
+  "decision": "ADR-0647",
   "gates": [
     {
       "id": "parcel_source_resolution",
@@ -15,7 +15,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0288-every-parcel-source-converges-on-one-place-identity.md"
+          "url": "ADR-0288"
         }
       ],
       "implementation": {
@@ -68,11 +68,11 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0349-a-real-transaction-row-is-named-by-its-content-and-a-cancellation-is-a-new-version.md"
+          "url": "ADR-0349"
         },
         {
           "type": "decision",
-          "url": "docs/adr/0469-a-development-block-or-a-provisional-number-is-no-lot-and-a-presale-has-its-own-link-bound.md"
+          "url": "ADR-0469"
         }
       ],
       "implementation": {
@@ -103,11 +103,11 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0346-a-change-set-over-the-delta-bound-goes-full-when-a-record-explains-it.md"
+          "url": "ADR-0346"
         },
         {
           "type": "decision",
-          "url": "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
+          "url": "ADR-0564"
         }
       ],
       "implementation": {
@@ -165,11 +165,11 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0314-partial-processing-is-the-default-and-full-is-a-contract-exception.md"
+          "url": "ADR-0314"
         },
         {
           "type": "decision",
-          "url": "docs/adr/0344-gold-merges-write-only-the-changed-rows-as-merge-on-read-deletes-that-compaction-folds.md"
+          "url": "ADR-0344"
         }
       ],
       "implementation": {
@@ -207,11 +207,11 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0314-partial-processing-is-the-default-and-full-is-a-contract-exception.md"
+          "url": "ADR-0314"
         },
         {
           "type": "decision",
-          "url": "docs/adr/0344-gold-merges-write-only-the-changed-rows-as-merge-on-read-deletes-that-compaction-folds.md"
+          "url": "ADR-0344"
         }
       ],
       "implementation": {
@@ -240,15 +240,15 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0139-panel-gold-is-rebuilt-when-a-silver-input-changes.md"
+          "url": "ADR-0139"
         },
         {
           "type": "decision",
-          "url": "docs/adr/0193-each-data-kind-is-its-own-gold-table-and-by-pnu-lane.md"
+          "url": "ADR-0193"
         },
         {
           "type": "decision",
-          "url": "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
+          "url": "ADR-0564"
         }
       ],
       "implementation": {
@@ -338,11 +338,11 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0185-a-unit-price-batch-is-its-snapshots-and-the-panel-reads-the-last-one-of-a-vintage.md"
+          "url": "ADR-0185"
         },
         {
           "type": "decision",
-          "url": "docs/adr/0190-unit-prices-are-their-own-gold-panel-and-by-pnu-lane.md"
+          "url": "ADR-0190"
         }
       ],
       "implementation": {
@@ -375,7 +375,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0272-a-served-section-may-not-silently-lose-a-region.md"
+          "url": "ADR-0272"
         }
       ],
       "implementation": {
@@ -425,7 +425,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0143-legal-dong-code-changes-come-from-code-go-kr.md"
+          "url": "ADR-0143"
         }
       ],
       "implementation": {
@@ -458,7 +458,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0144-region-code-changes-are-derived-from-downloaded-data-only.md"
+          "url": "ADR-0144"
         }
       ],
       "implementation": {
@@ -490,7 +490,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0144-region-code-changes-are-derived-from-downloaded-data-only.md"
+          "url": "ADR-0144"
         }
       ],
       "implementation": {
@@ -522,11 +522,11 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0280-public-sale-court-auction-and-factory-registration-are-foundation-parcel-sources.md"
+          "url": "ADR-0280"
         },
         {
           "type": "decision",
-          "url": "docs/adr/0401-other-public-bulk-files-are-collected-by-the-data-go-kr-file-collector-and-land-as-changed-rows.md"
+          "url": "ADR-0401"
         }
       ],
       "implementation": {
@@ -572,7 +572,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md"
+          "url": "ADR-0646"
         }
       ],
       "implementation": {
@@ -604,7 +604,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0609-the-data-catalogs-facts-live-in-files-and-apis-we-own-and-datahub-is-removed-run-history-from-dagster-quality-results-as-dagster-asset-checks-generated-from-the-contracts.md"
+          "url": "ADR-0609"
         }
       ],
       "implementation": {
@@ -633,7 +633,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0609-the-data-catalogs-facts-live-in-files-and-apis-we-own-and-datahub-is-removed-run-history-from-dagster-quality-results-as-dagster-asset-checks-generated-from-the-contracts.md"
+          "url": "ADR-0609"
         }
       ],
       "implementation": {
@@ -669,7 +669,7 @@
       "authoritativeDefinitions": [
         {
           "type": "decision",
-          "url": "docs/adr/0329-official-evidence-supersedes-a-recorded-inference-automatically.md"
+          "url": "ADR-0329"
         }
       ],
       "implementation": {

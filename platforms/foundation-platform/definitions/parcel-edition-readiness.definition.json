@@ -10,7 +10,6 @@
       "owner": "foundation-platform",
       "title": "지적 판 준비 판정",
       "description": "지적 판마다 원천·Silver·리허설이 다 있는지 판정하고, 준비된 판만 서빙판으로 승격할 수 있게 한다(루트 ADR-0379, ADR-0380). 더니어 「지적 판」 탭이 보인다.",
-      "runbook_ref": "platforms/foundation-platform/docs/runbooks/vworld-parcel-editions.md",
       "evidence_refs": [],
       "surface_kind": "quality_gate"
     }

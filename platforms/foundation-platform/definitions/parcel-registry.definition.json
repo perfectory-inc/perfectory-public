@@ -103,7 +103,7 @@
       "relation": "feeds",
       "status": "disabled",
       "via": [
-        "docs/adr/0481-the-parcel-place-id-release-runs-region-by-region-inside-the-parcel-registry-cycle-for-the-regions-whose-inputs-moved.md"
+        "ADR-0481"
       ],
       "description": "호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행을 지웠다. *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다."
     }
