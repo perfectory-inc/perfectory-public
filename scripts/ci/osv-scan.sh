@@ -74,7 +74,7 @@ event, base, _ = change_scope.scope_env(); print(f"{event}\t{base}")')"
 IFS=$'\t' read -r CHANGE_SCOPE_EVENT CHANGE_SCOPE_BASE <<<"$scope"
 
 case "${CHANGE_SCOPE_EVENT:-}" in
-  pull_request | merge_group | push) ;;
+  pull_request | push) ;;
   *) exec cargo xtask ci osv-gate --report-path "$REPORT" ;;
 esac
 

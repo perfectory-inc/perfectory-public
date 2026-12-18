@@ -22,7 +22,7 @@ terminal_result_step := {
 # Conftest's YAML parser reads the bare `on` key as `true`; the fixture keeps that shape.
 valid := {
 	"name": "synthetic",
-	"true": {"pull_request": {"branches": ["main"]}, "merge_group": null, "push": {"branches": ["main"]}},
+	"true": {"pull_request": {"branches": ["main"]}, "push": {"branches": ["main"]}},
 	"permissions": {"contents": "read"},
 	"defaults": {"run": {"working-directory": "products/example"}},
 	"jobs": {
@@ -227,16 +227,7 @@ test_missing_pull_request_is_refused if {
 }
 
 test_pull_request_path_filter_is_refused if {
-	triggers := {"pull_request": {"branches": ["main"], "paths": ["src/**"]}, "merge_group": null}
-	refused(one(object.union(valid, {"true": triggers})))
-}
-
-test_missing_merge_group_is_refused if {
-	refused(one(json.patch(valid, [{"op": "remove", "path": "/true/merge_group"}])))
-}
-
-test_merge_group_filter_is_refused if {
-	triggers := {"pull_request": {"branches": ["main"]}, "merge_group": {"types": ["checks_requested"]}}
+	triggers := {"pull_request": {"branches": ["main"], "paths": ["src/**"]}}
 	refused(one(object.union(valid, {"true": triggers})))
 }
 
@@ -629,7 +620,7 @@ test_step_continue_on_error_is_refused if {
 }
 
 test_pull_request_types_filter_is_refused if {
-	refused(one(object.union(valid, {"true": {"pull_request": {"branches": ["main"], "types": ["opened"]}, "merge_group": null}})))
+	refused(one(object.union(valid, {"true": {"pull_request": {"branches": ["main"], "types": ["opened"]}}})))
 }
 
 # The Foundation scope-gate condition is admitted only on the shared setup steps; on any other step it is a silent skip.
@@ -645,7 +636,7 @@ test_the_pnpm_store_is_saved_only_from_main if {
 	refused(one(with_job("test", "steps", [{"name": "Tool", "if": main_only_if, "run": "echo"}])))
 }
 
-# A report workflow (root ADR-0203) with another trigger is back under the pull request and merge queue rule.
+# A report workflow (root ADR-0203) with another trigger is back under the pull request rule.
 test_scheduled_report_with_a_push_trigger_is_refused if {
 	report := {
 		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null, "push": {"branches": ["main"]}},

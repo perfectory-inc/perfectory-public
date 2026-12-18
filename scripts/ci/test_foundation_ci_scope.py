@@ -99,12 +99,10 @@ class FoundationCiScopeTest(unittest.TestCase):
 
     def test_a_presubmit_leaves_the_boundary_slice_to_main_push(self) -> None:
         boundary = ["scripts/tiles/boundary-slice-proof.sh"]
-        for event_name in ("merge_group", "push"):
-            with self.subTest(event_name=event_name):
-                self.assertIn(
-                    "boundary-slice",
-                    scope.selected_gates(event_name=event_name, base="a" * 40, head="b" * 40, paths=boundary),
-                )
+        self.assertIn(
+            "boundary-slice",
+            scope.selected_gates(event_name="push", base="a" * 40, head="b" * 40, paths=boundary),
+        )
         self.assertNotIn(
             "boundary-slice",
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=boundary),
@@ -126,7 +124,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             scope.deferred_gates("pull_request", {"boundary-slice", "dagster-aws"}),
             {"boundary-slice", "dagster-aws"},
         )
-        for event in ("push", "merge_group"):
+        for event in ("push", "schedule"):
             self.assertEqual(scope.deferred_gates(event, set(scope.GATES)), set())
 
     def run_selector(self, event_name: str, paths: set[str]) -> tuple[str, str]:
@@ -215,10 +213,9 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertTrue(scope.release_image_selected("workflow_dispatch", ["tools/release-build.contract.json"]))
         self.assertTrue(scope.release_image_selected("workflow_dispatch", None), "unknown paths build")
         self.assertTrue(scope.release_image_selected("workflow_dispatch", []))
-        # The merge queue no longer waits on it (its longest job, up to 49 minutes of a 50-minute run on
-        # 2026-11-24); a pull request never ran it; main and the nightly run leave it to the release
-        # workflow, which builds main for real.
-        for event in ("merge_group", "pull_request", "push", "schedule"):
+        # A pull request never runs it; main and the nightly run leave it to the release workflow, which
+        # builds main for real.
+        for event in ("pull_request", "push", "schedule"):
             with self.subTest(event=event):
                 self.assertFalse(scope.release_image_selected(event, [crate]))
                 self.assertFalse(scope.release_image_selected(event, None))
@@ -231,10 +228,10 @@ class FoundationCiScopeTest(unittest.TestCase):
             with self.subTest(crates=crates):
                 skipped = scope.skipped_jobs(
                     selected=set(scope.GATES), paths=["x/y.md"], crates_answer=crates, suites_answer=suites,
-                    event_name="merge_group",
+                    event_name="schedule",
                 )
-                # The merge group runs no release dry run and no AWS images check run, whatever the crate answer
-                # (root ADR-0580 revision 2026-11-25; the AWS images' check run is main's).
+                # The nightly run runs no release dry run and no AWS images check run, whatever the crate answer
+                # (root ADR-0580 revision 2026-11-25; the AWS images' check run is a push's).
                 self.assertEqual(skipped, [scope.AWS_IMAGES_JOB, scope.RELEASE_JOB])
                 # A presubmit with the same answer still leaves every postsubmit job, Postgres integration
                 # included, to the push to main.
@@ -296,7 +293,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         # Root ADR-0580 revision 2026-11-25: main runs no release dry run, so none is announced.
         self.assertNotIn("title=release-image", out)
 
-        out, skipped = run("merge_group", {crate})
+        out, skipped = run("schedule", {crate})
         self.assertNotIn("::warning", out)
         self.assertNotIn("boundary-slice", skipped)
         self.assertNotIn("postgres-integration", skipped)
@@ -307,7 +304,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             with self.subTest(gate=gate):
                 self.assertIn(gate, skipped)
                 self.assertIn(f"::warning title={gate} deferred to main push::", out)
-        out, skipped = run("merge_group", None, failing=True)
+        out, skipped = run("schedule", None, failing=True)
         self.assertEqual([gate for gate in scope.GATES if gate in skipped], [])
 
     def test_a_main_push_runs_the_postsubmit_jobs_its_paths_select_and_a_worker_branch_skips_them(self) -> None:
@@ -512,9 +509,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         self.assertFalse(scope.aws_images_selected("push", [document]))
         self.assertIn(scope.AWS_IMAGES_JOB, scope.skipped_jobs(
             selected=set(), paths=[maintenance], crates_answer="", suites_answer="", event_name="pull_request"))
-        for event in ("merge_group", "schedule"):
-            with self.subTest(event=event):
-                self.assertFalse(scope.aws_images_selected(event, [maintenance]))
+        self.assertFalse(scope.aws_images_selected("schedule", [maintenance]))
 
     def test_the_release_dry_run_holds_no_write_and_publishes_nothing(self) -> None:
         # Root ADR-0345: the pull request's build reads main's cache and writes nothing anywhere.

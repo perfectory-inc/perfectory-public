@@ -81,7 +81,7 @@ R2가 이미 가진 데이터의 Postgres 사본 다섯을 생산자를 만드�
 `boundary-slice`가 있는지. 그 잡은 `scripts/tiles/boundary-slice-proof.sh`를 돌린다 — 다이제스트
 고정 이미지로 자기 Postgres와 Martin을 띄우고 자격증명을 쓰지 않으며, `complex` 단위는
 PostGIS → MBTiles → PMTiles → Martin 디코드까지 정적 경로를 이어서 증명한다(R2에는 쓰지 않는다).
-머지 큐에서만 도는 이유는 root
+작업 가지 push 가 아닌 main push 에서만 도는 이유는 root ADR-0661 덧붙임(2026-12-18)과, 머지 큐 시절의 root
 [ADR-0199](../adr/0199-verify-runs-side-suites-beside-cargo-and-pull-requests-leave-the-boundary-slice-to-the-merge-queue.md)가 소유한다.
 
 가운데가 비어 있다는 진단은 **수직 슬라이스 하나로만 반증되거나 확증된다** — 단계별 테스트를

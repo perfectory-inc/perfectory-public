@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci" / "osv-scan.sh"
 # The events a pushed commit's or a change's checks come from; each judges its change unless it is a report.
-EVENTS = ("pull_request", "merge_group", "push", "schedule", "workflow_dispatch")
+EVENTS = ("pull_request", "push", "schedule", "workflow_dispatch")
 REPORT_EVENTS = {"schedule", "workflow_dispatch"}
 
 

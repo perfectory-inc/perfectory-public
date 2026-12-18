@@ -38,7 +38,6 @@ name: synthetic
 on:
   pull_request:
     branches: [main]
-  merge_group:
   push:
     branches: [main]
 permissions:

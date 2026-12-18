@@ -36,12 +36,11 @@ CONTRACT = ROOT / "tools" / "ci" / "ci-time-budget.contract.json"
 API = "https://api.github.com"
 # The runs API returns at most 1,000 results for a filtered query, silently.
 API_RESULT_CAP = 1000
-# The events whose runner wait the trend reports (root ADR-0582): what an author, the merge queue and
-# main's deploy each wait for. Sampled runs per week and event: the jobs API is one request per run
-# and GITHUB_TOKEN allows 1,000 requests an hour for the whole repository. Week of 2026-11-09: 2,248
-# pull_request, 2,500 merge_group and 956 push runs, about 60 list pages; 4 weeks x (60 + 3 x 25 job
-# reads) is about 540 requests.
-QUEUE_EVENTS = ("pull_request", "merge_group", "push")
+# The events whose runner wait the trend reports (root ADR-0582): what an author and main's deploy each wait for.
+# Sampled runs per week and event: the jobs API is one request per run and GITHUB_TOKEN allows 1,000 requests an hour
+# for the whole repository. Week of 2026-11-09 (with the merge queue then): 2,248 pull_request, 2,500 merge_group and
+# 956 push runs, about 60 list pages; 4 weeks x (60 + 3 x 25 job reads) was about 540 requests.
+QUEUE_EVENTS = ("pull_request", "push")
 QUEUE_SAMPLE_RUNS = 25
 
 

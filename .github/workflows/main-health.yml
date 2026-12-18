@@ -1,10 +1,8 @@
 name: main-health
-# Says when main is red: a pull request and the merge queue run only what a change reaches, and a
-# push to main repeats nothing the queue passed, so a break past the selection shows nowhere on main
-# itself (root ADR-0554). After each release build of main (and on its cron) this reads the runs GitHub already made, and the run fails,
-# naming each job in an annotation, while a job fails on main or for two pull requests in a row in
-# the queue. A job of main's or the queue's runs still running past its workflow file's longest
-# timeout-minutes is reported the same way: the host's deploy waits on a running check (W123, 2026-12-02).
+# Says when main is red: a pull request and a push run only what a change reaches, so a break past the
+# selection shows nowhere on main's own run (root ADR-0554). After each release build of main (and on its cron) this
+# reads the runs GitHub already made, and the run fails, naming each job in an annotation, while a job fails on main.
+# A job of main's runs still running past its workflow file's longest timeout-minutes is reported the same way: the host's deploy waits on a running check (W123, 2026-12-02).
 # When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
 # When the red jobs' culprit is one commit, certain, the `revert` job reverts it on main and runs the red workflows

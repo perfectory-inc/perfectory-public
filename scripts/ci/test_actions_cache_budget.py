@@ -40,7 +40,7 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(any("over the 3000 MB cap" in b for b in acb.judge(CONTRACT, CAP, caches)[0]))
 
     def test_an_entry_over_its_max_fails(self) -> None:
-        caches = [cache("v0-rust-rust-quality-dependencies-a", 1000), cache("node-cache-a", 300), cache("node-cache-b", 300, "refs/heads/gh-readonly-queue/main/pr-1-x")]
+        caches = [cache("v0-rust-rust-quality-dependencies-a", 1000), cache("node-cache-a", 300), cache("node-cache-b", 300, "refs/heads/w/t1-x")]
         self.assertTrue(any("`node-cache-` holds 600 MB, over its 500 MB" in b for b in acb.judge(CONTRACT, CAP, caches)[0]))
 
     def test_an_unbudgeted_key_fails(self) -> None:

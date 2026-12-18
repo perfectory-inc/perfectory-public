@@ -8,9 +8,9 @@ change, says why (`always`) and how long it may take on a CI runner (`budget_sec
 ADR-0313; the runner fails a CI sweep in which it takes longer). A guard's own script, its `.py` twin, the
 repository files its scripts name (followed through the scripts they name), and,
 for `<guard>-self-test`, the scripts of `<guard>`, are inputs without being
-listed. A pull request and the merge queue run the guards whose inputs they touch; every other event,
-an unknown comparison, or a change to the runner, the shared fixture library or a selector runs
-every guard; a change to the contract runs, besides, the guards whose entry it added or edited.
+listed. A pull request (and a push, read as one through change_scope.presubmit) runs the guards whose inputs it
+touches; every other event, an unknown comparison, or a change to the runner, the shared fixture library or a
+selector runs every guard; a change to the contract runs, besides, the guards whose entry it added or edited.
 
 `check` refuses a guard listed twice or with no script, an entry that is neither
 scoped nor justified, a glob that names nothing, a guard script nothing runs or two
@@ -39,10 +39,10 @@ SELF = "scripts/ci/guard_scope.py"
 # and required/repository hit its time limit on #1860, #1896 (twice) and #1906.
 RUN_ALL = (cs.RUN_ALL - {cs.CONTRACT}) | {SELF, RUNNER}
 RUN_ALL_GLOBS = (f"{GUARD_DIR}/lib/**",)
-# A pull request and the merge queue are narrowed (root ADR-0313). main, the daily run and a manual
+# A pull request is narrowed (root ADR-0313). main, the daily run and a manual
 # run keep the whole sweep: it catches drift no diff shows.
 SCOPED_EVENTS = cs.NARROWED_EVENTS
-# What an `always` guard may cost: it runs on every pull request and every merge group. On
+# What an `always` guard may cost: it runs on every pull request and every push. On
 # 2026-10-28 one walked every compose file for 8.5 minutes (16 on some runners), six times per merge.
 MAX_ALWAYS_BUDGET_SECONDS = 60
 # Guards name more kinds of file than workflows do (env files, documents, SQL, schemas).
@@ -304,10 +304,6 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{entry['name']} {entry.get('budget_seconds', 0)}")
         return 0
     event, compared_base, head = cs.scope_env(ROOT)
-    verified = cs.push_verified_by_queue("monorepo-guard.yml")
-    if verified:
-        print(f"guard-scope: the merge queue passed this tree, no guard runs again: {verified}", file=sys.stderr)
-        return 0
     changed = base = None
     if event in SCOPED_EVENTS:
         compared = compared_base, head

@@ -255,7 +255,7 @@ fn names(names: &[&str]) -> Vec<String> {
 #[test]
 fn the_crate_selection_is_read_exactly() {
     assert_eq!(
-        parse_selection("all\tmerge_group verifies every crate\n"),
+        parse_selection("all\tschedule verifies every crate\n"),
         Ok(Selection::All)
     );
     assert_eq!(
@@ -442,17 +442,15 @@ fn every_workflow_that_splits_verify_runs_both_halves() {
         unpaired_verify_parts("run: cargo xtask verify foundation --part cargo\n"),
         ["foundation --part suites"]
     );
-    assert!(gates_a_change(
-        "on:\n  pull_request:\n  merge_group:\njobs:\n"
-    ));
-    assert!(gates_a_change("on: [push, merge_group]\n"));
+    assert!(gates_a_change("on:\n  pull_request:\njobs:\n"));
+    assert!(gates_a_change("on: [push, pull_request]\n"));
     assert!(!gates_a_change(
-        "on:\n  push:\n    branches: [main]\n  schedule:\n    - cron: \"0 0 * * *\"\njobs:\n  merge_group:\n"
+        "on:\n  push:\n    branches: [main]\n  schedule:\n    - cron: \"0 0 * * *\"\njobs:\n  pull_request:\n"
     ));
 }
 
-/// Whether a workflow gates a change: its triggers (the `on:` block, or `on: [...]`) name `pull_request` or
-/// `merge_group`. Only such a run can let a change through on half a verification.
+/// Whether a workflow gates a change: its triggers (the `on:` block, or `on: [...]`) name `pull_request`. Only
+/// such a run can let a change through on half a verification.
 fn gates_a_change(workflow: &str) -> bool {
     let mut lines = workflow.lines().skip_while(|line| !line.starts_with("on:"));
     let Some(first) = lines.next() else {
@@ -461,7 +459,7 @@ fn gates_a_change(workflow: &str) -> bool {
     let block = lines.take_while(|line| line.is_empty() || line.starts_with(' '));
     std::iter::once(first.trim_start_matches("on:"))
         .chain(block)
-        .any(|line| line.contains("pull_request") || line.contains("merge_group"))
+        .any(|line| line.contains("pull_request"))
 }
 
 fn unpaired_verify_parts(workflow: &str) -> Vec<String> {

@@ -8,9 +8,8 @@ on:
   # leave its required check pending forever when GitHub skips the workflow.
   pull_request:
     branches: [main]
-  merge_group:
   # A pull request verifies only the crates it reaches (root ADR-0269); every night
-  # main verifies every crate, as the merge queue does.
+  # main verifies every crate.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
   # p50 176 s, p90 767 s beside the day's pull requests (20 runners in all).
@@ -47,8 +46,7 @@ env:
 
 jobs:
   # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json). An untouched
-  # area skips every job below and required/foundation still reports success. On a push to main
-  # the token reads whether the merge queue already passed this tree (root ADR-0313).
+  # area skips every job below and required/foundation still reports success.
   scope:
     name: Change scope
     runs-on: ubuntu-24.04
@@ -70,16 +68,15 @@ jobs:
       - name: Judge the declared tables' changes against what the reconciler makes
         working-directory: .
         env:
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 scripts/ci/lakekeeper-migration-check.py
       - name: Select
         id: select
         working-directory: .
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow foundation-ci.yml
       # Root ADR-0324: a job with no work never takes a runner. Every job waited 20-250 s for one
       # (#907), and the jobs that only found they had nothing to do were a third of the queue.
@@ -90,8 +87,8 @@ jobs:
         env:
           AFFECTED: ${{ steps.select.outputs.affected }}
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           set -euo pipefail
           if [ "$AFFECTED" = true ]; then
@@ -163,7 +160,7 @@ jobs:
       # is set after rust-cache read its key, so that key and its contents do not change. The
       # stash of main's workspace crates that stood here (ADR-0201) is retired: measured
       # 2026-10-18, restoring it cost about what it saved, and its 3-5 GB pushed the dependency
-      # cache the merge queue reads out of the 10 GB limit (root ADR-0269).
+      # cache pull requests and worker branches read out of the 10 GB limit (root ADR-0269).
       - name: Workspace crates keep line tables only
         run: echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >>"$GITHUB_ENV"
 
@@ -184,8 +181,8 @@ jobs:
         shell: bash
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           set -euo pipefail
           selected=0
@@ -207,8 +204,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         # Then the compiler cache's hit rate for this job: sccache-setup.sh prints its stats before the build, which say
         # nothing (CI speed, owner 2026-12-18).
         # The trap keeps the verify line itself one exact line (deploy_contract.rs counts it) and the step's exit code.
@@ -233,8 +230,8 @@ jobs:
         shell: bash
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           set -euo pipefail
           selected=0
@@ -309,8 +306,8 @@ jobs:
         shell: bash
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           set -euo pipefail
           answer="$(python3 scripts/ci/change_scope.py suites --workspace platforms/foundation-platform)"
@@ -362,8 +359,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: cargo xtask verify foundation --part suites --affected
       # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
@@ -422,8 +419,8 @@ jobs:
         shell: pwsh
         env:
           FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
           FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
         run: |
           python scripts/ci/foundation_ci_scope.py `
@@ -443,7 +440,7 @@ jobs:
             tools/xtask
           # Saves nothing (root ADR-0269): this gate runs only when its toolchain inputs change, and
           # its 1.5 GB Windows entry, refreshed by every main build that selected it, pushed the
-          # Linux dependency caches the merge queue reads out of the 10 GB limit.
+          # Linux dependency caches pull requests and worker branches read out of the 10 GB limit.
           save: never
 
       - name: Verify exact static-release executable toolchain
@@ -587,8 +584,8 @@ jobs:
         shell: bash
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           set -euo pipefail
           answer="$(python3 scripts/ci/change_scope.py crates --workspace platforms/foundation-platform)"
@@ -639,7 +636,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         shell: bash
         env:
-          SHAPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          SHAPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
             echo "No Foundation crate is verified; no migration runs."
@@ -664,8 +661,8 @@ jobs:
           FOUNDATION_PLATFORM_RUNTIME_ENV: ci
           FOUNDATION_PLATFORM_EXECUTION_CONTEXT: ci
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: |
           if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
             echo "No Foundation crate is verified; no integration test runs."
@@ -716,8 +713,8 @@ jobs:
         shell: bash
         env:
           FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
           FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
         run: |
           python3 scripts/ci/foundation_ci_scope.py \
@@ -840,8 +837,8 @@ jobs:
         shell: bash
         env:
           FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
           FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
         run: |
           python3 scripts/ci/foundation_ci_scope.py \
@@ -987,8 +984,8 @@ jobs:
         shell: bash
         env:
           FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
           FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
         run: |
           python3 scripts/ci/foundation_ci_scope.py --gate dagster-aws --event-name "$FOUNDATION_CI_EVENT_NAME" --base "$FOUNDATION_CI_BASE" --head "$FOUNDATION_CI_HEAD" --repository "$FOUNDATION_CI_REPOSITORY" --github-env "$GITHUB_ENV"

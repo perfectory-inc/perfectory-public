@@ -2,7 +2,7 @@
 """ShellCheck, ruff and squawk over the shell files, Python files and foundation migrations a change
 touches, against a baseline that only shrinks.
 
-  lint_changed.py check       the files this change touches (a pull request or the merge queue:
+  lint_changed.py check       the files this change touches (a pull request, or a push read as one:
                               CHANGE_SCOPE_BASE...CHANGE_SCOPE_HEAD), or every tracked file
   lint_changed.py baseline    rewrite tools/ci/lint-baseline.json from every tracked file
   lint_changed.py fix FILE... ruff's safe fixes in place (the pre-commit hook; never fails the commit)
@@ -88,7 +88,7 @@ def tracked(suffixes: tuple[str, ...]) -> list[str]:
 def changed_paths() -> set[str] | None:
     """The paths this change touches, or None when there is no comparison (then: every file)."""
     event, base, head = scope_env()
-    if event not in ("pull_request", "merge_group") or not base or not head:
+    if event != "pull_request" or not base or not head:
         return None
     try:
         return set(filter(None, git("diff", "--name-only", "-z", "--no-renames", f"{base}...{head}").split("\0")))

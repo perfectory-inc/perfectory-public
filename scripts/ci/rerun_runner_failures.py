@@ -14,9 +14,7 @@ upload may succeed). On main it is re-run as often as it fails so, while its com
 commit's build supersedes it and a success ends it, so that is the bound, not an attempt count. Elsewhere it is re-run
 once. The attestation stays required: the re-run must attest.
 
-merge_group runs are skipped: the merge queue has already removed the entry when its check failed,
-so a re-run would spend runners on a commit nobody will merge. Fork pull request runs are re-run
-like any other, because re-running reuses the approval and the code GitHub already accepted.
+Fork pull request runs are re-run like any other, because re-running reuses the approval and the code GitHub already accepted.
 
 Usage: rerun_runner_failures.py [--dry-run] [--since-minutes N]   (GH_TOKEN with actions: write)
 """
@@ -31,7 +29,6 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-SKIPPED_EVENTS = frozenset({"merge_group"})
 # What actions/attest and actions/attest-build-provenance (sigstore-js) log when Rekor answers a 5xx.
 TRANSPARENCY_LOG_5XX = re.compile(r"error creating tlog entry - \(5\d\d\)")
 # The attestation steps of the release build are all named so (.github/workflows/foundation-release-build.yml).
@@ -71,9 +68,9 @@ def newest_on_main(run: dict, newest_main: str | None) -> bool:
 
 
 def rerun_reason(run: dict, jobs: list[dict], log_of, newest_main: str | None = None) -> str | None:
-    """Why the run is re-run, or None: only a failure outside the merge queue, only for a cause not its own, and only
+    """Why the run is re-run, or None: only a failure, only for a cause not its own, and only
     a first attempt's but for a transparency log 5xx of main's newest commit's build."""
-    if run.get("conclusion") != "failure" or run.get("event") in SKIPPED_EVENTS:
+    if run.get("conclusion") != "failure":
         return None
     first = run.get("run_attempt", 1) == 1
     if first and runner_failed_only(jobs):
@@ -134,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         "workflow_runs"] if run["id"] not in seen]
     rerun = 0
     for run in runs:
-        if run.get("event") in SKIPPED_EVENTS or (run.get("run_attempt", 1) != 1 and not newest_on_main(run, newest_main)):
+        if run.get("run_attempt", 1) != 1 and not newest_on_main(run, newest_main):
             continue
         jobs = gh_json(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
         reason = rerun_reason(run, jobs, lambda job: job_log(repo, job), newest_main)

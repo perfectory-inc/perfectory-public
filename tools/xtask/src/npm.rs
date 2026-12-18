@@ -502,7 +502,6 @@ mod tests {
             "pull_request feature someone/fork".to_owned(),
             format!("schedule feature {REPOSITORY}"),
             "push main someone/fork".to_owned(),
-            format!("merge_group main {REPOSITORY}"),
             " ".to_owned(),
             String::new(),
         ] {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""main is red when a job last failed on main itself, or for two pull requests in a row in the queue."""
+"""main is red when a job last failed on main itself."""
 
 from __future__ import annotations
 
@@ -21,33 +21,18 @@ def seen(at: int, outcome: str, source: str) -> dict:
 
 
 class RedTest(unittest.TestCase):
-    def test_one_queue_failure_is_that_pull_requests_own(self) -> None:
-        self.assertEqual(mh.red([seen(4, "fail", "pr-1")]), [])
-
-    def test_the_same_pull_request_failing_twice_is_still_its_own(self) -> None:
-        self.assertEqual(mh.red([seen(4, "fail", "pr-1"), seen(5, "fail", "pr-1")]), [])
-
-    def test_two_pull_requests_failing_the_same_job_in_a_row_is_main(self) -> None:
-        # 2026-11-11 04:51Z and 05:11Z: #1281 and #1255 both failed foundation-jobs after #1268.
-        self.assertEqual(len(mh.red([seen(4, "fail", "pr-1281"), seen(5, "fail", "pr-1255")])), 2)
-
     def test_a_success_between_two_failures_clears_the_first(self) -> None:
-        self.assertEqual(mh.red([seen(4, "fail", "pr-1"), seen(5, "pass", "pr-2"), seen(6, "fail", "pr-3")]), [])
+        self.assertEqual(len(mh.red([seen(4, "fail", "main"), seen(5, "pass", "main"), seen(6, "fail", "main")])), 1)
 
     def test_a_later_success_clears_it(self) -> None:
-        self.assertEqual(mh.red([seen(4, "fail", "pr-1"), seen(5, "fail", "pr-2"), seen(7, "pass", "pr-9")]), [])
-        self.assertEqual(mh.red([seen(4, "fail", "main"), seen(7, "pass", "pr-9")]), [])
+        self.assertEqual(mh.red([seen(4, "fail", "main"), seen(7, "pass", "main")]), [])
 
     def test_one_failure_on_main_itself_is_red(self) -> None:
         self.assertEqual(len(mh.red([seen(17, "fail", "main")])), 1)
-        self.assertEqual(len(mh.red([seen(3, "pass", "pr-1"), seen(17, "fail", "main")])), 1)
+        self.assertEqual(len(mh.red([seen(3, "pass", "main"), seen(17, "fail", "main")])), 1)
 
 
 class SourceTest(unittest.TestCase):
-    def test_a_queue_run_speaks_for_its_pull_request(self) -> None:
-        run = {"event": "merge_group", "head_branch": "gh-readonly-queue/main/pr-1281-b55864aa0000"}
-        self.assertEqual(mh.source(run), "pr-1281")
-
     def test_the_nightly_a_manual_and_a_push_run_on_main_speak_for_main(self) -> None:
         for event in ("schedule", "workflow_dispatch", "push"):
             self.assertEqual(mh.source({"event": event, "head_branch": "main"}), "main")
@@ -70,8 +55,8 @@ class FailedJobsTest(unittest.TestCase):
 
 class RenderTest(unittest.TestCase):
     def test_the_summary_names_each_job_and_its_runs(self) -> None:
-        body = mh.render({("Foundation Platform CI", "Rust quality"): [seen(4, "fail", "pr-1"), seen(5, "fail", "pr-2")]})
-        self.assertIn("| Foundation Platform CI | Rust quality | [pr-1](https://example.invalid/4), [pr-2](https://example.invalid/5) |", body)
+        body = mh.render({("Foundation Platform CI", "Rust quality"): [seen(4, "fail", "main"), seen(5, "fail", "main")]})
+        self.assertIn("| Foundation Platform CI | Rust quality | [main](https://example.invalid/4), [main](https://example.invalid/5) |", body)
         self.assertIn("ADR-0661", body)
 
     def test_the_verdict_is_a_count_and_one_json_annotation_per_job(self) -> None:
@@ -88,13 +73,12 @@ class StuckTest(unittest.TestCase):
 
     NOW = mh.datetime(2026, 12, 2, 20, 0, tzinfo=mh.timezone.utc)
 
-    def stuck(self, jobs: list[dict], event: str = "merge_group", path: str = ".github/workflows/secret-scan.yml"):
+    def stuck(self, jobs: list[dict], event: str = "push", path: str = ".github/workflows/secret-scan.yml"):
         root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
         (root / ".github/workflows").mkdir(parents=True)
         (root / ".github/workflows/secret-scan.yml").write_text(
             "jobs:\n  a:\n    timeout-minutes: 5\n  b:\n    timeout-minutes: 10\n", encoding="utf-8")
-        branch = "gh-readonly-queue/main/pr-7-abc" if event == "merge_group" else "main"
-        run = {"id": 1, "name": "secret-scan", "event": event, "head_branch": branch, "path": path, "html_url": "https://x/1"}
+        run = {"id": 1, "name": "secret-scan", "event": event, "head_branch": "main", "path": path, "html_url": "https://x/1"}
 
         def api(path_: str) -> dict:
             if "/jobs?" in path_:
@@ -114,8 +98,8 @@ class StuckTest(unittest.TestCase):
     def test_a_job_past_its_file_s_longest_timeout_is_stuck(self) -> None:
         found = self.stuck([self.job(11)])
         self.assertEqual(list(found), [("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)")])
-        self.assertEqual(found[("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)")][0]["source"], "pr-7")
-        self.assertEqual(list(self.stuck([self.job(11)], event="push")), [("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)")])
+        self.assertEqual(found[("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)")][0]["source"], "main")
+        self.assertEqual(list(self.stuck([self.job(11)], event="schedule")), [("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)")])
 
     def test_a_job_within_it_or_queued_or_outside_the_gating_files_is_not(self) -> None:
         self.assertEqual(self.stuck([self.job(9)]), {})
@@ -158,8 +142,7 @@ class BlameTest(unittest.TestCase):
         got = self.blame([("a", "docs: a", ["docs/x.md"]), ("b", "docs: b", ["docs/y.md"])], {"docs/x.md": False, "docs/y.md": False})
         self.assertIsNone(got["culprit"])
 
-    def test_a_failure_only_in_the_queue_or_without_a_commit_is_not_blamed(self) -> None:
-        self.assertIsNone(mh.blame("o/r", "j", [seen(3, "fail", "pr-1")], dict))
+    def test_a_failure_without_a_commit_is_not_blamed(self) -> None:
         self.assertIsNone(mh.blame("o/r", "j", [seen(3, "stuck", "main")], dict))
 
 
@@ -229,7 +212,7 @@ class MainTest(unittest.TestCase):
             mh.observe, mh.gating_workflows, mh.stuck = saved
 
     def test_a_stuck_job_fails_the_run_like_a_red_one(self) -> None:
-        stalled = {("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)"): [seen(1, "stuck", "pr-7")]}
+        stalled = {("secret-scan", "gitleaks (멈춤: 10분 넘게 진행 중)"): [seen(1, "stuck", "main")]}
         code, out = self.run_main(stalled=stalled)
         self.assertEqual(code, 1)
         self.assertIn("::error title=main-red-count::1", out)

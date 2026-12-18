@@ -49,7 +49,7 @@ REQUIRED_JOB = """\
           REQUIRED_RESULT_BUILD: ${{ needs.build.result }}
         run: bash scripts/ci/require-successful-needs.sh
 """
-ON_BLOCK = "name: example\non:\n  pull_request:\n    branches: [main]\n  merge_group:\n  schedule:\n    - cron: '0 0 * * *'\n"
+ON_BLOCK = "name: example\non:\n  pull_request:\n    branches: [main]\n  schedule:\n    - cron: '0 0 * * *'\n"
 
 
 class Fixture:
@@ -216,37 +216,15 @@ class DecideTest(unittest.TestCase):
         self.assertTrue(fixture.decide("workflow_dispatch", set()))
         self.assertTrue(fixture.decide("schedule", set()))
 
-    def test_merge_group_narrows_like_a_pull_request(self) -> None:
-        """Root ADR-0313: the queue compares its head with its base, not everything every time."""
+    def test_a_pull_request_narrows(self) -> None:
+        """Root ADR-0313: a pull request compares its head with its base, not everything every time."""
         fixture = Fixture(self)
-        for event in ("pull_request", "merge_group"):
-            with self.subTest(event=event):
-                self.assertFalse(fixture.decide(event, {"docs/guide.md"}))
-                self.assertTrue(fixture.decide(event, {"platforms/example/src/lib.rs"}))
-                self.assertTrue(fixture.decide(event, None))
+        self.assertFalse(fixture.decide("pull_request", {"docs/guide.md"}))
+        self.assertTrue(fixture.decide("pull_request", {"platforms/example/src/lib.rs"}))
+        self.assertTrue(fixture.decide("pull_request", None))
 
-class QueueVerifiedTest(unittest.TestCase):
-    """Root ADR-0313: a push to main the merge queue passed on the same tree does nothing."""
 
-    RUNS = [{"id": 2, "head_commit": {"tree_id": "other"}}, {"id": 1, "html_url": "u1", "head_commit": {"tree_id": "t"}}]
-
-    def test_a_push_on_a_tree_the_queue_passed_is_verified(self) -> None:
-        self.assertEqual(cs.queue_verified("push", "t", lambda: self.RUNS), "u1")
-
-    def test_another_tree_or_event_is_not(self) -> None:
-        self.assertIsNone(cs.queue_verified("push", "new", lambda: self.RUNS))
-        self.assertIsNone(cs.queue_verified("push", None, lambda: self.RUNS))
-        for event in ("pull_request", "merge_group", "schedule", "workflow_dispatch"):
-            with self.subTest(event=event):
-                self.assertIsNone(cs.queue_verified(event, "t", lambda: self.RUNS))
-
-    def test_unreadable_runs_run_everything(self) -> None:
-        def unreadable():
-            raise OSError("403")
-
-        self.assertIsNone(cs.queue_verified("push", "t", unreadable))
-        self.assertIsNone(cs.queue_verified("push", "t", lambda: [{"head_commit": None}]))
-
+class ChangedPathsTest(unittest.TestCase):
     def test_all_zero_base_is_unknown(self) -> None:
         self.assertIsNone(cs.git_changed_paths(cs.ROOT, "0" * 40, "abc"))
         self.assertIsNone(cs.git_changed_paths(cs.ROOT, "", "abc"))
@@ -290,7 +268,7 @@ class PresubmitTest(unittest.TestCase):
     def test_other_events_and_refs_are_as_given(self) -> None:
         root, _, head = self.repository()
         for event, ref in (("schedule", "refs/heads/main"),
-                           ("pull_request", "refs/pull/1/merge"), ("merge_group", "refs/heads/w/x")):
+                           ("pull_request", "refs/pull/1/merge"), ("workflow_dispatch", "refs/heads/w/x")):
             with self.subTest(event=event, ref=ref):
                 self.assertEqual(cs.presubmit(event, "b", head, ref, root), (event, "b"))
 
@@ -326,7 +304,7 @@ class CheckTest(unittest.TestCase):
         fixture.workflow(ON_BLOCK + "jobs:\n  x:\n    runs-on: ubuntu-24.04\n", "new.yml")
         self.assertRejected(fixture, "new.yml: a pull-request workflow must be scoped")
 
-    def test_a_merge_group_workflow_without_a_schedule_is_refused(self) -> None:
+    def test_a_pull_request_workflow_without_a_schedule_is_refused(self) -> None:
         fixture = Fixture(self)
         text = fixture.files[".github/workflows/example-ci.yml"]
         fixture.workflow(text.replace("  schedule:\n    - cron: '0 0 * * *'\n", ""))
@@ -340,7 +318,7 @@ class CheckTest(unittest.TestCase):
     def test_paths_filter_is_refused(self) -> None:
         fixture = Fixture(self)
         text = fixture.files[".github/workflows/example-ci.yml"].replace(
-            "  merge_group:\n", '  merge_group:\n  push:\n    branches: [main]\n    paths:\n      - "x/**"\n'
+            "  schedule:\n", '  push:\n    branches: [main]\n    paths:\n      - "x/**"\n  schedule:\n'
         )
         fixture.workflow(text)
         self.assertRejected(fixture, "keeps no `paths:` filter")
@@ -427,7 +405,7 @@ class PostsubmitTest(unittest.TestCase):
     def fixture(self, branches: str, jobs: list[str] | None) -> Fixture:
         fixture = Fixture(self)
         text = fixture.files[".github/workflows/example-ci.yml"]
-        fixture.workflow(text.replace("  merge_group:\n", f"  merge_group:\n  push:\n    branches: {branches}\n"))
+        fixture.workflow(text.replace("  schedule:\n", f"  push:\n    branches: {branches}\n  schedule:\n"))
         if jobs is not None:
             fixture.contract["postsubmit"] = {"$comment": "c", "example-ci.yml": jobs}
         return fixture
@@ -565,8 +543,7 @@ class CratesTest(unittest.TestCase):
                 selected, _, _, reason = self.decide({path, "platforms/ws/services/api/src/lib.rs"})
                 self.assertIsNone(selected, reason)
 
-    def test_events_other_than_a_pull_request_or_the_queue_select_everything(self) -> None:
-        self.assertEqual(self.decide({"platforms/ws/services/api/src/lib.rs"}, "merge_group")[0], {"api"})
+    def test_events_other_than_a_pull_request_select_everything(self) -> None:
         for event in ("push", "schedule", "workflow_dispatch", ""):
             with self.subTest(event=event):
                 self.assertIsNone(self.decide({"platforms/ws/services/api/src/lib.rs"}, event)[0])
@@ -865,8 +842,6 @@ class SuiteModulesTest(unittest.TestCase):
             ("pull_request", {cs.SELECTOR}),
             ("push", {"platforms/ws/scripts/job.py"}),
             ("pull_request", None),
-            # The queue is the merge gate: every suite, whatever the selector would narrow to (#2491).
-            ("merge_group", {"platforms/ws/scripts/job.py"}),
         ):
             with self.subTest(event=event, changed=changed):
                 kind, tests, nodes, reason = cs.suite_answer(
@@ -874,8 +849,8 @@ class SuiteModulesTest(unittest.TestCase):
                 )
                 self.assertEqual(kind, "all", reason)
 
-    def test_the_queue_still_skips_a_workspace_the_change_does_not_reach(self) -> None:
-        kind, tests, nodes, reason = cs.suite_answer(CratesTest.CONTRACT, "platforms/ws", "merge_group", {"docs/readme.md"},
+    def test_a_pull_request_skips_a_workspace_the_change_does_not_reach(self) -> None:
+        kind, tests, nodes, reason = cs.suite_answer(CratesTest.CONTRACT, "platforms/ws", "pull_request", {"docs/readme.md"},
                                                      CratesTest.MEMBERS, set(), [], lambda: self.fail("no graph"))
         self.assertEqual((kind, tests, nodes), ("some", set(), set()), reason)
 

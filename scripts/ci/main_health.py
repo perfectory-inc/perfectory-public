@@ -3,22 +3,18 @@
 
   main_health.py [--dry-run] [--as-of TIME] [--repository OWNER/NAME]   (GH_TOKEN, read only)
 
-A pull request and the merge queue run only what a change reaches (root ADR-0313), and a push to
-main repeats nothing the queue passed. So a break that slipped past the selection shows nowhere on
-main itself: on 2026-11-11 #1268 and #1302 each left a test failing on main, every push run on main
-stayed green, and the only sign was other pull requests failing in the queue. The fixes were opened
-57 and 115 minutes after the merge, by whoever happened to read a queue failure.
+A pull request and a push run only what a change reaches (root ADR-0313). So a break that slipped
+past the selection shows only on a later run on main: on 2026-11-11 #1268 and #1302 each left a test
+failing on main, every push run on main stayed green, and the fixes were opened 57 and 115 minutes
+after the merge, by whoever happened to read a failure.
 
 This reads the runs GitHub already made and decides, per job, from what last happened to it:
 
 - a job of a gating workflow that last FAILED (a step failed; a runner that died is not a verdict,
   root ADR-0421) on main itself (the nightly full run, a manual run, or a push run) in the last 26
   hours is red;
-- a job that last failed in the merge queue for two different pull requests in a row in the last 3
-  hours, with no success of that job between or after them, is red: one queue failure is that pull
-  request's own;
-- a later success of the same job anywhere on main's line (queue, push, nightly) clears it. A
-  skipped job says nothing.
+- a later success of the same job on main (push, nightly, manual) clears it. A skipped job says
+  nothing.
 
 A workflow of WARN_WORKFLOWS gates nothing but should still be seen: its job that would be red is a warning
 annotation (`main-warn`) and leaves the run green.
@@ -65,13 +61,8 @@ WARN_TITLE = "main-warn"
 # Root ADR-0294 path B (W126e): the compiler cache's one writer gates nothing, so a failure there slows the next pull
 # requests but breaks none of them.
 WARN_WORKFLOWS = frozenset({"ci-compiler-cache-fill.yml"})
-# Runs that speak for main's own tree, and the queue, which speaks for main plus one pull request.
+# Runs that speak for main's own tree. They count past one nightly.
 MAIN_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
-QUEUE_EVENT = "merge_group"
-QUEUE_PULL_REQUEST = re.compile(r"^gh-readonly-queue/main/pr-(\d+)-")
-# A queue failure counts for 3 hours: a job main still breaks fails again for the next pull request
-# that reaches it, and a job nothing reaches blocks nobody. Main's own runs count past one nightly.
-QUEUE_HOURS = 3
 MAIN_HOURS = 26
 # Failed runs are read 100 a page; 2026-11-11 had about 150 in a day.
 FAILURE_PAGES = 5
@@ -91,10 +82,7 @@ class GitHubUnreadable(Exception):
 
 
 def source(run: dict) -> str | None:
-    """`main`, `pr-<n>` for a queue run, or None for a run that says nothing about main."""
-    if run.get("event") == QUEUE_EVENT:
-        match = QUEUE_PULL_REQUEST.match(run.get("head_branch") or "")
-        return f"pr-{match.group(1)}" if match else None
+    """`main`, or None for a run that says nothing about main."""
     if run.get("event") in MAIN_EVENTS and run.get("head_branch") == "main":
         return "main"
     return None
@@ -114,7 +102,7 @@ def failed_jobs(jobs: list[dict]) -> list[str]:
 def red(observations: list[dict]) -> list[dict]:
     """The observations that make one job red: [] when it is not.
 
-    Each observation is {"at": ISO time, "outcome": "fail"|"pass", "source": "main"|"pr-<n>", "url"}.
+    Each observation is {"at": ISO time, "outcome": "fail"|"pass", "source": "main", "url"}.
     """
     streak: list[dict] = []
     for observation in sorted(observations, key=lambda o: o["at"]):
@@ -122,11 +110,7 @@ def red(observations: list[dict]) -> list[dict]:
             streak = []
         else:
             streak.append(observation)
-    if any(o["source"] == "main" for o in streak):
-        return streak
-    if len({o["source"] for o in streak}) >= 2:
-        return streak
-    return []
+    return streak
 
 
 def annotate(message: str) -> str:
@@ -191,9 +175,8 @@ def api(path: str) -> dict:
 
 
 def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> dict[tuple[str, str], list[dict]]:
-    """Per (workflow, job): its failures (the queue's of the last QUEUE_HOURS, main's own of the last
-    MAIN_HOURS) and its successes since the oldest of them. `bounded` leaves out what finished after
-    `now`: the answer a past moment would have had."""
+    """Per (workflow, job): its failures on main of the last MAIN_HOURS and its successes since the oldest of them.
+    `bounded` leaves out what finished after `now`: the answer a past moment would have had."""
     until = now.strftime(STAMP)
     as_of = until if bounded else "9"  # "9" sorts after every ISO time: nothing is left out
     jobs_of: dict[int, list[dict]] = {}
@@ -207,12 +190,11 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> 
         return source(run) is not None and PurePosixPath(run["path"]).name in gating and run["updated_at"] <= as_of
 
     failed: list[dict] = []
-    windows = [(QUEUE_EVENT, "", QUEUE_HOURS)] + [(event, "&branch=main", MAIN_HOURS) for event in sorted(MAIN_EVENTS)]
-    for event, branch, hours in windows:
-        since = (now - timedelta(hours=hours)).strftime(STAMP)
+    since = (now - timedelta(hours=MAIN_HOURS)).strftime(STAMP)
+    for event in sorted(MAIN_EVENTS):
         for page in range(1, FAILURE_PAGES + 1):
             listed = api(
-                f"repos/{repo}/actions/runs?event={event}{branch}&status=failure&per_page=100&page={page}&created={since}..{until}"
+                f"repos/{repo}/actions/runs?event={event}&branch=main&status=failure&per_page=100&page={page}&created={since}..{until}"
             )["workflow_runs"]
             failed += listed
             if len(listed) < 100:
@@ -354,7 +336,7 @@ def job_limit_minutes(path: str, root: Path = ROOT) -> int:
 
 
 def stuck(repo: str, now: datetime, gating: frozenset[str], root: Path = ROOT) -> dict[tuple[str, str], list[dict]]:
-    """Per (workflow, job): a job of main's or the queue's run still in progress past its file's longest timeout.
+    """Per (workflow, job): a job of main's run still in progress past its file's longest timeout.
 
     The host's deploy waits on a running check (scripts/deploy/release_checks.py); 2026-12-02 GitHub's Actions
     outage left a check running for hours and the deploy waited silently. A job GitHub should have ended says so here,
@@ -362,8 +344,8 @@ def stuck(repo: str, now: datetime, gating: frozenset[str], root: Path = ROOT) -
     until = now.strftime(STAMP)
     since = (now - timedelta(hours=MAIN_HOURS)).strftime(STAMP)
     found: dict[tuple[str, str], list[dict]] = {}
-    for event, branch in [(QUEUE_EVENT, "")] + [(event, "&branch=main") for event in sorted(MAIN_EVENTS)]:
-        runs = api(f"repos/{repo}/actions/runs?event={event}{branch}&status=in_progress&per_page=100&created={since}..{until}")
+    for event in sorted(MAIN_EVENTS):
+        runs = api(f"repos/{repo}/actions/runs?event={event}&branch=main&status=in_progress&per_page=100&created={since}..{until}")
         for run in runs["workflow_runs"]:
             if source(run) is None or PurePosixPath(run["path"]).name not in gating:
                 continue

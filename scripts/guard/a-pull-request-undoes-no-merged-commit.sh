@@ -10,8 +10,8 @@
 # committed within LOOKBACK_DAYS before it may have UNDONE_SHARE or more of the lines it added deleted by the
 # pull request and not added back in any file (counted when it added at least MIN_LINES to the files the pull
 # request changes; a line added back was moved, as #1786 moved #1775's rig into one stack). A deliberate
-# revert says so: a commit message in the pull request, or the merge queue's squash message (the pull
-# request's title and body), names the commit as `Reverts <sha>` (7+ hex characters), `Reverts #<pull
+# revert says so: a commit message in the pull request, or its squash message (the pull request's title
+# and body), names the commit as `Reverts <sha>` (7+ hex characters), `Reverts #<pull
 # request>` or git's own `This reverts commit <sha>`. Without a base there is nothing to compare and it passes.
 set -euo pipefail
 cd "${1:-$(dirname "$0")/../..}"

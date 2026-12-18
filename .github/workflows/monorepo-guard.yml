@@ -7,7 +7,6 @@ on:
     branches: ["w/**", main]
   pull_request:
     branches: [main]
-  merge_group:
   # A new advisory reaches main without any commit. The daily run finds it before
   # the next pull request does, and the failed run carries the prepared fix
   # (root ADR-0158): cargo xtask npm open-advisory-fix-pr <run-id>.
@@ -123,17 +122,14 @@ jobs:
       # A release build imports only a build cache main attested, and only main writes one (NV-8).
       - name: Release build cache tests
         run: python3 scripts/ci/test_release_build_cache.py -v
-      # Root ADR-0207: on a pull request and in the merge queue (root ADR-0313) the runner keeps the
-      # guards whose inputs changed (tools/ci/change-scope.json `guards`); a push to main the queue
-      # already passed on the same tree runs none (the token reads the queue's runs); every other
-      # event runs them all. This is the one run of the guards per CI run: an area's `verify` no
+      # Root ADR-0207: on a pull request (root ADR-0313) the runner keeps the guards whose inputs
+      # changed (tools/ci/change-scope.json `guards`); every other event runs them all. This is the one run of the guards per CI run: an area's `verify` no
       # longer runs them.
       - name: Repository guard and harness verification
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cargo xtask verify tooling
       # Root ADR-0202: the scope selector's unit suite plants every refused shape
       # and its last test checks the repository's workflows against
@@ -156,7 +152,7 @@ jobs:
       # main's whole tree; 2026-12-01 a push run that did refused every deploy after ec6cf85e.
       - name: Only the runs that decide no deploy judge main's whole tree
         run: python3 scripts/ci/test_osv_scan_events.py
-      # Root ADR-0414 (revision 2026-11-25), root ADR-0628: a pull request, a merge group and a push to main
+      # Root ADR-0414 (revision 2026-11-25), root ADR-0628: a pull request and a push to main
       # fail only on the advisories their own lockfile changes bring, by OSV-Scanner's own PR mode (base and
       # head scanned, osv-reporter's diff): a push decides a deploy, and an advisory published today is no
       # change of main's. The nightly and a manual run scan everything and page #alerts; they decide no
@@ -164,7 +160,7 @@ jobs:
       - name: Repository OSV vulnerability ratchet
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/osv-scan.sh
       # When the ratchet (or anything before it) fails, raise the npm floors the
       # report asks for, regenerate every lock with the pinned toolchain and keep

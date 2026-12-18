@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Only a run whose failed jobs reached no failed step, or failed only at an attestation the transparency log answered
-with a 5xx, is re-run, once, outside the merge queue."""
+with a 5xx, is re-run, once."""
 
 from __future__ import annotations
 
@@ -35,9 +35,6 @@ class RerunRunnerFailuresTest(unittest.TestCase):
     def test_a_run_is_re_run_at_most_once(self) -> None:
         self.assertFalse(rr.should_rerun({**RUN, "run_attempt": 2}, [job("failure", [])]))
 
-    def test_the_merge_queue_has_already_removed_the_entry(self) -> None:
-        self.assertFalse(rr.should_rerun({**RUN, "event": "merge_group"}, [job("failure", [])]))
-
     def test_a_cancelled_or_green_run_is_left_alone(self) -> None:
         self.assertFalse(rr.should_rerun({**RUN, "conclusion": "cancelled"}, [job("failure", [])]))
         self.assertFalse(rr.should_rerun(RUN, [job("success", ["success"])]))
@@ -57,7 +54,6 @@ class TransparencyLogFailuresTest(unittest.TestCase):
         jobs = [attested("failure", "Attest the AWS images"), job("success", ["success"])]
         self.assertEqual(rr.rerun_reason(RUN, jobs, lambda _: TLOG), "an attestation met a transparency log 5xx")
         self.assertIsNone(rr.rerun_reason({**RUN, "run_attempt": 2}, jobs, lambda _: TLOG))
-        self.assertIsNone(rr.rerun_reason({**RUN, "event": "merge_group"}, jobs, lambda _: TLOG))
 
     def test_main_s_newest_build_is_re_run_while_the_log_refuses_and_no_newer_commit_supersedes_it(self) -> None:
         # Coordinator 2026-12-11: Rekor v1's storage limit outlasted one re-run; the bound is the commit, not a count.
