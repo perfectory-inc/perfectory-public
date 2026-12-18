@@ -386,7 +386,7 @@ async fn relations(work: &Path) -> anyhow::Result<Value> {
         std::slice::from_ref(&build.build_id),
         Some(relation::APPENDED),
     )?;
-    let committed = pass.commit(&committer, &stage, None).await?;
+    let committed = pass.commit(&committer, &stage).await?;
     Ok(json!({
         "build_id": build.build_id, "lines": build.lines, "appended_rows": committed.rows,
         "removed": build.removed, "parse": build.parse, "appended": committed.appended,
@@ -590,7 +590,7 @@ async fn write_crosswalk(
         std::slice::from_ref(&build.build_id),
         Some("crosswalk_build"),
     )?;
-    let committed = pass.commit(&committer, &stage, None).await?;
+    let committed = pass.commit(&committer, &stage).await?;
     Ok(json!({"build_id": build.build_id, "rows": build.rows, "appended": committed.appended}))
 }
 

@@ -311,7 +311,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     }
     // Root ADR-0364: the lines not loaded land before the rows.
     for (table, table_pass) in [(REJECTED_TABLE, rejected_pass), (TABLE, pass)] {
-        let committed = table_pass.commit(&run.committer, &stage, None).await?;
+        let committed = table_pass.commit(&run.committer, &stage).await?;
         // Checks only for a table a unit of the pass wrote, as before: none for the rejected lines' table of a
         // pass with none.
         if let Some(table_checks) = checks.get_mut(table.as_str()) {

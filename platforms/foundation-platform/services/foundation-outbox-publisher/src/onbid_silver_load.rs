@@ -319,7 +319,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     }
     // Each table's one commit of the pass; each role's plan is decided from its own table.
     for pass in passes.into_values() {
-        pass.commit(&run.committer, &stage, None).await?;
+        pass.commit(&run.committer, &stage).await?;
     }
     drop(stage);
     let changed = !loaded.is_empty();

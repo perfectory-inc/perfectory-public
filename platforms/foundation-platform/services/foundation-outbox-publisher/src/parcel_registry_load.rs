@@ -319,7 +319,7 @@ async fn step(
             std::slice::from_ref(&step.derivation_run_id),
             Some("registry_staged"),
         )?;
-        pass.commit(&opened.committer, &opened.stage, None)
+        pass.commit(&opened.committer, &opened.stage)
             .await?
             .appended
     } else {

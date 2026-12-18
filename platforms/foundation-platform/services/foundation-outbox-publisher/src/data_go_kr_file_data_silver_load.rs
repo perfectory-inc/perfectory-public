@@ -56,7 +56,7 @@ use serde_json::{json, Value};
 
 use crate::{
     onbid_silver_load::{seconds, served_snapshot_id},
-    silver_load_lane::{contract, index_delta_store, locked, LanePlan, PlanSource, TablePass},
+    silver_load_lane::{contract, locked, LanePlan, PlanSource, TablePass},
 };
 use foundation_shared_kernel::settings;
 
@@ -444,10 +444,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         .into_iter()
         .partition(|(table, _)| !planned_from.contains(table));
     for (table, pass) in others.into_iter().chain(records) {
-        // An index table's new keys also go where the host's media reconciler reads them.
-        let commit = pass
-            .commit(&run.committer, &stage, index_delta_store(&table)?.as_ref())
-            .await?;
+        let commit = pass.commit(&run.committer, &stage).await?;
         changed |= commit.appended;
         commits
             .push(json!({"table": table, "appended": commit.appended, "objects": commit.objects}));

@@ -87,7 +87,6 @@ mod industrial_complex_gold_pointer_publish;
 mod industrial_complex_gold_profile_export;
 mod industrial_complex_notice_collect;
 mod industrial_land_sale_notice_collect;
-mod lakehouse_object_listing;
 mod onbid_silver_load;
 mod search_name_index_sync;
 mod served_basin_rows;
@@ -116,7 +115,7 @@ mod test_crosswalk;
 use foundation_publisher_silver::land_use_silver_export;
 #[cfg(test)]
 mod main_tests;
-mod media_index_delta;
+mod media_reconcile;
 mod media_store;
 mod onbid_media;
 mod prometheus_text;
@@ -279,10 +278,8 @@ enum Command {
     CollectJusoElectronicMap,
     #[command(name = "plan-silver-load-objects")]
     PlanSilverLoadObjects,
-    #[command(name = "list-lakehouse-objects")]
-    ListLakehouseObjects,
-    #[command(name = "media-index-delta")]
-    MediaIndexDelta,
+    #[command(name = "reconcile-media")]
+    ReconcileMedia,
     #[command(name = "merge-pmtiles-archives")]
     MergePmtilesArchives,
     #[command(name = "collect-industrial-complex-address-source")]
@@ -844,8 +841,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectDataGoKrFileData => Box::pin(data_go_kr_file_data_collect::run()),
         Command::CollectJusoElectronicMap => Box::pin(juso_electronic_map_collect::run()),
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
-        Command::ListLakehouseObjects => Box::pin(lakehouse_object_listing::run()),
-        Command::MediaIndexDelta => Box::pin(media_index_delta::run()),
+        Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::MergePmtilesArchives => Box::pin(async { merge_pmtiles_archives() }),
         Command::CollectIndustrialComplexAddressSource => {
             Box::pin(industrial_complex_address_source_collect::run())

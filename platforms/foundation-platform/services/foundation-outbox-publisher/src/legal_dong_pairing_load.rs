@@ -275,7 +275,7 @@ async fn append_units(
         steward_rows_appended |= unit.steward;
         changes_appended |= !unit.steward;
     }
-    pass.commit(committer, stage, None).await?;
+    pass.commit(committer, stage).await?;
     Ok((steward_rows_appended, changes_appended))
 }
 

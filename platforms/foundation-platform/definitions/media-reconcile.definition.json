@@ -1,0 +1,102 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "media-reconcile",
+  "aws_jobs": [
+    {
+      "id": "media_reconcile",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "description": "The shared media store against its indexes (root ADR-0387; publisher reconcile-media): every Silver index that names a key of <object_prefix>/display/sha256/ (data-go-kr-onbid.contract.json media.reconcile.index_tables) and every listing version's photos (key_list_tables), read whole at their heads, and one listing of the store taken after them. A key an index names that the store lacks is a broken photo (its summary check missing); a stored object older than orphan_min_age_hours that no index names is an orphan (its summary check orphans). It starts after an index moved and writes nothing.",
+      "pipeline_graph_edges": [
+        "silver-onbid-real-estate-item-photo-to-media-store-reconcile-alert",
+        "silver-court-auction-item-photo-to-media-store-reconcile-alert",
+        "silver-industrial-complex-notice-attachment-to-media-store-reconcile-alert",
+        "silver-court-auction-appraisal-report-to-media-store-reconcile-alert",
+        "silver-industrial-land-sale-notice-attachment-to-media-store-reconcile-alert",
+        "silver-listing-version-to-media-store-reconcile-alert"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Writes nothing: `unchanged` is its only outcome, and its findings are its summary checks."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "media-store-reconcile-alert",
+      "type": "serving_surface",
+      "title": "사진·첨부 보관 대조 알림",
+      "description": "공용 내용주소 저장소(media/display/sha256)와 그 키를 부르는 표(Silver 색인 5개와 매물 판의 사진 목록)를 맞춰 본다. 색인이 부르는데 저장소에 없는 키(깨진 사진)는 요약 검사 missing, 어느 색인도 부르지 않는 48시간 넘은 객체(고아)는 요약 검사 orphans 이고, 실패하면 공용 '자산 검사 실패' 경보 길이 Slack 에 한 번 알린다(루트 ADR-0387).",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs",
+        "platforms/foundation-platform/orchestration/dagster/aws/alerts.py"
+      ],
+      "surface_kind": "alert"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-onbid-real-estate-item-photo",
+      "to": "media-store-reconcile-alert",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
+      ],
+      "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
+    },
+    {
+      "from": "silver-court-auction-item-photo",
+      "to": "media-store-reconcile-alert",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
+      ],
+      "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
+    },
+    {
+      "from": "silver-industrial-complex-notice-attachment",
+      "to": "media-store-reconcile-alert",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
+      ],
+      "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
+    },
+    {
+      "from": "silver-court-auction-appraisal-report",
+      "to": "media-store-reconcile-alert",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
+      ],
+      "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
+    },
+    {
+      "from": "silver-industrial-land-sale-notice-attachment",
+      "to": "media-store-reconcile-alert",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
+      ],
+      "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
+    },
+    {
+      "from": "silver-listing-version",
+      "to": "media-store-reconcile-alert",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
+      ],
+      "description": "매물 판마다 적힌 사진 객체 키 목록(listing_json 의 photos)도 대조의 기준이다."
+    }
+  ]
+}

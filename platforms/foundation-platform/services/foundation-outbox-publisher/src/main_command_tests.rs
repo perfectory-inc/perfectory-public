@@ -1158,22 +1158,12 @@ fn plan_silver_load_objects_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The media reconciler's read-only listing of one lakehouse prefix (root ADR-0387).
+/// The media store against its Silver indexes, the lane media_reconcile (root ADR-0387).
 #[test]
-fn list_lakehouse_objects_command_is_explicit() -> anyhow::Result<()> {
+fn reconcile_media_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "list-lakehouse-objects"])?,
-        Command::ListLakehouseObjects
-    );
-    Ok(())
-}
-
-/// The media reconciler's index read from the lakehouse, not Trino (root ADR-0387).
-#[test]
-fn media_index_delta_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "media-index-delta"])?,
-        Command::MediaIndexDelta
+        parse_command(["foundation-outbox-publisher", "reconcile-media"])?,
+        Command::ReconcileMedia
     );
     Ok(())
 }

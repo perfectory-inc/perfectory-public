@@ -1,0 +1,400 @@
+//! `reconcile-media`: the shared content-addressed media store (`<object_prefix>/display/sha256/`,
+//! data-go-kr-onbid.contract.json `media`) against every table that names its keys, as the Dagster
+//! lane `media_reconcile` (root ADR-0387): the Silver indexes of `media.reconcile.index_tables`, a
+//! row a `(sha256, media_format)`, and the tables of `media.reconcile.key_list_tables`, whose JSON
+//! column holds a list of object keys (a listing's photos).
+//!
+//! - missing: an index names a key R2 does not hold, a broken photo. The collector stores a file
+//!   before the Bronze line that names it, and the listing is taken after the indexes are read, so a
+//!   missing key gets no grace.
+//! - orphan: R2 holds a key no index row names (or a key that is no media key), older than
+//!   `orphan_min_age_hours`. A younger one's line may still be on its way to Silver: on 2026-10-26 a
+//!   collector stopped at its time limit after storing photos and before committing their lines.
+//!
+//! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
+//! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
+//! cannot be narrowed). It keeps nothing between runs and writes nothing: the outcome is `unchanged`,
+//! and the two counts are the lane's summary checks.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{ensure, Context};
+use chrono::{DateTime, Duration, Utc};
+use foundation_outbox::object_storage::{
+    R2InventoryObject, R2InventoryRequest, R2ObjectStorageConfig,
+};
+use foundation_outbox::R2ObjectStorage;
+use foundation_publisher_core::code_change;
+use foundation_publisher_core::lakehouse_catalog::contract_table;
+use serde::Deserialize;
+use serde_json::{json, Value as JsonValue};
+
+use crate::lakehouse_reader::LakehouseReader;
+
+/// How many missing and orphan keys a run's summary names (the counts are whole).
+const SAMPLE: usize = 20;
+
+/// The store and its indexes, from the collector's contract.
+#[derive(Debug, PartialEq, Eq)]
+struct Store {
+    prefix: String,
+    index_tables: Vec<String>,
+    key_list_tables: BTreeMap<String, KeyList>,
+    orphan_min_age_hours: i64,
+}
+
+/// Where a table's rows list object keys: a JSON column and the path of the list in it.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct KeyList {
+    column: String,
+    path: String,
+}
+
+impl KeyList {
+    /// The distinct keys the rows of `source` list, as `key`. The column and the path come from the
+    /// contract and go into SQL, so they are names and a dotted path only.
+    fn query(&self, source: &str) -> anyhow::Result<String> {
+        let name = |part: &str| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        };
+        ensure!(
+            name(&self.column)
+                && self
+                    .path
+                    .strip_prefix("$.")
+                    .is_some_and(|path| path.split('.').all(name)),
+            "a key list must name a column and a dotted path: {self:?}"
+        );
+        Ok(format!(
+            "SELECT DISTINCT key FROM (SELECT unnest(json_extract_string({}, '{}[*]')) AS key FROM {source}) \
+             WHERE key IS NOT NULL",
+            self.column, self.path
+        ))
+    }
+}
+
+#[derive(Deserialize)]
+struct IndexRow {
+    sha256: String,
+    media_format: String,
+}
+
+#[derive(Deserialize)]
+struct ListedRow {
+    key: String,
+}
+
+fn store() -> anyhow::Result<Store> {
+    #[derive(Deserialize)]
+    struct Contract {
+        media: Media,
+    }
+    #[derive(Deserialize)]
+    struct Media {
+        object_prefix: String,
+        reconcile: Reconcile,
+    }
+    #[derive(Deserialize)]
+    struct Reconcile {
+        index_tables: Vec<String>,
+        #[serde(default)]
+        key_list_tables: BTreeMap<String, KeyList>,
+        orphan_min_age_hours: i64,
+    }
+    let contract: Contract = serde_json::from_str(crate::data_go_kr_onbid_collect::CONTRACT_JSON)
+        .context("data-go-kr-onbid.contract.json media does not parse")?;
+    let media = contract.media;
+    ensure!(
+        !media.reconcile.index_tables.is_empty(),
+        "media.reconcile names no index table"
+    );
+    Ok(Store {
+        prefix: format!(
+            "{}/display/sha256/",
+            media.object_prefix.trim_end_matches('/')
+        ),
+        index_tables: media.reconcile.index_tables,
+        key_list_tables: media.reconcile.key_list_tables,
+        orphan_min_age_hours: media.reconcile.orphan_min_age_hours,
+    })
+}
+
+/// The object key an index row names; an error for a row that names none.
+fn key_of(prefix: &str, sha256: &str, media_format: &str) -> anyhow::Result<String> {
+    ensure!(
+        sha256.len() == 64
+            && sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && !media_format.is_empty()
+            && media_format
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
+        "an index row names no media key: {sha256:?} {media_format:?}"
+    );
+    Ok(format!("{prefix}{sha256}.{media_format}"))
+}
+
+/// A listed object key of the store, checked as [`key_of`] checks an index row's; `None` for a key of
+/// another store, which this one does not hold.
+fn listed_key(prefix: &str, key: &str) -> anyhow::Result<Option<String>> {
+    let Some(name) = key.strip_prefix(prefix) else {
+        return Ok(None);
+    };
+    let (sha256, media_format) = name
+        .split_once('.')
+        .with_context(|| format!("a listed key names no media key: {key:?}"))?;
+    key_of(prefix, sha256, media_format).map(Some)
+}
+
+/// What one listing says of the referenced keys.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Verdict {
+    missing: Vec<String>,
+    orphans: Vec<String>,
+    orphan_bytes: i64,
+    young_unreferenced: usize,
+}
+
+/// The referenced keys the listing lacks, and the listed keys none references that are older than
+/// `cutoff`. An object R2 gives no time for is old enough: nothing says its line is still on its way.
+fn compare(
+    referenced: &BTreeSet<String>,
+    listed: &[R2InventoryObject],
+    cutoff: DateTime<Utc>,
+) -> anyhow::Result<Verdict> {
+    let mut verdict = Verdict::default();
+    let mut seen = BTreeSet::new();
+    for object in listed {
+        if referenced.contains(&object.key) {
+            seen.insert(object.key.as_str());
+            continue;
+        }
+        let modified = object
+            .last_modified
+            .as_deref()
+            .map(DateTime::parse_from_rfc3339)
+            .transpose()
+            .with_context(|| format!("R2 gave {} a time that is not RFC 3339", object.key))?;
+        if modified.is_some_and(|modified| modified > cutoff) {
+            verdict.young_unreferenced += 1;
+            continue;
+        }
+        verdict.orphans.push(object.key.clone());
+        verdict.orphan_bytes += object.size_bytes;
+    }
+    verdict.missing = referenced
+        .iter()
+        .filter(|key| !seen.contains(key.as_str()))
+        .cloned()
+        .collect();
+    verdict.orphans.sort();
+    Ok(verdict)
+}
+
+/// Reads the indexes, lists the store and reports what disagrees.
+///
+/// # Errors
+/// The contract does not parse, an index cannot be read or holds a row that names no key, or R2
+/// cannot be listed.
+pub async fn run() -> anyhow::Result<()> {
+    let store = store()?;
+    // Every run reads everything, so a code change owes nothing more than a run.
+    let rebuild = code_change::rebuild()?;
+    let reader = LakehouseReader::open(&std::env::temp_dir()).await?;
+    let mut referenced = BTreeSet::new();
+    let mut foreign = 0_usize;
+    let mut tables = serde_json::Map::new();
+    let lists = store
+        .key_list_tables
+        .iter()
+        .map(|(table, list)| (table, Some(list)));
+    for (table, list) in store
+        .index_tables
+        .iter()
+        .map(|table| (table, None))
+        .chain(lists)
+    {
+        let Some(head) = reader
+            .main_snapshot(contract_table(table)?)
+            .await?
+            .flatten()
+        else {
+            tables.insert(table.clone(), json!({"snapshot_id": null, "keys": 0}));
+            continue;
+        };
+        let source = foundation_publisher_silver::duckdb_parquet_stage::table_at(
+            table,
+            lakehouse_infrastructure::SnapshotPin::head(head),
+        )?;
+        let mut keys = 0_usize;
+        match list {
+            None => reader.each_row(
+                &format!("SELECT DISTINCT sha256, media_format FROM {source}"),
+                |row: IndexRow| {
+                    referenced.insert(key_of(&store.prefix, &row.sha256, &row.media_format)?);
+                    keys += 1;
+                    Ok(())
+                },
+            ),
+            Some(list) => reader.each_row(&list.query(&source)?, |row: ListedRow| {
+                match listed_key(&store.prefix, &row.key)? {
+                    Some(key) => {
+                        referenced.insert(key);
+                        keys += 1;
+                    }
+                    None => foreign += 1,
+                }
+                Ok(())
+            }),
+        }
+        .with_context(|| format!("failed to read the media keys of {table}"))?;
+        tables.insert(table.clone(), json!({"snapshot_id": head, "keys": keys}));
+    }
+    // Listed after the indexes were read, so a key a load named before the listing is in it.
+    let objects = R2ObjectStorage::from_config(
+        R2ObjectStorageConfig::lakehouse_reader_from_env()
+            .context("the media store is listed with the lane's read pair")?,
+    );
+    let listing = objects
+        .inventory_audit(R2InventoryRequest::new(Some(&store.prefix), Some(1000))?)
+        .await
+        .with_context(|| format!("failed to list {}", store.prefix))?;
+    let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
+    let verdict = compare(&referenced, listing.objects(), cutoff)?;
+    let mut summary = json!({
+        "prefix": store.prefix,
+        "tables": tables,
+        "referenced_keys": referenced.len(),
+        "keys_of_other_stores": foreign,
+        "listed_objects": listing.objects().len(),
+        "list_requests": listing.list_request_count(),
+        "missing": verdict.missing.len(),
+        "orphans": verdict.orphans.len(),
+        "orphan_bytes": verdict.orphan_bytes,
+        "young_unreferenced": verdict.young_unreferenced,
+        "orphan_min_age_hours": store.orphan_min_age_hours,
+        "missing_sample": verdict.missing.iter().take(SAMPLE).collect::<Vec<_>>(),
+        "orphan_sample": verdict.orphans.iter().take(SAMPLE).collect::<Vec<_>>(),
+    });
+    if let (Some(version), JsonValue::Object(fields)) = (rebuild, &mut summary) {
+        fields.insert(code_change::REBUILT_UNDER.to_owned(), json!(version));
+    }
+    println!("media-reconcile {summary}");
+    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn hash(c: char) -> String {
+        c.to_string().repeat(64)
+    }
+
+    fn object(key: &str, modified: Option<&str>) -> R2InventoryObject {
+        R2InventoryObject {
+            key: key.to_owned(),
+            size_bytes: 10,
+            e_tag: None,
+            last_modified: modified.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn the_store_and_its_indexes_come_from_the_collector_contract() {
+        let store = store().unwrap();
+        assert_eq!(store.prefix, "media/display/sha256/");
+        assert!(store
+            .index_tables
+            .contains(&"silver.onbid_real_estate_item_photo".to_owned()));
+        assert_eq!(store.orphan_min_age_hours, 48);
+        assert_eq!(
+            store.key_list_tables["silver.listing_version"],
+            KeyList {
+                column: "listing_json".to_owned(),
+                path: "$.photos".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn a_row_that_names_no_media_key_is_refused() {
+        let prefix = "media/display/sha256/";
+        assert_eq!(
+            key_of(prefix, &hash('a'), "jpg").unwrap(),
+            format!("{prefix}{}.jpg", hash('a'))
+        );
+        assert!(key_of(prefix, "not-a-hash", "jpg").is_err());
+        assert!(key_of(prefix, &hash('A'), "jpg").is_err());
+        assert!(key_of(prefix, &hash('a'), "").is_err());
+        assert!(key_of(prefix, &hash('a'), "../x").is_err());
+    }
+
+    #[test]
+    fn a_listed_key_is_a_media_key_of_this_store_or_not_its_own() {
+        let prefix = "media/display/sha256/";
+        let key = format!("{prefix}{}.jpg", hash('e'));
+        assert_eq!(listed_key(prefix, &key).unwrap(), Some(key));
+        assert_eq!(
+            listed_key(prefix, "media/received/sha256/x.bmp").unwrap(),
+            None
+        );
+        assert!(listed_key(prefix, "media/display/sha256/stray").is_err());
+    }
+
+    #[test]
+    fn a_key_list_reads_one_column_s_list_and_nothing_else() {
+        let list = KeyList {
+            column: "listing_json".to_owned(),
+            path: "$.photos".to_owned(),
+        };
+        assert!(list
+            .query("t")
+            .unwrap()
+            .contains("json_extract_string(listing_json, '$.photos[*]')"));
+        let bad = KeyList {
+            column: "listing_json".to_owned(),
+            path: "$.photos') --".to_owned(),
+        };
+        assert!(bad.query("t").is_err());
+        let bad = KeyList {
+            column: "a; DROP".to_owned(),
+            path: "$.photos".to_owned(),
+        };
+        assert!(bad.query("t").is_err());
+    }
+
+    #[test]
+    fn missing_keys_and_old_orphans_are_counted_and_young_ones_wait() {
+        let prefix = "media/display/sha256/";
+        let named = key_of(prefix, &hash('a'), "jpg").unwrap();
+        let lost = key_of(prefix, &hash('b'), "pdf").unwrap();
+        let old = key_of(prefix, &hash('c'), "png").unwrap();
+        let young = key_of(prefix, &hash('d'), "png").unwrap();
+        let referenced = BTreeSet::from([named.clone(), lost.clone()]);
+        let cutoff: DateTime<Utc> = "2026-12-17T00:00:00Z".parse().unwrap();
+        let listed = [
+            object(&named, Some("2026-01-01T00:00:00Z")),
+            object(&old, Some("2026-12-16T23:59:59Z")),
+            object(&young, Some("2026-12-17T00:00:01.5Z")),
+            object("media/display/sha256/stray", None),
+        ];
+        let verdict = compare(&referenced, &listed, cutoff).unwrap();
+        assert_eq!(verdict.missing, [lost]);
+        assert_eq!(
+            verdict.orphans,
+            [old, "media/display/sha256/stray".to_owned()]
+        );
+        assert_eq!(verdict.orphan_bytes, 20);
+        assert_eq!(verdict.young_unreferenced, 1);
+        assert!(compare(&referenced, &[object(&young, Some("yesterday"))], cutoff).is_err());
+    }
+}

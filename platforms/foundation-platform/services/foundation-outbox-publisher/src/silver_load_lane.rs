@@ -17,7 +17,6 @@ use std::{
 };
 
 use anyhow::Context;
-use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
 use foundation_publisher_core::code_change::{self, recorded_as};
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Unit,
@@ -57,21 +56,6 @@ pub(crate) fn locked(
     stage
         .lock()
         .map_err(|_| anyhow::anyhow!("an earlier step of the load panicked"))
-}
-
-/// On the Lakekeeper catalog, where an index table's keys go for the host's media reconciler (which cannot reach
-/// the catalog, coordinator 2026-11-28); `None` on the current catalog or for a table that is not an index.
-pub(crate) fn index_delta_store(table: &str) -> anyhow::Result<Option<R2ObjectStorage>> {
-    let lakekeeper = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
-        .client
-        .is_some();
-    if !lakekeeper || !crate::media_index_delta::is_index_table(table)? {
-        return Ok(None);
-    }
-    Ok(Some(R2ObjectStorage::from_config(
-        R2ObjectStorageConfig::from_env()
-            .context("the index delta is written with the lane's writer credential")?,
-    )))
 }
 
 /// One table's part of a pass (root ADR-0631): the head the pass commits on, the objects the table records
@@ -232,17 +216,15 @@ impl TablePass {
 
     /// The table's one commit of the pass, on the head the pass opened on: the pass's rows as files named after
     /// its objects, and a snapshot recording every one of them, in its summary and, for after expiry, in a table
-    /// property of the same commit (root ADR-0624 P3). With `delta`, the media keys the rows name are written
-    /// first, for the host's media reconciler. Nothing when the pass recorded no object for the table.
+    /// property of the same commit (root ADR-0624 P3). Nothing when the pass recorded no object for the table.
     ///
     /// # Errors
     /// What `LakehouseDataCommitter::append_at_head` refuses (`HeadMoved` when another commit landed since the
-    /// pass opened), or the delta cannot be written.
+    /// pass opened).
     pub(crate) async fn commit(
         mut self,
         committer: &LakehouseDataCommitter,
         stage: &Mutex<DuckDbParquetStage>,
-        delta: Option<&R2ObjectStorage>,
     ) -> anyhow::Result<PassCommit> {
         if self.objects.is_empty() {
             return Ok(PassCommit {
@@ -269,13 +251,6 @@ impl TablePass {
                 &pass_file_name(table.as_str(), &self.objects),
             )?
         };
-        if let Some(store) = delta {
-            let keys = locked(stage)?.distinct_media_keys(self.rows.rows())?;
-            if !keys.is_empty() {
-                crate::media_index_delta::write_delta(store, table.as_str(), &self.objects, &keys)
-                    .await?;
-            }
-        }
         // What the pass's rows become: each one read, those another row of its key beat, the head's
         // current rows of their keys, and what the units read and did not pass on.
         let mut account = staged_account(
