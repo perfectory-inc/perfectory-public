@@ -135,6 +135,18 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "hierarchy_level"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
+      - name: "parent_official_complex_code"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "parent_method"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "calculated_area_sqm"
         physicalType: "decimal(18,2)"
         logicalType: "number"

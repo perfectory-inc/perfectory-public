@@ -184,6 +184,27 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "hierarchy_level"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
+      - name: "parent_official_complex_code"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "parent_method"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+        quality:
+          - type: "library"
+            metric: "invalidValues"
+            arguments:
+              validValues:
+                - "official"
+                - "inferred_code_scheme"
+            mustBe: 0
+            description: "parent_method is one of the domain wire values"
       - name: "source_record_id"
         physicalType: "string"
         logicalType: "string"

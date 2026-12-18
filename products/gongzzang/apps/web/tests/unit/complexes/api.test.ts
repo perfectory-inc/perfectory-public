@@ -63,6 +63,18 @@ describe("pageOfComplexes", () => {
     expect(byCode.complexes.map((c) => c.name)).toEqual(["합성3일반산업단지"]);
   });
 
+  it("lists and counts a whole complex once, not its parts beside it", () => {
+    const whole = row(10, { hierarchy_level: 0, official_complex_code: "999910" });
+    const part = row(11, { hierarchy_level: 1, official_complex_code: "999911" });
+    const unstated = row(12);
+    const page = pageOfComplexes(index([whole, part, unstated]), DEFAULT_COMPLEX_FILTERS);
+    expect(page.total).toBe(2);
+    expect(page.complexes.map((c) => c.official_complex_code)).toEqual(["999910", "999912"]);
+    expect(page.sido_facet).toEqual([
+      { sido_code: "99", sido_name: "합성시도", complex_count: 2 },
+    ]);
+  });
+
   it("sorts by area, the unstated last", () => {
     const page = pageOfComplexes(index([row(1), row(2, { official_area_sqm: null }), row(3)]), {
       ...DEFAULT_COMPLEX_FILTERS,

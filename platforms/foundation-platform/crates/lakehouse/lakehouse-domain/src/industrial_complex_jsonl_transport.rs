@@ -74,6 +74,21 @@ pub const INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES: &[&str] = &[
 pub const INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES: &[&str] =
     &["planned", "in_progress", "completed"];
 
+/// How `silver.industrial_complex` knows a complex's `parent_official_complex_code`.
+///
+/// The one list of the methods (owner 2026-12-09 "official first, a marked inference, replaced
+/// automatically"; coordinator 2026-12-18):
+///
+/// - `official`: ILIS names the parent itself (`danji_up_cd`). It always wins over an inference.
+/// - `inferred_code_scheme`: ILIS leaves `danji_up_cd` empty (every row of the 2026-12-18 list) and
+///   states only the level (`sub_dan`). A level-1 complex whose code is a level-0 code's five
+///   leading characters and a digit 1-9 (`126011` under `126010`) is read as that complex's part:
+///   in all 38 such families measured 2026-12-18 the level-0 area is the sum of its level-1 areas.
+///   A level-2 complex (`12601A`) shares those five characters with every level-1 sibling, so no
+///   code names its parent and it is left without one.
+pub const INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES: &[&str] =
+    &["official", "inferred_code_scheme"];
+
 /// Columns a `bronze.industrial_complexes_raw_jsonl` record must carry, in Silver contract order.
 #[must_use]
 pub fn bronze_industrial_complexes_raw_jsonl_columns() -> Vec<&'static str> {

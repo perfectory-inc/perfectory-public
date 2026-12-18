@@ -64,11 +64,16 @@ const SORTS: Record<ComplexFilters["sort"], (a: IndexRow, b: IndexRow) => number
  * the one document (1,442 on 2026-11-09), so the search, the filters, the 시도 facet and the pages
  * run here. The facet counts the complexes the search and the status filter leave, before the 시도
  * filter, so choosing a 시도 does not hide the others.
+ *
+ * The list's unit is a whole complex: ILIS's level 0, or a complex with no stated level. Its parts
+ * (level 1 and 2, whose areas add up to their complex's) stay in the index for the panel's lookup
+ * but are not rows, so the count, the facet and the pages do not hold a complex and its parts twice.
  */
 export function pageOfComplexes(index: ComplexIndex, filters: ComplexFilters): ComplexesResponse {
   const q = filters.q.trim().toLowerCase();
   const matching = index.complexes.filter(
     (row) =>
+      (row.hierarchy_level ?? 0) === 0 &&
       (q === "" || row.name.toLowerCase().includes(q) || row.official_complex_code.includes(q)) &&
       (filters.statuses.length === 0 ||
         (filters.statuses as readonly string[]).includes(row.status)),

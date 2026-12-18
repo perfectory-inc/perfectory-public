@@ -31,6 +31,13 @@ pub(super) struct IndexEntry {
     pub(super) sigungu_code: Option<String>,
     pub(super) address_text: Option<String>,
     pub(super) official_area_sqm: Option<String>,
+    /// ILIS's level in its tree: a list counts level 0 or none, not a complex and its parts twice.
+    #[serde(default)]
+    pub(super) hierarchy_level: Option<i64>,
+    #[serde(default)]
+    pub(super) parent_official_complex_code: Option<String>,
+    #[serde(default)]
+    pub(super) parent_method: Option<String>,
     pub(super) profile_object_key: String,
     pub(super) content_sha256: String,
 }
@@ -122,6 +129,9 @@ pub(super) fn entry(
         sigungu_code: text("sigungu_code"),
         address_text: text("address_text"),
         official_area_sqm: text("official_area_sqm"),
+        hierarchy_level: row.get("hierarchy_level").and_then(JsonValue::as_i64),
+        parent_official_complex_code: text("parent_official_complex_code"),
+        parent_method: text("parent_method"),
         profile_object_key,
         content_sha256,
     })
@@ -136,13 +146,16 @@ mod tests {
     fn row(name: &str, snapshot: &str) -> JsonMap<String, JsonValue> {
         let JsonValue::Object(map) = json!({
             "complex_id": "0196e7e0-3c20-7000-8000-100000000002",
-            "official_complex_code": "999990",
+            "official_complex_code": "999991",
             "name": name,
             "kind": "general",
             "status": "operating",
             "sido_code": "99",
             "address_text": null,
             "official_area_sqm": "1234.56",
+            "hierarchy_level": 1,
+            "parent_official_complex_code": "999990",
+            "parent_method": "inferred_code_scheme",
             "iceberg_snapshot_id": snapshot,
             "published_at_utc": "2026-11-09T00:00:00Z"
         }) else {
@@ -182,6 +195,10 @@ mod tests {
         let first = IndexDocument::next(None, source(), vec![one("fixture complex")?])?
             .ok_or_else(|| anyhow::anyhow!("the first index is written"))?;
         assert_eq!(first.generation, 1);
+        let part = &first.complexes[0];
+        assert_eq!(part.hierarchy_level, Some(1));
+        assert_eq!(part.parent_official_complex_code.as_deref(), Some("999990"));
+        assert_eq!(part.parent_method.as_deref(), Some("inferred_code_scheme"));
         assert!(
             IndexDocument::next(Some(&first), source(), vec![one("fixture complex")?])?.is_none()
         );

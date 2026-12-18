@@ -17,7 +17,7 @@ fn load_local(connection: &Connection, complexes: &[Complex<'_>]) -> anyhow::Res
             format!(
                 "({id}, 'code-' || {id}, {name}, '일반', '완료', NULL, NULL, NULL, {sido}, {sigungu}, \
                  {bjdong}, NULL, NULL, NULL, DATE '2099-01-02', NULL, NULL, 1234.5, 99.5, NULL, NULL, \
-                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'synthetic-2099')"
+                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'synthetic-2099')"
             )
         })
         .collect::<Vec<_>>()
@@ -33,7 +33,8 @@ fn load_local(connection: &Connection, complexes: &[Complex<'_>]) -> anyhow::Res
            lot_sales_status_raw VARCHAR, business_period_raw VARCHAR, \
            business_period_start_month VARCHAR, business_period_end_month VARCHAR, \
            designation_basis_law_raw VARCHAR, development_method_raw VARCHAR, \
-           development_purpose_raw VARCHAR, invited_industries_raw VARCHAR, source_snapshot_id VARCHAR); \
+           development_purpose_raw VARCHAR, invited_industries_raw VARCHAR, hierarchy_level INTEGER, \
+           parent_official_complex_code VARCHAR, parent_method VARCHAR, source_snapshot_id VARCHAR); \
          INSERT INTO complex_current VALUES {rows}; \
          CREATE OR REPLACE TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, \
            level VARCHAR, effective_date VARCHAR, source VARCHAR); \

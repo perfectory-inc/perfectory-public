@@ -176,6 +176,24 @@ pub(super) const SILVER_INDUSTRIAL_COMPLEXES_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // Where the complex sits in ILIS's tree (coordinator 2026-12-18): `hierarchy_level` is ILIS's
+    // `sub_dan` (0 a complex, 1 its part, 2 a part's part); the parent and how it is known, one of
+    // `INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES`, are stated together or not at all.
+    LakehouseColumn {
+        name: "hierarchy_level",
+        logical_type: "int",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "parent_official_complex_code",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "parent_method",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "source_record_id",
         logical_type: "string",

@@ -20,7 +20,7 @@
 
 use foundation_shared_kernel::settings;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write as _,
     path::{Path, PathBuf},
@@ -33,9 +33,10 @@ mod tests;
 use anyhow::{bail, Context};
 use chrono::Utc;
 use lakehouse_application::{
-    resolve_industrial_complex_addresses, IndustrialComplexAddressResolution,
-    IndustrialComplexAddressResolutionInput, ResolvedAdministrativeCode, ResolvedComplexAddress,
-    SourceComplexRecord, SourceNoticeRecord,
+    resolve_complex_hierarchy, resolve_industrial_complex_addresses, ComplexHierarchy,
+    IndustrialComplexAddressResolution, IndustrialComplexAddressResolutionInput,
+    ResolvedAdministrativeCode, ResolvedComplexAddress, SourceComplexRecord, SourceHierarchyRecord,
+    SourceNoticeRecord,
 };
 use serde_json::{json, Value as JsonValue};
 use zip::ZipArchive;
@@ -109,8 +110,8 @@ pub(crate) fn run_in(
 }
 
 fn run_with(config: &AddressResolutionBuildConfig) -> anyhow::Result<()> {
-    let (resolution, inputs) = build_resolution(config)?;
-    write_resolution_jsonl(&config.output_path, &resolution.resolved)?;
+    let (resolution, hierarchy, inputs) = build_resolution(config)?;
+    write_resolution_jsonl(&config.output_path, &resolution.resolved, &hierarchy)?;
     if let Some(summary_path) = config.summary_path.as_ref() {
         crate::public_data_control_support::write_json_file(
             summary_path,
@@ -141,9 +142,16 @@ struct ResolutionInputCounts {
     notice_object_key: String,
 }
 
+/// Each complex's place in ILIS's tree, keyed by code.
+type Hierarchy = BTreeMap<String, ComplexHierarchy>;
+
 fn build_resolution(
     config: &AddressResolutionBuildConfig,
-) -> anyhow::Result<(IndustrialComplexAddressResolution, ResolutionInputCounts)> {
+) -> anyhow::Result<(
+    IndustrialComplexAddressResolution,
+    Hierarchy,
+    ResolutionInputCounts,
+)> {
     let authority = read_sigungu_authority(&config.sigungu_authority_path)?;
 
     let profile_path = locate_single_bronze_object(
@@ -169,7 +177,12 @@ fn build_resolution(
         config.complex_list_object.as_deref(),
         "json",
     )?;
-    let mut source_complexes = read_source_complexes(&complex_list_path)?;
+    let list_records = read_ilis_records(&complex_list_path)?;
+    let mut source_complexes = source_complexes(&list_records);
+    let mut hierarchy_records = list_records
+        .iter()
+        .filter_map(hierarchy_record)
+        .collect::<Vec<_>>();
     // The bulk list omits a handful of complexes the profile carries. Each detail object is one
     // provider request the operator paid for, so they are merged in here rather than left for a
     // second resolution pass; a detail that repeats a listed complex is skipped so the list stays
@@ -181,11 +194,13 @@ fn build_resolution(
         .map(|record| record.official_complex_code.trim().to_owned())
         .collect();
     let detail_complex_count = detail_complexes.len();
-    source_complexes.extend(
-        detail_complexes
-            .into_iter()
-            .filter(|record| !listed.contains(record.official_complex_code.trim())),
-    );
+    for (complex, hierarchy) in detail_complexes {
+        if !listed.contains(complex.official_complex_code.trim()) {
+            source_complexes.push(complex);
+            hierarchy_records.push(hierarchy);
+        }
+    }
+    let hierarchy = resolve_complex_hierarchy(&hierarchy_records);
 
     let notice_path = locate_single_bronze_object(
         &config.bronze_local_object_root,
@@ -217,7 +232,7 @@ fn build_resolution(
         )?,
         notice_object_key: bronze_object_key(&config.bronze_local_object_root, &notice_path)?,
     };
-    Ok((resolution, counts))
+    Ok((resolution, hierarchy, counts))
 }
 
 /// Reads the district authority from a `.dbf`, or from the archive that carries one.
@@ -279,9 +294,8 @@ fn read_single_dbf_entry(archive_path: &Path) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn read_source_complexes(path: &Path) -> anyhow::Result<Vec<SourceComplexRecord>> {
-    let records = read_ilis_records(path)?;
-    Ok(records
+fn source_complexes(records: &[JsonValue]) -> Vec<SourceComplexRecord> {
+    records
         .iter()
         .filter_map(|record| {
             Some(SourceComplexRecord {
@@ -293,7 +307,17 @@ fn read_source_complexes(path: &Path) -> anyhow::Result<Vec<SourceComplexRecord>
                 source_dataset: COMPLEX_LIST_SOURCE_SLUG.to_owned(),
             })
         })
-        .collect())
+        .collect()
+}
+
+/// What one ILIS list or detail row says of the complex's place in the tree: its level (`sub_dan`)
+/// and the parent ILIS names (`danji_up_cd`, empty in every row of the 2026-12-18 list).
+fn hierarchy_record(record: &JsonValue) -> Option<SourceHierarchyRecord> {
+    Some(SourceHierarchyRecord {
+        official_complex_code: json_text(record, "danji_cd")?,
+        level: json_text(record, "sub_dan"),
+        parent_code: json_text(record, "danji_up_cd"),
+    })
 }
 
 /// Lists every per-complex detail object collected so far, or nothing when none has been.
@@ -331,7 +355,9 @@ fn collect_json_objects(dir: &Path, found: &mut Vec<PathBuf>) -> anyhow::Result<
 }
 
 /// Reads the per-complex detail objects, which answer with one record rather than a list.
-fn read_detail_complexes(paths: &[PathBuf]) -> anyhow::Result<Vec<SourceComplexRecord>> {
+fn read_detail_complexes(
+    paths: &[PathBuf],
+) -> anyhow::Result<Vec<(SourceComplexRecord, SourceHierarchyRecord)>> {
     let mut records = Vec::with_capacity(paths.len());
     for path in paths {
         let bytes = fs::read(path).with_context(|| {
@@ -359,12 +385,19 @@ fn read_detail_complexes(paths: &[PathBuf]) -> anyhow::Result<Vec<SourceComplexR
                 path.display()
             );
         };
-        records.push(SourceComplexRecord {
-            official_complex_code,
-            administrative_code: json_text(record, "addr_cd"),
-            address_text: json_text(record, "danji_loc"),
-            source_dataset: DETAIL_SOURCE_SLUG.to_owned(),
-        });
+        records.push((
+            SourceComplexRecord {
+                official_complex_code: official_complex_code.clone(),
+                administrative_code: json_text(record, "addr_cd"),
+                address_text: json_text(record, "danji_loc"),
+                source_dataset: DETAIL_SOURCE_SLUG.to_owned(),
+            },
+            SourceHierarchyRecord {
+                official_complex_code,
+                level: json_text(record, "sub_dan"),
+                parent_code: json_text(record, "danji_up_cd"),
+            },
+        ));
     }
     Ok(records)
 }
@@ -420,6 +453,7 @@ fn json_text(record: &JsonValue, field: &str) -> Option<String> {
 fn write_resolution_jsonl(
     output_path: &Path,
     resolved: &[ResolvedComplexAddress],
+    hierarchy: &Hierarchy,
 ) -> anyhow::Result<()> {
     if output_path.exists() {
         bail!(
@@ -464,6 +498,20 @@ fn write_resolution_jsonl(
                 "administrative_code_granularity".to_owned(),
                 json!(granularity.wire_name()),
             );
+        }
+        // The same source's word on where the complex sits in its tree, each key written only
+        // when stated; the parent and its method travel together.
+        if let Some(place) = hierarchy.get(resolution.official_complex_code.trim()) {
+            let object = line
+                .as_object_mut()
+                .context("a resolution line must be a JSON object")?;
+            if let Some(level) = place.level {
+                object.insert("hierarchy_level".to_owned(), json!(level));
+            }
+            if let Some((parent, method)) = &place.parent {
+                object.insert("parent_official_complex_code".to_owned(), json!(parent));
+                object.insert("parent_method".to_owned(), json!(method.wire_name()));
+            }
         }
         payload
             .write_all(serde_json::to_string(&line)?.as_bytes())

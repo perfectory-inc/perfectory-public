@@ -15,8 +15,8 @@ use anyhow::Context as _;
 // The tier vocabulary belongs to the derivation that writes it, not to this reader: one definition
 // means the producer and the consumer cannot spell the same tier differently.
 use lakehouse_application::{
-    IndustrialComplexAddress, IndustrialComplexAddressBook, IndustrialComplexAddressGranularity,
-    ResolutionTier, NOTICE_DATASET_SLUG_SUFFIX,
+    ComplexHierarchy, IndustrialComplexAddress, IndustrialComplexAddressBook,
+    IndustrialComplexAddressGranularity, ParentMethod, ResolutionTier, NOTICE_DATASET_SLUG_SUFFIX,
 };
 use serde::Deserialize;
 
@@ -37,6 +37,12 @@ struct RawAddressResolution {
     address_source_dataset: String,
     address_source_record_id: String,
     resolution_tier: String,
+    #[serde(default)]
+    hierarchy_level: Option<i32>,
+    #[serde(default)]
+    parent_official_complex_code: Option<String>,
+    #[serde(default)]
+    parent_method: Option<String>,
 }
 
 /// An address book plus the evidence about how it was built.
@@ -140,6 +146,32 @@ fn parse_address_book(raw: &str) -> anyhow::Result<AddressResolution> {
         }
         book.insert(resolution.official_complex_code.as_str(), address)
             .with_context(|| format!("invalid address at resolution line {line_number}"))?;
+        let parent = match (
+            resolution
+                .parent_official_complex_code
+                .as_deref()
+                .map(str::trim),
+            resolution.parent_method.as_deref(),
+        ) {
+            (Some(code), Some(method)) if !code.is_empty() => {
+                let method = ParentMethod::from_wire(method).with_context(|| {
+                    format!("invalid parent_method {method:?} at resolution line {line_number}")
+                })?;
+                Some((code.to_owned(), method))
+            }
+            (None, None) => None,
+            _ => anyhow::bail!(
+                "invalid tree at resolution line {line_number}: parent_official_complex_code and \
+                 parent_method are stated together or not at all"
+            ),
+        };
+        book.insert_hierarchy(
+            resolution.official_complex_code.as_str(),
+            ComplexHierarchy {
+                level: resolution.hierarchy_level,
+                parent,
+            },
+        );
         *tier_counts.entry(tier.wire_name()).or_insert(0) += 1;
         if let Some(granularity) = granularity {
             *granularity_counts
@@ -190,6 +222,43 @@ mod tests {
         r#""address_source_record_id":"industrylandorkr:danji_cd=446400","#,
         r#""resolution_tier":"address_text_only"}"#
     );
+
+    #[test]
+    fn reads_the_tree_beside_the_address_and_refuses_half_a_parent() -> anyhow::Result<()> {
+        let with_tree = VALID_LINE.replace(
+            r#""resolution_tier""#,
+            r#""hierarchy_level":1,"parent_official_complex_code":"999990","parent_method":"inferred_code_scheme","resolution_tier""#,
+        );
+        let resolution = parse_address_book(&format!("{with_tree}\n{VALID_CODELESS_LINE}\n"))?;
+        let tree = resolution
+            .book
+            .hierarchy("111010")
+            .ok_or_else(|| anyhow::anyhow!("missing tree"))?;
+        assert_eq!(tree.level, Some(1));
+        assert_eq!(
+            tree.parent,
+            Some((
+                "999990".to_owned(),
+                lakehouse_application::ParentMethod::InferredCodeScheme
+            ))
+        );
+        assert_eq!(
+            resolution.book.hierarchy("446400").map(|tree| tree.level),
+            Some(None)
+        );
+
+        let half = VALID_LINE.replace(
+            r#""resolution_tier""#,
+            r#""parent_official_complex_code":"999990","resolution_tier""#,
+        );
+        assert!(parse_address_book(&half).is_err());
+        let unknown = VALID_LINE.replace(
+            r#""resolution_tier""#,
+            r#""parent_official_complex_code":"999990","parent_method":"guessed","resolution_tier""#,
+        );
+        assert!(parse_address_book(&unknown).is_err());
+        Ok(())
+    }
 
     #[test]
     fn reads_one_resolution_per_line() -> anyhow::Result<()> {

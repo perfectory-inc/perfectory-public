@@ -883,6 +883,23 @@ pub(super) const GOLD_COMPLEX_CATALOG_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // Silver's ILIS tree, unchanged: a list counts and sums the complexes of level 0 (or none) so a
+    // complex and its parts are not counted twice (coordinator 2026-12-18).
+    LakehouseColumn {
+        name: "hierarchy_level",
+        logical_type: "int",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "parent_official_complex_code",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "parent_method",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "calculated_area_sqm",
         logical_type: "decimal(18,2)",
