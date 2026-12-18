@@ -143,7 +143,10 @@ fn evidence(value: &Value) -> anyhow::Result<Evidence> {
         Some("EditionEvidence") => Evidence::Editions {
             by_code: serde_json::from_value::<BTreeMap<String, JibunEvidence>>(
                 value["by_code"].clone(),
-            )?,
+            )?
+            .into_iter()
+            .map(|(code, evidence)| (code, std::sync::Arc::new(evidence)))
+            .collect(),
             awaiting: serde_json::from_value(value["awaiting"].clone())?,
         },
         other => bail!("no evidence of type {other:?}"),

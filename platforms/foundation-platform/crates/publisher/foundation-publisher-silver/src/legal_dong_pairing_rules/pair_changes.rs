@@ -8,6 +8,7 @@
 //! review list. The Python docstring of the same name is the long form of every rule here.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use chrono::{Duration, NaiveDate};
@@ -86,8 +87,8 @@ pub enum Evidence {
     /// Each abolished 동·리's own snapshot pair; a code whose pair is not held waits in `awaiting`
     /// with the edition it needs named.
     Editions {
-        /// {code: its snapshot pair}.
-        by_code: BTreeMap<String, JibunEvidence>,
+        /// {code: its snapshot pair}, one pair shared by its codes.
+        by_code: BTreeMap<String, Arc<JibunEvidence>>,
         /// {code: the edition it waits for}.
         awaiting: BTreeMap<String, String>,
     },
@@ -649,7 +650,7 @@ impl<'a> Pairing<'a> {
             Evidence::Jibun(evidence) => (Some(evidence), String::new()),
             Evidence::Editions { by_code, awaiting } => {
                 if let Some(evidence) = by_code.get(code) {
-                    return (Some(evidence), String::new());
+                    return (Some(evidence.as_ref()), String::new());
                 }
                 if let Some(why) = awaiting.get(code) {
                     return (None, why.clone());

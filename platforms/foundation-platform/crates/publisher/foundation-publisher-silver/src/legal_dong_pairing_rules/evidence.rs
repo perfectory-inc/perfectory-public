@@ -2,6 +2,7 @@
 //! `evidence_codes`, `edition_evidence` and `code_go_kr_legal_dong.land_sets`, SSOT 25).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use foundation_shared_kernel::pnu::is_pnu;
 use serde_json::Value;
@@ -130,7 +131,8 @@ where
             }
             continue;
         };
-        let evidence = JibunEvidence {
+        // One pair's land sets, shared by its codes: a copy per code held thousands of copies.
+        let evidence = Arc::new(JibunEvidence {
             before: before_sets,
             after: land_sets(after_parcels, Some(&after_codes)),
             label: format!(
@@ -138,9 +140,9 @@ where
                 snapshot_id(contract, &before)?,
                 snapshot_id(contract, &after)?
             ),
-        };
+        });
         for code in codes {
-            by_code.insert(code, evidence.clone());
+            by_code.insert(code, Arc::clone(&evidence));
         }
     }
     Ok(Evidence::Editions { by_code, awaiting })
