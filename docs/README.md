@@ -50,7 +50,6 @@ docs/
 | 문서 | 명령 | 책임 |
 |---|---|---|
 | 기반 지표 | `python3 scripts/catalog/render-foundation-baseline.py` | 기반 목표가 판정에 쓰는 수치 |
-| 전체 문서 색인 | `python3 scripts/catalog/render-document-catalog.py` | 영역·유형·상태별 문서 목록 |
 | 문서 감사 보고서 | `python3 scripts/catalog/audit-documentation.py` | 메타데이터·언어·중복·링크 감사 결과 |
 | 전역 ADR 제목 목록 | `python3 scripts/catalog/render-adr-index.py` | 각 ADR 첫 제목과 상태로 만든 목록 |
 | 유효한 전역 ADR | `python3 scripts/catalog/render-adr-index.py --effective` | 대체·기각된 ADR 을 뺀 지금 효력 있는 결정 |

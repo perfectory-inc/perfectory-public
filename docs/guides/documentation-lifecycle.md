@@ -61,7 +61,6 @@ last_reviewed: 2026-11-05
 
    ```bash
    python3 scripts/catalog/audit-documentation.py
-   python3 scripts/catalog/render-document-catalog.py
    python3 scripts/catalog/render-foundation-baseline.py
    python3 scripts/catalog/render-adr-index.py
    ```
@@ -103,6 +102,5 @@ pre-push 훅(`lefthook.yml`의 `docs-integrity`)은 그 일부만 미리 돌린�
 JSON, `AGENTS.md`/`CLAUDE.md` 라우터, 법률 원문은 자동 감사에서 예외로 분류한다. 기술명·코드·명령·
 식별자가 섞인 문서는 `mixed`로 보고되지만 사람이 읽는 문장은 한글로 작성해야 한다.
 
-감사 보고서는 `audit-documentation.py`, 전체 목록은 `render-document-catalog.py`를 인자 없이
-실행해 확인한다. 감사 보고서는 정본이 아니라 현재 상태를
+감사 보고서는 `audit-documentation.py`를 인자 없이 실행해 확인한다(문서마다 소유 영역·유형·상태를 함께 보인다). 감사 보고서는 정본이 아니라 현재 상태를
 점검하기 위한 생성 산출물이다.
