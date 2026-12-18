@@ -58,7 +58,8 @@ fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-/// Reads the inputs at their pins: `complex_source` (each current official boundary with its code),
+/// Reads the inputs at their pins: `complex_source` (each current official boundary with its code and
+/// its level in ILIS's tree),
 /// `fold_source` and `edit_ledger`.
 ///
 /// # Errors
@@ -88,7 +89,10 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
     let codes = complexes
         .current_rows_sql_template()
         .with_context(|| format!("{COMPLEXES} keeps no latest row per key"))?
-        .replace(CURRENT_ROWS_COLUMNS, "complex_id, official_complex_code")
+        .replace(
+            CURRENT_ROWS_COLUMNS,
+            "complex_id, official_complex_code, hierarchy_level",
+        )
         .replace(
             CURRENT_ROWS_SOURCE,
             // Through its current table (root ADR-0656 §7), never its history.
@@ -102,7 +106,8 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
              WHERE valid_to_utc IS NULL AND boundary_kind = '{OFFICIAL_BOUNDARY_KIND}';\n\
              CREATE OR REPLACE TEMP TABLE complex_source AS \
              SELECT b.complex_id, c.official_complex_code, b.geometry_wkb, b.geometry_srid, \
-                    b.geometry_checksum_sha256, CAST(b.source_snapshot_id AS VARCHAR) AS source_snapshot_id \
+                    b.geometry_checksum_sha256, CAST(b.source_snapshot_id AS VARCHAR) AS source_snapshot_id, \
+                    c.hierarchy_level \
              FROM official_boundaries b JOIN ({codes}) c USING (complex_id);\n\
              CREATE OR REPLACE TEMP VIEW fold_source AS \
              SELECT complex_id AS feature_id, geometry_checksum_sha256 FROM complex_source;"
