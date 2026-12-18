@@ -1065,6 +1065,8 @@ def save(store, bucket, prefix, run_id, directory, now=None):
     return key
 
 
+# The by-PNU bake's command: its findings checks (findings.py) and the launch that only verifies (prod_check).
+BAKE_COMMAND = "run-by-pnu-bake"
 # An attended run's reason for a full bake of a by-PNU lane (run-by-pnu-bake, root ADR-0635 B5): what the host's console
 # request file was, a tag of the run a person starts (the Dagster job with the lane's run tags, ADR-0623 §4).
 FULL_BAKE_REASON_TAG = "perfectory-platform/full-bake-reason"

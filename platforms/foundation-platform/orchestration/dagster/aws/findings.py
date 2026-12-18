@@ -50,6 +50,8 @@ did not materialize (every collector's freshness, definitions.freshness_policy),
 
 from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec
 
+import collect_lane
+
 SERVED_CURRENT = "served_current"
 BASE_PINS_HELD = "base_pins_held"
 HEADS_WARM = "heads_warm"
@@ -60,7 +62,7 @@ CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_ED
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
-COMMAND = "run-by-pnu-bake"
+COMMAND = collect_lane.BAKE_COMMAND
 # The command that reports base_pins_held: every versions build's lane command (gold_versions_lane.rs).
 VERSIONS_COMMAND = "run-gold-versions"
 # The command that reports served_edition_current: the parcel edition collector's (vworld_parcel_edition_collect.rs).

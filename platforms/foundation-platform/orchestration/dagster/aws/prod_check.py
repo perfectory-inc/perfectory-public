@@ -36,7 +36,7 @@ artifact, where a worker reads them with gh.
   job (CODE_VERSION_TAG: a new version is built the day it lands, the same one not twice; a failed run is retried, up to
   checks.launch.whole_per_day), never retries and is failed at the
   time its cost allows (`dagster/max_runtime`). `verify_sido` (two digits) asks a by-PNU bake to hold that 시도's Gold
-  sample to what it serves after it bakes (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). Every run
+  sample to what it serves, baking nothing, the only run of a bake launched here (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). Every run
   carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
   lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
   lane (owner 2026-12-17), no other write.
@@ -502,6 +502,9 @@ def launch_run(args, context):
     verify = args.get("verify_sido")
     if verify is not None and (not isinstance(verify, str) or not SIDO.match(verify)):
         raise Refused("verify_sido is one 시도's two digits")
+    if context.contract["collect"]["lanes"][lane]["command"] == collect_lane.BAKE_COMMAND and verify is None:
+        raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
+                      "lane's first publish is the operator's cutover")
     job = f"{lane}_job"
     url = webserver(context)
     going = runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url)

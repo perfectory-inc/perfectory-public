@@ -3123,6 +3123,7 @@
       "whole_per_day": { "succeeded": 1, "failed": 3, "reason": "Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
       "lanes": {
         "lineage_stewardship": { "scope": "sido" },
+        "by_pnu_parcel_bake": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-19: one verification of 인천 (verify_sido 28, thread 6), which bakes nothing: a Gold sample held to the served packs and the live hostname, at most 0.10 USD (xlarge, about 28 minutes)" },
         "gold_place_link_versions_build": { "scope": "sido" },
         "gold_parcel_zoning_versions_build": { "scope": "partition", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-18: one 시도 partition's shadow run (인천 28, thread 3) under the new code, at most 0.10 USD (xlarge, about 28 minutes)" },
         "search_name_index_sync": { "scope": "sido" },
