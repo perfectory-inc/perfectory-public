@@ -15,6 +15,7 @@ locals {
   scaled_services = merge(
     { for key, process in local.dagster.services : process.name => process.scaling if can(process.scaling) },
     local.identity_runs ? { (local.identity_service.name) = local.identity_service.scaling } : {},
+    { (local.listing_api_service.name) = local.listing_api_service.scaling },
   )
 }
 
@@ -27,7 +28,7 @@ resource "aws_appautoscaling_target" "service" {
   resource_id        = "service/${aws_ecs_cluster.platform.name}/${each.key}"
   min_capacity       = each.value.min_tasks
   max_capacity       = each.value.max_tasks
-  depends_on         = [aws_ecs_service.dagster, aws_ecs_service.identity]
+  depends_on         = [aws_ecs_service.dagster, aws_ecs_service.identity, aws_ecs_service.listing_api]
   # A replaced Dagster service (a new capacity provider, dagster.tf) is registered again.
   lifecycle {
     replace_triggered_by = [terraform_data.service_capacity]

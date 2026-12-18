@@ -198,7 +198,7 @@ resource "aws_ecs_service" "authz" {
   name                               = "${local.name}-authz"
   cluster                            = aws_ecs_cluster.lakekeeper.id
   task_definition                    = aws_ecs_task_definition.authz.arn
-  desired_count                      = local.authz.desired_count
+  desired_count                      = local.authz.scaling.min_tasks
   launch_type                        = "FARGATE"
   platform_version                   = "LATEST"
   propagate_tags                     = "SERVICE"
@@ -218,5 +218,9 @@ resource "aws_ecs_service" "authz" {
   }
   wait_for_steady_state = true
   depends_on            = [terraform_data.authz_migrate]
-  # T7 stops this service by hand (desired count 0) and starts it again; an apply puts the declared count back.
+  # Application Auto Scaling owns the count from here (autoscaling.tf). T7 stops this service by hand (desired count 0)
+  # and sets it back by hand: an apply no longer puts the count back.
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }

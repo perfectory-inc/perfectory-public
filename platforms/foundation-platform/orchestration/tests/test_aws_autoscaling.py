@@ -9,9 +9,8 @@ step never grows a task to absorb traffic the count should take.
 - every service whose contract entry has a scaling, and only those, has a scalable target with its bounds and a
   target tracking policy on its average CPU at its target, with the contract's cooldowns;
 - a scaled service starts at its minimum and leaves its desired count to Application Auto Scaling;
-- the daemon (one per deployment) has no scaling; identity, the members' sign-in, keeps one copy until launch and two
-  from launch, one in each of two zones (contract at_launch, owner 2026-12-11): the launch values must exist and still
-  differ from the current ones, so at_launch stays the list of what launch still changes;
+- the daemon (one per deployment) has no scaling; launch is one copy of everything in one zone (owner 2026-12-19), so
+  identity starts at one task and the database stays Single-AZ, and no launch checklist remains;
 - the account's Compute Optimizer enrollment is the contract's.
 """
 
@@ -23,11 +22,12 @@ from aws_stack import body, references
 CONTRACT = aws_stack.contract()
 SCALED = {process["name"]: process["scaling"] for process in CONTRACT["dagster"]["services"].values() if "scaling" in process}
 SCALED[CONTRACT["identity"]["service"]["name"]] = CONTRACT["identity"]["service"]["scaling"]
+SCALED[CONTRACT["listing_api"]["service"]["name"]] = CONTRACT["listing_api"]["service"]["scaling"]
 
 
 class CountFollowsTheLoad(unittest.TestCase):
     def test_each_scaling_is_bounded_and_aims_below_saturation(self):
-        self.assertEqual(sorted(SCALED), ["dagster-webserver", "perfectory-platform-identity"])
+        self.assertEqual(sorted(SCALED), ["dagster-webserver", "perfectory-platform-identity", "perfectory-platform-listing-api"])
         for name, scaling in SCALED.items():
             self.assertEqual(set(scaling), {"min_tasks", "max_tasks", "cpu_target_percent"}, name)
             self.assertLessEqual(1, scaling["min_tasks"], name)
@@ -35,22 +35,19 @@ class CountFollowsTheLoad(unittest.TestCase):
             self.assertLess(0, scaling["cpu_target_percent"], name)
             self.assertLess(scaling["cpu_target_percent"], 100, name)
         self.assertNotIn("scaling", CONTRACT["dagster"]["services"]["daemon"], "a deployment has one daemon")
+        # The index lane writes the one engine its Cloud Map name finds: a second data API task would serve a stale index.
+        self.assertNotIn("scaling", CONTRACT["data_api"]["service"])
 
-    def test_the_launch_checklist_names_only_what_launch_still_changes(self):
-        launch = {path: wanted for path, wanted in CONTRACT["at_launch"].items() if path != "reason"}
-        self.assertEqual(launch, {"identity.service.scaling.min_tasks": 2, "identity.service.size.cpu": 256, "database.multi_az": True},
-                         "the sign-in survives a task or a zone from launch, on smaller copies; the database fails over")
-        for path, wanted in launch.items():
-            current = CONTRACT
-            for part in path.split("."):
-                current = current[part]
-            self.assertNotEqual(current, wanted, f"{path} is already its launch value: take it out of at_launch")
-        self.assertLessEqual(launch["identity.service.scaling.min_tasks"], SCALED["perfectory-platform-identity"]["max_tasks"])
+    def test_launch_is_one_copy_in_one_zone(self):
+        self.assertNotIn("at_launch", CONTRACT)
+        self.assertEqual(CONTRACT["identity"]["service"]["scaling"]["min_tasks"], 1)
+        self.assertFalse(CONTRACT["database"]["multi_az"])
 
     def test_the_scaled_services_are_the_contracts(self):
         scaled = body("local.scaled_services")
         self.assertIn("local.dagster.services", references(scaled))
         self.assertIn("local.identity_service.scaling", references(scaled))
+        self.assertIn("local.listing_api_service.scaling", references(scaled))
         target = body("aws_appautoscaling_target.service")
         self.assertEqual(target["for_each"], "${local.scaled_services}")
         self.assertEqual((target["service_namespace"], target["scalable_dimension"]), ("ecs", "ecs:service:DesiredCount"))
@@ -71,7 +68,8 @@ class CountFollowsTheLoad(unittest.TestCase):
     def test_a_scaled_service_leaves_its_count_to_application_auto_scaling(self):
         identity = body("aws_ecs_service.identity")
         self.assertEqual(identity["desired_count"], "${local.identity_service.scaling.min_tasks}")
-        for address in ("aws_ecs_service.identity", "aws_ecs_service.dagster"):
+        self.assertEqual(body("aws_ecs_service.listing_api")["desired_count"], "${local.listing_api_service.scaling.min_tasks}")
+        for address in ("aws_ecs_service.identity", "aws_ecs_service.dagster", "aws_ecs_service.listing_api"):
             [lifecycle] = body(address)["lifecycle"]
             self.assertEqual(lifecycle["ignore_changes"], ["${desired_count}"], address)
 
