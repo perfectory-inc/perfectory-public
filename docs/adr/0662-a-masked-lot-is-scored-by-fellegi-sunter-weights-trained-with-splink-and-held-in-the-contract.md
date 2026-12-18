@@ -1,8 +1,9 @@
 # ADR 0662: 가린 지번은 Splink 로 학습한 Fellegi-Sunter 가중치로 점수를 매기고, 가중치는 계약에 둔다
 
-- Status: Proposed (점수 방식은 시도 하나 그림자 실행 뒤 Accepted 로 올린다. §5·§6 은 사장 결정 2026-12-18 로 확정)
+- Status: Accepted (2026-12-18: 충북 그림자 실행 뒤 구현 — 가중치·구간 정확도는 실거래 계약 `place_inference`, 채점은 `real_transaction_placement_stage/scoring.rs`)
 - Date: 2026-12-18
-- Supersedes (승인 시): [ADR-0351](./0351-a-masked-lot-is-inferred-only-from-measured-evidence-and-every-link-follows-code-changes.md)
+- Supersedes: [ADR-0405](./0405-a-masked-deal-links-to-its-main-lot-group-when-one-parcel-is-not-measured-enough.md)(본번 묶음, 코디네이터 2026-12-18: 근거가 고른 묶음만 남김),
+  [ADR-0351](./0351-a-masked-lot-is-inferred-only-from-measured-evidence-and-every-link-follows-code-changes.md)
   과 [ADR-0370](./0370-the-ownership-change-level-is-measured-and-a-level-is-judged-on-its-lower-bound.md) 의 수준 계단 부분,
   [ADR-0483](./0483-every-parcel-source-gold-row-carries-its-parcels-place-id-and-unresolved-rows-share-one-steward-queue.md) §4 의
   기준 아래 스위치. 측정으로만 붙이고 윌슨 하한으로 판정하는 원칙은 그대로 이어받는다.

@@ -1,6 +1,6 @@
 # ADR 0405: 가린 거래는 한 필지가 기준에 못 미칠 때 본번 필지 묶음에 잇는다 — "추정 · 같은 본번"
 
-- Status: Accepted
+- Status: Superseded by [ADR-0662](./0662-a-masked-lot-is-scored-by-fellegi-sunter-weights-trained-with-splink-and-held-in-the-contract.md)
 - Date: 2026-11-04
 - Builds on: [ADR-0351](./0351-a-masked-lot-is-inferred-only-from-measured-evidence-and-every-link-follows-code-changes.md)
   (가린 지번 추정, 기준 99%, 모든 연결은 코드 변경을 따라간다),
