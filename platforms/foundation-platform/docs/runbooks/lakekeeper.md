@@ -177,7 +177,7 @@ Cognito 클라이언트와 SSM 매개변수(`/perfectory-lakekeeper-prod/princip
    줄은 다시 들이지 않는다), 그다음 서비스가 새 코드 위치로 옮긴다.
 4. 다시 짓기: 적재 레인(`industrial_land_sale_notice_silver`)은 수집 레인의 데이터 버전이 바뀐 뒤에 돈다(루트 ADR-0623 §1-2, 2026-12-02 덧붙임). 표가 비어 있는 동안 수집 레인은 아무것도
    묻지 않고 `ready` 가 표를 이름한다(표가 그 레인의 상태다). 새 자산은 첫 평가에서 스스로 선다(W109f): 모든 레인의 한 조건
-   (`aws/definitions.py` `start_condition`)이 "처리됨"을 요청·물질화로만 센다. Dagster 1.13.27 의 `since_last_handled` 는 자산의 첫
+   (`foundation_dagster/lanes.py` `start_condition`)이 "처리됨"을 요청·물질화로만 센다. Dagster 1.13.27 의 `since_last_handled` 는 자산의 첫
    평가(`initial_evaluation`)도 처리된 것으로 세어 eager 가 새 자산을 띄우지 않았고(2026-11-28: 적재 센서 30 분 run 0), W109e 의 첫 적재와
    첫 수집은 사람이 띄웠다. 고친 것은 Dagster 문서의 방법이다(customizing on_missing: `replace("handled", newly_requested() | newly_updated())`).
    그래서 전환한 날 적재와 수집 레인이 함께 선다. 수집 레인은 표가 아직 비면 `ready` 실패로 끝나고(경보 없음) 다음 박자에 돈다. 한 run 이

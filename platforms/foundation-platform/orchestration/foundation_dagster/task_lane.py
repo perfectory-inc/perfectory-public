@@ -214,7 +214,7 @@ def metadata_text(params, name):
 
 
 def report_of(messages, returncode):
-    """The command's Report from its Pipes messages, read as definitions.py pipes_launcher reads a files command's: its
+    """The command's Report from its Pipes messages, read as lanes.py pipes_launcher reads a files command's: its
     materialization's outcome and summary."""
     materializations = [m["params"] for m in messages if m.get("method") == "report_asset_materialization"]
     said = next(iter(materializations), None)

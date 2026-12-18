@@ -89,7 +89,7 @@ resource "aws_ecs_task_definition" "ledger_import" {
   }])
 }
 
-# After the migrations (the ledger's tables are there) and before the services move (definitions.py's lanes plan from
+# After the migrations (the ledger's tables are there) and before the services move (lanes.py's lanes plan from
 # this ledger). It runs when there is something to import: the sources that move (ledger_sources), the table groups
 # that move (config/table-moves.contract.json, W130) or the importer changed, not on a new image (W126h: the task
 # definition's revision ran it 13 min on every apply). A declared source or group with no export yet fails it

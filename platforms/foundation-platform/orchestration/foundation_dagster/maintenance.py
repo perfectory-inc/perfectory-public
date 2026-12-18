@@ -1,6 +1,6 @@
 """Iceberg's own maintenance of the Lakekeeper catalog's tables (root ADR-0632), in this code location.
 
-- one asset per table of the Lakekeeper catalog that a lane of this location materializes (definitions.py),
+- one asset per table of the Lakekeeper catalog that a lane of this location materializes (lanes.py),
   `maintenance/<ns>/<table>`, on the table's own asset `iceberg/<ns>/<table>`;
 - it starts by AutomationCondition.on_cron at the beat of lakehouse-maintenance.contract.json `aws.beat`: after the beat,
   once the table changed since it (Dagster 1.13 "on_cron"); one automation sensor at the platform contract's interval
@@ -162,7 +162,7 @@ def run_spark(context, tables, platform, maintenance):
 
 
 def definitions(tables, platform=None, maintenance=None, spark=run_spark, materialized_by=None):
-    """The maintenance of `tables`: the Lakekeeper tables a lane of this location writes (definitions.py), so no
+    """The maintenance of `tables`: the Lakekeeper tables a lane of this location writes (lanes.py), so no
     maintenance asset waits on a table whose lane is not here. Each waits on the assets that materialize its table
     (`materialized_by`): the table's own, or the slices of a lane cut into slices, whose keys are not its tables'."""
     from dagster import (AssetSpec, AutomationCondition, AutomationConditionSensorDefinition, DefaultSensorStatus,

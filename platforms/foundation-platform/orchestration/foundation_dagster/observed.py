@@ -4,7 +4,7 @@ tick in the code server, never by a run on a clock.
 Each entry of the contract's `collect.observed_sources` is an asset `observed/<name>` (an observable source asset, so the
 UI can observe it too) and one sensor. The sensor reads the store's head and records an observation whose data version
 is that head, only when it moved; a lane that names the source in `observes` depends on the asset and starts on that
-change (definitions.py INPUTS_CHANGED, as for a producer's table). A tick is the code server's: it costs nothing while
+change (lanes.py INPUTS_CHANGED, as for a producer's table). A tick is the code server's: it costs nothing while
 the store does not move.
 
 The map-edit gateway's head is `GET <path>/<unit>` of each unit, with the observation token in the entry's
