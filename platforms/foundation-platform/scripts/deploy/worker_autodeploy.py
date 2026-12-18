@@ -39,9 +39,6 @@ import tempfile
 import time
 from typing import Any
 
-# The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
-from redact import redact  # noqa: E402
 
 PLATFORM = "platforms/foundation-platform"
 VERSION_ID = re.compile(r"Version ID:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
@@ -719,51 +716,12 @@ def run_ci(tree: pathlib.Path) -> int:
     return 1 if failures else 0
 
 
-def run_probe(tree: pathlib.Path) -> int:
-    """edge-probe.yml: every by-PNU Worker read on its production hostname with GET twice against its lane's newest
-    gate sample (root ADR-0327), between deploys as the host's quarter-hourly timer did until 2026-12-17. A lane that
-    fails is one `edge-probe` annotation naming the lane and the hostname, never a PNU; ci_alert.py tells Slack when
-    that set changes. A lane without a gate sample is not cut over and is skipped; a run that probed none fails."""
-
-    try:
-        workers = [worker for worker in load_workers(tree) if worker.smoke["kind"] == "by-pnu"]
-    except Refused as refusal:
-        log(f"refused: {refusal}")
-        return refusal.status
-    failed, probed = [], 0
-    with tempfile.TemporaryDirectory(prefix="edge-probe-samples-") as directory:
-        samples = gate_samples(tree / PLATFORM, pathlib.Path(directory))
-        probe = script_module("by_pnu_edge_probe", "ops/by-pnu-edge-probe.py")
-        env = {**os.environ, **{probe.sample_variable(name): path for name, path in samples.items()}}
-        for worker in workers:
-            lane = worker.smoke["lane"]
-            target = next(target for target in worker.targets if target.label == "production")
-            if lane not in samples:
-                log(f"{worker.id}: the {lane} lane has no gate sample, so it is not cut over; not probed")
-                continue
-            probed += 1
-            result = command([sys.executable, "-I", str(tree / PLATFORM / "scripts/ops/by-pnu-edge-probe.py"),
-                              "--base-url", f"https://{target.hostname}", lane], check=False, env=env)
-            print(redact(result.stdout + result.stderr).strip(), flush=True)
-            if result.returncode != 0:
-                failed.append(f"{lane} on {target.hostname}")
-    for finding in failed:
-        print(f"::error title=edge-probe::{finding} failed the edge probe", flush=True)
-    if not probed:
-        print("::error title=edge-probe-count::no by-PNU lane has a gate sample: nothing shows the edges serve", flush=True)
-        return 1
-    log(f"probed {probed} lane(s), {len(failed)} failed")
-    return 1 if failed else 0
-
-
 def main(argv: list[str] | None = None) -> int:
     mode = sys.argv[1:] if argv is None else argv
     tree = pathlib.Path(__file__).resolve().parents[4]
     if mode == ["ci"]:
         return run_ci(tree)
-    if mode == ["probe"]:
-        return run_probe(tree)
-    print("usage: worker_autodeploy.py ci|probe", file=sys.stderr)
+    print("usage: worker_autodeploy.py ci", file=sys.stderr)
     return 64
 
 

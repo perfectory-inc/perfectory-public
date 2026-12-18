@@ -88,6 +88,7 @@ SERVICES = {
     "aws_nat_gateway": "ec2",
     "aws_route_table": "ec2",
     "aws_s3_": "s3",
+    "aws_scheduler_": "scheduler",
     "aws_secretsmanager_": "secretsmanager",
     "aws_security_group": "ec2",
     "aws_service_discovery_": "servicediscovery",
@@ -99,7 +100,8 @@ SERVICES = {
 }
 # The services a role of the stacks may be assumed by (each role's assume_role_policy).
 TRUSTED_SERVICES = {"apigateway.amazonaws.com", "backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com",
-                    "lambda.amazonaws.com", "monitoring.rds.amazonaws.com", "restore-testing.backup.amazonaws.com", "states.amazonaws.com"}
+                    "lambda.amazonaws.com", "monitoring.rds.amazonaws.com", "restore-testing.backup.amazonaws.com", "scheduler.amazonaws.com",
+                    "states.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [
     "secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue", "logs:GetLogEvents", "logs:FilterLogEvents",

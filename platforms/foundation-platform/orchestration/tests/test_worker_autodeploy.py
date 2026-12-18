@@ -610,27 +610,9 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         self.assertNotIn(name, self.acted_on("versions deploy"))
         self.assertIn("lacks the minted secrets", self.output.getvalue())
 
-    def test_the_probe_reads_every_cut_over_lane_on_its_production_hostname_and_deploys_nothing(self):
-        self.assertEqual(self.ci(run=autodeploy.run_probe), 0, self.output.getvalue())
-        hosts = json.loads((self.root / "hosts.json").read_text())
-        production = {self.names["parcel-gateway"][-1], self.names["building-gateway"][-1]}
-        self.assertEqual({entry["host"] for entry in self.probes()},
-                         {host for host, served in hosts.items() if served["worker"] in production},
-                         "unit-price has no gate sample; previews are the deploy's")
-        self.assertEqual(self.acted_on("versions upload") + self.acted_on("versions deploy"), [])
-
-    def test_a_lane_that_fails_the_probe_is_one_annotation_naming_its_lane_and_hostname(self):
-        parcel = production_hostname("parcel_by_pnu_gateway")
-        self.assertEqual(self.ci(run=autodeploy.run_probe, FIXTURE_PROBE_FAILS=parcel), 1)
-        self.assertIn(f"::error title=edge-probe::parcel on {parcel} failed the edge probe", self.output.getvalue())
-        self.assertNotIn("title=edge-probe::building", self.output.getvalue())
-
-    def test_a_probe_with_no_gate_sample_at_all_fails(self):
-        self.assertEqual(self.ci(run=autodeploy.run_probe, FIXTURE_GATE_SAMPLES="[]"), 1)
-        self.assertIn("::error title=edge-probe-count::", self.output.getvalue())
-
-    def test_only_the_ci_and_probe_modes_run(self):
-        for argv in ([], ["run"]):
+    def test_only_the_ci_mode_runs(self):
+        # The edge probe runs on AWS (infra/aws/edge-probe.tf), not here.
+        for argv in ([], ["run"], ["probe"]):
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()) as error:
                 self.assertEqual(autodeploy.main(argv), 64)
                 self.assertIn("usage: worker_autodeploy.py ci", error.getvalue())

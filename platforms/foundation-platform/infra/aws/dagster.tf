@@ -793,6 +793,8 @@ locals {
     [aws_cloudwatch_metric_alarm.sensor_ticks_failing.arn],
     aws_cloudwatch_metric_alarm.ai_node_silent[*].arn,
     aws_cloudwatch_metric_alarm.ai_node_root_disk[*].arn,
+    [for alarm in aws_cloudwatch_metric_alarm.edge_probe_lane : alarm.arn],
+    [aws_cloudwatch_metric_alarm.edge_probe_silent.arn],
   )
 }
 

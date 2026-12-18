@@ -19,7 +19,8 @@ locals {
   tile_runtime_manifest = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).vector_tile_gateway.runtime_manifest
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
   # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports. The Worker
-  # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else (root ADR-0637).
+  # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else (root ADR-0637);
+  # the edge probe (edge-probe.tf) reads them through it too.
   # The production checks' r2-list is a third, read-only on the serving area alone (contract checks.r2_list).
   # A tile lane's tile prefixes (its unit's releases and prefix cache, and the runtime manifest its release writes) are on
   # the tile derivatives bucket (root ADR-0618 2026-12-09 addendum 5); every other lane has none.
@@ -51,7 +52,8 @@ locals {
     write = [for prefix in lane.write_prefixes : prefix if startswith(prefix, "work/")]
     read  = [for prefix in try(lane.read_prefixes, []) : prefix if startswith(prefix, "work/") && !contains(lane.write_prefixes, prefix)]
   } }
-  # Its caller is infra/aws-ci's role perfectory-ci-cloudflare, which may invoke this alias alone.
+  # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda
+  # (edge-probe.tf), each of which may invoke this alias alone.
   by_pnu_smoke = local.contract.ci.cloudflare.vend_alias
   # The production checks' r2-list (contract checks.r2_list, W134d): read-only on the serving area's prefix; its caller
   # is the check task's role alone (check.tf).
