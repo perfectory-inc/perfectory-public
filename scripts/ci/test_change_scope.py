@@ -895,6 +895,17 @@ class RepositoryTest(unittest.TestCase):
     def test_the_repository_contract_holds(self) -> None:
         self.assertEqual(cs.check(), [])
 
+    def test_a_stack_input_that_is_no_release_input_is_refused(self) -> None:
+        # aws-apply applies only a commit with a release: such a change alone waited for the next one (2026-12-18).
+        contract = cs.load_contract()
+        path = "platforms/identity-platform/config/staff-login-policy.v1.json"
+        contract["workflows"][cs.RELEASED]["paths"].remove(path)
+        with mock.patch.object(cs, "load_contract", return_value=contract):
+            errors = cs.check()
+        self.assertEqual([e for e in errors if path in e],
+                         [f"{cs.RELEASED}: `{path}` is an input of {cs.PLANNED}, so it is applied, but no release input: "
+                          "it would wait for the next release"])
+
 
 if __name__ == "__main__":
     unittest.main()
