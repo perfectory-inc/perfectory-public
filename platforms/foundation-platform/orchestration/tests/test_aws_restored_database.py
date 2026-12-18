@@ -6,12 +6,10 @@ USD an hour, and personal data) left running after its run failed or was killed;
 
 import datetime
 import pathlib
-import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import restored_database  # noqa: E402
+from foundation_dagster import restored_database  # noqa: E402
 
 NOW = datetime.datetime(2099, 1, 1, 12, 0, tzinfo=datetime.timezone.utc)
 PLATFORM_CONTRACT = {"database": {"identifier": "platform-db"}, "tags": {"project": "perfectory-platform"}}

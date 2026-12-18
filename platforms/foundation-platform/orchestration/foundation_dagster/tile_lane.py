@@ -28,8 +28,8 @@ from dagster import (AllPartitionMapping, AssetCheckResult, AssetCheckSeverity, 
                      DataVersionsByPartition, DefaultScheduleStatus, DefaultSensorStatus, DynamicPartitionsDefinition,
                      MaterializeResult, ScheduleDefinition, asset, define_asset_job, observable_source_asset)
 
-import collect_lane
-import task_lane
+from foundation_dagster import collect_lane
+from foundation_dagster import task_lane
 
 INPUTS, PARTITIONS, MERGED, RELEASE = "inputs", "partitions", "merged", "release"
 # The merge's blocking check: every gate of a release passed, every prefix at the head's version (§2).

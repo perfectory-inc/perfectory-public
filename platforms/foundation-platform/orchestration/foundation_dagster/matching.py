@@ -18,7 +18,7 @@
 
 import json
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 RT_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "rt-molit-real-transaction.contract.json"
 KIND = "matching"

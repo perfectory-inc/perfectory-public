@@ -910,7 +910,7 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
 
 /// Exports one edition (root ADR-0652): every region's object to its handoff in the work store, one after another, each
 /// export reading with every thread of the task. The editions are Dagster's dynamic partitions, each run in its own
-/// task (orchestration/dagster/aws/edition_lane.py), and the commit takes them in order ([`load`]): no run holds two
+/// task (orchestration/foundation_dagster/edition_lane.py), and the commit takes them in order ([`load`]): no run holds two
 /// editions, so none sizes a pool of its own (the regions' pool of 2026-10-11 went with W144). Keeps each region's
 /// export summary as the edition's evidence and returns the handoffs and the rows each converted, in region order (no
 /// rows: the handoff was already in the work store), with the rows each read and rejected, by reason (the summary's

@@ -93,15 +93,14 @@ import urllib.parse
 import urllib.request
 
 # The shared redaction (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "redaction"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "redaction"))
 from redact import redact  # noqa: E402
 
 # The lanes' Lakekeeper client names (parameters, the declaration), the same text the catalog's stack writes.
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import code_change  # noqa: E402
-import collect_lane  # noqa: E402
+from foundation_dagster import code_change  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 
-PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
+PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
 REFUSED = 2
 FAILED = 1

@@ -496,7 +496,7 @@ fn session() -> Option<&'static Session> {
 
 /// What a serving run (a by-PNU bake) read and served (coordinator 2026-12-10, W134): the Gold snapshot it read as its
 /// table's head against the snapshot the served packs reflect at its end. A command puts it in its outcome's summary as
-/// `findings`; the `served_current` check every lane carries judges it (`orchestration/dagster/aws/findings.py`), so a
+/// `findings`; the `served_current` check every lane carries judges it (`orchestration/foundation_dagster/findings.py`), so a
 /// service left behind its Gold is the lane's incident and not only a line on stdout.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub struct Findings {

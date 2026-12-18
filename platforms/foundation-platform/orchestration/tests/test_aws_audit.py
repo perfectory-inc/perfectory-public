@@ -10,12 +10,10 @@ import fnmatch
 import importlib.util
 import json
 import pathlib
-import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 ROOT = PLATFORM.parents[1]
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import aws_stack  # noqa: E402
 
 CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))

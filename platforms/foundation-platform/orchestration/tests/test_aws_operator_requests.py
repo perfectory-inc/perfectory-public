@@ -2,11 +2,8 @@
 
 import datetime
 import json
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dagster" / "aws"))
 
 try:
     import dagster
@@ -15,7 +12,7 @@ except ImportError:  # The Dagster wiring is loaded with Dagster where it is ins
     dagster = None
 
 if dagster is not None:
-    import operator_requests  # noqa: E402
+    from foundation_dagster import operator_requests  # noqa: E402
 
 NOW = datetime.datetime(2026, 12, 11, 9, 0, tzinfo=datetime.UTC)
 LATER = NOW + datetime.timedelta(minutes=5)

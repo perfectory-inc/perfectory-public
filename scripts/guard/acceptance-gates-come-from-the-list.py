@@ -19,7 +19,7 @@ with its unit and reason. This checker holds three things:
    `asset_checks`): both code locations declare it on the tables the list names (root ADR-0647, addendum
    2026-12-09 on stage 5).
 3. The gate code holds no number of its own. In a gate's code (every `evaluatedBy` file, and the Dagster check
-   modules `orchestration/dagster/*_checks.py`), outside tests:
+   modules `orchestration/foundation_dagster/*_checks.py`), outside tests:
    - no upper-case constant named like a bound (`MAX`, `MIN`, `LIMIT`, `FLOOR`, `CEILING`, `BOUND`,
      `THRESHOLD`, `SIGMAS`, `TOLERANCE`, `SHARE`, `FRACTION` as a word of its name) is bound to a number
      literal (Python `NAME = 0.5`, Rust `const NAME: f64 = 0.5;`);
@@ -51,7 +51,7 @@ import sys
 AREA = "platforms/foundation-platform"
 LIST = f"{AREA}/infra/lakehouse/contracts/acceptance-gates.contract.json"
 SCHEMA_VERSION = "foundation-platform.acceptance_gates.v1"
-CHECK_MODULES = f"{AREA}/orchestration/dagster"
+CHECK_MODULES = f"{AREA}/orchestration/foundation_dagster"
 TABLES = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 # The keys a keyed gate's thresholds may be named by: the kind `implementation.keyedBy` says, and the declared
 # object whose keys they are (a file and its top-level field).

@@ -15,7 +15,7 @@ last_reviewed: 2026-12-18
 | --- | --- |
 | 굽는 판(edition) | `infra/lakehouse/contracts/vworld-parcel-source-objects.json` 의 `served_edition` (승격 원장 `promotions` 의 마지막 항목, [VWorld 판 런북](./vworld-parcel-editions.md) 3a 절) |
 | 굽기 순서 | 발행기의 `parcel_tile_bake` 코드(`services/foundation-outbox-publisher/src/main.rs`) |
-| 실행 | AWS 레인 `parcel_tile_bake`: 자산 넷(`orchestration/dagster/aws/tile_lane.py`)의 run 이 명령 `run-tile-step` 으로 제 단계(`FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP`)를 한다(`config/aws-platform.contract.json`, 루트 ADR-0618 §2) |
+| 실행 | AWS 레인 `parcel_tile_bake`: 자산 넷(`orchestration/foundation_dagster/tile_lane.py`)의 run 이 명령 `run-tile-step` 으로 제 단계(`FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP`)를 한다(`config/aws-platform.contract.json`, 루트 ADR-0618 §2) |
 | 컨테이너 이미지·메모리 상한·작업 디스크 | `config/tile-bake-containers.contract.json` (작업 루트 `work_disk.production_root`) |
 | 동등성 표본 | `config/tile-equivalence.contract.json` (ADR-0133 §4, ADR-0135) |
 | 작업 폴더 | 그 레인의 `WORK_ROOT`(`config/aws-platform.contract.json` 의 `parcel_tile_bake`) |

@@ -64,7 +64,7 @@ SLO를 운영 준비 완료로 판정하기 전에 다음 신호를 추적한다
 
 ## 규칙 원본
 
-AWS 의 API 는 AWS 경보(`infra/aws`)가 보고, 레인 실패는 Dagster 의 `orchestration/dagster/aws/alerts.py` 가
+AWS 의 API 는 AWS 경보(`infra/aws`)가 보고, 레인 실패는 Dagster 의 `orchestration/foundation_dagster/alerts.py` 가
 Slack `#alerts` 에 낸다. `GET /metrics` 가 내보내는 지표 이름의 정본은 `services/foundation-api/src/state.rs` 다.
 호스트 Prometheus 규칙과 Alertmanager 경로는 호스트 은퇴(루트 ADR-0659)와 함께 지웠다.
 

@@ -24,7 +24,7 @@ import pathlib
 import re
 import sys
 
-from collect_lane import LEDGER_EXPORTS, LEDGER_IMPORT, PLATFORM_ROOT, RunFailed, contract, object_store, vended, vendor_function
+from foundation_dagster.collect_lane import LEDGER_EXPORTS, LEDGER_IMPORT, PLATFORM_ROOT, RunFailed, contract, object_store, vended, vendor_function
 
 LEDGER_DUMPS = PLATFORM_ROOT / "config" / "ledger-dumps.contract.json"
 SHA256 = re.compile(r"^[0-9a-f]{64}$")

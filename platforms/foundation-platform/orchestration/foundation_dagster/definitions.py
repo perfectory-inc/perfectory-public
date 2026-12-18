@@ -88,29 +88,27 @@ from dagster._core.storage.asset_check_execution_record import (COMPLETED_ASSET_
 from dagster._utils.schedules import get_smallest_cron_interval
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent))
-import alerts  # noqa: E402
-import audit  # noqa: E402
-import code_change  # noqa: E402
-import collect_lane  # noqa: E402
-import contract_rules  # noqa: E402
-import edition_lane  # noqa: E402
-import findings  # noqa: E402
-import maintenance  # noqa: E402
-import matching  # noqa: E402
-import observed  # noqa: E402
-import operator_requests  # noqa: E402
-import outbox  # noqa: E402
-import restored_database  # noqa: E402
-import sido_partitions  # noqa: E402
-import source_read_checks  # noqa: E402
-import task_lane  # noqa: E402
-import tile_lane  # noqa: E402
+from foundation_dagster import alerts  # noqa: E402
+from foundation_dagster import audit  # noqa: E402
+from foundation_dagster import code_change  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import contract_rules  # noqa: E402
+from foundation_dagster import edition_lane  # noqa: E402
+from foundation_dagster import findings  # noqa: E402
+from foundation_dagster import maintenance  # noqa: E402
+from foundation_dagster import matching  # noqa: E402
+from foundation_dagster import observed  # noqa: E402
+from foundation_dagster import operator_requests  # noqa: E402
+from foundation_dagster import outbox  # noqa: E402
+from foundation_dagster import restored_database  # noqa: E402
+from foundation_dagster import sido_partitions  # noqa: E402
+from foundation_dagster import source_read_checks  # noqa: E402
+from foundation_dagster import task_lane  # noqa: E402
+from foundation_dagster import tile_lane  # noqa: E402
 
 # The acceptance gates' list reader (root ADR-0647), beside the contracts it reads; appended, so no module of the jobs
 # directory shadows one of this location's.
-sys.path.append(str(HERE.parents[2] / "infra" / "lakehouse" / "spark" / "jobs"))
+sys.path.append(str(HERE.parents[1] / "infra" / "lakehouse" / "spark" / "jobs"))
 import acceptance_gates  # noqa: E402
 
 GROUP = "collect"
@@ -496,7 +494,7 @@ def gate_specs(keys):
 
 
 # The Dagster check modules (the acceptance gates' guard, rule 3): a gate only they judge is no lane run's.
-CHECK_MODULES = "platforms/foundation-platform/orchestration/dagster/"
+CHECK_MODULES = "platforms/foundation-platform/orchestration/foundation_dagster/"
 # What a run's commits of a table said became of the rows they read, on its materialization
 # (foundation_publisher_core lakehouse_data_commit::row_account::ROW_ACCOUNT).
 ROW_ACCOUNT = "row_account"

@@ -23,7 +23,7 @@ code=$area/src/synthetic_gate.py
 # A fixture tree in $1: one gate, its Python reader, and a Dagster check module.
 build() {
   local repo="$1"
-  mkdir -p "$repo/$area/infra/lakehouse/contracts" "$repo/$area/src" "$repo/$area/orchestration/dagster"
+  mkdir -p "$repo/$area/infra/lakehouse/contracts" "$repo/$area/src" "$repo/$area/orchestration/foundation_dagster"
   cat >"$repo/$list" <<'JSON'
 {"schema_version": "foundation-platform.acceptance_gates.v1",
  "gates": [{"id": "synthetic_share", "name": "Synthetic share", "type": "custom", "engine": "foundation",
@@ -46,7 +46,7 @@ def judge(rows, share):
 PY
   printf 'def check():
     return "ok"  # 0.25 in a comment is no bound
-' >"$repo/$area/orchestration/dagster/synthetic_checks.py"
+' >"$repo/$area/orchestration/foundation_dagster/synthetic_checks.py"
   printf '{"contracts": {"gold.synthetic_panel": {}, "gold.synthetic_kind": {}}}\n' \
     >"$repo/$area/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 }
@@ -110,7 +110,7 @@ expect "$repo" fail "a comparison with 0.25"
 repo="$test_root/check-module-constant"
 build "$repo"
 printf 'ROW_LIMIT: int = 3
-' >>"$repo/$area/orchestration/dagster/synthetic_checks.py"
+' >>"$repo/$area/orchestration/foundation_dagster/synthetic_checks.py"
 expect "$repo" fail "ROW_LIMIT = 3 is a bound"
 
 repo="$test_root/rust-constant"

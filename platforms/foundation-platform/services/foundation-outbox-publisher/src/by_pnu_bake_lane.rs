@@ -123,7 +123,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     let (mut takeover, mut rebuilt_under) = (None, None);
     let word = bake.run(&mut findings, &mut takeover, &mut rebuilt_under)?;
     // The Gold head it read and what the served packs reflect at its end: the shared check
-    // served_current fails when a run left them apart (orchestration/dagster/aws/findings.py, W134).
+    // served_current fails when a run left them apart (orchestration/foundation_dagster/findings.py, W134).
     // A takeover's switch: what it compared, kept with the run (root ADR-0564 §6-5).
     let mut summary = serde_json::json!({ "findings": findings, "takeover": takeover });
     if let Some(version) = rebuilt_under {

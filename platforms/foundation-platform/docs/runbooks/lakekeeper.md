@@ -233,7 +233,7 @@ LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod �
 
 ## 표 정비 (root ADR-0632)
 
-- 무엇이 하나: AWS 코드 위치의 자산 `maintenance/<네임스페이스>/<표>`(`orchestration/dagster/aws/maintenance.py`)가 이 위치의 레인이
+- 무엇이 하나: AWS 코드 위치의 자산 `maintenance/<네임스페이스>/<표>`(`orchestration/foundation_dagster/maintenance.py`)가 이 위치의 레인이
   물질화하는 Lakekeeper 표마다 있다. 계약 `infra/lakehouse/contracts/lakehouse-maintenance.contract.json` 의 `aws.beat` 뒤 그 표가 바뀐 날
   한 번, run 이 Spark 태스크(`perfectory-platform-maintenance-spark`, 이미지 `Dockerfile.maintenance`)를 Dagster Pipes 로 띄우고, 태스크가
   합치기 → 매니페스트 → 월말 태그 → 만료 → 고아 정리를 상류 절차로 한다. 끝난 표는 자산의 물질화(걸음마다 metadata)이고, 끝나지 않은 표가

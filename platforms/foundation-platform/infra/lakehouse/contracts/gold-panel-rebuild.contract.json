@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "decision": "docs/adr/0139-panel-gold-is-rebuilt-when-a-silver-input-changes.md",
-  "purpose": "What is left of the panel Gold rebuild's contract once its Spark producers were deleted (2026-12-17, root ADR-0559 §5; the Gold tables are built on AWS as tables of appended row versions, root ADR-0564): the pins the unit prices follow (read by the publisher's kind_versions_build and by_pnu_bake_lane follow) and the contract fields that cannot change a row (read by the AWS lanes' code version, orchestration/dagster/aws/job_code_version.py). Its acceptance gates are in acceptance-gates.contract.json (root ADR-0647).",
+  "purpose": "What is left of the panel Gold rebuild's contract once its Spark producers were deleted (2026-12-17, root ADR-0559 §5; the Gold tables are built on AWS as tables of appended row versions, root ADR-0564): the pins the unit prices follow (read by the publisher's kind_versions_build and by_pnu_bake_lane follow) and the contract fields that cannot change a row (read by the AWS lanes' code version, orchestration/foundation_dagster/job_code_version.py). Its acceptance gates are in acceptance-gates.contract.json (root ADR-0647).",
   "tables": {
     "gold.unit_price": {
       "pins_from": {

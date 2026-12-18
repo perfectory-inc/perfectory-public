@@ -2,7 +2,7 @@
 # The principals are the contract's (identity.principals: the operator) and, in prod, one per lane
 # the generated declaration grants a table (config/lakekeeper-declaration.v1.json, from the pipeline graph): a lane's
 # client parameters are read only by that lane's run role (infra/aws collect.tf), with the catalog's address beside
-# them, so the lane takes everything in one call (parameters.tf; orchestration/dagster/aws/collect_lane.py catalog_client).
+# them, so the lane takes everything in one call (parameters.tf; orchestration/foundation_dagster/collect_lane.py catalog_client).
 # Lakekeeper accepts OIDC JWTs only and has no AWS IAM login (upstream authentication, v0.15.1), so a job proves
 # who it is with its client's secret, which only its own task's execution role can inject (probes.tf). The
 # principals are the contract's (identity.principals); the catalog admits the declared ones only (catalog.tf).

@@ -1,4 +1,4 @@
-"""The map tile bakes as the four assets of root ADR-0618 §2 (orchestration/dagster/aws/tile_lane.py, W135 T4c).
+"""The map tile bakes as the four assets of root ADR-0618 §2 (orchestration/foundation_dagster/tile_lane.py, W135 T4c).
 
 A tile lane (config/aws-platform.contract.json collect.lanes.<id> with a `tiles` block) is four assets of the AWS code
 location, every run of them the lane's: `tiles/<unit>/inputs` observed at the lane's cron, `partitions` one prefix
@@ -20,9 +20,8 @@ except ImportError:  # pragma: no cover - the CI image has it
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "tests"))
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 
-import collect_lane  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 JOB_ID = "parcel_tile_bake"
@@ -35,7 +34,7 @@ class TheFourAssets(unittest.TestCase):
         from test_dagster_aws_collectors import load
 
         cls.module, cls.collect_lane = load()
-        import tile_lane
+        from foundation_dagster import tile_lane
 
         cls.tile_lane = tile_lane
         cls.lane = cls.collect_lane.contract()["collect"]["lanes"][JOB_ID]
@@ -148,7 +147,7 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
                                                    "expiration": "2026-12-09T00:00:00Z"}}}
 
     def setUp(self):
-        import collect_lane
+        from foundation_dagster import collect_lane
 
         self.collect_lane = collect_lane
         self.lane = CONTRACT["collect"]["lanes"][JOB_ID]
@@ -213,8 +212,8 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class TheStepsAreTheCommand(unittest.TestCase):
     def setUp(self):
-        import collect_lane
-        import tile_lane
+        from foundation_dagster import collect_lane
+        from foundation_dagster import tile_lane
 
         self.collect_lane, self.tile_lane = collect_lane, tile_lane
         self.lane = CONTRACT["collect"]["lanes"][JOB_ID]

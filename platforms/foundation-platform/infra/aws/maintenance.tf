@@ -1,5 +1,5 @@
 # Iceberg's own maintenance of the Lakekeeper catalog's tables (root ADR-0632). The AWS code location's maintenance assets
-# (orchestration/dagster/aws/maintenance.py) run as small runs of that location, with the maintenance role; each run
+# (orchestration/foundation_dagster/maintenance.py) run as small runs of that location, with the maintenance role; each run
 # starts one task of the Spark task definition below through Dagster Pipes (dagster_aws.pipes.PipesECSClient) and waits
 # for it. The task is the stock Spark image with Iceberg's runtime (the release's maintenance image, Dockerfile.maintenance);
 # its execution role injects the maintenance principal's catalog client from that principal's parameters, whose key lets

@@ -19,7 +19,6 @@ try:
 except ImportError:  # pragma: no cover - the CI image has it
     dagster = None
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[4]
 PUBLISHER = REPOSITORY / "platforms" / "foundation-platform" / "services" / "foundation-outbox-publisher" / "src"

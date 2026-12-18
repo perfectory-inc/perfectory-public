@@ -22,7 +22,7 @@ foundation-api (W130e) and the host's Bronze collectors; bronze_epoch, the host'
 import json
 import os
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 COMMAND = "publish-outbox-once"
 KIND = "outbox"

@@ -20,7 +20,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/orchestration/dagster/table_health.py"
+          "platforms/foundation-platform/orchestration/foundation_dagster/table_health.py"
         ],
         "tables": [
           "silver.court_auction_item",
@@ -609,7 +609,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/orchestration/dagster/table_health.py"
+          "platforms/foundation-platform/orchestration/foundation_dagster/table_health.py"
         ],
         "thresholds": {
           "duplicated_keys": {
@@ -638,7 +638,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/orchestration/dagster/table_health.py"
+          "platforms/foundation-platform/orchestration/foundation_dagster/table_health.py"
         ],
         "thresholds": {
           "group_shrink_share": {

@@ -18,7 +18,7 @@ A band is measured when its two truths agree (their Wilson intervals overlap) or
 precision_bar at their Wilson low; its precision is then the truth's of the lower low, else it is unmeasured
 (`band_of`, root ADR-0662 addendum: one rule, every dataset).
 
-Run as the matching task's second container (orchestration/dagster/aws/matching.py starts it through Dagster Pipes,
+Run as the matching task's second container (orchestration/foundation_dagster/matching.py starts it through Dagster Pipes,
 the contract's `place_inference` and the export directory in the session's extras), it reports one materialization
 whose metadata holds each dataset's model and bands: the contract change that copies them into place_inference is the
 weight change. Without Pipes, `python train_masked_lots.py <export dir> <contract.json> <out dir>`

@@ -23,7 +23,7 @@ import re
 import subprocess
 import tempfile
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 KIND = "audit"
 COSIGN = "/usr/local/bin/cosign"

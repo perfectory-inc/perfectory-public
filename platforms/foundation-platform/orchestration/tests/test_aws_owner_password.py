@@ -6,16 +6,14 @@ only after it (infra/aws/owner-password.tf), and OpenTofu forgets the key rather
 import io
 import json
 import pathlib
-import sys
 import unittest
 import urllib.error
 
 from aws_stack import blocks, body
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import collect_lane  # noqa: E402
-import owner_password  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import owner_password  # noqa: E402
 
 STACK_FILE = PLATFORM / "infra" / "aws" / "owner-password.tf"
 ENV = {"ZITADEL_URL": "http://localhost:8080", "ISSUER_HOST": "id.example.test", "ADMIN_TOKEN": "admin-token",
@@ -82,7 +80,7 @@ class TheKeyGoesAfterTheGate(unittest.TestCase):
         self.assertIn('{ containerName = "zitadel", condition = "HEALTHY" }', definitions)
         self.assertIn("identity_tokens.arn}:admin::", definitions)
         self.assertIn("identity_results.arn}:owner_subject::", definitions)
-        self.assertIn('["python", "orchestration/dagster/aws/owner_password.py", "signed-in"]', definitions)
+        self.assertIn('["python", "orchestration/foundation_dagster/owner_password.py", "signed-in"]', definitions)
         # The gate needs no AWS call of its own: no task role.
         self.assertNotIn("task_role_arn", body("aws_ecs_task_definition.owner_password"))
 

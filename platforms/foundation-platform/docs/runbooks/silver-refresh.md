@@ -17,7 +17,7 @@ VWorld 토지 레인의 판은 장부 옆 ZIP 안 이름(`catalog.bronze_object_
 | 레인 목록과 레인이 하는 일 | 발행기 `run-silver-refresh` (`remote_lakehouse_job/silver_refresh/`) |
 | 레인의 원천 역할·내보내기·Spark 크기·쓰기 방식 | 레인 계약의 `silver_refresh` 블록 (`infra/lakehouse/contracts/hub-building-register-*-source-objects.json`, `vworld-land-*-source-objects.json`) |
 | 판 규칙 | 같은 계약의 `release_rule` (ADR-0169 §2) |
-| 실행 | AWS 레인(`config/aws-platform.contract.json` collect.lanes 의 `silver_refresh_*`, 명령 `run-silver-refresh`, 환경 `LANE`), Dagster 코드 위치 `orchestration/dagster/aws/collect_lane.py` |
+| 실행 | AWS 레인(`config/aws-platform.contract.json` collect.lanes 의 `silver_refresh_*`, 명령 `run-silver-refresh`, 환경 `LANE`), Dagster 코드 위치 `orchestration/foundation_dagster/collect_lane.py` |
 
 | 레인 (`LANE`) | Silver 표 | 원천 | 쓰기 |
 | --- | --- | --- | --- |

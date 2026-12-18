@@ -26,7 +26,7 @@ last_reviewed: 2026-12-18
 - 사람이 레인을 돌리는 길은 Dagster UI 하나다([AWS 플랫폼 런북](./aws-platform.md) "Dagster 의 UI 열기"). 실행에 붙이는
   태그는 8절.
 - 레인을 멈추는 스위치는 계약의 `paused`(와 `paused_reason`) 하나다. 손으로 센서를 끄면 경보가 드리프트로 울린다
-  (`orchestration/dagster/aws/alerts.py`).
+  (`orchestration/foundation_dagster/alerts.py`).
 - 자격증명은 레인마다 짧게 발급된다(루트 [ADR-0623](../../../../docs/adr/0623-an-aws-job-starts-by-condition-reaches-the-lakehouse-through-short-credentials-vended-per-lane-and-has-no-time-number-of-its-own.md)).
   값은 절대 출력하지 않는다. 존재 여부(SET/MISSING)만 말한다.
 
@@ -148,7 +148,7 @@ land_right_total) × 3필지 = 21검사 전부 일치했다. 대조는 양쪽 �
 | 할 일이 있는지 | `foundation-outbox-publisher show-<레인>-by-pnu-serving-state` (읽기 전용) |
 | 굽는 Gold 를 누가 만드는지 | AWS 레인 `gold_*_versions_build` — 입력이 바뀌면 굽기 전에 판 표를 다시 짓는다(루트 ADR-0564) |
 
-사람이 시작하는 실행(Dagster UI)은 태그로 레인에 값을 준다(`orchestration/dagster/aws/collect_lane.py` 의 `attended_environment`):
+사람이 시작하는 실행(Dagster UI)은 태그로 레인에 값을 준다(`orchestration/foundation_dagster/collect_lane.py` 의 `attended_environment`):
 
 | 태그 | 레인이 받는 값 | 뜻 |
 | --- | --- | --- |
@@ -221,7 +221,7 @@ land_right_total) × 3필지 = 21검사 전부 일치했다. 대조는 양쪽 �
 [루트 ADR-0306](../../../../docs/adr/0306-a-by-pnu-lane-alerts-when-what-it-serves-is-older-than-its-freshness-budget.md),
 [루트 ADR-0444](../../../../docs/adr/0444-a-by-pnu-lane-is-stale-when-it-is-behind-its-inputs-not-when-its-manifest-is-old.md).
 레인은 manifest 가 오래돼서가 아니라 **입력보다 뒤처졌을 때** 낡은 것이다. AWS 에서 이것은 Dagster 경보 센서
-(`orchestration/dagster/aws/alerts.py`)가 Slack 으로 보낸다:
+(`orchestration/foundation_dagster/alerts.py`)가 Slack 으로 보낸다:
 
 - `Lane is behind its inputs` — 굽기 레인의 입력(Gold 판) 데이터 판이 마지막 굽기가 읽은 판을 지났는데 하루 동안
   따라잡지 못했다(Dagster 의 "Unsynced").
@@ -240,7 +240,7 @@ land_right_total) × 3필지 = 21검사 전부 일치했다. 대조는 양쪽 �
    to do` 이면 Gold 가 안 움직인 것이다 → 그 Gold 레인(`gold_*_versions_build`)을 본다. 거부(`not_a_delta`,
    `no_comparison_snapshot`)면 8절 표.
 2. **멈춤** — 계약에서 그 레인이 `paused` 인지(이유는 `paused_reason`).
-3. **AWS 읽기** — 운영 상태는 선언된 운영 검사(`orchestration/dagster/aws/prod_check.py`, 루트 ADR-0648)로 읽는다.
+3. **AWS 읽기** — 운영 상태는 선언된 운영 검사(`orchestration/foundation_dagster/prod_check.py`, 루트 ADR-0648)로 읽는다.
 
 전량 굽기(새 세대)는 오래 걸릴 수 있고 그동안 서빙은 이전 발행 그대로다. 그 사이 경보는 사실이다 — 굽기가
 발행으로 끝나면 레인이 따라잡고 `Lane recovered` 가 온다.

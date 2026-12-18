@@ -10,7 +10,6 @@ import io
 import json
 import pathlib
 import re
-import sys
 import tempfile
 import unittest
 
@@ -18,9 +17,8 @@ import aws_stack
 from aws_stack import body, references, statements
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import collect_lane  # noqa: E402
-import ledger_dump  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import ledger_dump  # noqa: E402
 
 TABLES = tuple(ledger_dump.ledgers()["identity-ledger"]["tables"])
 RESTORE_SQL = PLATFORM / "infra" / "aws" / "identity-ledger-restore.sql"
@@ -184,7 +182,7 @@ class TheRestoreOnAws(unittest.TestCase):
         self.assertIn('identity_results.arn}:owner_subject::', definitions)
         self.assertIn('{ containerName = "fetch", condition = "SUCCESS" }', definitions)
         self.assertIn("--single-transaction --set ON_ERROR_STOP=1", definitions)
-        self.assertIn('"orchestration/dagster/aws/ledger_dump.py", "fetch", "identity-ledger"', definitions)
+        self.assertIn('"orchestration/foundation_dagster/ledger_dump.py", "fetch", "identity-ledger"', definitions)
 
     def test_the_restore_refuses_results_that_name_no_owner(self):
         # one() of no users is null: the staff member would be linked to an empty subject and the link check pass.

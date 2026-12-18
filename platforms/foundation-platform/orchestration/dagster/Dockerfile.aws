@@ -26,15 +26,17 @@ COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.js
 COPY config/search-index.contract.json /platform/config/search-index.contract.json
 COPY config/gongzzang-listing-import.contract.json /platform/config/gongzzang-listing-import.contract.json
 COPY config/land-categories.contract.json /platform/config/land-categories.contract.json
-COPY orchestration/dagster/aws/job_code_version.py /platform/orchestration/dagster/aws/job_code_version.py
-COPY orchestration/dagster/aws/code_versions.py /platform/orchestration/dagster/aws/code_versions.py
-RUN python3 /platform/orchestration/dagster/aws/code_versions.py --write /code-versions.json
+COPY orchestration/foundation_dagster/__init__.py orchestration/foundation_dagster/job_code_version.py orchestration/foundation_dagster/code_versions.py /platform/orchestration/foundation_dagster/
+RUN PYTHONPATH=/platform/orchestration python3 -m foundation_dagster.code_versions --write /code-versions.json
 
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
+# The code location's package (orchestration/foundation_dagster), for the code server, its runs and the processes
+# they start (a lane's credential process, a check).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/opt/foundation-platform/current/orchestration \
     DAGSTER_HOME=/opt/dagster/home
 
 # Wheels only, every one checked against the lock's hashes for both platforms: nothing is compiled
@@ -83,7 +85,7 @@ COPY infra/lakehouse/spark/jobs/acceptance_gates.py \
      /opt/foundation-platform/current/infra/lakehouse/spark/jobs/
 # Every lane's Rust version, baked above (code_versions.BAKED): a release that changes a lane's entry or a declaration
 # it reaches re-runs that lane alone (root ADR-0653).
-COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/dagster/aws/code-versions.json
+COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/foundation_dagster/code-versions.json
 # A tile lane's prefixes take the digest of their shape as their code version (tile_lane.PARTITION_SHAPE, root
 # ADR-0618 addendum 9), digested here where the tile lane runs.
 COPY crates/publisher/foundation-publisher-tiles/src /opt/foundation-platform/current/crates/publisher/foundation-publisher-tiles/src
@@ -92,7 +94,7 @@ COPY crates/publisher/foundation-publisher-tiles/src /opt/foundation-platform/cu
 # container definition holds (2026-12-11, W121g).
 COPY infra/aws-lakekeeper/probes /opt/foundation-platform/current/infra/aws-lakekeeper/probes
 # The instance on AWS (root ADR-0616 A1): Postgres storage, EcsRunLauncher; the workspace is aws/workspace.yaml.
-COPY orchestration/dagster/aws/dagster.yaml /opt/dagster/home/dagster.yaml
+COPY orchestration/dagster/dagster.yaml /opt/dagster/home/dagster.yaml
 
 ENV PATH="/opt/foundation-platform/release:${PATH}"
 USER dagster

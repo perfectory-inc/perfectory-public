@@ -8,16 +8,14 @@ import io
 import json
 import pathlib
 import re
-import sys
 import tempfile
 import unittest
 
 from aws_stack import body, references, statements
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import collect_lane  # noqa: E402
-import ledger_dump  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import ledger_dump  # noqa: E402
 
 RESTORE_SQL = PLATFORM / "infra" / "aws" / "audit-ledger-restore.sql"
 MIGRATIONS = PLATFORM / "migrations"
@@ -108,7 +106,7 @@ class TheRestore(unittest.TestCase):
         self.assertEqual(set(statements("data.aws_iam_policy_document.ledger_dump_fetch")), {"AskTheVendorForTheExports"})
         self.assertEqual(body("local.one_off_secrets")["audit_ledger"], ["${aws_secretsmanager_secret.foundation_migrator.arn}"])
         definitions = body("aws_ecs_task_definition.audit_ledger")["container_definitions"]
-        self.assertIn('"orchestration/dagster/aws/ledger_dump.py", "fetch", "audit-ledger"', definitions)
+        self.assertIn('"orchestration/foundation_dagster/ledger_dump.py", "fetch", "audit-ledger"', definitions)
         self.assertIn('{ name = "PGUSER", value = local.foundation.migrator_username }', definitions)
         self.assertIn('{ name = "PGPASSWORD", valueFrom = local.migrator_password }', definitions)
         self.assertIn('{ containerName = "fetch", condition = "SUCCESS" }', definitions)

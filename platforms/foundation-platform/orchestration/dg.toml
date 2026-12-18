@@ -1,0 +1,8 @@
+# The AWS code location as a dg project, for the dg CLI in CI only (requirements-ci.in; the image has no dg):
+# scripts/verify/foundation-dagster-aws.sh runs `dg check defs` and `dg list defs` here. The images do not install the
+# package; PYTHONPATH names this folder (Dockerfile.aws, -aws-raon, -aws-tiles).
+directory_type = "project"
+
+[project]
+root_module = "foundation_dagster"
+code_location_target_module = "foundation_dagster.definitions"

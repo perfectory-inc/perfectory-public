@@ -233,7 +233,7 @@ async fn a_held_edition_asks_for_nothing_more() -> anyhow::Result<()> {
     )
     .await?;
     assert_eq!(outcome.word(), "unchanged");
-    // Every outcome carries what the served_edition_current check judges (orchestration/dagster/aws/findings.py).
+    // Every outcome carries what the served_edition_current check judges (orchestration/foundation_dagster/findings.py).
     assert_eq!(
         outcome.summary["findings"]["edition_lag"],
         json!({"served": "209901", "newest": "209902", "unserved_days": 58, "max_unserved_days": 14})

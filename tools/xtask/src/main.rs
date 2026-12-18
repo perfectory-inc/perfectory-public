@@ -372,10 +372,10 @@ const AREAS: &[Area] = &[
                 ],
                 covers: &["tests/static_release_toolchain"],
             },
-            // The scheduled-job list Airflow builds its DAGs from (root ADR-0122).
+            // The orchestration tests; the code location's package is on the path (orchestration/foundation_dagster).
             PythonTests {
                 dir: ".",
-                python_path: None,
+                python_path: Some("orchestration"),
                 args: &[
                     "-m",
                     "unittest",

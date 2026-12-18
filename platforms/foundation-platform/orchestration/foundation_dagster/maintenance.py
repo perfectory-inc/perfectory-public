@@ -17,7 +17,7 @@
 
 import json
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 MAINTENANCE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-maintenance.contract.json"
 ENGINE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-engine.contract.json"

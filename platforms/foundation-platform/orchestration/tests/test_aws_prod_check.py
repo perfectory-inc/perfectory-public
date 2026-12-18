@@ -31,8 +31,7 @@ import aws_stack
 from aws_stack import body, statements
 
 PLATFORM = aws_stack.PLATFORM
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import prod_check  # noqa: E402
+from foundation_dagster import prod_check  # noqa: E402
 
 CONTRACT = prod_check.contract()
 CHECKS = CONTRACT["checks"]
@@ -1034,7 +1033,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
                          ("${local.contract.ci.check.task.family}", "${aws_iam_role.check.arn}", "${aws_iam_role.check_execution.arn}"))
         self.assertIn("entryPoint = local.contract.checks.entry_point", task["container_definitions"])
         self.assertIn("image      = var.dagster_image", task["container_definitions"])
-        self.assertEqual(CHECKS["entry_point"][-1], "orchestration/dagster/aws/prod_check.py")
+        self.assertEqual(CHECKS["entry_point"][-1], "orchestration/foundation_dagster/prod_check.py")
         self.assertTrue((PLATFORM / CHECKS["entry_point"][-1]).is_file())
         fargate = {256: {512, 1024, 2048}, 512: set(range(1024, 4097, 1024)), 1024: set(range(2048, 8193, 1024)),
                    2048: set(range(4096, 16385, 1024)), 4096: set(range(8192, 30721, 1024))}

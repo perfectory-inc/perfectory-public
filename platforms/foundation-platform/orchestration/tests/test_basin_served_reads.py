@@ -31,8 +31,7 @@ RUST_SETTINGS = PLATFORM / "crates" / "publisher" / "foundation-publisher-core" 
 TAKEOVER = (PLATFORM / "crates" / "publisher" / "foundation-publisher-by-pnu" / "src" / "building_by_pnu_serving_export" /
             "section_packs" / "takeover.rs")
 BUCKET = "foundation-platform-lakehouse-prod"
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import collect_lane  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 
 
 def basin_on():
@@ -49,7 +48,7 @@ def leftovers():
     for name, path in (("basin_reads", PLATFORM / "infra" / "aws" / "collect.tf"),
                        ("BASIN_PARAMETER", PLATFORM / "infra" / "aws" / "collect.tf"),
                        ("basin_tables", PLATFORM / "infra" / "aws" / "r2-vend" / "vend.py"),
-                       ("basin_environment", PLATFORM / "orchestration" / "dagster" / "aws" / "collect_lane.py"),
+                       ("basin_environment", PLATFORM / "orchestration" / "foundation_dagster" / "collect_lane.py"),
                        ("BASIN_SETTINGS", RUST_SETTINGS),
                        ("read_basin", TAKEOVER)):
         if name in path.read_text(encoding="utf-8"):

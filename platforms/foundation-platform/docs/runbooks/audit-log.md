@@ -8,7 +8,7 @@ last_reviewed: 2026-12-17
 # 감사 기록 (`audit.event`)
 
 결정: 루트 ADR-0569, AWS 에서는 ADR-0642. 플랫폼의 모든 변경을 직원 계정을 열쇠로 한 해시 사슬 한 표에 남기고, 더니어 `#/audit` 가 보인다.
-사슬은 2026-12-11 호스트에서 플랫폼 RDS 로 옮겨졌고(W130c), 가져오기와 증인은 Dagster 자산 둘이다(`orchestration/dagster/aws/audit.py`).
+사슬은 2026-12-11 호스트에서 플랫폼 RDS 로 옮겨졌고(W130c), 가져오기와 증인은 Dagster 자산 둘이다(`orchestration/foundation_dagster/audit.py`).
 
 ## 무엇이 도는가
 

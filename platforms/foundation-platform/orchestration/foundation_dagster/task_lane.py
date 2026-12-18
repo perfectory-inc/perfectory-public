@@ -30,7 +30,7 @@ import sys
 import tempfile
 import zlib
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 # An attended plan run's count of the files its task takes (a whole number), which the plan's command gets as
 # `<env_prefix>_MAX_TASK_FILES`.

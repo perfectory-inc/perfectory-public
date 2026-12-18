@@ -83,7 +83,7 @@ resource "aws_ecs_task_definition" "ledger_import" {
     name             = "ledger-import"
     image            = var.dagster_image
     essential        = true
-    command          = ["python", "orchestration/dagster/aws/collect_lane.py", "import-ledger"]
+    command          = ["python", "orchestration/foundation_dagster/collect_lane.py", "import-ledger"]
     environment      = [{ name = "AWS_REGION", value = local.contract.region }]
     logConfiguration = merge(local.one_off_logs, { options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "ledger-import" }) })
   }])

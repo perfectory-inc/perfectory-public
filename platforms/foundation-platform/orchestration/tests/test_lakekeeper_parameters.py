@@ -13,7 +13,6 @@ parameters.tf, root ADR-0624's 2026-12-04 note), against the readers in both sta
 from __future__ import annotations
 
 import json
-import sys
 import unittest
 
 import aws_stack
@@ -22,9 +21,8 @@ from aws_stack import body, statements
 PLATFORM = aws_stack.PLATFORM
 LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
 STACK = PLATFORM / "infra" / "aws"
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 
-import collect_lane  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 
 
 def key_policy() -> dict:
