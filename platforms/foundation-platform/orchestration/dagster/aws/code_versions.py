@@ -396,8 +396,9 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
 
 # What a lane's entry carries at run time that its contract entry does not, which collect_lane.contract() copies in:
 # the job's started_by (SSOT item 5: what starts a job is said once, by its definition) and the command's env_prefix
-# (SSOT item 35, collect.command_env_prefixes).
-NOT_IN_THE_ENTRY = ("started_by", "env_prefix")
+# (SSOT item 35, collect.command_env_prefixes), and its R2 prefixes, generated from the source contracts
+# (config/collect-lane-prefixes.v1.json, SSOT item 35).
+NOT_IN_THE_ENTRY = ("started_by", "env_prefix", "read_prefixes", "write_prefixes")
 
 
 def spec_key(lane: dict) -> str:

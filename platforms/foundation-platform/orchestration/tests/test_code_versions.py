@@ -200,6 +200,18 @@ class TheImageBakesTheVersions(unittest.TestCase):
             finally:
                 code_versions._baked.cache_clear()
 
+    def test_every_lane_as_dagster_reads_it_finds_the_version_the_image_bakes(self):
+        # The image bakes by the contract as written (code_versions.computed); Dagster asks with the lane as
+        # collect_lane.contract() gives it, with its job's started_by, its command's env_prefix and its generated R2
+        # prefixes (SSOT 35). 2026-12-18: the prefixes moved out of the contract and no lane of the code location loaded
+        # after the deploy, which no check before it saw.
+        sys.path.insert(0, str(AWS))
+        import collect_lane
+
+        baked = {code_versions.spec_key(lane) for lane in LANES.values()}
+        for name, lane in collect_lane.contract()["collect"]["lanes"].items():
+            self.assertIn(code_versions.spec_key(lane), baked, name)
+
     def test_the_dockerfile_bakes_it_where_code_versions_reads_it(self):
         dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn("code_versions.py --write /code-versions.json", dockerfile)
