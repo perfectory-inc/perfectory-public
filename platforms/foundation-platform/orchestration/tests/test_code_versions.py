@@ -155,6 +155,12 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         self.assertEqual(code_versions.code_text(here), code_versions.code_text(moved))
         self.assertEqual(code_versions.INCLUDED.findall(moved), ["../../datasets/x/a.json", "y/b.sql"])
 
+    def test_a_layout_moves_no_version_and_a_string_does(self):
+        wrapped = code_versions.code_text('const C: &str =\n    include_str!("a.json");\nlet s = "a  b";')
+        joined = code_versions.code_text('const C: &str = include_str!(\n    "datasets/a.json"\n);\nlet s = "a  b";')
+        self.assertEqual(code_versions.layout_free(wrapped), code_versions.layout_free(joined))
+        self.assertNotEqual(code_versions.layout_free('let s = "a  b";'), code_versions.layout_free('let s = "a b";'))
+
 
 class EveryLaneHasItsVersion(unittest.TestCase):
     def test_every_lane_resolves_to_an_entry_and_a_build_to_its_stage(self):

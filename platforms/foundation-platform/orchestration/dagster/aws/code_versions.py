@@ -81,6 +81,18 @@ def code_text(text: str) -> str:
     return "\n".join(line.rstrip() for line in kept.splitlines() if line.strip())
 
 
+def layout_free(code: str) -> str:
+    """`code` (a code_text) without the whitespace between its tokens, strings and characters kept as written: what a
+    version digests, so rustfmt laying a line out again (a longer include path wraps its call) moves no version."""
+    out, at = [], 0
+    for match in TOKEN.finditer(code):
+        out.append(re.sub(r"\s+", "", code[at:match.start()]))
+        out.append(match.group(0))
+        at = match.end()
+    out.append(re.sub(r"\s+", "", code[at:]))
+    return "".join(out)
+
+
 @functools.cache
 def _read(platform: pathlib.Path, relative: str) -> str:
     try:
@@ -392,7 +404,7 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
         if not (platform / each).is_file():
             raise FileNotFoundError(f"{each}, an entry of a lane, is not in {platform} (root ADR-0653)")
         # A contract it include_str!s counts without its row-neutral fields, as a lane's platform_files do.
-        entries.append(hashlib.sha256(_code(platform, each).encode()).hexdigest() if each.endswith(".rs")
+        entries.append(hashlib.sha256(layout_free(_code(platform, each)).encode()).hexdigest() if each.endswith(".rs")
                        else job_code_version._lane_digest(platform, each))
     for part in sorted(entries):
         digest.update(f"entry {part}\n".encode())
