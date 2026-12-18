@@ -483,12 +483,7 @@ def whole_run_seconds(lane, entry, platform):
     checks.code_changed, its size class), so Dagster's run monitoring (`dagster/max_runtime`) fails it before it costs
     more, with the hourly price of the database a lane restores for its run. The run worker's own small task is not
     counted."""
-    price = platform["checks"]["code_changed"]
-    size = platform["collect"]["size_classes"][platform["collect"]["lanes"][lane]["size"]]
-    hourly = size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]
-    # A lane that restores a database for its run pays for that instance by the hour too (restored_database.py).
-    hourly += (platform["collect"]["lanes"][lane].get("restored_database") or {}).get("hourly_usd", 0)
-    return int(entry["max_cost_usd"] / hourly * 3600)
+    return collect_lane.run_seconds(platform, lane, entry["max_cost_usd"])
 
 
 def launch_run(args, context):
