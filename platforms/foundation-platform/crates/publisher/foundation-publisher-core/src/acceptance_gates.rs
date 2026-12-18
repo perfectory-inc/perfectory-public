@@ -231,10 +231,10 @@ mod tests {
 
     #[test]
     fn a_gate_names_the_tables_it_judges_and_whether_it_refuses() -> anyhow::Result<()> {
-        assert!(judges("data_go_kr_file_rows", "silver.port")?);
-        assert!(!judges("data_go_kr_file_rows", "silver.legal_dong_code")?);
+        assert!(judges("data_go_kr_file_shrink", "silver.port")?);
+        assert!(!judges("data_go_kr_file_shrink", "silver.legal_dong_code")?);
         assert!(!judges("write_amplification", "gold.parcel_panel")?);
-        assert!(refuses("data_go_kr_file_rows")?);
+        assert!(refuses("data_go_kr_file_shrink")?);
         assert!(!refuses("parcel_source_resolution")?);
         assert!(judges("no_such_gate", "silver.port").is_err());
         Ok(())

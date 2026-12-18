@@ -33,10 +33,10 @@ class AcceptanceGatesTest(unittest.TestCase):
             acceptance_gates.threshold_for("gold_unit_price_history_shrink", "gold.no_such_table")
 
     def test_a_gate_is_a_check_of_the_tables_it_names_and_blocks_when_it_refuses(self) -> None:
-        self.assertIn("silver.port", acceptance_gates.tables("data_go_kr_file_rows"))
+        self.assertIn("silver.port", acceptance_gates.tables("data_go_kr_file_shrink"))
         self.assertEqual(acceptance_gates.tables("write_amplification"), (), "judged over the catalog, by no writing run")
-        self.assertEqual(acceptance_gates.on_table("silver.port"), ["data_go_kr_file_rows", "data_go_kr_file_shrink"])
-        self.assertTrue(acceptance_gates.blocking("data_go_kr_file_rows"))
+        self.assertEqual(acceptance_gates.on_table("silver.port"), ["data_go_kr_file_shrink"])
+        self.assertTrue(acceptance_gates.blocking("data_go_kr_file_shrink"))
         self.assertFalse(acceptance_gates.blocking("parcel_source_resolution"), "a warning only shows")
         metadata = acceptance_gates.check_metadata("data_go_kr_file_shrink")
         self.assertEqual(metadata["acceptance_gate"], "data_go_kr_file_shrink")

@@ -549,11 +549,11 @@ impl FileEntry {
         })
     }
 
-    /// Refuses an edition under the file's floor of rows, or shrunk past the gate's share of
-    /// `previous` current rows (none for a table with no current row).
+    /// Refuses an edition shrunk past the gate's share of `previous` current rows (none for a table
+    /// with no current row).
     ///
     /// # Errors
-    /// The edition is out of its bounds, or the list gives the file no floor.
+    /// The edition shrank past its bound, or the list does not name the table for the gate.
     pub fn check_bounds(&self, rows: u64, previous: u64) -> anyhow::Result<()> {
         // The gates list the data.go.kr files only; a Bronze file of another source has none.
         if self.entry.get("bronze_source").is_some() || self.entry.get("bronze_sources").is_some() {
@@ -563,21 +563,16 @@ impl FileEntry {
     }
 }
 
-/// The acceptance gate an edition's rows are judged by (`acceptance-gates.contract.json`, root
-/// ADR-0647): a floor per file, keyed by the file's name in the file data contract.
-pub const ROWS_GATE: &str = "data_go_kr_file_rows";
-
 /// The acceptance gate an edition's shrink from the rows the table holds is judged by.
 pub const SHRINK_GATE: &str = "data_go_kr_file_shrink";
 
-/// Refuses an edition of the file `slug` (Silver table `table`) under its floor of rows, or shrunk
-/// past the gate's share of `previous` rows (no shrink is judged when `previous` is 0). The file
-/// data and registered factory loads both judge their editions here, and report each verdict as the
+/// Refuses an edition of the file `slug` (Silver table `table`) shrunk past the gate's share of
+/// `previous` rows (no shrink is judged when `previous` is 0). The file data and registered factory
+/// loads both judge their editions here and report every verdict, with the edition's rows, as the
 /// table's check of the gate (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
 ///
 /// # Errors
-/// The edition is out of its bounds, or the list gives the file no floor or does not name the table
-/// for the gate.
+/// The edition shrank past its bound, or the list does not name the table for the gate.
 #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
 pub(crate) fn check_edition_size(
     slug: &str,
@@ -585,44 +580,30 @@ pub(crate) fn check_edition_size(
     rows: u64,
     previous: u64,
 ) -> anyhow::Result<()> {
-    let floor = acceptance_gates::threshold_for(ROWS_GATE, slug)?;
-    let floored = floor.admits(rows as f64);
+    let bound = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?;
+    let shrunk = if previous > 0 {
+        (previous as f64 - rows as f64) / previous as f64
+    } else {
+        0.0
+    };
+    let kept = bound.admits(shrunk);
     pipes::gate_verdict(
-        ROWS_GATE,
+        SHRINK_GATE,
         table,
-        floored,
+        kept,
         [
             ("file".to_owned(), json!(slug)),
             ("rows".to_owned(), json!(rows)),
-            ("bound".to_owned(), json!(floor.to_string())),
+            ("previous_rows".to_owned(), json!(previous)),
+            ("shrink_share".to_owned(), json!(shrunk)),
+            ("bound".to_owned(), json!(bound.to_string())),
         ],
     )?;
     ensure!(
-        floored,
-        "{slug}: {rows} rows is under the floor (the acceptance gate {ROWS_GATE} admits {floor})"
+        kept,
+        "{slug}: {rows} rows shrank past the {previous} rows before it (the acceptance gate \
+         {SHRINK_GATE} admits a shrink {bound})"
     );
-    if previous > 0 {
-        let bound = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?;
-        let shrunk = (previous as f64 - rows as f64) / previous as f64;
-        let kept = bound.admits(shrunk);
-        pipes::gate_verdict(
-            SHRINK_GATE,
-            table,
-            kept,
-            [
-                ("file".to_owned(), json!(slug)),
-                ("rows".to_owned(), json!(rows)),
-                ("previous_rows".to_owned(), json!(previous)),
-                ("shrink_share".to_owned(), json!(shrunk)),
-                ("bound".to_owned(), json!(bound.to_string())),
-            ],
-        )?;
-        ensure!(
-            kept,
-            "{slug}: {rows} rows shrank past the {previous} rows before it (the acceptance gate \
-             {SHRINK_GATE} admits a shrink {bound})"
-        );
-    }
     Ok(())
 }
 

@@ -15,7 +15,7 @@ use super::{
     affected_filter, changes, check_edition_size, current, edition_id, file_values, follow_read,
     follow_record, keeps_editions, keeps_events, keyed, last_followed, link, read_file,
     snapshot_of, staged_edition, Changes, FileDataSource, FileEntry, PlaceInputs, PlaceLink,
-    PlannedFile, ROWS_GATE, SHRINK_GATE,
+    PlannedFile, SHRINK_GATE,
 };
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
@@ -60,20 +60,20 @@ fn a_file_decodes_strictly_or_is_refused() -> anyhow::Result<()> {
 }
 
 #[test]
-fn every_file_the_load_reads_has_a_floor_and_a_file_without_one_is_refused() -> anyhow::Result<()> {
+fn a_first_edition_has_no_floor_of_rows() -> anyhow::Result<()> {
     for file in FileDataSource::compiled()?.files {
-        let floor = acceptance_gates::threshold_count(ROWS_GATE, &file.slug)?;
-        file.check_bounds(floor, 0)?;
-        assert!(file.check_bounds(floor - 1, 0).is_err(), "{}", file.slug);
+        file.check_bounds(1, 0)?;
+        file.check_bounds(0, 0)?;
     }
-    assert!(check_edition_size("no_such_file", "silver.no_such_file", u64::MAX / 2, 0).is_err());
+    // The list names the tables a gate judges: a verdict on another is refused.
+    assert!(check_edition_size("no_such_file", "silver.no_such_file", 1, 0).is_err());
     Ok(())
 }
 
 #[test]
 fn an_edition_shrunk_past_the_gate_s_share_is_refused() -> anyhow::Result<()> {
     let share = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?.value;
-    let previous = 4 * acceptance_gates::threshold_count(ROWS_GATE, "railway_station")?;
+    let previous = 1_000;
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
@@ -496,9 +496,7 @@ fn a_job_s_lane_loads_only_its_files_and_the_lane_of_no_job_none_of_them() -> an
         .file("registered_factory")
         .is_err());
     assert!(FileDataSource::compiled_for(Some("no_such_job")).is_err());
-    let floor = acceptance_gates::threshold_count(ROWS_GATE, "registered_factory")?;
-    job.files[0].check_bounds(floor, 0)?;
-    assert!(job.files[0].check_bounds(floor - 1, 0).is_err());
+    job.files[0].check_bounds(1, 0)?;
     Ok(())
 }
 

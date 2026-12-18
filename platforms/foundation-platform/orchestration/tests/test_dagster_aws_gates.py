@@ -77,11 +77,11 @@ import base64, json, os, zlib
 path = json.loads(zlib.decompress(base64.b64decode(os.environ["DAGSTER_PIPES_MESSAGES"])))["path"]
 lines = [{"method": "opened", "params": {"extras": {}}},
          {"method": "report_asset_check", "params": {
-             "asset_key": "iceberg/silver/port", "check_name": "data_go_kr_file_rows", "passed": False,
+             "asset_key": "iceberg/silver/port", "check_name": "data_go_kr_file_shrink", "passed": False,
              "severity": "ERROR", "metadata": {"rows": {"raw_value": 1, "type": "__infer__"}}}}]
 with open(path, "a", encoding="utf-8") as messages:
     messages.write("".join(json.dumps({"__dagster_pipes_version": "0.1", **line}) + "\\n" for line in lines))
-raise SystemExit("data_go_kr_file_rows: 1 rows is under the floor")
+raise SystemExit("data_go_kr_file_shrink: 1 rows shrank past the 1000 rows before it")
 """
 
 
@@ -102,7 +102,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
                  for gate in acceptance_gates.gates() for table in acceptance_gates.tables(gate)}
         self.assertEqual(set(specs), {(key, gate) for key, gate in named if key in tables and module.commanded(gate)})
         port = dagster.AssetKey(["iceberg", "silver", "port"])
-        self.assertTrue(specs[(port, "data_go_kr_file_rows")].blocking, "a gate that refuses blocks")
+        self.assertTrue(specs[(port, "data_go_kr_file_shrink")].blocking, "a gate that refuses blocks")
         # Only the host's Trino check judges it: no run of the lane could give it a verdict (addendum 2026-12-11).
         real_transaction = dagster.AssetKey(["iceberg", "silver", "real_transaction"])
         self.assertIn(real_transaction, tables)
@@ -114,7 +114,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
 
         class Reported:
             def get_results(self, implicit_materializations):
-                return [dagster.AssetCheckResult(asset_key=port, check_name="data_go_kr_file_rows", passed=False,
+                return [dagster.AssetCheckResult(asset_key=port, check_name="data_go_kr_file_shrink", passed=False,
                                                  severity=dagster.AssetCheckSeverity.ERROR),
                         dagster.AssetCheckResult(asset_key=port, check_name=module.LOADED, passed=True),
                         dagster.MaterializeResult(asset_key=port)]
@@ -124,7 +124,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
         results = module.step_results(collect_lane.Report(failed="exited 1", record=Reported()), [own], {},
                                       decided=True)
         self.assertEqual([(type(result).__name__, result.check_name, result.passed) for result in results],
-                         [("AssetCheckResult", "data_go_kr_file_rows", False), ("AssetCheckResult", module.LOADED, False)])
+                         [("AssetCheckResult", "data_go_kr_file_shrink", False), ("AssetCheckResult", module.LOADED, False)])
 
     def test_a_command_that_fails_hands_back_the_gate_it_refused(self):
         module, collect_lane = load()
@@ -144,7 +144,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
         self.assertFalse(result.success)
         evaluations = {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
                        for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
-        refused = evaluations["data_go_kr_file_rows"]
+        refused = evaluations["data_go_kr_file_shrink"]
         self.assertFalse(refused.passed)
         self.assertEqual(refused.metadata["rows"].value, 1)
 

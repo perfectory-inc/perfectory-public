@@ -49,7 +49,6 @@ PY
 ' >"$repo/$area/orchestration/dagster/synthetic_checks.py"
   printf '{"contracts": {"gold.synthetic_panel": {}, "gold.synthetic_kind": {}}}\n' \
     >"$repo/$area/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-  printf '{"files": {"synthetic_file": {}}}\n' >"$repo/$area/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
 }
 
 # Makes the fixture's gate one keyed by $4 (table when not given), its thresholds named $2 (a JSON object body)
@@ -195,16 +194,6 @@ repo="$test_root/keyed-default-missing"
 build "$repo"
 keyed "$repo" "\"gold.synthetic_panel\": $bound" share
 expect "$repo" fail "default 'share' names no threshold"
-
-repo="$test_root/keyed-by-file"
-build "$repo"
-keyed "$repo" "\"synthetic_file\": $bound, \"share\": $bound" share data_go_kr_file
-expect "$repo" pass
-
-repo="$test_root/keyed-by-file-not-a-file"
-build "$repo"
-keyed "$repo" "\"no_such_file\": $bound" "" data_go_kr_file
-expect "$repo" fail "threshold 'no_such_file' is no data_go_kr_file"
 
 repo="$test_root/keyed-by-unknown-kind"
 build "$repo"

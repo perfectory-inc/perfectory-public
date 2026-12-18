@@ -13,8 +13,8 @@ with its unit and reason. This checker holds three things:
 2. The list and the code agree: every `evaluatedBy` file exists and names the gate's id, and every declared
    number's name is written in one of them (a number no code reads is a dead declaration). A gate whose
    thresholds are one per key (`implementation.keyedBy`) is read by the key: each of its threshold names is a key
-   of the list `KEY_SOURCES` names for that kind (`table`: a table of the lakehouse contracts; `data_go_kr_file`:
-   a file of the data.go.kr file data contract), or its `default` (the one for any other key). Every table a gate
+   of the list `KEY_SOURCES` names for that kind (`table`: a table of the lakehouse contracts), or its `default`
+   (the one for any other key). Every table a gate
    is a check of is a table of the lakehouse contracts, and no definition declares a gate's check itself (its
    `asset_checks`): both code locations declare it on the tables the list names (root ADR-0647, addendum
    2026-12-09 on stage 5).
@@ -57,7 +57,6 @@ TABLES = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contrac
 # object whose keys they are (a file and its top-level field).
 KEY_SOURCES = {
     "table": (TABLES, "contracts"),
-    "data_go_kr_file": (f"{AREA}/infra/lakehouse/contracts/data-go-kr-file-data.contract.json", "files"),
 }
 MARKER = "acceptance-gates:"
 # The serving SLOs' home (rule 4): the platform definition's gateway artifact, the sections of it that hold
