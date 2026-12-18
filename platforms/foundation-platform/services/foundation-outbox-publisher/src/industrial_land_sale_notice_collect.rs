@@ -64,9 +64,9 @@ use crate::industrial_complex_notice_collect::{
 use crate::media_store::{MediaStore, Spooled};
 use foundation_shared_kernel::settings;
 
-/// `infra/lakehouse/contracts/industrial-land-sale-notice.contract.json`, as compiled in.
+/// `datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json`, as compiled in.
 pub(crate) const CONTRACT_JSON: &str =
-    include_str!("../../../infra/lakehouse/contracts/industrial-land-sale-notice.contract.json");
+    include_str!("../../../datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json");
 const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE";
 pub(crate) const USER_AGENT: &str =
     "foundation-platform-industrial-land-sale-notice/1.0 (+https://github.com/perfectory)";
