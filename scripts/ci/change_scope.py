@@ -60,6 +60,9 @@ REQUIRED_IF = "${{ always() && (needs.scope.result != 'success' || needs.scope.o
 # A scope job that outputs `skipped` (the jobs it found with no work) gates each job on it too.
 SKIPPED_OUTPUT = "skipped: ${{ steps.jobs.outputs.skipped }}"
 SKIPPED_ENV = "CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}"
+# aws-apply applies only a commit whose release is whole: every file the AWS plan takes (but its own workflow) is a release
+# input, or a change to it alone waits for the next release (coordinator 2026-12-18).
+PLANNED, RELEASED = "aws-plan.yml", "foundation-release-build.yml"
 
 
 def job_if(job: str) -> str:
@@ -372,6 +375,11 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
                 # A job input the workflow does not take never starts the workflow: an untested change.
                 for path in [t for t in reached if not matches(t, inputs)][:3]:
                     errors.append(f"{workflow}: jobs.{job} reaches `{path}`, which is no input of the workflow")
+    if PLANNED in scoped and RELEASED in scoped:
+        planned = workflow_inputs(root, PLANNED, scoped[PLANNED]["paths"])
+        released = workflow_inputs(root, RELEASED, scoped[RELEASED]["paths"])
+        for path in [t for t in tracked if t != f"{WORKFLOWS}/{PLANNED}" and matches(t, planned) and not matches(t, released)]:
+            errors.append(f"{RELEASED}: `{path}` is an input of {PLANNED}, so it is applied, but no release input: it would wait for the next release")
     for name in sorted(set(scoped) | set(unscoped)):
         if not (root / WORKFLOWS / name).is_file():
             errors.append(f"{name}: listed in {CONTRACT} but no such workflow")

@@ -198,7 +198,7 @@
       ]
     },
     "foundation-release-build.yml": {
-      "$comment": "Root ADR-0309: the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing (root ADR-0627 §5, 2026-12-02 W120 note), and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed.",
+      "$comment": "Root ADR-0309: the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing (root ADR-0627 §5, 2026-12-02 W120 note), and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of aws-plan.yml but that workflow itself is an input here (checked, coordinator 2026-12-18): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
       "paths": [
         "platforms/identity-platform/migrations/**",
         "consoles/dawneer/Dockerfile",
@@ -207,6 +207,12 @@
         "platforms/foundation-platform/**",
         "products/gongzzang/apps/web/lib/map/zoning-families.ts",
         "platforms/identity-platform/config/staff-console-applications.v1.json",
+        "platforms/identity-platform/config/staff-login-policy.v1.json",
+        "platforms/identity-platform/config/workload-principal-policy.v1.json",
+        "platforms/identity-platform/config/identity-runtime-endpoints.contract.json",
+        "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
+        "scripts/ci/install-tofu.sh",
+        "scripts/ci/require-successful-needs.sh",
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "platforms/intelligence-platform/config/ai-node.contract.json",
         "platforms/intelligence-platform/infra/ai-node/**",
