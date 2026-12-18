@@ -48,6 +48,7 @@ import declared_definitions  # noqa: E402  (scripts/catalog, on the path change_
 
 CONTRACTS = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 DEFINITIONS = f"{AREA}/definitions"
+DATASETS = f"{AREA}/datasets"
 FAMILIES = f"{AREA}/infra/lakehouse/contracts"
 CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
 DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
@@ -56,7 +57,8 @@ JOBS = f"{AREA}/orchestration/jobs.v1.json"
 DATA_CONTRACTS = f"{AREA}/contracts/data"
 # Where a reader of a column lives: code and the definitions consumers declare their reads in. A generated contract
 # artifact, a data contract and a document name a column without reading it.
-READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{DEFINITIONS}/*.definition.json"]
+READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{DEFINITIONS}/*.definition.json",
+                f"{DATASETS}/*/dataset.definition.json"]
 
 
 def columns(contract: dict) -> list[tuple[str, str, bool]]:
@@ -205,7 +207,7 @@ def held_at(root: Path, base: str) -> set[str]:
         return shown.stdout
 
     def documents(directory: str, matches) -> list[dict]:
-        listed = git("ls-tree", base, "--", f"{directory}/").decode("utf-8").splitlines()
+        listed = git("ls-tree", "-r", base, "--", f"{directory}/").decode("utf-8").splitlines()
         blobs = [line.split("\t", 1)[0].split()[2] for line in listed if matches(line.split("\t", 1)[1].rsplit("/", 1)[-1])]
         batch, at, read = git("cat-file", "--batch", stdin="".join(f"{blob}\n" for blob in blobs).encode()), 0, []
         for _ in blobs:
@@ -220,7 +222,8 @@ def held_at(root: Path, base: str) -> set[str]:
     contracts = (at_base(root, base, CONTRACTS) or {}).get("contracts", {})
     named = {declared_definitions.kebab(table.replace(".", "-")): table for table in contracts}
     held = {asset.get("table_name") or named.get(asset.get("id"))
-            for definition in documents(DEFINITIONS, lambda name: name.endswith(".definition.json"))
+            for directory in (DEFINITIONS, DATASETS)
+            for definition in documents(directory, lambda name: name.endswith(".definition.json"))
             for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
     held |= {f"silver.{lane.replace('-', '_')}" for family in families for lane in family["lanes"]}

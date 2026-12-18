@@ -229,12 +229,21 @@ fn unresolved_rows_group_by_reason_and_code_with_sorted_distinct_samples() -> an
 /// failed every lineage derive while the queue read them).
 #[test]
 fn every_source_with_a_lane_feeds_the_queue_in_the_pipeline_graph() -> anyhow::Result<()> {
-    let definitions = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../definitions");
+    let platform = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(platform.join("definitions"))? {
+        files.push(entry?.path());
+    }
+    // A dataset's definition: datasets/<layer>/<name>/dataset.definition.json.
+    for layer in std::fs::read_dir(platform.join("datasets"))? {
+        for dataset in std::fs::read_dir(layer?.path())? {
+            files.push(dataset?.path().join("dataset.definition.json"));
+        }
+    }
     let mut assets = std::collections::BTreeMap::new();
     let mut feeding = std::collections::BTreeSet::new();
-    for entry in std::fs::read_dir(&definitions)? {
-        let path = entry?.path();
-        if !path.to_string_lossy().ends_with(".definition.json") {
+    for path in files {
+        if !path.to_string_lossy().ends_with(".definition.json") || !path.is_file() {
             continue;
         }
         let definition: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;

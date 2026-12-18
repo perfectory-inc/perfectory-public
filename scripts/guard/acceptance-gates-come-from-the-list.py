@@ -62,6 +62,7 @@ MARKER = "acceptance-gates:"
 # The serving SLOs' home (rule 4): the platform definition's gateway artifact, the sections of it that hold
 # serving bounds, and the directories no source file is in.
 DEFINITIONS = f"{AREA}/definitions"
+DATASETS = f"{AREA}/datasets"
 DEFINITION = f"{DEFINITIONS}/platform.definition.json"
 SERVING_ARTIFACT = f"{AREA}/config/r2-connections.contract.json"
 SERVING_SECTIONS = frozenset({"cutover_gate", "canary", "monitor", "by_pnu_lane_rule"})
@@ -188,7 +189,8 @@ def agreement(root: pathlib.Path, declared: dict) -> list[str]:
             if table not in keys["table"]:
                 errors.append(f"gate {gate}: implementation.tables names {table!r}, no table of {TABLES}")
     gates = {entry.get("id") for entry in declared.get("gates", [])}
-    for path in sorted((root / DEFINITIONS).glob("*.definition.json")):
+    for path in [*sorted((root / DEFINITIONS).glob("*.definition.json")),
+                 *sorted((root / DATASETS).rglob("dataset.definition.json"))]:
         for check in json.loads(path.read_text(encoding="utf-8")).get("asset_checks", []):
             if check.get("check") in gates:
                 errors.append(f"{path.relative_to(root).as_posix()}: asset check {check['check']} is an acceptance "
