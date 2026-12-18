@@ -67,6 +67,11 @@ CDN = "platforms/foundation-platform/config/cdn-front-door.contract.json"
 # gateway's public_hostname from the connection contract and each door's origin_hostname, so no product file
 # writes a hostname.
 PLATFORM_HOSTS = "products/gongzzang/apps/web/lib/platform-hosts.json"
+# The platform's public services, each with its one health read (coordinator 2026-12-19): what the edge probe asks
+# and what its alarms watch (infra/aws/edge-probe.tf), so a new public hostname is watched without a hand list and
+# one with no health declaration fails generating.
+PUBLIC_SERVICES = "platforms/foundation-platform/config/public-services.v1.json"
+DEPLOYS = "platforms/foundation-platform/config/worker-deploys.contract.json"
 # The listing filters Gongzzang's web draws (SSOT item 4, root ADR-0658 slice 5): the listing contract's properties
 # that carry x-listing.filter, then the filter catalog's place attributes (root ADR-0655 decision 4), the same ones the
 # platform's list takes in a CQL2 filter (/v1/listings/queryables).
@@ -109,7 +114,8 @@ READ_IN_PLACE = ("asset_checks",)
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
-DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, LISTING_FILTERS, COLLECT_PREFIXES)
+DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, PUBLIC_SERVICES, LISTING_FILTERS,
+                     COLLECT_PREFIXES)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name (root ADR-0626 §1).
 PLATFORM_ARTIFACTS = (NAMING, MEMORY)
@@ -823,6 +829,8 @@ def derived(root, documents, renderers_root=None):
     pipeline_map = load_module("render_pipeline_map", catalog / "render-pipeline-map.py", catalog)
     aws = aws_contract(root)
     aws_jobs_checked(root, documents, aws)
+    front_door = read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}}
+    hosts = platform_hosts(documents, front_door, aws)
     return {
         # The API example is the graph itself (render-pipeline-map.py `EXAMPLE`).
         EXAMPLE: dump(documents[GRAPH]),
@@ -830,7 +838,8 @@ def derived(root, documents, renderers_root=None):
         LANE_INDEX: dump(lane_index(documents)),
         LAKEKEEPER: dump(lakekeeper_declaration(documents, aws)),
         JOB_TABLES: dump(job_tables(documents)),
-        PLATFORM_HOSTS: dump(platform_hosts(documents, read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}}, aws)),
+        PLATFORM_HOSTS: dump(hosts),
+        PUBLIC_SERVICES: dump(public_services(hosts, read_json(root / DEPLOYS), front_door, aws)),
         LISTING_FILTERS: dump(listing_filters(read_json(root / LISTING), read_json(root / FILTER_CATALOG),
                                               root / "platforms" / "foundation-platform")),
         COLLECT_PREFIXES: dump(collect_prefixes(aws)),
@@ -897,6 +906,42 @@ def platform_hosts(documents, front_door, aws):
         "vector_tile_runtime_manifest": "https://{}{}".format(
             r2["vector_tile_gateway"]["public_hostname"], r2["vector_tile_gateway"]["runtime_manifest"]["path"]),
     }
+
+
+def public_services(hosts, deploys, front_door, aws):
+    """The platform's public services (PUBLIC_SERVICES), each with its one health read: every public hostname of
+    PLATFORM_HOSTS is a service (the API edge's, one per API it routes to), and so is the web preview's door. A Worker's
+    health is its deploy's smoke, an API's and a door's their own `health` ({path, status}); a public hostname with none
+    is refused, so a new public service cannot go unwatched. `door`: the front door whose CloudFront distribution
+    answers it (its real requests are counted there), `enabled`: whether it serves now (an API with no task does not)."""
+    smoke = {worker["gateway"]: {key: value for key, value in worker["smoke"].items() if key != "reason"}
+             for worker in deploys["workers"]}
+    doors = {door.get("gateway", name): name for name, door in front_door["doors"].items()
+             if door.get("answered_by") == "cloudfront"}
+
+    def declared(health, where):
+        if not isinstance(health, dict) or not isinstance(health.get("path"), str) or not isinstance(health.get("status"), int):
+            raise DefinitionError(f"{where} declares no health ({{path, status}}): every public service has one")
+        return {"kind": "http", "path": health["path"], "status": health["status"]}
+
+    services = {}
+    for name, hostname in hosts["public"].items():
+        if name == "api_edge":
+            for api in aws["api_edge"]["apis"]:
+                services[f"api_edge.{api}"] = {"hostname": hostname, "health": declared(aws[api].get("health"), f"{AWS} {api}"),
+                                               "enabled": aws[api]["service"]["desired_count"] > 0}
+            continue
+        if name not in smoke:
+            raise DefinitionError(f"{name} serves {hostname}, but no Worker deploy of {DEPLOYS} declares its smoke: every "
+                                  "public service has one health read")
+        services[name] = {"hostname": hostname, "health": smoke[name], "enabled": True,
+                          **({"door": doors[name]} if name in doors else {})}
+    if "web_preview" in front_door["doors"]:
+        door = front_door["doors"]["web_preview"]
+        services["web_preview"] = {"hostname": door["public_hostname"], "health": declared(door.get("health"), f"{CDN} web_preview"),
+                                   "enabled": True, **({"door": "web_preview"} if "web_preview" in doors else {})}
+    return {"$comment": f"Generated by scripts/catalog/declared_definitions.py from {PLATFORM_HOSTS}'s sources, {DEPLOYS} "
+                        f"(smoke) and the health of {AWS} and {CDN}; never edit.", "services": dict(sorted(services.items()))}
 
 
 # --- files -------------------------------------------------------------------------------------

@@ -108,7 +108,7 @@ class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
               "aws_cloudwatch_metric_alarm.database_storage_low", "aws_cloudwatch_metric_alarm.database",
               "aws_cloudwatch_metric_alarm.nat_saturated", "aws_cloudwatch_metric_alarm.ai_node_silent",
               "aws_cloudwatch_metric_alarm.ai_node_root_disk", "aws_cloudwatch_metric_alarm.sensor_ticks_failing",
-              "aws_cloudwatch_metric_alarm.edge_probe_lane", "aws_cloudwatch_metric_alarm.edge_probe_silent")
+              "aws_cloudwatch_metric_alarm.edge_probe_service", "aws_cloudwatch_metric_alarm.edge_probe_silent")
 
     def test_no_alarm_has_ok_actions(self):
         for address, value in aws_stack.blocks():

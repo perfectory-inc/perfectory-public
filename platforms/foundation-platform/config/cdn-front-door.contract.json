@@ -53,6 +53,10 @@
     },
     "web_preview": {
       "public_hostname": "web-preview.perfectory.io",
+      "health": {
+        "path": "/",
+        "status": 200
+      },
       "workers_dev_worker": "gongzzang-web-preview",
       "answered_by": "cloudfront",
       "caching": "pass-through",
