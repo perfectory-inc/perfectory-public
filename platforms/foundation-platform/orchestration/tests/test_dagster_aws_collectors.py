@@ -212,11 +212,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         sensors = {sensor.name: sensor for sensor in repository.sensor_defs}
         for job_id, lane in switched(collect_lane, platform["collect"]["lanes"]).items():
             tags = collect_lane.run_tags(platform, job_id, lane)
-            if collect_lane.started_by_hand(lane):
-                # A lane a person alone starts has no sensor (collect_lane.HAND); its job carries its tags.
-                self.assertNotIn(f"{job_id}_automation", sensors)
-            else:
-                self.assertEqual(sensors[f"{job_id}_automation"].run_tags, tags)
+            self.assertEqual(sensors[f"{job_id}_automation"].run_tags, tags)
             job = repository.get_job(module.lane_job_name(job_id))
             self.assertEqual(job.run_tags, tags, job_id)
             if "tiles" in lane:

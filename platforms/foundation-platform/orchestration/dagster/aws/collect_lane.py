@@ -144,9 +144,6 @@ TILE_RELEASE_ROOT = "gold/vector-tiles/releases"
 R2_CONNECTIONS = PLATFORM_ROOT / "config" / "r2-connections.contract.json"
 # A lane started by its inputs (a Silver or Gold load): eager() on the lanes that produce them (ADR-0623 §1-2).
 INPUTS = "inputs"
-# A lane a person alone starts (prod-check launch-run, contract checks.launch.lanes): no condition asks for it and it
-# has no sensor, so a failed run is never asked again on its own (a run that restores a database costs one each time).
-HAND = "hand"
 # A lane whose state is its table in the catalog: no state object is restored or saved.
 TABLE_STATE = "table"
 # A lane whose state is the Bronze ledger and the objects it wrote: no state object either.
@@ -283,11 +280,6 @@ def resolve(document, pointer):
 def started_by_inputs(lane):
     """Whether the lane is a load that starts on its inputs (eager), not at a beat."""
     return lane.get("started_by") == INPUTS
-
-
-def started_by_hand(lane):
-    """Whether only a person starts the lane (HAND)."""
-    return lane.get("started_by") == HAND
 
 
 def code_version(lane, cut=None, rebuild=None):

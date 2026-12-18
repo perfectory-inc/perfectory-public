@@ -39,8 +39,7 @@ import collect_lane  # noqa: E402
 CONTRACT = collect_lane.contract()
 LANES = CONTRACT["collect"]["lanes"]
 # The lanes that start at a beat (collectors); a load starts on its inputs (eager).
-BEATS = {job_id: lane for job_id, lane in LANES.items()
-         if not collect_lane.started_by_inputs(lane) and not collect_lane.started_by_hand(lane)}
+BEATS = {job_id: lane for job_id, lane in LANES.items() if not collect_lane.started_by_inputs(lane)}
 
 
 class Store:
