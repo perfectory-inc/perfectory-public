@@ -220,12 +220,12 @@ fn rows_of_one_key_tied_on_their_version_fold_to_the_last_added() -> anyhow::Res
 fn a_table_keeping_ties_folds_only_equal_rows() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
-    let contract = contract("silver.building_energy_monthly_gas")?;
+    let contract = contract("silver.land_use_zone_code")?;
     let pass = PassRows::open(&stage, contract, None)?;
     let row = |line: i64| {
         format!(
-            "SELECT ['1'] AS raw_columns, '209901' AS vintage, '20990101' AS source_snapshot_id, \
-             {line}::BIGINT AS source_line_number"
+            "SELECT 'UQ999' AS ucode, 'n{line}' AS uname, '20990101' AS source_snapshot_id, \
+             '{line}' AS record_seqno"
         )
     };
     contract_table(
