@@ -2,7 +2,7 @@
 //! of the whole table (root ADR-0564 §3-4): the pieces of `run` that know nothing of a lane's
 //! stage.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
@@ -16,7 +16,7 @@ use lakehouse_infrastructure::{
     IcebergRestCatalog, IcebergSnapshotSummary, LakehouseCatalogConfig,
 };
 
-use super::{rehearsal::Rehearsal, Serves};
+use super::{rehearsal::Rehearsal, Serves, PARTITIONS_ENV};
 use crate::{
     by_pnu_gateway_contract::ByPnuLane,
     gold_versions_commit as versions,
@@ -202,4 +202,28 @@ pub(crate) fn sido_range(sido: &str) -> anyhow::Result<String> {
     } else {
         format!("(pnu >= '{sido}' AND pnu < '{:02}')", number + 1)
     })
+}
+
+/// The 시도 [`PARTITIONS_ENV`] names.
+///
+/// # Errors
+/// Refuses a key that is not two digits, and an empty list: a run asked for nothing was asked wrongly.
+pub(crate) fn requested_partitions(text: Option<&str>) -> anyhow::Result<Option<BTreeSet<String>>> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    let keys: BTreeSet<String> = text
+        .split(',')
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .map(str::to_owned)
+        .collect();
+    ensure!(!keys.is_empty(), "{PARTITIONS_ENV} names no 시도");
+    for key in &keys {
+        ensure!(
+            key.len() == 2 && key.bytes().all(|byte| byte.is_ascii_digit()),
+            "{PARTITIONS_ENV} names {key:?}, not a 시도"
+        );
+    }
+    Ok(Some(keys))
 }

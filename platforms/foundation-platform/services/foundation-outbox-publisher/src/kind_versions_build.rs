@@ -78,7 +78,7 @@ use crate::{
 mod checks;
 mod kinds;
 mod plan;
-pub(crate) use plan::{part_ranges, sido_range};
+pub(crate) use plan::{part_ranges, requested_partitions, sido_range};
 mod rehearsal;
 mod replaced;
 mod whole;
@@ -92,33 +92,9 @@ use replaced::{replaced_as_of, replaced_edition};
 pub(crate) const SUMMARY_ENV: &str =
     foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 /// The 시도 a run is asked for, comma-separated (root ADR-0615 §2: the partition keys the
-/// orchestrator hands a run). Absent, the run brings every 시도 that is not at the wanted version
-/// up to it.
+/// orchestrator hands a run). A run of a table that commits a 시도 at a time names its one Dagster
+/// partition; only a rehearsal of one, which builds every row, and a table committed whole name none.
 pub(crate) const PARTITIONS_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_PARTITIONS";
-
-/// The 시도 [`PARTITIONS_ENV`] names.
-///
-/// # Errors
-/// Refuses a key that is not two digits, and an empty list: a run asked for nothing was asked wrongly.
-pub(crate) fn requested_partitions(text: Option<&str>) -> anyhow::Result<Option<BTreeSet<String>>> {
-    let Some(text) = text else {
-        return Ok(None);
-    };
-    let keys: BTreeSet<String> = text
-        .split(',')
-        .map(str::trim)
-        .filter(|key| !key.is_empty())
-        .map(str::to_owned)
-        .collect();
-    ensure!(!keys.is_empty(), "{PARTITIONS_ENV} names no 시도");
-    for key in &keys {
-        ensure!(
-            key.len() == 2 && key.bytes().all(|byte| byte.is_ascii_digit()),
-            "{PARTITIONS_ENV} names {key:?}, not a 시도"
-        );
-    }
-    Ok(Some(keys))
-}
 
 /// What a lane's reader reads, which says whether a run of the lane is a shadow (root ADR-0564 §6).
 #[derive(Clone, Copy, Debug)]
@@ -345,11 +321,13 @@ async fn run_by_sido(
         .as_ref()
         .map_or_else(BTreeSet::new, |base| versions::moved(base, &pins));
     // A table that commits a 시도 at a time (root ADR-0615): the head says what each 시도 was built
-    // from, and a 시도 already at the version this run would build is not built again.
+    // from, a 시도 already at the version this run would build is not built again, and a run is one
+    // Dagster partition (root ADR-0663 R4: a run of every 시도 would give them one data version).
     let requested = requested_partitions(settings::one(PARTITIONS_ENV)?.as_deref())?;
     ensure!(
-        per_sido_commits || requested.is_none(),
-        "{table} is committed whole: a run of it cannot be asked for some 시도 ({PARTITIONS_ENV})"
+        per_sido_commits == requested.is_some() || (rehearsal.is_some() && requested.is_none()),
+        "{table}: a run is asked for its 시도 when the table commits a 시도 at a time, for none when \
+         it is committed whole ({PARTITIONS_ENV})"
     );
     let mut states = if per_sido_commits {
         versions::PartitionStates::of(&history)?
@@ -371,6 +349,14 @@ async fn run_by_sido(
                 && base.served_edition.as_deref() == Some(edition.as_str())
                 && base.as_of == as_of
         })
+    } else if let Some(keys) = &requested {
+        let at = |sido: &String| {
+            states
+                .sidos
+                .get(sido)
+                .is_some_and(|state| state.version == wanted)
+        };
+        keys.iter().all(at)
     } else {
         states.finished_at(&wanted)
     };

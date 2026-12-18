@@ -156,7 +156,7 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
         ],
     )?;
     rules.run(&["parcel-requests".into(), pair.clone().into()])?;
-    // An attended run of one 시도 (collect_lane.SIDO_TAG) is a shadow: both rules judge, nothing is written.
+    // An attended run of one 시도 (its run config, sido_partitions.RunScope) is a shadow: both rules judge, nothing is written.
     let sido = settings::one(&format!("{PREFIX}_SIDO"))?;
     if let Some(sido) = &sido {
         ensure!(

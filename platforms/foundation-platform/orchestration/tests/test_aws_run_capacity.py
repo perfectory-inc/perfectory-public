@@ -190,6 +190,18 @@ class RunCapacityTest(unittest.TestCase):
                   if lane["command"] == "run-gold-versions"}
         self.assertLessEqual(set(kinds), builds, "each kind has its lane")
 
+    def test_a_gold_build_says_it_commits_as_it_goes_exactly_when_it_commits_a_sido_at_a_time(self):
+        # Root ADR-0663 R4 (2026-12-18): Dagster cuts into 시도 partitions the builds whose job commits as it goes
+        # (sido_partitions.partitioned), and a build that commits a 시도 at a time refuses a run that names no partition
+        # (kind_versions_build PARTITIONS_ENV): seven land builds that committed by 시도 unsaid would have run no more.
+        kinds = sido_commits()
+        for lane_id, lane in collect_lane.contract()["collect"]["lanes"].items():
+            if lane["command"] == "run-gold-versions":
+                with self.subTest(lane_id):
+                    # A build outside the kind registry (the place link, the place id) commits its table whole.
+                    self.assertEqual(collect_lane.job(lane_id).get("commits") == collect_lane.AS_IT_GOES,
+                                     kinds.get(lane["environment"]["BUILD"], False))
+
     def test_a_silver_refresh_in_one_commit_is_not_shown_to_resume(self):
         graph = {"nodes": [{"id": "t", "type": "silver_table", "table_name": "silver.t"}],
                  "edges": [{"id": "e", "to": "t"}]}

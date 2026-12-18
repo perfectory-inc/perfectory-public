@@ -22,7 +22,8 @@ class SidoPartitions(unittest.TestCase):
                  if getattr(definition, "node_def", None) and definition.node_def.name in platform["collect"]["lanes"]}
         partitioned = {name for name, definition in lanes.items() if definition.partitions_def is not None}
         self.assertEqual(partitioned, expected)
-        self.assertEqual(len(expected), 11, "root ADR-0663 §9: the eleven Gold builds that commit as they go")
+        self.assertEqual(len(expected), 18, "root ADR-0663 §9: the Gold builds that commit a 시도 at a time "
+                                            "(eleven, and seven land builds since 2026-12-18)")
         for name in sorted(expected):
             self.assertEqual(lanes[name].partitions_def.get_partition_keys(), codes, name)
             checks = {key.name for key in lanes[name].check_keys}

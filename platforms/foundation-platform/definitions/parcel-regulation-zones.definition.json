@@ -13,6 +13,7 @@
         "silver-parcel-boundary-to-gold-parcel-regulation-zone",
         "silver-legal-dong-code-change-to-gold-parcel-regulation-zone"
       ],
+      "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
