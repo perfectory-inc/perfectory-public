@@ -1,5 +1,5 @@
 {
-  "$comment": "What runs on the AI node (ai-server) and what it must leave alone (root ADR-0643). The node's playbook (platforms/intelligence-platform/infra/ai-node/site.yml) reads it at the commit Systems Manager runs (the fixed layer's document perfectory-ai-node-converge); the host deploy's one-off step register-ai-node carries the SSM agent's pin as a copy a test holds equal (it runs before the playbook can). Pins are versions with the sha256 of the exact download, read 2026-12-09.",
+  "$comment": "What runs on the AI node (ai-server) and what it must leave alone (root ADR-0643). The node's playbook (platforms/intelligence-platform/infra/ai-node/site.yml) reads it at the commit Systems Manager runs (the fixed layer's document perfectory-ai-node-converge); the registration script (platforms/foundation-platform/scripts/ops/register-ai-node.sh) carries the SSM agent's pin as a copy a test holds equal (it runs before the playbook can). Pins are versions with the sha256 of the exact download, read 2026-12-09.",
   "schema_version": 1,
   "decision": "root ADR-0643",
   "host": {

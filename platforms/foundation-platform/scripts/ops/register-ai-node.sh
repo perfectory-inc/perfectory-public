@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # Registers this host as the AI node, a Systems Manager hybrid node, once (root ADR-0643). It runs as root from
-# stdin (`sudo -S -p '' bash -s`), the activation's two NAME=value lines exported before it in the same stream, so
-# the code is on no command line, screen or file of the laptop; a group file (the retired host deploy's
-# env-set ai-node-activation) is read when the environment holds none. From then on AWS keeps the node
-# (infra/aws ai-node.tf). This script and its group go once the node is registered.
+# stdin, the activation's two NAME=value lines exported before it in the same stream, so the code is on no command
+# line, screen or file. Needs an open activation (aws-platform.contract.json ai_node.registration_open_until). From
+# the laptop's Git Bash, after `aws sso login --profile perfectory-platform-prod-admin`:
+#
+#   { cat <sudo password file>; printf '\n'; MSYS_NO_PATHCONV=1 aws ssm get-parameter --profile perfectory-platform-prod-admin \
+#       --region ap-northeast-2 --name /perfectory-platform/ai-node/activation --with-decryption \
+#       --query Parameter.Value --output text | tr -d '\r' | sed 's/^/export /'; cat <this script>; } \
+#     | ssh ai-server "sudo -S -p '' bash -s"
+#
+# MSYS_NO_PATHCONV: Git Bash turns the /perfectory-platform/... name into a Windows path (ParameterNotFound, and the
+# script then says waiting). printf '\n': a password file without a last newline would swallow the first export.
+# From then on AWS keeps the node (infra/aws ai-node.tf).
 #
 # Prints one line: registered <managed node id> / waiting; exits non-zero when registration fails.
 set -Eeuo pipefail
 # bash reads this script from stdin as it runs, so every command that could read stdin gets </dev/null instead.
 
-env_file="${REGISTER_AI_NODE_ENV_FILE:-/etc/foundation-platform/ai-node-activation.env}"
 registration="${REGISTER_AI_NODE_REGISTRATION:-/var/lib/amazon/ssm/registration}"
 work="${REGISTER_AI_NODE_WORK:-/var/cache/perfectory-ai-node}"
 region=ap-northeast-2
@@ -22,17 +29,12 @@ agent_sha256=7894f86a1d19dda791394ebc651daaa51d3d2c36a9d53a20f98adaf1b386d92f
 node_id() { sed -n 's/.*"ManagedInstanceID":"\([^"]*\)".*/\1/p' "${registration}"; }
 
 if [[ -s "${registration}" ]]; then
-  rm -f -- "${env_file}"
   printf 'register-ai-node: registered (already) %s\n' "$(node_id)"
   exit 0
 fi
 id="${FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID:-}"
 code="${FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE:-}"
 unset FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE
-if [[ -z "${id}" && -f "${env_file}" ]]; then
-  id="$(sed -n 's/^FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID=//p' "${env_file}")"
-  code="$(sed -n 's/^FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE=//p' "${env_file}")"
-fi
 if [[ -z "${id}" && -z "${code}" ]]; then
   printf 'register-ai-node: waiting (no activation given)\n'
   exit 0
@@ -55,5 +57,4 @@ fi
 amazon-ssm-agent -register -y -id "${id}" -code "${code}" -region "${region}" >/dev/null 2>&1 </dev/null
 unset code
 systemctl restart amazon-ssm-agent </dev/null
-rm -f -- "${env_file}"
 printf 'register-ai-node: registered %s\n' "$(node_id)"

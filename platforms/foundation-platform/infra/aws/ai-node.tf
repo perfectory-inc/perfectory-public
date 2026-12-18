@@ -35,11 +35,10 @@ resource "aws_ssm_activation" "ai_node" {
   }
 }
 
-# The activation's id and code in the host group's NAME=value form (runtime-secrets group ai-node-activation), for the
-# coordinator to pipe, unseen, to foundation-release.sh env-set; the deploy registers the node and deletes the file.
+# The activation's id and code as NAME=value lines, for the laptop to pipe, unseen, with scripts/ops/register-ai-node.sh.
 resource "aws_ssm_parameter" "ai_node_activation" {
   name        = "/${local.ai_node_fixed.parameters}/${local.ai_node.activation_parameter}"
-  description = "The AI node's one activation, for foundation-release.sh env-set ai-node-activation (root ADR-0643)."
+  description = "The AI node's one activation, piped with scripts/ops/register-ai-node.sh (root ADR-0643)."
   type        = "SecureString"
   value       = "FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID=${aws_ssm_activation.ai_node.id}\nFOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE=${aws_ssm_activation.ai_node.activation_code}\n"
 

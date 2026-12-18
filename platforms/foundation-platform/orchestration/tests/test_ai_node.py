@@ -79,16 +79,14 @@ class TheRegistrationStep(unittest.TestCase):
         self.assertEqual(found, {key: agent[key] for key in ("version", "url", "sha256")})
         self.assertIn(f"region={AWS['region']}", text)
 
-    def test_its_names_are_the_secret_group_s_and_the_parameter_s(self) -> None:
-        groups = {group["name"]: group for group in load(PLATFORM / "config" / "runtime-secrets.contract.json")["groups"]}
-        group = groups["ai-node-activation"]
-        self.assertEqual((group["owner"], group["group"], group["mode"], group["optional"]), ("root", "root", "0600", True))
+    def test_its_names_are_the_parameter_s(self) -> None:
         text = self.SCRIPT.read_text(encoding="utf-8")
-        self.assertIn(group["path"], text)
         stack = (PLATFORM / "infra" / "aws" / "ai-node.tf").read_text(encoding="utf-8")
-        for name in group["holds"]:
-            self.assertIn(f"^{name}=", text)
+        for name in ("FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID", "FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE"):
+            self.assertIn(f"${{{name}:-}}", text)
             self.assertIn(f"{name}=", stack)
+        node = AWS["ai_node"]
+        self.assertIn(f"--name /{AWS['ci']['ai_node']['parameters']}/{node['activation_parameter']} ", text)
 
     def test_it_never_prints_the_code(self) -> None:
         text = self.SCRIPT.read_text(encoding="utf-8")
@@ -96,7 +94,6 @@ class TheRegistrationStep(unittest.TestCase):
             if "printf" in line or "echo" in line:
                 self.assertNotIn("code}", line)
         self.assertIn('-code "${code}" -region "${region}" >/dev/null 2>&1', text)
-        self.assertIn('rm -f -- "${env_file}"', text)
 
 
 class ThePatching(unittest.TestCase):
