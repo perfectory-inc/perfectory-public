@@ -1,6 +1,6 @@
 use std::process::Command;
 
-use super::{child, remove_parcel_files};
+use super::child;
 
 #[test]
 fn a_step_never_sees_the_pipes_bootstrap_so_only_the_run_reports() {
@@ -33,24 +33,4 @@ fn a_step_hands_the_run_the_acceptance_gates_it_judged() {
             .contains("data_go_kr_file_shrink judged silver.legal_dong_code")),
         "{taken:?}"
     );
-}
-
-#[test]
-fn only_the_parcel_files_are_removed() -> anyhow::Result<()> {
-    let pair = tempfile::tempdir()?;
-    for name in [
-        "parcels-0.jsonl",
-        "parcels-1.jsonl",
-        "requests.json",
-        "parcels.json",
-    ] {
-        std::fs::write(pair.path().join(name), "")?;
-    }
-    remove_parcel_files(pair.path())?;
-    let mut left = std::fs::read_dir(pair.path())?
-        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    left.sort();
-    assert_eq!(left, ["parcels.json", "requests.json"]);
-    Ok(())
 }

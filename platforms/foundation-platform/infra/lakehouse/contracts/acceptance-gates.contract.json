@@ -479,38 +479,6 @@
       }
     },
     {
-      "id": "legal_dong_pairing_shadow_agrees",
-      "name": "The Rust pairing rules judge a shadow run's 시도 as the Python rules do",
-      "type": "custom",
-      "engine": "foundation",
-      "dimension": "consistency",
-      "severity": "warning",
-      "description": "A shadow run of the legal-dong pairing (one 시도, the run's sido tag; SSOT 25) has the Python rules (--validate-only) and the Rust rules judge the same work folder and writes nothing. Of the two summaries, the keys whose values differ (the rows either would append compared as sets).",
-      "businessImpact": "Shown, not blocking (WARN): a shadow writes nothing, so a difference is a port to fix before the Rust rules take over, not data to hold back.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0144"
-        }
-      ],
-      "implementation": {
-        "evaluatedBy": [
-          "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
-        ],
-        "tables": [
-          "silver.legal_dong_code_change"
-        ],
-        "thresholds": {
-          "differences": {
-            "measure": "the summary keys where the Python and the Rust rules' judgments of the shadow's 시도 differ",
-            "mustBeLessOrEqualTo": 0,
-            "unit": "keys",
-            "reason": "A port replaces the rules only when it judges as they do: one differing key is a rule the port does not keep."
-          }
-        }
-      }
-    },
-    {
       "id": "data_go_kr_file_shrink",
       "name": "A data.go.kr file edition does not shrink past its bound",
       "type": "custom",

@@ -391,6 +391,42 @@ fn awaiting_counts(review: &[PlanReview]) -> (BTreeMap<String, usize>, BTreeMap<
     (by_sido, by_evidence)
 }
 
+/// The 시군구 crosswalk of change rows `rows` and the crosswalk's steward items.
+///
+/// Their pairs in force come through `pair_rows` in `connection` (a scratch table `plan_changes` is
+/// left there). A run reads it of the table with its fresh rows, and again of the table read back
+/// after the append.
+///
+/// # Errors
+/// A `DuckDB` failure.
+pub fn crosswalk_of_changes<'r>(
+    connection: &duckdb::Connection,
+    rows: impl Iterator<Item = &'r ChangeRow>,
+    cadastral: &BTreeSet<&str>,
+) -> anyhow::Result<(Crosswalk, Vec<CrosswalkReview>)> {
+    connection.execute_batch(
+        "CREATE OR REPLACE TEMP TABLE plan_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, \
+         level VARCHAR, effective_date VARCHAR, source VARCHAR)",
+    )?;
+    {
+        let mut appender = connection.appender("plan_changes")?;
+        for row in rows {
+            appender.append_row(duckdb::params![
+                row.kind,
+                row.old_code,
+                row.new_code,
+                row.level,
+                row.effective_date,
+                row.source
+            ])?;
+        }
+    }
+    Ok(sigungu_crosswalk(
+        &read_pairs_in_force(connection, "plan_changes", "true")?,
+        cadastral,
+    ))
+}
+
 /// Everything one run decides. The crosswalk reads the pairs in force of the recorded rows and the
 /// fresh ones through `pair_rows` in `connection` (a scratch table `plan_changes` is left there).
 ///
@@ -446,27 +482,11 @@ pub fn plan_derivation(
     }
     fresh.extend(dated_steward_corrections(inputs, &mut known));
 
-    connection.execute_batch(
-        "CREATE OR REPLACE TEMP TABLE plan_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, \
-         level VARCHAR, effective_date VARCHAR, source VARCHAR)",
-    )?;
-    {
-        let mut appender = connection.appender("plan_changes")?;
-        for row in inputs.recorded.iter().chain(&fresh) {
-            appender.append_row(duckdb::params![
-                row.kind,
-                row.old_code,
-                row.new_code,
-                row.level,
-                row.effective_date,
-                row.source
-            ])?;
-        }
-    }
-    let (crosswalk, crosswalk_review) = sigungu_crosswalk(
-        &read_pairs_in_force(connection, "plan_changes", "true")?,
+    let (crosswalk, crosswalk_review) = crosswalk_of_changes(
+        connection,
+        inputs.recorded.iter().chain(&fresh),
         inputs.cadastral,
-    );
+    )?;
 
     let review: Vec<PlanReview> = result
         .review

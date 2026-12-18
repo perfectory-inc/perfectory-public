@@ -1,9 +1,11 @@
-//! The 법정동 pairing rules, moved from Python one rule at a time (SSOT 25).
+//! The 법정동 pairing rules (SSOT 25).
 //!
-//! Their source is `legal_dong_code_change_pairs.py` and `code_go_kr_legal_dong.py`. Each rule here
-//! replays the answers those gave on their own synthetic tests (`golden/`, written by
-//! `golden_pairing_recorder.py`); the Python leaves when every rule matches them and a one-시도
-//! shadow run matches row for row.
+//! The lineage stewardship lane's pairing judges, plans and hands on with these alone
+//! (`legal_dong_pairing_load`).
+//!
+//! They were moved from `legal_dong_code_change_pairs.py` and `code_go_kr_legal_dong.py` one rule
+//! at a time; each still replays the answers those gave on their own synthetic tests (`golden/`),
+//! and a one-시도 shadow run of both matched pair for pair before the Python left.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,12 +28,14 @@ pub use pair_changes::{
     OffWindowMove, OfficialLink, Pair, PairingInputs, PairingResult, ReviewItem,
     StewardContradiction, TableRow,
 };
-pub use plan::{plan_derivation, Plan, PlanCounts, PlanInputs, PlanReview, SupersededPair};
+pub use plan::{
+    crosswalk_of_changes, plan_derivation, Plan, PlanCounts, PlanInputs, PlanReview, SupersededPair,
+};
 pub use steward::{
     fold_steward_decisions, projection_document, review_handoff, steward_rows, ProjectionDocument,
     StewardDecision,
 };
-pub use validate::{summary_differences, validate_run, ValidateInputs};
+pub use validate::{judge_run, judgement_summary, validate_summary, Judgement, ValidateInputs};
 
 /// A merged 시도 the crosswalk carries back: every 시군구 under `new_code` maps onto `old_codes`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

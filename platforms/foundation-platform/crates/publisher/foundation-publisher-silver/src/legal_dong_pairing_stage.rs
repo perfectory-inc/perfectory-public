@@ -1,15 +1,12 @@
 //! The lakehouse side of the 법정동 code-change pairing, on `DuckDB` (root ADR-0143, ADR-0145,
 //! ADR-0559).
 //!
-//! The pairing's rules are plain Python (`legal_dong_code_change_pairs.py`); they read and write
-//! the lakehouse through files in the run's work folder. This stage writes the files the rules
-//! read (the full-table snapshot, the changes already recorded, the official parcel-number links
-//! of the pairing window, the parcels of the editions that bracket a change) and stages the rows
-//! the rules decided to append to `silver.legal_dong_code_change`. It was the Spark session of
-//! that job. Which parcels are read is the request file's. The rules are moving into
-//! [`crate::legal_dong_pairing_rules`], one at a time against the Python's recorded answers (SSOT 25).
-//!
-//! The file names are the Python module's constants of the same names.
+//! The rules are [`crate::legal_dong_pairing_rules`] (SSOT 25: they were plain Python until
+//! 2026-12). This stage writes the run's work folder (the full-table snapshot, the changes already
+//! recorded, the official parcel-number links of the pairing window), reads the parcels of the
+//! editions that bracket a change straight from the table, writes the rows the rules decided to
+//! `append.jsonl` in load order and stages them for `silver.legal_dong_code_change`. It was the
+//! Spark session of that job.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -21,7 +18,6 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::NaiveDate;
 use lakehouse_domain::LakehouseTableContract;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -56,22 +52,22 @@ pub const SNAPSHOT_FILE: &str = "snapshot.json";
 pub const RECORDED_FILE: &str = "recorded.json";
 /// `official-links.txt`: `OLD_PNU NEW_PNU YYYYMMDD` per line.
 pub const LINKS_FILE: &str = "official-links.txt";
-/// `parcel-requests.json`: the parcel reads the rules ask for.
-pub const REQUESTS_FILE: &str = "parcel-requests.json";
-/// `parcels.json`: the answer to each request, in order.
-pub const PARCELS_FILE: &str = "parcels.json";
 /// `append.jsonl`: the rows the rules decided to append, in load order.
 pub const APPEND_FILE: &str = "append.jsonl";
 /// `held.json`: the change table as it stands after the append.
 pub const HELD_FILE: &str = "held.json";
 /// `appended.json`: what the append did and the snapshot it left.
 pub const APPENDED_FILE: &str = "appended.json";
-/// `python-validate.json`: what the Python rules judged in a shadow run (`--validate-only`).
-pub const PYTHON_VALIDATE_FILE: &str = "python-validate.json";
-/// `rust-validate.json`: what the Rust rules judged of the same folder.
-pub const RUST_VALIDATE_FILE: &str = "rust-validate.json";
-/// `shadow.json`: where the two differ, and how many rows the Rust rules would append.
-pub const SHADOW_FILE: &str = "shadow.json";
+/// `validate.json`: what a run that writes nothing judged (one 시도's parcels).
+pub const VALIDATE_FILE: &str = "validate.json";
+/// `projection.json`: the crosswalk view of the change table after the append.
+pub const PROJECTION_FILE: &str = "projection.json";
+/// `review-handoff.json`: the steward list as the steward database loads it.
+pub const REVIEW_HANDOFF_FILE: &str = "review-handoff.json";
+/// `steward-fold.json`: the database decisions the run recorded.
+pub const STEWARD_FOLD_FILE: &str = "steward-fold.json";
+/// `pairs-summary.json`: the run's summary.
+pub const SUMMARY_FILE: &str = "pairs-summary.json";
 
 /// `contract`'s table at the snapshot `head`, with every contract column: the relation the
 /// exports read.
@@ -233,145 +229,6 @@ pub fn export_official_links(
     Ok(rows)
 }
 
-/// One parcel read the rules ask for (`parcel-requests.json`).
-#[derive(Debug, Deserialize)]
-pub struct ParcelRequest {
-    /// The edition's name, for the answer's file.
-    pub edition: String,
-    /// `source_snapshot_id` of the edition's rows.
-    pub snapshot_id: String,
-    /// The 법정동 codes whose parcels are read.
-    pub codes: Vec<String>,
-    /// The earlier request whose parcels' 지번 bound this one, when it is the later edition.
-    pub lots_of: Option<usize>,
-}
-
-/// The answer to one request (`parcels.json`).
-#[derive(Debug, Serialize)]
-pub struct ParcelAnswer {
-    /// Whether the parcel table holds any row of the edition: an edition not loaded is not "no
-    /// parcels".
-    pub present: bool,
-    /// The file of its rows (`pnu`, `jibun`, `wkb` as base64 per line), when any were asked for.
-    pub file: Option<String>,
-    /// How many rows the file holds.
-    pub rows: u64,
-}
-
-/// Answers every request of `parcel-requests.json` and writes `parcels.json`.
-///
-/// Each answer holds the edition's parcels with a boundary under the request's codes; for a later
-/// edition, only those whose 지번 the earlier request's answer holds (a superset of what the rules
-/// keep: they apply their own filter to the file). The 지목 and the area are the rules' to read
-/// from `jibun` and the boundary.
-///
-/// `sido`, when given, keeps only the codes under that 시도: a shadow run reads one 시도's parcels.
-///
-/// # Errors
-/// The request file is not the rules', a request names a later one, or `DuckDB` fails.
-pub fn export_parcels(
-    stage: &DuckDbParquetStage,
-    source: &str,
-    directory: &Path,
-    sido: Option<&str>,
-) -> anyhow::Result<Vec<ParcelAnswer>> {
-    let mut requests: Vec<ParcelRequest> = serde_json::from_slice(
-        &std::fs::read(directory.join(REQUESTS_FILE))
-            .with_context(|| format!("cannot read {REQUESTS_FILE}"))?,
-    )
-    .with_context(|| format!("{REQUESTS_FILE} is not the rules' request list"))?;
-    if let Some(sido) = sido {
-        for request in &mut requests {
-            request.codes.retain(|code| code.starts_with(sido));
-        }
-    }
-    let connection = stage.connection();
-    let mut answers: Vec<ParcelAnswer> = Vec::with_capacity(requests.len());
-    // The requests a later one is bound by: their answers' 지번 are kept as a table.
-    let binding = requests
-        .iter()
-        .filter_map(|request| request.lots_of)
-        .collect::<BTreeSet<_>>();
-    for (index, request) in requests.iter().enumerate() {
-        let edition = literal(&request.snapshot_id);
-        let present = connection
-            .prepare(&format!(
-                "SELECT 1 FROM {source} WHERE source_snapshot_id = {edition} LIMIT 1"
-            ))?
-            .exists([])?;
-        let bound = match request.lots_of {
-            None => Some(String::new()),
-            Some(earlier) => {
-                ensure!(earlier < index, "request {index} is bound by a later one");
-                // No file: the earlier edition is not loaded or held nothing, so no 지번 is asked for.
-                answers[earlier].file.as_ref().map(|_| {
-                    format!(
-                        " AND is_pnu(pnu) \
-                         AND substr(pnu, 11, 9) IN (SELECT lot FROM pair_lots_{earlier})"
-                    )
-                })
-            }
-        };
-        let (Some(bound), true, false) = (bound, present, request.codes.is_empty()) else {
-            answers.push(ParcelAnswer {
-                present,
-                file: None,
-                rows: 0,
-            });
-            continue;
-        };
-        connection
-            .execute_batch("CREATE OR REPLACE TEMP TABLE pair_codes (code VARCHAR NOT NULL)")?;
-        {
-            let mut appender = connection.appender("pair_codes")?;
-            for code in &request.codes {
-                appender.append_row([code])?;
-            }
-            appender.flush()?;
-        }
-        let file = format!("parcels-{index}-{}.jsonl", request.edition);
-        let mut lots = BTreeSet::new();
-        let keep_lots = binding.contains(&index);
-        let rows = write_rows(
-            stage,
-            &format!(
-                "SELECT pnu, jibun, to_base64(geometry_wkb) AS wkb FROM {source} \
-                 WHERE source_snapshot_id = {edition} AND geometry_wkb IS NOT NULL \
-                 AND substr(pnu, 1, 10) IN (SELECT code FROM pair_codes){bound}"
-            ),
-            &directory.join(&file),
-            false,
-            |row| {
-                if keep_lots {
-                    if let Some(lot) = lot_of(row) {
-                        lots.insert(lot.to_owned());
-                    }
-                }
-            },
-        )
-        .with_context(|| format!("cannot export the parcels of {}", request.edition))?;
-        if keep_lots {
-            connection.execute_batch(&format!(
-                "CREATE OR REPLACE TEMP TABLE pair_lots_{index} (lot VARCHAR NOT NULL)"
-            ))?;
-            let mut appender = connection.appender(&format!("pair_lots_{index}"))?;
-            for lot in &lots {
-                appender.append_row([lot])?;
-            }
-            appender.flush()?;
-        }
-        answers.push(ParcelAnswer {
-            present,
-            file: Some(file),
-            rows,
-        });
-    }
-    let path = directory.join(PARCELS_FILE);
-    std::fs::write(&path, serde_json::to_vec(&answers)?)
-        .with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(answers)
-}
-
 /// The acceptance gate on an edition's boundaries that are not polygons.
 pub const POLYGON_GATE: &str = "legal_dong_pairing_land_polygons";
 
@@ -475,13 +332,59 @@ pub fn read_edition_parcels(
     Ok(Some(kept))
 }
 
-/// The 지번 (ledger kind, 본번, 부번: the PNU's last nine digits) of an exported parcel row, when
-/// its PNU is 19 digits: what bounds a later edition's read.
-fn lot_of(row: &str) -> Option<&str> {
-    let pnu = row.strip_prefix("{\"pnu\":\"")?.get(..19)?;
-    pnu.bytes()
-        .all(|byte| byte.is_ascii_digit())
-        .then(|| &pnu[10..])
+/// Writes `append.jsonl`, which [`stage_append`] reads back.
+///
+/// Every steward row comes first, each decision file its own load unit (by its `derivation_run_id`,
+/// in that order), then the run's changes; one line per row with the table's columns but the
+/// instant, its place (`seq`), which of the two it is (`what`) and the instant as epoch
+/// microseconds (`recorded_at_us`, whole seconds).
+///
+/// # Errors
+/// A row that does not serialize, or the file cannot be written.
+pub fn write_append(
+    directory: &Path,
+    contract: &LakehouseTableContract,
+    steward: &[crate::legal_dong_code_change_stage::ChangeRow],
+    changes: &[crate::legal_dong_code_change_stage::ChangeRow],
+) -> anyhow::Result<usize> {
+    let mut by_unit: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+    for row in steward {
+        by_unit
+            .entry(row.derivation_run_id.as_str())
+            .or_default()
+            .push(row);
+    }
+    let ordered = by_unit
+        .into_values()
+        .flatten()
+        .map(|row| ("steward", row))
+        .chain(changes.iter().map(|row| ("change", row)));
+    let path = directory.join(APPEND_FILE);
+    let mut file = BufWriter::new(
+        File::create(&path).with_context(|| format!("cannot create {}", path.display()))?,
+    );
+    let mut lines = 0;
+    for (seq, (what, row)) in ordered.enumerate() {
+        let fields = serde_json::to_value(row)?;
+        let mut line: serde_json::Map<String, Value> = contract
+            .columns
+            .iter()
+            .filter(|column| column.logical_type != "timestamp")
+            .map(|column| (column.name.to_owned(), fields[column.name].clone()))
+            .collect();
+        line.insert("seq".to_owned(), seq.into());
+        line.insert("what".to_owned(), what.into());
+        line.insert(
+            "recorded_at_us".to_owned(),
+            (row.recorded_at_utc.timestamp() * 1_000_000).into(),
+        );
+        writeln!(file, "{}", Value::Object(line))
+            .with_context(|| format!("cannot write {}", path.display()))?;
+        lines += 1;
+    }
+    file.flush()
+        .with_context(|| format!("cannot write {}", path.display()))?;
+    Ok(lines)
 }
 
 /// One load of `append.jsonl`: a steward decision file, or the run's changes.
@@ -496,7 +399,7 @@ pub struct AppendUnit {
 }
 
 /// `pair_append`: the rows of `append.jsonl` as the table's columns (and `seq`, `what`); returns
-/// the load units in the order the rules wrote them.
+/// the load units in the order [`write_append`] wrote them.
 ///
 /// # Errors
 /// A unit holds both steward rows and changes, or `DuckDB` fails.
