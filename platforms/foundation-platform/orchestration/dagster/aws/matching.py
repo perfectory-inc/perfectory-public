@@ -20,7 +20,7 @@ import json
 
 import collect_lane
 
-RT_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "rt-molit-real-transaction.contract.json"
+RT_CONTRACT = collect_lane.PLATFORM_ROOT / "datasets/sources/rt-molit/rt-molit-real-transaction.contract.json"
 KIND = "matching"
 JOB = "masked_lot_training_job"
 # The task's volume, where the export container writes and the training container reads (infra/aws matching.tf).

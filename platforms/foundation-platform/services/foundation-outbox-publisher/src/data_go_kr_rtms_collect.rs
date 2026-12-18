@@ -59,9 +59,10 @@ use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
 use outbound_http_infrastructure::{ApiRates, LearnedRate, RateEvidence};
 
-/// `infra/lakehouse/contracts/data-go-kr-rtms.contract.json`, as compiled in.
-const CONTRACT_JSON: &str =
-    include_str!("../../../infra/lakehouse/contracts/data-go-kr-rtms.contract.json");
+/// `datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json`, as compiled in.
+const CONTRACT_JSON: &str = include_str!(
+    "../../../datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json"
+);
 const PROVIDER: &str = "data.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_RTMS";
 const SERVICE_KEY_ENV: &str = "DATA_GO_KR_SERVICE_KEY";
