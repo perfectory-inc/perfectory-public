@@ -605,3 +605,27 @@ Lakekeeper 에 있고, Bronze 원천 `vworldkr__real_estate_broker` 는 AWS 의 
   모양뿐이고 archive 가 R2 에 캐시돼 재굽기가 아니라 그대로.
 - 1월 목록: prod-check `code-changed-lanes`(SSO 없이) — Dagster 의 자기 CODE stale 또는 탐침 "differs" 인 레인마다 최근
   성공 실행 시간 × 크기 등급 × 계약 `checks.code_changed` 단가(Fargate ARM 온디맨드, 상한).
+
+## 2026-12-18 덧붙임: 코드 변경 판단은 한 곳, 새 판에 "변화 없음"은 정착이 아니다 (스레드 3, 코디네이터 결정)
+
+12-18 조사: 입력으로 시작하는 레인 114개 중 새 코드 판을 실제로 읽는 것은 44개였다(gold 30·관리 2·공유 Silver 계획
+적재 8·단지 2). 나머지 70개(silver refresh 34·by-PNU 굽기 21·타일 4·지도 편집 2·현재 표·검색·매물·단지 내보내기 등)는
+승인된 실행이 새 판으로 돌아도 같은 입력이면 "unchanged" 로 끝났고, Dagster 는 그 물질화를 새 판의 정착으로 쳤다.
+
+- 계약(받는 신호): 입력으로 시작하는 모든 레인의 실행은, 선택한 표가 지금과 다른 코드 판으로 정착했으면 그 판을
+  `FOUNDATION_PLATFORM_REBUILD_CODE_VERSION`(64자 소문자 hex)으로 받는다(`code_change.environment`, 역할 구분 없음).
+  옛 이름 `FOUNDATION_PLATFORM_SILVER_LOAD_DERIVATION` 은 지운다. 뜻: "이 판이 빚진 것을 다시 만들고 커밋하라".
+- 공용 부품: `foundation_publisher_core::code_change` 하나가 판단한다 — `rebuild()`(신호 읽기), `owed(recorded, keys,
+  rebuild)`(그 판으로 기록 안 된 원천은 빚짐), `moved(built_under, code)`(지어진 판과 다르면 다시 빌드), `whole(rebuild)`
+  (통째 다시), `recorded_as(key, rebuild)`(커밋 기록 `{key}@{version}`), 커밋 요약 이름 `COMMIT_SUMMARY`. 각 명령은 자기
+  비교를 따로 쓰지 않고 이것을 부른다.
+- 불변식(A): 신호를 받은 실행이 아무것도 안 쓰고("unchanged"·"skipped") 끝나면 Dagster 가 결과를 `not_rebuilt` 로
+  기록한다(`code_change.outcome`). 그 물질화는 정착이 아니고(`alerts.settled` 가 건너뜀), 확인은 경고·판정 안 함(경보 없음),
+  레인은 다시 보류되고 prod-check `code-changed-lanes` 1월 목록에 남는다. 예외 목록 없음. 탐침과 유효 판을 받은 빌드
+  (`CODE_VERSION`)는 이미 판을 정한 것이라 제외한다.
+- 끝 조건: `test_aws_code_change` 가 114개를 레인마다 반영/미반영으로 가르고, 미반영은 명령별 정확한 표(`PENDING`,
+  담당 스레드)여야 한다. 표는 줄기만 한다 — 비면 끝. 담당: silver refresh·단지 내보내기=스레드 2, by-PNU 굽기·타일·지도
+  편집·현재 표=스레드 1, 검색·매물=스레드 4, gold 판 빌드 2개(단가: 새 판에도 안 지은 판만 짓는다; 장소 연결: 바뀐 행이
+  없으면 커밋하지 않아 새 판이 기록되지 않는다)·단지 정본·중개사·매물 가져오기=스레드 3. 이 날 반영 44개(gold 28, 나머지는
+  공유 Silver 계획·관리·단지). 12-24 전, 늦어도
+  1월 전국 실행 전.

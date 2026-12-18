@@ -55,6 +55,45 @@ class ACodeChange(unittest.TestCase):
         self.assertTrue(national.success)
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {national.run_id})
 
+    def test_an_approved_run_that_reports_unchanged_under_new_code_settles_nothing_and_the_lane_stays_held(self):
+        # Coordinator 2026-12-18 (A): a command that wrote nothing under the version it was asked to rebuild for did
+        # not read it (code_change.outcome), so the version is not settled: no alarm, held again, on the January list.
+        module, collect_lane = base.load()
+        self.JOB = "industrial_land_sale_notice_silver"
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == self.JOB)
+        instance = base.dagster.DagsterInstance.ephemeral()
+        said, called = ["changed"], []
+
+        def command(*args, **kwargs):
+            called.append(1)
+            return base.ran(said[0])
+
+        def run(tags=None):
+            with mock.patch.object(collect_lane, "collect", command), \
+                    mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"), \
+                    mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                return base.dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags,
+                                                run_config={"ops": {self.JOB: {"config": {"sido": ""}}}})
+
+        def settled():
+            return {module.alerts.settled(instance, each).run_id for each in asset.keys}
+
+        first, _ = self.run_lane(command, instance)
+        said[0] = "unchanged"
+        unread = run({module.APPROVED_TAG: "cost estimate approved"})
+        self.assertTrue(unread.success)
+        self.assertEqual(len(called), 2)
+        [event, *_] = unread.get_asset_materialization_events()
+        self.assertEqual(event.materialization.metadata["outcome"].value, module.code_change.NOT_REBUILT)
+        self.assertFalse(self.checks(unread)["loaded"])
+        self.assertEqual(settled(), {first.run_id}, "the new version is not settled")
+        self.assertTrue(run().success)
+        self.assertEqual(len(called), 2, "held again without the owner's approval")
+        said[0] = "changed"
+        rebuilt = run({module.APPROVED_TAG: "cost estimate approved"})
+        self.assertEqual(settled(), {rebuilt.run_id})
+
     def test_a_held_gold_that_commits_by_sido_probes_one_sido_and_settles_only_when_nothing_moved(self):
         # Owner 2026-12-17: a code change builds one 시도 first (its partition, sido_partitions); the same result lets
         # every other 시도 build under the version the table was built under; another result keeps them held for the

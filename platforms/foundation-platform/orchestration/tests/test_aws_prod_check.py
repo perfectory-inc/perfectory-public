@@ -616,6 +616,10 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     {"assetKey": {"path": ["iceberg", "q"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
                      "assetMaterializations": [{"metadataEntries": [
                          {"label": prod_check.PROBE_LABEL, "text": "same in 시도 41"}]}]},
+                    {"assetKey": {"path": ["iceberg", "n"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
+                     "assetMaterializations": [{"metadataEntries": [{"label": "outcome", "text": "not_rebuilt"}]}]},
+                    {"assetKey": {"path": ["iceberg", "c"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
+                     "assetMaterializations": [{"metadataEntries": [{"label": "outcome", "text": "unchanged"}]}]},
                     {"assetKey": {"path": ["other"]}, "jobNames": ["no_lane_job"], "staleCauses": [own]}]}}).encode())
             return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [{
                 "runId": "r", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 0.0, "endTime": 7200.0,
@@ -625,7 +629,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(code, 0)
         price = CHECKS["code_changed"]
         usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
-        self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/p", "iceberg/t"], "last_run_hours": 2.0, "cpu": size["cpu"],
+        self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "last_run_hours": 2.0, "cpu": size["cpu"],
                                     "memory": size["memory"], "usd_estimate": usd})
         self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": []})
         self.assertEqual(sent[1]["variables"]["filter"],

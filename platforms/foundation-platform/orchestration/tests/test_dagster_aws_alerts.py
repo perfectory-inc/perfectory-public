@@ -371,7 +371,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
 
     def test_a_run_that_waited_or_was_held_settles_nothing(self):
         # A versions build held for an input's current table not built yet (root ADR-0656 §8) read nothing under its
-        # code version, as one that waited: the owner's approval gate (definitions.held) still sees the code unsettled.
+        # code version, as one that waited: the owner's approval gate (code_change.held) still sees the code unsettled.
         from types import SimpleNamespace
 
         def record(outcome):

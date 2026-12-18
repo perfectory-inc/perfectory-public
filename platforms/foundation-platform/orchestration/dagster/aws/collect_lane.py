@@ -338,8 +338,8 @@ def rebuild_setting(job_id, declaration=None):
 
 def asset_code_version(lane, key, cut=None):
     """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's, its slice's
-    (`cut`) and, for a table, its declared rebuild's (code_version). The asset's spec and the judgment of a re-derivation
-    (derivation_environment) both take it from here, so the version a run materializes under is the one the next run
+    (`cut`) and, for a table, its declared rebuild's (code_version). The asset's spec and the judgment of a rebuild
+    (code_change.environment) both take it from here, so the version a run materializes under is the one the next run
     compares with: one version of a rebuilt table, not two that differ on every run (W121g)."""
     rebuild = rebuilds().get(".".join(key.path[1:])) if key.path[0] == "iceberg" else None
     return code_version(lane, cut, rebuild)
@@ -1073,7 +1073,7 @@ FULL_BAKE_REASON_TAG = "perfectory-platform/full-bake-reason"
 # of a lane taken over, one 시도 before every other (W129, coordinator 2026-12-16). The run bakes those shards of the new
 # generation and publishes nothing; a run without the tag bakes the rest into the same generation and publishes it.
 BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
-APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval of a held load's run (definitions.held)
+APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval of a held load's run (code_change.held)
 
 
 def attended_environment(lane, tags):
@@ -1082,29 +1082,6 @@ def attended_environment(lane, tags):
     given = {"FORCE_FULL_REASON": (tags.get(FULL_BAKE_REASON_TAG) or "").strip(),
              "PREFIXES": (tags.get(BAKE_PREFIXES_TAG) or "").strip()}
     return {f"{lane['env_prefix']}_{name}": value for name, value in given.items() if value}
-
-
-# A Silver load's re-derivation (root ADR-0120, 2026-12-10 addendum; owner 10-31: all data follows code changes). A
-# lane's code version is the digest of the texts its run derives rows with (platform_files, code_version above), so a
-# release that changes one starts the lane (definitions.CODE_CHANGED: Dagster's code_version_changed(), until the
-# lane's sensor asks), and Dagster
-# records it on each materialization (`dagster/code_version`). Until a run of the lane succeeds under its current
-# version, its runs give that version to the shared plan (silver_load_plan::DERIVATION_ENV), which owes the newest
-# upload of each provider file that no commit records under it besides what is new; the shared commit
-# (silver_load_lane.TablePass) records each object as `{key}@{version}` and names the version in its summary. A run's
-# success ends it: the plan's records of the version expire with their snapshots, and Dagster's do not.
-DERIVATION_ENV = env_name("SILVER_LOAD_DERIVATION")
-
-
-def derivation_environment(lane, versions):
-    """The code version a Silver load lane's run re-derives under: `versions` are (the code version, the code version
-    of its last materialization or None for none) of each asset the run selected. The lane's current version when one
-    asset was materialized under another one; nothing for a lane that is no Silver load or has no code version, or
-    whose assets were never materialized (its first load reads everything anyway)."""
-    if not (lane.get("role") or "").startswith("silver-") or not started_by_inputs(lane):
-        return {}
-    changed = sorted({now for now, before in versions if now is not None and before is not None and before != now})
-    return {DERIVATION_ENV: changed[0]} if changed else {}
 
 
 # The one line of the publisher's DuckDB setup that says what each engine was given (its memory limit, read from the

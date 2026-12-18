@@ -34,7 +34,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb::params,
     duckdb_parquet_stage::{
@@ -307,7 +307,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     if let Some(base) = &base {
         versions::pin(&catalog, TABLE, base.snapshot_id, &base.pins).await?;
     }
-    let code_moved = base.as_ref().is_none_or(|base| base.code_version != code);
+    let code_moved =
+        code_change::moved(base.as_ref().map(|base| base.code_version.as_str()), &code);
     let moved = base
         .as_ref()
         .map_or_else(Default::default, |base| versions::moved(base, &pins));

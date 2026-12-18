@@ -18,6 +18,7 @@ use std::{
 
 use anyhow::Context;
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
+use foundation_publisher_core::code_change::{self, recorded_as};
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, Unit,
 };
@@ -25,7 +26,6 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::DuckDbParquetStage,
     row_account_count::staged_account,
     silver_load_pass::{rows_at_head, PassRows},
-    silver_load_plan::{derivation, recorded_as, DERIVATION_SUMMARY},
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -83,7 +83,7 @@ pub(crate) struct TablePass {
     recorded: BTreeSet<String>,
     rows: PassRows,
     objects: Vec<String>,
-    /// The code version the run re-derives under (`silver_load_plan::derivation`): its objects are recorded under
+    /// The code version the run re-derives under (`code_change::rebuild`): its objects are recorded under
     /// it and its commit names it (root ADR-0120, 2026-12-10 addendum).
     derivation: Option<String>,
     /// The table's rows at the head, read only by the commit's row account.
@@ -179,7 +179,7 @@ impl TablePass {
             recorded,
             rows,
             objects: Vec::new(),
-            derivation: derivation()?,
+            derivation: code_change::rebuild()?,
             head_rows,
             unkept: RowAccount::changing_of(Unit::Rows, contract),
         })
@@ -286,7 +286,7 @@ impl TablePass {
                     summary: self
                         .derivation
                         .iter()
-                        .map(|version| (DERIVATION_SUMMARY.to_owned(), version.clone()))
+                        .map(|version| (code_change::COMMIT_SUMMARY.to_owned(), version.clone()))
                         .collect(),
                 },
                 self.head,

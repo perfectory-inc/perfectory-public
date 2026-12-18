@@ -1,0 +1,128 @@
+"""A lane's own code change (code_change.py; coordinator 2026-12-18): one rule for every lane started by its inputs,
+and one Rust part (foundation_publisher_core::code_change) that each command reads to decide what the new version owes.
+Dagster-free: it runs on the default CI runner."""
+
+import collections
+import json
+import pathlib
+import re
+import sys
+import unittest
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
+import code_change  # noqa: E402
+import code_versions  # noqa: E402
+import collect_lane  # noqa: E402
+
+PART = "crates/publisher/foundation-publisher-core/src/code_change.rs"
+# A command decides with the shared part: it asks what a version owes or whether a build moved, or reads the version a
+# run rebuilds under. A lane decides when a module it runs calls the part, or names an item (a function, or a type with
+# its impl blocks) whose own code calls it: the shared Silver plan's TablePass (silver_load_lane).
+DECIDES = re.compile(r"\bcode_change::(?:owed|moved|whole|rebuild)\(|\.is_owed\(")
+# The lanes started by their inputs that do not decide with the shared part yet, by command, and the thread that moves
+# them onto it (coordinator 2026-12-18: each group before 12-24, the January national run at the latest). It only
+# shrinks: a command that adopts the part leaves it, and the end is an empty table.
+PENDING = {
+    "run-silver-refresh": (34, "thread 2"),
+    "export-industrial-complex-gold-profiles": (1, "thread 2"),
+    "run-by-pnu-bake": (21, "thread 1"),
+    "run-tile-step": (4, "thread 1"),
+    "run-map-edit-fold": (2, "thread 1"),
+    "run-computed-current-table": (1, "thread 1"),
+    "sync-search-names": (1, "thread 4"),
+    "run-listing-version-load": (1, "thread 4"),
+    "run-gold-versions": (2, "thread 3"),  # unit official price, place link
+    "load-industrial-complex-canonical": (1, "thread 3"),
+    "load-real-estate-broker-lookup": (1, "thread 3"),
+    "import-gongzzang-listings": (1, "thread 3"),
+}
+
+
+def body(text, item):
+    """The code of function `item` and of type `item`'s impl blocks in `text` (comments and strings already out)."""
+    found = []
+    for match in re.finditer(rf"\bfn\s+{item}\b[^{{;]*\{{|\bimpl\b[^{{;]*\b{item}\b[^{{;]*\{{", text):
+        depth, end = 1, match.end()
+        while depth and end < len(text):
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        found.append(text[match.start():end])
+    return "".join(found)
+
+
+def adopts(lanes):
+    """{lane: whether a module it runs decides with the shared part}, for each lane started by its inputs. A versions
+    build counts by the module that builds it (the build registry's runner, kind_versions_build, or the command's own),
+    not by its stage or the runner that starts it (gold_versions_lane): that module compares the code versions."""
+    texts = {}
+
+    def text(relative):
+        if relative not in texts:
+            texts[relative] = code_versions.code_text((PLATFORM / relative).read_text(encoding="utf-8"))
+        return texts[relative]
+
+    sources = [path.relative_to(PLATFORM).as_posix() for path in PLATFORM.rglob("*.rs")
+               if "target" not in path.parts and not code_versions.TEST_FILE.search(path.as_posix())]
+    deciders = {pathlib.PurePosixPath(each).stem: each for each in sources if each != PART and DECIDES.search(text(each))}
+    named = re.compile(rf"\b({'|'.join(sorted(deciders))})::([A-Za-z_][A-Za-z0-9_]*)")
+
+    def decides(relative):
+        own = text(relative)
+        return bool(DECIDES.search(own)) or any(DECIDES.search(body(text(deciders[stem]), item))
+                                                for stem, item in named.findall(code_versions._expand(own)))
+
+    found = {}
+    for name, lane in lanes.items():
+        if not collect_lane.started_by_inputs(lane):
+            continue
+        build = lane.get("environment", {}).get(code_versions.SELECTOR)
+        modules = ({(code_versions.ENTRY_CRATE, code_versions.KIND_REGISTRY_PARENT)}
+                   if build in code_versions._kind_stages(PLATFORM) else
+                   code_versions.arm_modules(PLATFORM, build) if build else code_versions.entry(PLATFORM, lane))
+        files = set().union(*(code_versions._with_children(PLATFORM, crate, path) for crate, path in modules))
+        found[name] = any(decides(each) for each in files)
+    return found
+
+
+class TheRule(unittest.TestCase):
+    LANES = collect_lane.contract()["collect"]["lanes"]
+
+    def test_a_lane_started_by_its_inputs_rebuilds_under_the_version_its_assets_moved_to(self):
+        load = next(lane for lane in self.LANES.values() if collect_lane.started_by_inputs(lane))
+        collector = next(lane for lane in self.LANES.values() if not collect_lane.started_by_inputs(lane))
+        self.assertEqual(code_change.environment(load, [("v2", "v1"), ("v2", "v2")]), {code_change.REBUILD_ENV: "v2"})
+        self.assertEqual(code_change.environment(load, [("v2", "v2")]), {}, "settled under it")
+        self.assertEqual(code_change.environment(load, [("v2", None)]), {}, "never settled")
+        self.assertEqual(code_change.environment(load, [(None, "v1")]), {}, "no code version")
+        self.assertEqual(code_change.environment(collector, [("v2", "v1")]), {}, "a collector's code starts nothing")
+        self.assertEqual(code_change.held(load, False, [("v2", "v1")]), "v2")
+        self.assertIsNone(code_change.held(load, True, [("v2", "v1")]), "the owner's approval runs it")
+        self.assertIsNone(code_change.held(collector, False, [("v2", "v1")]))
+
+    def test_a_command_that_wrote_nothing_under_a_rebuild_did_not_rebuild(self):
+        rebuild = {code_change.REBUILD_ENV: "v2"}
+        self.assertEqual(code_change.outcome("unchanged", rebuild), code_change.NOT_REBUILT)
+        self.assertEqual(code_change.outcome("skipped", rebuild), code_change.NOT_REBUILT)
+        self.assertEqual(code_change.outcome(collect_lane.MATERIALIZES, rebuild), collect_lane.MATERIALIZES)
+        self.assertEqual(code_change.outcome(collect_lane.WAITING, rebuild), collect_lane.WAITING)
+        self.assertEqual(code_change.outcome("unchanged", {}), "unchanged")
+        effective = {**rebuild, collect_lane.CODE_VERSION_ENV: "built-under"}
+        self.assertEqual(code_change.outcome("unchanged", effective), "unchanged", "told its tables' own version")
+
+    def test_dagster_and_the_publisher_name_one_setting(self):
+        part = (PLATFORM / PART).read_text(encoding="utf-8")
+        short = code_change.REBUILD_ENV.removeprefix("FOUNDATION_PLATFORM_")
+        self.assertIn(f"pub const REBUILD_ENV: &str = foundation_shared_kernel::settings::names::{short};", part)
+        naming = json.loads((PLATFORM / "config" / "environment-variable-naming.contract.json").read_text(encoding="utf-8"))
+        self.assertIn(code_change.REBUILD_ENV, json.dumps(naming))
+
+    def test_every_lane_started_by_its_inputs_decides_with_the_shared_part_but_the_pending_ones(self):
+        found = adopts(self.LANES)
+        pending = collections.Counter(self.LANES[name]["command"] for name, adopted in found.items() if not adopted)
+        self.assertEqual(dict(pending), {command: count for command, (count, _) in PENDING.items()})
+        self.assertTrue(found["rt_molit_real_transaction_silver"], "a Silver load by the shared plan")
+
+
+if __name__ == "__main__":
+    unittest.main()

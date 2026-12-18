@@ -33,7 +33,7 @@ use std::{
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+    code_change, lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
@@ -141,7 +141,7 @@ fn units_to_rebuild(
     let Some(base) = base else {
         return every;
     };
-    if base.code_version != code {
+    if code_change::moved(Some(&base.code_version), code) {
         return every;
     }
     let moved = versions::moved(base, pins);

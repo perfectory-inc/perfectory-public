@@ -1,0 +1,48 @@
+"""A lane's own code change (owner 10-31: all data follows code changes; coordinator 2026-12-18: one rule for every
+lane started by its inputs, no list of exceptions).
+
+A lane's code version is the digest of the texts its run derives rows with (collect_lane.code_version), and Dagster
+records it on each materialization (`dagster/code_version`). While what a lane last settled (alerts.settled) is of
+another version, its run is held without the owner's approval (held), and an approved run gives the command the new
+version (REBUILD_ENV, the publisher's foundation_publisher_core::code_change). A command that read it rebuilds what the
+version owes and commits; one that reports "unchanged" under it rebuilt nothing, so its outcome is NOT_REBUILT
+(outcome): that materialization settles nothing (alerts.settled passes over it), the lane stays held, and it stays on
+the owner's January list (prod_check code-changed-lanes).
+
+Dagster-free: the default CI runner's tests (test_aws_*) import it."""
+
+import collect_lane
+
+REBUILD_ENV = collect_lane.env_name("REBUILD_CODE_VERSION")
+NOT_REBUILT = "not_rebuilt"
+# What a command reports when it wrote nothing: under a rebuild, the version was not read.
+UNWRITTEN = ("unchanged", "skipped")
+
+
+def changed(versions):
+    """The code version the run's assets moved to, None for none: `versions` are (the code version, the code version of
+    what it last settled or None) of each asset the run selected. One never settled moved nowhere (its first run reads
+    everything anyway)."""
+    moved = sorted({now for now, before in versions if now is not None and before is not None and before != now})
+    return moved[0] if moved else None
+
+
+def held(lane, approved, versions):
+    """The code version a lane's run is held at, None to run it: one started by its inputs whose assets moved to another
+    code version runs only when `approved` (definitions.APPROVED_TAG): it would rebuild under the new code, a national
+    run (owner 2026-12-17). A collector's code starts nothing (definitions.start_condition)."""
+    return None if not collect_lane.started_by_inputs(lane) or approved else changed(versions)
+
+
+def environment(lane, versions):
+    """The code version a lane started by its inputs rebuilds under (REBUILD_ENV), nothing when its assets did not move."""
+    version = changed(versions) if collect_lane.started_by_inputs(lane) else None
+    return {REBUILD_ENV: version} if version else {}
+
+
+def outcome(word, extra):
+    """A run's outcome as Dagster records it: NOT_REBUILT for a command that wrote nothing although `extra` (the run's
+    environment) asked it to rebuild, else what the command reported. A build told the version its tables were built
+    under (collect_lane.CODE_VERSION_ENV, after a probe that changed nothing: definitions.EFFECTIVE) rebuilds nothing."""
+    rebuild = REBUILD_ENV in extra and collect_lane.CODE_VERSION_ENV not in extra
+    return NOT_REBUILT if rebuild and word in UNWRITTEN else word

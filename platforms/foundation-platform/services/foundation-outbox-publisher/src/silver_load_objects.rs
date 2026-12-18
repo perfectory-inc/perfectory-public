@@ -34,7 +34,8 @@ use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Duration, Utc};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_silver::silver_load_plan::{derivation, PLAN_SCHEMA};
+use foundation_publisher_core::code_change;
+use foundation_publisher_silver::silver_load_plan::PLAN_SCHEMA;
 use lakehouse_infrastructure::IngestCommitLog;
 use serde::Serialize;
 use serde_json::{json, Value as JsonValue};
@@ -107,7 +108,7 @@ pub(crate) fn select(
     for object in listed {
         if object.landed_at < horizon {
             selection.beyond_horizon += 1;
-        } else if object.is_recorded_in(recorded) {
+        } else if !object.is_owed(recorded, None) {
             selection.recorded += 1;
         } else {
             owed.push(object);
@@ -153,7 +154,7 @@ pub(crate) fn select_derived(
     }
     let rederived: BTreeSet<&str> = newest
         .values()
-        .filter(|object| !object.is_recorded_under(recorded, version))
+        .filter(|object| object.is_owed(recorded, Some(version)))
         .map(|object| object.key.as_str())
         .collect();
     let fresh: BTreeSet<&str> = new.owed.iter().map(String::as_str).collect();
@@ -355,8 +356,8 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         horizon_days
     };
     // The lane's code version while no run of it succeeded under it (root ADR-0120, 2026-12-10
-    // addendum; Dagster gives it, collect_lane.derivation_environment).
-    let derivation = derivation()?;
+    // addendum; Dagster gives it, code_change.environment).
+    let derivation = code_change::rebuild()?;
     let new = |bound| {
         select(
             &listed,

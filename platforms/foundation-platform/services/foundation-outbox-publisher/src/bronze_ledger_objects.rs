@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use collection_domain::{bronze_content_object_key_checksum, BRONZE_CONTENT_KEY_SEPARATOR};
-use foundation_publisher_silver::silver_load_plan::recorded_as;
+use foundation_publisher_core::code_change;
 use foundation_shared_kernel::settings;
 use sqlx::{PgPool, Row as _};
 
@@ -38,33 +38,11 @@ pub(crate) struct LedgerObject {
 }
 
 impl LedgerObject {
-    /// Whether a table that records `recorded` has loaded this object: under its key, or under a
-    /// key it had before with the same bytes, as itself or under a re-derivation's code version
-    /// (`{key}@{version}`, `silver_load_plan::recorded_as`).
-    pub(crate) fn is_recorded_in(&self, recorded: &BTreeSet<String>) -> bool {
-        self.keys().any(|key| {
-            recorded.contains(key)
-                || recorded
-                    .range(format!("{key}@")..)
-                    .next()
-                    .is_some_and(|found| found.starts_with(&format!("{key}@")))
-        })
-    }
-
-    /// Whether a table that records `recorded` has loaded this object under the code version
-    /// `version` (root ADR-0120, 2026-12-10 addendum).
-    pub(crate) fn is_recorded_under(&self, recorded: &BTreeSet<String>, version: &str) -> bool {
-        self.keys()
-            .any(|key| recorded.contains(&recorded_as(key, Some(version))))
-    }
-
-    /// Whether a whole-table load still owes this object: one it has not recorded, or, while the
-    /// run re-derives under `derivation`, one it has not recorded under that version.
-    pub(crate) fn is_owed(&self, recorded: &BTreeSet<String>, derivation: Option<&str>) -> bool {
-        derivation.map_or_else(
-            || !self.is_recorded_in(recorded),
-            |version| !self.is_recorded_under(recorded, version),
-        )
+    /// Whether a load whose table records `recorded` still owes this object, known by its key and
+    /// the keys it had before with the same bytes (`code_change::owed`): one it has not recorded, or,
+    /// while the run rebuilds under `rebuild`, one it has not recorded under that version.
+    pub(crate) fn is_owed(&self, recorded: &BTreeSet<String>, rebuild: Option<&str>) -> bool {
+        code_change::owed(recorded, self.keys().map(String::as_str), rebuild)
     }
 
     /// The provider file the object is an upload of: its key less its payload's checksum
@@ -142,7 +120,9 @@ pub(crate) async fn ledger_from_env() -> anyhow::Result<PgPool> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{recorded_as, LedgerObject};
+    use foundation_publisher_core::code_change;
+
+    use super::LedgerObject;
 
     #[test]
     fn an_object_a_table_recorded_under_a_former_key_is_loaded() {
@@ -157,15 +137,15 @@ mod tests {
             provider_file_id: None,
             provider_updated_at: None,
         };
-        assert!(object.is_recorded_in(&BTreeSet::from([object.key.clone()])));
-        assert!(object.is_recorded_in(&BTreeSet::from([object.former_keys[0].clone()])));
-        assert!(!object.is_recorded_in(&BTreeSet::from(["bronze/source=x/y.gz".to_owned()])));
+        assert!(!object.is_owed(&BTreeSet::from([object.key.clone()]), None));
+        assert!(!object.is_owed(&BTreeSet::from([object.former_keys[0].clone()]), None));
+        assert!(object.is_owed(&BTreeSet::from(["bronze/source=x/y.gz".to_owned()]), None));
         // Recorded as itself: owed again only while a re-derivation names a version it lacks.
         let loaded = BTreeSet::from([object.key.clone()]);
         assert!(!object.is_owed(&loaded, None));
         assert!(object.is_owed(&loaded, Some("v2")));
         assert!(!object.is_owed(
-            &BTreeSet::from([recorded_as(&object.key, Some("v2"))]),
+            &BTreeSet::from([code_change::recorded_as(&object.key, Some("v2"))]),
             Some("v2")
         ));
     }
