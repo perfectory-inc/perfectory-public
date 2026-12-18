@@ -93,20 +93,9 @@ pub async fn verify(
     base_url: &str,
 ) -> anyhow::Result<ServedVsGold> {
     let lane = store.lane();
-    let started = std::time::Instant::now();
-    // Each stage's line, so a run stopped at its time limit shows where the time went.
-    let stage = |what: &str| {
-        tracing::info!(
-            lane = lane.name(),
-            prefix,
-            seconds = started.elapsed().as_secs(),
-            "verify: {what}"
-        )
-    };
     let state = bake::served_state(lane, store)
         .await?
         .with_context(|| format!("the {} lane serves no packs yet", lane.name()))?;
-    stage("read the served state");
     let gold = state.reflected_gold_iceberg_snapshot_id.clone();
     let table = sections::gold_table(lane).table_name;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
@@ -122,7 +111,6 @@ pub async fn verify(
         .div_ceil(state.document_count.max(1))
         .min(1_000_000);
     let probe = Probe::at(state, per_million);
-    stage("loaded the Gold snapshot and the renderer");
     // No change set and an empty allowlist: the scan keeps only the probe's draw, under the prefix.
     let config = BakeConfig {
         lane,
@@ -152,7 +140,6 @@ pub async fn verify(
         Some(&probe),
     )
     .await?;
-    stage(&format!("scanned Gold: {} sampled rows", rows.len()));
     let provenance = bake::snapshot_provenance(&snapshot);
     let (compared, mut differing) = expansion::compare(
         &probe,
@@ -164,10 +151,6 @@ pub async fn verify(
         DEFAULT_MAX_CONCURRENCY,
     )
     .await?;
-    stage(&format!(
-        "compared {} documents with the packs",
-        compared.compared
-    ));
     let mut keys = Vec::new();
     for row in &rows {
         let pnu = row
