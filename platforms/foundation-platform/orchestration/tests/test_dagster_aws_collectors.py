@@ -815,6 +815,9 @@ class TheConditionStartsIt(unittest.TestCase):
                 continue  # the four assets' own conditions (test_dagster_aws_tile_lane.py)
             for key in module.lane_keys(job_id, lane, declaration):
                 condition = graph.get(key).automation_condition
+                if lane.get("started_by") == collect_lane.HAND:
+                    self.assertIsNone(condition, job_id)  # a person alone starts it: no condition asks
+                    continue
                 self.assertIn("handled", repr(condition), job_id)
                 self.assertNotIn("InitialEvaluationCondition", repr(condition), job_id)
 
