@@ -393,6 +393,10 @@ data "aws_iam_policy_document" "lane" {
         "${local.rds_arn}:subgrp:${aws_db_subnet_group.platform.name}",
         "${local.rds_arn}:og:*",
         "${local.rds_arn}:pg:*",
+        # The snapshot keeps its own account's option group, which the restore is authorized against (run
+        # 30ad69c0 2026-12-18: AccessDenied on <owner>:og:default:postgres-18); groups hold no data.
+        "${join(":", slice(split(":", statement.value.snapshot), 0, 5))}:og:*",
+        "${join(":", slice(split(":", statement.value.snapshot), 0, 5))}:pg:*",
       ]
     }
   }
