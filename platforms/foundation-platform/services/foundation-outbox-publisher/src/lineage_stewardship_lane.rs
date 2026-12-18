@@ -3,10 +3,10 @@
 //! The host ran it as the AWS lane's `run-lineage-stewardship`: the 법정동 pairing (the AWS lane's `run-lineage-stewardship`
 //! `legal_dong_pair`), then the lineage derive, the steward fold and the review queue. Each step
 //! stays what it was: a publisher command, started here as a child of this one with this run's
-//! environment and the step's variables as the host set them, or the pairing's rules as plain
-//! Python (`python3 -E -s`, the modules the image carries; the rules never opened a Spark session,
-//! and a later port of them to `DuckDB` SQL is a candidate, not part of this lane). A child sees no
-//! Pipes bootstrap: only this command reports to Dagster.
+//! environment and the step's variables as the host set them. The pairing's rules are the
+//! publisher's own (`legal_dong_pairing_rules`, SSOT 25): the inputs export, the append and the
+//! outputs are one publisher command each. A child sees no Pipes bootstrap: only this command
+//! reports to Dagster.
 //!
 //! Two lanes run it, each its steps (`STEPS` in the lane's contract environment): `pairing` (the
 //! pairing, the crosswalk and the pairing's steward lists) and `lineage` (the relation lines of the
@@ -21,6 +21,7 @@
 //! - the crosswalk projection is one build of `silver.sigungu_crosswalk`, not a host file;
 //! - the rules read the parcel source contract with the editions the collector accepted laid over
 //!   it, as every reader does (`source_contract_read`);
+//! - an attended run of one 시도 judges that 시도's parcels and writes nothing (`validate`);
 //! - steward decision files staged on the host (`steward/pending`) have no AWS form: the steward
 //!   database's decisions are read as on the host;
 //! - the daily summary is the outcome's; a steward pair the official record contradicts warns the
@@ -36,15 +37,15 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
-    acceptance_gates, lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::LakehouseDataCommitter, pipes,
+    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter, pipes,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     land_transfer_relation_stage as relation,
     legal_dong_pairing_stage::{
-        at_head, newest_snapshot, stage_crosswalk, APPENDED_FILE, CHANGE_TABLE, CROSSWALK_TABLE,
-        HISTORY_TABLE, PYTHON_VALIDATE_FILE, SHADOW_FILE, SNAPSHOT_TABLE,
+        at_head, newest_snapshot, stage_crosswalk, APPENDED_FILE, CROSSWALK_TABLE, HISTORY_TABLE,
+        PROJECTION_FILE, REVIEW_HANDOFF_FILE, SNAPSHOT_TABLE, STEWARD_FOLD_FILE, SUMMARY_FILE,
+        VALIDATE_FILE,
     },
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -62,13 +63,9 @@ const SOURCE_CONTRACT_ENV: &str = "VWORLD_PARCEL_SOURCE_CONTRACT";
 const PAIRING_DIR: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_DIR;
 const PAIRING_PHASE: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_PHASE;
 const PAIRING_SIDO: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SIDO;
-/// A shadow run's outcome: it wrote nothing, so its tables keep their data versions; the done check
-/// passes and the comparison is the shadow gate's check, not a failed run.
-const SHADOW_OUTCOME: &str = "skipped";
-/// The check of a shadow run's comparison (WARN: a shadow writes nothing to hold back).
-const SHADOW_GATE: &str = "legal_dong_pairing_shadow_agrees";
-/// The differing keys a shadow's check shows of them all.
-const SHADOW_SAMPLES: usize = 5;
+/// A one-시도 run's outcome: it wrote nothing, so its tables keep their data versions and the done
+/// check passes.
+const ONE_SIDO_OUTCOME: &str = "skipped";
 const FOLD_OUTPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_OUTPUT;
 const FOLD_SUMMARY: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_SUMMARY;
 const REVIEW_INPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_INPUT;
@@ -98,10 +95,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
 
 /// The pairing (`legal_dong_pair`), the crosswalk, and the steward lists the pairing writes.
 async fn pairing(work: &Path) -> anyhow::Result<()> {
-    let rules = Rules {
-        script: PathBuf::from(lane_env("PAIRING_RULES")?),
-        contract: work.join("vworld-parcel-source-objects.json"),
-    };
+    let contract_file = work.join("vworld-parcel-source-objects.json");
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let Some(snapshot_head) = main_head(&catalog, SNAPSHOT_TABLE).await? else {
         pipes::not_ready(SNAPSHOT_TABLE.as_str());
@@ -118,29 +112,27 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
     };
     let official = main_head(&catalog, HISTORY_TABLE).await?.is_some();
     std::fs::write(
-        &rules.contract,
+        &contract_file,
         serde_json::to_vec(&source_contract_read().await?)?,
     )
-    .with_context(|| format!("cannot write {}", rules.contract.display()))?;
+    .with_context(|| format!("cannot write {}", contract_file.display()))?;
 
-    // The pairing (`legal_dong_pair`): the publisher reads, the rules plan, the publisher appends
-    // and reads the table back, the rules write the outputs from it.
+    // The pairing (`legal_dong_pair`): the publisher reads the tables, judges, appends, reads the
+    // table back and writes the outputs from it.
     let out = made(work.join("legal-dong"))?;
     let pair = made(out.join("pairing"))?;
-    let file = |name: &str| out.join(name).into_os_string();
+    let decisions = out.join("steward-decisions.json");
     publisher(
         "export-legal-dong-steward-decisions",
         &[(
             foundation_shared_kernel::settings::names::LEGAL_DONG_STEWARD_DECISIONS_OUTPUT,
-            file("steward-decisions.json"),
+            decisions.clone().into(),
         )],
     )?;
     let date = day.format("%Y-%m-%d").to_string();
-    publisher(
-        "export-legal-dong-pairing-inputs",
-        &[
+    let run_env = |phase: Option<&str>| -> Vec<(&str, OsString)> {
+        let mut env: Vec<(&str, OsString)> = vec![
             (PAIRING_DIR, pair.clone().into()),
-            (PAIRING_PHASE, "tables".into()),
             (
                 foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SNAPSHOT_DATE,
                 date.clone().into(),
@@ -153,98 +145,53 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
                 foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_OFFICIAL_HISTORY,
                 (if official { "1" } else { "0" }).into(),
             ),
-        ],
-    )?;
-    rules.run(&["parcel-requests".into(), pair.clone().into()])?;
-    // An attended run of one 시도 (its run config, sido_partitions.RunScope) is a shadow: both rules judge, nothing is written.
+            (
+                foundation_shared_kernel::settings::names::LEGAL_DONG_STEWARD_DECISIONS_OUTPUT,
+                decisions.clone().into(),
+            ),
+            (SOURCE_CONTRACT_ENV, contract_file.clone().into()),
+        ];
+        env.extend(phase.map(|phase| (PAIRING_PHASE, phase.into())));
+        env
+    };
+    publisher("export-legal-dong-pairing-inputs", &run_env(Some("tables")))?;
+    // An attended run of one 시도 (its run config, sido_partitions.RunScope) judges that 시도's parcels and writes nothing.
     let sido = settings::one(&format!("{PREFIX}_SIDO"))?;
-    if let Some(sido) = &sido {
+    if let Some(sido) = sido {
         ensure!(
             sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
             "{PREFIX}_SIDO is a 시도 code of two digits, not {sido:?}"
         );
+        let mut env = run_env(Some("validate"));
+        env.push((PAIRING_SIDO, sido.clone().into()));
+        publisher("export-legal-dong-pairing-inputs", &env)?;
+        let judged = read_json(&pair.join(VALIDATE_FILE))?;
+        let summary = json!({"one_sido": judged});
+        println!("lineage-stewardship-summary-json {summary}");
+        pipes::outcome(ONE_SIDO_OUTCOME, Some(&summary));
+        return Ok(());
     }
-    let mut parcels_env = vec![
-        (PAIRING_DIR, pair.clone().into()),
-        (PAIRING_PHASE, "parcels".into()),
-    ];
-    parcels_env.extend(sido.iter().map(|sido| (PAIRING_SIDO, sido.into())));
-    publisher("export-legal-dong-pairing-inputs", &parcels_env)?;
-    let snapshot: Vec<OsString> = vec![
-        "--snapshot-date".into(),
-        date.clone().into(),
-        "--table-source-record-id".into(),
-        record.clone().into(),
-    ];
-    let mut plan = snapshot.clone();
-    plan.extend(["--jibun-evidence", "editions"].map(OsString::from));
-    if official {
-        plan.extend(["--official-history-table", HISTORY_TABLE.as_str()].map(OsString::from));
-    }
-    plan.extend([
-        "--steward-decision-export".into(),
-        file("steward-decisions.json"),
-        "--inputs".into(),
-        pair.clone().into(),
-    ]);
-    if let Some(sido) = sido {
-        plan.extend([
-            "--validate-only".into(),
-            "--summary-output".into(),
-            pair.join(PYTHON_VALIDATE_FILE).into_os_string(),
-        ]);
-        let judged = rules.run(&plan);
-        remove_parcel_files(&pair)?;
-        judged?;
-        return shadow(
-            &pair,
-            &sido,
-            &record,
-            official,
-            &file("steward-decisions.json"),
-            &rules.contract,
-        );
-    }
-    let planned = rules.run(&plan);
-    // The parcel files are not kept past the rules that read them.
-    remove_parcel_files(&pair)?;
-    planned?;
-    publisher(
-        "append-legal-dong-code-changes",
-        &[(PAIRING_DIR, pair.clone().into())],
-    )?;
+    publisher("append-legal-dong-code-changes", &run_env(None))?;
     let appended = read_json(&pair.join(APPENDED_FILE))?;
-    let mut outputs = snapshot;
-    outputs.extend(["--inputs".into(), pair.into(), "--emit-appended".into()]);
-    for (flag, name) in [
-        ("--projection-output", "projection.json"),
-        ("--review-output", "steward-review.json"),
-        ("--review-handoff-output", "review-handoff.json"),
-        ("--steward-fold-summary-output", "steward-fold.json"),
-        ("--summary-output", "pairs-summary.json"),
-    ] {
-        outputs.extend([flag.into(), file(name)]);
-    }
-    rules.run(&outputs)?;
     let crosswalk =
-        write_crosswalk(&catalog, &out, &read_json(&out.join("projection.json"))?).await?;
-    let pairs = read_json(&out.join("pairs-summary.json"))?;
+        write_crosswalk(&catalog, &out, &read_json(&pair.join(PROJECTION_FILE))?).await?;
+    let pairs = read_json(&pair.join(SUMMARY_FILE))?;
     // The database decisions the run recorded are done; the review list is what the steward reads.
-    let steward_fold = read_json(&out.join("steward-fold.json"))?;
+    let steward_fold = read_json(&pair.join(STEWARD_FOLD_FILE))?;
     if !steward_fold["decision_ids"]
         .as_array()
-        .context("steward-fold.json names no decision_ids")?
+        .context("the steward fold names no decision_ids")?
         .is_empty()
     {
         publisher(
             "record-lineage-steward-folds",
-            &[(FOLD_SUMMARY, file("steward-fold.json"))],
+            &[(FOLD_SUMMARY, pair.join(STEWARD_FOLD_FILE).into())],
         )?;
     }
     publisher(
         "load-lineage-review-items",
         &[
-            (REVIEW_INPUT, file("review-handoff.json")),
+            (REVIEW_INPUT, pair.join(REVIEW_HANDOFF_FILE).into()),
             (REVIEW_CONFIRM, "true".into()),
         ],
     )?;
@@ -280,66 +227,6 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
             )),
         );
     }
-    Ok(())
-}
-
-/// A shadow run's second half (SSOT 25): the Rust rules judge the same work folder the Python rules
-/// just judged (`validate`, one 시도's parcels), and the run reports where the two differ as the shadow
-/// gate's check. Nothing is written: the run's tables keep their data versions, and its 시도 tag
-/// settles nothing.
-fn shadow(
-    pair: &Path,
-    sido: &str,
-    record: &str,
-    official: bool,
-    decisions: &OsString,
-    contract: &Path,
-) -> anyhow::Result<()> {
-    publisher(
-        "export-legal-dong-pairing-inputs",
-        &[
-            (PAIRING_DIR, pair.into()),
-            (PAIRING_PHASE, "validate".into()),
-            (PAIRING_SIDO, sido.into()),
-            (
-                foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SOURCE_RECORD_ID,
-                record.into(),
-            ),
-            (
-                foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_OFFICIAL_HISTORY,
-                (if official { "1" } else { "0" }).into(),
-            ),
-            (
-                foundation_shared_kernel::settings::names::LEGAL_DONG_STEWARD_DECISIONS_OUTPUT,
-                decisions.clone(),
-            ),
-            (SOURCE_CONTRACT_ENV, contract.into()),
-        ],
-    )?;
-    let shadow = read_json(&pair.join(SHADOW_FILE))?;
-    let differences = shadow["differences"]
-        .as_array()
-        .context("the shadow has no Python summary to compare")?;
-    let bound = acceptance_gates::threshold(SHADOW_GATE, "differences")?;
-    pipes::gate_verdict(
-        SHADOW_GATE,
-        CHANGE_TABLE.as_str(),
-        bound.admits(differences.len() as f64),
-        [
-            ("sido".to_owned(), json!(sido)),
-            ("python pairs".to_owned(), shadow["python_pairs"].clone()),
-            ("rust pairs".to_owned(), shadow["rust_pairs"].clone()),
-            ("differences".to_owned(), json!(differences.len())),
-            ("bound".to_owned(), json!(bound.to_string())),
-            (
-                "sample".to_owned(),
-                json!(differences.iter().take(SHADOW_SAMPLES).collect::<Vec<_>>()),
-            ),
-        ],
-    )?;
-    let summary = json!({"shadow": shadow});
-    println!("lineage-stewardship-summary-json {summary}");
-    pipes::outcome(SHADOW_OUTCOME, Some(&summary));
     Ok(())
 }
 
@@ -511,25 +398,6 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The pairing's rules: the Python module, run with the source contract this run read.
-struct Rules {
-    script: PathBuf,
-    contract: PathBuf,
-}
-
-impl Rules {
-    fn run(&self, args: &[OsString]) -> anyhow::Result<()> {
-        let mut command = Command::new("python3");
-        // As the host: `-I` would drop the script's own folder, where its modules are, from the path.
-        command
-            .args(["-E", "-s"])
-            .arg(&self.script)
-            .args(args)
-            .env(SOURCE_CONTRACT_ENV, &self.contract);
-        child(command, "the legal-dong pairing rules")
-    }
-}
-
 /// The running publisher's `subcommand`, with `env` over this run's environment.
 pub(crate) fn publisher(subcommand: &str, env: &[(&str, OsString)]) -> anyhow::Result<()> {
     let mut command =
@@ -605,24 +473,6 @@ pub(crate) fn read_json(path: &Path) -> anyhow::Result<Value> {
         &std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?,
     )
     .with_context(|| format!("{} is not JSON", path.display()))
-}
-
-/// Removes the rules' parcel files (`parcels-*.jsonl`) from `pair`.
-fn remove_parcel_files(pair: &Path) -> anyhow::Result<()> {
-    for entry in
-        std::fs::read_dir(pair).with_context(|| format!("cannot list {}", pair.display()))?
-    {
-        let path = entry?.path();
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("");
-        if name.starts_with("parcels-") && name.ends_with(".jsonl") {
-            std::fs::remove_file(&path)
-                .with_context(|| format!("cannot remove {}", path.display()))?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
