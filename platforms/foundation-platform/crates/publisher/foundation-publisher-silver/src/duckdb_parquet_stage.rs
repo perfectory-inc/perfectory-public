@@ -372,8 +372,9 @@ pub const LAKEHOUSE_ACCESS: &str = "READ_ONLY";
 /// Root ADR-0656, the exception to ADR-0559 §4 and ADR-0560 §2. A current table (`<table>__current`) is a read
 /// model no reader takes summary properties from, and its `DELETE` of the rows a commit replaced is
 /// what iceberg-rust cannot write (its transactions append, 0.11.0): `DuckDB`'s `DELETE` and
-/// `INSERT` write it, and the publisher still commits every versioned table.
-pub const CURRENT_TABLE_ACCESS: &str = "READ_WRITE";
+/// `INSERT` write it, and the publisher still commits every versioned table. Not `READ_WRITE`: duckdb-iceberg's
+/// `ATTACH` refuses every access option but `read_only` (`iceberg_attach.cpp`; first AWS run, 2026-12-17).
+pub const CURRENT_TABLE_ACCESS: &str = "READ_ONLY false";
 
 /// How httpfs widens the wait between two R2 requests: it doubles, as ADR-0102's reads do
 /// (`R2ReadPolicy::delay` in foundation-outbox, Spark's `S3FileIO`).
