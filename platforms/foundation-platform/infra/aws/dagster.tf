@@ -143,7 +143,7 @@ resource "aws_db_instance" "platform" {
   # A change here is a reviewed PR whose merge is its moment (root ADR-0627), not the next maintenance window: a
   # new class restarts the database for minutes, so its PR is merged when no run is in progress (root ADR-0630 §8).
   apply_immediately          = true
-  multi_az                   = false
+  multi_az                   = local.database.multi_az
   backup_retention_period    = local.database.backup_retention_days
   copy_tags_to_snapshot      = true
   auto_minor_version_upgrade = true

@@ -18,8 +18,10 @@
   "at_launch": {
     "catalog.desired_count": 2,
     "authz.desired_count": 2,
+    "authz.cpu": 512,
+    "authz.memory": 1024,
     "databases.instance.multi_az": true,
-    "reason": "This catalog's launch checklist, one place: the values that change at launch, in one PR through the CI apply path. Until then one Lakekeeper task and one OpenFGA task (owner 2026-12-02) and a Single-AZ instance with automated backups and point-in-time restore (owner 2026-11-27). Back to two tasks each with Multi-AZ, so a task can die or roll and the database fail over without a gap (T14, T16; root ADR-0624 §8 and its 2026-12-02 W120 note). A test keeps every value here different from the current one, so the list stays the list of what launch still changes."
+    "reason": "This catalog's launch checklist, one place: the values that change at launch, in one PR through the CI apply path. Until then one Lakekeeper task and one OpenFGA task (owner 2026-12-02) and a Single-AZ instance with automated backups and point-in-time restore (owner 2026-11-27). Back to two tasks each with Multi-AZ, so a task can die or roll and the database fail over without a gap (T14, T16; root ADR-0624 §8 and its 2026-12-02 W120 note). The two OpenFGA tasks are 0.5 vCPU and 1 GB each (coordinator 2026-12-18, AWS under 500 USD a month after launch): together the price of today's one task of 1 vCPU and 2 GB, so the second copy costs nothing. Measured 2026-12-17..18 the one task peaked at 81 % of 1 vCPU (0.81 vCPU, while lanes ran) and 10 % of 2 GB; split over two tasks that is about 81 % of each one's 0.5 vCPU, so the upgrade canary and T13 (50 concurrent) at that size are the condition, and 1 vCPU each stays the fallback. A test keeps every value here different from the current one, so the list stays the list of what launch still changes."
   },
   "catalog": {
     "desired_count": 1,
