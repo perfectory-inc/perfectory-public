@@ -84,3 +84,12 @@ Worker gradual deployments + 버전별 지표. 공통 보장만 가져온다: **
   모니터의 표본 읽기와 `startGateway` 로 띄운 Miniflare 시험이 맡는다.
 - 이 PR 이 `r2-connections.contract.json` 을 바꾸므로 병합 뒤 자동 배포가 by-PNU Worker 셋을 다시 올리며, 그때부터
   새 스모크가 적용된다.
+
+## 덧붙임 — 2026-12-18, 상시 탐침은 AWS 의 Lambda 에서(코디네이터)
+
+배포 사이의 상시 탐침은 호스트 타이머(2026-12-17 퇴역) → GitHub Actions cron(`edge-probe.yml`) 을 거쳐 AWS 플랫폼 계정의
+EventBridge Scheduler 일정 + Lambda(`platforms/foundation-platform/infra/aws/edge-probe.tf`)로 옮겼다. GitHub 일정 실행은 부하 때
+늦거나 빠지고, 감시 대상(Cloudflare) 밖에서 재는 것이 합성 감시의 표준이다. Lambda 는 바뀌지 않은 `by-pnu-edge-probe.py`
+를 묶어 돌리고, 게이트 표본은 자격 공급기의 읽기 전용 별칭(`by-pnu-smoke`)으로 받는다. 레인마다 지표 하나를 내고
+CloudWatch 경보가 바뀜을 판정해 경보 토픽(Chatbot → Slack)에 알린다: 저장한 열쇠·웹훅·판정 기억이 없다. 결정
+(사용자처럼 GET 두 번, 15분)은 그대로다.

@@ -134,6 +134,14 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
+  # EventBridge Scheduler by name, not whole: the schedules the stacks make under the managed names in the default
+  # group (the edge probe's, infra/aws edge-probe.tf, root ADR-0327).
+  statement {
+    sid       = "KeepTheSchedules"
+    actions   = ["scheduler:CreateSchedule", "scheduler:DeleteSchedule", "scheduler:GetSchedule", "scheduler:TagResource", "scheduler:UntagResource", "scheduler:UpdateSchedule"]
+    resources = [for name in local.ci.managed_names : "arn:aws:scheduler:${local.region}:${local.account}:schedule/default/${name}-*"]
+  }
+
   # Step Functions by name, not whole (the W128 L3 review): the state machines the stacks make under the managed names
   # (the production checks' launcher, infra/aws check.tf, root ADR-0648). Checking a definition has no resource.
   statement {
@@ -531,7 +539,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "apigateway.amazonaws.com", "restore-testing.backup.amazonaws.com", "states.amazonaws.com"]
+      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "apigateway.amazonaws.com", "restore-testing.backup.amazonaws.com", "scheduler.amazonaws.com", "states.amazonaws.com"]
     }
   }
   # An instance takes its role through an instance profile of the same managed names (the NAT instance's).
