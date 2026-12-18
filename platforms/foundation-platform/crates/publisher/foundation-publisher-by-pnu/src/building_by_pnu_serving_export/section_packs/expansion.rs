@@ -68,6 +68,11 @@ impl Probe {
         Some(Self { state, per_million })
     }
 
+    /// A probe of `state` at `per_million` PNUs a million: the served-against-Gold check's draw (`verify`).
+    pub(super) const fn at(state: SectionPacksState, per_million: u64) -> Self {
+        Self { state, per_million }
+    }
+
     /// Whether the scan keeps `pnu` for the probe: the same draw as gate (나)'s sample, at the
     /// probe's rate.
     pub(super) fn keeps(&self, pnu: &str) -> bool {
@@ -89,6 +94,45 @@ pub(super) async fn run(
     changed: Option<&BTreeSet<String>>,
     max_concurrency: usize,
 ) -> anyhow::Result<ExpansionProbe> {
+    let (outcome, differing) = compare(
+        probe,
+        store,
+        provenance,
+        renderer,
+        rows,
+        changed,
+        max_concurrency,
+    )
+    .await?;
+    let schemas = probe.state.servable_document_schema_versions(store.lane());
+    ensure!(
+        outcome.equal == outcome.compared,
+        "{} of {} sampled documents the change set does not name render other content under {} \
+         than the {schemas:?} documents they are served as (first: {differing:?}): the new version \
+         changes documents no Gold row change marks, so it does not expand the served ones. Carry \
+         the new field in the Gold rows it fills, or bake a whole generation \
+         (FOUNDATION_BY_PNU_BAKE_FORCE_FULL with a reason) (root ADR-0320)",
+        outcome.compared - outcome.equal,
+        outcome.compared,
+        outcome.document_schema_version
+    );
+    Ok(outcome)
+}
+
+/// The probe's documents (the rows it keeps that `changed` does not name), each rendered and held to
+/// its served answer: what it compared, and the first keys that differ.
+///
+/// # Errors
+/// A pack cannot be read, or a row has no key or place.
+pub(super) async fn compare(
+    probe: &Probe,
+    store: &ByPnuServingStore,
+    provenance: &PackProvenance,
+    renderer: &Renderer,
+    rows: &[JsonMap<String, JsonValue>],
+    changed: Option<&BTreeSet<String>>,
+    max_concurrency: usize,
+) -> anyhow::Result<(ExpansionProbe, Vec<String>)> {
     let lane = store.lane();
     let mut by_dong: BTreeMap<String, Vec<PackDocument>> = BTreeMap::new();
     for row in rows {
@@ -139,18 +183,7 @@ pub(super) async fn run(
     }
     differing.sort_unstable();
     differing.truncate(MAX_DIFFERING);
-    ensure!(
-        outcome.equal == outcome.compared,
-        "{} of {} sampled documents the change set does not name render other content under {} \
-         than the {schemas:?} documents they are served as (first: {differing:?}): the new version \
-         changes documents no Gold row change marks, so it does not expand the served ones. Carry \
-         the new field in the Gold rows it fills, or bake a whole generation \
-         (FOUNDATION_BY_PNU_BAKE_FORCE_FULL with a reason) (root ADR-0320)",
-        outcome.compared - outcome.equal,
-        outcome.compared,
-        outcome.document_schema_version
-    );
-    Ok(outcome)
+    Ok((outcome, differing))
 }
 
 /// One dong's probe documents against their served answers: how many were compared, and the

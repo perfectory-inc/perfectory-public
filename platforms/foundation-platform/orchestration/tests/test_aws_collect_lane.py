@@ -718,6 +718,11 @@ class TheLaneAsDeclared(unittest.TestCase):
                           "FOUNDATION_PLATFORM_BY_PNU_BAKE_PREFIXES": "30"})
         self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.BAKE_PREFIXES_TAG: ""}), {})
 
+    def test_an_attended_bake_verifies_the_sido_its_tag_names(self):
+        lane = {"env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE"}
+        self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.VERIFY_SIDO_TAG: " 99 "}),
+                         {"FOUNDATION_PLATFORM_BY_PNU_BAKE_VERIFY_SIDO": "99"})
+
     def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
         # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,
         # the rt_address_key macro among them, and no shared text, so another lane's change re-derives nothing here.

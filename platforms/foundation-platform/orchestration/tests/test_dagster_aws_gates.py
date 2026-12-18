@@ -294,6 +294,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                 elif spec.name == findings.FIRST_SIDO_HELD and lane["command"] == findings.COMMAND \
                         and "findings.first_sido = Some(" in bake:
                     continue
+                elif spec.name == findings.SERVED_MATCHES_GOLD and lane["command"] == findings.COMMAND \
+                        and "findings.served_vs_gold = Some(" in bake:
+                    continue
                 elif spec.name == findings.BASE_PINS_HELD and lane["command"] == findings.VERSIONS_COMMAND \
                         and '"lost_base_pins"' in versions and "with_findings(" in versions:
                     continue

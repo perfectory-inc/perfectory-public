@@ -64,7 +64,7 @@ pub const fn summary_schema_version(lane: ByPnuLane) -> &'static str {
         ByPnuLane::Pack(_) => "foundation-platform.by_pnu_section_pack_export_summary.v1",
     }
 }
-const DEFAULT_MAX_CONCURRENCY: usize = 16;
+pub(super) const DEFAULT_MAX_CONCURRENCY: usize = 16;
 /// How many differing PNUs a refusal names.
 const MAX_DIFFERING: usize = 20;
 
@@ -602,7 +602,7 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
     Ok(())
 }
 
-fn snapshot_provenance(snapshot: &IcebergSnapshotManifestList) -> PackProvenance {
+pub(super) fn snapshot_provenance(snapshot: &IcebergSnapshotManifestList) -> PackProvenance {
     PackProvenance {
         table: snapshot.table_name.clone(),
         iceberg_snapshot_id: snapshot.snapshot_id.to_string(),
@@ -613,7 +613,7 @@ fn snapshot_provenance(snapshot: &IcebergSnapshotManifestList) -> PackProvenance
 
 /// The kept rows, the rows the whole snapshot holds (position deletes applied), and what the scan
 /// read.
-async fn scan(
+pub(super) async fn scan(
     config: &BakeConfig,
     pass: Pass,
     renderer: &Renderer,
@@ -785,7 +785,7 @@ impl Plan {
 }
 
 /// The `section_packs` block of the live manifest.
-async fn served_state(
+pub(super) async fn served_state(
     lane: ByPnuLane,
     store: &ByPnuServingStore,
 ) -> anyhow::Result<Option<SectionPacksState>> {

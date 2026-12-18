@@ -90,6 +90,22 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertEqual(findings.results(key, {findings.SUMMARY_KEY: {"heads_warmed": 0, "heads_unwarmed": 0}})[0].check_name,
                          findings.HEADS_WARM, "a run that is no first 시도 judges it not")
 
+    def test_a_verified_sido_whose_served_sample_differs_from_its_gold_warns(self):
+        # The launch check (thread 6, 2026-12-19): a 시도's Gold sample held to the packs and the live hostname.
+        findings, key = self.findings, self.key
+        verified = {"prefix": "99", "gold_snapshot": "900", "compared": 200, "equal": 200, "live_asked": 200,
+                    "live_answered": 200, "live_drifted": 0, "live_failed": 0, "differing": [], "held": True}
+        [result] = findings.results(key, {findings.SUMMARY_KEY: {"served_vs_gold": verified}})
+        self.assertEqual((result.check_name, result.passed, result.severity.value),
+                         (findings.SERVED_MATCHES_GOLD, True, "WARN"))
+        self.assertEqual((result.metadata["compared"].value, result.metadata["differing"].value), (200, "none"))
+        [refused] = findings.results(key, {findings.SUMMARY_KEY: {"served_vs_gold": {
+            **verified, "live_drifted": 1, "differing": ["9999900000100000000"], "held": False}}})
+        self.assertFalse(refused.passed)
+        self.assertEqual(refused.metadata["differing"].value, "9999900000100000000")
+        self.assertEqual(self.judged({"heads_warmed": 0, "heads_unwarmed": 0}), (True, "WARN"),
+                         "a run that names no 시도 judges it not")
+
     def test_a_versions_build_whose_inputs_lost_its_base_pins_warns(self):
         findings, key, reported = self.findings, dagster.AssetKey(["iceberg", "gold", "x"]), self.reported
         self.assertEqual([spec.name for spec in findings.specs(key, findings.VERSIONS_COMMAND)], [findings.BASE_PINS_HELD])

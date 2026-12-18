@@ -25,7 +25,10 @@
 //!   `lane_follow_gate.py`;
 //! - an attended run may bake a full generation's first shards alone (`PREFIXES`, one 시도's PNU
 //!   prefix) and publish nothing: its documents are read and compared before the rest is baked, and
-//!   the next run resumes the same generation with every other shard (`plan::cover`).
+//!   the next run resumes the same generation with every other shard (`plan::cover`);
+//! - an attended run may name a 시도 to verify (`VERIFY_SIDO`): after its bake, a sample of that
+//!   시도's Gold rows is held to the served packs and the live hostname
+//!   (`verify-<lane>-served-against-gold`), the `served_matches_gold` check's finding.
 //!
 //! Every lane bakes a table of appended row versions: the parcel and building lanes their profiles,
 //! each contract lane its `gold_table`.
@@ -122,6 +125,10 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     };
     let (mut takeover, mut rebuilt_under) = (None, None);
     let word = bake.run(&mut findings, &mut takeover, &mut rebuilt_under)?;
+    // An attended run that names a 시도 holds a sample of its Gold rows to what is served, the launch check.
+    if let Some(sido) = settings::one(&format!("{PREFIX}_VERIFY_SIDO"))? {
+        findings.served_vs_gold = Some(bake.verify(&sido)?);
+    }
     // The Gold head it read and what the served packs reflect at its end: the shared check
     // served_current fails when a run left them apart (orchestration/dagster/aws/findings.py, W134).
     // A takeover's switch: what it compared, kept with the run (root ADR-0564 §6-5).
@@ -789,6 +796,25 @@ impl Lane {
             findings.heads_unwarmed = warmed["heads_unwarmed"].as_u64();
         }
         Ok(())
+    }
+
+    /// `verify-<lane>-served-against-gold` of the 시도 `sido`: its report, whatever it found. The
+    /// `served_matches_gold` check judges it; a run that wrote no report failed for another reason.
+    fn verify(&self, sido: &str) -> anyhow::Result<pipes::ServedVsGold> {
+        let report = self.work.join("served-vs-gold.json");
+        let subcommand = format!("verify-{}-served-against-gold", self.lane.name());
+        let env = [
+            (self.env("PNU_PREFIX"), sido.into()),
+            (self.env("VERIFY_REPORT_PATH"), report.clone().into()),
+        ];
+        let code = self.child(&subcommand, &env, &self.work.join("verify.log"))?;
+        print_tail(
+            &self.work.join("verify.log"),
+            if code == 0 { 3 } else { 20 },
+        );
+        let bytes = std::fs::read(&report)
+            .with_context(|| format!("{subcommand} wrote no report (exit {code})"))?;
+        Ok(serde_json::from_slice(&bytes)?)
     }
 
     /// The lane's superseded generations, retired as the host's `all` run did after its lanes.

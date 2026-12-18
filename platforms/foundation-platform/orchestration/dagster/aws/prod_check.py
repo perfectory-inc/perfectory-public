@@ -35,7 +35,9 @@ artifact, where a worker reads them with gh.
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
   job (CODE_VERSION_TAG: a new version is built the day it lands, the same one not twice; a failed run is retried, up to
   checks.launch.whole_per_day), never retries and is failed at the
-  time its cost allows (`dagster/max_runtime`). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
+  time its cost allows (`dagster/max_runtime`). `verify_sido` (two digits) asks a by-PNU bake to hold that 시도's Gold
+  sample to what it serves after it bakes (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). Every run
+  carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
   lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
   lane (owner 2026-12-17), no other write.
 - instigators (coordinator 2026-12-18): Dagster's schedules and sensors that can start a run, by their nature, not by a
@@ -497,6 +499,9 @@ def launch_run(args, context):
     approved = args.get("approved", False)
     if not isinstance(approved, bool):
         raise Refused("approved is true or false")
+    verify = args.get("verify_sido")
+    if verify is not None and (not isinstance(verify, str) or not SIDO.match(verify)):
+        raise Refused("verify_sido is one 시도's two digits")
     job = f"{lane}_job"
     url = webserver(context)
     going = runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url)
@@ -545,6 +550,8 @@ def launch_run(args, context):
         tags["dagster/max_retries"] = "0"
     if approved:
         tags[collect_lane.APPROVED_TAG] = reason.strip()
+    if verify is not None:
+        tags[collect_lane.VERIFY_SIDO_TAG] = verify
     params = {"selector": {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"],
                            "jobName": job},
               "runConfigData": config,
@@ -935,7 +942,7 @@ CHECKS = {
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
-    "launch-run": (launch_run, ("lane", "sido", "reason", "approved")),
+    "launch-run": (launch_run, ("lane", "sido", "reason", "approved", "verify_sido")),
     "instigators": (instigators, ("action",)),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),

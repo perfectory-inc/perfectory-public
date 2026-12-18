@@ -522,6 +522,34 @@ pub struct Findings {
     /// `served_edition_current` check judges it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edition_lag: Option<EditionLag>,
+    /// What a run that names a 시도 to verify found when it held a sample of that 시도's Gold rows to what is
+    /// served; none from every other run. The `served_matches_gold` check judges it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub served_vs_gold: Option<ServedVsGold>,
+}
+
+/// A sample of one 시도's current Gold rows, at the snapshot the served packs reflect, rendered as the bake renders
+/// them and held to the document the lane's packs serve and to the live hostname's answer
+/// (`verify-<lane>-served-against-gold`).
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ServedVsGold {
+    /// The PNU prefix the sample was drawn from.
+    pub prefix: String,
+    /// The Gold snapshot the rows were read at.
+    pub gold_snapshot: String,
+    /// Rendered documents held to the served packs, and how many of them the packs serve with the same content.
+    pub compared: u64,
+    pub equal: u64,
+    /// Keys the live hostname was asked for, how many answered, and the keys whose answer differs from the packs.
+    pub live_asked: u64,
+    pub live_answered: u64,
+    pub live_drifted: u64,
+    /// Requests that failed (a 5xx, a timeout, a 404 for a served document).
+    pub live_failed: u64,
+    /// The first keys that differ, of either comparison.
+    pub differing: Vec<String>,
+    /// Whether every sampled document is served as Gold renders it, live included.
+    pub held: bool,
 }
 
 /// The served parcel edition against the newest edition the contract and its accepted objects hold: how long the

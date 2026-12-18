@@ -10,6 +10,7 @@
 //! | `inspect-building-by-pnu-section-packs`          | one PNU's fragments and answer          |
 //! | `check-building-gateway-version-health`          | one canary step's verdict, from analytics |
 //! | `monitor-building-by-pnu-serving`                | the hourly synthetic read of the live host |
+//! | `verify-building-served-against-gold`            | one 시도's Gold sample = packs = live host |
 //! | `retire-building-superseded-pack-generations`    | deletes generations replaced a week ago |
 //!
 //! Each command exists for every lane, with the lane's name in place of `building`
@@ -37,6 +38,7 @@ mod read;
 mod retire;
 pub mod sections;
 mod takeover;
+mod verify;
 pub use takeover::{compare_documents, takeover_report, BasinReader};
 pub mod warm;
 
@@ -58,6 +60,7 @@ pub enum PackCommandKind {
     Inspect,
     CheckVersionHealth,
     Monitor,
+    VerifyAgainstGold,
     /// `show-<lane>-by-pnu-serving-state`, for the lanes `main` does not name itself.
     ShowState,
     Retire,
@@ -71,7 +74,7 @@ pub struct PackCommand {
 }
 
 /// Each kind's name around the lane's: `<verb><lane><object>`.
-const KINDS: [(&str, &str, PackCommandKind); 10] = [
+const KINDS: [(&str, &str, PackCommandKind); 11] = [
     ("plan-", "-by-pnu-pack-shards", PackCommandKind::PlanShards),
     ("export-", "-by-pnu-section-packs", PackCommandKind::Export),
     (
@@ -100,6 +103,11 @@ const KINDS: [(&str, &str, PackCommandKind); 10] = [
         PackCommandKind::CheckVersionHealth,
     ),
     ("monitor-", "-by-pnu-serving", PackCommandKind::Monitor),
+    (
+        "verify-",
+        "-served-against-gold",
+        PackCommandKind::VerifyAgainstGold,
+    ),
     ("show-", "-by-pnu-serving-state", PackCommandKind::ShowState),
     (
         "retire-",
@@ -160,6 +168,7 @@ impl PackCommand {
             PackCommandKind::Inspect => inspect::run(lane).await,
             PackCommandKind::CheckVersionHealth => health::run(lane).await,
             PackCommandKind::Monitor => monitor::run(lane).await,
+            PackCommandKind::VerifyAgainstGold => verify::run(lane).await,
             PackCommandKind::ShowState => crate::by_pnu_serving_state::run(lane).await,
             PackCommandKind::Retire => retire::run(lane).await,
         }

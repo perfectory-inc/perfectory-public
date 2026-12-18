@@ -1073,14 +1073,18 @@ FULL_BAKE_REASON_TAG = "perfectory-platform/full-bake-reason"
 # of a lane taken over, one 시도 before every other (W129, coordinator 2026-12-16). The run bakes those shards of the new
 # generation and publishes nothing; a run without the tag bakes the rest into the same generation and publishes it.
 BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
+# The 시도 an attended bake verifies after it bakes (two digits): a sample of its Gold rows held to the served packs and
+# the live hostname, the served_matches_gold check (findings.py), the launch check of what a screen reads.
+VERIFY_SIDO_TAG = "perfectory-platform/verify-sido"
 APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval of a held load's run (code_change.held)
 
 
 def attended_environment(lane, tags):
-    """What an attended run's tags give the lane's command: the reason for a full bake and the prefixes it bakes first,
-    or nothing. The one 시도 a run narrows to is its config's (sido_partitions.RunScope)."""
+    """What an attended run's tags give the lane's command: the reason for a full bake, the prefixes it bakes first and
+    the 시도 it verifies, or nothing. The one 시도 a run narrows to is its config's (sido_partitions.RunScope)."""
     given = {"FORCE_FULL_REASON": (tags.get(FULL_BAKE_REASON_TAG) or "").strip(),
-             "PREFIXES": (tags.get(BAKE_PREFIXES_TAG) or "").strip()}
+             "PREFIXES": (tags.get(BAKE_PREFIXES_TAG) or "").strip(),
+             "VERIFY_SIDO": (tags.get(VERIFY_SIDO_TAG) or "").strip()}
     return {f"{lane['env_prefix']}_{name}": value for name, value in given.items() if value}
 
 

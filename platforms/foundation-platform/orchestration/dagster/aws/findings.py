@@ -31,7 +31,12 @@ it (root ADR-0490 §7). The host's readiness job raised it as FoundationParcelSe
 (2026-12-17); the parcel edition collector (`collect-vworld-parcel-edition`, a daily beat) reports `edition_lag` in its
 findings now, so no run is added for it. Promotion stays a reviewed change of `served_edition`.
 
-Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), only the versions command
+served_matches_gold: WARN when an attended run that named a 시도 to verify (collect_lane.VERIFY_SIDO_TAG, the launch
+check of what a screen reads) found a sampled document of that 시도 served otherwise than its Gold row renders, in the
+packs or on the live hostname, or none to compare. The bake reports `served_vs_gold` in its findings
+(verify-<lane>-served-against-gold), none from a run that names no 시도.
+
+Only the bake's command reports served_current, heads_warm, first_sido_held and served_matches_gold (COMMAND), only the versions command
 base_pins_held (VERSIONS_COMMAND) and only the edition collector served_edition_current (EDITION_COMMAND), so only their
 lanes declare them: a check no run of a lane could judge would
 stand there without a result (root ADR-0647, addendum 2026-12-11). A bake run that reports no Gold head (a waiting run)
@@ -50,7 +55,8 @@ BASE_PINS_HELD = "base_pins_held"
 HEADS_WARM = "heads_warm"
 FIRST_SIDO_HELD = "first_sido_held"
 SERVED_EDITION_CURRENT = "served_edition_current"
-CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_EDITION_CURRENT)
+SERVED_MATCHES_GOLD = "served_matches_gold"
+CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_EDITION_CURRENT, SERVED_MATCHES_GOLD)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
@@ -72,7 +78,10 @@ def specs(key, command):
             "(findings.py).")),
         AssetCheckSpec(FIRST_SIDO_HELD, asset=key, blocking=True, description=(
             "A takeover's first run, which bakes one 시도 alone, baked documents and withheld none; only then does the "
-            "next run bake the rest and publish (findings.py)."))] * (command == COMMAND) + [
+            "next run bake the rest and publish (findings.py).")),
+        AssetCheckSpec(SERVED_MATCHES_GOLD, asset=key, description=(
+            "A sample of the 시도 an attended run names is served, in the packs and on the live hostname, as its Gold "
+            "rows render (findings.py)."))] * (command == COMMAND) + [
         AssetCheckSpec(BASE_PINS_HELD, asset=key, description=(
             "The versions build's inputs still held the pins its base commit recorded (findings.py)."))] * (
         command == VERSIONS_COMMAND) + [
@@ -114,6 +123,17 @@ def results(key, summary):
             passed=lag.get("newest") == lag.get("served") or int(lag["unserved_days"]) <= int(lag["max_unserved_days"]),
             metadata={"served": str(lag.get("served")), "newest": str(lag.get("newest")),
                       "unserved days": int(lag["unserved_days"]), "bound days": int(lag["max_unserved_days"])}))
+    verified = found.get("served_vs_gold")
+    if isinstance(verified, dict):
+        results.append(AssetCheckResult(
+            check_name=SERVED_MATCHES_GOLD, asset_key=key, passed=bool(verified.get("held")),
+            severity=AssetCheckSeverity.WARN,
+            metadata={"prefix": str(verified.get("prefix")), "gold snapshot": str(verified.get("gold_snapshot")),
+                      "compared": int(verified.get("compared") or 0), "equal": int(verified.get("equal") or 0),
+                      "live asked": int(verified.get("live_asked") or 0),
+                      "live drifted": int(verified.get("live_drifted") or 0),
+                      "live failed": int(verified.get("live_failed") or 0),
+                      "differing": ", ".join(verified.get("differing") or []) or "none"}))
     lost = found.get("lost_base_pins")
     if isinstance(lost, dict):
         results.append(AssetCheckResult(check_name=BASE_PINS_HELD, asset_key=key, passed=not lost,

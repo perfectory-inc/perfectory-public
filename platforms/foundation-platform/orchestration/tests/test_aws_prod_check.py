@@ -488,6 +488,16 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertNotRegex(text.lower(), r"mutation|subscription")
         self.assertEqual(prod_check.LAUNCH_MUTATION.lower().count("mutation"), 1)
 
+    def test_launch_run_asks_a_bake_to_verify_the_sido_it_names(self):
+        # The launch check (thread 6, 2026-12-19): the run's tag the bake lane reads as VERIFY_SIDO.
+        _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28"})
+        self.assertIn({"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": "28"},
+                      sent[-1]["variables"]["params"]["executionMetadata"]["tags"])
+        for verify in ("2", "28,11", 28):
+            code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": verify})
+            self.assertEqual(code, prod_check.REFUSED, verify)
+            self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+
     def test_launch_run_runs_one_partition_of_a_partitioned_lane(self):
         platform = json.loads(json.dumps(CONTRACT))
         platform["checks"]["launch"]["lanes"]["lineage_stewardship"] = {"scope": "partition"}
