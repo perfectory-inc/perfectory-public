@@ -11,7 +11,8 @@
 //! band of its probability measured a precision whose Wilson low end reaches `precision_bar`
 //! (coordinator 2026-12-18: the band's measurement decides, not a probability per dataset);
 //! otherwise the candidates at or over `candidate_floor` are listed. Every row carries the precision
-//! its band measured, which the API serves.
+//! its band measured, or that the band is unmeasured (its two truths disagree, the training's
+//! `band_of`), which the API serves.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -27,6 +28,11 @@ pub const SCORED_GRADE: &str = "inferred_score";
 pub const LINKED: &str = "linked";
 /// A listed candidate's tier: the deal's best candidate's band did not.
 pub const CANDIDATE: &str = "candidate";
+/// A scored row's `place_accuracy_state`: its band measured the `place_accuracy` it carries.
+pub const MEASURED: &str = "measured";
+/// A scored row's `place_accuracy_state`: its band is unmeasured, so it carries no accuracy and is
+/// never linked.
+pub const UNMEASURED: &str = "unmeasured";
 /// The columns a level's SQL may read of the deal (`_l`) and of the candidate (`_r`): the names the
 /// models were trained on (Splink appends the side).
 const LEFT_COLUMNS: [&str; 6] = [
@@ -73,10 +79,10 @@ pub struct Band {
     pub low: f64,
     /// `p_max`.
     pub high: f64,
-    /// The measured precision, which the API serves.
-    pub precision: f64,
-    /// The low end of its 95% Wilson interval, which decides a link.
-    pub wilson_low: f64,
+    /// The measured precision, which the API serves; `None` for an unmeasured band.
+    pub precision: Option<f64>,
+    /// The low end of its 95% Wilson interval, which decides a link; `None` for an unmeasured band.
+    pub wilson_low: Option<f64>,
 }
 
 /// `place_inference` as the scoring reads it.
@@ -191,10 +197,22 @@ fn model_of(dataset: &str, model: &Value, bands: &Value) -> anyhow::Result<Model
             number(&band["p_min"], "p_min")?,
             number(&band["p_max"], "p_max")?,
         );
-        let precision = number(&band["precision"], "precision")?;
-        let wilson_low = number(&band["precision_wilson_low"], "precision_wilson_low")?;
+        let measured = |what: &str| -> anyhow::Result<Option<f64>> {
+            match &band[what] {
+                Value::Null => Ok(None),
+                value => number(value, what).map(Some),
+            }
+        };
+        let (precision, wilson_low) = (measured("precision")?, measured("precision_wilson_low")?);
+        let whole = match (precision, wilson_low) {
+            (None, None) => true,
+            (Some(precision), Some(wilson_low)) => {
+                (0.0..=precision).contains(&wilson_low) && precision <= 1.0
+            }
+            _ => false,
+        };
         ensure!(
-            low < high && (0.0..=precision).contains(&wilson_low) && precision <= 1.0,
+            low < high && whole,
             "{dataset}: the band {band} is not a band"
         );
         ranges.push(Band {
@@ -451,16 +469,15 @@ fn comparison_sql(levels: &[Level]) -> String {
 
 /// A band's measurement (`what`) for the probability `s._p`, from its dataset's bands (NULL outside
 /// them).
-fn band_sql(bands: &[Band], what: fn(&Band) -> f64) -> String {
+fn band_sql(bands: &[Band], what: fn(&Band) -> Option<f64>) -> String {
     let mut sql = String::from("CASE");
     for band in bands {
         let below = if band.high >= 1.0 { "<=" } else { "<" };
+        let value = what(band).map_or_else(|| "NULL::DOUBLE".to_owned(), |v| format!("{v:?}"));
         let _ = write!(
             sql,
-            " WHEN s._p >= {:?} AND s._p {below} {:?} THEN {:?}",
-            band.low,
-            band.high,
-            what(band)
+            " WHEN s._p >= {:?} AND s._p {below} {:?} THEN {value}",
+            band.low, band.high
         );
     }
     sql.push_str(" END");
@@ -508,7 +525,8 @@ pub fn pairs_sql() -> String {
 /// One dataset's scored rows, as one `SELECT` over `masked` (that dataset's deals) and
 /// `score_candidates`: a row per (deal, parcel), the candidate of the higher probability where two
 /// name one parcel: `row_id`, `pnu`, `place_lots` (a bundle's parcels, else NULL),
-/// `place_identity_grade`, `place_tier`, `place_accuracy`, `place_area_as_of`, `place_zone_as_of`, `_p`.
+/// `place_identity_grade`, `place_tier`, `place_accuracy`, `place_accuracy_state`, `place_area_as_of`,
+/// `place_zone_as_of`, `_p`.
 #[must_use]
 pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
     let weight = model
@@ -549,7 +567,9 @@ unnested AS (SELECT *, unnest(lots) AS pnu FROM kept)
 SELECT row_id, pnu, CASE WHEN len(lots) > 1 THEN lots END AS place_lots,
        '{SCORED_GRADE}' AS place_identity_grade,
        CASE WHEN _linked THEN '{LINKED}' ELSE '{CANDIDATE}' END AS place_tier,
-       _accuracy AS place_accuracy, area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of, _p
+       _accuracy AS place_accuracy,
+       CASE WHEN _accuracy IS NULL THEN '{UNMEASURED}' ELSE '{MEASURED}' END AS place_accuracy_state,
+       area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of, _p
 FROM unnested
 QUALIFY row_number() OVER (PARTITION BY row_id, pnu ORDER BY _p DESC, candidate) = 1",
         floor = scoring.min_pair_weight,
@@ -580,7 +600,7 @@ mod tests {
                 .iter()
                 .map(|b| (b.low, b.high, b.precision))
                 .collect::<Vec<_>>(),
-            vec![(0.05, 0.9, 0.4), (0.9, 1.0, 0.995)]
+            vec![(0.05, 0.9, Some(0.4)), (0.9, 1.0, Some(0.995))]
         );
         Ok(())
     }
@@ -602,5 +622,17 @@ mod tests {
         let mut contract = inference(true);
         contract["accuracy"] = json!({});
         assert!(scoring(&contract).is_err());
+    }
+
+    #[test]
+    fn an_unmeasured_band_carries_no_accuracy_and_half_a_measurement_is_refused(
+    ) -> anyhow::Result<()> {
+        let mut contract = inference(true);
+        contract["accuracy"][INDUSTRIAL][0]["precision"] = Value::Null;
+        assert!(scoring(&contract).is_err());
+        contract["accuracy"][INDUSTRIAL][0]["precision_wilson_low"] = Value::Null;
+        let top = scoring(&contract)?.models[INDUSTRIAL].bands[1];
+        assert_eq!((top.precision, top.wilson_low), (None, None));
+        Ok(())
     }
 }

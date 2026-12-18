@@ -15,6 +15,7 @@ import {
   LINKED_TIER,
   lotOfPnu,
   type RealTransaction,
+  UNMEASURED,
 } from "@/lib/api/real-transaction";
 import { formatAreaM2 } from "@/lib/listings/format";
 
@@ -141,13 +142,15 @@ export function ParcelComparablesCard({ data }: { data: RealTransaction }) {
 
 /**
  * A scored masked lot says its tier and the accuracy its band measured: 추정 · 정확도 N% when linked,
- * 후보 · 정확도 N% when this parcel is one of its candidates (root ADR-0662); any other inferred link
- * says 추정 (root ADR-0351).
+ * 후보 · 정확도 N% when this parcel is one of its candidates, 후보 · 정확도 미측정 when its band is
+ * unmeasured (root ADR-0662); any other inferred link says 추정 (root ADR-0351).
  */
 function inferredBadge(t: T, deal: Deal | Comparable): string | null {
   const percent = accuracyPercent(deal.place_accuracy);
-  if (deal.place_tier === CANDIDATE_TIER)
+  if (deal.place_tier === CANDIDATE_TIER) {
+    if (deal.place_accuracy_state === UNMEASURED) return t("candidateUnmeasured");
     return percent == null ? t("candidate") : t("candidateAccuracy", { percent });
+  }
   if (deal.place_tier === LINKED_TIER && percent != null) return t("inferredAccuracy", { percent });
   return isInferred(deal.place_identity_grade) ? t("inferred") : null;
 }

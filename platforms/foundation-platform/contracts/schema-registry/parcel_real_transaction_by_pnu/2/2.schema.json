@@ -196,9 +196,16 @@
                 ]
               },
               "place_accuracy": {
-                "description": "For a scored deal: the precision the band of its probability measured (0..1), which the screen shows as 정확도 N%.",
+                "description": "For a scored deal whose band is measured: the precision that band measured (0..1), which the screen shows as 정확도 N%; null otherwise.",
                 "type": [
                   "number",
+                  "null"
+                ]
+              },
+              "place_accuracy_state": {
+                "description": "For a scored deal: measured when its band's two independent truths agree (Wilson intervals overlap) or both reach the contract's precision_bar, and place_accuracy is the lower Wilson low's precision; unmeasured otherwise, which the screen shows as 정확도 미측정 instead of a number and which is never linked (root ADR-0662 addendum). Null for a deal not scored.",
+                "type": [
+                  "string",
                   "null"
                 ]
               },
@@ -312,9 +319,16 @@
                 ]
               },
               "place_accuracy": {
-                "description": "For a scored deal: the precision the band of its probability measured (0..1), which the screen shows as 정확도 N%.",
+                "description": "For a scored deal whose band is measured: the precision that band measured (0..1), which the screen shows as 정확도 N%; null otherwise.",
                 "type": [
                   "number",
+                  "null"
+                ]
+              },
+              "place_accuracy_state": {
+                "description": "For a scored deal: measured when its band's two independent truths agree (Wilson intervals overlap) or both reach the contract's precision_bar, and place_accuracy is the lower Wilson low's precision; unmeasured otherwise, which the screen shows as 정확도 미측정 instead of a number and which is never linked (root ADR-0662 addendum). Null for a deal not scored.",
+                "type": [
+                  "string",
                   "null"
                 ]
               },

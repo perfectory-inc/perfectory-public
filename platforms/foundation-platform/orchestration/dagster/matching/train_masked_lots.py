@@ -11,9 +11,12 @@ Truths, never the evidence they label:
   사용승인 year and 연면적 and whose zone fits (`truth`), judged right when the candidate holds it or lies within its
   register's site (main parcel and 부속지번); that truth reads the titles the building comparisons weigh, so the land
   comparisons are fitted on it and the building comparisons on the land unique fit (area exact, zone, 지목 and a sale
-  0..120 days after, `truth_fit`), and a band's precision is the lower of the two;
+  0..120 days after, `truth_fit`);
 - 토지: two views label each other (the area·zone·지목 unique fit labels the owner comparison, the sale unique fit the
-  others), a band's precision the lower of the two.
+  others).
+A band is measured when its two truths agree (their Wilson intervals overlap) or both reach the contract's
+precision_bar at their Wilson low; its precision is then the truth's of the lower low, else it is unmeasured
+(`band_of`, root ADR-0662 addendum: one rule, every dataset).
 
 Run as the matching task's second container (orchestration/dagster/aws/matching.py starts it through Dagster Pipes,
 the contract's `place_inference` and the export directory in the session's extras), it reports one materialization
@@ -39,23 +42,27 @@ LAND = "real_transaction_land_trade"
 BUILDING = ("byear", "floor")
 
 
-def wilson(right, judged, z=1.96):
-    """The 95% Wilson low end of right/judged, None for nothing judged."""
+def wilson(right, judged, z=1.96, side=-1):
+    """The 95% Wilson low end of right/judged (the high end with side=1), None for nothing judged."""
     if judged == 0:
         return None
     p = right / judged
     d = 1 + z * z / judged
     c = p + z * z / (2 * judged)
     a = z * math.sqrt(p * (1 - p) / judged + z * z / (4 * judged * judged))
-    return round((c - a) / d, 4)
+    return round((c + side * a) / d, 4)
 
 
-def band_of(per_truth):
-    """A band's measurement: the truth whose Wilson low is lowest (a truth that judged nothing is no measurement)."""
-    judged = [pair for pair in per_truth if pair[1]]
-    if not judged:
-        return 0, 0
-    return min(judged, key=lambda pair: wilson(*pair))
+def band_of(per_truth, bar):
+    """A band's (precision, Wilson low): measured when its two truths agree (Wilson intervals overlap) or both reach
+    bar at their Wilson low, the truth's of the lower low; (None, None) unmeasured, as when a truth judged nothing."""
+    if len(per_truth) != 2 or not all(judged for _, judged in per_truth):
+        return None, None
+    (low_a, high_a), (low_b, high_b) = [(wilson(*pair), wilson(*pair, side=1)) for pair in per_truth]
+    if not (low_a <= high_b and low_b <= high_a) and min(low_a, low_b) < bar:
+        return None, None
+    right, judged = min(per_truth, key=lambda pair: wilson(*pair))
+    return round(right / judged, 4), wilson(right, judged)
 
 
 def condition(comparisons, name, label):
@@ -205,18 +212,17 @@ def train(con, dataset, model, inference):
       FROM r JOIN sr ON sr.unique_id = r.pair WHERE r.p >= 0.01""")
     predicted.drop_table_from_database_and_remove_from_cache()
 
+    bar = inference["precision_bar"]
     bands = []
     for low, high in BANDS:
         per_truth = [con.execute(f"""SELECT count(*) FILTER (WHERE {right}), count(*) FROM posterior q
                                      JOIN {truth} t USING (row_id) WHERE NOT q.train AND q.p >= {low} AND q.p < {high}""").fetchall()[0]
                      for truth, right in truths.items()]
-        right, judged = band_of(per_truth)
+        precision, wilson_low = band_of(per_truth, bar)
         top = con.execute(f"SELECT count(*) FROM posterior WHERE NOT train AND rank = 1 AND p >= {low} AND p < {high}").fetchall()[0][0]
-        bands.append({"p_min": low, "p_max": min(high, 1.0), "judged": judged, "right": right,
-                      "precision": round(right / judged, 4) if judged else None, "precision_wilson_low": wilson(right, judged),
-                      "top_deals": top, "per_truth": [list(pair) for pair in per_truth]})
+        bands.append({"p_min": low, "p_max": min(high, 1.0), "truths": [list(pair) for pair in per_truth],
+                      "precision": precision, "precision_wilson_low": wilson_low, "top_deals": top})
     deals_test = con.execute(f"SELECT count(*) FROM sl WHERE NOT ({TRAIN.replace('row_id', 'unique_id')})").fetchall()[0][0]
-    bar = inference["precision_bar"]
     measured = {"dataset": dataset, "deals_test": deals_test, "bands": bands,
                 "linked_top_deals": sum(b["top_deals"] for b in bands if (b["precision_wilson_low"] or 0) >= bar),
                 "seconds": round(time.time() - started)}

@@ -247,12 +247,14 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
             deals[0]["place_identity_grade"].clone(),
             deals[0]["place_tier"].clone(),
             deals[0]["place_accuracy"].clone(),
+            deals[0]["place_accuracy_state"].clone(),
             deals[0]["place_lots"].clone(),
         ),
         (
             json!("inferred_score"),
             json!("linked"),
             json!(0.995),
+            json!("measured"),
             Value::Null
         )
     );
@@ -318,11 +320,11 @@ fn the_document_is_its_fields_in_order_and_the_digest_holds_content_only() -> an
          \"land_use\":\"계획관리\",\"jimok\":null,\"jibun_raw\":\"5\",\"share_dealing_type\":null,\
          \"dealing_gbn\":\"중개거래\",\"cancelled\":false,\"cancel_date\":null,\
          \"place_identity_grade\":\"{grade}\",\"attached_via\":null,\"place_tier\":null,\
-         \"place_accuracy\":null,\"place_lots\":null,\"place_area_as_of\":null,\"place_zone_as_of\":null}}],\
+         \"place_accuracy\":null,\"place_accuracy_state\":null,\"place_lots\":null,\"place_area_as_of\":null,\"place_zone_as_of\":null}}],\
          \"transactions_omitted\":0,\
          \"comparables\":[{{{deal},\"pnu\":\"{factory}\",\
          \"place_identity_grade\":\"{grade}\",\"place_tier\":null,\"place_accuracy\":null,\
-         \"place_lots\":null}}],\
+         \"place_accuracy_state\":null,\"place_lots\":null}}],\
          \"comparables_from\":\"2095-05-01\",\"region\":{{\"legal_dong_code\":\"{OTHER}\",\"from\":\"2097-05-01\",\
          \"datasets\":[{{\"dataset_slug\":\"{INDUSTRIAL}\",\"deal_count\":1,\"cancelled_count\":0,\
          \"land_price_per_m2_10k_krw\":{{\"p25\":50.0,\"median\":50.0,\"p75\":50.0}},\

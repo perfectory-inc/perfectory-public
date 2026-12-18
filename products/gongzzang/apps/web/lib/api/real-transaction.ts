@@ -42,6 +42,8 @@ export async function fetchRealTransaction(
 /** A scored masked lot's tier: its parcel (or bundle) is linked, or this parcel is one candidate (root ADR-0662). */
 export const LINKED_TIER = "linked";
 export const CANDIDATE_TIER = "candidate";
+/** A scored deal whose band's two truths disagree: it carries no accuracy (root ADR-0662 addendum). */
+export const UNMEASURED = "unmeasured";
 
 /** The measured accuracy as a whole percent (0.9957 → 100, 0.4571 → 46), or null when the deal carries none. */
 export function accuracyPercent(accuracy: number | null | undefined): number | null {

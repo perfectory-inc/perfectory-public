@@ -292,10 +292,10 @@
       },
       "revision": {
         "major": 2,
-        "revision": 1,
+        "revision": 2,
         "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v2",
         "decision": "docs/adr/0662-a-masked-lot-is-scored-by-fellegi-sunter-weights-trained-with-splink-and-held-in-the-contract.md",
-        "reason": "Major 2 removes what root ADR-0662 left unwritten: real_transaction.main_lot_group_pnus and a comparable's main_lot_group_key/size (the 본번 group of ADR-0405, superseded). Pre-launch, no old field stays beside the new one (ADR-0336 2026-12-15 addendum). A scored masked lot carries place_tier, place_accuracy, place_lots, place_area_as_of and place_zone_as_of; linked is decided by the band's measured precision against the contract's precision_bar. Gold's 본번 group join column goes with it: the lakehouse reconciler removes an optional column nothing reads (root ADR-0124 2026-12-18 addendum 6)."
+        "reason": "place_accuracy_state, optional on a deal and a comparable: measured, or unmeasured when the band's two independent truths neither agree nor both reach precision_bar, so the screen shows 정확도 미측정 instead of a number and such a band is never linked (root ADR-0662 addendum, one rule for every dataset). Revision 1 was major 2: the 본번 group fields went, pre-launch, with no old field beside the new one."
       },
       "consumers": [
         {
@@ -392,6 +392,10 @@
               "required": false
             },
             {
+              "path": "real_transaction.transactions[].place_accuracy_state",
+              "required": false
+            },
+            {
               "path": "real_transaction.transactions[].place_lots",
               "required": false
             },
@@ -441,6 +445,10 @@
             },
             {
               "path": "real_transaction.comparables[].place_accuracy",
+              "required": false
+            },
+            {
+              "path": "real_transaction.comparables[].place_accuracy_state",
               "required": false
             },
             {

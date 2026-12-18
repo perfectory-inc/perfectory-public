@@ -270,47 +270,47 @@
     },
     "accuracy": {
       "real_transaction_commercial_trade": [
-        {"p_min": 0.999, "p_max": 1.0, "judged": 2951, "right": 2942, "precision": 0.997, "precision_wilson_low": 0.9942},
-        {"p_min": 0.995, "p_max": 0.999, "judged": 34, "right": 33, "precision": 0.9706, "precision_wilson_low": 0.8508},
-        {"p_min": 0.99, "p_max": 0.995, "judged": 11, "right": 9, "precision": 0.8182, "precision_wilson_low": 0.523},
-        {"p_min": 0.95, "p_max": 0.99, "judged": 12, "right": 6, "precision": 0.5, "precision_wilson_low": 0.2538},
-        {"p_min": 0.9, "p_max": 0.95, "judged": 8, "right": 5, "precision": 0.625, "precision_wilson_low": 0.3057},
-        {"p_min": 0.5, "p_max": 0.9, "judged": 39, "right": 22, "precision": 0.5641, "precision_wilson_low": 0.4098},
-        {"p_min": 0.2, "p_max": 0.5, "judged": 12, "right": 7, "precision": 0.5833, "precision_wilson_low": 0.3195},
-        {"p_min": 0.05, "p_max": 0.2, "judged": 19, "right": 4, "precision": 0.2105, "precision_wilson_low": 0.0851}
+        {"p_min": 0.999, "p_max": 1.0, "truths": [[4612, 4613], [2942, 2951]], "precision": 0.997, "precision_wilson_low": 0.9942},
+        {"p_min": 0.995, "p_max": 0.999, "truths": [[33, 34], [58, 59]], "precision": 0.9706, "precision_wilson_low": 0.8508},
+        {"p_min": 0.99, "p_max": 0.995, "truths": [[9, 11], [20, 21]], "precision": 0.8182, "precision_wilson_low": 0.523},
+        {"p_min": 0.95, "p_max": 0.99, "truths": [[6, 12], [39, 39]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.9, "p_max": 0.95, "truths": [[5, 8], [6, 8]], "precision": 0.625, "precision_wilson_low": 0.3057},
+        {"p_min": 0.5, "p_max": 0.9, "truths": [[22, 39], [13, 19]], "precision": 0.5641, "precision_wilson_low": 0.4098},
+        {"p_min": 0.2, "p_max": 0.5, "truths": [[134, 207], [7, 12]], "precision": 0.5833, "precision_wilson_low": 0.3195},
+        {"p_min": 0.05, "p_max": 0.2, "truths": [[113, 320], [4, 19]], "precision": 0.2105, "precision_wilson_low": 0.0851}
       ],
       "real_transaction_detached_house_trade": [
-        {"p_min": 0.999, "p_max": 1.0, "judged": 4907, "right": 4891, "precision": 0.9967, "precision_wilson_low": 0.9947},
-        {"p_min": 0.995, "p_max": 0.999, "judged": 24, "right": 21, "precision": 0.875, "precision_wilson_low": 0.69},
-        {"p_min": 0.99, "p_max": 0.995, "judged": 18, "right": 13, "precision": 0.7222, "precision_wilson_low": 0.4913},
-        {"p_min": 0.95, "p_max": 0.99, "judged": 19, "right": 16, "precision": 0.8421, "precision_wilson_low": 0.6243},
-        {"p_min": 0.9, "p_max": 0.95, "judged": 6, "right": 4, "precision": 0.6667, "precision_wilson_low": 0.3},
-        {"p_min": 0.5, "p_max": 0.9, "judged": 23, "right": 12, "precision": 0.5217, "precision_wilson_low": 0.3296},
-        {"p_min": 0.2, "p_max": 0.5, "judged": 83, "right": 37, "precision": 0.4458, "precision_wilson_low": 0.3436},
-        {"p_min": 0.05, "p_max": 0.2, "judged": 168, "right": 17, "precision": 0.1012, "precision_wilson_low": 0.0641}
+        {"p_min": 0.999, "p_max": 1.0, "truths": [[5278, 5286], [4891, 4907]], "precision": 0.9967, "precision_wilson_low": 0.9947},
+        {"p_min": 0.995, "p_max": 0.999, "truths": [[21, 24], [111, 112]], "precision": 0.875, "precision_wilson_low": 0.69},
+        {"p_min": 0.99, "p_max": 0.995, "truths": [[13, 18], [41, 44]], "precision": 0.7222, "precision_wilson_low": 0.4913},
+        {"p_min": 0.95, "p_max": 0.99, "truths": [[16, 19], [123, 128]], "precision": 0.8421, "precision_wilson_low": 0.6243},
+        {"p_min": 0.9, "p_max": 0.95, "truths": [[4, 6], [31, 34]], "precision": 0.6667, "precision_wilson_low": 0.3},
+        {"p_min": 0.5, "p_max": 0.9, "truths": [[12, 23], [119, 137]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.2, "p_max": 0.5, "truths": [[58, 100], [37, 83]], "precision": 0.4458, "precision_wilson_low": 0.3436},
+        {"p_min": 0.05, "p_max": 0.2, "truths": [[95, 184], [17, 168]], "precision": null, "precision_wilson_low": null}
       ],
       "real_transaction_industrial_trade": [
-        {"p_min": 0.999, "p_max": 1.0, "judged": 939, "right": 936, "precision": 0.9968, "precision_wilson_low": 0.9906},
-        {"p_min": 0.995, "p_max": 0.999, "judged": 26, "right": 26, "precision": 1.0, "precision_wilson_low": 0.8713},
-        {"p_min": 0.99, "p_max": 0.995, "judged": 5, "right": 5, "precision": 1.0, "precision_wilson_low": 0.5655},
-        {"p_min": 0.95, "p_max": 0.99, "judged": 4, "right": 2, "precision": 0.5, "precision_wilson_low": 0.15},
-        {"p_min": 0.9, "p_max": 0.95, "judged": 3, "right": 2, "precision": 0.6667, "precision_wilson_low": 0.2077},
-        {"p_min": 0.5, "p_max": 0.9, "judged": 20, "right": 10, "precision": 0.5, "precision_wilson_low": 0.2993},
-        {"p_min": 0.2, "p_max": 0.5, "judged": 23, "right": 13, "precision": 0.5652, "precision_wilson_low": 0.3681},
-        {"p_min": 0.05, "p_max": 0.2, "judged": 8, "right": 3, "precision": 0.375, "precision_wilson_low": 0.1368}
+        {"p_min": 0.999, "p_max": 1.0, "truths": [[1242, 1242], [936, 939]], "precision": 0.9968, "precision_wilson_low": 0.9906},
+        {"p_min": 0.995, "p_max": 0.999, "truths": [[26, 26], [53, 54]], "precision": 1.0, "precision_wilson_low": 0.8713},
+        {"p_min": 0.99, "p_max": 0.995, "truths": [[5, 5], [13, 13]], "precision": 1.0, "precision_wilson_low": 0.5655},
+        {"p_min": 0.95, "p_max": 0.99, "truths": [[2, 4], [13, 13]], "precision": 0.5, "precision_wilson_low": 0.15},
+        {"p_min": 0.9, "p_max": 0.95, "truths": [[2, 3], [2, 2]], "precision": 0.6667, "precision_wilson_low": 0.2077},
+        {"p_min": 0.5, "p_max": 0.9, "truths": [[10, 20], [3, 4]], "precision": 0.5, "precision_wilson_low": 0.2993},
+        {"p_min": 0.2, "p_max": 0.5, "truths": [[68, 104], [13, 23]], "precision": 0.5652, "precision_wilson_low": 0.3681},
+        {"p_min": 0.05, "p_max": 0.2, "truths": [[41, 73], [3, 8]], "precision": 0.375, "precision_wilson_low": 0.1368}
       ],
       "real_transaction_land_trade": [
-        {"p_min": 0.999, "p_max": 1.0, "judged": 4549, "right": 4463, "precision": 0.9811, "precision_wilson_low": 0.9767},
-        {"p_min": 0.995, "p_max": 0.999, "judged": 278, "right": 155, "precision": 0.5576, "precision_wilson_low": 0.4988},
-        {"p_min": 0.99, "p_max": 0.995, "judged": 134, "right": 10, "precision": 0.0746, "precision_wilson_low": 0.041},
-        {"p_min": 0.95, "p_max": 0.99, "judged": 166, "right": 48, "precision": 0.2892, "precision_wilson_low": 0.2256},
-        {"p_min": 0.9, "p_max": 0.95, "judged": 130, "right": 25, "precision": 0.1923, "precision_wilson_low": 0.1338},
-        {"p_min": 0.5, "p_max": 0.9, "judged": 218, "right": 73, "precision": 0.3349, "precision_wilson_low": 0.2756},
-        {"p_min": 0.2, "p_max": 0.5, "judged": 248, "right": 188, "precision": 0.7581, "precision_wilson_low": 0.7011},
-        {"p_min": 0.05, "p_max": 0.2, "judged": 692, "right": 36, "precision": 0.052, "precision_wilson_low": 0.0378}
+        {"p_min": 0.999, "p_max": 1.0, "truths": [[4463, 4549], [19430, 19430]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.995, "p_max": 0.999, "truths": [[155, 278], [5682, 5682]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.99, "p_max": 0.995, "truths": [[10, 134], [2295, 2302]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.95, "p_max": 0.99, "truths": [[48, 166], [2119, 2124]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.9, "p_max": 0.95, "truths": [[25, 130], [295, 305]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.5, "p_max": 0.9, "truths": [[73, 218], [390, 395]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.2, "p_max": 0.5, "truths": [[188, 248], [141, 148]], "precision": null, "precision_wilson_low": null},
+        {"p_min": 0.05, "p_max": 0.2, "truths": [[201, 478], [36, 692]], "precision": null, "precision_wilson_low": null}
       ]
     },
-    "accuracy_method": "Measured 2026-12-17, re-measured 2026-12-18 with sites among the candidates and, for the building datasets, the building titles compared (byear: the deal's 건축년도 among the candidate's main titles' 사용승인 years, or no building; floor: the deal's 연면적 within 0.05 m² of one title's or of their sum, or within 2%), the bands cut finer at the top (0.999, 0.995, 0.99) and a parcel's 토지이동이력 rows held one state at a time (a later row's moved_at ends the one before: rows the register leaves open beside each other had counted a parcel twice and halved its probability), read-only copies of 충북 (43), deals 2006-01..2026-11, the test half of a hash split (the train half fitted m from labels, u from 5M random pairs, Splink 5.0.0 on DuckDB 2.0.1; scratch scripts fs6.py, for 토지 fs3.py, and to_contract6.py in the coordinator's masked-lot-matching-scripts). Truth: a building dataset's deal is right when its candidate holds the one parcel whose main building register title matches the deal's 사용승인 year and floor area (independent of the model's comparisons), or lies within that register's site (its main parcel and 부속지번: a deal names the lot it sold, which may be a 부속지번 of the site whose register carries the building). That truth reads the building titles the full model weighs, so a building dataset is measured by two views, each trained blind to its own evidence: the land comparisons (area, zone, 지목, owner) fitted on the register truth, the building comparisons (byear, floor) fitted on the land unique fit (area exact, zone, 지목 and a sale 0..120 days after, as of the deal), the full model holding both views' m; a band's precision is the lower of the two truths' measurements (per_truth in the scratch output; 2026-12-18, top band 공장창고 1242/1242 and 936/939, 단독다가구 5278/5286 and 4891/4907, 상업업무 4612/4613 and 2942/2951); a 토지 deal by two views that label each other (area·zone·지목 against the owner's sale 0..120 days after), a band's precision the lower of the two. precision_wilson_low is the 95% Wilson low end. 토지's bands are not monotone (its owner-unique truth is noisy): the API serves each band's own number."
+    "accuracy_method": "Measured 2026-12-17, re-measured 2026-12-18 with sites among the candidates and, for the building datasets, the building titles compared (byear: the deal's 건축년도 among the candidate's main titles' 사용승인 years, or no building; floor: the deal's 연면적 within 0.05 m² of one title's or of their sum, or within 2%), the bands cut finer at the top (0.999, 0.995, 0.99) and a parcel's 토지이동이력 rows held one state at a time (a later row's moved_at ends the one before: rows the register leaves open beside each other had counted a parcel twice and halved its probability), read-only copies of 충북 (43), deals 2006-01..2026-11, the test half of a hash split (the train half fitted m from labels, u from 5M random pairs, Splink 5.0.0 on DuckDB 2.0.1; scratch scripts fs6.py, for 토지 fs3.py, and to_contract6.py in the coordinator's masked-lot-matching-scripts). Truth: a building dataset's deal is right when its candidate holds the one parcel whose main building register title matches the deal's 사용승인 year and floor area (independent of the model's comparisons), or lies within that register's site (its main parcel and 부속지번: a deal names the lot it sold, which may be a 부속지번 of the site whose register carries the building). That truth reads the building titles the full model weighs, so a building dataset is measured by two views, each trained blind to its own evidence: the land comparisons (area, zone, 지목, owner) fitted on the register truth, the building comparisons (byear, floor) fitted on the land unique fit (area exact, zone, 지목 and a sale 0..120 days after, as of the deal), the full model holding both views' m; each band carries both truths' (right, judged) as truths (2026-12-18, top band 공장창고 1242/1242 and 936/939, 단독다가구 5278/5286 and 4891/4907, 상업업무 4612/4613 and 2942/2951); a 토지 deal by two views that label each other (area·zone·지목 against the owner's sale 0..120 days after). The rule (train_masked_lots.band_of, root ADR-0662 addendum, coordinator 2026-12-18): a band is measured when its two truths agree (95% Wilson intervals overlap) or both reach precision_bar at their Wilson low, and its precision and precision_wilson_low are then the lower-low truth's; otherwise both are null, the band is unmeasured, links nothing and the API says so (place_accuracy_state). Re-derived 2026-12-18 from the same run's truths, weights unchanged: every 토지 band is unmeasured (each truth is built from the scoring's own evidence and sides with it)."
   },
   "silver_load": {
     "$comment": "What one Silver load takes (plan-silver-load-objects): the Bronze objects no commit of silver.real_transaction records, within window_days, at most max_objects a load.",

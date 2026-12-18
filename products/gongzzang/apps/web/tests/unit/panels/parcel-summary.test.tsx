@@ -774,20 +774,28 @@ describe("parcel panel categories", () => {
           place_lots: ["9999900000103000001", "9999900000103000002"],
         },
         { ...masked, deal_date: "2098-01-05", place_tier: "candidate", place_accuracy: 0.4571 },
+        {
+          ...masked,
+          deal_date: "2098-01-02",
+          place_tier: "candidate",
+          place_accuracy: null,
+          place_accuracy_state: "unmeasured",
+        },
       ],
       transactions_omitted: 0,
       comparables: [],
       comparables_from: "2095-05-01",
       region: { datasets: [] },
-      transactionTotal: 2,
+      transactionTotal: 3,
     };
     try {
       renderPanel(parcel());
       const bar = await screen.findByRole("navigation", { name: "필지 정보 갈래" });
-      fireEvent.click(within(bar).getByRole("button", { name: "실거래 2" }));
+      fireEvent.click(within(bar).getByRole("button", { name: "실거래 3" }));
       expect(await screen.findByText("추정 · 정확도 100%")).toBeTruthy();
       expect(screen.getByText("함께 거래된 필지 300-1, 300-2")).toBeTruthy();
       expect(screen.getByText("후보 · 정확도 46%")).toBeTruthy();
+      expect(screen.getByText("후보 · 정확도 미측정")).toBeTruthy();
       expect(screen.getByText(/후보 거래는 지번이 가려져/)).toBeTruthy();
     } finally {
       reads.realTransaction = null;

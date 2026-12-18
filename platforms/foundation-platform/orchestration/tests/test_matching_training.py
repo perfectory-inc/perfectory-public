@@ -30,10 +30,20 @@ class Bands(unittest.TestCase):
         self.assertEqual(train.wilson(0, 10), 0.0)
         self.assertIsNone(train.wilson(0, 0))
 
-    def test_a_band_is_its_lowest_truth_and_a_truth_that_judged_nothing_does_not_count(self):
-        self.assertEqual(train.band_of([(99, 100), (40, 50)]), (40, 50))
-        self.assertEqual(train.band_of([(99, 100), (0, 0)]), (99, 100))
-        self.assertEqual(train.band_of([(0, 0)]), (0, 0))
+    def test_the_high_end_mirrors_the_low_end(self):
+        self.assertEqual(train.wilson(50, 100, side=1), round(1 - train.wilson(50, 100), 4))
+
+    def test_truths_that_agree_measure_the_band_at_the_lower_low(self):
+        self.assertEqual(train.band_of([(90, 100), (85, 100)], 0.99), (0.85, train.wilson(85, 100)))
+
+    def test_truths_apart_but_both_over_the_bar_measure_the_band_at_the_lower_low(self):
+        self.assertEqual(train.band_of([(99990, 100000), (9960, 10000)], 0.99), (0.996, train.wilson(9960, 10000)))
+
+    def test_truths_apart_with_one_under_the_bar_leave_the_band_unmeasured(self):
+        self.assertEqual(train.band_of([(99990, 100000), (900, 1000)], 0.99), (None, None))
+
+    def test_a_truth_that_judged_nothing_leaves_the_band_unmeasured(self):
+        self.assertEqual(train.band_of([(99, 100), (0, 0)], 0.99), (None, None))
 
 
 def synthetic_export(directory, deals=400):
@@ -87,8 +97,8 @@ class Training(unittest.TestCase):
             self.assertEqual({c["output_column_name"] for c in model["comparisons"]},
                              {c["output_column_name"] for c in inference["models"][dataset]["comparisons"]})
             top = measured["bands"][0]
-            self.assertGreater(top["judged"], 0, dataset)
-            self.assertEqual(top["right"], top["judged"], dataset)
+            self.assertTrue(all(judged and right == judged for right, judged in top["truths"]), (dataset, top))
+            self.assertEqual(top["precision"], 1.0, dataset)
 
 
 if __name__ == "__main__":

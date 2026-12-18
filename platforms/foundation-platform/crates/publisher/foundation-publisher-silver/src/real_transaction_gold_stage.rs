@@ -28,7 +28,7 @@ use chrono::{Datelike, NaiveDate};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "4";
+pub const CODE_VERSION: &str = "5";
 
 /// The months the trailing period covers (`REGION_MONTHS` of the Spark job).
 pub const REGION_MONTHS: u32 = 12;
@@ -41,7 +41,7 @@ pub const COMPARABLE_COUNT: u32 = 20;
 const DOCUMENT_BUDGET: u32 = 256 * 1024 - 1024;
 /// A deal as the document carries it (`TRANSACTION_FIELDS`): the provider's columns as the Silver
 /// names them, and how it was placed.
-const TRANSACTION_FIELDS: [&str; 29] = [
+const TRANSACTION_FIELDS: [&str; 30] = [
     "dataset_slug",
     "deal_date",
     "deal_amount_10k_krw",
@@ -68,12 +68,13 @@ const TRANSACTION_FIELDS: [&str; 29] = [
     "attached_via",
     "place_tier",
     "place_accuracy",
+    "place_accuracy_state",
     "place_lots",
     "place_area_as_of",
     "place_zone_as_of",
 ];
 /// A comparable deal (`COMPARABLE_FIELDS`).
-const COMPARABLE_FIELDS: [&str; 13] = [
+const COMPARABLE_FIELDS: [&str; 14] = [
     "deal_date",
     "deal_amount_10k_krw",
     "land_area_m2",
@@ -86,6 +87,7 @@ const COMPARABLE_FIELDS: [&str; 13] = [
     "place_identity_grade",
     "place_tier",
     "place_accuracy",
+    "place_accuracy_state",
     "place_lots",
 ];
 

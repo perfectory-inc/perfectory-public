@@ -23,7 +23,7 @@ use crate::parcel_nearby_stage::Source;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "6";
+pub const CODE_VERSION: &str = "7";
 
 /// The 실거래 Silver.
 pub const RT_SOURCE: lakehouse_domain::TableName =
@@ -92,7 +92,9 @@ pub const MASKED_SQL: &str = include_str!("real_transaction_placement_stage/mask
 pub const LOT_BIN: u32 = 10;
 
 mod scoring;
-pub use scoring::{pairs_sql, scoring, Scoring, CANDIDATE, LINKED, SCORED_GRADE};
+pub use scoring::{
+    pairs_sql, scoring, Scoring, CANDIDATE, LINKED, MEASURED, SCORED_GRADE, UNMEASURED,
+};
 
 /// `placed.sql`: every deal with the PNU it is placed on.
 pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/placed.sql");
@@ -254,7 +256,7 @@ const REGISTERS: [&str; 4] = ["land", "titles", "ownership", "land_history"];
 
 const INFERRED_SQL: &str = "
 CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, place_lots VARCHAR[],
-  place_identity_grade VARCHAR, place_tier VARCHAR, place_accuracy DOUBLE, place_area_as_of DATE,
+  place_identity_grade VARCHAR, place_tier VARCHAR, place_accuracy DOUBLE, place_accuracy_state VARCHAR, place_area_as_of DATE,
   place_zone_as_of DATE);";
 
 /// Places every deal and leaves `placed`.

@@ -312,6 +312,38 @@ fn a_masked_lot_is_linked_to_the_parcel_its_weights_single_out() -> anyhow::Resu
 }
 
 #[test]
+fn a_band_its_truths_left_unmeasured_links_nothing_and_says_so() -> anyhow::Result<()> {
+    // The training's rule (root ADR-0662 addendum): the 0.9..1 band's two truths disagree, so it
+    // carries no accuracy. 300 (p about 0.9999) is listed as a candidate whose accuracy is unmeasured.
+    let (pick, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 301, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (pick.clone(), "공장용지", 800.0),
+        (other.clone(), "공장용지", 900.0),
+    ];
+    let ownership = [(pick.clone(), "2098-05-01", "소유권이전")];
+    let connection = inputs(&deals, &[], &[pick.clone(), other], &land, &ownership)?;
+    let mut inference = inference(true);
+    inference["accuracy"][INDUSTRIAL][0]["precision"] = Value::Null;
+    inference["accuracy"][INDUSTRIAL][0]["precision_wilson_low"] = Value::Null;
+    place(&connection, &inference)?;
+    let rows: Vec<(String, String, Option<f64>, String)> = connection
+        .prepare(
+            "SELECT pnu, place_tier, place_accuracy, place_accuracy_state FROM placed \
+             WHERE place_tier IS NOT NULL ORDER BY pnu",
+        )?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        rows,
+        [(pick, CANDIDATE.to_owned(), None, UNMEASURED.to_owned())]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_parcel_whose_history_rows_overlap_is_one_candidate_on_the_deal_day() -> anyhow::Result<()> {
     // Root ADR-0662: the 토지이동이력 leaves an older row open (no erased_at) after a newer one. The
     // newer row's moved_at ends the older, so 300 is one candidate on the deal day, not two that
