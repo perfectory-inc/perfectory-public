@@ -2,7 +2,8 @@
 //! It was the host's `complex-boundary-release.sh` up to its Spark load; the tile fold (its step 5) is the
 //! complex boundaries' versions build and tile lane, which this lane's change starts.
 //!
-//! Every boundary ZIP of the Bronze ledger that `silver.industrial_complex_boundary` does not record,
+//! Every boundary ZIP of the Bronze ledger that `silver.industrial_complex_boundary` does not record
+//! (while a run re-derives under a new code version: does not record under it, `LedgerObject::is_owed`),
 //! oldest first, is read by the export's shapefile reader (`boundary_handoff`), joined to the complexes'
 //! current rows (`industrial_complex_boundary_stage`) and appended as its own edition (`source_snapshot_id`
 //! named from the object, `valid_from_utc` when it was collected), all in one commit that records the ZIPs.
@@ -19,6 +20,7 @@ use foundation_publisher_silver::{
     industrial_complex_boundary_stage::{
         contract, stage_edition, Staged, COMPLEXES, EDITION_ROWS, SOURCE_SLUG, TABLE,
     },
+    silver_load_plan::derivation,
 };
 use foundation_shared_kernel::settings;
 use serde_json::{json, Value};
@@ -57,9 +59,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .load_ingested_batch_objects(TABLE)
         .await?
         .with_context(|| format!("{TABLE} does not exist"))?;
+    let derivation = derivation()?;
     let todo: Vec<_> = zips
         .iter()
-        .filter(|object| !object.is_recorded_in(&recorded))
+        .filter(|object| object.is_owed(&recorded, derivation.as_deref()))
         .collect();
     if todo.is_empty() {
         finish(

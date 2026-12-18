@@ -21,7 +21,8 @@
 //!    yet, even when no complex changed: the export is one unit of a one-pass load
 //!    (`silver_load_lane::TablePass`, root ADR-0631). An input an earlier load recorded (the profile
 //!    workbook stays the same for months) stays recorded there. The next plan reads the record of
-//!    every commit.
+//!    every commit. A run that re-derives under a new code version owes every input not recorded
+//!    under that version (`LedgerObject::is_owed`), so new code re-derives the same inputs.
 //!
 //! The whole input is one workbook of 1,442 complexes and four answers of a few megabytes and one
 //! 98 MB boundary archive: one pass, no regional split (the declared exception: kilobytes of rows).
@@ -41,6 +42,7 @@ use foundation_publisher_core::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     industrial_complex_silver_stage::{stage_export, CHANGED_ROWS, TABLE},
+    silver_load_plan::derivation,
 };
 use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
 use serde_json::{json, Value};
@@ -198,9 +200,10 @@ async fn plan_in(work: &Path) -> anyhow::Result<()> {
         .load_ingested_batch_objects(TABLE)
         .await?
         .with_context(|| format!("{TABLE} does not exist"))?;
+    let derivation = derivation()?;
     let unrecorded = chosen
         .iter()
-        .filter(|(_, object)| !object.is_recorded_in(&recorded))
+        .filter(|(_, object)| object.is_owed(&recorded, derivation.as_deref()))
         .map(|(_, object)| object.key.clone())
         .collect::<Vec<_>>();
     let owed = !unrecorded.is_empty();

@@ -58,6 +58,15 @@ impl LedgerObject {
             .any(|key| recorded.contains(&recorded_as(key, Some(version))))
     }
 
+    /// Whether a whole-table load still owes this object: one it has not recorded, or, while the
+    /// run re-derives under `derivation`, one it has not recorded under that version.
+    pub(crate) fn is_owed(&self, recorded: &BTreeSet<String>, derivation: Option<&str>) -> bool {
+        derivation.map_or_else(
+            || !self.is_recorded_in(recorded),
+            |version| !self.is_recorded_under(recorded, version),
+        )
+    }
+
     /// The provider file the object is an upload of: its key less its payload's checksum
     /// (`<stem>.<ext>`). Two uploads of one file (a month asked again, a file the provider
     /// updated) are one file; a re-derivation reads only the newest of them.
@@ -133,7 +142,7 @@ pub(crate) async fn ledger_from_env() -> anyhow::Result<PgPool> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::LedgerObject;
+    use super::{recorded_as, LedgerObject};
 
     #[test]
     fn an_object_a_table_recorded_under_a_former_key_is_loaded() {
@@ -151,5 +160,13 @@ mod tests {
         assert!(object.is_recorded_in(&BTreeSet::from([object.key.clone()])));
         assert!(object.is_recorded_in(&BTreeSet::from([object.former_keys[0].clone()])));
         assert!(!object.is_recorded_in(&BTreeSet::from(["bronze/source=x/y.gz".to_owned()])));
+        // Recorded as itself: owed again only while a re-derivation names a version it lacks.
+        let loaded = BTreeSet::from([object.key.clone()]);
+        assert!(!object.is_owed(&loaded, None));
+        assert!(object.is_owed(&loaded, Some("v2")));
+        assert!(!object.is_owed(
+            &BTreeSet::from([recorded_as(&object.key, Some("v2"))]),
+            Some("v2")
+        ));
     }
 }
