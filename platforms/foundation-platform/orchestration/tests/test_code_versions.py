@@ -106,6 +106,32 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         self.assertEqual(version("config"), version("datasets/silver/thing"))
         self.assertNotEqual(version("config"), version("config", "legal_dong_code"))
 
+    def test_a_part_of_a_merged_contract_counts_as_the_file_it_was(self):
+        # Merging each dataset's contracts into one file (the layout overhaul's step 3): the old file kept whole under
+        # its own name, a pointer to it gives the old file's version, its row-neutral fields found by that name.
+        import job_code_version
+
+        old = {"column": "pnu", "gate": 3}
+        rebuild = json.dumps({"code_version": {"row_neutral": {"fields": {"rules.json": {"gate": ""}}}}})
+
+        def version(entry, files):
+            with tempfile.TemporaryDirectory() as directory:
+                root = tree(pathlib.Path(directory), {
+                    **files, "infra/lakehouse/contracts/gold-panel-rebuild.contract.json": rebuild})
+                return job_code_version.lane_version([entry], root)
+
+        alone = version("config/rules.json", {"config/rules.json": json.dumps(old)})
+        merged = {"rules.json": old, "other.json": {"column": "x"}}
+        at = "datasets/thing/contract.json"
+        self.assertEqual(version(f"{at}#/rules.json", {at: json.dumps(merged)}), alone)
+        self.assertEqual(version(f"{at}#/rules.json", {at: json.dumps({**merged, "other.json": {"column": "y"}})}),
+                         alone, "another part is another lane's")
+        self.assertEqual(version(f"{at}#/rules.json", {at: json.dumps({**merged, "rules.json": {**old, "gate": 4}})}),
+                         alone, "a row-neutral field of the part, by its name")
+        self.assertNotEqual(
+            version(f"{at}#/rules.json", {at: json.dumps({**merged, "rules.json": {**old, "column": "c"}})}), alone)
+        self.assertNotEqual(version(f"{at}#/missing.json", {at: json.dumps(merged)}), alone, "no such part")
+
     def test_a_contract_it_includes_counts_without_its_row_neutral_fields(self):
         base = self.version()
         self.assertEqual(self.version(table={"column": "pnu", "reason": "reworded", "$comment": "new"}), base,

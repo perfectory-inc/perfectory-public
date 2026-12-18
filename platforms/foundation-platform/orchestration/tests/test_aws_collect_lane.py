@@ -35,6 +35,7 @@ from unittest import mock
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 import collect_lane  # noqa: E402
+import job_code_version  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 LANES = CONTRACT["collect"]["lanes"]
@@ -881,8 +882,12 @@ class TheLaneAsDeclared(unittest.TestCase):
         for source in copied:  # W121: a literal "\n" in a COPY list failed only in the image build
             self.assertTrue((collect_lane.PLATFORM_ROOT / source).exists(), f"Dockerfile.aws copies no {source}")
         for job_id, declared in LANES.items():
-            for name, relative in declared.get("platform_files", {}).items():
+            for name, entry in declared.get("platform_files", {}).items():
+                relative, pointer = job_code_version.split(entry)
                 self.assertTrue((collect_lane.PLATFORM_ROOT / relative).is_file(), f"{job_id} {name}")
+                if pointer is not None:  # a part of a contract that holds several: it is there
+                    job_code_version.resolve(json.loads((collect_lane.PLATFORM_ROOT / relative).read_text("utf-8")),
+                                             pointer)
                 self.assertTrue(any(relative == source or relative.startswith(source.rstrip("/") + "/")
                                     for source in copied), f"{job_id} {name}: Dockerfile.aws does not copy {relative}")
 

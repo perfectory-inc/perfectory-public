@@ -137,20 +137,47 @@ def without_row_neutral(document, rule: dict, name: str):
     return strip(document, "")
 
 
+def split(entry: str) -> tuple[str, str | None]:
+    """A `platform_files` value as (its file, its JSON pointer or None): `file#/a/b` names the part of a contract at
+    `/a/b` (RFC 6901), so one file can hold the contracts of a dataset and each lane count its own part."""
+    file, mark, pointer = entry.partition("#")
+    return file, (pointer if mark else None)
+
+
+def resolve(document, pointer: str):
+    """The value at JSON pointer `pointer` in `document`; KeyError, IndexError or TypeError when there is none."""
+    value = document
+    for part in pointer.split("/")[1:]:
+        token = part.replace("~1", "/").replace("~0", "~")
+        value = value[int(token)] if isinstance(value, list) else value[token]
+    return value
+
+
 @functools.cache
 def _lane_digest(platform: pathlib.Path, relative: str, without: str | None = None) -> str:
     """A lane file's digest: its bytes', or for a JSON contract its content's without the row-neutral fields the
     rebuild contract declares (a description, a reason, a gate's number), so editing one re-runs no lane; `without`,
-    a top-level field it counts without as well (a sliced lane's list, `lane_version`)."""
-    if not relative.endswith(".json"):
-        return _digest(platform, relative)
+    a top-level field it counts without as well (a sliced lane's list, `lane_version`).
+
+    A pointer (`file#/a/b`, `split`) counts that part alone, read as a contract named by the pointer's last field: a
+    merged file that holds each old contract under its old file name gives the old file's digest."""
+    file, pointer = split(relative)
+    if not file.endswith(".json"):
+        return _digest(platform, file) if pointer is None else "unreadable"
     try:
-        document = json.loads((platform / relative).read_text(encoding="utf-8"))
+        document = json.loads((platform / file).read_text(encoding="utf-8"))
         rebuild = json.loads((platform / REBUILD_CONTRACT).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
-        return _digest(platform, relative)
+        return _digest(platform, file) if pointer is None else "unreadable"
+    name = pathlib.PurePosixPath(file).name
+    if pointer is not None:
+        try:
+            document = resolve(document, pointer)
+        except (KeyError, IndexError, TypeError, ValueError):
+            return "unreadable"
+        name = pointer.rsplit("/", 1)[-1].replace("~1", "/").replace("~0", "~") or name
     rule = (rebuild.get("code_version") or {}).get("row_neutral") or {}
-    kept = without_row_neutral(document, rule, pathlib.PurePosixPath(relative).name)
+    kept = without_row_neutral(document, rule, name)
     if without is not None and isinstance(kept, dict):
         kept = {name: value for name, value in kept.items() if name != without}
     canonical = json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

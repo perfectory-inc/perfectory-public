@@ -270,11 +270,8 @@ def feeds_through(producer, reader, edges, kinds, shared):
 
 
 def resolve(document, pointer):
-    """The value at JSON pointer `pointer` ("/a/b") in `document`."""
-    value = document
-    for part in pointer.lstrip("/").split("/"):
-        value = value[part.replace("~1", "/").replace("~0", "~")]
-    return value
+    """The value at JSON pointer `pointer` ("/a/b") in `document` (job_code_version.resolve, the one reader)."""
+    return _beside("job_code_version").resolve(document, pointer)
 
 
 def started_by_inputs(lane):
@@ -1226,7 +1223,8 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     for name in lane["work_dirs"]:
         env[f"{prefix}_{name}"] = str(work / name.lower())
     # Files of the release the command reads, as the host's job passes their paths (the parcel edition lane's
-    # endpoint catalog): absolute paths under this code location's platform root.
+    # endpoint catalog): absolute paths under this code location's platform root, a pointer (`file#/a`) kept for the
+    # reader to resolve.
     for name, relative in lane.get("platform_files", {}).items():
         env[f"{prefix}_{name}"] = str(PLATFORM_ROOT / relative)
     env.update({f"{prefix}_{name}": value for name, value in lane["environment"].items()})
