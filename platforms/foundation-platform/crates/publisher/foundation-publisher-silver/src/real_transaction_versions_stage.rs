@@ -51,13 +51,14 @@ pub const BUILT_TABLE: &str =
 
 /// The spools the stage writes, each row with the part that reads it, and the table
 /// `placement::place` reads each as.
-const PART_TABLES: [(&str, &str); 7] = [
+const PART_TABLES: [(&str, &str); 8] = [
     ("rt_deals", "deals_raw"),
     ("rt_parcels", "parcels"),
     ("rt_land", "land"),
     ("rt_titles", "titles"),
     ("rt_ownership", "ownership"),
     ("rt_land_history", "land_history"),
+    ("rt_sub_parcels", "sub_parcels"),
     ("rt_lineage", "lineage"),
 ];
 /// The (dataset, 계약 달) pairs the whole Silver holds: `history_coverage` reads every one.
@@ -304,6 +305,7 @@ impl KindVersionsStage for RealTransactionKind {
             placement::TITLE_SOURCE.as_str(),
             placement::OWNERSHIP_SOURCE.as_str(),
             placement::LAND_HISTORY_SOURCE.as_str(),
+            placement::SUB_PARCEL_SOURCE.as_str(),
             placement::LINEAGE_SOURCE.as_str(),
             placement::LINEAGE_RUN_SOURCE.as_str(),
             placement::CODE_CHANGE_SOURCE.as_str(),
@@ -429,6 +431,11 @@ impl KindVersionsStage for RealTransactionKind {
                 placement::LAND_HISTORY_SOURCE,
                 "land_history",
                 "rt_land_history",
+            ),
+            (
+                placement::SUB_PARCEL_SOURCE,
+                "sub_parcels",
+                "rt_sub_parcels",
             ),
         ] {
             let at = Instant::now();

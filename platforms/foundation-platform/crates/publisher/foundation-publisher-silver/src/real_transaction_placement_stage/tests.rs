@@ -123,7 +123,7 @@ impl Deal {
 }
 
 /// The tables `place` reads: `deals`, the code pairs, the snapshot, the served `parcels` and their
-/// `land`, `ownership` rows; no titles, no 토지이동이력 and no lineage.
+/// `land`, `ownership` rows; no titles, no 토지이동이력, no 부속지번 and no lineage.
 pub fn inputs(
     deals: &[String],
     pairs: &[(&str, &str)],
@@ -164,6 +164,7 @@ pub fn inputs(
          CREATE TABLE land_history (pnu VARCHAR, land_category VARCHAR, area_m2 DOUBLE, moved_at VARCHAR, \
            erased_at VARCHAR); \
          CREATE TABLE titles (pnu VARCHAR, approval_year INTEGER, floor_area_m2 DOUBLE); \
+         CREATE TABLE sub_parcels (mgmt_key VARCHAR, pnu VARCHAR, sub_pnu VARCHAR); \
          CREATE TABLE ownership (pnu VARCHAR, ownership_changed_on VARCHAR, ownership_change_reason VARCHAR); \
          INSERT INTO ownership {ownership}; \
          CREATE TABLE lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, grade VARCHAR, \
@@ -359,6 +360,56 @@ fn parcels_sold_together_are_one_bundle_and_no_deal_spreads_over_its_main_lot() 
         &ownership,
     )?;
     place(&connection, &inference(true))?;
+    let lots = Some(format!("[{first}, {second}]"));
+    assert_eq!(
+        scored(&connection)?,
+        [
+            (
+                "m-1".to_owned(),
+                first,
+                LINKED.to_owned(),
+                0.995,
+                lots.clone()
+            ),
+            ("m-1".to_owned(), second, LINKED.to_owned(), 0.995, lots),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_register_s_site_is_one_bundle_and_a_day_s_bundle_that_is_it_is_not_counted_twice(
+) -> anyhow::Result<()> {
+    // Root ADR-0662: 300 is a register's main parcel and 300-1 its 부속지번; sold together on one day,
+    // they are a site and a day's bundle at once. One candidate, linked; two would split p in half.
+    let (first, second, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (first.clone(), "공장용지", 500.0),
+        (second.clone(), "공장용지", 300.0),
+        (other.clone(), "공장용지", 900.0),
+    ];
+    let ownership = [
+        (first.clone(), "2098-05-01", "소유권이전"),
+        (second.clone(), "2098-05-01", "소유권이전"),
+    ];
+    let connection = inputs(
+        &deals,
+        &[],
+        &[first.clone(), second.clone(), other],
+        &land,
+        &ownership,
+    )?;
+    connection.execute_batch(&format!(
+        "INSERT INTO sub_parcels VALUES ('synthetic-register', '{first}', '{second}');"
+    ))?;
+    place(&connection, &inference(true))?;
+    let candidates: i64 = connection.query_row(
+        "SELECT count(*) FROM score_candidates WHERE len(lots) = 2",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(candidates, 1);
     let lots = Some(format!("[{first}, {second}]"));
     assert_eq!(
         scored(&connection)?,

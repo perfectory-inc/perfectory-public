@@ -23,7 +23,7 @@ use crate::parcel_nearby_stage::Source;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "4";
+pub const CODE_VERSION: &str = "5";
 
 /// The 실거래 Silver.
 pub const RT_SOURCE: lakehouse_domain::TableName =
@@ -52,18 +52,22 @@ pub const OWNERSHIP_SOURCE: lakehouse_domain::TableName =
 /// The 토지이동이력: a parcel's 지목 and area over the days each held (root ADR-0662).
 pub const LAND_HISTORY_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY.table_name;
+/// The building registers' 부속지번: a register's site is its main parcel and these (root ADR-0662).
+pub const SUB_PARCEL_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_SUB_PARCEL.table_name;
 /// The parcel lineage.
 pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
 pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The PNU-keyed inputs and the tables `place` reads them as.
-pub const PNU_INPUTS: [(&str, &str); 5] = [
+pub const PNU_INPUTS: [(&str, &str); 6] = [
     (PARCEL_SOURCE.as_str(), "parcels"),
     (LAND_SOURCE.as_str(), "land"),
     (TITLE_SOURCE.as_str(), "titles"),
     (OWNERSHIP_SOURCE.as_str(), "ownership"),
     (LAND_HISTORY_SOURCE.as_str(), "land_history"),
+    (SUB_PARCEL_SOURCE.as_str(), "sub_parcels"),
 ];
 /// The key a 법정동 name is looked up by, the one rule for both sides.
 ///
@@ -261,7 +265,7 @@ CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, place_lots VARCHA
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `titles` (the main buildings' `pnu`,
 /// `approval_year`, `floor_area_m2`), `ownership` (every edition's `pnu`, `ownership_changed_on`,
 /// `ownership_change_reason`: the sales), `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`,
-/// `erased_at`) and, to follow the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`,
+/// `erased_at`), `sub_parcels` (`mgmt_key`, `pnu`, `sub_pnu`: a register's site) and, to follow the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`,
 /// `grade`, `evidence_kind`, `evidence_ref`). The registers are left on the served parcels (`registers.sql`).
 ///
 /// # Errors
@@ -580,6 +584,15 @@ pub fn pnu_rows_into(
             source,
             LAND_HISTORY_SOURCE.as_str(),
             &["pnu", "land_category", "area_m2", "moved_at", "erased_at"],
+            table,
+        )?,
+        // Not carried to the served codes (`registers.sql` moves `pnu` only): a site whose members a
+        // code change split is no site of one 법정동, and the scoring leaves it out.
+        Some(SUB_PARCEL_SOURCE) => current_rows_into(
+            connection,
+            source,
+            SUB_PARCEL_SOURCE.as_str(),
+            &["mgmt_key", "pnu", "sub_pnu"],
             table,
         )?,
         _ => {

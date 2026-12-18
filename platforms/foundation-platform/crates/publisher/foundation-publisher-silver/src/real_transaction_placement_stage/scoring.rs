@@ -245,8 +245,51 @@ pub(super) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
+/// A building register's site: its main parcel and its 부속지번, of one 법정동·산 (root ADR-0662).
+const SITES_TABLE: &str = "CREATE OR REPLACE TEMP TABLE score_sites AS
+WITH members AS (
+  SELECT mgmt_key, pnu AS member FROM sub_parcels WHERE pnu IS NOT NULL
+  UNION SELECT mgmt_key, sub_pnu FROM sub_parcels WHERE sub_pnu IS NOT NULL
+)
+SELECT DISTINCT list_sort(list(DISTINCT member)) AS lots FROM members GROUP BY mgmt_key
+HAVING count(DISTINCT member) >= 2 AND count(DISTINCT substr(member, 1, 11)) = 1;
+";
+
+/// The sites as candidates: each span every member holds one version through, areas summed, sold on
+/// the days every member was (`score_candidates`' `sites`).
+const SITE_CTES: &str = "site_members AS (SELECT lots, unnest(lots) AS pnu FROM score_sites),
+-- Each span every member holds one 토지이동이력 row through: the members' rows start the spans.
+site_spans AS (
+  SELECT lots, b, coalesce(lead(b) OVER (PARTITION BY lots ORDER BY b), DATE '9999-12-31') AS e
+  FROM (SELECT DISTINCT m.lots, v.valid_from AS b FROM site_members m JOIN score_versions v USING (pnu))
+),
+site_held AS (
+  SELECT s.lots, s.b, s.e, v.dong, v.mtn, v.bon, v.area, v.zone, v.jimok, v.zone_as_of, v.from_history,
+         v.valid_from AS _from
+  FROM site_spans s JOIN site_members m ON m.lots = s.lots
+  JOIN score_versions v ON v.pnu = m.pnu AND v.valid_from <= s.b AND s.b < v.valid_to
+),
+-- The days every member was sold on.
+site_sold AS (
+  SELECT lots, list(day ORDER BY day) AS sold_on FROM (
+    SELECT m.lots, d.day FROM site_members m
+    JOIN (SELECT pnu, unnest(sold_on) AS day FROM score_sold) d USING (pnu)
+    GROUP BY m.lots, d.day HAVING count(DISTINCT m.pnu) = len(m.lots))
+  GROUP BY lots
+),
+sites AS (
+  SELECT array_to_string(h.lots, '+') || '@s' || CAST(h.b AS VARCHAR) AS candidate, h.lots,
+         min(h.dong) AS dong, min(h.mtn) AS mtn, min(h.bon) AS bon, max(h.bon) AS bon_max, sum(h.area) AS area,
+         CASE WHEN count(DISTINCT h.zone) = 1 THEN min(h.zone) END AS zone,
+         CASE WHEN count(DISTINCT h.jimok) = 1 THEN min(h.jimok) END AS jimok,
+         any_value(o.sold_on) AS sold_on, h.b AS valid_from, h.e AS valid_to,
+         max(h._from) FILTER (WHERE h.from_history) AS area_as_of, min(h.zone_as_of) AS zone_as_of
+  FROM site_held h LEFT JOIN site_sold o ON o.lots = h.lots
+  GROUP BY h.lots, h.b, h.e HAVING count(*) = len(h.lots) AND count(DISTINCT h.dong) = 1
+)";
+
 /// The candidates, once per placement: `score_versions` (a parcel's 지목, area and range of days,
-/// today's zone), `score_sold` (its sale days) and `score_candidates` (every version and bundle,
+/// today's zone), `score_sold` (its sale days) and `score_candidates` (every version, bundle and register's site,
 /// with the newest sale day the file holds).
 ///
 /// Reads `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`, `erased_at`), `land` (`pnu`,
@@ -317,7 +360,7 @@ CREATE OR REPLACE TEMP TABLE score_days AS
     SELECT DISTINCT s.pnu, v.dong, v.mtn, unnest(s.sold_on) AS day
     FROM score_sold s JOIN (SELECT DISTINCT pnu, dong, mtn FROM score_versions) v USING (pnu))
   QUALIFY count(*) OVER (PARTITION BY dong, mtn, day) BETWEEN {fewest} AND {day_sales};
-CREATE OR REPLACE TABLE score_candidates AS
+{SITES_TABLE}CREATE OR REPLACE TABLE score_candidates AS
 WITH singles AS (
   SELECT v.pnu || '#' || CAST(v.valid_from AS VARCHAR) AS candidate, [v.pnu] AS lots, v.dong, v.mtn,
          v.bon, v.bon AS bon_max, v.area, v.zone, v.jimok, s.sold_on, v.valid_from, v.valid_to,
@@ -339,10 +382,14 @@ bundles AS (
          CAST(day - INTERVAL {days} DAY AS DATE) AS valid_from, CAST(day + INTERVAL 1 DAY AS DATE) AS valid_to,
          max(_from) FILTER (WHERE from_history) AS area_as_of, min(zone_as_of) AS zone_as_of
   FROM dated GROUP BY dong, mtn, day, lots HAVING count(*) = len(lots)
-)
+),
+{SITE_CTES}
 SELECT *, (SELECT max(d) FROM (SELECT unnest(sold_on) AS d FROM score_sold)) AS owner_file_end,
        CAST(floor(bon / {LOT_BIN}) AS INTEGER) AS _bin
-FROM (SELECT * FROM singles UNION ALL BY NAME SELECT * FROM bundles)
+FROM (SELECT * FROM singles
+      -- A day's bundle that is a site is the site (sold on that day too): one candidate, not two.
+      UNION ALL BY NAME SELECT b.* FROM bundles b ANTI JOIN score_sites s ON s.lots = b.lots
+      UNION ALL BY NAME SELECT * FROM sites)
 WHERE bon IS NOT NULL;",
         day_sales = scoring.bundle_day_sales,
         days = scoring.bundle_days_before_sale,
