@@ -44,4 +44,4 @@ CREATE OR REPLACE TEMP TABLE rt_chunks AS
   UNION SELECT DISTINCT substr(pnu, 1, 5) FROM placed WHERE pnu IS NOT NULL;
 
 CREATE OR REPLACE TABLE gold_rows (pnu VARCHAR, real_transaction_json VARCHAR, transaction_total BIGINT,
-  attached_via VARCHAR, place_id VARCHAR, main_lot_group_place_ids VARCHAR, row_digest VARCHAR);
+  attached_via VARCHAR, place_id VARCHAR, row_digest VARCHAR);

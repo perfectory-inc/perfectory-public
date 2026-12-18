@@ -75,7 +75,7 @@ documents AS (
 SELECT *, {row_digest} AS row_digest
 FROM (
   SELECT d.pnu, d.real_transaction_json, d.transaction_total, CAST(NULL AS VARCHAR) AS attached_via,
-         i.place_id, CAST(NULL AS VARCHAR) AS main_lot_group_place_ids
+         i.place_id
   FROM documents d
   LEFT JOIN place_ids i USING (pnu)
 );

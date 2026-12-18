@@ -379,12 +379,13 @@ fn schema_drift(live: &Schema, declared: &Schema) -> Option<String> {
     (live != declared).then(|| format!("columns {live:?}, contract {declared:?}"))
 }
 
-/// The columns the reconciler changes in a live table's schema: those it adds and those it makes
-/// optional, by name.
+/// The columns the reconciler changes in a live table's schema: those it adds, those it makes
+/// optional and those it removes, by name.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Evolution {
     added: Vec<String>,
     optional: Vec<String>,
+    removed: Vec<String>,
 }
 
 /// Whether the reconciler makes `live` the contract's `wanted` by making it optional: the same name
@@ -401,25 +402,41 @@ fn made_optional(live: &NestedField, wanted: &NestedField, identifiers: &[i32]) 
 }
 
 /// The schema the reconciler gives a live table to bring it to its contract (root ADR-0124 §1, the
-/// 2026-12-10 addenda and the 2026-12-11 addendum 4), and the columns it changes: the contract's
-/// columns in order, each live one as it is (its field id kept) or made optional where the
-/// contract has it optional, and each one the live table lacks as a new optional primitive column
-/// under the next field id after `last_column_id`. It is one when the live columns are the
+/// 2026-12-10 addenda, the 2026-12-11 addendum 4 and the 2026-12-18 addendum 6), and the columns it
+/// changes: the contract's columns in order, each live one as it is (its field id kept) or made
+/// optional where the contract has it optional, each one the live table lacks as a new optional
+/// primitive column under the next field id after `last_column_id`, and each live column the
+/// contract no longer names left out. It is one when the live columns the contract names are the
 /// contract's in the contract's order, each the same or required where the contract has it
-/// optional, and every column they lack is optional and primitive, wherever the contract places it.
-/// Iceberg's schema evolution adds a column at any place without rewriting a row: a file written
-/// before holds no column of the new id and reads it as null (spec, "Schema Evolution"). A required
-/// column, a removed or reordered one, a changed type and an optional one made required are none:
-/// those take a declared rebuild. None when there is nothing to change or the change is not one.
+/// optional, every column they lack is optional and primitive, wherever the contract places it, and
+/// every column the contract dropped is optional (an identifier field never is) and no source of a
+/// partition spec or sort order the table holds (`pinned`). Iceberg's schema evolution adds a column at any
+/// place and drops one without rewriting a row: a file written before holds no column of a new id
+/// and reads it as null, and a dropped column's id is never given again, since the table's last
+/// column id stays (spec, "Schema Evolution", "Column Projection"). A required column, a reordered
+/// one, a changed type, an optional one made required and a required or pinned one dropped are
+/// none: those take a declared rebuild. None when there is nothing to change or the change is not
+/// one. That nothing reads a dropped column is CI's to prove (lakekeeper-migration-check).
 fn evolved_schema(
     live: &Schema,
     declared: &Schema,
     last_column_id: i32,
+    pinned: &[i32],
 ) -> anyhow::Result<Option<(Schema, Evolution)>> {
     let identifiers: Vec<i32> = live.identifier_field_ids().collect();
-    let mut held = live.as_struct().fields().iter().peekable();
-    let mut fields: Vec<NestedFieldRef> = Vec::new();
     let mut evolution = Evolution::default();
+    let mut kept = Vec::new();
+    for field in live.as_struct().fields() {
+        if declared.as_struct().field_by_name(&field.name).is_some() {
+            kept.push(field);
+        } else if field.required || pinned.contains(&field.id) {
+            return Ok(None);
+        } else {
+            evolution.removed.push(field.name.clone());
+        }
+    }
+    let mut held = kept.into_iter().peekable();
+    let mut fields: Vec<NestedFieldRef> = Vec::new();
     let mut next_id = last_column_id;
     for wanted in declared.as_struct().fields() {
         if held
@@ -897,10 +914,23 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 }
             }
             let (schema, _, _) = contract_layout(contract)?;
+            // Every column a partition spec or sort order the table holds reads, current or not.
+            let pinned: Vec<i32> = loaded
+                .metadata()
+                .partition_specs_iter()
+                .flat_map(|spec| spec.fields().iter().map(|field| field.source_id))
+                .chain(
+                    loaded
+                        .metadata()
+                        .sort_orders_iter()
+                        .flat_map(|order| order.fields.iter().map(|field| field.source_id)),
+                )
+                .collect();
             if let Some((evolved, evolution)) = evolved_schema(
                 loaded.metadata().current_schema(),
                 &schema,
                 loaded.metadata().last_column_id(),
+                &pinned,
             )? {
                 commit_schema(&rest, &loaded, evolved)
                     .await
@@ -910,7 +940,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 loaded = catalog.load_table(loaded.identifier()).await?;
                 println!(
                     "{}",
-                    json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional})
+                    json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed})
                 );
             }
             if let Some(found) = schema_drift(loaded.metadata().current_schema(), &schema) {

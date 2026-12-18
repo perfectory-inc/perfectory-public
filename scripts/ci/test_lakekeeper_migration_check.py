@@ -54,6 +54,7 @@ class TheReconcilersStep(unittest.TestCase):
             "nested": {TABLE: {"columns": [{"name": "key", "logical_type": "string", "required": True},
                                            {"name": "codes", "logical_type": "array<string>", "required": False},
                                            {"name": "price", "logical_type": "string", "required": False}]}},
+            # Removed while read (judge's read=None: every removed column is read).
             "removed": contract(("key", True)),
             "renamed": contract(("key", True), ("amount", False)),
             "retyped": contract(("key", True), ("price", False), logical_type="long"),
@@ -65,6 +66,27 @@ class TheReconcilersStep(unittest.TestCase):
                 self.assertEqual(len(judge(head, {TABLE: "2099-01-01"}, {TABLE: "2099-01-01"})), 1)
                 self.assertEqual(len(judge(head, {TABLE: "2099-01-01"}, {TABLE: "2099-01-02"})), 1)
                 self.assertEqual(len(judge(head, {}, {TABLE: "2099-01-01"})), 1)
+
+    def test_an_optional_column_is_removed_when_nothing_reads_it_and_no_layout_holds_it(self):
+        # 2026-12-18 addendum 6: Iceberg's deleteColumn (the real transaction Gold's 본번 group column).
+        nothing, still = (lambda column: []), (lambda column: ["reader.rs"])
+        removed = contract(("key", True))
+        self.assertEqual(check.refusals(BASE, removed, {}, {}, {TABLE}, set(), read=nothing), [])
+        self.assertEqual(len(check.refusals(BASE, removed, {}, {}, {TABLE}, set(), read=still)), 1)
+        # A rename is a removal and an addition: the old column's values are not carried.
+        renamed = contract(("key", True), ("amount", False))
+        self.assertEqual(check.refusals(BASE, renamed, {}, {}, {TABLE}, set(), read=nothing), [])
+        laid_out = {TABLE: {**BASE[TABLE], "partition_spec": ["truncate(2, price)"]}}
+        self.assertEqual(len(check.refusals(laid_out, removed, {}, {}, {TABLE}, set(), read=nothing)), 1)
+        required = contract(("price", False))
+        self.assertEqual(len(check.refusals(BASE, required, {}, {}, {TABLE}, set(), read=nothing)), 1)
+        self.assertEqual(len(check.refusals(BASE, contract(("price", False), ("key", True)), {}, {}, {TABLE}, set(),
+                                            read=nothing)), 1)
+
+    def test_a_reader_is_a_code_file_or_definition_that_names_the_column(self):
+        # The name is joined here, so this file does not name it.
+        self.assertIn("scripts/ci/lakekeeper-migration-check.py", check.readers(ROOT, "READER_FILES"))
+        self.assertEqual(check.readers(ROOT, "synthetic_" + "column_nothing_names"), [])
 
     def test_a_change_of_the_rule_its_rows_pile_up_under_takes_a_rebuild(self):
         # #2204's step: an editions table became a latest-per-key one with a removal column; the rows it held were one

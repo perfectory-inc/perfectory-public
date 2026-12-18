@@ -241,8 +241,7 @@
         "transaction_total:long"
       ],
       "place_identity": [
-        "place_id",
-        "main_lot_group_place_ids"
+        "place_id"
       ],
       "producer": "real_transaction_silver_to_gold",
       "versions_table": true,
@@ -272,7 +271,7 @@
         "revision": 1,
         "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v2",
         "decision": "docs/adr/0662-a-masked-lot-is-scored-by-fellegi-sunter-weights-trained-with-splink-and-held-in-the-contract.md",
-        "reason": "Major 2 removes what root ADR-0662 left unwritten: real_transaction.main_lot_group_pnus and a comparable's main_lot_group_key/size (the 본번 group of ADR-0405, superseded). Pre-launch, no old field stays beside the new one (ADR-0336 2026-12-15 addendum). A scored masked lot carries place_tier, place_accuracy, place_lots, place_area_as_of and place_zone_as_of; linked is decided by the band's measured precision against the contract's precision_bar. Gold's join column main_lot_group_place_ids stays, always null: the lakehouse reconciler removes no column of a live table (root ADR-0124)."
+        "reason": "Major 2 removes what root ADR-0662 left unwritten: real_transaction.main_lot_group_pnus and a comparable's main_lot_group_key/size (the 본번 group of ADR-0405, superseded). Pre-launch, no old field stays beside the new one (ADR-0336 2026-12-15 addendum). A scored masked lot carries place_tier, place_accuracy, place_lots, place_area_as_of and place_zone_as_of; linked is decided by the band's measured precision against the contract's precision_bar. Gold's 본번 group join column goes with it: the lakehouse reconciler removes an optional column nothing reads (root ADR-0124 2026-12-18 addendum 6)."
       },
       "consumers": [
         {

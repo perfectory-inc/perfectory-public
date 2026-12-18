@@ -12,16 +12,19 @@ group's, or the pushed range's) to this tree; steps it allows one by one, the re
 The reconciler takes a step in two ways (services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
 order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
-makeColumnOptional), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
+makeColumnOptional), it removes an optional column the contract dropped that no partition spec or sort order reads
+(2026-12-18 addendum 6, Iceberg's deleteColumn: the column's field id is never given again), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
 reconciler.rebuild) changed. A change of the rule a declared table's rows pile up under (root ADR-0286: the rows written
 under one rule are not rows of another; #2204 turned an editions table into a latest-per-key one) must change the
 table's rebuild id in the same change.
 
 A rebuild is built on a branch of the same table and published by its writer's contract step (2026-12-15 addendum 5),
 so it keeps the table's schema and needs that writer: any other change of a declared table's columns (a required one, a
-list or other nested one, a changed type, an optional one made required, a removed, renamed or reordered one) is
-refused, rebuild or not, and a new rebuild id is refused for a table whose one writer is not an AWS load lane that runs
-whole (no files, slices or task) with a data contract for the table. A rebuild names a declared table and never migrated
+list or other nested one, a changed type, an optional one made required, a required or partition or sort column
+removed, a reordered one) is refused, rebuild or not, and a new rebuild id is refused for a table whose one writer is not an AWS load lane that runs
+whole (no files, slices or task) with a data contract for the table. A removed column is refused while anything still
+reads it: its name, a whole word, in a tracked code file (Rust, Python, SQL, TypeScript, JavaScript) or definition. A
+rebuild names a declared table and never migrated
 state, whose ids are served (config/lakekeeper-prod.contract.json migrated_state). With no base (a dispatched or
 scheduled run) it says so and passes.
 """
@@ -30,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -50,6 +54,9 @@ DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
 PLATFORM = f"{AREA}/config/aws-platform.contract.json"
 JOBS = f"{AREA}/orchestration/jobs.v1.json"
 DATA_CONTRACTS = f"{AREA}/contracts/data"
+# Where a reader of a column lives: code and the definitions consumers declare their reads in. A generated contract
+# artifact, a data contract and a document name a column without reading it.
+READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{DEFINITIONS}/*.definition.json"]
 
 
 def columns(contract: dict) -> list[tuple[str, str, bool]]:
@@ -71,13 +78,29 @@ def primitive(logical_type: str) -> bool:
     return not logical_type.startswith(("array<", "list<", "map<", "struct<"))
 
 
-def appended(before: list, after: list) -> bool:
-    """Whether `after` is `before` in its order with optional primitive columns added at any place and required
-    columns made optional: the change the reconciler makes itself (root ADR-0124, 2026-12-10 second addendum and
-    2026-12-11 addendum 4)."""
-    held = iter(before)
+def dropped(before: list, after: list) -> list:
+    """The columns of `before` that `after` does not name."""
+    names = {column[0] for column in after}
+    return [column for column in before if column[0] not in names]
+
+
+def pinned(contract: dict) -> set[str]:
+    """The columns a table contract's partition spec and sort order read, by name (`truncate(2, pnu)`: pnu)."""
+    return {word for transform in [*(contract.get("partition_spec") or []), *(contract.get("sort_order") or [])]
+            for word in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", transform)}
+
+
+def appended(before: list, after: list, held_by_layout: set[str] = frozenset()) -> bool:
+    """Whether `after` is `before` in its order with optional primitive columns added at any place, required
+    columns made optional and optional columns no partition or sort field reads (`held_by_layout`) removed: the
+    change the reconciler makes itself (root ADR-0124, 2026-12-10 second addendum, 2026-12-11 addendum 4 and
+    2026-12-18 addendum 6)."""
+    removed = dropped(before, after)
+    if any(column[2] or column[0] in held_by_layout for column in removed):
+        return False
+    held = iter([column for column in before if column not in removed])
     pending = next(held, None)
-    evolved = False
+    evolved = bool(removed)
     for column in after:
         if column == pending:
             pending = next(held, None)
@@ -106,10 +129,21 @@ def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[st
     return found
 
 
+def readers(root: Path, column: str) -> list[str]:
+    """The tracked code files and definitions that name `column`, a whole word: what still reads it."""
+    listed = subprocess.run(["git", "grep", "-l", "-w", "-F", "-e", column, "--", *READER_FILES], cwd=root,
+                            capture_output=True, text=True, encoding="utf-8", check=False)
+    if listed.returncode not in (0, 1):
+        raise SystemExit(f"lakekeeper-migration-check: git grep failed: {redact(listed.stderr).strip()}")
+    return listed.stdout.split()
+
+
 def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, declared: set[str],
-             migrated: set[str], held: set[str] | None = None, published: set[str] | None = None) -> list[str]:
+             migrated: set[str], held: set[str] | None = None, published: set[str] | None = None,
+             read=None) -> list[str]:
     """What the next apply could not do: each declared table's change of columns that is not appended optional
-    columns, rebuild or not; each change of its rows' rule without a changed rebuild id; and each rebuild of an
+    columns, rebuild or not, and each column it removes that something still reads (`read`, readers(): the files
+    that name a column; None: every removed column is read); each change of its rows' rule without a changed rebuild id; and each rebuild of an
     undeclared table or of migrated state, and each new one no writer publishes (`published`, publishers(); None:
     every table). `held` is what the catalog held at the base (None: every declared table): a declared table it did
     not hold is made new from its contract, whatever an older contract under its name said (a by-PNU lane's takeover
@@ -127,12 +161,18 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
                          "with the table's data contract (root ADR-0124, 2026-12-15 addendum 5)")
     for table in sorted(judged & base.keys() & head.keys()):
         before, after = columns(base[table]), columns(head[table])
-        if before != after and not appended(before, after):
+        if before != after and not appended(before, after, pinned(base[table])):
             found.append(f"{table}: columns {before} become {after}: the reconciler only adds optional primitive "
-                         "columns and makes required ones optional, the live ones kept in their order, and a rebuild "
-                         "keeps the table's schema, since it is built on a branch of the same table (root ADR-0124, "
-                         "2026-12-15 addendum 5): make the change such an evolution, or give the reconciler the "
-                         "evolution Iceberg allows (a rename, a removal, a type promotion)")
+                         "columns, makes required ones optional and removes optional ones no partition or sort field "
+                         "reads, the live ones kept in their order, and a rebuild keeps the table's schema, since it "
+                         "is built on a branch of the same table (root ADR-0124, 2026-12-15 addendum 5, 2026-12-18 "
+                         "addendum 6): make the change such an evolution, or give the reconciler the evolution "
+                         "Iceberg allows (a rename, a type promotion)")
+        for column in dropped(before, after):
+            still = [column[0]] if read is None else read(column[0])
+            if still:
+                found.append(f"{table}: removes column {column[0]}, which {', '.join(still)} still reads: a column "
+                             "is removed when nothing reads it (root ADR-0124, 2026-12-18 addendum 6)")
         if row_rule(base[table]) == row_rule(head[table]) or (
                 head_rebuild.get(table) and head_rebuild.get(table) != base_rebuild.get(table)):
             continue
@@ -216,7 +256,8 @@ def main(argv: list[str] | None = None) -> int:
     published = publishers(json.loads(declaration.read_text(encoding="utf-8")), platform, contracts)
     found = refusals(base_contracts, head, base_catalog.get("reconciler", {}).get("rebuild", {}),
                      head_catalog["reconciler"].get("rebuild", {}), declared,
-                     set(head_catalog.get("migrated_state", {}).get("tables", {})), held_at(args.root, base), published)
+                     set(head_catalog.get("migrated_state", {}).get("tables", {})), held_at(args.root, base), published,
+                     lambda column: readers(args.root, column))
     for line in found:
         print(f"lakekeeper-migration-check: {line}")
     print(f"lakekeeper-migration-check: {len(declared)} declared tables judged against {base[:9]}: "
