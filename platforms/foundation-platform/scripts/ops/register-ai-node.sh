@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# A one-off deploy step (config/deploy-steps.contract.json register-ai-node, root ADR-0643): registers this host as
-# the AI node, a Systems Manager hybrid node, with the activation the coordinator set through
-# `foundation-release.sh env-set ai-node-activation`, and deletes that file. From then on AWS keeps the node
-# (infra/aws ai-node.tf). The step, this script and its group go once the node is registered (cleanup ledger, W133).
+# Registers this host as the AI node, a Systems Manager hybrid node, once (root ADR-0643). It runs as root from
+# stdin (`sudo -S -p '' bash -s`), the activation's two NAME=value lines exported before it in the same stream, so
+# the code is on no command line, screen or file of the laptop; a group file (the retired host deploy's
+# env-set ai-node-activation) is read when the environment holds none. From then on AWS keeps the node
+# (infra/aws ai-node.tf). This script and its group go once the node is registered.
 #
-# Prints one line: registered / waiting; exits non-zero when registration fails (the next deploy runs it again).
+# Prints one line: registered <managed node id> / waiting; exits non-zero when registration fails.
 set -Eeuo pipefail
 
 env_file="${REGISTER_AI_NODE_ENV_FILE:-/etc/foundation-platform/ai-node-activation.env}"
@@ -17,13 +18,22 @@ agent_version=3.3.5828.0
 agent_url=https://s3.ap-northeast-2.amazonaws.com/amazon-ssm-ap-northeast-2/3.3.5828.0/debian_amd64/amazon-ssm-agent.deb
 agent_sha256=7894f86a1d19dda791394ebc651daaa51d3d2c36a9d53a20f98adaf1b386d92f
 
+node_id() { sed -n 's/.*"ManagedInstanceID":"\([^"]*\)".*/\1/p' "${registration}"; }
+
 if [[ -s "${registration}" ]]; then
   rm -f -- "${env_file}"
-  printf 'register-ai-node: registered (already)\n'
+  printf 'register-ai-node: registered (already) %s\n' "$(node_id)"
   exit 0
 fi
-if [[ ! -f "${env_file}" ]]; then
-  printf 'register-ai-node: waiting (no activation in %s yet)\n' "${env_file}"
+id="${FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID:-}"
+code="${FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE:-}"
+unset FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE
+if [[ -z "${id}" && -f "${env_file}" ]]; then
+  id="$(sed -n 's/^FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID=//p' "${env_file}")"
+  code="$(sed -n 's/^FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE=//p' "${env_file}")"
+fi
+if [[ -z "${id}" && -z "${code}" ]]; then
+  printf 'register-ai-node: waiting (no activation given)\n'
   exit 0
 fi
 
@@ -35,15 +45,14 @@ if [[ "${installed}" != "${agent_version}"* ]]; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${work}/amazon-ssm-agent.deb" >/dev/null
 fi
 
-# Values never reach the output; the code lives only as long as this run.
-id="$(sed -n 's/^FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID=//p' "${env_file}")"
-code="$(sed -n 's/^FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE=//p' "${env_file}")"
+# Values never reach the output; the code lives only as long as this run (the agent takes it as its argument for
+# the registration call alone, and the activation registers one node once).
 if [[ -z "${id}" || -z "${code}" ]]; then
-  printf 'register-ai-node: %s lacks the activation id or code\n' "${env_file}" >&2
+  printf 'register-ai-node: the activation lacks its id or code\n' >&2
   exit 1
 fi
 amazon-ssm-agent -register -y -id "${id}" -code "${code}" -region "${region}" >/dev/null 2>&1
 unset code
 systemctl restart amazon-ssm-agent
 rm -f -- "${env_file}"
-printf 'register-ai-node: registered\n'
+printf 'register-ai-node: registered %s\n' "$(node_id)"

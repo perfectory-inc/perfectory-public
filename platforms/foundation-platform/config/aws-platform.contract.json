@@ -33,7 +33,7 @@
   },
   "ai_node": {
     "$comment": "What infra/aws keeps of the AI node (root ADR-0643; its role and document are ci.ai_node's, the fixed layer's; what runs on it is platforms/intelligence-platform/config/ai-node.contract.json). registration_open_until: while it is in the future, the stack holds one activation (limit 1, expiring then) and its id and code in the SecureString parameter activation_parameter, in the host group's NAME=value form, which the coordinator pipes to foundation-release.sh env-set ai-node-activation unseen; the deploy's one-off step register-ai-node registers the node and deletes the group file. Set it to null once registered; the plan then deletes both. registered: the node reports, so its alarms are armed (false before, or every alarm would fire). host: the node's hostname, the CloudWatch agent's host dimension. tag: what the activation gives the node and the association targets. The association runs the release's commit at every release and once a day.",
-    "registration_open_until": "2026-12-16T00:00:00Z",
+    "registration_open_until": "2026-12-25T00:00:00Z",
     "registered": false,
     "host": "ai-server",
     "tag": {"key": "role", "value": "ai-node"},
