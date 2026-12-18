@@ -59,6 +59,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   host_command: "호스트 명령",
   repo_settings: "저장소 설정",
   identity: "신원",
+  member: "회원 읽기",
 };
 
 export const RESULT_LABELS: Record<string, string> = {
