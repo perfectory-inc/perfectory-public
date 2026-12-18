@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The lineage grades, strongest first (`parcel_lineage.GRADES`).
+/// The lineage grades, strongest first: the one list (SSOT 28; the Python copy left with the pairing).
 pub const GRADES: [&str; 7] = [
     "official",
     "inferred",

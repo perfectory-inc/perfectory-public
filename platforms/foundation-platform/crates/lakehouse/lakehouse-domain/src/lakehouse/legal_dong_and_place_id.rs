@@ -431,7 +431,7 @@ pub const SILVER_PARCEL_LINEAGE: LakehouseTableContract = LakehouseTableContract
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Events {
-        canonical_reader: Some("lineage_review_queue.steward_resolved"),
+        canonical_reader: Some("lineage_steward_read.steward_resolved"),
     },
     columns: SILVER_PARCEL_LINEAGE_COLUMNS,
     partition_spec: &[],
