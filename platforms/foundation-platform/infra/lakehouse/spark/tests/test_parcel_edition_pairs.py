@@ -474,11 +474,13 @@ def square_wkb(side: float = 0.0001) -> bytes:
 POINT_WKB = struct.pack("<BIdd", 1, 1, 1.0, 2.0)
 
 
-def publisher_export(directory: Path, rows, source: dict, loaded: tuple[str, ...], extra: dict[str, list[tuple[str, bytes]]] | None = None):
+def publisher_export(directory: Path, rows, source: dict, loaded: tuple[str, ...], extra: dict[str, list[tuple[str, bytes]]] | None = None,
+                     sido: str | None = None):
     """What `export-legal-dong-pairing-inputs` leaves for the rules: the snapshot, the request list the rules
     write from it, and each request's answer. Like the publisher, an answer holds every parcel under the asked
     codes whose 지번 the earlier answer holds (a superset of what the rules keep) and names an edition the table
-    lacks."""
+    lacks; given `sido` (a shadow run), it asks only for that 시도's codes and writes no file when none is left
+    or the earlier answer has none."""
 
     (directory / pairs_job.SNAPSHOT_FILE).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
     with mock.patch.object(editions, "load", return_value=source):
@@ -490,9 +492,13 @@ def publisher_export(directory: Path, rows, source: dict, loaded: tuple[str, ...
         if name not in loaded:
             answers.append({"present": False, "file": None, "rows": 0})
             continue
+        codes = [code for code in request["codes"] if sido is None or code.startswith(sido)]
+        if not codes or (request["lots_of"] is not None and answers[request["lots_of"]]["file"] is None):
+            answers.append({"present": True, "file": None, "rows": 0})
+            continue
         held = [(value, square_wkb()) for value in PARCELS[name]] + (extra or {}).get(name, [])
         lines = [json.dumps({"pnu": value, "jibun": f"{int(value[11:15])}대", "wkb": base64.b64encode(wkb).decode()}, ensure_ascii=False)
-                 for value, wkb in held if value[:10] in request["codes"]]
+                 for value, wkb in held if value[:10] in codes]
         file = f"parcels-{index}-{name}.jsonl"
         (directory / file).write_text("".join(line + "\n" for line in lines), encoding="utf-8")
         answers.append({"present": True, "file": file, "rows": len(lines)})
@@ -528,6 +534,18 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
         after = jibun.by_code["9711010100"].after["9711010300"]
         self.assertEqual(set(after), set(direct.by_code["9711010100"].after["9711010300"]), "lot 900 is not read")
         self.assertEqual({land[0] for land in after.values()}, {"대"})
+
+    def test_a_shadow_run_reads_only_its_sido(self):
+        source = contract("209902", "209906", "209910")
+        read = {}
+        for sido in (None, "97"):
+            with tempfile.TemporaryDirectory() as tmp:
+                publisher_export(Path(tmp), two_changes(), source, ("209902", "209906", "209910"), sido=sido)
+                read[sido] = self.evidence(Path(tmp), source)
+        jibun, whole = read["97"], read[None]
+        self.assertTrue(any(whole.by_code["9811010100"].after.values()))
+        self.assertEqual(jibun.by_code["9711010100"].after, whole.by_code["9711010100"].after)
+        self.assertFalse(any(jibun.by_code["9811010100"].after.values()), "98 is outside the shadow's 시도")
 
     def test_an_edition_the_table_lacks_waits_by_name(self):
         source = contract("209902", "209906", "209910")

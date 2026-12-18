@@ -708,7 +708,8 @@ def exported_parcels(inputs: Path, bound: acceptance_gates.Bound, read_counts: d
     edition not loaded is not "no parcels"), else (PNU, 지목, area m²) of the rows under `codes` (and
     with a 지번 in `lots` when given). The 지목 is read from `jibun` and the area from the boundary
     (`parcel_land`), row by row as the file is read; a boundary that is not a polygon is skipped and
-    counted (`drop_non_polygons`)."""
+    counted (`drop_non_polygons`). An answer with no file holds no row (a shadow run's publisher asks
+    only for its 시도's codes)."""
 
     key = _request_key(name, codes, lots)
     requests, answers = _load(inputs / REQUESTS_FILE), _load(inputs / PARCELS_FILE)
@@ -718,7 +719,8 @@ def exported_parcels(inputs: Path, bound: acceptance_gates.Bound, read_counts: d
     answer = answers[found[0]]
     if not answer["present"]:
         return None
-    if not codes or (lots is not None and not lots):
+    # No file: the publisher read nothing for it, as a shadow run does for the codes outside its 시도.
+    if not codes or (lots is not None and not lots) or answer["file"] is None:
         return []
     read: list[tuple[str, str, float | None]] = []
     with (inputs / answer["file"]).open(encoding="utf-8") as lines:
