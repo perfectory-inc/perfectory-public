@@ -36,6 +36,12 @@ pub const REGISTRY_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
 /// The method of a PNU the bridge holds a period of.
 pub const SOURCE_PNU_METHOD: &str = "source_pnu";
+/// The method of a bridge period a steward's decision carried.
+///
+/// It is the lineage row's `evidence_kind` (root ADR-0115 §9). A person's decision is no official
+/// record: its line is `inferred`, shown as such, and with no line its periods place nothing (the
+/// run is refused, root ADR-0646 §4).
+pub const STEWARD_METHOD: &str = "steward";
 /// The method of a bridge line a code pair carried (the official code change table's): the line
 /// names it (`gold.place_id_bridge` `method`, root ADR-0646 §2.2, PR 3).
 pub use crate::place_id_release_stage::CODE_CHANGE_METHOD as CODE_PAIR_METHOD;
@@ -67,14 +73,16 @@ pub fn place_methods() -> anyhow::Result<Vec<PlaceMethod>> {
     )
 }
 
-/// [`SOURCE_PNU_METHOD`], then every lineage method, as `contract`'s `link_methods` states them.
+/// [`SOURCE_PNU_METHOD`], then every lineage method, then [`STEWARD_METHOD`] when the list holds
+/// it, as `contract`'s `link_methods` states them.
 ///
 /// A bridge period names the method of the link that carried its id (root ADR-0646 §4), the code
 /// pair line [`CODE_PAIR_METHOD`].
 ///
 /// # Errors
-/// [`SOURCE_PNU_METHOD`] is missing, not a place line, not official or of no positive version; the
-/// lineage methods are refused ([`crate::parcel_lineage_stage::parse_link_methods`]) or do not hold
+/// [`SOURCE_PNU_METHOD`] is missing, not a place line, not official or of no positive version;
+/// [`STEWARD_METHOD`] is not an inferred place line of a positive version; the lineage methods are
+/// refused ([`crate::parcel_lineage_stage::parse_link_methods`]) or do not hold
 /// [`CODE_PAIR_METHOD`].
 pub fn parse_place_methods(contract: &serde_json::Value) -> anyhow::Result<Vec<PlaceMethod>> {
     let listed = contract["link_methods"]
@@ -116,6 +124,25 @@ pub fn parse_place_methods(contract: &serde_json::Value) -> anyhow::Result<Vec<P
         methods.iter().any(|method| method.name == CODE_PAIR_METHOD),
         "the method list has no {CODE_PAIR_METHOD} line"
     );
+    if let Some(entry) = listed
+        .iter()
+        .find(|entry| entry["method"].as_str() == Some(STEWARD_METHOD))
+    {
+        ensure!(
+            entry["stage"].as_str() == Some(PLACE_STAGE)
+                && entry["kind"].as_str() == Some("inferred"),
+            "{STEWARD_METHOD} is a person's decision: an inferred {PLACE_STAGE} line, not {entry}"
+        );
+        methods.push(PlaceMethod {
+            name: STEWARD_METHOD.to_owned(),
+            kind: "inferred".to_owned(),
+            version: entry["version"]
+                .as_u64()
+                .filter(|version| *version > 0)
+                .and_then(|version| u32::try_from(version).ok())
+                .with_context(|| format!("{STEWARD_METHOD} has no positive version"))?,
+        });
+    }
     Ok(methods)
 }
 

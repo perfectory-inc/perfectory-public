@@ -9,6 +9,7 @@ use super::{
     ensure_no_pnu_column, link_counts, load_shared, load_source, panel, parse_place_methods,
     parse_place_sources, parts, place, place_methods, place_sources, rules_version, scopes, Part,
     PlaceMethod, PlaceSource, CODE_PAIR_METHOD, SOURCE_PNU_METHOD, STEP_THREE_RELATIONS,
+    STEWARD_METHOD,
 };
 use crate::parcel_nearby_stage::Source;
 
@@ -148,6 +149,7 @@ fn methods() -> Vec<PlaceMethod> {
         ("jibun_change", "official"),
         ("parcel_number_change", "official"),
         ("code_change_by_name", "inferred"),
+        (STEWARD_METHOD, "inferred"),
     ]
     .map(|(name, kind)| PlaceMethod {
         name: name.to_owned(),
@@ -221,6 +223,32 @@ fn a_row_placed_by_a_carried_period_takes_the_links_method_and_kind() -> anyhow:
         (place_id.as_str(), method.as_str(), kind.as_str()),
         ("c", "code_change_by_name", "inferred")
     );
+    Ok(())
+}
+
+/// A period a steward's decision carried places its row as inferred; a list without the steward
+/// line refuses the run rather than show the row as anything (fail-closed).
+#[test]
+fn a_steward_period_places_an_inferred_row_and_without_its_line_the_run_is_refused(
+) -> anyhow::Result<()> {
+    let connection = connection()?;
+    connection.execute_batch(&format!(
+        "UPDATE gold_place_id_bridge SET method = '{STEWARD_METHOD}' WHERE place_id = 'c';"
+    ))?;
+    load_shared(&connection, &Source::Local, None)?;
+    load_source(&connection, &Source::Local, Part::Nation, &building()?)?;
+    let without = methods()
+        .into_iter()
+        .filter(|method| method.name != STEWARD_METHOD)
+        .collect::<Vec<_>>();
+    assert!(place(&connection, &without, &building()?).is_err());
+    place(&connection, &methods(), &building()?)?;
+    let kind: String = connection.query_row(
+        "SELECT method_kind FROM link_rows WHERE row_key = 't-after'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(kind, "inferred");
     Ok(())
 }
 
@@ -389,6 +417,14 @@ fn the_methods_are_the_method_lists_place_lines() -> anyhow::Result<()> {
         serde_json::json!({"link_methods": [
             {"method": "source_pnu", "kind": "official", "version": 1, "stage": "place"},
             {"method": "jibun_change", "kind": "official", "version": 1, "stage": "link"}]}),
+        serde_json::json!({"link_methods": [
+            {"method": "source_pnu", "kind": "official", "version": 1, "stage": "place"},
+            {"method": "code_change_official", "kind": "official", "version": 1, "stage": "link"},
+            {"method": "steward", "kind": "official", "version": 1, "stage": "place"}]}),
+        serde_json::json!({"link_methods": [
+            {"method": "source_pnu", "kind": "official", "version": 1, "stage": "place"},
+            {"method": "code_change_official", "kind": "official", "version": 1, "stage": "link"},
+            {"method": "steward", "kind": "inferred", "version": 0, "stage": "place"}]}),
     ] {
         assert!(parse_place_methods(&refused).is_err(), "{refused}");
     }
