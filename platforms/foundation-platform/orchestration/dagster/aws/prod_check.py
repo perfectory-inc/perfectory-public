@@ -32,7 +32,8 @@ artifact, where a worker reads them with gh.
   holds for its new code runs, and a current table never built gets its first build). A `sido` lane narrows to the 시도
   its run config names (sido_partitions.RunScope) and a `partition` lane, partitioned by 시도, runs that 시도's partition
   (`dagster/partition`): each takes one, two digits. A `whole` lane is small, its run cost approved
-  (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here (a failed run is retried, up to
+  (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
+  job (CODE_VERSION_TAG: a new version is built the day it lands, the same one not twice; a failed run is retried, up to
   checks.launch.whole_per_day), never retries and is failed at the
   time its cost allows (`dagster/max_runtime`). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
   lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
@@ -432,7 +433,8 @@ def code_changed_lanes(args, context):
 JOBS_QUERY = """query Jobs {
   repositoriesOrError {
     __typename
-    ... on RepositoryConnection { nodes { name location { name } jobs { name runTags { key value } } } }
+    ... on RepositoryConnection { nodes { name location { name } jobs { name runTags { key value } }
+      assetNodes { jobNames opVersion } } }
     ... on PythonError { message }
   }
 }"""
@@ -456,6 +458,9 @@ SIDO = re.compile(r"^[0-9]{2}$")
 # limit on a whole lane counts.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
 LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
+# The code version of the job a run built (its assets' Dagster code versions): the day's limit on a whole lane counts the
+# runs of one version, so a new version is built the day it lands and the same one not twice.
+CODE_VERSION_TAG = "perfectory-platform/code-version"
 # Dagster's tag of the partition a run builds (dagster._core.storage.tags.PARTITION_NAME_TAG); this file imports no dagster.
 PARTITION_TAG = "dagster/partition"
 GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
@@ -497,19 +502,6 @@ def launch_run(args, context):
     going = runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url)
     if going:
         raise Refused(f"{job} already has run {going[0]['runId']} {going[0]['status']}")
-    if entry["scope"] == "whole":
-        # Contract checks.launch.whole_per_day: the runs that succeeded spend the day; those that failed are retried, a few.
-        limit = context.contract["checks"]["launch"]["whole_per_day"]
-        today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
-                        limit["succeeded"] + limit["failed"] + 1, url)
-        succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"]
-        failed = [run["runId"] for run in today if run["status"] in FAILED_STATUSES]
-        if len(succeeded) >= limit["succeeded"]:
-            raise Refused(f"{job} succeeded here in the last day ({', '.join(succeeded)}): a whole lane "
-                          f"{limit['succeeded']} time(s) a day at most")
-        if len(failed) >= limit["failed"]:
-            raise Refused(f"{job} failed here {len(failed)} times in the last day ({', '.join(failed)}): at most "
-                          f"{limit['failed']} failed runs a day; ask the coordinator")
     data = graphql(context, JOBS_QUERY, {}, url)
     repositories = (data.get("repositoriesOrError") or {}).get("nodes")
     if repositories is None:
@@ -521,7 +513,26 @@ def launch_run(args, context):
     tags = {tag["key"]: tag["value"] for tag in found.get("runTags") or []}
     if not tags:
         raise Unfinished(f"Dagster lists no run tags of {job}: its run would take the default role")
+    version = ",".join(sorted({node["opVersion"] for node in holding[0].get("assetNodes") or []
+                               if job in node["jobNames"] and node.get("opVersion")}))
+    if entry["scope"] == "whole":
+        # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
+        # job with none: every run that succeeded); those that failed, under any version, are retried, a few.
+        limit = context.contract["checks"]["launch"]["whole_per_day"]
+        today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
+                        limit["succeeded"] + limit["failed"] + 1, url)
+        succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"
+                     and (not version or {"key": CODE_VERSION_TAG, "value": version} in run["tags"])]
+        failed = [run["runId"] for run in today if run["status"] in FAILED_STATUSES]
+        if len(succeeded) >= limit["succeeded"]:
+            raise Refused(f"{job} succeeded here in the last day under its code version ({', '.join(succeeded)}): a "
+                          f"whole lane {limit['succeeded']} time(s) a day at most under each")
+        if len(failed) >= limit["failed"]:
+            raise Refused(f"{job} failed here {len(failed)} times in the last day ({', '.join(failed)}): at most "
+                          f"{limit['failed']} failed runs a day; ask the coordinator")
     tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
+    if version:
+        tags[CODE_VERSION_TAG] = version
     config = {}
     if entry["scope"] == "sido":
         config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
