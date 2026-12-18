@@ -174,10 +174,10 @@ class Secrets:
         return {"SecretString": self.values[SecretId]}
 
 
-def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0, k6=None, slept=None, env=None, r2=None):
+def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0, k6=None, slept=None, env=None, r2=None, platform=None):
     out = io.StringIO()
     clients = {"secretsmanager": Secrets(), **(clients or {})}
-    code = prod_check.main(argv, env=env or ENV, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now,
+    code = prod_check.main(argv, env=env or ENV, platform=platform, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now,
                            sleep=(slept.append if slept is not None else lambda _: None), run=k6, r2=r2)
     return code, [json.loads(line) for line in out.getvalue().splitlines()]
 
@@ -387,7 +387,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                       clients={"ecs": Ecs()}, urlopen=urlopen)
         self.assertEqual(code, 2)
 
-    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True):
+    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None):
         sent = []
 
         def urlopen(request, timeout):
@@ -405,7 +405,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             return Answer(json.dumps({"data": {"launchRun": answer or {"__typename": "LaunchRunSuccess", "run": {
                 "runId": "r9", "jobName": "lineage_stewardship_job", "status": "QUEUED"}}}}).encode())
 
-        code, lines = run(["launch-run", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen)
+        code, lines = run(["launch-run", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, platform=platform)
         return code, lines, sent
 
     def test_launch_run_launches_a_listed_lane_for_one_sido_with_its_reason(self):
@@ -417,13 +417,13 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(launch["query"], prod_check.LAUNCH_MUTATION)
         self.assertEqual(launch["variables"], {"params": {
             "selector": {"repositoryLocationName": "location-0", "repositoryName": "__repository__", "jobName": "lineage_stewardship_job"},
-            "runConfigData": {},
+            # The 시도 is the run's config (sido_partitions.RunScope), the lane's op's.
+            "runConfigData": {"ops": {"lineage_stewardship": {"config": {"sido": "36"}}}},
             # The job's own run tags (its task role) first: a GraphQL launch does not add them.
             "executionMetadata": {"tags": [{"key": "ecs/task_overrides", "value": "role of lineage_stewardship_job"},
                                            {"key": "perfectory-platform/approved-national", "value": "pairing shadow"},
                                            {"key": "perfectory-platform/launched-by", "value": "launch-run"},
-                                           {"key": "perfectory-platform/operator-reason", "value": "pairing shadow"},
-                                           {"key": "perfectory-platform/sido", "value": "36"}]}}})
+                                           {"key": "perfectory-platform/operator-reason", "value": "pairing shadow"}]}}})
         self.assertEqual(lines[0]["run"], "r9")
         self.assertEqual(lines[-1], {"check": "launch-run", "ok": True, "rows": 1})
         # Without approved the run carries no approval: a lane Dagster holds stays held.
@@ -434,6 +434,17 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for text in (prod_check.RUNS_QUERY, prod_check.JOBS_QUERY, prod_check.STALE_QUERY):
             self.assertNotRegex(text.lower(), r"mutation|subscription")
         self.assertEqual(prod_check.LAUNCH_MUTATION.lower().count("mutation"), 1)
+
+    def test_launch_run_runs_one_partition_of_a_partitioned_lane(self):
+        platform = json.loads(json.dumps(CONTRACT))
+        platform["checks"]["launch"]["lanes"]["lineage_stewardship"] = {"scope": "partition"}
+        code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "28", "reason": "shadow"}, platform=platform)
+        self.assertEqual(code, 0)
+        params = sent[-1]["variables"]["params"]
+        self.assertEqual(params["runConfigData"], {})
+        self.assertIn({"key": prod_check.PARTITION_TAG, "value": "28"}, params["executionMetadata"]["tags"])
+        self.assertEqual(self.launch({"lane": "lineage_stewardship", "reason": "national"}, platform=platform)[0],
+                         prod_check.REFUSED)
 
     def test_launch_run_refuses_a_national_run_an_unlisted_lane_and_a_second_run(self):
         for args in ({"lane": "lineage_stewardship", "reason": "x"},
@@ -480,7 +491,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         # 0.01 USD at the small size (0.25 vCPU, 1 GB) on-demand: about 45 minutes.
         self.assertEqual(tags["dagster/max_runtime"], "2686")
         self.assertEqual(tags["dagster/max_retries"], "0")
-        self.assertNotIn("perfectory-platform/sido", tags)
+        self.assertNotIn(prod_check.PARTITION_TAG, tags)
+        self.assertEqual(launch["variables"]["params"]["runConfigData"], {})
         self.assertEqual(tags["perfectory-platform/approved-national"], "first fill")
         code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"},
                                         today=[{"runId": "r7", "jobName": "legal_dong_code_current_job", "status": "SUCCESS",
@@ -508,7 +520,10 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_every_launchable_lane_is_a_lane_with_a_scope_and_a_whole_one_an_approved_cost(self):
         for lane, entry in CHECKS["launch"]["lanes"].items():
             self.assertIn(lane, CONTRACT["collect"]["lanes"], lane)
-            self.assertIn(entry["scope"], ("sido", "whole"), lane)
+            self.assertIn(entry["scope"], ("sido", "partition", "whole"), lane)
+            if entry["scope"] == "partition":
+                # A versions build that commits a 시도 at a time (sido_partitions.partitioned; no Dagster here).
+                self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], "run-gold-versions", lane)
             if entry["scope"] == "whole":
                 self.assertEqual(set(entry), {"scope", "max_cost_usd", "approved"}, lane)
                 self.assertGreater(entry["max_cost_usd"], 0, lane)

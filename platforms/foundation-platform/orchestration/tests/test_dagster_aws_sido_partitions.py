@@ -28,6 +28,18 @@ class SidoPartitions(unittest.TestCase):
             checks = {key.name for key in lanes[name].check_keys}
             self.assertIn(module.sido_partitions.CHECK, checks, name)
 
+    def test_a_run_s_sido_reaches_its_command_as_its_partition_or_its_config(self):
+        # Owner 2026-12-17: until January a person's AWS run covers one 시도; a lane built whole takes it as run config.
+        module, _ = base.load()
+        lane = {"env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS"}
+        self.assertEqual(module.sido_partitions.environment(lane, None, "28"), {"FOUNDATION_PLATFORM_GOLD_VERSIONS_SIDO": "28"})
+        self.assertEqual(module.sido_partitions.environment(lane, "28"), {"FOUNDATION_PLATFORM_GOLD_VERSIONS_PARTITIONS": "28"})
+        self.assertEqual(module.sido_partitions.environment(lane, None), {})
+        module.sido_partitions.RunScope(sido="28")
+        for wrong in ("1", "11,26", "서울"):
+            with self.assertRaises(ValueError, msg=wrong):  # pydantic ValidationError
+                module.sido_partitions.RunScope(sido=wrong)
+
     def test_a_sido_the_build_found_that_is_no_partition_fails_the_run(self):
         module, _ = base.load()
         parts = base.dagster.StaticPartitionsDefinition(["11", "28"])

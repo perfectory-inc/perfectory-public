@@ -717,13 +717,6 @@ class TheLaneAsDeclared(unittest.TestCase):
                           "FOUNDATION_PLATFORM_BY_PNU_BAKE_PREFIXES": "30"})
         self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.BAKE_PREFIXES_TAG: ""}), {})
 
-    def test_an_attended_run_narrows_a_whole_lane_to_one_sido(self):
-        # Owner 2026-12-17: until January an AWS run a person starts covers one 시도 (the place link reads _SIDO).
-        lane = {"env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS"}
-        self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.SIDO_TAG: " 28 "}),
-                         {"FOUNDATION_PLATFORM_GOLD_VERSIONS_SIDO": "28"})
-        self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.SIDO_TAG: ""}), {})
-
     def test_a_silver_load_re_derives_under_its_code_version_until_a_run_succeeds_under_it(self):
         # Root ADR-0120 2026-12-10 addendum: Dagster's provenance says whether the lane was materialized under its
         # current code version; until it was, the shared plan gets the version (one name for every Silver load).

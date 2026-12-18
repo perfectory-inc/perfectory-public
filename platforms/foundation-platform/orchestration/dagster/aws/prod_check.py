@@ -30,7 +30,8 @@ artifact, where a worker reads them with gh.
 - launch-run (coordinator 2026-12-18): launches one Dagster run of a lane the contract lets a person start
   (checks.launch.lanes), with `lane`, `sido`, `reason` and `approved` (true adds collect_lane.APPROVED_TAG: a lane Dagster
   holds for its new code runs, and a current table never built gets its first build). A `sido` lane narrows to the 시도
-  its run tag names (collect_lane.SIDO_TAG) and takes one, two digits; a `whole` lane is small, its run cost approved
+  its run config names (sido_partitions.RunScope) and a `partition` lane, partitioned by 시도, runs that 시도's partition
+  (`dagster/partition`): each takes one, two digits. A `whole` lane is small, its run cost approved
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here (a failed run is retried, up to
   checks.launch.whole_per_day), never retries and is failed at the
   time its cost allows (`dagster/max_runtime`). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
@@ -445,6 +446,8 @@ SIDO = re.compile(r"^[0-9]{2}$")
 # limit on a whole lane counts.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
 LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
+# Dagster's tag of the partition a run builds (dagster._core.storage.tags.PARTITION_NAME_TAG); this file imports no dagster.
+PARTITION_TAG = "dagster/partition"
 GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
 FAILED_STATUSES = ("FAILURE", "CANCELED")
 DAY_SECONDS = 86400
@@ -469,7 +472,7 @@ def launch_run(args, context):
     if lane not in lanes:
         raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes)")
     entry = lanes[lane]
-    if entry["scope"] == "sido" and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
+    if entry["scope"] != "whole" and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
         raise Refused("sido is one 시도's two digits: this lane's whole-country run is not launched here (owner 2026-12-17)")
     if entry["scope"] == "whole" and "sido" in args:
         raise Refused(f"{lane} runs whole (contract checks.launch.lanes): it takes no sido")
@@ -509,8 +512,11 @@ def launch_run(args, context):
     if not tags:
         raise Unfinished(f"Dagster lists no run tags of {job}: its run would take the default role")
     tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
+    config = {}
     if entry["scope"] == "sido":
-        tags[collect_lane.SIDO_TAG] = args["sido"]
+        config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
+    elif entry["scope"] == "partition":
+        tags[PARTITION_TAG] = args["sido"]
     else:
         # The approved cost is a ceiling on its run's time, and a retry would spend it again.
         tags["dagster/max_runtime"] = str(whole_run_seconds(lane, entry, context.contract))
@@ -519,14 +525,14 @@ def launch_run(args, context):
         tags[collect_lane.APPROVED_TAG] = reason.strip()
     params = {"selector": {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"],
                            "jobName": job},
-              "runConfigData": {},
+              "runConfigData": config,
               "executionMetadata": {"tags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}}
     launched = graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}
     if launched.get("__typename") != "LaunchRunSuccess":
         raise Unfinished(f"Dagster did not launch {job}: {launched.get('__typename')} "
                          f"{launched.get('message') or launched.get('errors')}")
     run = launched["run"]
-    yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags}
+    yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags, "config": config}
 
 
 def logs_query_text(contains, stream, limit):

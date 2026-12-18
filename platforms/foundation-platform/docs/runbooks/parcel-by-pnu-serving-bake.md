@@ -154,7 +154,8 @@ land_right_total) × 3필지 = 21검사 전부 일치했다. 대조는 양쪽 �
 | --- | --- | --- |
 | `perfectory-platform/full-bake-reason` | `..._FORCE_FULL_REASON` | 이유를 적은 전량 굽기(재기준) |
 | `perfectory-platform/bake-prefixes` | `..._PREFIXES` | 새 세대의 그 앞자리 샤드만 먼저 굽고 발행하지 않는다. 다음 실행이 나머지를 같은 세대에 굽고 발행한다 |
-| `perfectory-platform/sido` | `..._SIDO` | 실행을 시도 하나로 좁힌다(사장 2026-12-17: 1월까지 사람이 돌리는 AWS 실행은 시도 하나) |
+
+실행을 시도 하나로 좁히는 것은 태그가 아니라 실행 설정이다(`ops.<레인>.config.sido` → `..._SIDO`, `sido_partitions.RunScope`; 사장 2026-12-17: 1월까지 사람이 돌리는 AWS 실행은 시도 하나). 시도로 나뉜 레인은 그 시도 파티션을 돌린다.
 
 한 번의 실행이 지키는 것:
 

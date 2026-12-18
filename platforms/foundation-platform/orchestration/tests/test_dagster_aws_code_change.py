@@ -30,11 +30,12 @@ class ACodeChange(unittest.TestCase):
             called.append(1)
             return base.ran("changed")
 
-        def run(tags=None):
+        def run(tags=None, sido=""):
             with mock.patch.object(collect_lane, "collect", changed), \
                     mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"), \
                     mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
-                return base.dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags)
+                return base.dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags,
+                                                run_config={"ops": {self.JOB: {"config": {"sido": sido}}}})
 
         first, _ = self.run_lane(changed, instance)
         self.assertEqual(len(called), 1)
@@ -45,7 +46,7 @@ class ACodeChange(unittest.TestCase):
         self.assertEqual(self.checks(held), {"ready": True, "loaded": False, "within_time_limit": True,
                                              "not_stopped": True})
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {first.run_id})
-        one = run({module.APPROVED_TAG: "one 시도 check", collect_lane.SIDO_TAG: "36"})
+        one = run({module.APPROVED_TAG: "one 시도 check"}, sido="36")
         self.assertTrue(one.success)
         self.assertEqual(len(called), 2)
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {first.run_id},
