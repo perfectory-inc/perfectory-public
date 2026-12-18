@@ -72,8 +72,6 @@ COPY docs/catalog /opt/foundation-platform/current/docs/catalog
 # A load lane holds its tables to their data contracts with the quality job's own evaluation and its retry
 # (aws/collect_lane.py contract_checks, W109f).
 COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundation-platform/current/scripts/ops/
-# The acceptance gates' list reader the code location imports (aws/definitions.py), beside the contracts it reads.
-COPY infra/lakehouse/spark/jobs/acceptance_gates.py /opt/foundation-platform/current/infra/lakehouse/spark/jobs/
 # Every lane's Rust version, baked above (code_versions.BAKED): a release that changes a lane's entry or a declaration
 # it reaches re-runs that lane alone (root ADR-0653).
 COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/dagster/aws/code-versions.json
