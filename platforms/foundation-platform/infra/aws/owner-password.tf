@@ -13,7 +13,7 @@
 # Once the deletion is scheduled the task, this step and owner_password.py go (cleanup ledger).
 
 locals {
-  owner_password_key_alias = "alias/perfectory-platform-owner-password-move"
+  owner_password_key_alias = "alias/${local.project}-owner-password-move"
 }
 
 removed {
