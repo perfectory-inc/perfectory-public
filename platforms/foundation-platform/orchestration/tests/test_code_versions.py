@@ -149,6 +149,12 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         self.assertEqual(code_versions.code_text(source),
                          'let a = "s3://x";\nlet b = r#"-- a // b"#;  let c = \'/\';\nfn x() {}')
 
+    def test_an_include_counts_by_its_content_not_its_path(self):
+        here = 'const C: &str = include_str!("../../infra/a.json");\nconst D: &[u8] = include_bytes!(\n    "b.sql"\n);'
+        moved = 'const C: &str = include_str!("../../datasets/x/a.json");\nconst D: &[u8] = include_bytes!("y/b.sql");'
+        self.assertEqual(code_versions.code_text(here), code_versions.code_text(moved))
+        self.assertEqual(code_versions.INCLUDED.findall(moved), ["../../datasets/x/a.json", "y/b.sql"])
+
 
 class EveryLaneHasItsVersion(unittest.TestCase):
     def test_every_lane_resolves_to_an_entry_and_a_build_to_its_stage(self):

@@ -70,10 +70,14 @@ TOKEN = re.compile(r'(?P<raw>\bb?r(?P<hashes>#*)".*?"(?P=hashes))|(?P<string>b?"
                    r"|(?P<char>b?'(?:\\.|[^\\'\n])')|(?P<comment>//[^\n]*|/\*.*?\*/)", re.S)
 
 
+# An include's path: the included file counts by its content (rust_version), so where it lies is no row of a lane.
+INCLUDE_PATH = re.compile(r'\b(include_(?:str|bytes)!)\s*\(\s*(?:b?r#*)?"[^"]*"#*\s*\)')
+
+
 def code_text(text: str) -> str:
-    """Rust source without its comments (line, block and doc), its strings and characters kept as written, and
-    without blank lines or trailing spaces."""
-    kept = TOKEN.sub(lambda match: "" if match.group("comment") else match.group(0), text)
+    """Rust source without its comments (line, block and doc) and its include paths, its other strings and characters
+    kept as written, and without blank lines or trailing spaces."""
+    kept = TOKEN.sub(lambda match: "" if match.group("comment") else match.group(0), INCLUDE_PATH.sub(r"\1()", text))
     return "\n".join(line.rstrip() for line in kept.splitlines() if line.strip())
 
 
