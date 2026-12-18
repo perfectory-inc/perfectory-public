@@ -108,15 +108,23 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
         MIGRATOR.run(&pool).await?;
         roster_office(&pool).await?;
         let queries = Queries::from_contract(&schema()?)?;
-        // The test's login writes the member service's audit source here, as foundation_member does on AWS.
-        sqlx::query("UPDATE audit.source SET writer_role = session_user WHERE source = 'member'")
-            .execute(&pool)
-            .await?;
         let member_id = member(&pool, "synthetic-sub-1", false).await?;
         member(&pool, "synthetic-sub-left", true).await?;
         let office = brokerage(&pool, ROSTER_KEY).await?;
         let unlisted = brokerage(&pool, ("99999", "99999-2099-09999")).await?;
         hold(&pool, office, member_id, 1, true).await?;
+        // Without its audit event there is no answer: a login that may not write source member reads nothing.
+        assert!(matches!(
+            queries.member(&pool, "synthetic-sub-1").await,
+            Err(PersonalReadError::Audit(_))
+        ));
+        // Now the test's login writes the member service's audit source here, as foundation_member does on AWS
+        // (audit.source is append-only: a row is added, none rewritten).
+        sqlx::query(
+            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+        )
+        .execute(&pool)
+        .await?;
 
         let me = queries
             .member(&pool, "synthetic-sub-1")
@@ -144,14 +152,6 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
                 serde_json::json!({ "attributes": ["contact"] }),
             )]
         );
-        // Without its audit event there is no answer.
-        sqlx::query("UPDATE audit.source SET writer_role = 'nobody' WHERE source = 'member'")
-            .execute(&pool)
-            .await?;
-        assert!(matches!(
-            queries.member(&pool, "synthetic-sub-1").await,
-            Err(PersonalReadError::Audit(_))
-        ));
 
         let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
         assert_eq!(read["in_roster"], true);
