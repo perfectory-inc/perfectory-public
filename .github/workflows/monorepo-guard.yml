@@ -86,9 +86,6 @@ jobs:
       # before 200, then stays down while the fetcher serves the file from its cache; and aqua.py's.
       - name: Pinned release fetcher tests
         run: python3 scripts/ci/test_fetch_pinned.py -v
-      # The per-crate build-time summary verify prints (root ADR-0269).
-      - name: Build-time summary tests
-        run: python3 scripts/ci/test_cargo_timings.py -v
       # The Actions cache budget's contract and its judge (root ADR-0269); the daily
       # ci-cache-budget workflow applies them to the live cache list.
       - name: Actions cache budget tests

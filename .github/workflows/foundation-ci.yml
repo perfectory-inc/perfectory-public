@@ -221,6 +221,15 @@ jobs:
         run: |
           trap 'if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --show-stats; fi' EXIT
           cargo xtask verify foundation --part cargo --affected
+      # Cargo's own per-crate build report (`--timings`, root ADR-0269): which crates this run spent the longest on.
+      - name: Upload cargo build timings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin, ADR 0028)
+        with:
+          name: cargo-timings-${{ matrix.step }}
+          # path: is relative to $GITHUB_WORKSPACE — defaults.run.working-directory does NOT apply to uses: steps
+          path: platforms/foundation-platform/target/cargo-timings/
+          if-no-files-found: ignore
+          retention-days: 7
       # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache

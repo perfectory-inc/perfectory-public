@@ -13,7 +13,7 @@ pub(crate) fn clippy_command(selection: &Selection) -> Option<Vec<String>> {
             .flat_map(|package| ["-p".to_owned(), package.clone()])
             .collect(),
     };
-    // `--timings` writes the per-crate build report `summarize_build_times` reads (root ADR-0269).
+    // `--timings` writes cargo's per-crate build report, which Foundation CI uploads (root ADR-0269).
     let head = ["clippy", "--locked", "--timings"].map(str::to_owned);
     let tail = ["--all-features", "--all-targets", "--", "-D", "warnings"].map(str::to_owned);
     Some(head.into_iter().chain(packages).chain(tail).collect())
@@ -92,35 +92,6 @@ pub(crate) fn verify_workspace_hack(dir: &Path, log: &mut FailureLog) {
 }
 
 pub(crate) fn verify_cargo(
-    area: &Area,
-    dir: &Path,
-    selection: &Selection,
-    step: CargoStep,
-    log: &mut FailureLog,
-) {
-    let started = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
-    verify_cargo_builds(area, dir, selection, step, log);
-    summarize_build_times(area.dir, started);
-}
-
-/// Prints the crates this run spent the longest building, from the `--timings` reports its clippy
-/// and test builds wrote (root ADR-0269, as omicron's build analysis). A report, never a verdict:
-/// the script prints why when there is nothing to show and always exits 0.
-pub(crate) fn summarize_build_times(workspace: &str, started: u64) {
-    let since = started.to_string();
-    let summary = Command::new("python3")
-        .current_dir(repo_root())
-        .args(["scripts/ci/cargo_timings.py", "summarize", "--workspace"])
-        .args([workspace, "--since", since.as_str()])
-        .status();
-    if let Err(error) = summary {
-        eprintln!("xtask: no build-time summary: could not run python3: {error}");
-    }
-}
-
-pub(crate) fn verify_cargo_builds(
     area: &Area,
     dir: &Path,
     selection: &Selection,
