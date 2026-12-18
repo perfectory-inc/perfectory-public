@@ -9,9 +9,9 @@ step never grows a task to absorb traffic the count should take.
 - every service whose contract entry has a scaling, and only those, has a scalable target with its bounds and a
   target tracking policy on its average CPU at its target, with the contract's cooldowns;
 - a scaled service starts at its minimum and leaves its desired count to Application Auto Scaling;
-- the daemon (one per deployment) has no scaling; identity, the members' sign-in, keeps one copy until launch and two
-  from launch, one in each of two zones (contract at_launch, owner 2026-12-11): the launch values must exist and still
-  differ from the current ones, so at_launch stays the list of what launch still changes;
+- the daemon (one per deployment) has no scaling; identity, the members' sign-in, runs two copies from launch, one in
+  each of two zones (owner 2026-12-11), at 0.25 vCPU each; the launch checklist (contract at_launch) is empty, and a
+  value it names later must exist and still differ from the current one;
 - the account's Compute Optimizer enrollment is the contract's.
 """
 
@@ -38,14 +38,16 @@ class CountFollowsTheLoad(unittest.TestCase):
 
     def test_the_launch_checklist_names_only_what_launch_still_changes(self):
         launch = {path: wanted for path, wanted in CONTRACT["at_launch"].items() if path != "reason"}
-        self.assertEqual(launch, {"identity.service.scaling.min_tasks": 2, "identity.service.size.cpu": 256, "database.multi_az": True},
-                         "the sign-in survives a task or a zone from launch, on smaller copies; the database fails over")
+        self.assertEqual(launch, {}, "launch changed every value it named")
+        identity = CONTRACT["identity"]["service"]
+        self.assertEqual((identity["scaling"]["min_tasks"], identity["size"]["cpu"]), (2, 256),
+                         "the sign-in survives a task or a zone from launch, on smaller copies")
+        self.assertTrue(CONTRACT["database"]["multi_az"], "the platform database fails over from launch")
         for path, wanted in launch.items():
             current = CONTRACT
             for part in path.split("."):
                 current = current[part]
             self.assertNotEqual(current, wanted, f"{path} is already its launch value: take it out of at_launch")
-        self.assertLessEqual(launch["identity.service.scaling.min_tasks"], SCALED["perfectory-platform-identity"]["max_tasks"])
 
     def test_the_scaled_services_are_the_contracts(self):
         scaled = body("local.scaled_services")

@@ -1,8 +1,8 @@
 """Prod Lakekeeper's launch checklist is its contract's `at_launch` (root ADR-0624 §8, 2026-12-02 W120 note).
 
-Until launch one Lakekeeper task, one OpenFGA task (owner 2026-12-02) and a Single-AZ instance (owner 2026-11-27);
-at launch the values `at_launch` names, in one PR. Each named value must exist and still differ from the current
-one, so the list is the list of what launch still changes. A deploy of one task starts the new task before it
+From launch two Lakekeeper tasks, two OpenFGA tasks of 0.5 vCPU and 1 GB and a Multi-AZ instance (the launch PR
+changed every value `at_launch` named, so it is empty). A value it names later must exist and still differ from the
+current one, so the list is the list of what is still to change. A deploy of one task starts the new task before it
 stops the old (minimum healthy 100 %, maximum 200 %), so a deploy leaves no gap.
 """
 
@@ -28,16 +28,16 @@ def value(document: dict, path: str):
 
 
 class TheLaunchChecklist(unittest.TestCase):
-    def test_until_launch_one_task_each_and_a_single_az_instance(self) -> None:
+    def test_from_launch_two_tasks_each_and_a_multi_az_instance(self) -> None:
         prod = contract()
-        self.assertEqual((prod["catalog"]["desired_count"], prod["authz"]["desired_count"]), (1, 1))
-        self.assertFalse(prod["databases"]["instance"]["multi_az"])
+        self.assertEqual((prod["catalog"]["desired_count"], prod["authz"]["desired_count"]), (2, 2))
+        self.assertEqual((prod["authz"]["cpu"], prod["authz"]["memory"]), (512, 1024))
+        self.assertTrue(prod["databases"]["instance"]["multi_az"])
 
     def test_every_launch_value_exists_and_is_not_the_current_one(self) -> None:
         prod = contract()
         launch = {path: wanted for path, wanted in prod["at_launch"].items() if path != "reason"}
-        self.assertEqual(launch, {"catalog.desired_count": 2, "authz.desired_count": 2, "authz.cpu": 512, "authz.memory": 1024,
-                                  "databases.instance.multi_az": True})
+        self.assertEqual(launch, {}, "launch changed every value it named")
         for path, wanted in launch.items():
             self.assertNotEqual(value(prod, path), wanted, f"{path} is already its launch value: take it out of at_launch")
 
