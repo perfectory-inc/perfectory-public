@@ -61,7 +61,7 @@ use crate::tile_derivative_object_storage::TileDerivativeR2Config;
 #[derive(Clone, Copy)]
 pub struct UnitStaticReleaseSpec {
     /// The `catalog.vector_tile_publication_unit` key, which is also the dynamic Martin source id
-    /// (`scripts/tiles/martin-dynamic.yaml`): `complex`, `admin`, or `parcels`.
+    /// (the retired Martin dynamic config, deleted 2026-12-18): `complex`, `admin`, or `parcels`.
     pub unit_key: &'static str,
     /// The operator environment-variable prefix, e.g.
     /// `FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BOUNDARY_STATIC_RELEASE`. Every variable this command

@@ -10,8 +10,7 @@
 #
 # Scope: every Cargo workspace (platforms, products, consoles), where a program can take clap. Outside
 # them no Rust takes a crate: `tools/xtask` is standard library only (root ADR-0004's cargo-xtask
-# discipline, it builds before any crate is fetched) and `scripts/tiles/mvt_assert.rs` is compiled by
-# bare `rustc` in the tile slice proofs.
+# discipline, it builds before any crate is fetched).
 rules:
   - id: command-line-goes-through-clap
     languages: [regex]

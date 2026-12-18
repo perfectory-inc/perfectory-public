@@ -84,7 +84,6 @@
         "products/gongzzang/.markdownlint-cli2.jsonc",
         "products/gongzzang/.markdownlintignore",
         "platforms/foundation-platform/docs/openapi/catalog.v1.json",
-        "scripts/tiles/vector-tile-manifest.local.json",
         "platforms/foundation-platform/config/r2-connections.contract.json",
         "platforms/foundation-platform/config/cdn-front-door.contract.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/rt-molit-real-transaction.contract.json",
@@ -268,7 +267,6 @@
   "postsubmit": {
     "$comment": "What a push to a worker branch (w/**) leaves to the push to main: workflow -> the job ids that run only on a push to main, a manual run and the nightly one, or [\"*\"] for the whole workflow (its `push:` then names main only). A worker branch runs the fast checks: fmt, lint, the changed crates' unit tests, the guards (root ADR-0661 addendum 2026-12-18, 사장 12-18 CI 속도). The one list; scripts/ci/foundation_ci_scope.py reads it, and `check` keeps it true to the workflows.",
     "foundation-ci.yml": [
-      "boundary-slice",
       "compose-smoke",
       "static-release-toolchain-windows",
       "dagster-aws",
@@ -301,22 +299,6 @@
         "scripts/ci/foundation_ci_scope.py",
         "**/Cargo.lock",
         "**/pnpm-lock.yaml"
-      ],
-      "boundary-slice": [
-        "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-        "tools/container-images.env",
-        "tools/verify-image/Dockerfile",
-        "platforms/foundation-platform/crates/catalog/**",
-        "platforms/foundation-platform/crates/foundation-contracts/**",
-        "platforms/foundation-platform/crates/foundation-outbox/**",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/**",
-        "platforms/foundation-platform/crates/lakehouse/**",
-        "platforms/foundation-platform/crates/normalization/**",
-        "platforms/foundation-platform/crates/publisher/**",
-        "platforms/foundation-platform/migrations/**",
-        "platforms/foundation-platform/services/foundation-api/**",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/**",
-        "scripts/tiles/**"
       ],
       "compose-smoke": [
         "platforms/foundation-platform/.dockerignore",

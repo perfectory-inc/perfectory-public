@@ -795,87 +795,6 @@ jobs:
           fi
           timeout --foreground 120s docker compose down -v --remove-orphans
 
-  boundary-slice:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'boundary-slice') }}
-    name: Boundary vertical slice
-    runs-on: ubuntu-24.04
-    # The slice compiles the publisher from source inside a pinned container before it can publish,
-    # so its budget is closer to compose-smoke's than to a test job's. Through the compiler cache the
-    # build took 603-605 s warm and 1,627-1,672 s while five queue runs filled the empty cache at once
-    # (2026-11-24); the cold fill came within seconds of the old 30-minute limit and dropped #1709.
-    timeout-minutes: 45
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Generate the declared artifacts (root ADR-0418)
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-
-      # The slice compiles the publisher and the migrator in its rust container. With a cold target
-      # that took about 22 of the job's 23 minutes in every merge-queue run (2026-11-24, 12 runs of
-      # 1,364-1,523 s). The container's rustc goes through the shared compiler cache on R2 (root
-      # ADR-0294): the setup below fetches the pinned sccache and probes the bucket on the host, and
-      # boundary-slice-proof.sh hands the binary and the settings to the build container. The probe
-      # runs outside the checkout, so the host compiles it with the runner's own toolchain and installs
-      # nothing; a failed probe leaves RUSTC_WRAPPER unset and the slice builds from scratch as before.
-      - name: Restore pinned release binaries
-        uses: ./.github/actions/pinned-cache
-        with:
-          mode: restore
-      - name: Set up sccache
-        working-directory: ${{ runner.temp }}
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/sccache-setup.sh"
-
-      - name: Select boundary slice gate
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
-          FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
-        run: |
-          python3 scripts/ci/foundation_ci_scope.py \
-            --gate boundary-slice \
-            --event-name "$FOUNDATION_CI_EVENT_NAME" \
-            --base "$FOUNDATION_CI_BASE" \
-            --head "$FOUNDATION_CI_HEAD" \
-            --repository "$FOUNDATION_CI_REPOSITORY" \
-            --github-env "$GITHUB_ENV"
-
-      # The only path that carries a publication unit from a source snapshot all the way to a
-      # decoded tile: PostGIS projection load, CAS runtime-manifest promotion, Martin serving the
-      # release the pointer names, and an MVT decoder asserting the layer and its properties. Every
-      # step of it was already covered by some test; that a step's output is the next step's input
-      # was not, and no amount of per-step testing can show it. It provisions its own Postgres and
-      # Martin from digest-pinned images and needs no credentials (the compiler cache's key above is
-      # optional), so it runs here unchanged rather
-      # than as a second copy shaped for CI.
-      #
-      # It covers `admin` and `complex` in one run, sharing the containers rather than paying for a
-      # second job's images and compile. For `complex` it also proves the negative: the layer is
-      # empty in a tile Martin cuts from a written-but-unpromoted load, and populated in the same
-      # tile after the promotion.
-      #
-      # The stock `rust` image does not carry the components `rust-toolchain.toml` asks for, and
-      # rustup fetched four of them in every container until 2026-11-24, when that download hung for
-      # 30 minutes and dropped #1675 from the queue. The script now runs the pinned channel the image
-      # carries (RUSTUP_TOOLCHAIN) and forbids rustup any download (RUSTUP_AUTO_INSTALL=0).
-      - name: Prove the boundary serving path end to end
-        working-directory: ${{ github.workspace }}
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Boundary slice not selected for this event (inputs unaffected, or a worker branch: the push to main runs it); see the selector output above."
-            exit 0
-          fi
-          bash scripts/tiles/boundary-slice-proof.sh
-
   # Root ADR-0345: the release build's x86 image (.github/workflows/foundation-release-build.yml aws-raon), built
   # here as a dry run: the amd64 publisher and the RAON task image on it from the same script, read from main's
   # build cache, and nothing attested, pushed or uploaded (this job holds no write permission). The data host's
@@ -1004,7 +923,7 @@ jobs:
   required:
     name: required/foundation
     if: ${{ always() && (needs.scope.result != 'success' || needs.scope.outputs.affected == 'true') }}
-    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, compose-smoke, boundary-slice, release-image, aws-images, dagster-aws]
+    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, compose-smoke, release-image, aws-images, dagster-aws]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1022,7 +941,6 @@ jobs:
           REQUIRED_RESULT_SUPPLY_CHAIN: ${{ needs.supply-chain.result }}
           REQUIRED_RESULT_POSTGRES_INTEGRATION: ${{ needs.postgres-integration.result }}
           REQUIRED_RESULT_COMPOSE_SMOKE: ${{ needs.compose-smoke.result }}
-          REQUIRED_RESULT_BOUNDARY_SLICE: ${{ needs.boundary-slice.result }}
           REQUIRED_RESULT_RELEASE_IMAGE: ${{ needs.release-image.result }}
           REQUIRED_RESULT_AWS_IMAGES: ${{ needs.aws-images.result }}
           REQUIRED_RESULT_DAGSTER_AWS: ${{ needs.dagster-aws.result }}

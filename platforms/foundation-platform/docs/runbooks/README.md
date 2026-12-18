@@ -62,7 +62,6 @@ last_reviewed: 2026-12-18
 ### 타일·서빙
 
 - [필지 타일 전국 굽기](./parcel-tile-bake.md)
-- [객체 저장소 우선 타일(PMTiles·Martin) 증명과 정적 릴리스](./tiles-object-storage-first-slice.md)
 
 ### 릴리스·운영·관측
 
