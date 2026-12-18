@@ -2413,7 +2413,7 @@
       "onbid_public_auction_collect": {
         "role": "collect-onbid",
         "command": "collect-data-go-kr-onbid",
-        "beat": "data-go-kr-onbid.contract.json#/beat",
+        "beat": "@datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json#/beat",
         "size": "large",
         "handover": "none",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
@@ -2434,7 +2434,7 @@
       "data_go_kr_file_data_collect": {
         "role": "collect-data-go-kr-file-data",
         "command": "collect-data-go-kr-file-data",
-        "beat": "data-go-kr-file-data.contract.json#/beat",
+        "beat": "@datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json#/beat",
         "size": "medium",
         "handover": "none",
         "secrets": [],
@@ -2460,7 +2460,7 @@
       "employment_insurance_workplace_collect": {
         "role": "collect-employment-insurance-workplace",
         "command": "collect-data-go-kr-file-data",
-        "beat": "data-go-kr-file-data.contract.json#/files/employment_insurance_workplace/beat",
+        "beat": "@datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json#/files/employment_insurance_workplace/beat",
         "size": "medium",
         "handover": "none",
         "secrets": [],
@@ -2473,7 +2473,7 @@
       "registered_factory_collect": {
         "role": "collect-registered-factory",
         "command": "collect-data-go-kr-file-data",
-        "beat": "data-go-kr-file-data.contract.json#/files/registered_factory/beat",
+        "beat": "@datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json#/files/registered_factory/beat",
         "size": "medium",
         "handover": "none",
         "secrets": [],
@@ -2486,7 +2486,7 @@
       "pension_workplace_collect": {
         "role": "collect-pension-workplace",
         "command": "collect-data-go-kr-file-data",
-        "beat": "data-go-kr-file-data.contract.json#/files/pension_workplace/beat",
+        "beat": "@datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json#/files/pension_workplace/beat",
         "size": "medium",
         "handover": "none",
         "secrets": [],

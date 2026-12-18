@@ -51,7 +51,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 PLATFORM = Path(__file__).resolve().parents[2]
-CONTRACT = PLATFORM / "infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
+CONTRACT = PLATFORM / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
 STATE_FILE = "referenced.json"
 HASH = re.compile(r"^[0-9a-f]{64}$")
 FORMAT = re.compile(r"^[a-z0-9]+$")

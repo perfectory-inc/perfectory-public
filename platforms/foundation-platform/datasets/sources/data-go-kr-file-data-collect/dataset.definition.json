@@ -102,7 +102,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "surface_kind": "scheduler"
     },
@@ -115,7 +115,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -128,7 +128,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -141,7 +141,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -154,7 +154,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -167,7 +167,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -180,7 +180,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -193,7 +193,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -206,7 +206,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -219,7 +219,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -232,7 +232,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -245,7 +245,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -258,7 +258,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -271,7 +271,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -284,7 +284,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
       ],
       "catalog": "lakekeeper"
     }

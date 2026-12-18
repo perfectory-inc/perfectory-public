@@ -16,7 +16,7 @@ inputs=(
   "scripts/catalog/pipeline_graph.py"
   "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
   # The naming registry's consumers G1 holds to its areas (root ADR-0626 §1).
-  "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
+  "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
   "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
   "platforms/foundation-platform/config/aws-platform.contract.json"
   "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"

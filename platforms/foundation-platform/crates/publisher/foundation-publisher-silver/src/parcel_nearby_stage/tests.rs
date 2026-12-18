@@ -415,7 +415,7 @@ fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
 #[test]
 fn the_headers_are_the_file_contract_s() -> anyhow::Result<()> {
     let contract: Value = serde_json::from_str(include_str!(
-        "../../../../../infra/lakehouse/contracts/data-go-kr-file-data.contract.json"
+        "../../../../../datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
     ))?;
     let header = |table: &str| -> anyhow::Result<std::collections::BTreeSet<String>> {
         let file = &contract["files"][table.trim_start_matches("silver.")];

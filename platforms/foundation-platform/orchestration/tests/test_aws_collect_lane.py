@@ -697,7 +697,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         for job_id, lane in BEATS.items():
             minute, hour, *rest = collect_lane.beat(lane)[0].split()
             self.assertTrue(minute.isdigit() and hour.isdigit() and rest == ["*", "*", "*"], job_id)
-        onbid = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "data-go-kr-onbid.contract.json").read_text(encoding="utf-8"))
+        onbid = json.loads((collect_lane.PLATFORM_ROOT / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json").read_text(encoding="utf-8"))
         self.assertIn("12 of 2,227 rounds (0.54 %)", onbid["beat"]["reason"])
         self.assertIn("owner decision 2026-11-27", onbid["beat"]["reason"])
 
@@ -1003,7 +1003,7 @@ class TheRootFileDataInOverlap(unittest.TestCase):
 
     def test_the_shared_lane_asks_exactly_the_files_the_host_cycle_asks(self):
         # The host cycle collected every file that names no own_job; the lane names the same files.
-        files = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "data-go-kr-file-data.contract.json")
+        files = json.loads((collect_lane.PLATFORM_ROOT / "datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json")
                            .read_text(encoding="utf-8"))["files"]
         host = sorted(slug for slug, entry in files.items() if "own_job" not in entry)
         lanes = collect_lane.contract()["collect"]["lanes"]

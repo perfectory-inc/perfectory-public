@@ -9,7 +9,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 fn contract() -> Result<Value, Box<dyn Error>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../infra/lakehouse/contracts/data-go-kr-onbid.contract.json");
+        .join("../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json");
     Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?)
 }
 
