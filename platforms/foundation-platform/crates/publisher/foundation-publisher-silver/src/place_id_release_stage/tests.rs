@@ -194,15 +194,17 @@ fn connection(rows: &[RegistryRow], pairs: &[(&str, &str)]) -> anyhow::Result<Co
     let connection = Connection::open_in_memory()?;
     connection.execute_batch(
         "CREATE TABLE silver_parcel_registry (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, \
-           valid_from VARCHAR, valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR, \
-           id_rules_version VARCHAR, derivation_run_id VARCHAR, recorded_at_utc TIMESTAMPTZ); \
+           valid_from VARCHAR, valid_to VARCHAR, redirect_to VARCHAR, method VARCHAR, \
+           to_snapshot_id VARCHAR, id_rules_version VARCHAR, derivation_run_id VARCHAR, \
+           recorded_at_utc TIMESTAMPTZ); \
          CREATE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date DATE, source VARCHAR);",
     )?;
     for (id, pnu, status, from, to, redirect, recorded, snapshot) in rows {
         connection.execute_batch(&format!(
-            "INSERT INTO silver_parcel_registry VALUES ('{id}', '{pnu}', '{status}', {}, {}, {}, \
-             '{snapshot}', '{READ_ID_RULES_VERSION}', 'run', TIMESTAMPTZ '{recorded}');",
+            "INSERT INTO silver_parcel_registry (parcel_id, pnu, status, valid_from, valid_to, \
+             redirect_to, to_snapshot_id, id_rules_version, derivation_run_id, recorded_at_utc) \
+             VALUES ('{id}', '{pnu}', '{status}', {}, {}, {}, '{snapshot}', '{READ_ID_RULES_VERSION}', 'run', TIMESTAMPTZ '{recorded}');",
             text(*from),
             text(*to),
             text(*redirect)
@@ -390,6 +392,27 @@ fn a_carried_line_names_the_code_change_and_the_id_holds_its_official_code() -> 
     assert_eq!(registry["b"].2.as_deref(), Some("9999920200100090000"));
     // A merge's code two ids would take carries neither: they keep their own codes.
     assert_eq!(registry["c"].2.as_deref(), Some("9999910300100070000"));
+    Ok(())
+}
+
+/// A period the registry opened when a lineage link carried the id names that link's method; a
+/// period of an id issued for its PNU names none (root ADR-0646 §4).
+#[test]
+fn a_carried_period_names_the_method_of_the_link_that_carried_it() -> anyhow::Result<()> {
+    let connection = connection(ROWS, &[])?;
+    connection.execute_batch(
+        "UPDATE silver_parcel_registry SET method = 'jibun_change' \
+         WHERE parcel_id = 'b' AND pnu = '9999910200100090000' AND status = 'current';",
+    )?;
+    release_of(&connection)?;
+    let methods = methods(&connection)?;
+    let line = |id: &str, code: &str| methods[&(id.to_owned(), code.to_owned())].clone();
+    assert_eq!(
+        line("b", "9999910200100090000"),
+        Some("jibun_change".to_owned())
+    );
+    assert_eq!(line("b", "9999910200100080000"), None);
+    assert_eq!(line("a", "9999910200100070000"), None);
     Ok(())
 }
 

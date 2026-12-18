@@ -555,6 +555,14 @@ pub(super) const SILVER_PARCEL_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // The method of the lineage link that carried the id to this PNU (its `evidence_kind`, a
+    // `parcel-lineage.contract.json` `link_methods` line or `steward`), on the row a carry opens;
+    // none on a row no link made. The bridge names it on the period (root ADR-0646 §4).
+    LakehouseColumn {
+        name: "method",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "to_snapshot_id",
         logical_type: "string",

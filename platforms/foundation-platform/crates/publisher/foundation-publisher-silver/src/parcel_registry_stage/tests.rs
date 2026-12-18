@@ -225,6 +225,20 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
         vec![1, 3, 4, 4, 0]
     );
     assert_eq!(counts, vec![1, 3, 4, 4, 0, 0]);
+    // The row a carry opens names the method of the link that carried the id; no other row names
+    // one (root ADR-0646 §4: the bridge reads it).
+    assert_eq!(
+        pairs(
+            &stage,
+            "SELECT pnu, method FROM registry_rows WHERE method IS NOT NULL ORDER BY pnu"
+        )?,
+        [
+            "9999920100100010000",
+            "9999920100100020000",
+            "9999920100100030000"
+        ]
+        .map(|pnu| vec![pnu.to_owned(), "t".to_owned()])
+    );
     run_step(&stage, "check", "2099-09-01")?;
     // The step reads its problems with this query, so it must parse (a bare `at` did not, DuckDB 2.0).
     assert_eq!(text_rows(&stage, PROBLEMS)?, Vec::new());
@@ -720,8 +734,8 @@ fn every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain() -> an
          -- this chain's advance carried A from its old number to the new one, and closed E, whose
          -- new number takes a fresh id F
          CREATE TEMP TABLE registry_rows (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
-         valid_to VARCHAR, redirect_to VARCHAR);
-         INSERT INTO registry_rows VALUES
+         valid_to VARCHAR, redirect_to VARCHAR, method VARCHAR);
+         INSERT INTO registry_rows (parcel_id, pnu, status, valid_from, valid_to, redirect_to) VALUES
            ('A', '9999910100100010000', 'historic', NULL, '2099-09-01', NULL),
            ('A', '9999920100100010000', 'current', '2099-09-01', NULL, NULL),
            ('E', '9999910100100050000', 'historic', NULL, '2099-09-01', NULL),

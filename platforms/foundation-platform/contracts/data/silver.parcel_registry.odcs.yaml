@@ -45,6 +45,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "method"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "to_snapshot_id"
         physicalType: "string"
         logicalType: "string"

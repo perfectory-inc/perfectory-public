@@ -74,7 +74,8 @@ def resolution_sql(spec, current):
     """Per group: rows, rows placed, rows placed by an inferred method; with the spec's `method`, `reason` and `key`
     columns also the rows of each outcome (`outcomes`, JSON) and up to SAMPLE unplaced keys (`unplaced_sample`)."""
     group = f"coalesce(CAST({quoted(spec['group'])} AS VARCHAR), '{NONE}')" if spec.get("group") else f"'{WHOLE}'"
-    estimated = f"count_if({quoted(spec['estimated'])} = '{INFERRED}')" if spec.get("estimated") else "0"
+    # count(*) FILTER, not count_if: DuckDB's count_if over a group of NULLs only is NULL, not 0.
+    estimated = f"count(*) FILTER (WHERE {quoted(spec['estimated'])} = '{INFERRED}')" if spec.get("estimated") else "0"
     outcomes = ""
     if spec.get("method"):
         method, reason, key = (quoted(spec[name]) for name in ("method", "reason", "key"))

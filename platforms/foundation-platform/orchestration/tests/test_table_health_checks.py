@@ -262,5 +262,17 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual(json.loads(metadata["unplaced_sample_by_group"]), {"land": ["u0", "u1", "u2", "u3", "u4"]})
 
 
+    def test_a_group_with_no_row_placed_counts_no_inferred_row(self):
+        # DuckDB's count_if over a group of NULLs only is NULL: the check read it as a number and stopped.
+        con = duckdb.connect()
+        con.execute("CREATE TABLE t (source VARCHAR, place_id VARCHAR, method_kind VARCHAR)")
+        con.executemany("INSERT INTO t VALUES (?, ?, ?)", [("land", "p0", "official"), ("deal", None, None)])
+        result = con.execute(self.job.health_sql(self.job.RESOLUTION, PLACED["implementation"], "t"))
+        names = [item[0] for item in result.description]
+        rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+        passed, metadata = self.job.health_verdict(self.job.RESOLUTION, rows, None, {})
+        self.assertTrue(passed)
+        self.assertEqual(json.loads(metadata["resolution_by_group"]), {"deal": [1, 0, 0], "land": [1, 1, 0]})
+
 if __name__ == "__main__":
     unittest.main()

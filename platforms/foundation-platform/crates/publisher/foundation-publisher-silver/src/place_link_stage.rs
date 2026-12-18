@@ -67,43 +67,56 @@ pub fn place_methods() -> anyhow::Result<Vec<PlaceMethod>> {
     )
 }
 
-/// [`SOURCE_PNU_METHOD`] and [`CODE_PAIR_METHOD`] as `contract`'s `link_methods` states them.
+/// [`SOURCE_PNU_METHOD`], then every lineage method, as `contract`'s `link_methods` states them.
+///
+/// A bridge period names the method of the link that carried its id (root ADR-0646 §4), the code
+/// pair line [`CODE_PAIR_METHOD`].
 ///
 /// # Errors
-/// Either line is missing, [`SOURCE_PNU_METHOD`] is not a place line, a line is not official (both
-/// read official records), or its version is not positive.
+/// [`SOURCE_PNU_METHOD`] is missing, not a place line, not official or of no positive version; the
+/// lineage methods are refused ([`crate::parcel_lineage_stage::parse_link_methods`]) or do not hold
+/// [`CODE_PAIR_METHOD`].
 pub fn parse_place_methods(contract: &serde_json::Value) -> anyhow::Result<Vec<PlaceMethod>> {
     let listed = contract["link_methods"]
         .as_array()
         .context("link_methods is not a list")?;
-    [SOURCE_PNU_METHOD, CODE_PAIR_METHOD]
-        .into_iter()
-        .map(|name| {
-            let entry = listed
-                .iter()
-                .find(|entry| entry["method"].as_str() == Some(name))
-                .with_context(|| format!("the method list has no {name} line"))?;
-            ensure!(
-                name != SOURCE_PNU_METHOD || entry["stage"].as_str() == Some(PLACE_STAGE),
-                "{name} is not a {PLACE_STAGE} line"
-            );
-            ensure!(
-                entry["kind"].as_str() == Some("official"),
-                "{name} reads an official record but is declared {}",
-                entry["kind"]
-            );
-            let version = entry["version"]
-                .as_u64()
-                .filter(|version| *version > 0)
-                .and_then(|version| u32::try_from(version).ok())
-                .with_context(|| format!("{name} has no positive version"))?;
-            Ok(PlaceMethod {
-                name: name.to_owned(),
-                kind: "official".to_owned(),
-                version,
-            })
-        })
-        .collect()
+    let entry = listed
+        .iter()
+        .find(|entry| entry["method"].as_str() == Some(SOURCE_PNU_METHOD))
+        .with_context(|| format!("the method list has no {SOURCE_PNU_METHOD} line"))?;
+    ensure!(
+        entry["stage"].as_str() == Some(PLACE_STAGE),
+        "{SOURCE_PNU_METHOD} is not a {PLACE_STAGE} line"
+    );
+    ensure!(
+        entry["kind"].as_str() == Some("official"),
+        "{SOURCE_PNU_METHOD} reads an official record but is declared {}",
+        entry["kind"]
+    );
+    let version = entry["version"]
+        .as_u64()
+        .filter(|version| *version > 0)
+        .and_then(|version| u32::try_from(version).ok())
+        .with_context(|| format!("{SOURCE_PNU_METHOD} has no positive version"))?;
+    let mut methods = vec![PlaceMethod {
+        name: SOURCE_PNU_METHOD.to_owned(),
+        kind: "official".to_owned(),
+        version,
+    }];
+    methods.extend(
+        crate::parcel_lineage_stage::parse_link_methods(contract)?
+            .into_iter()
+            .map(|method| PlaceMethod {
+                name: method.name,
+                kind: method.kind.as_str().to_owned(),
+                version: method.version,
+            }),
+    );
+    ensure!(
+        methods.iter().any(|method| method.name == CODE_PAIR_METHOD),
+        "the method list has no {CODE_PAIR_METHOD} line"
+    );
+    Ok(methods)
 }
 
 /// [`RULES_VERSION`], `+`, each method's name and version, `+`, the source's recipe's: a link line

@@ -139,14 +139,22 @@ fn connection() -> anyhow::Result<Connection> {
     Ok(connection)
 }
 
+/// The source's PNU, then the lineage methods a bridge period may name, in the list's order.
 fn methods() -> Vec<PlaceMethod> {
-    [SOURCE_PNU_METHOD, CODE_PAIR_METHOD]
-        .map(|name| PlaceMethod {
-            name: name.to_owned(),
-            kind: "official".to_owned(),
-            version: 1,
-        })
-        .to_vec()
+    [
+        (SOURCE_PNU_METHOD, "official"),
+        (CODE_PAIR_METHOD, "official"),
+        ("registration_conversion", "official"),
+        ("jibun_change", "official"),
+        ("parcel_number_change", "official"),
+        ("code_change_by_name", "inferred"),
+    ]
+    .map(|(name, kind)| PlaceMethod {
+        name: name.to_owned(),
+        kind: kind.to_owned(),
+        version: 1,
+    })
+    .to_vec()
 }
 
 /// The building register, the method list's first place source.
@@ -191,6 +199,29 @@ fn found(id: &str, method: &str) -> (Option<String>, Option<String>, Option<Stri
 
 fn unresolved(reason: &str) -> (Option<String>, Option<String>, Option<String>) {
     (None, None, Some(reason.to_owned()))
+}
+
+/// A period a lineage link carried names the link's method, and the row it places takes that
+/// method and its kind: an inferred link's row is marked inferred (root ADR-0646 §2.4, §4).
+#[test]
+fn a_row_placed_by_a_carried_period_takes_the_links_method_and_kind() -> anyhow::Result<()> {
+    let connection = connection()?;
+    connection.execute_batch(
+        "UPDATE gold_place_id_bridge SET method = 'code_change_by_name' WHERE place_id = 'c';",
+    )?;
+    load_shared(&connection, &Source::Local, None)?;
+    load_source(&connection, &Source::Local, Part::Nation, &building()?)?;
+    place(&connection, &methods(), &building()?)?;
+    let (place_id, method, kind): (String, String, String) = connection.query_row(
+        "SELECT place_id, method, method_kind FROM link_rows WHERE row_key = 't-after'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    assert_eq!(
+        (place_id.as_str(), method.as_str(), kind.as_str()),
+        ("c", "code_change_by_name", "inferred")
+    );
+    Ok(())
 }
 
 #[test]
@@ -337,8 +368,9 @@ fn the_counts_name_each_method_and_reason_by_sido() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The contract names both methods, each official; a list without one, or with the place line
-/// declared another stage or inferred, is refused.
+/// The contract names the source's PNU, official, and the lineage methods; a list without either,
+/// with the place line declared another stage, inferred or of no version, or without the code pair's
+/// method, is refused.
 #[test]
 fn the_methods_are_the_method_lists_place_lines() -> anyhow::Result<()> {
     assert_eq!(place_methods()?, methods());
@@ -354,6 +386,9 @@ fn the_methods_are_the_method_lists_place_lines() -> anyhow::Result<()> {
         serde_json::json!({"link_methods": [
             {"method": "source_pnu", "kind": "official", "version": 0, "stage": "place"},
             {"method": "code_change_official", "kind": "official", "version": 1, "stage": "link"}]}),
+        serde_json::json!({"link_methods": [
+            {"method": "source_pnu", "kind": "official", "version": 1, "stage": "place"},
+            {"method": "jibun_change", "kind": "official", "version": 1, "stage": "link"}]}),
     ] {
         assert!(parse_place_methods(&refused).is_err(), "{refused}");
     }

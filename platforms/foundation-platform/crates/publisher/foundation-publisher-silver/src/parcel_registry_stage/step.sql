@@ -8,6 +8,8 @@
 --   registry_earlier(parcel_id, pnu, status, valid_from, valid_to, redirect_to): the earlier chain's
 --     rows (`EARLIER_ID_RULES_VERSION`) as of the edition, of the region's 시도;
 --   registry_after(pnu): the edition's parcels of the region, distinct;
+-- `registry_rows`, the rows a step appends, name the method of the link that carried an id (the
+--   link's `evidence_kind`) on the row the carry opens, and none on the others (root ADR-0646 §4);
 --   lineage_pair(predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref,
 --     derived_at_utc, from_snapshot_id, to_snapshot_id): the lineage rows of the edition pair.
 -- Parts, split by `-- step:` lines; the stage runs the ones its mode needs.
@@ -111,7 +113,7 @@ WHERE successor_pnu NOT IN (SELECT successor_pnu FROM lineage_stewarded WHERE su
 -- relations are the four official ones of root ADR-0645, each one parcel under another number: a
 -- 법정동 code change, a 등록전환, a 지번변경 and a 지번 renumbering (`parcel-identity.v2`).
 CREATE OR REPLACE TEMP TABLE lineage_ranked AS
-SELECT successor_pnu, relation, coalesce(predecessor_pnu, '') AS predecessor_pnu,
+SELECT successor_pnu, relation, coalesce(predecessor_pnu, '') AS predecessor_pnu, evidence_kind,
        coalesce(list_position({grades}, grade), len({grades}) + 1) AS grade_rank,
        relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
          AND coalesce(predecessor_pnu, '') <> '' AS identity
@@ -124,23 +126,24 @@ GROUP BY successor_pnu HAVING count(DISTINCT predecessor_pnu) > 1;
 CREATE OR REPLACE TEMP TABLE registry_carry AS
 WITH best AS (
   SELECT successor_pnu,
-         arg_min(grade_rank, (grade_rank, relation, predecessor_pnu)) AS grade_rank,
-         arg_min(relation, (grade_rank, relation, predecessor_pnu)) AS relation,
-         arg_min(predecessor_pnu, (grade_rank, relation, predecessor_pnu)) AS predecessor_pnu
+         arg_min(grade_rank, (grade_rank, relation, predecessor_pnu, evidence_kind)) AS grade_rank,
+         arg_min(relation, (grade_rank, relation, predecessor_pnu, evidence_kind)) AS relation,
+         arg_min(predecessor_pnu, (grade_rank, relation, predecessor_pnu, evidence_kind)) AS predecessor_pnu,
+         arg_min(evidence_kind, (grade_rank, relation, predecessor_pnu, evidence_kind)) AS method
   FROM lineage_ranked GROUP BY successor_pnu
 ), candidates AS (
-  SELECT successor_pnu, predecessor_pnu FROM best
+  SELECT successor_pnu, predecessor_pnu, method FROM best
   WHERE relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
     AND predecessor_pnu <> '' AND grade_rank <= list_position({grades}, 'evidence_strong')
 )
-SELECT successor_pnu, predecessor_pnu FROM candidates
+SELECT successor_pnu, predecessor_pnu, method FROM candidates
 WHERE predecessor_pnu IN (SELECT predecessor_pnu FROM candidates GROUP BY predecessor_pnu HAVING count(*) = 1);
 
 -- step: bootstrap
 -- The first snapshot: every parcel gets its id, current from that date.
 CREATE OR REPLACE TEMP TABLE registry_rows AS
 SELECT parcel_id_for(pnu, '{to_date}') AS parcel_id, pnu, 'current' AS status, '{to_date}' AS valid_from,
-       NULL::VARCHAR AS valid_to, NULL::VARCHAR AS redirect_to
+       NULL::VARCHAR AS valid_to, NULL::VARCHAR AS redirect_to, NULL::VARCHAR AS method
 FROM registry_after;
 
 -- step: advance
@@ -154,7 +157,7 @@ SELECT pnu FROM registry_after WHERE pnu NOT IN (SELECT pnu FROM registry_curren
 CREATE OR REPLACE TEMP TABLE registry_gone AS
 SELECT pnu, parcel_id FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after);
 CREATE OR REPLACE TEMP TABLE registry_carried AS
-SELECT c.successor_pnu, c.predecessor_pnu, g.parcel_id
+SELECT c.successor_pnu, c.predecessor_pnu, c.method, g.parcel_id
 FROM registry_carry c JOIN registry_gone g ON g.pnu = c.predecessor_pnu
 WHERE c.successor_pnu IN (SELECT pnu FROM registry_new);
 CREATE OR REPLACE TEMP TABLE registry_issued AS
@@ -178,10 +181,10 @@ SELECT pnu, parcel_id FROM registry_gone WHERE pnu NOT IN (SELECT predecessor_pn
   AND pnu NOT IN (SELECT pnu FROM registry_evidenced) AND pnu IN (SELECT pnu FROM registry_on_ledger);
 CREATE OR REPLACE TEMP TABLE registry_rows AS
 SELECT parcel_id, predecessor_pnu AS pnu, 'historic' AS status, NULL::VARCHAR AS valid_from,
-       '{to_date}' AS valid_to, NULL::VARCHAR AS redirect_to FROM registry_carried
-UNION ALL SELECT parcel_id, successor_pnu, 'current', '{to_date}', NULL, NULL FROM registry_carried
-UNION ALL SELECT parcel_id, pnu, 'current', '{to_date}', NULL, NULL FROM registry_issued
-UNION ALL SELECT parcel_id, pnu, 'historic', NULL, '{to_date}', NULL FROM registry_retired;
+       '{to_date}' AS valid_to, NULL::VARCHAR AS redirect_to, NULL::VARCHAR AS method FROM registry_carried
+UNION ALL SELECT parcel_id, successor_pnu, 'current', '{to_date}', NULL, NULL, method FROM registry_carried
+UNION ALL SELECT parcel_id, pnu, 'current', '{to_date}', NULL, NULL, NULL FROM registry_issued
+UNION ALL SELECT parcel_id, pnu, 'historic', NULL, '{to_date}', NULL, NULL FROM registry_retired;
 CREATE OR REPLACE TEMP TABLE registry_counts AS
 SELECT (SELECT count(*) FROM registry_after WHERE pnu IN (SELECT pnu FROM registry_current)) AS kept,
        (SELECT count(*) FROM registry_carried) AS carried,
@@ -201,7 +204,8 @@ SELECT (SELECT count(*) FROM registry_after WHERE pnu IN (SELECT pnu FROM regist
 CREATE OR REPLACE TEMP TABLE registry_absent AS
 SELECT pnu, parcel_id FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after);
 CREATE OR REPLACE TEMP TABLE registry_pairs AS
-SELECT c.successor_pnu AS pnu, c.predecessor_pnu, cur.parcel_id AS interim, gone.parcel_id AS original, gone.missing
+SELECT c.successor_pnu AS pnu, c.predecessor_pnu, c.method, cur.parcel_id AS interim, gone.parcel_id AS original,
+       gone.missing
 FROM registry_carry c
 JOIN registry_current cur ON cur.pnu = c.successor_pnu
 JOIN (SELECT pnu, parcel_id, false AS missing FROM registry_closed
@@ -210,9 +214,9 @@ WHERE cur.parcel_id <> gone.parcel_id
   AND c.successor_pnu IN (SELECT successor_pnu FROM lineage_resolved WHERE evidence_kind = 'steward');
 CREATE OR REPLACE TEMP TABLE registry_rows AS
 SELECT interim AS parcel_id, pnu, 'redirected' AS status, '{to_date}' AS valid_from, NULL::VARCHAR AS valid_to,
-       original AS redirect_to FROM registry_pairs
-UNION ALL SELECT original, pnu, 'current', '{to_date}', NULL, NULL FROM registry_pairs
-UNION ALL SELECT original, predecessor_pnu, 'historic', NULL, '{to_date}', NULL FROM registry_pairs WHERE missing;
+       original AS redirect_to, NULL::VARCHAR AS method FROM registry_pairs
+UNION ALL SELECT original, pnu, 'current', '{to_date}', NULL, NULL, method FROM registry_pairs
+UNION ALL SELECT original, predecessor_pnu, 'historic', NULL, '{to_date}', NULL, NULL FROM registry_pairs WHERE missing;
 CREATE OR REPLACE TEMP TABLE registry_counts AS
 SELECT (SELECT count(*) FROM registry_pairs) AS redirected;
 
@@ -233,7 +237,7 @@ SELECT parcel_id FROM registry_earlier_current
 WHERE parcel_id IN (SELECT parcel_id FROM registry_chain_current);
 CREATE OR REPLACE TEMP TABLE registry_earlier_redirects AS
 SELECT e.parcel_id, e.pnu, 'redirected' AS status, '{to_date}' AS valid_from, NULL::VARCHAR AS valid_to,
-       c.parcel_id AS redirect_to
+       c.parcel_id AS redirect_to, NULL::VARCHAR AS method
 FROM registry_earlier_current e
 JOIN registry_chain_current c ON c.pnu = e.pnu
 WHERE e.parcel_id NOT IN (SELECT parcel_id FROM registry_chain_current)

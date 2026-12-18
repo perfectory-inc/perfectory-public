@@ -15,7 +15,9 @@
 //!   code change took effect (`silver.legal_dong_code_current` `last_hop_effective`, the last change
 //!   of the code's chain), and the superseded PNU's period closes on that day, so a PNU is read as of
 //!   its own date and the id's open period holds its current, official code. The line names its
-//!   method, [`CODE_CHANGE_METHOD`]; a period the registry gave names none. A change with no day
+//!   method, [`CODE_CHANGE_METHOD`]; a period the registry gave names the method of the lineage link
+//!   that carried the id to the PNU (the registry row's `method`, root ADR-0646 §4), none when no
+//!   link did (an id issued for the PNU). A change with no day
 //!   opens the line with the superseded period and closes nothing. The id's current code in the
 //!   registry is its dated line's code.
 
@@ -77,7 +79,7 @@ FROM code_current WHERE status = 'current' AND hops > 0;";
 /// `parcel_place_id_release.with_scope` orders them, an aggregate that spills rather than a sort of
 /// the 40M rows in memory.
 const REGISTRY_ROWS_SQL: &str = "\
-COPY (SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to, recorded_at_utc \
+COPY (SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to, method, recorded_at_utc \
   FROM @registry@ WHERE to_snapshot_id IN (@served@) AND id_rules_version = '@rules@') \
   TO '@dir@/registry_read.parquet' (FORMAT parquet); \
 COPY (WITH spooled AS (SELECT * FROM read_parquet('@dir@/registry_read.parquet')), \
@@ -101,9 +103,10 @@ FROM (SELECT *, row_number() OVER (PARTITION BY parcel_id ORDER BY recorded_at_u
 WHERE n = 1; \
 CREATE OR REPLACE TEMP TABLE scope_periods AS \
 SELECT scope, parcel_id AS place_id, pnu AS code, opened AS valid_from, \
-  CASE WHEN newest <> '@current@' THEN closed END AS valid_to \
+  CASE WHEN newest <> '@current@' THEN closed END AS valid_to, method \
 FROM (SELECT scope, parcel_id, pnu, \
         min(CASE WHEN status = '@current@' THEN valid_from END) AS opened, \
+        arg_min(method, valid_from) FILTER (WHERE status = '@current@') AS method, \
         max(CASE WHEN status <> '@current@' THEN coalesce(valid_to, valid_from) END) AS closed, \
         arg_max(status, recorded_at_utc) AS newest \
       FROM registry_rows WHERE scope = '@scope@' GROUP BY scope, parcel_id, pnu) \
@@ -123,7 +126,7 @@ SELECT scope, place_id, old_pnu, code, \
 FROM fresh WHERE code IN (SELECT code FROM alone); \
 INSERT INTO built_bridge \
 SELECT '@unit@', p.scope, p.place_id, p.code, p.valid_from, coalesce(p.valid_to, c.closes), \
-  CAST(NULL AS VARCHAR) \
+  p.method \
 FROM scope_periods p LEFT JOIN ( \
     SELECT place_id, old_pnu, min(valid_from) AS closes FROM scope_carried WHERE dated \
     GROUP BY place_id, old_pnu) c \

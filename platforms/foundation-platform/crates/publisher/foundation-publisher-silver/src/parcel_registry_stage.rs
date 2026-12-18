@@ -881,7 +881,7 @@ pub fn build_step(
         .connection()
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE registry_staged AS SELECT {columns} FROM (\
-             SELECT {REGISTRY_ROW}, {to} AS to_snapshot_id, {rules} AS id_rules_version, {run} AS derivation_run_id, \
+             SELECT {REGISTRY_ROW}, method, {to} AS to_snapshot_id, {rules} AS id_rules_version, {run} AS derivation_run_id, \
                     {at} AS recorded_at_utc FROM registry_rows)",
             columns = column_names(contract).join(", "),
             to = literal(&request.to_snapshot),
