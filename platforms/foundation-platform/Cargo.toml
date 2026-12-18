@@ -24,6 +24,7 @@ members = [
     "crates/technical/foundation-shapefile",
     "crates/technical/foundation-media-originals",
     "crates/technical/foundation-disposable-database",
+    "crates/technical/foundation-identity-token",
     "crates/foundation-outbox",
     "crates/publisher/foundation-publisher-core",
     "crates/publisher/foundation-publisher-by-pnu",
@@ -32,6 +33,7 @@ members = [
     "services/foundation-api",
     "services/foundation-data-api",
     "services/foundation-listing-api",
+    "services/foundation-member-api",
     "services/foundation-outbox-publisher",
     "crates/publisher/foundation-publisher-silver",
 ]
@@ -69,6 +71,7 @@ print_stderr = "deny"
 [workspace.dependencies]
 foundation-workspace-hack = { path = "crates/foundation-workspace-hack" }
 foundation-listing-api = { path = "services/foundation-listing-api" }
+foundation-identity-token = { path = "crates/technical/foundation-identity-token" }
 anyhow = "1"
 apache-avro = "0.21.0"
 base64 = "0.22"

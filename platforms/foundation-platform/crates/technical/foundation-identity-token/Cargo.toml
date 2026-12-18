@@ -1,0 +1,21 @@
+[package]
+name = "foundation-identity-token"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The platform's one JWT verifier (tools/token-verification.contract.json): foundation-api's staff and
+# service tokens and the member API's sign-in tokens (root ADR-0664 §8).
+[dependencies]
+chrono = { workspace = true }
+jsonwebtoken = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
+foundation-workspace-hack.workspace = true

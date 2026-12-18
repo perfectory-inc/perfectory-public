@@ -1,0 +1,60 @@
+//! The member contract (root ADR-0664 §2): every property says whether it is personal, only a
+//! `Contact` holds personal values, and a contact's properties are the columns it is read from.
+
+use std::error::Error;
+
+use foundation_member_api::{schema, Queries, CONTACT_COLUMNS};
+use serde_json::Value;
+
+const MARKS: [&str; 4] = ["none", "contact", "identity", "sensitive"];
+
+#[test]
+fn every_property_is_marked_and_only_a_contact_holds_a_person() -> Result<(), Box<dyn Error>> {
+    let schema = schema()?;
+    let resources = schema["$defs"]
+        .as_object()
+        .ok_or("the contract has no $defs")?;
+    for (resource, definition) in resources {
+        let properties = definition["properties"]
+            .as_object()
+            .ok_or_else(|| format!("{resource} has no properties"))?;
+        for (name, property) in properties {
+            let mark = property["x-member"]["pii"].as_str().unwrap_or_default();
+            assert!(
+                MARKS.contains(&mark),
+                "{resource}.{name} has no x-member.pii of {MARKS:?}"
+            );
+            assert!(
+                mark == "none" || resource == "Contact",
+                "{resource}.{name} is personal ({mark}) outside Contact"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_contacts_properties_are_its_columns() -> Result<(), Box<dyn Error>> {
+    let schema = schema()?;
+    let properties: Vec<&str> = schema["$defs"]["Contact"]["properties"]
+        .as_object()
+        .ok_or("the contract has no Contact")?
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut columns = CONTACT_COLUMNS.to_vec();
+    columns.sort_unstable();
+    let mut properties = properties;
+    properties.sort_unstable();
+    assert_eq!(properties, columns);
+    Ok(())
+}
+
+#[test]
+fn the_roster_is_named_by_the_contract() -> Result<(), Box<dyn Error>> {
+    assert!(Queries::from_contract(&schema()?).is_ok());
+    let mut wrong = schema()?;
+    wrong["x-member"]["roster"]["office"] = Value::from("catalog.office; DROP TABLE x");
+    assert!(Queries::from_contract(&wrong).is_err());
+    Ok(())
+}

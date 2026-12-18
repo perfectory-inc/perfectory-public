@@ -6,7 +6,7 @@
   "reason": "The 2026-12-02 audit found four Zitadel JWKS caches: gongzzang's refetched the issuer's keys for every unknown kid with no minimum interval, so any caller could make the API call the identity provider on every request, and the identity platform's two copies did the same. 30 s is jose's default cooldownDuration and the interval foundation-api already used; 300 s is foundation-api's cache age, short enough that a rotated Zitadel key is picked up within minutes.",
   "verifiers": [
     {
-      "path": "platforms/foundation-platform/services/foundation-api/src/identity_token_verifier.rs",
+      "path": "platforms/foundation-platform/crates/technical/foundation-identity-token/src/lib.rs",
       "language": "rust"
     },
     {

@@ -1,4 +1,6 @@
-//! Local Zitadel JWT verification with a bounded JWKS cache.
+//! The platform's one verifier of the identity platform's JWTs (`tools/token-verification.contract.json`):
+//! local Zitadel JWT verification with a bounded JWKS cache, shared by foundation-api (staff and
+//! service tokens) and the member API (a member's sign-in token, root ADR-0664 §8).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,16 +25,22 @@ const ALLOWED_TOKEN_ALGORITHMS: &[Algorithm] = &[
 const JWKS_CACHE_MAX_AGE: Duration = Duration::from_secs(300);
 const UNKNOWN_KID_REFRESH_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
+/// Why a token was not verified.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IdentityTokenVerificationError {
+    /// The token is malformed, unsigned by the issuer, expired or for another audience.
     Unauthorized,
+    /// The issuer's keys could not be read, or the verifier was configured wrong.
     Infrastructure,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
+/// The `principal_kind` claim of a staff or service token.
 pub enum VerifiedPrincipalKind {
+    /// A staff member signed in to the console.
     Staff,
+    /// A service calling as itself.
     Service,
 }
 
@@ -47,6 +55,7 @@ impl std::fmt::Display for IdentityTokenVerificationError {
 
 impl std::error::Error for IdentityTokenVerificationError {}
 
+/// Verifies one issuer's tokens for one audience.
 #[derive(Clone)]
 pub struct IdentityTokenVerifier {
     issuer: String,
@@ -81,7 +90,18 @@ struct ZitadelClaims {
     principal_kind: VerifiedPrincipalKind,
 }
 
+#[derive(Deserialize)]
+struct SubjectClaims {
+    sub: String,
+}
+
 impl IdentityTokenVerifier {
+    /// A verifier of `issuer`'s tokens for `audience`; each request to the issuer may take
+    /// `request_timeout`.
+    ///
+    /// # Errors
+    /// [`IdentityTokenVerificationError::Infrastructure`]: the issuer is not an `https` (or loopback)
+    /// URL, the audience is blank, or the HTTP client cannot be built.
     pub fn new(
         issuer: impl AsRef<str>,
         audience: impl Into<String>,
@@ -97,7 +117,11 @@ impl IdentityTokenVerifier {
         )
     }
 
-    pub(crate) fn new_with_unknown_kid_cooldown(
+    /// [`Self::new`] with its own least time between two fetches for an unknown `kid` (tests).
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn new_with_unknown_kid_cooldown(
         issuer: impl AsRef<str>,
         audience: impl Into<String>,
         connect_timeout: Duration,
@@ -130,10 +154,45 @@ impl IdentityTokenVerifier {
         })
     }
 
+    /// The principal kind of a staff or service token.
+    ///
+    /// # Errors
+    /// [`IdentityTokenVerificationError::Unauthorized`] for any token that does not verify or has no
+    /// `principal_kind`; [`IdentityTokenVerificationError::Infrastructure`] when the keys cannot be read.
     pub async fn verify(
         &self,
         bearer: &str,
     ) -> Result<VerifiedPrincipalKind, IdentityTokenVerificationError> {
+        let claims: ZitadelClaims = self
+            .claims(bearer, &["exp", "iss", "sub", "aud", "principal_kind"])
+            .await?;
+        if claims.sub.trim().is_empty() {
+            return Err(IdentityTokenVerificationError::Unauthorized);
+        }
+        Ok(claims.principal_kind)
+    }
+
+    /// The subject (`sub`) of a member's sign-in token, which carries no `principal_kind` (root
+    /// ADR-0664 §8).
+    ///
+    /// # Errors
+    /// As [`Self::verify`], without its `principal_kind` requirement.
+    pub async fn verify_subject(
+        &self,
+        bearer: &str,
+    ) -> Result<String, IdentityTokenVerificationError> {
+        let claims: SubjectClaims = self.claims(bearer, &["exp", "iss", "sub", "aud"]).await?;
+        if claims.sub.trim().is_empty() {
+            return Err(IdentityTokenVerificationError::Unauthorized);
+        }
+        Ok(claims.sub)
+    }
+
+    async fn claims<C: serde::de::DeserializeOwned>(
+        &self,
+        bearer: &str,
+        required: &[&str],
+    ) -> Result<C, IdentityTokenVerificationError> {
         let header =
             decode_header(bearer).map_err(|_| IdentityTokenVerificationError::Unauthorized)?;
         if !ALLOWED_TOKEN_ALGORITHMS.contains(&header.alg) {
@@ -155,18 +214,14 @@ impl IdentityTokenVerifier {
         validation.algorithms = vec![header.alg];
         validation.set_issuer(&[&self.issuer]);
         validation.set_audience(&[self.audience.trim()]);
-        validation.set_required_spec_claims(&["exp", "iss", "sub", "aud", "principal_kind"]);
+        validation.set_required_spec_claims(required);
         validation.validate_aud = true;
         // An `nbf` the token carries is enforced, and one of the wrong JSON type is refused rather
         // than read as absent (jsonwebtoken >= 10.3, GHSA-h395-gr6q-cpjc).
         validation.validate_nbf = true;
-        let claims = decode::<ZitadelClaims>(bearer, &decoding_key, &validation)
+        Ok(decode::<C>(bearer, &decoding_key, &validation)
             .map_err(|_| IdentityTokenVerificationError::Unauthorized)?
-            .claims;
-        if claims.sub.trim().is_empty() {
-            return Err(IdentityTokenVerificationError::Unauthorized);
-        }
-        Ok(claims.principal_kind)
+            .claims)
     }
 
     async fn cached_jwks_for_kid(
@@ -257,6 +312,10 @@ impl IdentityTokenVerifier {
     }
 }
 
+/// `raw` as a URL the platform may call: `https`, or `http` to a loopback host, with no credentials.
+///
+/// # Errors
+/// [`IdentityTokenVerificationError::Infrastructure`] for any other.
 pub fn parse_secure_endpoint_url(raw: &str) -> Result<Url, IdentityTokenVerificationError> {
     let url = Url::parse(raw).map_err(|_| IdentityTokenVerificationError::Infrastructure)?;
     let host = url

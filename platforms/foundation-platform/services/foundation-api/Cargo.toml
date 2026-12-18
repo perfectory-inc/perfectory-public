@@ -18,7 +18,6 @@ base64 = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 csv = { workspace = true }
-jsonwebtoken = { workspace = true }
 metrics = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }
 reqwest = { workspace = true }
@@ -34,6 +33,7 @@ utoipa = { workspace = true }
 uuid = { workspace = true }
 
 foundation-contracts       = { workspace = true }
+foundation-identity-token  = { workspace = true }
 foundation-shared-kernel   = { workspace = true }
 catalog-application              = { workspace = true }
 catalog-domain           = { workspace = true }
@@ -52,5 +52,6 @@ foundation-workspace-hack.workspace = true
 [dev-dependencies]
 aws-lc-rs = "1"
 foundation-disposable-database = { workspace = true }
+jsonwebtoken = { workspace = true }
 sha2 = { workspace = true }
 wiremock = { workspace = true }

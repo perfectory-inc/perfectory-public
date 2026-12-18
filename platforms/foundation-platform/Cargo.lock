@@ -2621,6 +2621,7 @@ dependencies = [
  "csv",
  "foundation-contracts",
  "foundation-disposable-database",
+ "foundation-identity-token",
  "foundation-normalization-application",
  "foundation-normalization-domain",
  "foundation-normalization-infrastructure",
@@ -2697,6 +2698,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "foundation-identity-token"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "foundation-workspace-hack",
+ "jsonwebtoken 11.1.0",
+ "reqwest 0.12.28",
+ "serde",
+ "tokio",
+]
+
+[[package]]
 name = "foundation-listing-api"
 version = "0.1.0"
 dependencies = [
@@ -2727,6 +2740,25 @@ dependencies = [
  "foundation-workspace-hack",
  "image",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "foundation-member-api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "foundation-disposable-database",
+ "foundation-identity-token",
+ "foundation-shared-kernel",
+ "foundation-workspace-hack",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

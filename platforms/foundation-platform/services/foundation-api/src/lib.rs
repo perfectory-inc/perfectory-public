@@ -11,7 +11,7 @@ use tracing_subscriber::EnvFilter;
 mod environment;
 mod identity_authorization;
 mod identity_http_client;
-mod identity_token_verifier;
+use foundation_identity_token as identity_token_verifier;
 mod map_edit_http_store;
 mod routes;
 mod state;
