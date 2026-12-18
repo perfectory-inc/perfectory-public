@@ -36,7 +36,8 @@ def handoff_prefixes():
     """{Silver table: its load's handoff prefix} from the source contracts that declare one (the export writes each
     object's converted handoff there and the load reads it where it is, root ADR-0599)."""
     found = {}
-    for path in sorted((PLATFORM / "infra" / "lakehouse" / "contracts").glob("*-source-objects.json")):
+    for path in sorted([*(PLATFORM / "infra" / "lakehouse" / "contracts").glob("*-source-objects.json"),
+                        *(PLATFORM / "datasets").rglob("*-source-objects.json")]):
         document = json.loads(path.read_text(encoding="utf-8"))
         table = (document.get("silver_refresh") or {}).get("table")
         if table and document.get("handoff_prefix"):
