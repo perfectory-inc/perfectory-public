@@ -10,12 +10,12 @@ every other. It is printed on demand (`--output PATH` writes it) and CI puts it 
 from __future__ import annotations
 
 import argparse
-import importlib.util
+import json
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
-from types import ModuleType
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,14 +76,120 @@ INTENTIONAL_DUPLICATE_REASONS = {
 }
 
 
-def load_catalog_module() -> ModuleType:
-    path = ROOT / "scripts/catalog/render-document-catalog.py"
-    spec = importlib.util.spec_from_file_location("render_document_catalog", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+DOC_SUFFIXES = {".md", ".mdx", ".rst", ".adoc", ".json", ".yaml", ".yml"}
+ROOT_DOC_NAMES = {
+    "README.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
+}
+# Area dir -> owner name, from the one area registry (scripts/guard/area-registry.sh).
+AREA_OWNERS = {
+    area["dir"]: area["title"]
+    for area in json.loads((ROOT / "tools/areas.contract.json").read_text(encoding="utf-8"))[
+        "areas"
+    ]
+}
+
+
+def tracked_paths() -> list[Path]:
+    result = subprocess.run(
+        ["git", "ls-files", "-co", "--exclude-standard", "-z"],
+        cwd=ROOT,
+        check=True,
+        stdout=subprocess.PIPE,
+    )
+    paths = []
+    for raw in result.stdout.split(b"\0"):
+        if not raw:
+            continue
+        path = Path(raw.decode("utf-8"))
+        if "docs/superpowers" in path.as_posix():
+            continue
+        if not (ROOT / path).is_file():
+            continue
+        if path.suffix.lower() not in DOC_SUFFIXES:
+            continue
+        if "node_modules" in path.parts or "target" in path.parts:
+            continue
+        if "docs" in path.parts or path.name in ROOT_DOC_NAMES or path.name == "README.md":
+            paths.append(path)
+    return sorted(set(paths), key=lambda path: path.as_posix().lower())
+
+
+def owner_for(path: Path) -> str:
+    parts = path.parts
+    area = "/".join(parts[:2])
+    if area in AREA_OWNERS:
+        return AREA_OWNERS[area]
+    if parts[0] == "tools":
+        return "Repository tooling"
+    if parts[0] == ".github":
+        return "Repository CI"
+    return "Monorepo"
+
+
+def type_for(path: Path) -> str:
+    name = path.name.lower()
+    parts = {part.lower() for part in path.parts}
+    if name == "agents.md":
+        return "agent rules"
+    if name == "readme.md":
+        return "README"
+    if ".example." in name:
+        return "fixture"
+    if ".draft." in name:
+        return "draft"
+    if "adr" in parts:
+        return "ADR"
+    if ".proof." in name or "evidence" in name:
+        return "evidence"
+    if "runbooks" in parts:
+        return "runbook"
+    if "architecture" in parts:
+        return "architecture"
+    if "roadmap" in parts:
+        return "roadmap"
+    if "guides" in parts:
+        return "guide"
+    if "conventions" in parts:
+        return "convention"
+    if "governance" in parts:
+        return "governance"
+    if "compliance" in parts:
+        return "compliance"
+    if "openapi" in parts or "schemas" in parts or "contracts" in parts:
+        return "contract"
+    if any(part in parts for part in {"catalog", "reference", "data-quality", "db", "events", "observability", "security"}):
+        return "reference"
+    return "documentation"
+
+
+def status_for(path: Path) -> str:
+    name = path.name.lower()
+    parts = {part.lower() for part in path.parts}
+    if ".example." in name:
+        return "fixture"
+    if ".draft." in name:
+        return "review required"
+    if ".proof." in name or ("evidence" in name and "adr" not in parts):
+        return "evidence"
+    try:
+        text = (ROOT / path).read_text(encoding="utf-8-sig")
+    except OSError:
+        return "unknown"
+    for line in text.splitlines()[:12]:
+        if line.strip().lower().startswith("status:"):
+            return clean_status(line.split(":", 1)[1].strip().strip("'\""))
+        if line.strip().lower().startswith("- status:"):
+            return clean_status(line.split(":", 1)[1].strip().strip("'\""))
+    return "current"
+
+
+def clean_status(value: str) -> str:
+    return re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", value)
 
 
 def parse_frontmatter(text: str) -> dict[str, str]:
@@ -228,8 +334,7 @@ def local_targets(source: Path, text: str, known: set[Path]) -> list[Path]:
 
 def policy_violations() -> list[tuple[Path, str]]:
     """Find pseudo-path references."""
-    catalog = load_catalog_module()
-    paths = catalog.tracked_paths()
+    paths = tracked_paths()
     violations: list[tuple[Path, str]] = []
     for path in paths:
         text = (ROOT / path).read_text(encoding="utf-8-sig")
@@ -240,8 +345,7 @@ def policy_violations() -> list[tuple[Path, str]]:
 
 
 def audit_rows() -> list[dict[str, object]]:
-    catalog = load_catalog_module()
-    paths = catalog.tracked_paths()
+    paths = tracked_paths()
     known = set(paths)
     inbound = Counter()
     texts: dict[Path, str] = {}
@@ -254,9 +358,9 @@ def audit_rows() -> list[dict[str, object]]:
         rows.append(
             {
                 "path": path,
-                "owner": catalog.owner_for(path),
-                "doc_type": catalog.type_for(path),
-                "status": catalog.status_for(path),
+                "owner": owner_for(path),
+                "doc_type": type_for(path),
+                "status": status_for(path),
                 "language": classify_language(texts[path]),
                 "metadata": metadata_status(path, texts[path]),
                 "inbound": inbound[path],
