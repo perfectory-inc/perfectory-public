@@ -21,7 +21,7 @@ last_reviewed: 2026-11-05
 - 컬럼: `snake_case` (`created_at`, `owner_id`)
 - 인덱스: `<table>_<column 또는 목적>_idx`, B-Tree 외 종류는 종류를 넣는다
   (`listing_pnu_idx`, `listing_owner_idx`, `search_history_user_time_brin_idx`)
-- 제약·FK·시퀀스: 이름 있는 제약은 `<table>_<column>_<rule>` (`parcel_marker_anchor_srid_chk`), 그 밖에는
+- 제약·FK·시퀀스: 이름 있는 제약은 `<table>_<column>_<rule>` (`featured_content_time_bound_chk`), 그 밖에는
   PostgreSQL 기본 이름(`<table>_<column>_check`, `<table>_<column>_fkey`, `<table>_<column>_seq`)
 
 ## 3. 키워드 케이스

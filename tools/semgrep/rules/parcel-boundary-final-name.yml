@@ -40,6 +40,4 @@ rules:
       exclude:
         - /platforms/*/migrations/
         - /platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-production-shape.json
-        - /products/gongzzang/services/gongzzang-api/src/foundation_anchor_import.rs
-        - /products/gongzzang/services/gongzzang-api/src/foundation_anchor_import/tests.rs
     pattern-regex: (?<!r2\.)(\bsilver\.parcel_boundaries\b|`silver`\.`parcel_boundaries`)

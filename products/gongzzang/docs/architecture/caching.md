@@ -68,11 +68,9 @@ Next.js 환경 변수 검증도 운영에 안전한 Valkey 주소를 요구한�
 웹 앱의 파운데이션 웹훅 수신(`/foundation-platform/events`)과 그 Valkey 수신함은 2026-11-19 에 지웠다 —
 파운데이션 발행기는 웹훅 끝점 없이 로그로만 발행하고(운영 `catalog.outbox_event` 6,092 건 전부), 수신이 다루던 두 사건
 (`gold_pointer.published.v1`·`parcel_marker_anchor.snapshot.published.v1`)은 운영에서 한 번도 발행되지 않았으며, 무효화하던
-캐시 태그 `foundation-platform-catalog` 는 어떤 fetch 도 달지 않았다. 남은 수신은 Rust API 의 내부 경로 하나다.
-
-주요 파일:
-
-- `services/gongzzang-api/src/routes/foundation_events.rs`
+캐시 태그 `foundation-platform-catalog` 는 어떤 fetch 도 달지 않았다. 남았던 Rust API 의 내부 수신
+(`/internal/foundation-platform/events`)도 2026-12-18 에 앵커 가져오기와 함께 지웠다(루트 ADR-0413) — 산단 사건은
+아무도 읽지 않는 수신함 행만 남겼다. 지금 공짱은 파운데이션 사건을 받지 않는다.
 
 ## 6. 정적 타일 캐시
 

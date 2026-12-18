@@ -14,13 +14,13 @@ last_reviewed: 2026-11-05
 
 - `app.rs` — 라우터 조립의 정본 (모든 라우트를 등록하는 곳)
 - `routes/` — 도메인별 처리기: `health`, `users`, `listings`, `admin_listings`, `bookmarks`,
-  `notifications`, `complexes`(`/api/complexes`), `foundation_events`, `auth_event`. 모듈 목록 정본은 `main.rs`의 `mod routes`.
+  `notifications`, `complexes`(`/api/complexes`), `auth_event`. 모듈 목록 정본은 `main.rs`의 `mod routes`.
 - `http/` — 문제 상세 형식, 요청 식별자, 변경 문맥 등 HTTP 공통
-- 인프라 모듈 — `startup`, `observability`, `photo_upload`, `foundation_anchor_import`,
+- 인프라 모듈 — `startup`, `observability`, `photo_upload`,
   `foundation_parcel_lookup`, `complex_reader`, `backend_authorization`, `backend_rate_limit`,
   `traffic_auth_policy`
 - `bin/` — `generate-traffic-auth-policy`(정책 산출물 5종 재생성; CI가 어긋남 검사),
-  `export-gongzzang-openapi`(`openapi.json` 생성), `foundation_anchor_import`,
+  `export-gongzzang-openapi`(`openapi.json` 생성),
   `listing_photo_content_address_backfill`(옛 id 키 매물 사진을 내용주소 저장소로 복사하고 대응을 쌓음,
   지우지 않음; 공짱 운영자가 손으로 돌린다 — 루트 ADR-0427 배포 순서 ③)
 

@@ -543,14 +543,6 @@
       "rate_profile": "api_proxy.authenticated_write"
     },
     {
-      "id": "gongzzang.backend.internal_foundation_platform_events",
-      "path": "/internal/foundation-platform/events",
-      "methods": ["POST"],
-      "router_group": "internal",
-      "exposure_class": "service_to_service",
-      "auth_policy": "internal_shared_secret"
-    },
-    {
       "id": "gongzzang.backend.internal_auth_event",
       "path": "/internal/auth/event",
       "methods": ["POST"],

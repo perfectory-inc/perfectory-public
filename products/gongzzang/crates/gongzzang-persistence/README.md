@@ -14,7 +14,6 @@ last_reviewed: 2026-11-11
 - 도메인 크레이트가 정의한 `*Repository` 트레이트의 `Postgres` 구현(`Pg*Repository`)이에요. 사용자, 매물,
   매물 사진·신고·후기, 관리자 조치, 감사 기록, 사업자 확인, 추천 콘텐츠, 시스템 경보, 아웃박스,
   북마크, 검색 기록, 분석 보고서, 알림. 모듈 목록 정본은 `src/lib.rs`.
-- Foundation 앵커 가져오기(`foundation_anchor`)도 여기 있어요.
 - 낙관적 잠금(`version` 컬럼)을 쓰는 애그리거트는 버전 불일치를 `RepoError::Conflict` 로 돌려줘요.
 - `sqlx::Error`는 `error_map`의 `map_sqlx_err`로 각 도메인 `RepoError`에 매핑해요 (메시지만, 정보 누설 방지).
 

@@ -30,13 +30,6 @@ pub struct Settings {
     /// Foundation Platform catalog edge, for the parcel lookup.
     #[arg(long, env = "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL")]
     pub foundation_platform_catalog_edge_base_url: Option<String>,
-    /// The publisher's webhook signing secret for Foundation events.
-    #[arg(
-        long,
-        env = "FOUNDATION_PLATFORM_WEBHOOK_SECRET",
-        hide_env_values = true
-    )]
-    pub foundation_platform_webhook_secret: Option<String>,
     /// The workload identity token file for Foundation calls.
     #[arg(long, env = "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE")]
     pub foundation_platform_workload_identity_token_file: Option<String>,

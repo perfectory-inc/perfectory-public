@@ -13,7 +13,6 @@ mod http {
     pub mod request_id;
 }
 
-pub mod foundation_anchor_import;
 mod foundation_parcel_lookup;
 mod observability;
 mod photo_upload;
@@ -31,7 +30,6 @@ mod routes {
     pub mod auth_event;
     pub mod bookmarks;
     pub mod complexes;
-    pub mod foundation_events;
     pub mod health;
     pub mod listings;
     pub mod notifications;

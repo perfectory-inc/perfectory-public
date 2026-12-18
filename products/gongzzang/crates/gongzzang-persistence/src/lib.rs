@@ -14,7 +14,6 @@ pub mod bookmark;
 pub mod business_verification;
 pub mod error_map;
 pub mod featured_content;
-pub mod foundation_anchor;
 pub mod listing;
 pub mod listing_photo;
 pub mod listing_report;

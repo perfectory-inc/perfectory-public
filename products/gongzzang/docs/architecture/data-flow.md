@@ -86,20 +86,8 @@ Current supporting policies:
 
 ## 4. Foundation Platform 이벤트 경로
 
-```text
-Foundation Platform event
-  -> Rust internal API (/internal/foundation-platform/events)
-  -> foundation_platform_event_inbox
-  -> anchor projection import / cache invalidation
-```
-
-Important files:
-
-- `services/gongzzang-api/src/routes/foundation_events.rs`
-- `services/gongzzang-api/src/foundation_anchor_import.rs`
-- `migrations/20260719000118_foundation_platform_event_inbox_anchor_import.sql` (current fresh-schema creation)
-
-이벤트 수신자는 멱등적이고 서명으로 보호돼야 한다.
+없다. 앵커 가져오기와 그 웹훅 수신(`/internal/foundation-platform/events`), 수신함 표는 2026-12-18 에
+지웠다(루트 ADR-0413). 파운데이션 발행기는 웹훅 끝점 없이 발행한다.
 
 ## 5. 매물 검색·지도 경로
 

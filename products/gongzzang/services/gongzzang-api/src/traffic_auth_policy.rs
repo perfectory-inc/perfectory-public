@@ -290,12 +290,6 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "POST",
-        path: "/internal/foundation-platform/events",
-        rate: None,
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "POST",
         path: "/internal/auth/event",
         rate: None,
         required_roles: &[],

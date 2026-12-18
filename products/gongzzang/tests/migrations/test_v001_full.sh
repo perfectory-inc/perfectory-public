@@ -42,8 +42,6 @@ EXPECTED_TABLES=(
   featured_content
   system_alert
   listing_status_price_history
-  parcel_marker_anchor
-  foundation_platform_event_inbox
   external_account
 )
 
@@ -126,42 +124,6 @@ fi
 
 if ! grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_constraint where conrelid='\"user\"'::regclass and conname='user_roles_valid_chk';"); then
   echo "FAIL: user_roles_valid_chk missing (V003_05)" >&2
-  exit 1
-fi
-
-PMA_SRID_CHECK=$(psql "$DATABASE_URL" -t -A -c "select 1 from pg_constraint where conrelid='parcel_marker_anchor'::regclass and conname='parcel_marker_anchor_srid_chk';")
-if [ "$PMA_SRID_CHECK" != "1" ]; then
-  echo "FAIL: parcel_marker_anchor_srid_chk missing" >&2
-  exit 1
-fi
-
-PMA_GIST=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_indexes where schemaname='public' and tablename='parcel_marker_anchor' and indexname='parcel_marker_anchor_point_gist_idx';")
-if [ "$PMA_GIST" != "1" ]; then
-  echo "FAIL: parcel_marker_anchor_point_gist_idx missing" >&2
-  exit 1
-fi
-
-PMA_LNG_LAT_COLUMNS=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and table_name='parcel_marker_anchor' and column_name in ('anchor_lng', 'anchor_lat');")
-if [ "$PMA_LNG_LAT_COLUMNS" != "0" ]; then
-  echo "FAIL: parcel_marker_anchor must not duplicate anchor_lng/anchor_lat columns, got $PMA_LNG_LAT_COLUMNS" >&2
-  exit 1
-fi
-
-FPEI_PAYLOAD_CHECK=$(psql "$DATABASE_URL" -t -A -c "select 1 from pg_constraint where conrelid='foundation_platform_event_inbox'::regclass and conname='foundation_platform_event_inbox_anchor_payload_chk';")
-if [ "$FPEI_PAYLOAD_CHECK" != "1" ]; then
-  echo "FAIL: foundation_platform_event_inbox_anchor_payload_chk missing" >&2
-  exit 1
-fi
-
-FPEI_PENDING_IDX=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_indexes where schemaname='public' and tablename='foundation_platform_event_inbox' and indexname='foundation_platform_event_inbox_pending_idx';")
-if [ "$FPEI_PENDING_IDX" != "1" ]; then
-  echo "FAIL: foundation_platform_event_inbox_pending_idx missing" >&2
-  exit 1
-fi
-
-FPEI_ANCHOR_SNAPSHOT_IDX=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_indexes where schemaname='public' and tablename='foundation_platform_event_inbox' and indexname='foundation_platform_event_inbox_anchor_snapshot_idx';")
-if [ "$FPEI_ANCHOR_SNAPSHOT_IDX" != "1" ]; then
-  echo "FAIL: foundation_platform_event_inbox_anchor_snapshot_idx missing" >&2
   exit 1
 fi
 

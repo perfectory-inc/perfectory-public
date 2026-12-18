@@ -19,7 +19,6 @@ bookmark-domain = { path = "../../crates/bookmark-domain", version = "0.1.0" }
 notification-domain = { path = "../../crates/notification-domain", version = "0.1.0" }
 parcel-lookup = { path = "../../crates/parcel-lookup", version = "0.1.0" }
 gongzzang-persistence = { path = "../../crates/gongzzang-persistence", version = "0.1.0" }
-circuit-breaker = { path = "../../crates/circuit-breaker", version = "0.1.0" }
 gongzzang-r2-object-storage = { path = "../../crates/gongzzang-r2-object-storage", version = "0.1.0" }
 axum = { workspace = true }
 axum-client-ip = { workspace = true }
@@ -39,8 +38,6 @@ thiserror = { workspace = true }
 ulid = { workspace = true }
 sentry = { workspace = true }
 subtle = "2"
-# The Foundation webhook signature (routes/foundation_events.rs); the publisher's own is hmac 0.12.
-hmac = "0.12"
 # Used by listing photo upload/download presigning.
 aws-sdk-s3 = { workspace = true }
 aws-smithy-types = "=1.9.1"

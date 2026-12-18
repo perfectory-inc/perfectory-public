@@ -56,12 +56,6 @@
   ],
   "load_fault_tests": [
     {
-      "id": "anchor_import_processing_reclaim",
-      "test_file": "crates/gongzzang-persistence/tests/foundation_anchor_import_integration.rs",
-      "evidence": "processing_inbox_event_can_be_reclaimed_for_retry_after_worker_exit",
-      "required": true
-    },
-    {
       "id": "catalog_circuit_breaker_timeout_fault",
       "test_file": "crates/circuit-breaker/src/execute.rs",
       "evidence": "execute_timeout_records_failure",

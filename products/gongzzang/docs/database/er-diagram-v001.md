@@ -67,12 +67,6 @@ erDiagram
         char_30 listing_id FK
         text r2_key
     }
-    parcel_marker_anchor {
-        char_19 pnu PK
-        geometry anchor_point
-        text anchor_snapshot_id
-        text source_geometry_checksum_sha256
-    }
     bookmark_listing {
         char_30 user_id PK
         char_30 listing_id PK
@@ -148,8 +142,8 @@ erDiagram
 ## 서비스 간 참조
 
 `listing.parcel_pnu`는 Gongzzang 소유 `parcel` table의 foreign key가 아니다. 정본 필지 geometry와
-anchor lineage는 Foundation Platform이 소유한다. Gongzzang은
-`parcel_marker_anchor` read-model 복사본만 유지한다(지금 읽는 경로는 없다).
+anchor lineage는 Foundation Platform이 소유한다. Gongzzang은 그 사본을 두지 않는다
+(`parcel_marker_anchor` 는 2026-12-18 에 지웠다).
 
 ## 갱신 순서
 

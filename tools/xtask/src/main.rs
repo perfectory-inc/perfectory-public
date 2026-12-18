@@ -375,10 +375,6 @@ const AREAS: &[Area] = &[
                 },
                 LaneTarget::Test {
                     package: "gongzzang-persistence",
-                    test: "foundation_anchor_import_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
                     test: "listing_integration",
                 },
                 LaneTarget::Test {

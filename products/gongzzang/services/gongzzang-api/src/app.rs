@@ -21,10 +21,9 @@ use crate::backend_rate_limit::{
 use crate::route_policy::RoutePolicies;
 use crate::settings::Settings;
 use crate::startup::{
-    build_client_ip_source, build_complex_reader, build_foundation_webhook_secret,
-    build_internal_auth_secret, build_parcel_lookup, build_photo_download_issuer,
-    build_photo_upload_issuer, build_redis_pool_shared, build_verifier, connect_postgres,
-    is_production_env, required_setting, StartupError,
+    build_client_ip_source, build_complex_reader, build_internal_auth_secret, build_parcel_lookup,
+    build_photo_download_issuer, build_photo_upload_issuer, build_redis_pool_shared,
+    build_verifier, connect_postgres, is_production_env, required_setting, StartupError,
 };
 use crate::{http, routes, startup, traffic_auth_policy};
 
@@ -104,8 +103,6 @@ async fn async_main() -> Result<(), StartupError> {
     };
 
     let internal_auth_secret = build_internal_auth_secret(is_production)?;
-    let foundation_webhook_secret =
-        build_foundation_webhook_secret(is_production, &internal_auth_secret)?;
     let auth_event_state = routes::auth_event::AuthEventState {
         pool,
         internal_auth_secret,
@@ -298,17 +295,6 @@ async fn async_main() -> Result<(), StartupError> {
         ))
         .layer(middleware::from_fn_with_state(auth_state, auth_layer));
 
-    let foundation_events_state = routes::foundation_events::FoundationPlatformEventsState {
-        pool: auth_event_state.pool.clone(),
-        webhook_secret: foundation_webhook_secret,
-    };
-    let foundation_events_router: Router<()> = Router::new()
-        .route(
-            "/internal/foundation-platform/events",
-            axum::routing::post(routes::foundation_events::post_foundation_platform_event),
-        )
-        .with_state(foundation_events_state);
-
     let internal: Router<()> = Router::new()
         .route(
             "/internal/auth/event",
@@ -323,7 +309,6 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(bookmarks_router)
         .merge(admin_router)
         .merge(notifications_router)
-        .merge(foundation_events_router)
         .merge(internal)
         .layer(client_ip_source.into_extension())
         .layer(TraceLayer::new_for_http())
