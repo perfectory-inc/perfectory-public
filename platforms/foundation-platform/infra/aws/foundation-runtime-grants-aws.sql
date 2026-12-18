@@ -33,3 +33,10 @@ GRANT USAGE ON SCHEMA member TO foundation_member;
 GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT USAGE ON SCHEMA catalog TO foundation_member;
 GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member TO foundation_member;
+-- Its read audit (root ADR-0664 §5): one event per answer that returns a person's values, written through the
+-- audit chain's door as source member (audit.source names this role its writer), in the read's own transaction.
+GRANT USAGE ON SCHEMA audit TO foundation_member;
+GRANT EXECUTE ON FUNCTION
+    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
+    TO foundation_member;

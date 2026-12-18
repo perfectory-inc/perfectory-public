@@ -114,15 +114,42 @@ impl Queries {
         })
     }
 
-    /// The member who signs in as `zitadel_sub`, or `None`: no such member, or they left.
+    /// The member who signs in as `zitadel_sub`, or `None`: no such member, or they left. The answer
+    /// holds their contact, so it is audited in the read's own transaction (root ADR-0664 §5): one
+    /// `member.read` event, actor and object the member, or no answer.
     ///
     /// # Errors
-    /// The store cannot be read.
-    pub async fn member(&self, pool: &PgPool, zitadel_sub: &str) -> anyhow::Result<Option<Value>> {
-        Ok(sqlx::query_scalar(&self.me)
+    /// The store cannot be read, or the audit event cannot be written.
+    pub async fn member(
+        &self,
+        pool: &PgPool,
+        zitadel_sub: &str,
+    ) -> Result<Option<Value>, PersonalReadError> {
+        let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
+        let Some(member) = sqlx::query_scalar::<_, Value>(&self.me)
             .bind(zitadel_sub)
-            .fetch_optional(pool)
-            .await?)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(PersonalReadError::Store)?
+        else {
+            return Ok(None);
+        };
+        let member_id = member["member_id"].as_str().unwrap_or_default().to_owned();
+        let event_id = Uuid::now_v7();
+        sqlx::query(
+            "SELECT audit.append($1, now(), 'member', $2, 'member.read', 'access', 'unlinked', NULL, $3, NULL, \
+             true, NULL, 'member', $4, NULL, $5, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
+        )
+        .bind(event_id)
+        .bind(event_id.to_string())
+        .bind(format!("member:{member_id}"))
+        .bind(&member_id)
+        .bind(json!({ "attributes": ["contact"] }))
+        .execute(&mut *tx)
+        .await
+        .map_err(PersonalReadError::Audit)?;
+        tx.commit().await.map_err(PersonalReadError::Audit)?;
+        Ok(Some(member))
     }
 
     /// The office `brokerage_id` with its roster row's name and standing, or `None`.
@@ -158,6 +185,26 @@ impl Queries {
             .await?)
     }
 }
+
+/// Why a read of a person's values gave no answer.
+#[derive(Debug)]
+pub enum PersonalReadError {
+    /// The store could not be read.
+    Store(sqlx::Error),
+    /// The read's audit event could not be written, so nothing is answered (root ADR-0664 §5).
+    Audit(sqlx::Error),
+}
+
+impl std::fmt::Display for PersonalReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Store(error) => write!(f, "the member store could not be read: {error}"),
+            Self::Audit(error) => write!(f, "the read's audit event could not be written: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for PersonalReadError {}
 
 /// What every request reads.
 #[derive(Clone)]
@@ -219,9 +266,18 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    // shortcut: no read audit event yet (root ADR-0664 §5), until slice 2 deploys the service with its
-    // audit source; nothing real is read before then.
-    found(state.queries.member(&state.pool, &subject).await, "member")
+    match state.queries.member(&state.pool, &subject).await {
+        Ok(Some(member)) => Json(member).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(PersonalReadError::Store(error)) => {
+            tracing::error!(error = %error, "a member read failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        Err(PersonalReadError::Audit(error)) => {
+            tracing::error!(error = %error, "a member read's audit event could not be written");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
 }
 
 /// `GET /v1/brokerages/{brokerage_id}`: an office and its members (public).
@@ -277,7 +333,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                         "200": answer("로그인 토큰이 가리키는 회원.", "Member"),
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
                         "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
-                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했다." }
+                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 읽기 감사를 쓰지 못했다(감사 없이는 개인정보를 내보내지 않는다)." }
                     }
                 }
             },

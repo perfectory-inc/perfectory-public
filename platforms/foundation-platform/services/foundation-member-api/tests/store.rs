@@ -3,7 +3,7 @@
 //! office reads its name from the roster's current row, and a membership answers while it holds.
 
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
-use foundation_member_api::{schema, Queries};
+use foundation_member_api::{schema, PersonalReadError, Queries};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -108,6 +108,10 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
         MIGRATOR.run(&pool).await?;
         roster_office(&pool).await?;
         let queries = Queries::from_contract(&schema()?)?;
+        // The test's login writes the member service's audit source here, as foundation_member does on AWS.
+        sqlx::query("UPDATE audit.source SET writer_role = session_user WHERE source = 'member'")
+            .execute(&pool)
+            .await?;
         let member_id = member(&pool, "synthetic-sub-1", false).await?;
         member(&pool, "synthetic-sub-left", true).await?;
         let office = brokerage(&pool, ROSTER_KEY).await?;
@@ -125,6 +129,29 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
         assert_eq!(me["brokerages"][0]["role"], "broker");
         assert!(queries.member(&pool, "synthetic-sub-left").await?.is_none());
         assert!(queries.member(&pool, "no-such-sub").await?.is_none());
+        // One audit event for the one answer that held a person's values, naming the member, never a value.
+        let audited: Vec<(String, String, String, serde_json::Value)> = sqlx::query_as(
+            "SELECT action, actor_subject, object_id, after FROM audit.event WHERE source = 'member'",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(
+            audited,
+            vec![(
+                "member.read".to_owned(),
+                format!("member:{member_id}"),
+                member_id.to_string(),
+                serde_json::json!({ "attributes": ["contact"] }),
+            )]
+        );
+        // Without its audit event there is no answer.
+        sqlx::query("UPDATE audit.source SET writer_role = 'nobody' WHERE source = 'member'")
+            .execute(&pool)
+            .await?;
+        assert!(matches!(
+            queries.member(&pool, "synthetic-sub-1").await,
+            Err(PersonalReadError::Audit(_))
+        ));
 
         let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
         assert_eq!(read["in_roster"], true);

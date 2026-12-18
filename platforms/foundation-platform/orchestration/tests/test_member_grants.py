@@ -15,8 +15,11 @@ GRANT_FILES = [PLATFORM / "infra" / "compose" / "grant-foundation-runtime.sql",
                PLATFORM / "infra" / "aws" / "foundation-runtime-grants-aws.sql",
                *sorted((PLATFORM / "migrations").glob("*.sql"))]
 MEMBER_ROLE = "foundation_member"
-# What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster).
-OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member"}
+# What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster)
+# and the audit chain's door for its read audit (ADR-0664 §5).
+OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member", "SCHEMA audit",
+           "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
+           "text, jsonb, jsonb, text, text, text, text, text, uuid)"}
 
 GRANT = re.compile(r"\b(GRANT|ALTER\s+DEFAULT\s+PRIVILEGES)\b(.*?);", re.IGNORECASE | re.DOTALL)
 
@@ -51,7 +54,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         outside = set()
         for _name, statement in statements():
             if MEMBER_ROLE in grantees(statement) and not on_member(statement):
-                self.assertRegex(statement, r"^GRANT (USAGE|SELECT) ON ", statement)
+                self.assertRegex(statement, r"^GRANT (USAGE|SELECT|EXECUTE) ON ", statement)
                 outside.add(re.search(r" ON (.*?) TO ", statement).group(1))
         self.assertEqual(outside, OUTSIDE)
 
