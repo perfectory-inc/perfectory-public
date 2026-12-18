@@ -69,3 +69,12 @@
 - `catalog.source_catalog.collection_frequency`(수집기가 쓰는 자유 문장)는 표시용으로 남는다. 경보는 읽지 않는다.
 - 한계: 한 번도 수집되지 않은 원천(실행 기록 없음)은 `last_finished` 시계열이 없어 오래됨 경보가 맞추지 않는다. 그것은 ADR-0400 의
   수집 여부 판정과 준비도 표(ADR-0442)가 본다.
+
+## 덧붙임 2026-12-18 — 신선도 한도는 정의 한 곳에 (숫자 관문 c #43)
+
+카탈로그의 `expected_cadence.max_age_hours`(147)·`max_run_minutes`(13)와 그것을 시계열로 내던 foundation-api
+`/metrics` 경로(`routes/source_cadence.rs`), 그 경로만 읽던 카탈로그 경로 변수
+`FOUNDATION_PLATFORM_SOURCE_ENDPOINT_CATALOG_PATH` 를 지운다. 그 시계열을 비교하던 규칙은 옛 호스트의 Prometheus 에
+있었고, AWS 에는 그 시계열을 모으는 곳도 경보 규칙도 없다. 원천의 신선도는 정의의 `expected_outcome.changes_within_hours`
+가 정하고 Dagster 의 FreshnessPolicy 가 판정한다([ADR-0480](./0480-every-job-is-held-to-the-outcome-its-definition-expects-not-to-its-units-exit.md)).
+카탈로그에는 공급자의 공개 주기와 그 근거(`release`, `basis_ko`)만 남는다 — 정의의 `basis` 가 인용하는 사실이다.

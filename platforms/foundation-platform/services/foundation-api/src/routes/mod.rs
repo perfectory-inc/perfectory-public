@@ -44,7 +44,6 @@ mod lineage_review;
 mod normalization;
 pub mod pipeline_graph;
 mod real_estate_broker;
-mod source_cadence;
 
 use api_error::ApiError;
 
@@ -601,8 +600,6 @@ async fn metrics(State(state): State<Arc<AppState>>) -> ([(HeaderName, &'static 
     );
     // The API's own HTTP metrics, from its recorder (state.rs ApiHttpMetrics).
     body.push_str(&state.http_metrics_text());
-    // Each source's bounds from its provider's release schedule, for the ingestion rules (root ADR-0443).
-    body.push_str(&source_cadence::source_cadence_metrics());
     ([(header::CONTENT_TYPE, PROMETHEUS_TEXT_CONTENT_TYPE)], body)
 }
 

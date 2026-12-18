@@ -27,7 +27,6 @@ pub const NAMES: &[&str] = &[
     foundation_shared_kernel::settings::names::MAP_EDIT_WRITE_TOKEN,
     foundation_shared_kernel::settings::names::PIPELINE_GRAPH_REGISTRY_PATH,
     foundation_shared_kernel::settings::names::RUNTIME_ENV,
-    foundation_shared_kernel::settings::names::SOURCE_ENDPOINT_CATALOG_PATH,
     foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
     "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED",
     "IDENTITY_API_BASE_URL",
