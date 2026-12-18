@@ -115,6 +115,15 @@ fn gongzzang_listing_import_command_is_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
+fn gongzzang_member_import_command_is_explicit() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "import-gongzzang-members"])?,
+        Command::ImportGongzzangMembers
+    );
+    Ok(())
+}
+
+#[test]
 fn listing_version_load_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["foundation-outbox-publisher", "run-listing-version-load"])?,
