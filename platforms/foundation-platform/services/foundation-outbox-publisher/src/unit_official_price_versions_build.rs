@@ -271,6 +271,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
                 expected_rows: None,
                 work_store: None,
                 unkept: &[],
+                rebuild: None,
             },
         )
         .await?;

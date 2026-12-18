@@ -789,16 +789,19 @@ pub(in crate::remote_lakehouse_job) fn decide(
     release: &LandRelease,
     candidates: &[Candidate],
     ingested: &BTreeSet<String>,
+    rebuild: Option<&str>,
 ) -> Decision {
     if release
         .objects
         .iter()
-        .all(|(_, object)| ingested.contains(&object.object_key))
+        .all(|(_, object)| super::loaded(ingested, &object.object_key, rebuild))
     {
         return Decision::Unchanged("already_loaded");
     }
+    // A newer release loaded under any code version orders the table's editions.
     if candidates.iter().any(|candidate| {
-        candidate.vintage > release.vintage && ingested.contains(&candidate.object.object_key)
+        candidate.vintage > release.vintage
+            && super::loaded(ingested, &candidate.object.object_key, None)
     }) {
         return Decision::Unchanged("newer_release_loaded");
     }
@@ -980,7 +983,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
         .iter()
         .map(|(_, object)| Ok(work_store.url(&rule.handoff_key(&release.vintage, object)?)))
         .collect::<anyhow::Result<_>>()?;
-    let objects = release.object_keys();
+    let objects = super::recorded(&release.object_keys(), runtime);
     let release_rows = super::append_on_duckdb(
         contract,
         runtime,
@@ -992,6 +995,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             expected_rows: exported_rows,
             work_store: Some(&work_store),
             unkept,
+            rebuild: runtime.rebuild.as_deref(),
         },
         &evidence_name,
         Vec::new(),

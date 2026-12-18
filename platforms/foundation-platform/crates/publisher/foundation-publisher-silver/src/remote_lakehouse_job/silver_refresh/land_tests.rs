@@ -584,15 +584,21 @@ fn a_release_the_table_records_or_a_newer_one_is_unchanged() -> anyhow::Result<(
     ]
     .into();
     assert_eq!(
-        land::decide(&newest, &all, &ingested),
+        land::decide(&newest, &all, &ingested, None),
         Decision::Unchanged("already_loaded")
     );
     // Half of the release recorded is a run that stopped: it is loaded again (and resumes).
     let half: BTreeSet<String> = [key("SYNTHETIC-03")].into();
-    assert_eq!(land::decide(&newest, &all, &half), Decision::ExportAndLoad);
+    assert_eq!(
+        land::decide(&newest, &all, &half, None),
+        Decision::ExportAndLoad
+    );
     // An older release in the table is replaced.
     let older: BTreeSet<String> = [key("SYNTHETIC-01"), key("SYNTHETIC-02")].into();
-    assert_eq!(land::decide(&newest, &all, &older), Decision::ExportAndLoad);
+    assert_eq!(
+        land::decide(&newest, &all, &older, None),
+        Decision::ExportAndLoad
+    );
     // A newer release in the table is never replaced by an older one.
     let previous = land::select(
         &rule(),
@@ -600,7 +606,7 @@ fn a_release_the_table_records_or_a_newer_one_is_unchanged() -> anyhow::Result<(
         Some(&sido(&["97", "98"])?),
     )?;
     assert_eq!(
-        land::decide(&previous, &all, &half),
+        land::decide(&previous, &all, &half, None),
         Decision::Unchanged("newer_release_loaded")
     );
     let line = outcome_line(
@@ -646,12 +652,12 @@ fn a_lane_takes_every_complete_release_oldest_first() -> anyhow::Result<()> {
     let newer: BTreeSet<String> = [key("SYNTHETIC-04"), key("SYNTHETIC-05")].into();
     let all = candidates_of(&measured)?;
     assert_eq!(
-        land::decide(&releases[0], &all, &newer),
+        land::decide(&releases[0], &all, &newer, None),
         Decision::Unchanged("newer_release_loaded")
     );
     // An empty (rebuilt) table takes the oldest first.
     assert_eq!(
-        land::decide(&releases[0], &all, &BTreeSet::new()),
+        land::decide(&releases[0], &all, &BTreeSet::new(), None),
         Decision::ExportAndLoad
     );
     Ok(())

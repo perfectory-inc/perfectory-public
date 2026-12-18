@@ -83,8 +83,12 @@ fn an_empty_table_replays_every_release_and_a_held_one_takes_only_the_later_ones
         releases
             .iter()
             .filter(|release| {
-                decide_run(Lane::named("building-register-titles"), release, ingested)
-                    == Decision::ExportAndLoad
+                decide_run(
+                    Lane::named("building-register-titles"),
+                    release,
+                    ingested,
+                    None,
+                ) == Decision::ExportAndLoad
             })
             .map(Release::vintage)
             .collect::<Vec<_>>()
@@ -574,7 +578,12 @@ fn a_release_the_table_already_records_is_unchanged() -> anyhow::Result<()> {
     let ingested: BTreeSet<String> =
         [identity.clone(), "remote-manual-load-20990101".to_owned()].into();
     assert_eq!(
-        decide_run(Lane::named("building-register-titles"), &release, &ingested),
+        decide_run(
+            Lane::named("building-register-titles"),
+            &release,
+            &ingested,
+            None
+        ),
         Decision::Unchanged("already_loaded")
     );
     assert_eq!(
@@ -591,15 +600,70 @@ fn a_newer_release_in_the_table_is_never_replaced_by_an_older_one() -> anyhow::R
     let ingested: BTreeSet<String> =
         [newer.run_identity(Lane::named("building-register-titles").id())].into();
     assert_eq!(
-        decide_run(Lane::named("building-register-titles"), &older, &ingested),
+        decide_run(
+            Lane::named("building-register-titles"),
+            &older,
+            &ingested,
+            None
+        ),
         Decision::Unchanged("newer_release_loaded")
     );
     // Another lane's identity is not this lane's release.
     let other: BTreeSet<String> =
         [newer.run_identity(Lane::named("building-register-units").id())].into();
     assert_eq!(
-        decide_run(Lane::named("building-register-titles"), &older, &other),
+        decide_run(
+            Lane::named("building-register-titles"),
+            &older,
+            &other,
+            None
+        ),
         Decision::ExportAndLoad
+    );
+    Ok(())
+}
+
+/// A run told to rebuild under a code version owes each release no commit recorded under it
+/// (`code_change::owed`), records what it loads under it, and still never loads an older release
+/// over a newer one, whatever version that one was loaded under.
+#[test]
+fn a_rebuild_loads_the_held_release_once_more_under_its_code_version() -> anyhow::Result<()> {
+    let lane = Lane::named("building-register-titles");
+    let (v1, v2) = ("1".repeat(64), "2".repeat(64));
+    let release = title_release("20990720")?;
+    let identity = release.run_identity(lane.id());
+    let plain: BTreeSet<String> = [identity.clone()].into();
+    assert_eq!(
+        decide_run(lane, &release, &plain, Some(&v1)),
+        Decision::ExportAndLoad
+    );
+    let under_v1: BTreeSet<String> = [code_change::recorded_as(&identity, Some(&v1))].into();
+    assert_eq!(
+        decide_run(lane, &release, &under_v1, Some(&v1)),
+        Decision::Unchanged("already_loaded")
+    );
+    assert_eq!(
+        decide_run(lane, &release, &under_v1, Some(&v2)),
+        Decision::ExportAndLoad
+    );
+    assert_eq!(
+        decide_run(lane, &release, &under_v1, None),
+        Decision::Unchanged("already_loaded"),
+        "a load under any version is a load"
+    );
+    let newer = title_release("20990820")?;
+    let newer_under_v1: BTreeSet<String> = [code_change::recorded_as(
+        &newer.run_identity(lane.id()),
+        Some(&v1),
+    )]
+    .into();
+    assert_eq!(
+        decide_run(lane, &release, &newer_under_v1, Some(&v2)),
+        Decision::Unchanged("newer_release_loaded")
+    );
+    assert_eq!(
+        newest_held(lane.id(), None, &newer_under_v1, &BTreeSet::new()).as_deref(),
+        Some("209908")
     );
     Ok(())
 }
@@ -610,7 +674,12 @@ fn a_release_the_table_lacks_is_exported_and_loaded() -> anyhow::Result<()> {
     let release = title_release("20990720")?;
     let ingested: BTreeSet<String> =
         [older.run_identity(Lane::named("building-register-titles").id())].into();
-    let decision = decide_run(Lane::named("building-register-titles"), &release, &ingested);
+    let decision = decide_run(
+        Lane::named("building-register-titles"),
+        &release,
+        &ingested,
+        None,
+    );
     assert_eq!(decision, Decision::ExportAndLoad);
     let line = outcome_line(
         Lane::named("building-register-titles"),
@@ -695,24 +764,24 @@ fn a_part_lane_is_unchanged_only_when_every_part_is_recorded() -> anyhow::Result
         .map(|p| p.object_key.clone())
         .collect();
     assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, Some(&manifest), &all),
+        decide_parts(PRICE_PREFIX, &release, Some(&manifest), &all, None),
         Decision::Unchanged("already_loaded")
     );
     let mut some = all.clone();
     some.pop_last();
     assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, Some(&manifest), &some),
+        decide_parts(PRICE_PREFIX, &release, Some(&manifest), &some, None),
         Decision::LoadOnly
     );
     assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, None, &BTreeSet::new()),
+        decide_parts(PRICE_PREFIX, &release, None, &BTreeSet::new(), None),
         Decision::ExportAndLoad
     );
     // Without a manifest for this month, a newer month's parts in the table hold it back.
     let newer = hub_manifest(&price_release("20990820")?, &[5])?;
     let held: BTreeSet<String> = newer.parts.iter().map(|p| p.object_key.clone()).collect();
     assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, None, &held),
+        decide_parts(PRICE_PREFIX, &release, None, &held, None),
         Decision::Unchanged("newer_release_loaded")
     );
     Ok(())

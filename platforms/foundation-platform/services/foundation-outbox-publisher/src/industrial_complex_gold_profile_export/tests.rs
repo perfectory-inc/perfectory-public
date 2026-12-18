@@ -67,6 +67,7 @@ fn config(root: PathBuf) -> anyhow::Result<ProfileExportConfig> {
         expected_row_count: None,
         max_concurrency: 1,
         summary_path: None,
+        rebuild: None,
     })
 }
 
