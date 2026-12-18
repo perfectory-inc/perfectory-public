@@ -177,6 +177,16 @@ after_release_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
+# main-health.yml (ADR-0661 덧붙임 2026-12-18) also runs after the gating workflows' runs on main, so a push run that
+# failed is read in minutes, not after the release build: the same trigger with more names in its list.
+main_health_trigger(document) if {
+	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
+	run := triggers(document).workflow_run
+	"foundation-release-build" in run.workflows
+	object.remove(run, ["workflows"]) == {"types": ["completed"], "branches": ["main"]}
+	object.get(triggers(document), "workflow_dispatch", null) == null
+}
+
 # The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), the edge stacks' jobs and
 # the Workers' deploy (root ADR-0637: perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the
 # CI-health workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
@@ -251,7 +261,7 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 } else := {"id-token"} if {
 	# W123: main's health alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "main-health.yml"
-	after_release_trigger(document)
+	main_health_trigger(document)
 } else := {"security-events", "vulnerability-alerts", "id-token"} if {
 	# W123o: the open code scanning and Dependabot alerts are read (only `read`: vulnerability-alerts has no write),
 	# and their alert takes the alarm role's token (aws_oidc_jobs).
@@ -312,6 +322,11 @@ scheduled(path, document) if {
 	after_release_trigger(document)
 }
 
+scheduled(path, document) if {
+	file_name(path) == "main-health.yml"
+	main_health_trigger(document)
+}
+
 # --- permissions ----------------------------------------------------------------------------------
 
 deny contains msg if {
@@ -332,13 +347,13 @@ deny contains msg if {
 # Root ADR-0661 덧붙임 2026-12-18 (owner): main-health.yml's `revert` job pushes a revert of the one commit
 # main_health.py is certain turned main red, then dispatches the red workflows on it. It is the repository's only job
 # whose token may write contents, so the security posture changes here: a GITHUB_TOKEN that can push to main (whose
-# ruleset requires no check, ADR-0661) runs in this one job, on main's own triggers (after the release build, the cron,
-# by hand; never a pull request), from main's code, and takes only actions: write besides (gh workflow run). What it
+# ruleset requires no check, ADR-0661) runs in this one job, on main's own triggers (after the release build or a
+# gating run on main, the cron, by hand; never a pull request), from main's code, and takes only actions: write besides (gh workflow run). What it
 # pushes is `git revert` of a commit already on main, which may not be a revert itself and is reverted once only
 # (scripts/ci/revert_culprit.py); the token cannot change workflow files (no `workflows` permission exists for it).
 main_revert_job(path, document, "revert", permissions) if {
 	file_name(path) == "main-health.yml"
-	after_release_trigger(document)
+	main_health_trigger(document)
 	permissions == {"contents": "write", "actions": "write"}
 }
 

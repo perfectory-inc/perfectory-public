@@ -137,6 +137,11 @@ class HeardTest(unittest.TestCase):
     def test_a_published_verdict_is_the_one_heard(self) -> None:
         self.assertEqual(self.previous([(8, frozenset(), "success"), (7, frozenset({"a"}), None)]), frozenset())
 
+    def test_runs_without_a_verdict_are_passed_over_past_the_lookback(self) -> None:
+        """ADR-0661 덧붙임 2026-12-18: main-health's runs after a gating run that did not fail watch nothing."""
+        quiet = [(100 - n, None, None) for n in range(ca.LOOKBACK + 5)]
+        self.assertEqual(self.previous([*quiet, (7, frozenset({"a"}), "success")]), frozenset({"a"}))
+
     def test_with_none_heard_in_the_lookback_the_newest_verdict_counts(self) -> None:
         self.assertEqual(self.previous([(8, None, "skipped"), (7, frozenset({"a"}), "skipped"),
                                         (6, frozenset(), "skipped")]), frozenset({"a"}))

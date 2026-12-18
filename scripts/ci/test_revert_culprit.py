@@ -30,19 +30,18 @@ class Fake:
     def __init__(self, *, on_main: bool = True, reverted_before: str = "", subject: str = "feat: b",
                  conflict: bool = False, push_errors: tuple[str, ...] = (), dispatch_error: str = "") -> None:
         self.on_main, self.reverted_before, self.subject, self.conflict = on_main, reverted_before, subject, conflict
-        self.push_errors, self.dispatch_error, self.ran = list(push_errors), dispatch_error, []
+        self.push_errors, self.dispatch_error, self.ran, self.full = list(push_errors), dispatch_error, [], []
 
     def __call__(self, args, **_kwargs):
         self.ran.append(" ".join(args[:4]))
+        self.full.append(list(args))
         if args[:2] == ["git", "merge-base"]:
             return answer(code=0 if self.on_main else 1)
         if args[:3] == ["git", "log", "--format=%H"]:
             return answer(self.reverted_before)
         if args[:4] == ["git", "log", "-1", "--format=%s"]:
             return answer(self.subject + "\n")
-        if args[:4] == ["git", "log", "-1", "--format=%B"]:
-            return answer(f'Revert "{self.subject}"\n\nThis reverts commit {SHA}.\n')
-        if args[:3] == ["git", "revert", "--no-edit"] and self.conflict:
+        if args[:3] == ["git", "revert", "--no-commit"] and self.conflict:
             return answer(code=1, stderr="CONFLICT (content)")
         if args[:2] == ["git", "push"] and self.push_errors:
             return answer(code=1, stderr=self.push_errors.pop(0))
@@ -53,12 +52,12 @@ class Fake:
         return answer()
 
 
-def main(fake: Fake, workflows: str = '["foundation-ci.yml", "docs.yml"]') -> tuple[str, str]:
+def main(fake: Fake, workflows: str = '["foundation-ci.yml", "docs.yml"]', shas: str = SHA) -> tuple[str, str]:
     output = Path(tempfile.mkdtemp()) / "output"
     out = io.StringIO()
     with mock.patch.object(revert_culprit.subprocess, "run", fake), \
             mock.patch.dict(revert_culprit.os.environ, {"GITHUB_OUTPUT": str(output)}), contextlib.redirect_stdout(out):
-        code = revert_culprit.main(["--sha", SHA, "--workflows", workflows, "--branch", "w/t4-ssot5"])
+        code = revert_culprit.main(["--sha", shas, "--workflows", workflows, "--branch", "w/t4-ssot5"])
     assert code == 0
     return output.read_text(encoding="utf-8"), out.getvalue()
 
@@ -68,11 +67,25 @@ class RevertTest(unittest.TestCase):
         fake = Fake()
         output, _ = main(fake)
         self.assertEqual(output, f"reverted={REVERT}\nnote=자동 되돌림: {SHA[:10]} feat: b (작업 가지 w/t4-ssot5) → {REVERT[:10]}\n")
-        self.assertIn(f"git revert --no-edit {SHA}", fake.ran)
-        self.assertIn("git commit -q --amend", fake.ran)
+        self.assertIn(f"git revert --no-commit {SHA}", fake.ran)
+        commit = next(args for args in fake.full if args[:2] == ["git", "commit"])
+        self.assertEqual(commit[3:6], ["-m", 'Revert "feat: b"', "-m"])
+        self.assertEqual(commit[6], f"This reverts commit {SHA}.")
         self.assertIn("git push origin HEAD:main", fake.ran)
         self.assertEqual([r for r in fake.ran if r.startswith("gh workflow run")],
                          ["gh workflow run foundation-ci.yml", "gh workflow run docs.yml"])
+
+    def test_a_push_s_commits_are_reverted_newest_first_in_one_commit_naming_each(self) -> None:
+        older = "a" * 40
+        fake = Fake()
+        output, _ = main(fake, shas=f"{older} {SHA}")
+        self.assertEqual(output, f"reverted={REVERT}\nnote=자동 되돌림: {older[:10]}..{SHA[:10]} (2개) feat: b "
+                                 f"(작업 가지 w/t4-ssot5) → {REVERT[:10]}\n")
+        self.assertIn(["git", "revert", "--no-commit", SHA, older], fake.full)
+        commit = next(args for args in fake.full if args[:2] == ["git", "commit"])
+        self.assertEqual(commit[4], 'Revert "feat: b" 외 같은 push 의 1개')
+        self.assertEqual(commit[6], f"This reverts commit {older}.\nThis reverts commit {SHA}.")
+        self.assertEqual(fake.ran.count("git push origin HEAD:main"), 1)
 
     def assert_nothing_pushed(self, fake: Fake, why: str) -> None:
         output, out = main(fake)

@@ -110,7 +110,8 @@ class StuckTest(unittest.TestCase):
 class BlameTest(unittest.TestCase):
     """The commits between a job's last success on main and its first failure there, each with its worker branch."""
 
-    def blame(self, commits: list[tuple[str, str, list[str]]], in_scope: dict[str, bool]) -> dict | None:
+    def blame(self, commits: list[tuple[str, str, list[str]]], in_scope: dict[str, bool],
+              ends: frozenset[str] = frozenset()) -> dict | None:
         def api(path: str):
             if "/runs?branch=main&status=success" in path:
                 return {"workflow_runs": [{"id": 5, "event": "push", "head_branch": "main", "head_sha": "g" * 40}]}
@@ -127,7 +128,7 @@ class BlameTest(unittest.TestCase):
         mh.api = api
         mh.selector_answer = lambda _file, changed, root=None: next(in_scope[f] for f in changed)
         try:
-            return mh.blame("o/r", "Python suites", streak, lambda: {"feat: b": "w/t4-ssot5"})
+            return mh.blame("o/r", "Python suites", streak, lambda: {"feat: b": "w/t4-ssot5"}, ends=lambda: ends)
         finally:
             mh.api, mh.selector_answer = saved
 
@@ -138,6 +139,11 @@ class BlameTest(unittest.TestCase):
         self.assertEqual(got["commits"], 2)
         self.assertEqual([s["branch"] for s in got["suspects"]], [None, "w/t4-ssot5"])
 
+    def test_each_suspect_carries_the_push_that_brought_it(self) -> None:
+        got = self.blame([("a", "docs: a", ["docs/x.md"]), ("b", "feat: b", ["p/y.py"]), ("c", "feat: c", ["p/z.py"])],
+                         {"docs/x.md": False, "p/y.py": True, "p/z.py": True}, frozenset({"g" * 40, "a" * 40, "c" * 40}))
+        self.assertEqual([s["push"] for s in got["suspects"]], ["a" * 40, "c" * 40, "c" * 40])
+
     def test_no_suspect_in_scope_names_no_culprit(self) -> None:
         got = self.blame([("a", "docs: a", ["docs/x.md"]), ("b", "docs: b", ["docs/y.md"])], {"docs/x.md": False, "docs/y.md": False})
         self.assertIsNone(got["culprit"])
@@ -146,8 +152,22 @@ class BlameTest(unittest.TestCase):
         self.assertIsNone(mh.blame("o/r", "j", [seen(3, "stuck", "main")], dict))
 
 
-def suspect(sha: str, in_scope: bool | None, subject: str = "feat: b", branch: str | None = "w/t4-ssot5") -> dict:
-    return {"sha": sha * 10, "full_sha": sha * 40, "subject": subject, "branch": branch, "in_scope": in_scope}
+class PushesOfTest(unittest.TestCase):
+    """A commit's push is the next push end at or after it; pushes not known end to end are none."""
+
+    def test_each_commit_takes_the_push_ending_at_or_after_it(self) -> None:
+        self.assertEqual(mh.pushes_of("g", ["a", "b", "c"], frozenset({"g", "a", "c"})), ["a", "c", "c"])
+
+    def test_a_range_not_starting_and_ending_at_a_push_end_knows_no_push(self) -> None:
+        self.assertEqual(mh.pushes_of("g", ["a", "b"], frozenset({"a", "b"})), [None, None])  # green older than the list
+        self.assertEqual(mh.pushes_of("g", ["a", "b"], frozenset({"g", "a"})), [None, None])
+        self.assertEqual(mh.pushes_of("g", [], frozenset({"g"})), [])
+
+
+def suspect(sha: str, in_scope: bool | None, subject: str = "feat: b", branch: str | None = "w/t4-ssot5",
+            push: str | None = None) -> dict:
+    return {"sha": sha * 10, "full_sha": sha * 40, "subject": subject, "branch": branch, "in_scope": in_scope,
+            "push": push}
 
 
 class RevertTargetTest(unittest.TestCase):
@@ -161,7 +181,14 @@ class RevertTargetTest(unittest.TestCase):
 
     def test_the_one_suspect_in_scope_with_the_rest_out_of_it_is_reverted(self) -> None:
         got = self.target({self.A: [suspect("a", False), suspect("b", True)]})
-        self.assertEqual(got["full_sha"], "b" * 40)
+        self.assertEqual([s["full_sha"] for s in got], ["b" * 40])
+
+    def test_the_one_push_with_suspects_in_scope_is_reverted_whole(self) -> None:
+        """2026-12-18: one landing of five commits broke main, all five in scope; main's push run judged that push."""
+        got = self.target({self.A: [suspect("a", False, push="a"), suspect("b", True, push="c"), suspect("c", False, push="c")]})
+        self.assertEqual([s["full_sha"] for s in got], ["b" * 40, "c" * 40])
+        self.assertIsNone(self.target({self.A: [suspect("a", True, push="a"), suspect("b", True, push="b")]}))
+        self.assertIsNone(self.target({self.A: [suspect("a", None, push="b"), suspect("b", True, push="b")]}))
 
     def test_several_or_no_suspects_in_scope_or_an_unknown_scope_are_not_certain(self) -> None:
         self.assertIsNone(self.target({self.A: [suspect("a", True), suspect("b", True)]}))
@@ -172,24 +199,47 @@ class RevertTargetTest(unittest.TestCase):
 
     def test_a_revert_is_never_reverted(self) -> None:
         self.assertIsNone(self.target({self.A: [suspect("b", True, subject='Revert "feat: b"')]}))
+        self.assertIsNone(self.target({self.A: [suspect("a", False, subject='Revert "x"', push="b"), suspect("b", True, push="b")]}))
 
     def test_jobs_naming_different_culprits_revert_none_and_agreeing_ones_revert_it(self) -> None:
         self.assertIsNone(self.target({self.A: [suspect("a", True)], self.B: [suspect("b", True)]}))
-        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("a", True)]})["full_sha"], "a" * 40)
+        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("a", True)]})[0]["full_sha"], "a" * 40)
         # An uncertain job does not veto a certain one.
-        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("a", True), suspect("b", True)]})["full_sha"], "a" * 40)
+        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("a", True), suspect("b", True)]})[0]["full_sha"], "a" * 40)
 
     def test_a_stalled_job_says_nothing(self) -> None:
         stalled = {self.B: [seen(1, "stuck", "main")]}
         self.assertIsNone(self.target({self.B: [suspect("b", True)]}, stalled))
-        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("b", True)]}, stalled)["full_sha"], "a" * 40)
+        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("b", True)]}, stalled)[0]["full_sha"], "a" * 40)
 
     def test_the_outputs_carry_the_full_sha_its_branch_and_the_red_workflow_files(self) -> None:
         found = {self.A: [dict(seen(1, "fail", "main"), file="foundation-ci.yml")], self.B: [seen(2, "stuck", "main")]}
-        got = mh.revert_outputs(suspect("b", True), found)
+        got = mh.revert_outputs([suspect("b", True)], found)
         self.assertEqual(got, {"revert": "b" * 40, "revert_subject": "feat: b", "revert_branch": "w/t4-ssot5",
                                "red_workflows": '["foundation-ci.yml"]'})
+        got = mh.revert_outputs([suspect("a", False, branch=None), suspect("b", True, subject="feat: c")], found)
+        self.assertEqual((got["revert"], got["revert_subject"], got["revert_branch"]),
+                         (f"{'a' * 40} {'b' * 40}", "feat: c 외 1개", "w/t4-ssot5"))
         self.assertEqual(mh.revert_outputs(None, found)["revert"], "")
+
+
+class TriggerTest(unittest.TestCase):
+    """main-health.yml runs after a failed push run of every gating workflow that runs on main's push (ADR-0661 덧붙임
+    2026-12-18): the list is tools/ci/change-scope.json's, by each file's `name:`."""
+
+    def test_the_workflow_run_list_is_every_gating_workflow_with_a_push_run(self) -> None:
+        import re  # noqa: PLC0415
+
+        workflows = mh.ROOT / ".github/workflows"
+        expected = set()
+        for file in sorted(mh.gating_workflows()):
+            text = (workflows / file).read_text(encoding="utf-8")
+            on = re.search(r"^on:\n(.*?)^\S", text, re.S | re.M).group(1)
+            if re.search(r"^  push:", on, re.M):
+                expected.add(re.search(r"^name:\s*(.+?)\s*$", text, re.M).group(1))
+        text = (workflows / "main-health.yml").read_text(encoding="utf-8")
+        listed = re.search(r"^    workflows: \[(.*?)\]", text, re.S | re.M).group(1)
+        self.assertEqual({name.strip() for name in listed.split(",")}, expected)
 
 
 class MainTest(unittest.TestCase):
@@ -238,10 +288,10 @@ class MainTest(unittest.TestCase):
         sha = "c" * 40
         history = [{"commit": {"message": f'Revert "x"\n\nThis reverts commit {sha}.'}}]
         with unittest.mock.patch.object(mh, "api", return_value=history):
-            self.assertTrue(mh.reverted_already("o/r", sha))
-            self.assertFalse(mh.reverted_already("o/r", "d" * 40))
+            self.assertTrue(mh.reverted_already("o/r", ["d" * 40, sha]))
+            self.assertFalse(mh.reverted_already("o/r", ["d" * 40]))
         with unittest.mock.patch.object(mh, "api", side_effect=mh.GitHubUnreadable("403")):
-            self.assertTrue(mh.reverted_already("o/r", sha))
+            self.assertTrue(mh.reverted_already("o/r", [sha]))
 
     def test_the_compiler_cache_fill_failing_on_main_is_a_warning_not_red(self) -> None:
         """Root ADR-0294 path B (W126e): the fill gates nothing; its failure is seen, and main stays green."""

@@ -5,14 +5,19 @@ name: main-health
 # A job of main's runs still running past its workflow file's longest timeout-minutes is reported the same way: the host's deploy waits on a running check (W123, 2026-12-02).
 # When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
-# When the red jobs' culprit is one commit, certain, the `revert` job reverts it on main and runs the red workflows
-# on the revert (ADR-0661 덧붙임 2026-12-18); the alert then says so.
+# When the red jobs' culprit is one push, certain, the `revert` job reverts its commits on main and runs the red
+# workflows on the revert (ADR-0661 덧붙임 2026-12-18); the alert then says so.
 on:
   # GitHub runs this repository's schedules about once a day, not on their cron (2026-12-03..04: 15 schedule runs in
   # 24 h, one per workflow; its docs: "The schedule event can be delayed ... some queued jobs may be dropped"). So this
   # also runs after each release build of main, that is after each merge (W123o); the cron stays as a backup.
+  # It also runs when a gating workflow's push run on main fails (each that runs on push, by its `name:`;
+  # scripts/ci/test_main_health.py holds the list to tools/ci/change-scope.json): 2026-12-18 a push broke main at
+  # 04:39, its own push run said so at 04:56, and only the release build's run told main-health, at 04:53, before it.
+  # The other runs' successes start no watch: the release build's run after each merge clears a red job.
   workflow_run:
-    workflows: [foundation-release-build]
+    workflows: [foundation-release-build, Foundation Platform CI, aws-plan, dawneer-ci, docs, CI, db-migrations, frontend,
+      sqlx-prepare, walking-skeleton, identity-ci, intelligence-ci, monorepo-guard, secret-scan]
     types: [completed]
     branches: [main]
   schedule:
@@ -21,14 +26,16 @@ on:
 permissions:
   contents: read
 
+# A run that will watch nothing (a gating run that did not fail) takes a group of its own, so it never replaces a
+# waiting run that will.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_run' && github.event.workflow_run.name != 'foundation-release-build' && (github.event.workflow_run.event != 'push' || github.event.workflow_run.conclusion != 'failure') && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   watch:
     name: Main health
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.name == 'foundation-release-build' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:

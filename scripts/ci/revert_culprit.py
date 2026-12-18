@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Revert on main the one commit main_health.py is certain turned it red, and check the revert (ADR-0661 덧붙임 2026-12-18).
+"""Revert on main the commits main_health.py is certain turned it red, and check the revert (ADR-0661 덧붙임 2026-12-18).
 
-  revert_culprit.py --sha FULL_SHA --workflows '["foundation-ci.yml"]' [--branch w/<topic>]
+  revert_culprit.py --sha "FULL_SHA [FULL_SHA ...]" --workflows '["foundation-ci.yml"]' [--branch w/<topic>]
+
+The SHAs, oldest first, are one push's commits (or one commit); one revert commit undoes them all and names each in a
+"This reverts commit <sha>." line, so the once-only check finds every one.
 
 main-health.yml's `revert` job runs this with the workflow token (contents: write, actions: write), which
 `gh auth setup-git` hands to git, and the github-actions[bot] identity. It refuses, with a warning and nothing pushed:
 
-- a commit main already has a "This reverts commit <sha>" for (once only), or one not on main;
-- a revert (main_health.revert_target refuses it too; this reads the subject from git itself);
+- any commit main already has a "This reverts commit <sha>" for (once only), or one not on main;
+- any revert (main_health.revert_target refuses it too; this reads the subject from git itself);
 - a revert that conflicts (aborted): the branch's thread fixes forward instead;
 - a push main refuses twice (once more after a rebase when another push moved main first) or for another reason.
 
@@ -44,20 +47,27 @@ def warn(message: str) -> None:
     print(f"::warning title=main-revert::{annotate(message)}")
 
 
-def revert(sha: str, workflows: list[str], line: str) -> str:
+def subject(sha: str) -> str:
+    return run("git", "log", "-1", "--format=%s", sha).stdout.strip()
+
+
+def revert(shas: list[str], workflows: list[str], line: str) -> str:
     """The pushed revert's SHA; Refused names why nothing was pushed."""
     run("git", "fetch", "-q", "origin", "main")
-    if run("git", "merge-base", "--is-ancestor", sha, "origin/main", check=False).returncode != 0:
-        raise Refused(f"{sha[:10]} is not on main")
-    if run("git", "log", "--format=%H", f"--grep=This reverts commit {sha}", f"{sha}..origin/main").stdout.strip():
-        raise Refused(f"{sha[:10]} was reverted on main already: once only")
-    if run("git", "log", "-1", "--format=%s", sha).stdout.startswith('Revert "'):
-        raise Refused(f"{sha[:10]} is a revert: a revert is never reverted")
+    for sha in shas:
+        if run("git", "merge-base", "--is-ancestor", sha, "origin/main", check=False).returncode != 0:
+            raise Refused(f"{sha[:10]} is not on main")
+        if run("git", "log", "--format=%H", f"--grep=This reverts commit {sha}", f"{sha}..origin/main").stdout.strip():
+            raise Refused(f"{sha[:10]} was reverted on main already: once only")
+        if subject(sha).startswith('Revert "'):
+            raise Refused(f"{sha[:10]} is a revert: a revert is never reverted")
     run("git", "checkout", "-q", "--detach", "origin/main")
-    if run("git", "revert", "--no-edit", sha, check=False).returncode != 0:
+    if run("git", "revert", "--no-commit", *reversed(shas), check=False).returncode != 0:
         run("git", "revert", "--abort", check=False)
-        raise Refused(f"reverting {sha[:10]} conflicts with main: its thread fixes forward")
-    run("git", "commit", "-q", "--amend", "-m", run("git", "log", "-1", "--format=%B").stdout.strip(), "-m", line)
+        raise Refused(f"reverting {shas[0][:10]}.. conflicts with main: its thread fixes forward")
+    title = f'Revert "{subject(shas[-1])}"' + (f" 외 같은 push 의 {len(shas) - 1}개" if len(shas) > 1 else "")
+    body = "\n".join(f"This reverts commit {sha}." for sha in shas)
+    run("git", "commit", "-q", "-m", title, "-m", body, "-m", line)
     for attempt in range(2):
         pushed = run("git", "push", "origin", "HEAD:main", check=False)
         if pushed.returncode == 0:
@@ -78,18 +88,19 @@ def revert(sha: str, workflows: list[str], line: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--sha", required=True, help="the culprit's full SHA")
+    parser.add_argument("--sha", required=True, help="the culprit commits' full SHAs, oldest first, space separated")
     parser.add_argument("--workflows", required=True, help="JSON list of the red workflow files")
     parser.add_argument("--branch", default="", help="the culprit's worker branch, when known")
     args = parser.parse_args(argv)
     workflows = json.loads(args.workflows)
+    shas = args.sha.split()
     run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ.get('GITHUB_REPOSITORY', '')}" \
               f"/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
     line = f"main-health 자동 되돌림(ADR-0661 덧붙임 2026-12-18): 빨간 워크플로 {', '.join(workflows)}, {run_url}"
     try:
-        reverted = revert(args.sha, workflows, line)
-        subject = run("git", "log", "-1", "--format=%s", args.sha).stdout.strip()
-        note = f"자동 되돌림: {args.sha[:10]} {subject} (작업 가지 {args.branch or '모름'}) → {reverted[:10]}"
+        reverted = revert(shas, workflows, line)
+        culprit = shas[0][:10] if len(shas) == 1 else f"{shas[0][:10]}..{shas[-1][:10]} ({len(shas)}개)"
+        note = f"자동 되돌림: {culprit} {subject(shas[-1])} (작업 가지 {args.branch or '모름'}) → {reverted[:10]}"
         print(f"revert-culprit: {note}")
     except Refused as error:
         warn(f"nothing reverted: {error}")

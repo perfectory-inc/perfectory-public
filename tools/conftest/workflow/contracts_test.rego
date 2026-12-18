@@ -391,6 +391,13 @@ test_only_main_health_s_revert_job_writes_contents if {
 	refused(array.concat(one(valid), named("main-health.yml", revert)))
 	refused(array.concat(one(valid), named("main-health.yml", object.union(after_release(revert), {"true": {"push": {"branches": ["main"]}}}))))
 	refused(array.concat(one(valid), named("main-health.yml", after_release(json.patch(revert, [{"op": "add", "path": "/jobs/revert/permissions/pull-requests", "value": "write"}])))))
+	# It also runs after the gating workflows' runs on main; the release build stays in the list, and the other files
+	# keep exactly the release build.
+	after_gating := json.patch(revert, [{"op": "add", "path": "/true/workflow_run", "value": {"workflows": ["foundation-release-build", "Foundation Platform CI"], "types": ["completed"], "branches": ["main"]}}])
+	accepted(array.concat(one(valid), named("main-health.yml", after_gating)))
+	refused(array.concat(one(valid), named("main-health.yml", json.patch(after_gating, [{"op": "replace", "path": "/true/workflow_run/workflows", "value": ["Foundation Platform CI"]}]))))
+	refused(array.concat(one(valid), named("main-health.yml", json.patch(after_gating, [{"op": "add", "path": "/true/workflow_run/types", "value": ["requested"]}]))))
+	refused(array.concat(one(valid), named("security-alerts.yml", after_gating)))
 }
 
 # W123o: the hourly security alerts read code scanning and Dependabot alerts, and only there; their alert job alone takes

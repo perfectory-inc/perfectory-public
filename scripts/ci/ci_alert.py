@@ -46,6 +46,9 @@ from redact import redact  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
 LOOKBACK = 10
+# Runs listed to find LOOKBACK verdicts: main-health.yml's runs after a gating run that did not fail watch nothing
+# (ADR-0661 덧붙임 2026-12-18), so verdicts sit among runs without one.
+LISTED = 100
 # Times one GitHub request is asked while it answers a server error (gh_api).
 ATTEMPTS = 3
 # The alert job of every such workflow; its success means #alerts heard that run's verdict.
@@ -100,10 +103,11 @@ def findings(annotations: list[dict], count_title: str, item_title: str) -> froz
 def previous_verdict(repo: str, workflow: str, job: str, count_title: str, item_title: str,
                      current_run: int) -> frozenset[str] | None:
     runs = gh_json(f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=completed"
-                   f"&per_page={LOOKBACK + 1}")["workflow_runs"]
+                   f"&per_page={LISTED}")["workflow_runs"]
     newest = None
+    verdicts = 0
     for run in runs:
-        if run["id"] == current_run:
+        if run["id"] == current_run or run.get("conclusion") in ("cancelled", "skipped"):
             continue
         jobs = run_jobs(repo, run["id"])
         verdict = job_verdict(repo, run["id"], job, count_title, item_title, jobs)
@@ -112,6 +116,9 @@ def previous_verdict(repo: str, workflow: str, job: str, count_title: str, item_
         if heard(jobs):
             return verdict
         newest = verdict if newest is None else newest
+        verdicts += 1
+        if verdicts >= LOOKBACK:
+            break
     return newest
 
 

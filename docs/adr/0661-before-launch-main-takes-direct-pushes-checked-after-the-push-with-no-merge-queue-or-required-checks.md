@@ -73,3 +73,12 @@ Foundation CI 의 Rust 잡은 러너 둘로 나눈다(사장 12-18 CI 속도). `
 워크플로의 `merge_group` 트리거와 스크립트의 머지 큐 분기는 지웠다(b12c350317). 출시 뒤 머지 큐를 다시 켜면 이 ADR 을 대체하는 ADR 과
 함께 새로 붙인다(트리거 한 줄과 범위 판정). GitHub 룰셋의 `gh-readonly-queue` 제외(`tools/github/non-main-branch-firewall.json`)는
 살아 있는 룰셋의 선언이라 관리자 적용과 함께 뺀다.
+
+## 덧붙임 2026-12-18: push 단위 범인과 빠른 판정
+
+12-18 한 push(커밋 5개)가 main 을 깨뜨렸는데 자동 되돌리기가 돌지 않았다. main-health 는 릴리스 빌드 뒤에만 돌아 범위가 push 여럿(11커밋)이었고,
+모든 커밋이 영향 범위 안이라 확실한 범인이 없었다. 그래서 둘을 고친다. main-health 는 change-scope 의 게이트 워크플로 중 main push 로 도는 것이
+실패하면 바로 돈다(성공은 지켜보지 않는다. 빨강을 지우는 것은 릴리스 빌드 뒤의 실행). 후보마다 그것을 main 에 올린 push(GitHub 저장소 활동)를
+붙이고, 영향 범위 안의 후보를 가진 push 가 하나이면 그 push 의 커밋 전부를 revert 커밋 하나로 되돌린다. 작업 가지는 한 번에 push 하고 main 의
+push 검사는 push 마다 판정하므로 push 가 깨뜨린 단위다(커밋 이분 탐색은 하지 않는다). 새 빠른 cargo check 잡은 만들지 않았다. Foundation CI 의 main
+push 가 이미 sha 마다(취소 없음) 바뀐 크레이트와 그 역의존까지 검사하고 이번 깨짐도 잡았다. 작업 가지 시간은 바뀌지 않는다.
