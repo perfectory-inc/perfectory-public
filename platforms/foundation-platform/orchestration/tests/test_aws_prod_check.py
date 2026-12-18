@@ -298,16 +298,18 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             {"ResultsByTime": [{"Total": {"UnblendedCost": {"Amount": "8.0", "Unit": "USD"}}}]},
             {"ResultsByTime": [day("2026-12-14", [(["ECS", "APN2-Fargate-vCPU-Hours:perCPU"], "3.5"), (["EC2", "APN2-BoxUsage:c6g.medium"], "0.04")])],
              "NextPageToken": "n"},
-            {"ResultsByTime": [day("2026-12-15", [(["EC2", "APN2-BoxUsage:c6g.medium"], "1.0"), (["ECS", "APN2-Fargate-vCPU-Hours:perCPU"], "2")])]}]
+            {"ResultsByTime": [{**day("2026-12-15", [(["EC2", "APN2-BoxUsage:c6g.medium"], "1.0"), (["ECS", "APN2-Fargate-vCPU-Hours:perCPU"], "2"),
+                                                     (["Tax", "Tax"], "0.3")]), "Estimated": True}]}]
         ce.pages["get_cost_forecast"] = [{"Total": {"Amount": "1", "Unit": "USD"}}]
         code, lines = run(["cost", '{"days": 2}'], clients={"ce": ce}, now=lambda: 1797411600.0)  # 2026-12-16T09:00Z
         self.assertEqual(code, 0)
         self.assertEqual(lines[3:-1], [
-            {"day": "2026-12-14", "total_usd": 3.54},
+            {"day": "2026-12-14", "total_usd": 3.54, "tax_usd": 0.0, "estimated": False},
             {"day": "2026-12-14", "service": "ECS", "usage_type": "APN2-Fargate-vCPU-Hours:perCPU", "usd": 3.5},
-            {"day": "2026-12-15", "total_usd": 3.0},
+            {"day": "2026-12-15", "total_usd": 3.0, "tax_usd": 0.3, "estimated": True},
             {"day": "2026-12-15", "service": "ECS", "usage_type": "APN2-Fargate-vCPU-Hours:perCPU", "usd": 2.0},
-            {"day": "2026-12-15", "service": "EC2", "usage_type": "APN2-BoxUsage:c6g.medium", "usd": 1.0}])
+            {"day": "2026-12-15", "service": "EC2", "usage_type": "APN2-BoxUsage:c6g.medium", "usd": 1.0},
+            {"day": "2026-12-15", "service": "Tax", "usage_type": "Tax", "usd": 0.3}])
         daily = ce.asked[3][1]
         self.assertEqual((daily["TimePeriod"], daily["Granularity"], daily["GroupBy"]), (
             {"Start": "2026-12-14", "End": "2026-12-16"}, "DAILY",

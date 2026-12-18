@@ -18,7 +18,8 @@ artifact, where a worker reads them with gh.
 - cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
   service, largest first, then their total; this month to date; Cost Explorer's forecast for the rest of the month and
   the month's end it makes (to date + forecast). The days are UTC, today excluded (Cost Explorer's end is exclusive).
-  `days` (1-31, coordinator 2026-12-18: what a day's cost is): then each of the last `days` days, its total and each
+  `days` (1-31, coordinator 2026-12-18: what a day's cost is): then each of the last `days` days, its total without tax,
+  its tax, whether Cost Explorer still estimates it (a day not yet closed), and each
   service and usage type of it at DAILY_FLOOR_USD or more, largest first (the usage type names the resource: a Fargate
   vCPU-hour on demand or Spot, an EC2 instance type, a NAT hour, a transfer out).
 - rightsizing: the account's Compute Optimizer enrollment, then Compute Optimizer's recommendation for every ECS service
@@ -201,6 +202,7 @@ def aws_describe(args, context):
 
 # The least a day's service and usage type is printed at: below it a line names cents.
 DAILY_FLOOR_USD = 0.1
+TAX = "Tax"  # Cost Explorer's SERVICE value for tax, a day's total is shown without it
 
 
 def cost(args, context):
@@ -212,6 +214,8 @@ def cost(args, context):
     since = today - datetime.timedelta(days=30)
     month = today.replace(day=1)
     following = (month + datetime.timedelta(days=32)).replace(day=1)
+
+    estimated = set()  # the buckets Cost Explorer has not closed yet (ResultByTime.Estimated)
 
     def usage(start, group, granularity="MONTHLY", keys=("SERVICE",)):
         """{(bucket start, *group keys) or (bucket start, "total"): USD} over Cost Explorer's buckets of [start, today),
@@ -225,6 +229,8 @@ def cost(args, context):
             answer = ce.get_cost_and_usage(**request)
             for bucket in answer["ResultsByTime"]:
                 day = bucket.get("TimePeriod", {}).get("Start")
+                if bucket.get("Estimated"):
+                    estimated.add(day)
                 cells = ([(tuple(item["Keys"]), item["Metrics"]) for item in bucket.get("Groups", [])] if group
                          else [(("total",), bucket["Total"])])
                 for key, metrics in cells:
@@ -252,7 +258,9 @@ def cost(args, context):
     cells = usage(today - datetime.timedelta(days=days), group=True, granularity="DAILY", keys=("SERVICE", "USAGE_TYPE"))
     for day in sorted({day for day, _, _ in cells}):
         here = {(service, kind): usd for (at, service, kind), usd in cells.items() if at == day}
-        yield {"day": day, "total_usd": round(sum(here.values()), 2)}
+        tax = sum(usd for (service, _), usd in here.items() if service == TAX)
+        yield {"day": day, "total_usd": round(sum(here.values()) - tax, 2), "tax_usd": round(tax, 2),
+               "estimated": day in estimated}
         for (service, kind), usd in sorted(here.items(), key=lambda item: -item[1]):
             if usd >= DAILY_FLOOR_USD:
                 yield {"day": day, "service": service, "usage_type": kind, "usd": round(usd, 2)}
