@@ -8,8 +8,8 @@ missing declaration). Here that bound is a freshness check, nothing home-made:
 
 - one external asset per such job, `source_read/<job id>`: "this collector read its source to the end";
 - the op that runs the job logs a materialization of it when the run ended `changed` or `unchanged`
-  (aws/definitions.py): a board with nothing new was still read, a run that failed, waited or was skipped was not;
-- aws/definitions.py gives each asset a `FreshnessPolicy` at the bound, which the daemon evaluates.
+  (foundation_dagster/lanes.py): a board with nothing new was still read, a run that failed, waited or was skipped was not;
+- foundation_dagster/lanes.py gives each asset a `FreshnessPolicy` at the bound, which the daemon evaluates.
 
 The check is there whether or not the job is enabled and reads Dagster's event log, which switching a
 job off and on does not reset: 2026-10-21..11-05 the court auction collector was switched off for 16

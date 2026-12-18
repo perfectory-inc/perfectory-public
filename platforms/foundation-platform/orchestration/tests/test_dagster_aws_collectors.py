@@ -1,6 +1,6 @@
 """The AWS code location makes one asset and one automation sensor per lane, starts a lane only at its beat and
 never while it runs, and reports what a run did as Dagster's own events (root ADR-0616 §6, ADR-0623 §1 and §4;
-aws/definitions.py).
+foundation_dagster/lanes.py).
 
 In process with Dagster 1.13 (skipped where Dagster is not installed), collect_lane.collect replaced:
 - a lane is an asset `collect/<job>` with the checks `ready` and `collected`, and its sensor carries the lane's
@@ -63,7 +63,7 @@ def attempts(result):
 
 
 def load(contract=None, step_retry=ONE_ATTEMPT):
-    """aws/definitions.py loaded afresh; `contract` the AWS
+    """foundation_dagster/lanes.py loaded afresh; `contract` the AWS
     contract (by default the real one with every lane's pause cleared), and `step_retry` its lanes' one step retry
     (collect.step_retry; by default one attempt, so a failing run here waits no minutes)."""
     from foundation_dagster import collect_lane
@@ -84,9 +84,11 @@ def load(contract=None, step_retry=ONE_ATTEMPT):
         patch.start()
     try:
         sys.modules.pop("aws_collectors_definitions", None)
-        spec = importlib.util.spec_from_file_location("aws_collectors_definitions", AWS / "definitions.py")
+        spec = importlib.util.spec_from_file_location("aws_collectors_definitions", AWS / "lanes.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        # What the location's one Component (components.ContractLanes) builds, from this copy so its patches hold.
+        module.defs = module.definitions()
         return module, collect_lane
     finally:
         for patch in patches:

@@ -22,7 +22,7 @@ run_coordinator:
   class: QueuedRunCoordinator
 
 # One run of a lane at a time, whatever starts it (root ADR-0630 §3): each lane's asset op is in the Dagster pool
-# named for the lane (aws/definitions.py), and a pool holds one slot for a whole run (granularity run). A second
+# named for the lane (foundation_dagster/lanes.py), and a pool holds one slot for a whole run (granularity run). A second
 # run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI.
 # The queue's one limit is the database's connection budget, not the lane count (root ADR-0630 §4-§5, 2026-12-03 note):
 # the most runs whose worst case (the costliest lanes' runs, each holding its worker's and its command's pool as the

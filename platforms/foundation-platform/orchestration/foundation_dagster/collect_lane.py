@@ -2,7 +2,7 @@
 
 The lanes are the contract's (config/aws-platform.contract.json, collect.lanes): a job of the job list
 (orchestration/jobs.v1.json `aws_jobs`, same id; SSOT 19 deleted the host's list with the host), the publisher command it runs, its env prefix, its beat (a pointer into its
-source contract), its size class, its hand-over kind and its scope. definitions.py makes one asset per lane from
+source contract), its size class, its hand-over kind and its scope. lanes.py makes one asset per lane from
 this module; nothing here names a lane. For a run:
 
 1. When: at the beat its source contract declares (ADR-0623 §1), only when no run of it is in progress.
@@ -16,14 +16,14 @@ this module; nothing here names a lane. For a run:
 4. Its state, one R2 object per run (contract collect.state_reason): the newest <state>/<lane>/aws/ object, or with
    none the newest <state>/<lane>/host/ object the host copy wrote. With neither it asks its source nothing.
 5. The publisher's command, one subprocess in the run's temporary directory, launched by Dagster Pipes
-   (definitions.py: PipesSubprocessClient, W119c): its output goes to the run's log stream, and it reports its
+   (lanes.py: PipesSubprocessClient, W119c): its output goes to the run's log stream, and it reports its
    outcome, what it waits for and its run summary as Pipes messages (foundation_publisher_core::pipes), which decide
    its outcome. Then the state goes back as a new object, also when the
    command failed or the run was stopped (the client forwards the stop to the command, which ends, before this
    module's own stop): what it asked and counted is spent either way.
 
 A lane that is not ready (vendor inert, a source key not placed, no state to start from, its catalog client not
-placed, or a command that reports itself not ready) asks nothing and says which; definitions.py turns that into a
+placed, or a command that reports itself not ready) asks nothing and says which; lanes.py turns that into a
 failing readiness check (ADR-0623 §4). This module is plain Python: the launcher, Dagster's, is handed in.
 
 A lane that states `state: ledger` keeps no state object either: what it has done is in the Bronze ledger and the
@@ -41,7 +41,7 @@ it owes is that table.
 
 A load lane's tables are held to their data contracts (root ADR-0609 §2) after each materialization: the quality
 job's own evaluation (scripts/ops/data-quality-check.py, its rules read by contract_rules.py), through the lane's
-catalog client and the publisher's `lakehouse-query` (contract_checks). definitions.py declares one blocking check per
+catalog client and the publisher's `lakehouse-query` (contract_checks). lanes.py declares one blocking check per
 rule, so a failure fails the run and reaches the alarm channel (alerts.py).
 
 `import-ledger` is the one-off of the rollout (infra/aws/ledger-import.tf, before the service moves): the host's
@@ -114,7 +114,7 @@ CONTRACTS = PLATFORM_ROOT / "contracts" / "data"
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
 # A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
-# foundation_publisher_core::provider_outcome::STOPPED): the step marks its run not to be retried (definitions.py).
+# foundation_publisher_core::provider_outcome::STOPPED): the step marks its run not to be retried (lanes.py).
 STOPPED = "stopped"
 # WAITING: an input is not there yet (pipes::not_ready); HELD: a current table a build reads is not built (ADR-0656 §8)
 WAITING, HELD, CURRENT_TABLE_UNBUILT = "waiting", "held", "current_table_unbuilt"  # the last: a held summary's why
@@ -668,7 +668,7 @@ def pool(job_id, lane, platform=None):
 
 def run_tags(platform, job_id, lane, job_list=None):
     """The run's ECS task: the lane's role and size class, and its kind and lane labels. The lane's sensor and its job
-    carry them (definitions.py). No time number: the platform's one ceiling is the instance's run monitoring
+    carry them (lanes.py). No time number: the platform's one ceiling is the instance's run monitoring
     (ADR-0623 §3)."""
     size = platform["collect"]["size_classes"][lane["size"]]
     tags = {
@@ -802,7 +802,7 @@ def state_prefix(platform, job_id):
 
 
 class Report(typing.NamedTuple):
-    """What a launched command reported (definitions.py reads it from its Dagster Pipes messages): its outcome word
+    """What a launched command reported (lanes.py reads it from its Dagster Pipes messages): its outcome word
     (None when it reported none), what it waits for (None when it is ready), how it failed (None when it exited 0),
     and the launcher's own record of the run, which this module only hands back."""
     outcome: str | None = None
@@ -865,7 +865,7 @@ class RunFailed(Exception):
 
 class NotReady(Exception):
     """The lane asked its source nothing: what it waits for (a slot's name or the state), never a value. It carries
-    the command's report when the command ran and said so (`ran`: definitions.py then materializes at the unchanged
+    the command's report when the command ran and said so (`ran`: lanes.py then materializes at the unchanged
     data version, root ADR-0616 §6 2026-12-02 addendum); before its command a lane asked nothing at all."""
 
     def __init__(self, what, report=None):
@@ -1254,7 +1254,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     provider files of the run's partitions), the run of the lane's files command (`files.command`) for them; with
     `task` too, of its files' task's command with that task's environment (task_lane.py, in the task).
 
-    `launch(argv, env)` runs the command and returns its Report (definitions.py: through Dagster Pipes). A command
+    `launch(argv, env)` runs the command and returns its Report (lanes.py: through Dagster Pipes). A command
     that reported no outcome counts as `changed`. NotReady when it asked
     nothing; RunFailed when the vendor refused or the command failed (after its state was saved); both carry the
     command's report when it ran."""

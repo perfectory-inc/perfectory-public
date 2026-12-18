@@ -1,6 +1,6 @@
 """Under Dagster's PipesSubprocessClient, the real collect_lane.collect with a fake publisher that writes the Pipes
 messages foundation_publisher_core::pipes writes (W119c, root ADR-0616 §6 and its 2026-12-02 addendum;
-aws/definitions.py): what the command reports is the step's result, with the run's state facts and data version
+foundation_dagster/lanes.py): what the command reports is the step's result, with the run's state facts and data version
 added, and the step reports what the command did not. Dagster wants every selected asset of a step that opened a
 session, so a run whose command ran materializes, whether it wrote, read nothing new or waits for an input.
 

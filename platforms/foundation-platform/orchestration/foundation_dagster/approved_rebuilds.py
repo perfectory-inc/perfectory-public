@@ -2,7 +2,7 @@
 decision, Dagster's own pieces, no step a person takes).
 
 The owner approves the code versions code-changed-lanes lists (contract checks.code_changed.approved). A held lane's
-run materializes nothing (definitions.py held), so the run that held already handled its code change (CODE_CHANGED)
+run materializes nothing (lanes.py held), so the run that held already handled its code change (CODE_CHANGED)
 and the approval alone would start nothing until an input moved, and then each load would run once for every input
 that moved at another time. So one sensor asks for the plan, defined only while an approval names a lane's code version
 now (january_preview.plan, the plan the preview prices):

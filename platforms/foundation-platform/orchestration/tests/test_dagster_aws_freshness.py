@@ -4,7 +4,7 @@ beat (Dagster's cron policy: the run of each beat has materialized by the next o
 `expected_outcome.changes_within_hours` when it states one, else to nothing here: it runs when its inputs change, and the
 incident sensor holds it to them (alerts.judge_behind, test_dagster_aws_alerts).
 
-aws/definitions.py loaded as test_dagster_aws_collectors loads it, with every lane's pause cleared. Skips where Dagster
+foundation_dagster/lanes.py loaded as test_dagster_aws_collectors loads it, with every lane's pause cleared. Skips where Dagster
 is not installed.
 """
 

@@ -1,5 +1,5 @@
 """Each load's table carries the checks of the acceptance gates the gate list names it for (root ADR-0647, addendum
-2026-12-09 on stage 5; aws/definitions.py gate_specs): what a failed command reported of a gate stands. Every op gives
+2026-12-09 on stage 5; foundation_dagster/lanes.py gate_specs): what a failed command reported of a gate stands. Every op gives
 Dagster a result of each check it was asked for (definitions.in_selection): a check the step gave no verdict of is not
 judged (a table's first version is judged against nothing; a contract run that changed no table), and a reported
 verdict wins. Every check a lane declares has its reporter: the step itself, the run's summary, or the lane's command

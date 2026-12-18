@@ -122,7 +122,7 @@ def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[st
     """The tables whose rebuild their writer publishes (2026-12-15 addendum 5): each written (the declaration's write
     grant: one writer) by an AWS load lane that starts on its inputs and runs whole, no files, slices or task, so its
     run writes the branch and its contract step, which needs the table's data contract in `contracts`, publishes it
-    (orchestration/foundation_dagster/definitions.py contract_definitions)."""
+    (orchestration/foundation_dagster/lanes.py contract_definitions)."""
     lanes = platform["collect"]["lanes"]
     found = set()
     for job_id, grants in declaration["lanes"].items():
