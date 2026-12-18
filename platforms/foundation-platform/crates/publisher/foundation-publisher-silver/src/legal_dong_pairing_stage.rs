@@ -21,7 +21,10 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use foundation_publisher_core::acceptance_gates::Bound;
+use foundation_publisher_core::{
+    acceptance_gates::{self, Bound},
+    pipes,
+};
 
 use crate::{
     data_go_kr_file_data_stage::{column_names, count, literal},
@@ -232,9 +235,51 @@ pub fn export_official_links(
 /// The acceptance gate on an edition's boundaries that are not polygons.
 pub const POLYGON_GATE: &str = "legal_dong_pairing_land_polygons";
 
+/// The bound of [`POLYGON_GATE`] from the acceptance gates' list: the share of an edition's rows read
+/// that may be skipped as not polygons.
+///
+/// # Errors
+/// The list does not declare it.
+pub fn polygon_bound() -> anyhow::Result<Bound> {
+    acceptance_gates::threshold(POLYGON_GATE, "non_polygon_share")
+}
+
 /// The rows read and skipped (a boundary that is not a polygon) of each edition read: the measure of
 /// [`POLYGON_GATE`].
 pub type PolygonCounts = BTreeMap<String, (u64, u64)>;
+
+/// Reports [`POLYGON_GATE`]'s verdict on the editions `polygons` counts, on the change table: a run
+/// that read none reports nothing.
+///
+/// # Errors
+/// The verdict cannot be reported.
+pub fn report_polygons(polygons: &PolygonCounts, bound: Bound) -> anyhow::Result<()> {
+    if polygons.is_empty() {
+        return Ok(());
+    }
+    #[allow(clippy::cast_precision_loss)] // a share of row counts
+    let passed = polygons
+        .values()
+        .all(|&(rows, skipped)| skipped == 0 || bound.admits(skipped as f64 / rows.max(1) as f64));
+    let editions: serde_json::Map<String, Value> = polygons
+        .iter()
+        .map(|(edition, (rows, skipped))| {
+            (
+                edition.clone(),
+                serde_json::json!({"rows": rows, "skipped": skipped}),
+            )
+        })
+        .collect();
+    pipes::gate_verdict(
+        POLYGON_GATE,
+        CHANGE_TABLE.as_str(),
+        passed,
+        [
+            ("editions".to_owned(), editions.into()),
+            ("bound".to_owned(), serde_json::json!(bound.to_string())),
+        ],
+    )
+}
 
 /// One edition's parcels as [`crate::legal_dong_pairing_rules::edition_evidence`] asks for them.
 ///

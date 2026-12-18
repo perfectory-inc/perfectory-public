@@ -16195,7 +16195,7 @@
       "current_rows_sql": null,
       "row_versions": {
         "kind": "events",
-        "canonical_reader": "lineage_review_queue.steward_resolved"
+        "canonical_reader": "lineage_steward_read.steward_resolved"
       },
       "columns": [
         {

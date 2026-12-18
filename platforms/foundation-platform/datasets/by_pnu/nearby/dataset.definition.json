@@ -172,7 +172,7 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage.rs"
       ],
       "description": "대학의 PNU 와 출입시설의 법정동 코드를 서빙 필지판의 코드로 읽는다(모든 필지 종류와 같은 renumbered, 루트 ADR-0329 §3). 이 표가 바뀌면 종류를 통째로 짓는다."
     },

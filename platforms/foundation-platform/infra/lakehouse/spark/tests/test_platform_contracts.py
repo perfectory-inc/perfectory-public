@@ -330,7 +330,7 @@ class CanonicalReaderRuleTest(unittest.TestCase):
 
     `silver.parcel_lineage` holds derived candidates and steward decisions; a reader that folded them
     its own way could serve a link a steward rejected (the queue, the registry, the carry and the
-    gate must agree, `lineage_review_queue.steward_resolved`).
+    gate must agree, `lineage_steward_read.steward_resolved`, a Rust silver stage's).
     """
 
     def test_every_reader_of_a_folded_table_goes_through_its_fold(self) -> None:
@@ -341,28 +341,20 @@ class CanonicalReaderRuleTest(unittest.TestCase):
         graph = json.loads(PIPELINE_GRAPH.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as directory:
             jobs = Path(directory)
-            for name in ("lineage_review_queue.py", "parcel_lineage.py"):
-                (jobs / name).write_text((JOBS_DIR / name).read_text(encoding="utf-8"), encoding="utf-8")
+            (jobs / "fold.py").write_text("def steward_resolved(rows):\n    return list(rows)\n", encoding="utf-8")
             (jobs / "rogue_reader.py").write_text(
                 'def links(spark):\n    return spark.table("r2.silver.parcel_lineage").where("grade = \'A\'")\n',
                 encoding="utf-8")
             (jobs / "good_reader.py").write_text(
-                "import lineage_review_queue as q\n\ndef links(spark):\n"
+                "import fold as q\n\ndef links(spark):\n"
                 '    return q.steward_resolved(spark.table("r2.silver.parcel_lineage").collect())\n',
                 encoding="utf-8")
+            self.assertEqual(
+                readers_bypassing_canonical_reader(jobs, graph, {"silver.parcel_lineage": "fold.steward_resolved"}),
+                [("rogue_reader.py", "silver.parcel_lineage")])
+            # The real fold is a Rust silver stage's: no Python job can go through it.
             self.assertEqual(readers_bypassing_canonical_reader(jobs, graph, canonical_readers()),
-                             [("rogue_reader.py", "silver.parcel_lineage")])
-
-    def test_only_the_newest_derivation_run_of_a_pair_and_successor_is_folded(self) -> None:
-        import lineage_review_queue as q
-
-        old = {"from_snapshot_id": "e1", "to_snapshot_id": "e2", "successor_pnu": "9999900001", "predecessor_pnu": "a",
-               "evidence_kind": "derived", "derived_at_utc": "2026-10-20T00:00:00"}
-        new = {**old, "predecessor_pnu": "b", "derived_at_utc": "2026-11-01T00:00:00"}
-        other = {**old, "successor_pnu": "9999900002"}
-        steward = {**old, "evidence_kind": q.STEWARD, "derived_at_utc": "2026-09-01T00:00:00"}
-        self.assertEqual(q.newest_derivations([old, new, other, steward]), [new, other, steward])
-        self.assertEqual(q.newest_derivations([old, other]), [old, other], "one run per key is read as before")
+                             [("good_reader.py", "silver.parcel_lineage"), ("rogue_reader.py", "silver.parcel_lineage")])
 
 
 class CurrentRowRuleTest(unittest.TestCase):

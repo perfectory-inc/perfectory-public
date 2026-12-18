@@ -430,7 +430,6 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py",
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_snapshot_stage.rs"
         ],
         "tables": [
@@ -463,7 +462,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_stage.rs"
         ],
         "tables": [
           "silver.legal_dong_code_change"
