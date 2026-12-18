@@ -70,6 +70,11 @@
     ],
     "automatic_reboot": false
   },
+  "retired_host_units": {
+    "$comment": "The retired data host's systemd units left on this node by its old releases (its own deploy went with it): the playbook stops, disables and removes every unit file and drop-in under /etc/systemd/system that matches pattern, except keep. keep: the model runtime's OnFailure names foundation-unit-failed@, and the model runtime is left alone.",
+    "pattern": "foundation-*",
+    "keep": ["foundation-unit-failed@.service", "foundation-unit-failed@.service.d"]
+  },
   "foreign_data": [
     {
       "path": "/data/icity-*",

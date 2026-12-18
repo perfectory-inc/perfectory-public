@@ -117,6 +117,46 @@
         enabled: true
         daemon_reload: "{{ gpu_check_unit.changed }}"
 
+    - name: The retired data host's unit files
+      ansible.builtin.find:
+        paths: /etc/systemd/system
+        patterns: "{{ contract.retired_host_units.pattern }}"
+        excludes: "{{ contract.retired_host_units.keep }}"
+        file_type: any
+      register: retired_units
+
+    - name: The retired units stop and leave the boot
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'disable', '--now'] + retired_names }}"
+      vars:
+        retired_names: "{{ retired_units.files | map(attribute='path') | map('basename')
+                           | select('match', '^[^@]+[.](service|timer|path|socket)$') | list }}"
+      when: retired_names | length > 0
+      changed_when: true
+
+    - name: The retired unit files are gone
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ retired_units.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      register: retired_removed
+
+    - name: systemd forgets the retired units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: retired_removed.changed
+
+    # A unit that failed before its file went stays listed as failed until this; one never loaded has nothing to reset.
+    - name: The retired units' failed state is cleared
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'reset-failed'] + (retired_units.files | map(attribute='path') | map('basename')
+                  | select('match', '^[^@]+[.](service|timer)$') | list) }}"
+      when: retired_removed.changed
+      changed_when: true
+      failed_when: false
+
     - name: The installed NVIDIA driver
       ansible.builtin.command:
         argv: [dpkg-query, -W, "-f=${Version}", "{{ unit.driver.package }}"]
