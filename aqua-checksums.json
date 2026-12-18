@@ -121,6 +121,16 @@
       "algorithm": "sha256"
     },
     {
+      "id": "github_release/github.com/reviewdog/reviewdog/v0.21.3/reviewdog_0.21.3_Linux_x86_64.tar.gz",
+      "checksum": "7029C2FAF54E1237454CAE8F1ADF876C965B3D13D054F1A392206459091AF4A1",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/reviewdog/reviewdog/v0.21.3/reviewdog_0.21.3_Windows_x86_64.tar.gz",
+      "checksum": "055EF6DB0CBE744A118FC67E6F5927CBE1F2E7B4D60AB2A68934D8492FF1569A",
+      "algorithm": "sha256"
+    },
+    {
       "id": "github_release/github.com/rhysd/actionlint/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz",
       "checksum": "8ACA8DB96F1B94770F1B0D72B6DDDCB1EBB8123CB3712530B08CC387B349A3D8",
       "algorithm": "sha256"

@@ -31,6 +31,7 @@ packages:
   - name: anchore/syft@v1.44.0
   - name: koalaman/shellcheck@v0.11.0
   - name: astral-sh/ruff@0.17.5
+  - name: reviewdog/reviewdog@v0.21.3
   - name: sbdchd/squawk@v2.74.0
     registry: local
   - name: guppy-rs/guppy/cargo-hakari@cargo-hakari-0.9.39

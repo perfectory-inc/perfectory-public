@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """ShellCheck, ruff and squawk over the shell files, Python files and foundation migrations a change
-touches, against a baseline that only shrinks.
+touches, judged by reviewdog on the lines the change adds.
 
   lint_changed.py check       the files this change touches (a pull request, or a push read as one:
-                              CHANGE_SCOPE_BASE...CHANGE_SCOPE_HEAD), or every tracked file
-  lint_changed.py baseline    rewrite tools/ci/lint-baseline.json from every tracked file
+                              CHANGE_SCOPE_BASE...CHANGE_SCOPE_HEAD; elsewhere, HEAD since it left origin/main)
   lint_changed.py fix FILE... ruff's safe fixes in place (the pre-commit hook; never fails the commit)
 
-The tree had no shell or Python linter, so a first run over it reports thousands of findings. The
-baseline (tools/ci/lint-baseline.json) records them per file and per rule code as counts, the same
-shape as ESLint's bulk suppressions. A checked file fails when a rule code has more findings in it
-than the baseline holds for that file; a file the baseline does not name must be clean. The
-baseline itself may only lose entries or lower counts against the change's base: a finding is fixed,
-never added to the list.
+The tree had no shell or Python linter, so a run over every file reports hundreds of findings
+(2026-12-18: 32 ruff, 233 ShellCheck). Every finding goes to reviewdog (`-reporter=local
+-filter-mode=added -fail-level=any`, the diff of the change): a line the change adds or edits must be
+clean; a line it does not touch is not judged, so the old findings need no list. No pull-request
+reporter: the verdict is this command's exit code (dev-tools table ③, coordinator 2026-12-18).
 
 The incident this prevents: AGENTS.md polices "an exit code a pipe or a command substitution hides"
 in prose, and review missed it more than once (2026-10-29: a photo check reported 200 from piped
@@ -26,7 +24,7 @@ drops, renames, retypes or newly requires something breaks the release that is r
 recreated and the API stayed down about 30 minutes. A contract step that may drop says so on the statement:
 `-- squawk-ignore <rule>` with the release whose code no longer reads it. Migrations are never edited after
 they merge, so the rule holds the migrations after the last one applied before it (SQUAWK_AFTER): the
-earlier ones keep their findings, and need no baseline entry.
+earlier ones keep their findings.
 
 The tools are the releases aqua.yaml pins, installed and checked by aqua (scripts/ci/aqua.py). squawk
 publishes no Windows arm64 asset and aqua.yaml pins it for Linux and macOS only, so on Windows migrations
@@ -40,7 +38,6 @@ import json
 import os
 import subprocess
 import sys
-from collections import Counter
 from pathlib import Path
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
@@ -52,7 +49,6 @@ import aqua  # noqa: E402
 from change_scope import scope_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE = ROOT / "tools" / "ci" / "lint-baseline.json"
 SHELL_SUFFIXES = (".sh",)
 PYTHON_SUFFIXES = (".py",)
 # The migrations the expand/contract rule covers: the foundation database's (the data host and AWS).
@@ -60,16 +56,10 @@ MIGRATIONS = "platforms/foundation-platform/migrations/"
 # The version of the last migration from before the expand/contract rule (ADR-0616): squawk reads the later ones.
 SQUAWK_AFTER = "20261119054701"
 TOOLS = ("shellcheck", "ruff", "squawk")
-# A change to any of these can change the verdict on a file the change does not touch, so it
-# checks every file: the settings, the pins, the baseline and this checker.
-WHOLE_TREE_INPUTS = frozenset({
-    ".shellcheckrc", "ruff.toml", ".squawk.toml", "aqua.yaml", "aqua-checksums.json", "tools/aqua/registry.yaml",
-    "tools/ci/lint-baseline.json", "scripts/ci/lint_changed.py",
-})
 # ShellCheck takes its files as arguments; a batch stays far under any command-line limit.
 BATCH = 50
 
-Findings = dict[str, dict[str, dict[str, int]]]  # tool -> path -> rule code -> count
+Diagnostic = dict  # one reviewdog rdjsonl line (reviewdog proto/rdf, Diagnostic)
 
 
 def git(*arguments: str) -> str:
@@ -77,19 +67,39 @@ def git(*arguments: str) -> str:
                           text=True, encoding="utf-8").stdout
 
 
-def tracked(suffixes: tuple[str, ...]) -> list[str]:
-    return sorted(path for path in git("ls-files", "-z").split("\0") if path.endswith(suffixes))
-
-
-def changed_paths() -> set[str] | None:
-    """The paths this change touches, or None when there is no comparison (then: every file)."""
+def comparison() -> tuple[str, str] | None:
+    """(base, head) of this change: the run's comparison, or HEAD since it left origin/main; None when neither.
+    A run that names no base (the guard step on a push to main, the nightly) is HEAD against origin/main, which is
+    itself: nothing to judge, the worker branch's push judged those lines."""
     event, base, head = scope_env()
-    if event != "pull_request" or not base or not head:
-        return None
+    if event == "pull_request" and base and head:
+        return base, head
     try:
-        return set(filter(None, git("diff", "--name-only", "-z", "--no-renames", f"{base}...{head}").split("\0")))
+        return git("merge-base", "origin/main", "HEAD").strip(), "HEAD"
     except subprocess.CalledProcessError:
         return None
+
+
+def changed_paths(base: str, head: str) -> list[str]:
+    """What the head adds since it left the base, existing at the head (three dots, as change_scope.py)."""
+    names = git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", f"{base}...{head}").split("\0")
+    return sorted(filter(None, names))
+
+
+def held_to_expand_contract(path: str) -> bool:
+    """A foundation migration newer than the rule (its file name starts with its 14-digit version)."""
+    return path.startswith(MIGRATIONS) and Path(path).name[:14] > SQUAWK_AFTER
+
+
+def selected(paths: list[str]) -> dict[str, list[str]]:
+    return {"shellcheck": [path for path in paths if path.endswith(SHELL_SUFFIXES)],
+            "ruff": [path for path in paths if path.endswith(PYTHON_SUFFIXES)],
+            "squawk": [path for path in paths if path.endswith(".sql") and held_to_expand_contract(path)]}
+
+
+def diagnostic(tool: str, path: str, line: int, column: int, code: str, message: str) -> Diagnostic:
+    return {"message": message, "location": {"path": path, "range": {"start": {"line": line, "column": column}}},
+            "severity": "ERROR", "source": {"name": tool}, "code": {"value": code}}
 
 
 def pinned(tool: str) -> Path | None:
@@ -100,111 +110,48 @@ def pinned(tool: str) -> Path | None:
         raise SystemExit(f"FAIL lint: installing {tool}: {redact(str(error)).strip()}") from error
 
 
-def count(findings: list[tuple[str, str]]) -> dict[str, dict[str, int]]:
-    """(path, rule code) pairs as path -> code -> count, both sorted."""
-    counted: dict[str, Counter[str]] = {}
-    for path, code in findings:
-        counted.setdefault(path, Counter())[code] += 1
-    return {path: dict(sorted(codes.items())) for path, codes in sorted(counted.items())}
-
-
-def run_shellcheck(executable: Path, files: list[str]) -> dict[str, dict[str, int]]:
-    found: list[tuple[str, str]] = []
+def batched(executable: Path, arguments: list[str], files: list[str], tool: str) -> list[str]:
+    """Each batch's stdout. Exit 1 means "findings"; anything else is the tool itself failing."""
+    outputs = []
     for start in range(0, len(files), BATCH):
-        batch = files[start:start + BATCH]
-        # Exit 1 means "findings"; anything else is ShellCheck itself failing.
-        result = subprocess.run([str(executable), "--format=json1", *batch], cwd=ROOT, capture_output=True,
-                                text=True, encoding="utf-8", check=False)
-        if result.returncode not in (0, 1):
-            raise SystemExit(f"FAIL lint: shellcheck exited {result.returncode}: {redact(result.stderr).strip()}")
-        found += [(comment["file"].replace("\\", "/"), f"SC{comment['code']}")
-                  for comment in json.loads(result.stdout)["comments"]]
-    return count(found)
-
-
-def run_ruff(executable: Path, files: list[str]) -> dict[str, dict[str, int]]:
-    found: list[tuple[str, str]] = []
-    for start in range(0, len(files), BATCH):
-        batch = files[start:start + BATCH]
-        result = subprocess.run([str(executable), "check", "--no-cache", "--force-exclude", "--output-format=json",
-                                 *batch], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False)
-        if result.returncode not in (0, 1):
-            raise SystemExit(f"FAIL lint: ruff exited {result.returncode}: {redact(result.stderr).strip()}")
-        for item in json.loads(result.stdout):
-            path = Path(item["filename"]).resolve().relative_to(ROOT).as_posix()
-            # A file ruff cannot parse reports with no code.
-            found.append((path, item.get("code") or "syntax-error"))
-    return count(found)
-
-
-def run_squawk(executable: Path, files: list[str]) -> dict[str, dict[str, int]]:
-    found: list[tuple[str, str]] = []
-    for start in range(0, len(files), BATCH):
-        batch = files[start:start + BATCH]
-        # Exit 1 means "findings"; anything else is squawk itself failing.
-        result = subprocess.run([str(executable), "--config", ".squawk.toml", "--reporter", "json", *batch], cwd=ROOT,
+        result = subprocess.run([str(executable), *arguments, *files[start:start + BATCH]], cwd=ROOT,
                                 capture_output=True, text=True, encoding="utf-8", check=False)
         if result.returncode not in (0, 1):
-            raise SystemExit(f"FAIL lint: squawk exited {result.returncode}: {redact(result.stderr).strip()}")
-        found += [(item["file"].replace("\\", "/"), item["rule_name"]) for item in json.loads(result.stdout or "[]")]
-    return count(found)
+            raise SystemExit(f"FAIL lint: {tool} exited {result.returncode}: {redact(result.stderr).strip()}")
+        outputs.append(result.stdout)
+    return outputs
 
 
-def over(found: dict[str, dict[str, int]], allowed: dict[str, dict[str, int]]) -> list[str]:
-    """Every (file, rule) with more findings than the baseline allows that file."""
-    return [f"{path}: {code} x{number} (baseline {allowed.get(path, {}).get(code, 0)})"
-            for path, codes in found.items() for code, number in codes.items()
-            if number > allowed.get(path, {}).get(code, 0)]
+def run_shellcheck(executable: Path, files: list[str]) -> list[Diagnostic]:
+    return [diagnostic("shellcheck", comment["file"].replace("\\", "/"), comment["line"], comment["column"],
+                       f"SC{comment['code']}", comment["message"])
+            for out in batched(executable, ["--format=json1"], files, "shellcheck")
+            for comment in json.loads(out)["comments"]]
 
 
-def grown(base: dict, head: Findings) -> list[str]:
-    """Every baseline entry that is new or larger than at the change's base. A tool the base's baseline does
-    not have at all is the change that brings that tool in: its first section is the starting point."""
-    return [f"{tool}: {path}: {code} {before} -> {number}"
-            for tool in TOOLS if base.get(tool) is not None
-            for path, codes in head.get(tool, {}).items() for code, number in codes.items()
-            if number > (before := base[tool].get(path, {}).get(code, 0))]
+def run_ruff(executable: Path, files: list[str]) -> list[Diagnostic]:
+    # A file ruff cannot parse reports with no code.
+    return [diagnostic("ruff", Path(item["filename"]).resolve().relative_to(ROOT).as_posix(), item["location"]["row"],
+                       item["location"]["column"], item.get("code") or "syntax-error", item["message"])
+            for out in batched(executable, ["check", "--no-cache", "--force-exclude", "--output-format=json"], files, "ruff")
+            for item in json.loads(out)]
 
 
-def stale(found: dict[str, dict[str, int]], allowed: dict[str, dict[str, int]], checked: list[str]) -> list[str]:
-    """Baseline entries, for the files just checked, that are larger than what the file now has."""
-    return [f"{path}: {code} baseline {number}, now {found.get(path, {}).get(code, 0)}"
-            for path in checked for code, number in allowed.get(path, {}).items()
-            if number > found.get(path, {}).get(code, 0)]
+def run_squawk(executable: Path, files: list[str]) -> list[Diagnostic]:
+    # squawk's json reporter counts lines from 0 (its reporter.rs snapshot); reviewdog's from 1.
+    return [diagnostic("squawk", item["file"].replace("\\", "/"), item["line"] + 1, item["column"] + 1,
+                       item["rule_name"], item["message"])
+            for out in batched(executable, ["--config", ".squawk.toml", "--reporter", "json"], files, "squawk")
+            for item in json.loads(out or "[]")]
 
 
-def load_baseline(text: str | None = None) -> Findings:
-    if text is None:
-        text = BASELINE.read_text(encoding="utf-8") if BASELINE.exists() else "{}"
-    data = json.loads(text)
-    return {tool: data.get(tool, {}) for tool in TOOLS}
-
-
-def base_baseline() -> dict | None:
-    """The baseline at the change's base; None when there is no base, or the base has no baseline
-    (the change that introduces it). A base that cannot be read is an error, never "no baseline"."""
-    _, base, _ = scope_env()
-    if not base:
-        return None
-    path = BASELINE.relative_to(ROOT).as_posix()
-    listed = subprocess.run(["git", "-C", str(ROOT), "ls-tree", "--name-only", base, "--", path],
-                            capture_output=True, text=True, encoding="utf-8", check=False)
-    if listed.returncode != 0:
-        raise SystemExit(f"FAIL lint: cannot read the base {base}: {redact(listed.stderr).strip()}")
-    if not listed.stdout.strip():
-        return None
-    data = json.loads(git("show", f"{base}:{path}"))
-    return {tool: data.get(tool) for tool in TOOLS}
-
-
-def held_to_expand_contract(path: str) -> bool:
-    """A foundation migration newer than the rule (its file name starts with its 14-digit version)."""
-    return path.startswith(MIGRATIONS) and Path(path).name[:14] > SQUAWK_AFTER
-
-
-def gone(baseline: Findings, existing: dict[str, list[str]]) -> list[str]:
-    """Baseline entries for files that are no longer tracked: an allowance nothing can use up."""
-    return [f"{tool}: {path}" for tool in TOOLS for path in baseline.get(tool, {}) if path not in set(existing.get(tool, []))]
+def judge(diagnostics: list[Diagnostic], base: str, head: str, reviewdog: Path) -> int:
+    """reviewdog's verdict on the lines the change adds: its exit code, its report on stdout."""
+    lines = "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in diagnostics)
+    result = subprocess.run([str(reviewdog), "-f=rdjsonl", "-reporter=local", "-filter-mode=added", "-fail-level=any",
+                             f"-diff=git diff --no-renames {base}...{head}"], cwd=ROOT, input=lines, text=True,
+                            encoding="utf-8", check=False)
+    return result.returncode
 
 
 def fix(files: list[str]) -> int:
@@ -227,66 +174,42 @@ def fix(files: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("command", choices=("check", "baseline", "fix"))
+    parser.add_argument("command", choices=("check", "fix"))
     parser.add_argument("files", nargs="*", help="fix: the files to fix")
-    parser.add_argument("--shellcheck", type=Path, help="use this executable instead of the pinned one")
-    parser.add_argument("--ruff", type=Path, help="use this executable instead of the pinned one")
-    parser.add_argument("--squawk", type=Path, help="use this executable instead of the pinned one")
+    for tool in (*TOOLS, "reviewdog"):
+        parser.add_argument(f"--{tool}", type=Path, help="use this executable instead of the pinned one")
     arguments = parser.parse_args(argv)
     if arguments.command == "fix":
         return fix(arguments.files)
-    changed = changed_paths() if arguments.command == "check" else None
-    files = {"shellcheck": tracked(SHELL_SUFFIXES), "ruff": tracked(PYTHON_SUFFIXES),
-             "squawk": [path for path in tracked((".sql",)) if held_to_expand_contract(path)]}
-    every = {tool: list(paths) for tool, paths in files.items()}
-    if changed is not None and changed & WHOLE_TREE_INPUTS:
-        changed = None
-    if changed is not None:
-        files = {tool: [path for path in paths if path in changed] for tool, paths in files.items()}
+    compared = comparison()
+    if compared is None:
+        print("OK lint: no comparison (no origin/main), nothing to judge")
+        return 0
+    base, head = compared
+    files = selected(changed_paths(base, head))
     runners = {"shellcheck": run_shellcheck, "ruff": run_ruff, "squawk": run_squawk}
-    given = {"shellcheck": arguments.shellcheck, "ruff": arguments.ruff, "squawk": arguments.squawk}
-    found: Findings = {}
+    diagnostics: list[Diagnostic] = []
     for tool in TOOLS:
         if not files[tool]:
-            found[tool] = {}
             continue
-        executable = given[tool] or pinned(tool)
+        executable = getattr(arguments, tool) or pinned(tool)
         if executable is None:
             # CI is the authority: there a missing tool is a failure, not a notice.
-            if arguments.command == "baseline" or os.environ.get("GITHUB_ACTIONS") == "true":
+            if os.environ.get("GITHUB_ACTIONS") == "true":
                 raise SystemExit(f"FAIL lint: {tool} is not pinned for this platform; pass --{tool}")
             print(f"lint: {tool} is not pinned for this platform; {len(files[tool])} file(s) not checked here, CI checks them")
             files[tool] = []
-            found[tool] = {}
             continue
-        found[tool] = runners[tool](executable, files[tool])
-    if arguments.command == "baseline":
-        BASELINE.write_text(json.dumps(found, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-        total = sum(number for tool in TOOLS for codes in found[tool].values() for number in codes.values())
-        print(f"OK lint baseline: {total} finding(s) in {sum(len(found[tool]) for tool in TOOLS)} file(s)")
-        return 0
-    baseline = load_baseline()
-    problems = [f"{tool}: {line}" for tool in TOOLS for line in over(found[tool], baseline[tool])]
-    shrink = [f"{tool}: {line}" for tool in TOOLS for line in stale(found[tool], baseline[tool], files[tool])]
-    before = base_baseline()
-    growth = grown(before, baseline) if before is not None else []
-    removed = gone(baseline, every)
-    for line in problems:
-        print(f"FAIL lint: {line}", file=sys.stderr)
-    for line in shrink:
-        print(f"FAIL lint: the baseline holds more than the file has; lower it: {line}", file=sys.stderr)
-    for line in growth:
-        print(f"FAIL lint: tools/ci/lint-baseline.json only shrinks: {line}", file=sys.stderr)
-    for line in removed:
-        print(f"FAIL lint: the baseline names a file that is gone; remove the entry: {line}", file=sys.stderr)
-    if problems or shrink or growth or removed:
-        print("FAIL lint: fix the finding, or silence one line with its reason (`# shellcheck disable=SCnnnn` / `# noqa: CODE` / "
-              "`-- squawk-ignore <rule>` on a migration's contract step, root ADR-0616 §2-5). "
-              "After fixing, `python3 scripts/ci/lint_changed.py baseline` lowers the baseline.", file=sys.stderr)
-        return 1
-    scope = "the files this change touches" if changed is not None else "every tracked file"
-    print(f"OK lint: {len(files['shellcheck'])} shell, {len(files['ruff'])} Python and {len(files['squawk'])} migration "
-          f"file(s), {scope}")
+        diagnostics += runners[tool](executable, files[tool])
+    checked = f"{len(files['shellcheck'])} shell, {len(files['ruff'])} Python and {len(files['squawk'])} migration file(s)"
+    if diagnostics:
+        reviewdog = arguments.reviewdog or pinned("reviewdog")
+        if judge(diagnostics, base, head, reviewdog) != 0:
+            print("FAIL lint: a line this change adds has the finding above. Fix it, or silence that line with its reason "
+                  "(`# shellcheck disable=SCnnnn` / `# noqa: CODE` / `-- squawk-ignore <rule>` on a migration's "
+                  "contract step, root ADR-0616 §2-5).", file=sys.stderr)
+            return 1
+    print(f"OK lint: {checked}, the lines the change adds")
     return 0
 
 
