@@ -112,10 +112,88 @@ class TheHandler(unittest.TestCase):
         self.assertIn("no-lane", str(raised.exception))
 
 
+class TileProbe:
+    """The probe script's surface the tile lane uses: answers from `answers` by URL, holds as the script does."""
+
+    PLATFORM = PLATFORM
+    CONTRACT = PLATFORM / "config/r2-connections.contract.json"
+
+    def __init__(self, answers):
+        self.answers, self.asked = answers, []
+        probe = self
+
+        class Probe:
+            def __init__(self, contract, base_url):
+                self.base_url, self.failures = base_url, []
+
+            def fail(self, message):
+                self.failures.append(message)
+
+            def get(self, path):
+                probe.asked.append(self.base_url + path)
+                return probe.answers.get(self.base_url + path, (404, {}, b""))
+
+            def hold(self, path, content_type, judge):
+                answer = self.get(path)
+                if answer[0] != 200 or answer[1].get("content-type") != content_type or judge(answer):
+                    self.fail(f"GET {path}: {answer[0]}")
+
+        self.Probe = Probe
+
+    @staticmethod
+    def load(path):
+        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+
+
+class TheTileLane(unittest.TestCase):
+    def setUp(self):
+        load = TileProbe.load(PLATFORM / "config/load-test.contract.json")
+        door = TileProbe.load(PLATFORM / "config/cdn-front-door.contract.json")["doors"][load["tile_manifest"]["door"]]
+        gateway = TileProbe.load(TileProbe.CONTRACT)["vector_tile_gateway"]
+        self.page = f"https://{door['public_hostname']}"
+        self.manifest = self.page + load["tile_manifest"]["path"]
+        self.relay = self.page + load["tile_manifest"]["relay_prefix"]
+        self.tiles = f"https://{gateway['public_hostname']}"
+        self.content_type = gateway["content_type"]
+        west, south, east, north = load["sampling"]["bbox"]
+        self.middle = ((west + east) / 2, (south + north) / 2)
+
+    def manifest_of(self, **zooms):
+        return json.dumps({"publication_units": {name: {
+            "source": {"tiles_url_template": f"{self.relay}/{name}-release-1/{{z}}/{{x}}/{{y}}"},
+            "layers": {name: {"tile_min_zoom": z}}} for name, z in zooms.items()}}).encode()
+
+    def tile(self, name, z):
+        x, y = handler.tile_of(*self.middle, z)
+        return f"{self.tiles}/{name}-release-1/{z}/{x}/{y}"
+
+    def test_each_unit_s_current_release_is_read_on_the_tile_host_at_its_lowest_zoom(self):
+        probe = TileProbe({self.manifest: (200, {}, self.manifest_of(admin=5, parcels=14)),
+                           self.tile("admin", 5): (200, {"content-type": self.content_type}, b"mvt"),
+                           self.tile("parcels", 14): (200, {"content-type": self.content_type}, b"mvt")})
+        self.assertEqual(handler.probe_tiles(probe), [])
+        self.assertEqual(probe.asked, [self.manifest, self.tile("admin", 5), self.tile("parcels", 14)])
+
+    def test_an_empty_or_missing_tile_fails_the_lane(self):
+        probe = TileProbe({self.manifest: (200, {}, self.manifest_of(admin=5, parcels=14)),
+                           self.tile("admin", 5): (204, {}, b""),
+                           self.tile("parcels", 14): (200, {"content-type": self.content_type}, b"")})
+        self.assertEqual(len(handler.probe_tiles(probe)), 2)
+
+    def test_a_manifest_without_units_fails_the_lane(self):
+        self.assertEqual(len(handler.probe_tiles(TileProbe({self.manifest: (200, {}, b"<html>")}))), 1)
+        self.assertEqual(len(handler.probe_tiles(TileProbe({}))), 1)
+
+    def test_the_middle_of_the_box_is_the_web_mercator_tile_under_it(self):
+        self.assertEqual(handler.tile_of(0.0, 0.0, 1), (1, 1))
+        self.assertEqual(handler.tile_of(-180.0, 85.0, 3), (0, 0))
+
+
 class TheStack(unittest.TestCase):
     def test_the_alarms_lanes_are_the_by_pnu_workers_the_probe_reads(self):
         text = (STACK / "edge-probe.tf").read_text(encoding="utf-8")
-        self.assertIn('worker.smoke.lane if worker.smoke.kind == "by-pnu"', text)
+        self.assertIn('worker.smoke.lane if worker.smoke.kind == "by-pnu"], [local.edge_probe_tile_lane]', text)
+        self.assertIn("TILE_LANE        = local.edge_probe_tile_lane", text, "the handler names the tile lane the alarms watch")
         self.assertIn("for_each            = local.edge_probe_lanes", text)
         self.assertIn('treat_missing_data  = "breaching"', text, "a probe that stops running alarms")
         self.assertIn("aws_lambda_alias.by_pnu_smoke.arn", text, "the samples come through the existing read-only alias")
@@ -129,6 +207,10 @@ class TheStack(unittest.TestCase):
             self.assertIn(f'"{relative}"', text)
             self.assertIn(relative, probe)
         self.assertIn('"scripts/ops/by-pnu-edge-probe.py"', text)
+        reads = (STACK / "edge-probe/handler.py").read_text(encoding="utf-8")
+        for relative in ("config/load-test.contract.json", "config/cdn-front-door.contract.json"):
+            self.assertIn(f'"{relative}"', text)
+            self.assertIn(relative, reads)
 
 
 if __name__ == "__main__":
