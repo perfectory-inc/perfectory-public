@@ -636,6 +636,17 @@ def aws_jobs_checked(root, documents, aws):
 CATALOG_LAKEKEEPER = "lakekeeper"
 # The groups whose jobs write tables: a collector feeds a table through Bronze, and the table's own load writes it.
 TABLE_WRITER_GROUPS = ("silver", "gold")
+# What a writer's contract step reads besides its own tables (data-quality-check.py CODE_CHANGE_TABLE and
+# CODE_SNAPSHOT_TABLE): the rows check counts a renumbered 시도 under its new code, the region rule reads the codes.
+# A check's read, not an input: the run may touch them and its lane may select them, but no edge feeds it, so a new
+# code release starts no lane (2026-12-19: the complex lane's rows check said the change table was "not read").
+CHECK_READS = ("silver.legal_dong_code_change", "silver.legal_dong_code")
+
+
+def writes_tables(job, edges, tables):
+    """Whether `job` loads a table: a table writer whose carried edges feed one of `tables` (node ids)."""
+    return (job.get("dagster_group") in TABLE_WRITER_GROUPS and not reads_only(job)
+            and any(e["to"] in tables and e["relation"] == "feeds" for e in carried_edges(job, edges)))
 
 
 # The node id suffix of a current table in the declaration (root ADR-0656); the table name is the artifact's.
@@ -692,6 +703,8 @@ def lakekeeper_declaration(documents, aws):
             "pin": sorted({held[e["from"]] for e in carried
                            if e["from"] in held and e["to"] in baked and e["relation"] == "feeds" and not reads_only(job)}),
         }
+        if grants["write"]:
+            grants["select"] = sorted({*grants["select"], *(t for t in CHECK_READS if t in held.values())})
         grants = {privilege: tables for privilege, tables in grants.items() if tables}
         lane = lanes_of.get(job["id"])
         ledger_lane = lane is not None and lane.get("state") == "ledger" and not lane.get("paused")
@@ -775,6 +788,8 @@ def job_tables(documents):
 
     def touched(job):
         named = {tables[end] for edge in carried_edges(job, edges) for end in ends(job, edge) if end in tables}
+        if writes_tables(job, edges, tables):
+            named |= set(CHECK_READS) & set(tables.values())
         return sorted(named | {current_of[table] for table in named if table in current_of})
 
     return {"schema_version": JOB_TABLES_SCHEMA,

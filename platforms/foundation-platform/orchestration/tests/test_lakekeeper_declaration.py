@@ -83,6 +83,32 @@ class TheDeclaration(unittest.TestCase):
         self.assertEqual(made["lanes"]["x_bake"], {"select": ["silver.x_file"], "pin": ["silver.x_file"]})
         self.assertEqual(made["lanes"]["x_silver"], {"write": ["silver.x_attempt", "silver.x_file"]})
         self.assertNotIn("pin", declared.lakekeeper_declaration(with_bake(commits="nothing"), aws)["lanes"]["x_bake"])
+    def test_a_load_reads_the_code_tables_its_contract_step_reads_without_an_edge(self):
+        # 2026-12-19: the complex lane's rows check said the code change table was "not read" (no edge, no grant).
+        docs = documents()
+        docs[declared.GRAPH]["nodes"] += [{"id": f"code-{n}", "type": "silver_table", "table_name": table,
+                                           "catalog": "lakekeeper"} for n, table in enumerate(declared.CHECK_READS)]
+        aws = {"collect": {"lanes": {**AWS["collect"]["lanes"], "code_silver": {"write_prefixes": []}}}}
+        docs[declared.GRAPH]["edges"] += [{"id": f"source-x-to-code-{n}", "from": "source-x", "to": f"code-{n}",
+                                           "relation": "feeds"} for n in range(len(declared.CHECK_READS))]
+        docs[declared.JOBS]["aws_jobs"].append({"id": "code_silver", "dagster_group": "silver", "description": "codes",
+                                                "started_by": "inputs", "pipeline_graph_edges": [
+                                                    f"source-x-to-code-{n}" for n in range(len(declared.CHECK_READS))]})
+        made = declared.lakekeeper_declaration(docs, aws)
+        self.assertEqual(made["lanes"]["x_silver"]["select"], sorted(declared.CHECK_READS))
+        self.assertEqual(made["lanes"]["x_collect"], {"select": ["silver.x_attempt"]})
+        self.assertEqual(declared.job_tables(docs)["jobs"]["x_silver"],
+                         sorted({*declared.CHECK_READS, "silver.x_attempt", "silver.x_file"}))
+        self.assertEqual(declared.job_tables(docs)["jobs"]["x_collect"], ["silver.x_attempt", "silver.x_file"])
+        # No edge: a new code release starts no load.
+        self.assertFalse([e for e in docs[declared.GRAPH]["edges"] if e["to"] in ("silver-x-attempt", "silver-x-file")
+                          and e["from"].startswith("code-")])
+
+    def test_the_code_tables_are_the_ones_the_contract_step_reads(self):
+        from test_internal_http import load_quality_job  # the quality job beside its own modules
+        quality = load_quality_job()
+        self.assertEqual(set(declared.CHECK_READS), {quality.CODE_CHANGE_TABLE, quality.CODE_SNAPSHOT_TABLE})
+
     def test_a_disabled_edge_grants_nothing_and_names_no_table(self):
         # W134, coordinator 2026-12-10: an edge the graph switched off runs no code, so it gives its lane no select and
         # its run no table (a disabled read of the boundaries made the pairing an input of the boundary load's cycle).

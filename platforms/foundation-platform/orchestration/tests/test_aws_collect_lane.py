@@ -397,9 +397,11 @@ class ATableStateLane(unittest.TestCase):
 
         for source in ("factoryon", "ilis", "kicox"):
             self.assertEqual(declared["lanes"][f"industrial_land_sale_notice_{source}_collect"], {"select": kept(attempt)})
-        self.assertEqual(declared["lanes"]["industrial_land_sale_notice_silver"], {"write": kept(*sale)})
+        # A load also selects the code tables its contract step reads (declared_definitions CHECK_READS).
+        codes = ["silver.legal_dong_code", "silver.legal_dong_code_change"]
+        self.assertEqual(declared["lanes"]["industrial_land_sale_notice_silver"], {"write": kept(*sale), "select": codes})
         self.assertEqual(declared["lanes"]["industrial_complex_notice_collect"], {"select": kept(detail)})
-        self.assertEqual(declared["lanes"]["industrial_complex_notice_silver"], {"write": kept(*ilis)})
+        self.assertEqual(declared["lanes"]["industrial_complex_notice_silver"], {"write": kept(*ilis), "select": codes})
         self.assertEqual(declared["ledger_sources"]["industrial_complex_notice_collect"],
                          ["industrylandorkr__industrial_complex_notice_detail"])
         for job_id in declared["lanes"]:
@@ -967,12 +969,14 @@ class TheRunsListOfTables(unittest.TestCase):
     blank (W126f)."""
 
     def test_a_lane_s_tables_are_its_job_s_edges(self):
-        # Each versioned table with its current table (root ADR-0656), which the commit keeps with it.
+        # Each versioned table with its current table (root ADR-0656), which the commit keeps with it; a load also
+        # names the code tables its contract step reads (declared_definitions CHECK_READS).
         self.assertEqual(collect_lane.job_tables("industrial_land_sale_notice_silver"),
                          ["silver.industrial_land_sale_notice_attachment",
                           "silver.industrial_land_sale_notice_attachment__current",
                           "silver.industrial_land_sale_notice_fetch_attempt",
-                          "silver.industrial_land_sale_notice_fetch_attempt__current"])
+                          "silver.industrial_land_sale_notice_fetch_attempt__current",
+                          "silver.legal_dong_code", "silver.legal_dong_code_change"])
         self.assertEqual(collect_lane.job_tables("pension_workplace_collect"), [])
         self.assertEqual(collect_lane.job_tables("data_go_kr_rtms_collect"), [], "a lane with no host job names none")
 
@@ -980,7 +984,8 @@ class TheRunsListOfTables(unittest.TestCase):
         self.assertEqual(collect_lane.tables_setting("pension_workplace_collect"), "none")
         self.assertEqual(collect_lane.tables_setting("industrial_land_sale_notice_silver"),
                          "silver.industrial_land_sale_notice_attachment,silver.industrial_land_sale_notice_attachment__current,"
-                         "silver.industrial_land_sale_notice_fetch_attempt,silver.industrial_land_sale_notice_fetch_attempt__current")
+                         "silver.industrial_land_sale_notice_fetch_attempt,silver.industrial_land_sale_notice_fetch_attempt__current,"
+                         "silver.legal_dong_code,silver.legal_dong_code_change")
         self.assertEqual(collect_lane.unblank({"FOUNDATION_PLATFORM_X": "1", "OTHER": ""}),
                          {"FOUNDATION_PLATFORM_X": "1", "OTHER": ""})
         for blank in ("", "  ", None):

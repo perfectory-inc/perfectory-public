@@ -453,8 +453,9 @@ def input_tables(job_id, lane, declaration, job_list=None):
     ADR-0656) is an input of its own, versioned apart from its table (its first build appends nothing to the table)."""
     artifact = _read_graph(LAKEHOUSE_CONTRACTS / "industrial_complex_lakehouse_contracts.json")["contracts"]
     pinned = set(lane.get("pinned_reads", {}))
-    skipped = {*pinned, *(artifact[t]["current_table"] for t in pinned if artifact.get(t, {}).get("current_table"))}
-    return sorted(set(declaration["lanes"].get(job_id, {}).get("select", [])) - skipped - check_reads(job_id, job_list))
+    skipped = {*pinned, *check_reads(job_id, job_list, declaration)}
+    skipped |= {artifact[t]["current_table"] for t in skipped if artifact.get(t, {}).get("current_table")}
+    return sorted(set(declaration["lanes"].get(job_id, {}).get("select", [])) - skipped)
 
 
 # The relation of an edge a check reads along: the contract step's region rule reads the 법정동 code tables to judge
@@ -472,8 +473,10 @@ def _read_graph(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def check_reads(job_id, job_list=None):
-    """The tables lane `job_id`'s job reads only along a running `validates` edge (carried_edges): a check's read.
+def check_reads(job_id, job_list=None, declaration=None):
+    """The tables lane `job_id`'s job reads only along a running `validates` edge (carried_edges), or, for a load (a
+    write grant), only in its contract step (the quality job's 법정동 code tables, declared_definitions CHECK_READS): a
+    check's read.
     The grant lets the check read it, but its change is not the lane's input: the check judges it again at the lane's
     next run (coordinator 2026-12-10, W134: the boundary load's region rule reads the code tables the pairing writes,
     and the pairing reads the boundaries, so as an input it would be a cycle of lanes)."""
@@ -485,6 +488,8 @@ def check_reads(job_id, job_list=None):
     tables = {node["id"]: node["table_name"] for node in graph["nodes"] if node.get("table_name")}
     carried = carried_edges(by_id[job_id], edges)
     checked = {tables[edge["from"]] for edge in carried if edge["relation"] == VALIDATES and edge["from"] in tables}
+    if (declaration or lakekeeper_declaration())["lanes"].get(job_id, {}).get("write"):
+        checked |= {quality().CODE_CHANGE_TABLE, quality().CODE_SNAPSHOT_TABLE}
     read = {tables[edge["from"]] for edge in carried if edge["relation"] != VALIDATES and edge["from"] in tables}
     return checked - read
 
