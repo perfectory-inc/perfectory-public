@@ -37,8 +37,9 @@ use crate::silver_handoff_io::{
 use foundation_shared_kernel::settings::{self, setting};
 
 /// The source contract, embedded once: the collector lands the base by the same bytes.
-pub const CONTRACT_JSON: &str =
-    include_str!("../../../../infra/lakehouse/contracts/juso-electronic-map.contract.json");
+pub const CONTRACT_JSON: &str = include_str!(
+    "../../../../datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json"
+);
 /// The environment names of one export.
 pub const ENV_PREFIX: &str = "FOUNDATION_PLATFORM_JUSO_ELECTRONIC_MAP_BASE";
 const SUMMARY_SCHEMA_VERSION: &str =
