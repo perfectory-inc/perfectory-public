@@ -56,7 +56,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/definitions/parcel-public-auction.definition.json",
+        "platforms/foundation-platform/datasets/by_pnu/public-auction/dataset.definition.json",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
