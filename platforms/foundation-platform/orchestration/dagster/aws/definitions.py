@@ -288,6 +288,15 @@ def selected_tables_environment(lane, keys, selected):
                                                             if each.path[0] == "iceberg")}
 
 
+def subsets(lane, keys):
+    """Whether Dagster may ask a lane for some of its assets (the contract's selects_tables_reason): a lane of tables
+    only when its command reads the selection (selects_tables) or it is cut into slices; a lane of other assets as
+    before."""
+    if "slices" in lane or lane.get("selects_tables", False):
+        return True
+    return not any(each.path[0] == "iceberg" for each in keys)
+
+
 def finished_keys(keys, selected, report):
     """The tables a run materializes: those Dagster selected, and of them the ones the command says it finished when it
     names them (`tables` in its outcome's summary: a family run stopped at its time limit, W121g), and of a lane's
@@ -797,7 +806,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  metadata={check["field"]: int((summary or {}).get(check["field"], 0))})
                 for name, check in summary_checks.items()]
 
-    @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=True,
+    @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=subsets(lane, keys),
                  retry_policy=step_retry_policy(platform),
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps_of(each),
                                   description=collect_lane.description(job_id, lane, job_list),
@@ -1271,9 +1280,9 @@ def spent_before(instance, loads, image, max_retries):
 
 def release_sensor(loads, platform):
     """Asks again, once per release, for each load's tables stopped on a spent budget in a run of an earlier release
-    (SPENT); `loads` is {job_id: (its tables, its job)}. Dagster keeps a sensor's run keys, so a release asks a table
+    (SPENT); `loads` is {job_id: (its tables, its job, whether it runs some of them alone: subsets)}. Dagster keeps a sensor's run keys, so a release asks a table
     once: a run of it that fails again spends the budget again and waits for the next release, its inputs or its code."""
-    @sensor(name=RELEASE_SENSOR, jobs=[job for _, job in loads.values()], default_status=DefaultSensorStatus.RUNNING,
+    @sensor(name=RELEASE_SENSOR, jobs=[job for _, job, _ in loads.values()], default_status=DefaultSensorStatus.RUNNING,
             minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
             description="Asks again, once per release, for a load's tables stopped on a spent retry budget in a run of "
                         "an earlier release.")
@@ -1282,10 +1291,11 @@ def release_sensor(loads, platform):
         if not image:
             yield SkipReason(f"no {CURRENT_IMAGE_ENV} here: no release to compare")
             return
-        stopped = spent_before(context.instance, {job_id: keys for job_id, (keys, _) in loads.items()}, image,
+        stopped = spent_before(context.instance, {job_id: keys for job_id, (keys, _, _) in loads.items()}, image,
                                collect_lane.step_retry(platform)["max_retries"])
         for job_id, keys in sorted(stopped.items()):
-            yield RunRequest(run_key=f"{job_id}@{image}", job_name=loads[job_id][1].name, asset_selection=keys)
+            every, job, alone = loads[job_id]
+            yield RunRequest(run_key=f"{job_id}@{image}", job_name=job.name, asset_selection=keys if alone else every)
     return ask
 
 
@@ -1439,7 +1449,8 @@ def definitions():
         sensors.append(lane_sensor)
         jobs.append(job)
         if collect_lane.started_by_inputs(lane):
-            loads[job_id] = (lane_keys(job_id, lane, declaration), job)
+            keys = lane_keys(job_id, lane, declaration)
+            loads[job_id] = (keys, job, subsets(lane, keys))
         if "files" in lane:
             files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
             assets.append(files)
