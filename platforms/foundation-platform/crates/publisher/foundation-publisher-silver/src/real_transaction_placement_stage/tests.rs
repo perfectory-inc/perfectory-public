@@ -490,6 +490,44 @@ fn a_main_building_whose_floor_area_is_the_deal_s_links_the_parcel_it_stands_on(
 }
 
 #[test]
+fn the_training_s_pairs_are_the_pairs_the_scoring_compares() -> anyhow::Result<()> {
+    // Root ADR-0662 §5: the export a model is trained on is the scoring's own pairs, one row per
+    // (deal, candidate) with both sides' columns, so training and scoring never disagree on them.
+    let (first, second) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (first.clone(), "공장용지", 800.0),
+        (second.clone(), "공장용지", 500.0),
+    ];
+    let connection = inputs(&deals, &[], &[first.clone(), second.clone()], &land, &[])?;
+    candidates_from(
+        &connection,
+        &inference(true),
+        "code_changes",
+        "code_names",
+        "code_current_read",
+    )?;
+    connection.execute_batch("CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all;")?;
+    let pairs: Vec<(String, String, f64, f64)> = connection
+        .prepare(&format!(
+            "SELECT dataset_slug, lots[1], area_l, area_r FROM ({}) ORDER BY 2",
+            pairs_sql()
+        ))?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        pairs,
+        [
+            (INDUSTRIAL.to_owned(), first, 800.0, 800.0),
+            (INDUSTRIAL.to_owned(), second, 800.0, 500.0)
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_register_ahead_of_the_served_edition_is_read_on_the_served_parcels() -> anyhow::Result<()> {
     // 가동 (OLD) became 신구 가동 (NEW), and the land and ownership registers moved to the new code
     // while the served parcels still carry the old one (전남광주통합특별시, 2026-11): the masked deal

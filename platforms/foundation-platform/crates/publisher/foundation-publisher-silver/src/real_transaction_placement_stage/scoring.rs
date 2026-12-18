@@ -467,19 +467,11 @@ fn band_sql(bands: &[Band], what: fn(&Band) -> f64) -> String {
     sql
 }
 
-/// One dataset's scored rows, as one `SELECT` over `masked` (that dataset's deals) and
-/// `score_candidates`: a row per (deal, parcel), the candidate of the higher probability where two
-/// name one parcel: `row_id`, `pnu`, `place_lots` (a bundle's parcels, else NULL),
-/// `place_identity_grade`, `place_tier`, `place_accuracy`, `place_area_as_of`, `place_zone_as_of`, `_p`.
-#[must_use]
-pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
-    let weight = model
-        .comparisons
-        .iter()
-        .map(|levels| comparison_sql(levels))
-        .collect::<Vec<_>>()
-        .join("\n       + ");
-    let q = scoring.prior_in_block;
+/// Every (masked deal, candidate) pair the models compare, as the CTEs `l`, `binned` and `pairs`
+/// over `masked` and `score_candidates` (ending in a comma): one copy for the scoring
+/// ([`scored_sql`]) and the training's export ([`pairs_sql`]), so the pairs a model is trained on are
+/// the pairs it scores.
+fn pairs_ctes() -> String {
     format!(
         "WITH l AS (
   SELECT row_id, legal_dong_code AS dong, CASE WHEN lot_mountain THEN '2' ELSE '1' END AS mtn, lot_low, lot_high,
@@ -499,7 +491,35 @@ pairs AS (
   FROM binned b JOIN score_candidates c
     ON c.dong = b.dong AND c.mtn = b.mtn AND c._bin = b._bin AND c.bon >= b.lot_low AND c.bon_max <= b.lot_high
    AND c.valid_from <= b.deal_date_l AND b.deal_date_l < c.valid_to
-),
+),"
+    )
+}
+
+/// The pairs [`pairs_ctes`] gives, as one `SELECT` with the deal's dataset (root ADR-0662 §5: the
+/// training reads them, never a candidate SQL of its own).
+#[must_use]
+pub fn pairs_sql() -> String {
+    format!(
+        "{}\nSELECT m.dataset_slug, p.* FROM pairs p JOIN masked m USING (row_id)",
+        pairs_ctes().trim_end().trim_end_matches(',')
+    )
+}
+
+/// One dataset's scored rows, as one `SELECT` over `masked` (that dataset's deals) and
+/// `score_candidates`: a row per (deal, parcel), the candidate of the higher probability where two
+/// name one parcel: `row_id`, `pnu`, `place_lots` (a bundle's parcels, else NULL),
+/// `place_identity_grade`, `place_tier`, `place_accuracy`, `place_area_as_of`, `place_zone_as_of`, `_p`.
+#[must_use]
+pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
+    let weight = model
+        .comparisons
+        .iter()
+        .map(|levels| comparison_sql(levels))
+        .collect::<Vec<_>>()
+        .join("\n       + ");
+    let q = scoring.prior_in_block;
+    format!(
+        "{pairs}
 weighed AS (
   SELECT row_id, candidate, lots, area_as_of, zone_as_of,
        {weight} AS _w
@@ -536,6 +556,7 @@ QUALIFY row_number() OVER (PARTITION BY row_id, pnu ORDER BY _p DESC, candidate)
         bar = scoring.precision_bar,
         listed = scoring.candidate_floor,
         most = scoring.max_candidates,
+        pairs = pairs_ctes(),
         accuracy = band_sql(&model.bands, |b| b.precision),
         wilson = band_sql(&model.bands, |b| b.wilson_low),
     )

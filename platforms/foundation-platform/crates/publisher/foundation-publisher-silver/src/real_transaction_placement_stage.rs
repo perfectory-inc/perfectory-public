@@ -92,7 +92,7 @@ pub const MASKED_SQL: &str = include_str!("real_transaction_placement_stage/mask
 pub const LOT_BIN: u32 = 10;
 
 mod scoring;
-pub use scoring::{scoring, Scoring, CANDIDATE, LINKED, SCORED_GRADE};
+pub use scoring::{pairs_sql, scoring, Scoring, CANDIDATE, LINKED, SCORED_GRADE};
 
 /// `placed.sql`: every deal with the PNU it is placed on.
 pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/placed.sql");
@@ -283,6 +283,35 @@ pub fn place(
     )
 }
 
+/// The deals and their candidates as [`place`] scores them, without scoring them.
+///
+/// Leaves `masked_all` (every masked deal) and `score_candidates` (with the `score_*` tables they
+/// are built from) and returns the contract's scoring. The training's export reads the pairs of these
+/// ([`pairs_sql`]), so a model is trained on the candidates it scores (root ADR-0662 §5).
+///
+/// # Errors
+/// As [`place`].
+pub fn candidates_from(
+    connection: &duckdb::Connection,
+    inference: &Value,
+    code_changes: &str,
+    code_names: &str,
+    code_current: &str,
+) -> anyhow::Result<Scoring> {
+    let (remap, ambiguous) =
+        crosswalk_tables_from(connection, code_changes, code_names, code_current)?;
+    address_code_table_from(connection, code_names, &remap, &ambiguous)?;
+    for register in REGISTERS {
+        connection.execute_batch(&REGISTERS_SQL.replace("@table@", register))?;
+    }
+    connection.execute_batch(DEALS_SQL)?;
+    connection.execute_batch(RESOLVE_SQL)?;
+    connection.execute_batch(MASKED_SQL)?;
+    let scoring = scoring(inference)?;
+    connection.execute_batch(&scoring::candidates_sql(&scoring))?;
+    Ok(scoring)
+}
+
 /// [`place`] with the code tables under the names given.
 ///
 /// The code change table, the code snapshot and the codes' resolution: the shared
@@ -297,17 +326,13 @@ pub fn place_from(
     code_names: &str,
     code_current: &str,
 ) -> anyhow::Result<PlacementCounts> {
-    let (remap, ambiguous) =
-        crosswalk_tables_from(connection, code_changes, code_names, code_current)?;
-    address_code_table_from(connection, code_names, &remap, &ambiguous)?;
-    for register in REGISTERS {
-        connection.execute_batch(&REGISTERS_SQL.replace("@table@", register))?;
-    }
-    connection.execute_batch(DEALS_SQL)?;
-    connection.execute_batch(RESOLVE_SQL)?;
-    connection.execute_batch(MASKED_SQL)?;
-    let scoring = scoring(inference)?;
-    connection.execute_batch(&scoring::candidates_sql(&scoring))?;
+    let scoring = candidates_from(
+        connection,
+        inference,
+        code_changes,
+        code_names,
+        code_current,
+    )?;
     connection.execute_batch(INFERRED_SQL)?;
     for (dataset, model) in &scoring.models {
         connection.execute_batch(&format!(
