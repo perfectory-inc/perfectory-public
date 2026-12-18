@@ -311,6 +311,31 @@ fn a_masked_lot_is_linked_to_the_parcel_its_weights_single_out() -> anyhow::Resu
 }
 
 #[test]
+fn a_parcel_whose_history_rows_overlap_is_one_candidate_on_the_deal_day() -> anyhow::Result<()> {
+    // Root ADR-0662: the 토지이동이력 leaves an older row open (no erased_at) after a newer one. The
+    // newer row's moved_at ends the older, so 300 is one candidate on the deal day, not two that
+    // split its probability in half and leave the deal a candidate.
+    let (pick, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 301, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (pick.clone(), "공장용지", 800.0),
+        (other.clone(), "공장용지", 900.0),
+    ];
+    let ownership = [(pick.clone(), "2098-05-01", "소유권이전")];
+    let connection = inputs(&deals, &[], &[pick.clone(), other], &land, &ownership)?;
+    connection.execute_batch(&format!(
+        "INSERT INTO land_history VALUES ('{pick}', '공장용지', 800.0, '2090-01-01', NULL), \
+           ('{pick}', '공장용지', 800.0, '2095-01-01', NULL);"
+    ))?;
+    place(&connection, &inference(true))?;
+    assert_eq!(
+        scored(&connection)?,
+        [("m-1".to_owned(), pick, LINKED.to_owned(), 0.995, None)]
+    );
+    Ok(())
+}
+
+#[test]
 fn parcels_sold_together_are_one_bundle_and_no_deal_spreads_over_its_main_lot() -> anyhow::Result<()>
 {
     // 300 (500 m²) and 300-1 (300 m²) were sold on one day; their 800 m² is the deal's. The bundle is

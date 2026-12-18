@@ -295,7 +295,15 @@ SELECT v.pnu, v.land_category AS jimok, v.area_m2 AS area, v.valid_from, v.valid
        z.zone_name_1 AS zone, TRY_CAST(z.data_reference_date AS DATE) AS zone_as_of,
        coalesce(x.current_code, substr(v.pnu, 1, 10)) AS dong, substr(v.pnu, 11, 1) AS mtn,
        TRY_CAST(substr(v.pnu, 12, 4) AS INTEGER) AS bon
-FROM (SELECT * FROM hist UNION ALL BY NAME SELECT * FROM bare) v
+FROM (
+  -- One state at a time: a later row's moved_at ends the one before. The register's erased_at
+  -- leaves rows open beside each other, and a parcel counted twice halves its probability.
+  SELECT pnu, land_category, area_m2, valid_from, from_history,
+         least(valid_to, coalesce(lead(valid_from) OVER (PARTITION BY pnu ORDER BY valid_from),
+                                  DATE '9999-12-31')) AS valid_to
+  FROM (SELECT * FROM hist UNION ALL BY NAME SELECT * FROM bare)
+  QUALIFY row_number() OVER (PARTITION BY pnu, valid_from ORDER BY valid_to DESC, area_m2, land_category) = 1
+) v
 LEFT JOIN (SELECT pnu, any_value(zone_name_1) AS zone_name_1, max(data_reference_date) AS data_reference_date
            FROM land GROUP BY pnu) z ON z.pnu = v.pnu
 LEFT JOIN crosswalk x ON x.old_code = substr(v.pnu, 1, 10)
