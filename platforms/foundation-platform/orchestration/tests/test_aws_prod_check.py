@@ -5,7 +5,8 @@ read-only check of production runs as the check task, which only the launcher st
   at the check's size, in the private subnets with the check's security group and no public IP; the task's entry point
   is the runner, and every declared check is one of the runner's and the other way round;
 - the runner refuses a name or an argument it does not take, prints one redacted JSON line per row and a verdict, and
-  sends the webserver queries, and one mutation alone: launch-run's launch of a listed lane's run for one 시도;
+  sends the webserver queries, and the mutations of two checks alone: launch-run's launch of a listed lane's run, and
+  instigators' start or stop of a schedule or a sensor that can start a run;
 - the reader policy only reads, and the check task's role holds it and, of its own, only its catalog client; the role
   CI's private repository assumes holds exactly what its fixed layer's guard leaves it;
 - load-test (root ADR-0649) runs one execution segment of a declared scenario with k6 and prints its summary, and the
@@ -20,6 +21,7 @@ read-only check of production runs as the check task, which only the launcher st
 import io
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -386,6 +388,55 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _ = run(["asset-checks", json.dumps({"table": "silver.not_declared", "check": "c"})],
                       clients={"ecs": Ecs()}, urlopen=urlopen)
         self.assertEqual(code, 2)
+
+    def instigators(self, action):
+        sent = []
+        node = {"name": "__repository__", "location": {"name": "foundation-aws"},
+                "schedules": [{"name": "tiles_inputs", "defaultStatus": "RUNNING", "scheduleState": {"id": "s1", "status": "RUNNING"}}],
+                "sensors": [
+                    {"name": "lane_automation", "defaultStatus": "RUNNING", "targets": [], "sensorState": {"id": "a1", "status": "RUNNING"},
+                     "assetSelection": {"assetSelectionString": "iceberg/silver/x"}},
+                    {"name": "lane_release", "defaultStatus": "RUNNING", "targets": [{"pipelineName": "lane_job"}],
+                     "assetSelection": None, "sensorState": {"id": "r1", "status": "STOPPED"}},
+                    {"name": "alarm_on_check_failure", "defaultStatus": "RUNNING", "targets": [], "assetSelection": None,
+                     "sensorState": {"id": "x1", "status": "RUNNING"}}]}
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload)
+            if payload["query"] == prod_check.INSTIGATORS_QUERY:
+                return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [node]}}}).encode())
+            field = next(field for field, text in prod_check.INSTIGATOR_MUTATIONS.values() if text == payload["query"])
+            status = "STOPPED" if field.startswith("stop") else "RUNNING"
+            state = {"stopSensor": "instigationState", "startSensor": "sensorState"}.get(field, "scheduleState")
+            return Answer(json.dumps({"data": {field: {"__typename": "Ok", state: {"status": status}}}}).encode())
+
+        code, lines = run(["instigators", json.dumps({"action": action} if action else {})], clients={"ecs": Ecs()}, urlopen=urlopen)
+        return code, lines, sent[1:]
+
+    def test_instigators_stop_and_start_what_can_start_a_run_and_leave_the_rest(self):
+        # By nature, not by name: a schedule and a sensor with a target; the alarm, with none, is never listed or touched.
+        code, lines, mutations = self.instigators(None)
+        self.assertEqual((code, mutations), (0, []))
+        self.assertEqual([(line["kind"], line["name"]) for line in lines[:-1]],
+                         [("schedule", "tiles_inputs"), ("sensor", "lane_automation"), ("sensor", "lane_release")])
+        code, lines, mutations = self.instigators("stop")
+        self.assertEqual(code, 0)
+        self.assertEqual([payload["variables"] for payload in mutations], [{"id": "s1"}, {"id": "a1"}])
+        self.assertEqual({line["name"]: line["status"] for line in lines[:-1]},
+                         {"tiles_inputs": "STOPPED", "lane_automation": "STOPPED", "lane_release": "STOPPED"})
+        code, lines, mutations = self.instigators("start")
+        self.assertEqual([payload["variables"] for payload in mutations], [
+            {"selector": {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "sensorName": "lane_release"}}])
+        self.assertEqual(lines[-1], {"check": "instigators", "ok": True, "rows": 3})
+        self.assertEqual(self.instigators("delete")[0], 2)
+        # Each text sends one mutation of its own kind, and the listing none.
+        self.assertNotRegex(prod_check.INSTIGATORS_QUERY.lower(), r"mutation|subscription")
+        for (kind, action), (field, text) in prod_check.INSTIGATOR_MUTATIONS.items():
+            self.assertEqual(len(re.findall(r"\bmutation\b", text)), 1)
+            self.assertIn(f"{field}(", text)
+            self.assertIn(action, field.lower().replace("stoprunning", "stop"))
+            self.assertIn(kind, field.lower())
 
     def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None):
         sent = []
