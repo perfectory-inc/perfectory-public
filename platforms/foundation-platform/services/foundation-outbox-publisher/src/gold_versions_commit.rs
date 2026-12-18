@@ -546,18 +546,19 @@ const EMPTY_SECTION_VALUES: &str = "'[]', '{}', 'null', ''";
 /// The whole range, beside its 시도.
 const WHOLE: &str = "all";
 
-/// The coverage bound: the share a section's PNU count may fall by, and the 시도 size below which
-/// a 시도 is judged only inside the whole.
+/// The coverage bound: the share a section's PNU count may fall by, and how many standard
+/// deviations of a region's own count are noise (root ADR-0272 addendum 2026-12-18).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CoverageBound {
     pub max_drop_fraction: f64,
-    pub min_region_pnus: u64,
+    pub noise_sigmas: f64,
 }
 
 fn coverage_bound() -> anyhow::Result<CoverageBound> {
     Ok(CoverageBound {
         max_drop_fraction: acceptance_gates::threshold(COVERAGE_GATE, "section_share_drop")?.value,
-        min_region_pnus: acceptance_gates::count(COVERAGE_GATE, "min_region_pnus")?,
+        // One count of noise for every gate: the parcel resolution gate's (root ADR-0272 addendum).
+        noise_sigmas: acceptance_gates::argument("parcel_source_resolution", "noise_sigmas")?,
     })
 }
 
@@ -638,20 +639,18 @@ pub(crate) fn coverage_breaches(
     let (before, after) = (regrouped(served, &regions), regrouped(built, &regions));
     let mut found = Vec::new();
     for ((section, region), present) in &before {
-        // Spark judged the whole table always; here the whole is only the recomputed range, so a
-        // range too small for a share to mean anything is not judged either (a partial run of a few
-        // PNUs may lose some of them by right).
-        if *present < bound.min_region_pnus {
-            continue;
-        }
         let now = after
             .get(&(section.clone(), region.clone()))
             .copied()
             .unwrap_or(0);
         // PNU counts are far below 2^52, so the floats are exact.
         #[allow(clippy::cast_precision_loss)]
-        let fell = (now as f64) < (*present as f64) * (1.0 - bound.max_drop_fraction);
-        if *present > 0 && fell {
+        let (present_f, now_f) = (*present as f64, now as f64);
+        // A region's count moves by chance about its square root, so a small region (or a partial
+        // run of a few PNUs) is held to that noise and a large one to the share.
+        let allowed =
+            (present_f * bound.max_drop_fraction).max(bound.noise_sigmas * present_f.sqrt());
+        if present_f - now_f > allowed {
             let place = if region == WHOLE {
                 "the whole recomputed range".to_owned()
             } else {
@@ -744,8 +743,8 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
             (
                 "bound".to_owned(),
                 json!(format!(
-                    "section_share_drop <= {}, judged from {} PNUs a region",
-                    bound.max_drop_fraction, bound.min_region_pnus
+                    "a region may lose max(section_share_drop {} of its PNUs, {} sqrt of them)",
+                    bound.max_drop_fraction, bound.noise_sigmas
                 )),
             ),
         ],
@@ -753,7 +752,7 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
     ensure!(
         found.is_empty(),
         "{}: section coverage fell by more than {:.0}% against the head \
-         (the acceptance gate served_section_coverage): {}; nothing was appended",
+         and its noise (the acceptance gate served_section_coverage): {}; nothing was appended",
         commit.table,
         bound.max_drop_fraction * 100.0,
         found.join("; ")

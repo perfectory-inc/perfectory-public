@@ -370,7 +370,7 @@
       "engine": "foundation",
       "dimension": "coverage",
       "severity": "error",
-      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the PNU's first two digits), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A 시도 whose served count is below min_region_pnus is judged only inside the whole table; 시도 codes a pair in silver.legal_dong_code_change joins are compared as one region. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are the placed Silver current set as of the build, so a round that closed leaves by rule, and they are held to that set itself (kind_versions_stage input_pnus_check, root ADR-0272 addendum).",
+      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the PNU's first two digits), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A region may lose the larger of this share and noise_sigmas (the parcel_source_resolution gate's) square roots of its own served count, so a small 시도 is held to its own noise and one emptied is refused (root ADR-0272 addendum 2026-12-18); 시도 codes a pair in silver.legal_dong_code_change joins are compared as one region. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are the placed Silver current set as of the build, so a round that closed leaves by rule, and they are held to that set itself (kind_versions_stage input_pnus_check, root ADR-0272 addendum).",
       "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
       "authoritativeDefinitions": [
         {
@@ -408,14 +408,7 @@
             "measure": "how far a section's share (a panel) or count (a kind table) of PNUs fell, as a share of the served snapshot's",
             "mustBeLessOrEqualTo": 0.05,
             "unit": "share",
-            "reason": "Measured 2026-10-17 on gold.parcel_panel (Trino, read-only): between the served snapshots of 10-14 and today no section of any 시도 fell by more than 1.3% (land rights of 시도 28; the transfer history of 시도 41 grew 11% as the 10-14 build had missed it). The 10-16 morning snapshot, rows unchanged at 39,861,511, had the forest ledger, transfer history and land rights of 시도 29 and 46 at 0 and lost 21-22% of 시도 28's forest ledger and land rights; 5% leaves four times the measured drift and refuses every one of those. Below 1,000 PNUs (land rights of 시도 36: 865) one refresh can move a share by more than 5%, so such a 시도 counts only in the whole table."
-          }
-        },
-        "arguments": {
-          "min_region_pnus": {
-            "value": 1000,
-            "unit": "PNUs",
-            "reason": "Measured 2026-10-17 on gold.parcel_panel: below 1,000 PNUs (land rights of 시도 36: 865) one refresh can move a share by more than 5%, so such a 시도 counts only in the whole table."
+            "reason": "Measured 2026-10-17 on gold.parcel_panel (Trino, read-only): between the served snapshots of 10-14 and today no section of any 시도 fell by more than 1.3% (land rights of 시도 28; the transfer history of 시도 41 grew 11% as the 10-14 build had missed it). The 10-16 morning snapshot, rows unchanged at 39,861,511, had the forest ledger, transfer history and land rights of 시도 29 and 46 at 0 and lost 21-22% of 시도 28's forest ledger and land rights; 5% leaves four times the measured drift and refuses every one of those. A small 시도 (land rights of 시도 36: 865) can move by more than 5% in one refresh; there the region's own noise bound is wider than the share and holds instead."
           }
         }
       }

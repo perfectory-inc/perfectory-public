@@ -435,7 +435,7 @@ fn coverage(counts: &[(&str, u64)]) -> Coverage {
 
 const BOUND: CoverageBound = CoverageBound {
     max_drop_fraction: 0.05,
-    min_region_pnus: 1000,
+    noise_sigmas: 4.0,
 };
 
 #[test]
@@ -450,10 +450,19 @@ fn a_build_that_empties_one_sido_is_refused_though_the_whole_holds() {
 }
 
 #[test]
-fn a_small_sido_is_judged_only_inside_the_whole() {
+fn a_small_sido_is_held_to_its_own_noise_not_skipped() {
+    // 900 PNUs: 4 sqrt(900) = 120 may go by chance, a 시도 emptied may not.
     let served = coverage(&[("11", 50_000), ("36", 900)]);
-    let built = coverage(&[("11", 50_000), ("36", 0)]);
-    assert!(coverage_breaches(&served, &built, &[], BOUND).is_empty());
+    let drifted = coverage(&[("11", 50_000), ("36", 800)]);
+    assert!(coverage_breaches(&served, &drifted, &[], BOUND).is_empty());
+    let emptied = coverage(&[("11", 50_000), ("36", 0)]);
+    assert_eq!(
+        coverage_breaches(&served, &emptied, &[], BOUND),
+        vec!["x_json in 시도 36: 900 -> 0 PNUs".to_owned()]
+    );
+    // A partial run of a few PNUs may lose them all: 10 is within 4 sqrt(10).
+    let few = coverage(&[("36", 10)]);
+    assert!(coverage_breaches(&few, &coverage(&[]), &[], BOUND).is_empty());
 }
 
 #[test]

@@ -121,16 +121,6 @@ pub fn threshold_for(gate: &str, key: &str) -> anyhow::Result<Bound> {
     threshold(gate, default)
 }
 
-/// The argument `name` of the gate `gate` as a count: a whole, non-negative number (a minimum sample).
-///
-/// # Errors
-/// The list does not declare the gate or the argument, or its value is not a whole non-negative number.
-pub fn count(gate: &str, name: &str) -> anyhow::Result<u64> {
-    named(gate, "arguments", name)?["value"]
-        .as_u64()
-        .with_context(|| format!("acceptance-gates.contract.json: {gate}.{name} is not a count"))
-}
-
 /// The argument `name` of the gate `gate`: a parameter of its measure (a floor, a minimum sample).
 ///
 /// # Errors
@@ -266,7 +256,6 @@ mod tests {
             threshold("gold_row_loss", default)?
         );
         assert!(threshold_for("gold_unit_price_history_shrink", "gold.no_such_table").is_err());
-        assert!(count("served_section_coverage", "min_region_pnus")? > 0);
         Ok(())
     }
 
