@@ -85,6 +85,8 @@ pub struct IndustrialComplexCatalogRow {
     pub status_raw: Option<String>,
     /// The source's words for `lot_sales_status`, trimmed.
     pub lot_sales_status_raw: Option<String>,
+    /// ILIS's level of the complex in its tree: a count of complexes counts 0 or none only.
+    pub hierarchy_level: Option<i16>,
 }
 
 /// Input for writing source-side industrial-complex rows into Catalog.
@@ -245,6 +247,7 @@ fn catalog_row_to_upsert_command(
         kind_raw: row.kind_raw.clone(),
         status_raw: row.status_raw.clone(),
         lot_sales_status_raw: row.lot_sales_status_raw.clone(),
+        hierarchy_level: row.hierarchy_level,
     })
 }
 
@@ -286,6 +289,7 @@ mod tests {
             kind_raw: None,
             status_raw: None,
             lot_sales_status_raw: None,
+            hierarchy_level: None,
         }
     }
 

@@ -276,6 +276,7 @@ async fn upsert_by_official_code_allows_multiple_complexes_in_same_bjdong() {
                 kind_raw: None,
                 status_raw: None,
                 lot_sales_status_raw: None,
+                hierarchy_level: None,
             },
             UpsertIndustrialComplexCommand {
                 official_complex_code: second_official_code,
@@ -306,6 +307,7 @@ async fn upsert_by_official_code_allows_multiple_complexes_in_same_bjdong() {
                 kind_raw: None,
                 status_raw: None,
                 lot_sales_status_raw: None,
+                hierarchy_level: None,
             },
         ])
         .await
@@ -470,6 +472,7 @@ async fn upsert_by_official_code_round_trips_every_sourced_column() {
             kind_raw: None,
             status_raw: None,
             lot_sales_status_raw: None,
+            hierarchy_level: None,
             ..sourced
         }])
         .await
@@ -602,6 +605,7 @@ fn fully_sourced_command(official_complex_code: String) -> UpsertIndustrialCompl
         kind_raw: Some("농공".to_owned()),
         status_raw: Some("조성완료".to_owned()),
         lot_sales_status_raw: Some("분양중".to_owned()),
+        hierarchy_level: None,
     }
 }
 
@@ -640,6 +644,7 @@ const fn identity_only_command() -> UpsertIndustrialComplexCommand {
         kind_raw: None,
         status_raw: None,
         lot_sales_status_raw: None,
+        hierarchy_level: None,
     }
 }
 
@@ -721,4 +726,37 @@ fn random_primary_bjdong_code() -> String {
     let uid = Uuid::new_v4().simple().to_string();
     let digits: String = uid.chars().filter(char::is_ascii_digit).take(10).collect();
     format!("{digits:0<10}")[..10].to_owned()
+}
+
+/// The 시도 facet counts a complex once: ILIS's part of a complex (level 1) is not counted beside
+/// it, and a complex with no stated level counts. The reserved 시도 `97` keeps other rows out.
+#[tokio::test]
+#[ignore = "live:postgres: requires local docker stack — `cargo test -- --ignored` to run"]
+async fn the_sido_facet_counts_a_complex_and_not_its_parts() {
+    let pool = pool().await;
+    let repo = PgCatalogRepository::new(pool.clone());
+    let uow = PgCatalogUnitOfWork::new(pool.clone());
+    let command = |level: Option<i16>| UpsertIndustrialComplexCommand {
+        official_complex_code: format!("IC-{}", Uuid::new_v4().simple()),
+        name: "E2E facet complex".to_owned(),
+        area_m2: 1_000,
+        sido_code: Some("97".to_owned()),
+        hierarchy_level: level,
+        ..identity_only_command()
+    };
+
+    let outcomes = uow
+        .upsert_complexes_by_official_code(&[command(Some(0)), command(Some(1)), command(None)])
+        .await
+        .expect("upsert a complex, its part and a complex with no level");
+    let facet = repo.complex_sido_facet().await.expect("facet");
+    let ours = facet
+        .iter()
+        .find(|entry| entry.sido_code == "97")
+        .expect("the reserved 시도 is in the facet");
+    assert_eq!(ours.complex_count, 2);
+
+    for outcome in outcomes {
+        cleanup_by_complex_id(&pool, outcome.complex.id).await;
+    }
 }

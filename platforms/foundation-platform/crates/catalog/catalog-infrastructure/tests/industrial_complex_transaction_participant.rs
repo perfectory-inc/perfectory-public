@@ -365,6 +365,7 @@ async fn a_reloaded_archived_code_refreshes_the_archived_row() -> TestResult {
                 kind_raw: None,
                 status_raw: None,
                 lot_sales_status_raw: None,
+                hierarchy_level: None,
             }])
             .await;
 
