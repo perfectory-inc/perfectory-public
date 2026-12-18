@@ -1018,17 +1018,6 @@
         ]
       },
       {
-        "name": "roadmap-owns-recorded-debt-self-test",
-        "paths": []
-      },
-      {
-        "name": "roadmap-owns-recorded-debt",
-        "paths": [
-          "docs/roadmap/**",
-          "**/adr/*.md"
-        ]
-      },
-      {
         "name": "public-tree-snapshot-self-test",
         "paths": [
           "scripts/ci/**",

@@ -160,8 +160,6 @@ scripts/guard/region-code-pairs-have-one-home.sh,12,true,ci,xtask,Guard run by m
 scripts/guard/repository-identity-capture-self-test.sh,94,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI
 scripts/guard/repository-identity-ci.sh,27,true,ci,xtask,Guard run by monorepo-guard.sh via CI (tools/ci/change-scope.json)
 scripts/guard/repository-identity-policy-self-test.sh,300,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI
-scripts/guard/roadmap-owns-recorded-debt-self-test.sh,125,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI
-scripts/guard/roadmap-owns-recorded-debt.sh,12,true,ci,xtask,Guard run by monorepo-guard.sh via CI (tools/ci/change-scope.json)
 scripts/guard/runtime-secrets-contract-self-test.sh,70,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI
 scripts/guard/runtime-secrets-contract.sh,20,false,ci,keep,Guard run by monorepo-guard.sh via CI (tools/ci/change-scope.json)
 scripts/guard/safe-git-transport-self-test.sh,211,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI

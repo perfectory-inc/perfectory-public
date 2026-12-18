@@ -1,0 +1,35 @@
+# An ADR records a decision; the work it leaves is a roadmap item (docs/roadmap/production-readiness.md is the one
+# task list). Sixteen accepted ADRs (0010-0024, 0113) grew a `남은 부채` section before that rule; they are immutable,
+# so they stay and the roadmap's table of them links each one. No other document starts such a section.
+#
+# Prevents: 2026-08, eight ADRs held thirty-seven debt items the roadmap never mentioned, so "what is left" missed
+# them. Until 2026-12-18 a Python guard (roadmap-owns-recorded-debt) required the roadmap to link every ADR with the
+# heading; the set is closed now, so refusing a new heading is the whole rule (SSOT item 26).
+rules:
+  - id: debt-lives-in-the-roadmap
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A `남은 부채` section in a document: an ADR records the decision, and the work it leaves goes to
+      docs/roadmap/production-readiness.md (tools/semgrep/rules/debt-lives-in-the-roadmap.yml).
+    paths:
+      include:
+        - "*.md"
+      exclude:
+        - "/docs/adr/0010-live-resource-test-lanes.md"
+        - "/docs/adr/0011-test-execution-set-completeness.md"
+        - "/docs/adr/0012-verification-results-must-mean-what-they-say.md"
+        - "/docs/adr/0013-release-uniqueness-admits-both-source-kinds.md"
+        - "/docs/adr/0014-serving-generation-tracks-one-unit-source-selection.md"
+        - "/docs/adr/0015-one-idempotency-ledger-for-keyed-catalog-mutations.md"
+        - "/docs/adr/0016-a-postgis-projection-load-is-a-fact-with-an-identity.md"
+        - "/docs/adr/0017-a-data-revision-belongs-to-the-unit-it-revises.md"
+        - "/docs/adr/0018-a-vocabulary-written-in-two-languages-is-compared.md"
+        - "/docs/adr/0019-membership-is-a-dated-fact-not-a-column.md"
+        - "/docs/adr/0020-geometry-is-not-evidence-for-a-fact.md"
+        - "/docs/adr/0021-an-unread-surface-is-deleted-not-migrated.md"
+        - "/docs/adr/0022-current-means-today-and-one-view-says-so.md"
+        - "/docs/adr/0023-an-edit-is-a-row-in-the-ledger-not-only-in-the-row.md"
+        - "/docs/adr/0024-the-serving-projection-carries-only-what-the-tile-contract-names.md"
+        - "/docs/adr/0113-parcel-lineage-absorbs-reorganizations-and-gates-every-map-bake.md"
+    pattern-regex: (?m)^#{2,4}[ \t]*남은 부채(?:[ \t(].*)?$
