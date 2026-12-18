@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::*;
 use crate::kind_versions_stage::{ensure_no_commit_tables, read_for_test, KindVersionsStage};
+use crate::real_transaction_placement_stage::CANDIDATE;
 
 const EDITION: &str = "synthetic__parcel-209906";
 const P1: &str = "9999910100100010000";
@@ -16,21 +17,29 @@ const P2: &str = "9999910100100020000";
 const UNPLACED: &str = "9999910100100030000";
 
 /// A deal of a 실거래 document: dataset, contract date, cancelled, grade.
-fn deal(dataset: &str, date: &str, cancelled: bool, grade: &str) -> serde_json::Value {
+fn deal(
+    dataset: &str,
+    date: &str,
+    cancelled: bool,
+    grade: &str,
+    tier: Option<&str>,
+) -> serde_json::Value {
     json!({"dataset_slug": dataset, "deal_date": date, "cancelled": cancelled,
-           "place_identity_grade": grade})
+           "place_identity_grade": grade, "place_tier": tier})
 }
 
 fn load(connection: &Connection) -> anyhow::Result<()> {
     let industrial = "real_transaction_industrial_trade";
     let p1_deals = json!({"transactions": [
-        deal(industrial, "2099-05-03", false, "code_exact"),
-        deal(industrial, "2099-09-01", true, "code_exact"),
-        // A scored masked lot, linked or not, is not confirmed (root ADR-0662).
-        deal(industrial, "2099-11-01", false, SCORED_GRADE),
+        deal(industrial, "2099-05-03", false, "code_exact", None),
+        deal(industrial, "2099-09-01", true, "code_exact", None),
+        // A scored masked lot left a candidate is not confirmed (root ADR-0662).
+        deal(industrial, "2099-11-01", false, SCORED_GRADE, Some(CANDIDATE)),
     ]});
     let p2_deals = json!({"transactions": [
-        deal(industrial, "2099-06-01", false, SCORED_GRADE),
+        // A linked one is: its band reached the contract's bar.
+        deal(industrial, "2099-06-01", false, SCORED_GRADE, Some(LINKED)),
+        deal(industrial, "2099-08-01", false, SCORED_GRADE, Some(CANDIDATE)),
     ]});
     connection.execute_batch(&format!(
         r#"
@@ -116,8 +125,8 @@ fn each_attribute_is_read_from_its_gold_s_current_row() -> anyhow::Result<()> {
         rows,
         [
             // The newer profile; the lowest included zone; the uncancelled deal its code placed (the
-            // cancelled one, the 본번 group's and the unmeasured inferred one are not counted); the
-            // newer building row names a title.
+            // cancelled one and the scored candidate are not counted); the newer building row names
+            // a title.
             (
                 P1.to_owned(),
                 "P-ONE".to_owned(),
@@ -128,8 +137,8 @@ fn each_attribute_is_read_from_its_gold_s_current_row() -> anyhow::Result<()> {
                 Some("209905".to_owned()),
                 true,
             ),
-            // A name the 지목 table does not hold is null; no included zone, no price, no placed
-            // deal; its building row was removed.
+            // A name the 지목 table does not hold is null; no included zone, no price; the linked
+            // deal, not the later candidate; its building row was removed.
             (
                 P2.to_owned(),
                 "P-TWO".to_owned(),
@@ -137,7 +146,7 @@ fn each_attribute_is_read_from_its_gold_s_current_row() -> anyhow::Result<()> {
                 None,
                 None,
                 None,
-                None,
+                Some("209906".to_owned()),
                 false,
             ),
         ]
@@ -152,7 +161,8 @@ fn each_attribute_is_read_from_its_gold_s_current_row() -> anyhow::Result<()> {
 }
 
 #[test]
-fn only_a_deal_its_address_placed_is_confirmed() {
+fn a_deal_its_address_placed_or_the_scoring_linked_is_confirmed() {
     let sql = confirmed_deal_sql();
     assert!(sql.contains(&format!("'{SCORED_GRADE}'")), "{sql}");
+    assert!(sql.contains(&format!("'{LINKED}'")), "{sql}");
 }

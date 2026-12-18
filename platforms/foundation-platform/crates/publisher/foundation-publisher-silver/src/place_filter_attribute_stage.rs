@@ -11,7 +11,7 @@
 //! - `has_building`: the building profile names a title on the parcel (a row of unlinked units
 //!   alone is no building).
 //! - `last_trade_ym`: the newest contract month (`YYYYMM`) of the parcel's own 실거래 deals that
-//!   are not cancelled and that their address placed ([`confirmed_deal_sql`]).
+//!   are not cancelled and that their address placed or the scoring linked ([`confirmed_deal_sql`]).
 //!
 //! The shared driver cuts the table by 시도 and appends the parcels whose digest moved.
 
@@ -28,7 +28,7 @@ use crate::kind_versions_stage::{
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
-use crate::real_transaction_placement_stage::SCORED_GRADE;
+use crate::real_transaction_placement_stage::{LINKED, SCORED_GRADE};
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = GOLD_PLACE_FILTER_ATTRIBUTE.table_name;
@@ -130,18 +130,18 @@ fn jimok_sql(name: &str) -> anyhow::Result<String> {
     Ok(format!("CASE trim({name}) {} END", branches.join(" ")))
 }
 
-/// Whether a deal of a 실거래 document (`deal`, a struct of its `place_identity_grade`) is
-/// confirmed on its parcel: its address placed it.
+/// Whether a deal of a 실거래 document (`deal`, a struct of its `place_identity_grade` and
+/// `place_tier`) is confirmed on its parcel: its address placed it, or the scoring linked it.
 ///
-/// A masked lot is scored (root ADR-0662, [`SCORED_GRADE`]), and its row carries the accuracy its
-/// probability band measured; the 실거래 contract names no bar a scored deal counts as confirmed
-/// at, so no scored deal counts here.
-// shortcut: scored deals never count, until the 실거래 contract names a confirmation bar.
+/// A masked lot is scored (root ADR-0662, [`SCORED_GRADE`]); it is [`LINKED`] only when its
+/// probability band's measured accuracy (Wilson low end) reaches the 실거래 contract's
+/// `precision_bar`, so the bar is already in the tier and this reads no number.
 #[must_use]
 pub fn confirmed_deal_sql() -> String {
     format!(
-        "coalesce(deal.place_identity_grade <> {}, false)",
-        quoted(SCORED_GRADE)
+        "(coalesce(deal.place_identity_grade <> {}, false) OR coalesce(deal.place_tier = {}, false))",
+        quoted(SCORED_GRADE),
+        quoted(LINKED)
     )
 }
 
@@ -149,7 +149,7 @@ pub fn confirmed_deal_sql() -> String {
 fn last_trade_sql(document: &str) -> String {
     format!(
         "list_max(list_transform(list_filter(from_json(json_extract({document}, '$.transactions'), \
-         '[{{\"deal_date\":\"VARCHAR\",\"cancelled\":\"BOOLEAN\",\"place_identity_grade\":\"VARCHAR\"}}]'), \
+         '[{{\"deal_date\":\"VARCHAR\",\"cancelled\":\"BOOLEAN\",\"place_identity_grade\":\"VARCHAR\",\"place_tier\":\"VARCHAR\"}}]'), \
          lambda deal: deal.deal_date IS NOT NULL AND NOT coalesce(deal.cancelled, false) AND {}), \
          lambda deal: replace(left(deal.deal_date, 7), '-', '')))",
         confirmed_deal_sql()
