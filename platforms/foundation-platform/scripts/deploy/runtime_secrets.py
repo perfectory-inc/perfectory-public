@@ -606,7 +606,7 @@ def _kept_lines(path: Path, uid: int, gid: int) -> list[str] | None:
     """The lines of the group file `path`, or None when it is not an env file: not UTF-8, or a line
     ENV_LINE refuses. Such a file is first copied as it is beside itself (`<name>.unreadable-<UTC time>`,
     `uid`:`gid`, 0600, never overwritten), so `set` can write the group file fresh. 2026-11-10 a hand
-    `tee` left /etc/foundation-platform/juso.env non-UTF-8, and every `foundation-release.sh env-set juso`
+    `tee` left the juso group file non-UTF-8, and every `foundation-release.sh env-set juso`
     stopped on a UnicodeDecodeError that only a person with sudo could clear."""
     raw = path.read_bytes()
     try:

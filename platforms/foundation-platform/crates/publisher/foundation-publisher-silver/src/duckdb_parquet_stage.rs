@@ -853,8 +853,8 @@ impl LakehouseRead {
 /// The catalog settings a stage reads with: the read-only token when the environment holds one,
 /// the unit's own token otherwise.
 ///
-/// The fallback is for the ai-server units that load no read-only catalog token (it lives in the
-/// `operations-map` group of `config/runtime-secrets.contract.json`); there `DuckDB` still cannot
+/// The fallback is for the ai-server units that load no read-only catalog token (no group of
+/// `config/runtime-secrets.contract.json` they load holds one); there `DuckDB` still cannot
 /// write, for the catalog is attached `READ_ONLY` and the data files are read with the read-only
 /// pair. An AWS task holds the read-only token, because [`LakehouseRead::settings`] names it.
 ///

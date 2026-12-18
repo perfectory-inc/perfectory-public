@@ -43,8 +43,8 @@ pub struct AnalyticsConfig {
 
 impl AnalyticsConfig {
     /// The account and its read-only token (Account Analytics: Read), from the environment
-    /// variables the contract names (`by_pnu_section_packs.cloudflare_analytics`, set by the
-    /// unit's `EnvironmentFile`), both or neither.
+    /// variables the contract names (`by_pnu_section_packs.cloudflare_analytics`, set in the
+    /// run's environment), both or neither.
     ///
     /// # Errors
     /// Refuses one without the other.
@@ -70,8 +70,8 @@ impl AnalyticsConfig {
         }
     }
 
-    /// The analytics config a gate cannot judge without; refused, naming the file and the
-    /// variables, when they are not set.
+    /// The analytics config a gate cannot judge without; refused, naming the variables, when they
+    /// are not set.
     ///
     /// # Errors
     /// Refuses unset or half-set variables.
@@ -79,13 +79,9 @@ impl AnalyticsConfig {
         let names = &section_pack_policy()?.cloudflare_analytics;
         Self::from_env()?.with_context(|| {
             format!(
-                "refused: {purpose} reads Cloudflare Workers analytics and {} are not set. Run it \
-                 in a unit whose EnvironmentFile is {} (root:root 0600, a token scoped {}); that \
-                 file is missing or does not set them",
+                "refused: {purpose} reads Cloudflare Workers analytics and {} are not set. Set \
+                 them in the run's environment (a token scoped {})",
                 Self::names().unwrap_or_default(),
-                names
-                    .env_file()
-                    .unwrap_or("the runtime-secrets contract's cloudflare-analytics file"),
                 names.token_scope
             )
         })

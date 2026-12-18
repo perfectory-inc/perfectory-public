@@ -96,18 +96,14 @@ fn canary(lane: ByPnuLane) -> anyhow::Result<&'static CanaryPolicy> {
 /// The live hostname's zone, without which a step's 5xx cannot be counted.
 ///
 /// # Errors
-/// Refuses, naming the variable and the file, when it is not set.
+/// Refuses, naming the variable, when it is not set.
 pub fn required_zone() -> anyhow::Result<String> {
     let names = &section_pack_policy()?.cloudflare_analytics;
     settings::one(&names.zone_id_env)?.with_context(|| {
         format!(
             "refused: a canary step counts the live hostname's 5xx from zone analytics and {} is \
-             not set; add it to {} beside the token (scoped {})",
-            names.zone_id_env,
-            names
-                .env_file()
-                .unwrap_or("the runtime-secrets contract's cloudflare-analytics file"),
-            names.token_scope
+             not set; set it beside the token (scoped {})",
+            names.zone_id_env, names.token_scope
         )
     })
 }

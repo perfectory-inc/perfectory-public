@@ -2,7 +2,7 @@
 //!
 //! `juso-electronic-map.contract.json` is the wire format and the work: one URL
 //! (update.juso.go.kr/updateInfo.do), one approval key (`FOUNDATION_PLATFORM_JUSO_APP_KEY`, the
-//! runtime-secrets group `juso`), and the request codes (cntc_cd) whose files the 11 kinds are in.
+//! source secret `juso-app-key`), and the request codes (cntc_cd) whose files the 11 kinds are in.
 //! Each request code keeps a cursor, the next day to ask (`<code>/cursor.json` in the state
 //! directory). A run asks windows of at most ten days, oldest first, from the cursor to yesterday in
 //! KST, always naming the window (`req_dt`/`req_dt2`) so an ask can be repeated; it stops at the
@@ -1049,13 +1049,13 @@ pub async fn run() -> anyhow::Result<()> {
         write_json_file(
             &manifest_path,
             &json!({"schema_version": MANIFEST_SCHEMA, "collected_at_utc": now.to_rfc3339(), "inert": true,
-                    "reason": format!("{} is not set (runtime-secrets group juso)", contract.app_key_env),
+                    "reason": format!("{} is not set (source secret juso-app-key)", contract.app_key_env),
                     "files": [], "asked": [], "stops": {}}),
         )?;
         tracing::info!("juso electronic map collection is inert: no approval key");
         // `waiting`: the data flow map shows the job waiting, with this reason (root ADR-0260).
         foundation_publisher_core::pipes::not_ready(
-            "the juso approval key (runtime-secrets group juso)",
+            "the juso approval key (source secret juso-app-key)",
         );
         foundation_publisher_core::pipes::outcome("waiting", None);
         return Ok(());

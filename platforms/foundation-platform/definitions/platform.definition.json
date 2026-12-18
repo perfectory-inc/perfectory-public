@@ -374,7 +374,7 @@
           "api_token_env": "FOUNDATION_PLATFORM_ANALYTICS_READER_TOKEN",
           "zone_id_env": "FOUNDATION_PLATFORM_CLOUDFLARE_ZONE_ID",
           "token_scope": "Account > Account Analytics: Read (the account's Workers invocations) and Zone > Analytics: Read on the live hostname's zone (its HTTP responses by status)",
-          "reason": "the gate reads the preview Worker's CPU and cut-offs from Workers analytics, and a canary step also counts the live hostname's 5xx from zone analytics, because a Worker's own 503 is a success invocation in Workers analytics; Cloudflare's GraphQL Analytics API serves account datasets to Account Analytics and zone datasets to zone Analytics, so the canary needs both and its preflight runs both queries. The token is read only through the environment file config/runtime-secrets.contract.json names for these variables (group cloudflare-analytics, root:root 0600), never from the repository or a shell; the zone id is required beside it for a canary step"
+          "reason": "the gate reads the preview Worker's CPU and cut-offs from Workers analytics, and a canary step also counts the live hostname's 5xx from zone analytics, because a Worker's own 503 is a success invocation in Workers analytics; Cloudflare's GraphQL Analytics API serves account datasets to Account Analytics and zone datasets to zone Analytics, so the canary needs both and its preflight runs both queries. The token is read only from the run's environment, never from the repository or a shell; the zone id is required beside it for a canary step"
         },
         "read_path": {
           "whole_pack_max_bytes": 262144,

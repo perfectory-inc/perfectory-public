@@ -25,7 +25,7 @@
     "page_size": 10000
   },
   "openapi": {
-    "$comment": "The 표준데이터 OpenAPI (api.data.go.kr/openapi/tn_pubr_*), a cross-check only (root ADR-0453): when DATA_GO_KR_SERVICE_KEY (config/runtime-secrets.contract.json data-go-kr; never written here, into Bronze or a log) is set, a run that lands a new pass asks the file's operation for one row and records in the manifest whether the total it reports is the pass's row count. A missing key or the gateway's refusal (2026-11-04: SERVICE_KEY_IS_NOT_REGISTERED_ERROR, HTTP 403, for each of the three) is recorded and never fails the file. The answer is read like the Onbid collector's (header.resultCode 00 rows, 03 nothing).",
+    "$comment": "The 표준데이터 OpenAPI (api.data.go.kr/openapi/tn_pubr_*), a cross-check only (root ADR-0453): when DATA_GO_KR_SERVICE_KEY (config/aws-platform.contract.json source_secrets; never written here, into Bronze or a log) is set, a run that lands a new pass asks the file's operation for one row and records in the manifest whether the total it reports is the pass's row count. A missing key or the gateway's refusal (2026-11-04: SERVICE_KEY_IS_NOT_REGISTERED_ERROR, HTTP 403, for each of the three) is recorded and never fails the file. The answer is read like the Onbid collector's (header.resultCode 00 rows, 03 nothing).",
     "base_url": "https://api.data.go.kr/openapi",
     "query": {
       "type": "json"

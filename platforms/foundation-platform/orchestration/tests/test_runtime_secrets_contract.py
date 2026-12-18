@@ -135,7 +135,7 @@ class PlantedDefects(unittest.TestCase):
         text = unit.read_text(encoding="utf-8")
         unit.write_text(text.replace("EnvironmentFile=/etc/foundation-platform/recovery.env\n",
                                      "EnvironmentFile=/etc/foundation-platform/recovery.env\n"
-                                     "EnvironmentFile=/etc/foundation-platform/parcel-publication.env\n"), encoding="utf-8")
+                                     "EnvironmentFile=/etc/foundation-platform/vworld-live.env\n"), encoding="utf-8")
         self.assertIn(f"{READER_UNIT}: EnvironmentFile lines", self.findings())
         self.assertEqual(runtime_secrets.render(self.area), [READER_UNIT])
         self.assertEqual(self.findings(), "", "render writes the contract's lines back")
@@ -183,15 +183,6 @@ class PlantedDefects(unittest.TestCase):
         runbook = self.area / "docs/runbooks/vworld-parcel-editions.md"
         runbook.write_text(runbook.read_text(encoding="utf-8") + "\n/etc/foundation-platform/planted.env\n", encoding="utf-8")
         self.assertIn("/etc/foundation-platform/planted.env is not a group in", self.findings())
-
-    def test_the_parcel_publication_file_lives_in_the_contract(self):
-        """The manual parcel load's file was the one host file outside the contract (root ADR-0247)."""
-        runbook = self.area / "docs/runbooks/vworld-parcel-editions.md"
-        runbook.write_text(runbook.read_text(encoding="utf-8") + "\n/etc/foundation-platform/parcel-publication.env\n", encoding="utf-8")
-        contract = self.contract()
-        contract["groups"] = [g for g in contract["groups"] if g["name"] != "parcel-publication"]
-        self.write_contract(contract)
-        self.assertIn("/etc/foundation-platform/parcel-publication.env is not a group in", self.findings())
 
     def test_a_token_recorded_twice(self):
         contract = self.contract()
@@ -288,12 +279,6 @@ class TheHost(unittest.TestCase):
         self.reader.chmod(0o600)
         sweep = self.root / "etc/foundation-platform/source-sweep.env"
         sweep.write_text(f"{bucket}=planted-bucket\n{endpoint}=planted-endpoint\n", encoding="utf-8")
-        for group in ("parcel-publication", "operations-map"):
-            path = self.root / self.contract.groups[group].path.lstrip("/")
-            if path.is_file():
-                kept = [line for line in path.read_text(encoding="utf-8").splitlines(keepends=True)
-                        if not line.startswith((bucket, endpoint))]
-                path.write_text("".join(kept), encoding="utf-8")
         changed = runtime_secrets.fill(self.area, self.root)
         self.assertEqual(changed, [f"/etc/foundation-platform/lakehouse-reader.env: {name} filled"
                                    for name in sorted((bucket, endpoint))])
@@ -339,17 +324,14 @@ class TheHost(unittest.TestCase):
         self.assertTrue(runtime_secrets.not_a_setting("FOUNDATION_PLATFORM_SOME_DATABASE_URL", {}))
 
     def test_an_old_line_goes_when_its_value_is_under_another_held_name(self):
-        """The map's file held the reader token under the writer's old name (root ADR-0247 phase three)."""
-        operations_map = self.root / "etc/foundation-platform/operations-map.env"
+        """A file held a token under another token's old name (root ADR-0247 phase three: the operations map's file
+        held the catalog reader token under the writer's old name)."""
         old_catalog = OLD[CATALOG_WRITER]
-        operations_map.write_text(f"FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI=planted-uri\n{old_catalog}=planted-reader\n"
-                                  "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN=planted-reader\n", encoding="utf-8")
-        operations_map.chmod(0o640)
+        held = "".join(f"{name}=planted-{name}\n" for name in sorted(self.contract.groups["lakehouse-reader"].holds))
+        self.reader.write_text(f"{held}{old_catalog}=planted-{READER}\n", encoding="utf-8")
         self.assertEqual(runtime_secrets.rename(self.area, self.root),
-                         [f"/etc/foundation-platform/operations-map.env: {old_catalog} removed"])
-        self.assertEqual(operations_map.read_text(encoding="utf-8"),
-                         "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI=planted-uri\n"
-                         "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN=planted-reader\n")
+                         [f"/etc/foundation-platform/lakehouse-reader.env: {old_catalog} removed"])
+        self.assertEqual(self.reader.read_text(encoding="utf-8"), held)
 
     def test_an_old_line_whose_value_is_nowhere_else_is_kept_and_named(self):
         held = "".join(f"{name}=planted-secret-value\n" for name in sorted(self.contract.groups["lakehouse-reader"].holds))
@@ -404,15 +386,13 @@ class TheHost(unittest.TestCase):
             runtime_secrets.load(self.area)
 
     def test_set_writes_a_held_name_with_the_contracts_mode_and_prints_no_value(self):
-        operations_map = self.root / "etc/foundation-platform/operations-map.env"
-        self.assertFalse(operations_map.exists())
-        names = runtime_secrets.set_names(self.area, "operations-map",
-                                          self.source("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN=planted-reader\n"),
-                                          self.root)
-        self.assertEqual(names, ["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN"])
-        self.assertEqual(operations_map.read_text(encoding="utf-8"),
-                         "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN=planted-reader\n")
-        self.assertEqual(operations_map.stat().st_mode & 0o777, 0o640)
+        vworld = self.root / "etc/foundation-platform/vworld-live.env"
+        self.assertFalse(vworld.exists())
+        name = sorted(self.contract.groups["vworld-live"].holds)[0]
+        names = runtime_secrets.set_names(self.area, "vworld-live", self.source(f"{name}=planted-key\n"), self.root)
+        self.assertEqual(names, [name])
+        self.assertEqual(vworld.read_text(encoding="utf-8"), f"{name}=planted-key\n")
+        self.assertEqual(vworld.stat().st_mode & 0o777, 0o640)
 
     def test_set_replaces_that_names_lines_and_keeps_the_others(self):
         before = self.reader.read_text(encoding="utf-8").splitlines()
@@ -438,11 +418,11 @@ class TheHost(unittest.TestCase):
                 self.assertEqual(copy.stat().st_mode & 0o777, 0o600)
 
     def test_set_refuses_a_name_the_group_does_not_hold(self):
-        """The operations map never gets a write credential (root ADR-0247)."""
+        """A group never gets a credential it does not hold (root ADR-0247)."""
         writer = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN"
         with self.assertRaisesRegex(runtime_secrets.ContractError, writer):
-            runtime_secrets.set_names(self.area, "operations-map", self.source(f"{writer}=planted-writer\n"), self.root)
-        self.assertFalse((self.root / "etc/foundation-platform/operations-map.env").exists())
+            runtime_secrets.set_names(self.area, "vworld-live", self.source(f"{writer}=planted-writer\n"), self.root)
+        self.assertFalse((self.root / "etc/foundation-platform/vworld-live.env").exists())
 
     def test_set_refuses_a_source_that_is_not_name_value_lines(self):
         for text in ("export X\n", f"{READER}=a\n{READER}=b\n", "\n"):
@@ -450,7 +430,7 @@ class TheHost(unittest.TestCase):
                 runtime_secrets.set_names(self.area, "lakehouse-reader", self.source(text), self.root)
 
     def test_an_optional_file_may_be_absent(self):
-        self.assertFalse((self.root / "etc/foundation-platform/by-pnu-bake.env").exists())
+        self.assertFalse((self.root / "etc/foundation-platform/vworld-live.env").exists())
         self.assertEqual(self.findings(), [])
 
 
@@ -463,17 +443,17 @@ class TheCommandLine(unittest.TestCase):
         with mock.patch.object(runtime_secrets, "AREA", pathlib.Path("/area")):
             self.assertEqual(runtime_secrets.main(["--area", str(AREA), "names", READER_UNIT]), 0)
 
-    def test_a_run_gets_its_systemd_run_properties_from_the_contract(self):
+    def test_a_consumer_gets_its_systemd_run_properties_from_the_contract(self):
         contract = runtime_secrets.load(AREA)
         expected = " ".join(f"-p EnvironmentFile={line}"
-                            for line in runtime_secrets.rendered_lines(contract, contract.consumer("section-pack-latency-probe")))
+                            for line in runtime_secrets.rendered_lines(contract, contract.consumer(READER_UNIT)))
         self.assertTrue(expected)
         import contextlib  # noqa: PLC0415
         import io  # noqa: PLC0415
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(runtime_secrets.main(["properties", "section-pack-latency-probe"]), 0)
+            self.assertEqual(runtime_secrets.main(["properties", READER_UNIT]), 0)
         self.assertEqual(out.getvalue().strip(), expected)
 
 

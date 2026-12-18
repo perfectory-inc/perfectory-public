@@ -42,7 +42,7 @@ last_reviewed: 2026-11-23
 - 공장설립온라인이 4xx·429 를 주거나 목록·공고가 아닌 쪽(차단 쪽)을 주면 그 실행은 읽은 것을 커밋하고 그 자리에서 실패한다(요약의 `blocked`).
   사장 결정의 조건(루트 ADR-0603 §8)이라 그 실행 안에서 다시 묻지 않는다; 다음 날 실행이 다시 시도한다. 거듭 막히면 원 게시처(대안)로 간다.
 - LH 인스턴스가 78 로 끝나면 `journal.log` 의 `REFUSED` 줄이 게이트웨이의 거부 코드를 적는다. 사장의 활용신청(15058530·15057999·15056765)
-  전에는 정상이고, 그 뒤라면 키 파일(`/etc/foundation-platform/data-go-kr.env`)을 본다.
+  전에는 정상이고, 그 뒤라면 키 칸(Secrets Manager `<project>/source/data-go-kr-service-key`, `config/aws-platform.contract.json` source_secrets)을 본다.
 - Silver 적재가 `window_days` 보다 오래 안 실린 객체를 보면 실패해 알린다.
 
 ## 실행 한 번의 요약

@@ -65,7 +65,7 @@ expect_fail "a run without the reader key its script requires" \
   "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID is required by its script but not in its needs"
 
 fresh
-sed -i 's|^EnvironmentFile=/etc/foundation-platform/recovery.env$|&\nEnvironmentFile=/etc/foundation-platform/parcel-publication.env|' \
+sed -i 's|^EnvironmentFile=/etc/foundation-platform/recovery.env$|&\nEnvironmentFile=/etc/foundation-platform/vworld-live.env|' \
   "$area/infra/systemd/foundation-intelligence-document-text.service"
 expect_fail "a hand-edited EnvironmentFile line" "foundation-intelligence-document-text.service: EnvironmentFile lines"
 

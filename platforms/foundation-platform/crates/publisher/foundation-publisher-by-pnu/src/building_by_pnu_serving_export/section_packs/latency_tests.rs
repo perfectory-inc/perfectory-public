@@ -441,17 +441,16 @@ async fn worker_cpu_is_read_from_analytics_and_gates() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Without the analytics variables (the unit's EnvironmentFile missing), the gate and the canary
-/// check refuse before reading anything, and say which file to create.
+/// Without the analytics variables, the gate and the canary check refuse before reading anything,
+/// and say which variables to set.
 #[test]
-fn missing_analytics_credentials_are_refused_naming_the_file() -> anyhow::Result<()> {
+fn missing_analytics_credentials_are_refused_naming_the_variables() -> anyhow::Result<()> {
     let names = &section_pack_policy()?.cloudflare_analytics;
     assert!(std::env::var_os(&names.api_token_env).is_none());
     let refused = AnalyticsConfig::required("gate (나)")
         .err()
         .map(|error| format!("{error:#}"))
         .unwrap_or_default();
-    assert!(refused.contains(names.env_file()?), "{refused}");
     assert!(refused.contains(&names.api_token_env), "{refused}");
     Ok(())
 }
@@ -889,8 +888,7 @@ async fn a_canary_step_pins_its_reads_to_each_version() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A canary step without the zone id refuses, naming the variable and the file: its 5xx could not
-/// be counted.
+/// A canary step without the zone id refuses, naming the variable: its 5xx could not be counted.
 #[test]
 fn a_canary_step_without_the_zone_refuses() -> anyhow::Result<()> {
     let names = &section_pack_policy()?.cloudflare_analytics;
@@ -900,7 +898,6 @@ fn a_canary_step_without_the_zone_refuses() -> anyhow::Result<()> {
         .map(|error| format!("{error:#}"))
         .unwrap_or_default();
     assert!(refused.contains(&names.zone_id_env), "{refused}");
-    assert!(refused.contains(names.env_file()?), "{refused}");
     Ok(())
 }
 
