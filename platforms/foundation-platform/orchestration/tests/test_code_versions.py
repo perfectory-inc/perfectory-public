@@ -26,7 +26,7 @@ def tree(root: pathlib.Path, files: dict) -> pathlib.Path:
     return root
 
 
-def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1") -> pathlib.Path:
+def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1", table=None) -> pathlib.Path:
     """A workspace of one command (run-thing) whose module reaches a shared module that declares a version and one
     that declares none."""
     return tree(root, {
@@ -61,7 +61,11 @@ def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1") -> 
         """,
         "crates/shared/Cargo.toml": '[package]\nname = "shared"\n',
         "crates/shared/src/lib.rs": "pub mod plumbing;\npub mod rules;\n",
-        "crates/shared/src/rules.rs": f'pub const CODE_VERSION: &str = "{rules}";\npub fn apply() {{}}\n',
+        "crates/shared/src/rules.rs": f'pub const CODE_VERSION: &str = "{rules}";\n'
+                                      'const TABLE: &str = include_str!("table.json");\npub fn apply() {}\n',
+        "crates/shared/src/table.json": json.dumps(table or {"column": "pnu", "reason": "why"}),
+        "infra/lakehouse/contracts/gold-panel-rebuild.contract.json": json.dumps(
+            {"code_version": {"row_neutral": {"keys": {"reason": "", "$comment": ""}}}}),
         "crates/shared/src/plumbing.rs": f'pub fn commit() {{ let _ = "{plumbing}"; }}\n',
         "config/aws-platform.contract.json": json.dumps({"collect": {"lanes": {"thing": {"command": "run-thing"}}}}),
     })
@@ -81,10 +85,16 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         self.assertEqual(self.version(thing_comment="reworded"), base, "a comment is not code")
         self.assertEqual(self.version(plumbing="2"), base, "shared code that declares nothing is plumbing")
 
+    def test_a_contract_it_includes_counts_without_its_row_neutral_fields(self):
+        base = self.version()
+        self.assertEqual(self.version(table={"column": "pnu", "reason": "reworded", "$comment": "new"}), base,
+                         "a reason is not a row")
+        self.assertNotEqual(self.version(table={"column": "legal_dong_code", "reason": "why"}), base)
+
     def test_the_parts_name_what_it_digests(self):
         with tempfile.TemporaryDirectory() as directory:
             found = code_versions.parts(synthetic(pathlib.Path(directory)), self.LANE)
-        self.assertEqual(found["entry"], ["services/foundation-outbox-publisher/src/thing.rs"])
+        self.assertEqual(found["entry"], ["crates/shared/src/table.json", "services/foundation-outbox-publisher/src/thing.rs"])
         self.assertEqual(found["declared"], {"crates/shared/src/rules.rs": "1"})
 
     def test_comments_go_and_strings_stay(self):
