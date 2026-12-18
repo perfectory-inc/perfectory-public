@@ -14,6 +14,11 @@
       "deposit_krw": "보증금",
       "monthly_rent_krw": "월세",
       "price_negotiable": "가격 협의",
+      "jimok": "지목",
+      "area_m2": "면적",
+      "zone_code": "용도지역",
+      "price_per_m2": "공시지가",
+      "has_building": "건물",
       "any": "전체",
       "minValueAria": "최소값",
       "maxValueAria": "최대값"
@@ -32,6 +37,10 @@
       "DealType": {
         "sale": "매매",
         "lease": "임대"
+      },
+      "HasBuilding": {
+        "true": "있음",
+        "false": "없음"
       },
       "PriceNegotiable": {
         "true": "협의 가능",

@@ -586,10 +586,12 @@ mod tests {
             Arc::new(Listed {
                 document: json!({"listing_id": "a"}),
                 point: Some([127.1235, 36.1235]),
+                place: Value::Null,
             }),
             Arc::new(Listed {
                 document: json!({"listing_id": "b"}),
                 point: None,
+                place: Value::Null,
             }),
         ];
         let collection = feature_collection(&listings, 7, &Value::Null);

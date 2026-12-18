@@ -23,7 +23,13 @@ describe("filterControls", () => {
       "range:deposit_krw",
       "range:monthly_rent_krw",
       "eq:price_negotiable",
+      "in:jimok",
+      "range:area_m2",
+      "range:price_per_m2",
+      "eq:has_building",
     ]);
+    // A place attribute's values carry the source's names.
+    expect(controls.find((c) => c.name === "jimok")).toMatchObject({ labels: { "08": "대" } });
     expect(controls.find((c) => c.name === "deal_type")).toMatchObject({ valueSchema: "DealType" });
     expect(controls.find((c) => c.name === "sale_price_krw")).toMatchObject({ integer: true });
   });

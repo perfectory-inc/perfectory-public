@@ -9,13 +9,17 @@ export type SliderSpec = {
   unit?: string;
 };
 
-/** One filter of the listing contract (its properties with `x-listing.filter`), as declared_definitions.py writes it. */
+/**
+ * One listing filter as declared_definitions.py writes it: a listing contract property with `x-listing.filter`, or a
+ * place attribute of the filter catalog (`prefix`: a code prefix; `labels`: the source's name of each value).
+ */
 export type ListingFilterSpec = {
   name: string;
-  op: "in" | "range" | "eq";
+  op: "in" | "range" | "eq" | "prefix";
   type: string;
   description: string;
   values?: readonly (string | boolean)[];
+  labels?: Readonly<Record<string, string>>;
   slider?: SliderSpec;
 };
 
@@ -29,6 +33,7 @@ export type FilterControl =
       name: string;
       values: readonly (string | boolean)[];
       valueSchema: string;
+      labels?: Readonly<Record<string, string>>;
       description: string;
     }
   | { kind: "range"; name: string; slider: SliderSpec; integer: boolean; description: string };
@@ -56,9 +61,16 @@ export function filterControls(
           description,
         },
       ];
-    if (op !== "range" && filter.values)
+    if ((op === "in" || op === "eq") && filter.values)
       return [
-        { kind: op, name, values: filter.values, valueSchema: schemaName(name), description },
+        {
+          kind: op,
+          name,
+          values: filter.values,
+          valueSchema: schemaName(name),
+          labels: filter.labels,
+          description,
+        },
       ];
     return [];
   });

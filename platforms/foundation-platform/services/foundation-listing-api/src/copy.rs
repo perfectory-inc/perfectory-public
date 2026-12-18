@@ -5,9 +5,11 @@
 //! newest id first, for the filter to judge, each with its place's point: its `place_id`'s current
 //! code in the place registry and the centre of that parcel's boundary (the contract's
 //! `x-listing.place_registry` at its head and `place_boundaries` through its current table at its
-//! head, root ADR-0656 §7). A list asks the catalog for
-//! the three heads at most once every [`CHECKED_FOR`] and builds the copy again when one moved, so
-//! a version the load lane appended is listed within that much of its commit.
+//! head, root ADR-0656 §7), and with its place's row of `x-listing.place_attributes` (the current
+//! row of its `place_id` at the table's head, the columns the place queryables read; root ADR-0655
+//! E1). A list asks the catalog for the four heads at most once every [`CHECKED_FOR`] and builds the
+//! copy again when one moved, so a version the load lane appended is listed within that much of its
+//! commit.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -39,6 +41,8 @@ pub struct Listed {
     /// Its place's point, `[longitude, latitude]` (EPSG:4326): `None` while its place is unresolved
     /// or its parcel has no boundary.
     pub point: Option<[f64; 2]>,
+    /// Its place's filter attributes, an object by column: null while its place has no row.
+    pub place: Value,
 }
 
 /// One page of the public listings, newest id first.
@@ -49,13 +53,17 @@ pub struct Page {
     pub number_matched: u64,
 }
 
-/// The tables a listing's point is read from.
-#[derive(Clone, Copy)]
+/// The tables a listing's point and place attributes are read from.
+#[derive(Clone)]
 struct Places {
     registry: TableName,
     /// A versioned table: read through its current table.
     boundaries: &'static LakehouseTableContract,
     boundaries_current: TableName,
+    /// A versions table keyed by `place_id`: read as its current rows.
+    attributes: &'static LakehouseTableContract,
+    /// The columns of `attributes` the place queryables read.
+    columns: Arc<[String]>,
 }
 
 /// The heads a copy was built at (the boundaries': its current table's snapshot at the parent's head).
@@ -64,6 +72,7 @@ struct Heads {
     listings: Option<i64>,
     registry: Option<i64>,
     boundaries: Option<i64>,
+    attributes: Option<i64>,
 }
 
 /// The copy, and what it was built from.
@@ -105,11 +114,28 @@ impl ListingCopy {
             .current_table()
             .with_context(|| format!("{} keeps no current table", boundaries.table_name))?
             .table_name;
+        let attributes = table("place_attributes")?;
+        let attributes = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
+            attributes.as_str(),
+        )
+        .with_context(|| format!("{attributes} has no contract"))?;
+        anyhow::ensure!(
+            attributes.current_row_latest().is_some() && attributes.current_row_predicate.is_none(),
+            "{} keeps no newest row per key",
+            attributes.table_name
+        );
+        let columns = crate::filter::Queryables::from_contract(&contract)?
+            .place_columns()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         Ok(Self {
             places: Places {
                 registry: table("place_registry")?,
                 boundaries,
                 boundaries_current,
+                attributes,
+                columns,
             },
             catalog: catalog_from_env().await?,
             read: Arc::new(LakehouseRead::from_env()?),
@@ -135,7 +161,9 @@ impl ListingCopy {
         // that (then the same filter is served as SQL and tiles; root ADR-0658 slice 5).
         let kept: Vec<&Arc<Listed>> = listings
             .iter()
-            .filter(|listed| filter.is_none_or(|filter| filter.keeps(&listed.document)))
+            .filter(|listed| {
+                filter.is_none_or(|filter| filter.keeps(&listed.document, &listed.place))
+            })
             .filter(|listed| {
                 bbox.is_none_or(|bbox| listed.point.is_some_and(|at| within(at, bbox)))
             })
@@ -171,10 +199,15 @@ impl ListingCopy {
                 }
                 None => None,
             },
+            attributes: head(&self.catalog, self.places.attributes.table_name).await?,
         };
         if held.heads != Some(heads) {
             held.listings = if heads.listings.is_some() {
-                let (read, work, places) = (Arc::clone(&self.read), self.work.clone(), self.places);
+                let (read, work, places) = (
+                    Arc::clone(&self.read),
+                    self.work.clone(),
+                    self.places.clone(),
+                );
                 tokio::task::spawn_blocking(move || build(&read, &work, heads, places)).await??
             } else {
                 Arc::default()
@@ -217,12 +250,15 @@ fn build(
     let rows: Vec<(String, Option<String>)> = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    want(
+        connection,
+        rows.iter().filter_map(|(_, place)| place.as_deref()),
+    )?;
     let located = if let (Some(registry), Some(boundaries)) = (heads.registry, heads.boundaries) {
         points(
             connection,
             (places.registry, registry),
             (places.boundaries_current, boundaries),
-            rows.iter().filter_map(|(_, place)| place.as_deref()),
         )?
     } else {
         tracing::warn!(
@@ -231,30 +267,75 @@ fn build(
         );
         BTreeMap::new()
     };
+    let attributes = match heads.attributes {
+        Some(head) => place_rows(connection, &places, head)?,
+        None => BTreeMap::new(),
+    };
     rows.into_iter()
         .map(|(json, place)| {
             Ok(Arc::new(Listed {
                 document: serde_json::from_str(&json).context("a listing_json is not JSON")?,
-                point: place.and_then(|place| located.get(&place).copied()),
+                point: place.as_ref().and_then(|place| located.get(place).copied()),
+                place: place
+                    .and_then(|place| attributes.get(&place).cloned())
+                    .unwrap_or(Value::Null),
             }))
         })
         .collect()
 }
 
-/// The point of each of `places` whose current code is a parcel with a boundary: the centre of the
-/// boundary at the `boundaries` head, through the registry at its head.
-fn points<'a>(
-    connection: &Connection,
-    (registry, registry_head): (TableName, i64),
-    (boundaries, boundaries_head): (TableName, i64),
-    places: impl Iterator<Item = &'a str>,
-) -> anyhow::Result<BTreeMap<String, [f64; 2]>> {
+/// The listings' places, as the temp table `wanted` the reads below join.
+fn want<'a>(connection: &Connection, places: impl Iterator<Item = &'a str>) -> anyhow::Result<()> {
     connection.execute_batch("CREATE OR REPLACE TEMP TABLE wanted (place_id VARCHAR)")?;
     let mut insert = connection.prepare("INSERT INTO wanted VALUES (?)")?;
-    // A place twice is harmless: the join below is DISTINCT.
+    // A place twice is harmless: the reads below are DISTINCT or keyed by place.
     for place in places {
         insert.execute([place])?;
     }
+    Ok(())
+}
+
+/// The current row of each wanted place in the place attributes table at `head`, as an object of
+/// the queryables' columns.
+fn place_rows(
+    connection: &Connection,
+    places: &Places,
+    head: i64,
+) -> anyhow::Result<BTreeMap<String, Value>> {
+    let table = places.attributes.table_name;
+    let latest = places
+        .attributes
+        .current_row_latest()
+        .with_context(|| format!("{table} keeps no newest row per key"))?;
+    let mut columns: Vec<&str> = places.columns.iter().map(String::as_str).collect();
+    columns.push("place_id");
+    let current = latest.current_rows_sql(
+        &table_at(table.as_str(), SnapshotPin::head(head))?,
+        &columns,
+        "CAST(place_id AS VARCHAR) IN (SELECT place_id FROM wanted)",
+    );
+    let mut statement = connection.prepare(&format!(
+        "SELECT CAST(place_id AS VARCHAR), to_json(c)::VARCHAR FROM ({current}) c"
+    ))?;
+    let rows: Vec<(String, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    rows.into_iter()
+        .map(|(place, json)| {
+            let row = serde_json::from_str(&json)
+                .with_context(|| format!("a {table} row is not JSON"))?;
+            Ok((place, row))
+        })
+        .collect()
+}
+
+/// The point of each wanted place whose current code is a parcel with a boundary: the centre of the
+/// boundary at the `boundaries` head, through the registry at its head.
+fn points(
+    connection: &Connection,
+    (registry, registry_head): (TableName, i64),
+    (boundaries, boundaries_head): (TableName, i64),
+) -> anyhow::Result<BTreeMap<String, [f64; 2]>> {
     let registry = table_at(registry.as_str(), SnapshotPin::head(registry_head))?;
     let mut statement = connection.prepare(&format!(
         "SELECT DISTINCT r.place_id, r.current_code FROM {registry} r JOIN wanted w USING (place_id) \

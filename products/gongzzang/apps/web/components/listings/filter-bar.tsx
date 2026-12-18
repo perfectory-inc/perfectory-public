@@ -28,6 +28,7 @@ const ANY = "__any__";
 const UNIT_FORMATS: Record<string, (value: number) => string> = {
   krw: formatPriceKrw,
   m2: formatAreaM2,
+  krw_per_m2: (value) => `${formatPriceKrw(value)}/㎡`,
 };
 
 /**
@@ -85,7 +86,7 @@ function renderControl(
         <MultiSelect
           options={control.values.map((v) => ({
             value: String(v),
-            label: valueLabel(control.valueSchema, String(v)),
+            label: control.labels?.[String(v)] ?? valueLabel(control.valueSchema, String(v)),
           }))}
           value={(current[control.name] as string[] | undefined) ?? []}
           onValueChange={(v) => set(control.name, v)}
@@ -110,7 +111,7 @@ function renderControl(
             <SelectItem value={ANY}>{t("filter.any")}</SelectItem>
             {control.values.map((v) => (
               <SelectItem key={String(v)} value={String(v)}>
-                {valueLabel(control.valueSchema, String(v))}
+                {control.labels?.[String(v)] ?? valueLabel(control.valueSchema, String(v))}
               </SelectItem>
             ))}
           </SelectContent>

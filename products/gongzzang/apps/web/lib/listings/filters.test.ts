@@ -32,6 +32,13 @@ describe("toCql2", () => {
 });
 
 describe("applyFiltersPatch", () => {
+  it("a code prefix is a CQL2 like", () => {
+    expect(JSON.parse(toCql2({ admin_code: "99999" }) ?? "")).toEqual({
+      op: "like",
+      args: [{ property: "admin_code" }, "99999%"],
+    });
+  });
+
   it("a cleared filter, an empty list and an unbounded range are dropped", () => {
     const set = applyFiltersPatch(DEFAULT_LISTING_FILTERS, {
       category: ["land"],

@@ -3457,7 +3457,8 @@
       "config/listing.contract.json": [
         "x-listing.history",
         "x-listing.place_registry",
-        "x-listing.place_boundaries"
+        "x-listing.place_boundaries",
+        "x-listing.place_attributes"
       ]
     },
     "tunnel": "perfectory-listing-api",
