@@ -6,7 +6,7 @@ cd "$repo_root"
 
 if [ -z "${DATABASE_URL:-}" ] && [ -f .env ]; then
   set -a
-  # shellcheck disable=SC1091
+  # shellcheck disable=SC1090,SC2312  # the developer's own .env; an unreadable one leaves DATABASE_URL unset
   source <(tr -d '\r' < .env)
   set +a
 fi

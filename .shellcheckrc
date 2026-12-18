@@ -6,3 +6,6 @@ enable=check-extra-masked-returns
 # script alone, so checking only the files a change touches misses nothing. SC1091 ("not following")
 # is a statement about that choice, not about the script.
 disable=SC1091
+# SC2016 ("expressions don't expand in single quotes"): every one of the 20 the tree held on 2026-12-18
+# was a literal on purpose (a node or awk program, markdown backticks in a message, a fixture).
+disable=SC2016

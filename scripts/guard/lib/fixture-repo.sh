@@ -118,6 +118,7 @@ fixture_root() {
   fi
 
   FIXTURE_REPO_ROOTS+=("$resolved")
+  # shellcheck disable=SC2034  # the caller's handle on the fixture it asked for
   FIXTURE_ROOT="$resolved"
 }
 

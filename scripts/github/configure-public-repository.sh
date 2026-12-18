@@ -111,7 +111,7 @@ verify_automated_security_fixes() {
   # GitHub.com returns either a 404 (legacy behavior) or a 200 JSON body with
   # {"enabled":false}; both are valid disabled states.
   if [ "$exit_code" -eq 0 ] \
-    && grep -Eq '"enabled"[[:space:]]*:[[:space:]]*false' < <(tail -n 1 <<<"$response"); then
+    && grep -Eq '"enabled"[[:space:]]*:[[:space:]]*false' <<<"${response##*$'\n'}"; then
     return
   fi
   if [ "$exit_code" -eq 0 ] || [ "$status" != 404 ]; then
@@ -290,10 +290,11 @@ ruleset_ids() {
 
 apply_ruleset() {
   local policy="$1"
-  local name
+  local name ids_text
   local -a ids
   name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["name"])' "$policy")"
-  mapfile -t ids < <(ruleset_ids "$name")
+  ids_text="$(ruleset_ids "$name")" || return 1
+  mapfile -t ids < <(printf '%s' "$ids_text")
   if [ "${#ids[@]}" -gt 1 ]; then
     echo "FAIL public-repository-config: duplicate repository ruleset '$name'" >&2
     return 1
@@ -306,10 +307,11 @@ apply_ruleset() {
 
 verify_ruleset() {
   local policy="$1"
-  local name actual expected
+  local name actual expected ids_text
   local -a ids
   name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["name"])' "$policy")"
-  mapfile -t ids < <(ruleset_ids "$name")
+  ids_text="$(ruleset_ids "$name")" || return 1
+  mapfile -t ids < <(printf '%s' "$ids_text")
   if [ "${#ids[@]}" -ne 1 ]; then
     echo "FAIL public-repository-config: expected one repository ruleset '$name', found ${#ids[@]}" >&2
     return 1

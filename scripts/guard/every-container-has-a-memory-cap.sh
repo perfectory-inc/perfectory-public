@@ -47,7 +47,9 @@ command -v python3 >/dev/null 2>&1 || {
   exit 1
 }
 
-python3 - "$root" "$name" "$(cd "$(dirname "$0")/../.." && { pwd -W 2>/dev/null || pwd -P; })" <<'PY'
+here="$(dirname "$0")"
+repository_root="$(cd "$here/../.." && { pwd -W 2>/dev/null || pwd -P; })"
+python3 - "$root" "$name" "$repository_root" <<'PY'
 from __future__ import annotations
 
 import json

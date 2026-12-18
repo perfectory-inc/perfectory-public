@@ -85,7 +85,7 @@ done < <(
     -type d \( -name target -o -name node_modules \) -prune -o \
     -type f -name '*.rs' -print 2>/dev/null \
     | grep -E '/tests/[^/]+\.rs$' \
-    | sort
+    | sort || true
 )
 
 missing="$(comm -23 <(printf '%s' "$actual" | sort -u | sed '/^$/d') <(printf '%s\n' "$declared" | sed '/^$/d') || true)"
@@ -148,7 +148,7 @@ actual_gating="$(
       -type d \( -name target -o -name node_modules \) -prune -o \
       -type f -name '*.rs' -print 2>/dev/null \
       | grep -E '/tests/[^/]+\.rs$' \
-      | sort
+      | sort || true
   )
 )"
 

@@ -58,7 +58,7 @@ command_for() {
 
 installed() {
   local package="$1" command
-  [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" = installed ] && return 0
+  [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)" = installed ] && return 0
   command="$(command_for "$package")"
   [ -n "$command" ] && command -v "$command" >/dev/null 2>&1
 }
@@ -72,11 +72,13 @@ if [ "${#missing[@]}" -eq 0 ]; then
   exit 0
 fi
 command -v apt-get >/dev/null 2>&1 || { say "apt-get not found; install these first: ${missing[*]}"; exit 1; }
-mapfile -t missing < <(printf '%s\n' "${missing[@]}" | LC_ALL=C sort -u)
+mapfile -t missing < <(printf '%s\n' "${missing[@]}" | LC_ALL=C sort -u || true)
 say "missing: ${missing[*]}"
 
+uid=$(id -u)
+gid=$(id -g)
 sudo=()
-[ "$(id -u)" = 0 ] || sudo=(sudo)
+[ "$uid" = 0 ] || sudo=(sudo)
 
 # --- 2. The package cache --------------------------------------------------------------------------
 cache_root=""
@@ -161,7 +163,7 @@ configure_mirrors() {
     fi
   fi
   # One probe per host: the runner lists https://archive.ubuntu.com, the fallbacks http://.
-  mapfile -t candidates < <(printf '%s\n' "${candidates[@]}" | awk -F'://' '!seen[$2]++')
+  mapfile -t candidates < <(printf '%s\n' "${candidates[@]}" | awk -F'://' '!seen[$2]++' || true)
   for mirror in "${candidates[@]}"; do
     if curl -fsSI -o /dev/null --max-time "$PROBE_SECONDS" "${mirror}dists/${codename}/Release"; then
       reachable+=("$mirror")
@@ -264,7 +266,7 @@ fetch_and_install() {
     say "the download failed or passed its limit (${DOWNLOAD_SECONDS}s on the first two attempts); partial files are kept"
     return 1
   }
-  "${sudo[@]}" chown -R "$(id -u):$(id -g)" "$download_dir"
+  "${sudo[@]}" chown -R "$uid:$gid" "$download_dir"
   rm -rf "$download_dir/partial" "$download_dir/lock"
   touch "$download_dir/complete"
   install_from_cache

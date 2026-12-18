@@ -42,7 +42,7 @@ expect_refused() {
   if bash "$guard" "$repo" >"$test_root/$label.out" 2>&1; then
     fail "$label: accepted"
   fi
-  grep -qF "$needle" "$test_root/$label.out" || fail "$label: refused for the wrong reason: $(cat "$test_root/$label.out")"
+  grep -qF "$needle" "$test_root/$label.out" || fail "$label: refused for the wrong reason: $(<"$test_root/$label.out")"
 }
 
 # (c) the clean tree passes.

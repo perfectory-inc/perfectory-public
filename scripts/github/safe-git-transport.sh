@@ -70,7 +70,7 @@ while IFS='=' read -r entry; do
       clean_environment+=(-u "$name")
       ;;
   esac
-done < <(env)
+done < <(env || true)
 clean_environment+=(
   GIT_CONFIG_NOSYSTEM=1
   GIT_CONFIG_GLOBAL=/dev/null

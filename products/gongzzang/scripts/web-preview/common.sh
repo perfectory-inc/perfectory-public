@@ -3,6 +3,7 @@
 
 WORKER=gongzzang-web-preview
 WRANGLER_VERSION=4.151.0
+# shellcheck disable=SC2034  # read by deploy.sh, which sources this file
 OPENNEXT_VERSION=1.20.17
 
 wrangler() { npx --yes "wrangler@${WRANGLER_VERSION}" "$@"; }
@@ -38,16 +39,17 @@ cf_account() {
     printf '%s' "$CLOUDFLARE_ACCOUNT_ID"
     return
   fi
-  [[ "$(cf_get /accounts)" == 200 ]] || { echo "cannot list Cloudflare accounts" >&2; return 1; }
+  [[ "$(cf_get /accounts || true)" == 200 ]] || { echo "cannot list Cloudflare accounts" >&2; return 1; }
   node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).result;
     if(r.length!==1){console.error(`${r.length} accounts: set CLOUDFLARE_ACCOUNT_ID`);process.exit(1)}
     process.stdout.write(r[0].id)' "$CF_BODY"
 }
 
 preview_origin() {
-  [[ "$(cf_get "/accounts/${CF_ACCOUNT}/workers/subdomain")" == 200 ]] || { echo "no workers.dev subdomain" >&2; return 1; }
-  node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).result.subdomain)' "$CF_BODY" |
-    sed "s|^|https://${WORKER}.|; s|$|.workers.dev|"
+  [[ "$(cf_get "/accounts/${CF_ACCOUNT}/workers/subdomain" || true)" == 200 ]] || { echo "no workers.dev subdomain" >&2; return 1; }
+  local subdomain
+  subdomain=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).result.subdomain)' "$CF_BODY")
+  printf 'https://%s.%s.workers.dev' "$WORKER" "$subdomain"
 }
 
 # The name visitors open: the Seoul front door's web_preview door (root ADR-0461), CloudFront in

@@ -3,12 +3,21 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$SCRIPT_DIR"
 if [ -z "${DATABASE_URL:-}" ] && [ -f .env ]; then
-  set -a; source <(tr -d '\r' < .env); set +a
+  set -a
+  # shellcheck disable=SC1090,SC2312  # the developer's own .env; an unreadable one leaves DATABASE_URL unset
+  source <(tr -d '\r' < .env)
+  set +a
 fi
 if [ -z "${DATABASE_URL:-}" ]; then
   echo "ERROR: DATABASE_URL not set" >&2; exit 1
 fi
 SQLX_BIN="${SQLX_BIN:-sqlx}"
+# A probe that answers 1; a failed psql stops the test rather than reading as "absent".
+sql_true() {
+  local value
+  value=$(psql "$DATABASE_URL" -t -A -c "$1") || { echo "FAIL: psql could not run: $1" >&2; exit 1; }
+  [ "$value" = 1 ]
+}
 
 "$SQLX_BIN" database drop -y >/dev/null 2>&1 || true
 "$SQLX_BIN" database create
@@ -16,7 +25,7 @@ SQLX_BIN="${SQLX_BIN:-sqlx}"
 
 # 1. All 3 roles exist
 for r in gongzzang_app_writer gongzzang_app_reader gongzzang_audit_archiver; do
-  if ! grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_roles where rolname='$r';"); then
+  if ! sql_true "select 1 from pg_roles where rolname='$r';"; then
     echo "FAIL: role $r missing" >&2; exit 1
   fi
 done
@@ -68,7 +77,7 @@ if [ "$ARC_INS" != "f" ]; then
 fi
 
 # 5. Trigger function + 2 triggers exist
-if ! grep -q '^1$' < <(psql "$DATABASE_URL" -t -A -c "select 1 from pg_proc where proname='reject_audit_mutation';"); then
+if ! sql_true "select 1 from pg_proc where proname='reject_audit_mutation';"; then
   echo "FAIL: function reject_audit_mutation() missing" >&2; exit 1
 fi
 TRIG_COUNT=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_trigger where tgrelid='audit_log'::regclass and tgname like 'trg_audit_no_%';")

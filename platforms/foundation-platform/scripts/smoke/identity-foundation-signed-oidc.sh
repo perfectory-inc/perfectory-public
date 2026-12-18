@@ -111,13 +111,13 @@ force_remove_compose_project() {
 
   while IFS= read -r resource; do
     [[ -n "${resource}" ]] && bounded_docker rm -f "${resource}" >/dev/null 2>&1
-  done < <(bounded_docker ps -aq --filter "label=com.docker.compose.project=${project}")
+  done < <(bounded_docker ps -aq --filter "label=com.docker.compose.project=${project}" || true)
   while IFS= read -r resource; do
     [[ -n "${resource}" ]] && bounded_docker volume rm -f "${resource}" >/dev/null 2>&1
-  done < <(bounded_docker volume ls -q --filter "label=com.docker.compose.project=${project}")
+  done < <(bounded_docker volume ls -q --filter "label=com.docker.compose.project=${project}" || true)
   while IFS= read -r resource; do
     [[ -n "${resource}" ]] && bounded_docker network rm "${resource}" >/dev/null 2>&1
-  done < <(bounded_docker network ls -q --filter "label=com.docker.compose.project=${project}")
+  done < <(bounded_docker network ls -q --filter "label=com.docker.compose.project=${project}" || true)
 }
 
 task9_resources_remain() {
@@ -713,10 +713,11 @@ mint_staff_token() {
       "${issuer}/oauth/v2/device_authorization" > "${prefix}.json"
     verification_uri="$(json_get "${prefix}.json" verification_uri_complete)"
     device_code="$(json_get "${prefix}.json" device_code)"
-    device_interval="$(validate_device_interval "$(json_get "${prefix}.json" interval)")" || {
+    if ! device_interval="$(json_get "${prefix}.json" interval)" ||
+       ! device_interval="$(validate_device_interval "${device_interval}")"; then
       stage="zitadel_staff_${username}_invalid_device_interval"
       exit 1
-    }
+    fi
 
     rm -f "${prefix}.cookies"
     stage="zitadel_staff_${username}_login_page_attempt_${login_page_attempt}"
@@ -1163,7 +1164,7 @@ for _ in $(seq 1 180); do
   if bounded_curl --silent --fail "http://127.0.0.1:${foundation_port}/readyz" >/dev/null 2>&1; then
     break
   fi
-  if [[ -z "$(f_compose ps -q foundation-api)" ]]; then
+  if [[ -z "$(f_compose ps -q foundation-api || true)" ]]; then
     break
   fi
   sleep 1

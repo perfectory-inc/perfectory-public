@@ -249,7 +249,7 @@ verify_provisioner_acl() {
 
 wait_database() {
   for _ in $(seq 1 "${READINESS_TIMEOUT_SECONDS}"); do
-    if [[ "$(container_health identity-db 2>/dev/null)" == "healthy" ]]; then
+    if [[ "$(container_health identity-db 2>/dev/null || true)" == "healthy" ]]; then
       return
     fi
     sleep 1
@@ -260,7 +260,7 @@ wait_database() {
 
 wait_api() {
   for _ in $(seq 1 "${READINESS_TIMEOUT_SECONDS}"); do
-    if [[ "$(container_health identity-api 2>/dev/null)" == "healthy" ]]; then
+    if [[ "$(container_health identity-api 2>/dev/null || true)" == "healthy" ]]; then
       return
     fi
     sleep 1
@@ -271,7 +271,7 @@ wait_api() {
 
 wait_worker() {
   for _ in $(seq 1 "${READINESS_TIMEOUT_SECONDS}"); do
-    if [[ "$(container_health identity-policy-worker 2>/dev/null)" == "healthy" ]]; then
+    if [[ "$(container_health identity-policy-worker 2>/dev/null || true)" == "healthy" ]]; then
       return
     fi
     sleep 1

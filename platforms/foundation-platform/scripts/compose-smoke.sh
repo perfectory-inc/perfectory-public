@@ -204,7 +204,7 @@ run_uid_probe() {
 
 wait_database() {
   for _ in $(seq 1 "${READINESS_TIMEOUT_SECONDS}"); do
-    if [[ "$(container_health postgres 2>/dev/null)" == "healthy" ]]; then
+    if [[ "$(container_health postgres 2>/dev/null || true)" == "healthy" ]]; then
       return
     fi
     sleep 1
@@ -215,7 +215,7 @@ wait_database() {
 
 wait_oidc_fixture() {
   for _ in $(seq 1 "${READINESS_TIMEOUT_SECONDS}"); do
-    if [[ "$(container_health foundation-oidc-smoke 2>/dev/null)" == "healthy" ]]; then
+    if [[ "$(container_health foundation-oidc-smoke 2>/dev/null || true)" == "healthy" ]]; then
       return
     fi
     sleep 1
@@ -233,7 +233,7 @@ start_oidc_fixture() {
 
 wait_api() {
   for _ in $(seq 1 "${READINESS_TIMEOUT_SECONDS}"); do
-    if [[ "$(container_health "${runtime_service}" 2>/dev/null)" == "healthy" ]]; then
+    if [[ "$(container_health "${runtime_service}" 2>/dev/null || true)" == "healthy" ]]; then
       return
     fi
     sleep 1

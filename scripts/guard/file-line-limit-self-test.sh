@@ -49,11 +49,20 @@ expect() {
 }
 
 expect accepted "the repository" "$root"
-expect accepted "a file at the limit" "$(make_fixture at src/long.rs 1500 "$none")"
-expect rejected "an unrecorded file over the limit" "$(make_fixture over src/long.rs 1501 "$none")"
-expect accepted "a generated file over the limit" "$(make_fixture generated src/api.generated.ts 4000 "$none")"
-expect accepted "a recorded file under its ceiling" "$(make_fixture under src/long.rs 1550 "$(ceiling split)")"
-expect rejected "a recorded file past its ceiling" "$(make_fixture grew src/long.rs 1601 "$(ceiling split)")"
-expect rejected "an exception with no reason" "$(make_fixture reasonless src/long.rs 1550 "$(ceiling ' ')")"
+# A fixture that fails to build stops the test rather than handing expect an empty path.
+expect_fixture() {
+  local verdict="$1" label="$2" dir
+  shift 2
+  dir="$(make_fixture "$@")"
+  expect "$verdict" "$label" "$dir"
+}
+split="$(ceiling split)"
+reasonless="$(ceiling ' ')"
+expect_fixture accepted "a file at the limit" at src/long.rs 1500 "$none"
+expect_fixture rejected "an unrecorded file over the limit" over src/long.rs 1501 "$none"
+expect_fixture accepted "a generated file over the limit" generated src/api.generated.ts 4000 "$none"
+expect_fixture accepted "a recorded file under its ceiling" under src/long.rs 1550 "$split"
+expect_fixture rejected "a recorded file past its ceiling" grew src/long.rs 1601 "$split"
+expect_fixture rejected "an exception with no reason" reasonless src/long.rs 1550 "$reasonless"
 
 echo "OK file-line-limit-self-test"

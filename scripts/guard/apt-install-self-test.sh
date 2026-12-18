@@ -66,7 +66,7 @@ fi
 package=hello
 # A dated Ubuntu snapshot: its index and its files never change (no pocket of it carries Valid-Until).
 snapshot=20261201T000000Z
-if [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" = installed ]; then
+if [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)" = installed ]; then
   sudo dpkg --purge "$package" >/dev/null
 fi
 cache="$test_root/cache"
@@ -84,10 +84,10 @@ block() {
 
 # The runner's own list names its mirrors (the 20261116 image dropped azure.archive.ubuntu.com for
 # archive.ubuntu.com and security.ubuntu.com); block what it names, not a host the image once had.
-mapfile -t listed < <(awk '!/^#/ && NF {print $1}' /etc/apt/apt-mirrors.txt 2>/dev/null | sed -E 's#^[a-z]+://([^/]+).*#\1#')
+mapfile -t listed < <(awk '!/^#/ && NF {print $1}' /etc/apt/apt-mirrors.txt 2>/dev/null | sed -E 's#^[a-z]+://([^/]+).*#\1#' || true)
 [ "${#listed[@]}" -ge 1 ] || listed=(archive.ubuntu.com)
 official=(azure.archive.ubuntu.com archive.ubuntu.com security.ubuntu.com "${listed[@]}")
-mapfile -t fallbacks < <(sed -n 's#^  "http://\([^/"]*\)/.*#\1#p' "$script")
+mapfile -t fallbacks < <(sed -n 's#^  "http://\([^/"]*\)/.*#\1#p' "$script" || true)
 [ "${#fallbacks[@]}" -ge 3 ] || fail "could not read the fallback mirrors from $script"
 
 block "${official[@]}"
@@ -97,9 +97,9 @@ if ! output="$(PERFECTORY_APT_CACHE_DIR="$cache" GITHUB_ENV="$test_root/env" bas
   fail "with every ubuntu.com mirror blocked, the install did not reach a fallback"
 fi
 took=$((SECONDS - started))
-[ "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed ] || fail "$package is not installed after the fallback install"
+[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" || true)" = installed ] || fail "$package is not installed after the fallback install"
 for host in "${listed[@]}"; do
-  grep -qF "mirror did not answer in" <<<"$(grep -F "://$host/" <<<"$output")"     || fail "the runner's blocked mirror $host was not probed out: $output"
+  grep -F "://$host/" <<<"$output" | grep -qF "mirror did not answer in" || fail "the runner's blocked mirror $host was not probed out: $output"
 done
 grep -q '^PERFECTORY_APT_CACHE_SAVE=[0-9a-f]\{64\}$' "$test_root/env" || fail "the download did not ask the workflow to save the cache"
 ls "$cache"/*/complete >/dev/null 2>&1 || fail "the downloaded set was not kept in the cache"
@@ -114,7 +114,7 @@ if ! output="$(PERFECTORY_APT_CACHE_DIR="$cache" GITHUB_ENV="$test_root/env" bas
 fi
 took=$((SECONDS - started))
 grep -q '(no network)' <<<"$output" || fail "the second install did not come from the cache: $output"
-[ "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed ] || fail "$package is not installed from the cache"
+[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" || true)" = installed ] || fail "$package is not installed from the cache"
 echo "ok apt-install-self-test: every mirror blocked, installed from the package cache in ${took}s"
 
 # --- another runner image: the kept files are used, not downloaded again ---------------------------

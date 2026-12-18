@@ -9,5 +9,7 @@
 # entry nobody uses. `python3 scripts/catalog/sync-container-images.py --write` rewrites the
 # references after a digest change.
 set -euo pipefail
-root="${1:-$(cd "$(dirname "$0")/../.." && pwd -P)}"
-exec python3 "$(cd "$(dirname "$0")/../.." && pwd -P)/scripts/catalog/sync-container-images.py" --check --root "$root"
+here="$(dirname "$0")"
+repository_root="$(cd "$here/../.." && pwd -P)"
+root="${1:-$repository_root}"
+exec python3 "$repository_root/scripts/catalog/sync-container-images.py" --check --root "$root"

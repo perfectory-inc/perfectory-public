@@ -36,7 +36,7 @@ mode=READ_ONLY
 [ "${CI_SCCACHE_WRITES:-}" = true ] && mode=READ_WRITE
 
 if [ -n "${SCCACHE_R2_ENDPOINT:-}" ] && [ -n "${CI_SCCACHE_ACCESS_KEY_ID:-}" ] && [ -n "${CI_SCCACHE_SECRET_ACCESS_KEY:-}" ] \
-  && [ -n "$bucket" ] && [ -n "$prefix" ] && [ "$(uname -s)" = Linux ]; then
+  && [ -n "$bucket" ] && [ -n "$prefix" ] && [ "$(uname -s || true)" = Linux ]; then
   install -d "$HOME/.local/bin"
   tmp="$(mktemp -d)"
   if python3 "$root/scripts/ci/fetch_pinned.py" tool sccache --output "$tmp/sccache.tar.gz" \

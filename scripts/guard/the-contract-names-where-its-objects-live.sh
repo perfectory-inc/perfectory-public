@@ -30,7 +30,7 @@ report() {
 # so every declared value is searched for, not the first one found.
 mapfile -t prefixes < <(
   grep -oE '"handoff_prefix"[[:space:]]*:[[:space:]]*"[^"]+"' "$contract" \
-    | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' | sort -u
+    | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' | sort -u || true
 )
 if [ "${#prefixes[@]}" -eq 0 ]; then
   report "the contract does not declare handoff_prefix, so the loaders have nowhere to read it from"
@@ -64,7 +64,7 @@ for prefix in "${prefixes[@]}"; do
   done < <(
     grep -rnF --binary-files=without-match \
       --exclude-dir=target --exclude-dir=node_modules --exclude-dir=.git \
-      -- "$prefix" "$root/platforms/foundation-platform" 2>/dev/null
+      -- "$prefix" "$root/platforms/foundation-platform" 2>/dev/null || true
   )
 done
 

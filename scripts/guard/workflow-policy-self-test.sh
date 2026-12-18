@@ -153,6 +153,7 @@ scoped_ok CHANGE_SCOPE_RUN=false REQUIRED_RESULT_SCOPE=success 'CHANGE_SCOPE_SKI
   echo "FAIL workflow-policy-self-test: terminal helper refused an untouched area with an empty skip list" >&2
   exit 1
 }
+# shellcheck disable=SC2089,SC2090  # each case is a list of NAME=value words, its quotes literal
 for refused in \
   'CHANGE_SCOPE_SKIPPED=["build"] REQUIRED_RESULT_TEST=skipped' \
   'CHANGE_SCOPE_SKIPPED=["build"] REQUIRED_RESULT_BUILD=failure' \

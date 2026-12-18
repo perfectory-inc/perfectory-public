@@ -202,6 +202,7 @@ in_repository_probe=""
 # --- case 7: the guards that caused the incident, under the same poison -------
 # Named individually because it is the one whose fixtures were found in the
 # wreckage (the other, judgment-position-exit-codes, is now a Semgrep rule). The sweep below covers the rest when it is asked for.
+# shellcheck disable=SC2043  # one guard named here; the sweep below runs the rest through the same body
 for guard in build-coupling-baseline-self-test; do
   new_canary
   canary="$CANARY"
