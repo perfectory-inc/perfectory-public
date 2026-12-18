@@ -239,7 +239,7 @@ mod tests {
         let document: JsonValue = serde_json::from_slice(&artifact.body)?;
 
         assert_eq!(document["schema_version"], super::profile_schema()?.0);
-        assert_eq!(document["schema_revision"], 2);
+        assert_eq!(document["schema_revision"], 3);
         assert!(document.get("document_facts").is_none());
         assert_eq!(document["source"]["table"], "gold.complex_catalog");
         // parcel_count 0 and calculated_area_sqm null are the values the Gold table holds today.
