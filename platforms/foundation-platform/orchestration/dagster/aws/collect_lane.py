@@ -541,13 +541,17 @@ def emits_events(job_id, job_list=None):
                for edge in graph["edges"])
 
 
+def contract_file(name):
+    """The file a lane's pointer names: `@<path>` under the platform root, else a file of infra/lakehouse/contracts."""
+    return PLATFORM_ROOT / name[1:] if name.startswith("@") else LAKEHOUSE_CONTRACTS / name
+
+
 def beat(lane):
     """(cron, timezone) of the lane's beat, from the pointer into its source contract: a file of
     infra/lakehouse/contracts, or `@<path>` of a file under the platform root (the V-World and HUB sweeps' beats live
     with their daily collection in the endpoint catalog, W123g), as source_secret_fields names a canonical file."""
     name, _, pointer = lane["beat"].partition("#")
-    path = PLATFORM_ROOT / name[1:] if name.startswith("@") else LAKEHOUSE_CONTRACTS / name
-    declared = resolve(json.loads(path.read_text(encoding="utf-8")), pointer)
+    declared = resolve(json.loads(contract_file(name).read_text(encoding="utf-8")), pointer)
     return declared["cron"], declared["timezone"]
 
 
@@ -557,7 +561,7 @@ def freshness_days(lane):
     if "freshness" not in lane:
         return None
     name, _, pointer = lane["freshness"].partition("#")
-    days = resolve(json.loads((LAKEHOUSE_CONTRACTS / name).read_text(encoding="utf-8")), pointer)
+    days = resolve(json.loads(contract_file(name).read_text(encoding="utf-8")), pointer)
     if isinstance(days, bool) or not isinstance(days, int) or days < 1:
         raise ValueError(f"{lane['freshness']} is not a whole number of days")
     return days
