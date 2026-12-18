@@ -308,7 +308,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         (&keys.join(","), &snapshot, ingested_at),
     )?;
     pass.add(&stage, &keys, Some(ROUND_ROWS))?;
-    let committed = pass.commit(&committer, &stage, None).await?;
+    let committed = pass.commit(&committer, &stage).await?;
     ensure!(
         committed.rows == staged,
         "the commit appended {} rows of the round's {staged}",

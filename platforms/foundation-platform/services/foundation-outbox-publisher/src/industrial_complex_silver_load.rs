@@ -379,7 +379,7 @@ async fn load_from(work: &Path, export: &Path, live: bool) -> anyhow::Result<u64
     pass.add(&stage, &batch, Some(CHANGED_ROWS))?;
     let appended = match &committer {
         None => false,
-        Some(committer) => pass.commit(committer, &stage, None).await?.appended,
+        Some(committer) => pass.commit(committer, &stage).await?.appended,
     };
     drop(stage);
     let status = match (live, appended) {

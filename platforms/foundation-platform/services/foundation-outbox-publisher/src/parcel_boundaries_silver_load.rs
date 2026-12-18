@@ -209,7 +209,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             region.edition,
             region.sido
         );
-        let committed = pass.commit(&committer, &stage, None).await?;
+        let committed = pass.commit(&committer, &stage).await?;
         checks.add(
             &format!("{}/{}", region.snapshot, region.sido),
             ResultChecks {

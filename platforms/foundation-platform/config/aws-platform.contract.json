@@ -361,7 +361,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "vworld_parcel_edition": 4, "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "parcel_number_change_history": 4, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_characteristics_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_forest_ledger_bake", "by_pnu_parcel_land_rights_bake", "by_pnu_parcel_nearby_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_price_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_regulation_zones_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_parcel_transfer_history_bake", "by_pnu_parcel_zoning_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_characteristics_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_forest_ledger_versions_build", "gold_parcel_land_rights_versions_build", "gold_parcel_nearby_rebuild", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_price_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_regulation_zones_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_parcel_transfer_history_versions_build", "gold_parcel_zoning_versions_build", "gold_place_filter_attribute_versions_build", "gold_place_id_versions_build", "gold_place_link_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "parcel_boundaries_silver", "parcel_registry", "search_name_index_sync", "silver_unit_official_price_versions_build"],
+      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_characteristics_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_forest_ledger_bake", "by_pnu_parcel_land_rights_bake", "by_pnu_parcel_nearby_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_price_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_regulation_zones_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_parcel_transfer_history_bake", "by_pnu_parcel_zoning_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_characteristics_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_forest_ledger_versions_build", "gold_parcel_land_rights_versions_build", "gold_parcel_nearby_rebuild", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_price_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_regulation_zones_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_parcel_transfer_history_versions_build", "gold_parcel_zoning_versions_build", "gold_place_filter_attribute_versions_build", "gold_place_id_versions_build", "gold_place_link_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_reconcile", "parcel_boundaries_silver", "parcel_registry", "search_name_index_sync", "silver_unit_official_price_versions_build"],
       "reason": "What every lane's run at once holds of the database (root ADR-0630 §4-§5 and its 2026-12-02 W120 note): each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a vworld file ingest, 4 at a time; a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run (root ADR-0632) holds maintenance_connections (its Spark task talks to the catalog, not to this database). service_connections is what Dagster's services held with no run (CloudWatch, 2026-12-02 10:56-11:19Z after the dev rig went: at most 3) with room for the webserver's queries, as before 7. max_concurrent_runs in orchestration/dagster/aws/dagster.yaml is the most runs whose worst case (the costliest lanes' runs, the maintenance among them) fits, with database.reserved_connections and service_connections, under alarms.database.connections_percent of database.max_connections; a further run waits in the queue (root ADR-0630, 2026-12-03 note: 32 lanes after the root switch, 20 runs at once). orchestration/tests/test_dagster_aws_collectors.py derives the number from these declarations and fails when dagster.yaml says another."
     },
     "reason": "Owner approval 2026-11-25 (root ADR-0616 A1): Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest (root ADR-0620), given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -680,6 +680,7 @@
       "run-lineage-stewardship": "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP",
       "run-listing-version-load": "FOUNDATION_PLATFORM_LISTING_VERSION_LOAD",
       "run-map-edit-fold": "FOUNDATION_PLATFORM_MAP_EDIT_FOLD",
+      "reconcile-media": "FOUNDATION_PLATFORM_MEDIA_RECONCILE",
       "run-onbid-public-auction-silver": "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER",
       "run-parcel-boundaries-silver": "FOUNDATION_PLATFORM_PARCEL_BOUNDARIES_SILVER",
       "run-parcel-registry": "FOUNDATION_PLATFORM_PARCEL_REGISTRY",
@@ -1120,6 +1121,23 @@
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": []
+      },
+      "media_reconcile": {
+        "$comment": "Coordinator 2026-12-19 (option B): the shared media store (data-go-kr-onbid.contract.json media: <object_prefix>/display/sha256/) against every table that names its keys (media.reconcile.index_tables and key_list_tables), read whole at their heads with the catalog's select and listed with the read pair on the store's prefix. It writes nothing; its findings are its summary checks. small: about 200,000 keys and as many listed objects, a few hundred list calls (R2 class A free tier).",
+        "role": "media-reconcile",
+        "command": "reconcile-media",
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": ["media/display/"],
+        "summary_checks": {
+          "missing": {"field": "missing", "description": "Every media key a Silver index names is in the store: a missing one is a broken photo or attachment on a page. The run's summary names the first keys (missing_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
+          "orphans": {"field": "orphans", "description": "Every stored media object older than media.reconcile.orphan_min_age_hours is named by an index row: an orphan is storage nobody serves, a file whose Bronze line never landed (2026-10-26: a collector stopped at its time limit before its commit). The run's summary names the first keys (orphan_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
+        }
       },
       "search_name_index_sync": {
         "$comment": "Root ADR-0657 §2: the Dagster asset search/name_index — the publisher's sync-search-names moves the names gold.search_name appended since the index's own record into Meilisearch, the same subcommand the data API task's init runs on an empty engine (infra/aws data-api.tf), so the index has one writer path. environment.URL is the one statement of the engine's address: data-api.tf takes its Cloud Map name and port from it. An attended run narrows to one 시도 with its run config (sido, sido_partitions.RunScope). small: a few hundred thousand names, not measured.",
@@ -2651,9 +2669,7 @@
         "secrets": [],
         "environment": {"JOB": "industrial_land_sale_notice"},
         "work_dirs": [],
-        "write_prefixes": [
-          "control/media_index/silver/industrial_land_sale_notice_attachment/"
-        ],
+        "write_prefixes": [],
         "read_prefixes": [
           "bronze/source=datagokr__korea_land_housing_land_notice_detail/",
           "bronze/source=factoryongokr__industrial_land_sale_notice_detail/",
@@ -2731,9 +2747,7 @@
         "secrets": [],
         "environment": {"JOB": "industrial_complex_notice"},
         "work_dirs": [],
-        "write_prefixes": [
-          "control/media_index/silver/industrial_complex_notice_attachment/"
-        ],
+        "write_prefixes": [],
         "read_prefixes": [
           "bronze/source=industrylandorkr__industrial_complex_notice_detail/"
         ]
@@ -3135,6 +3149,7 @@
         "silver_industrial_complexes": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the Silver load re-derives every complex (65 s for a run of what is new, 2026-12-16), about 0.01 USD" },
         "gold_complex_catalog_versions_build": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the catalog build of 1,442 complexes, about 0.02 USD at xlarge" },
         "industrial_complex_edge_export": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the edge profiles and index (31 s, 2026-12-16), under 0.01 USD" },
+        "media_reconcile": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-19: the media store against its indexes (thread 2, option B), a small task reading about 200,000 keys and listing as many objects, under 0.01 USD" },
         "industrial_complex_canonical_load": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): catalog.industrial_complex from the profile (77 s, 2026-12-16), under 0.01 USD" }
       },
       "reason": "Coordinator 2026-12-18: a run the owner or the coordinator approved starts without the owner's SSO, from perfectory-ops' prod-check (check launch-run) through the check task, which reaches the Dagster webserver already; the role the private repository assumes gains nothing (it starts the launcher as before). Every lane a person may launch is here, with its scope. `sido`: until January an AWS run a person starts covers one 시도 (owner 2026-12-17), so a lane is one only when its command narrows to the 시도 its run config names (sido_partitions.RunScope, as <env_prefix>_SIDO): the 법정동 pairing's parcels phase (lineage_stewardship_lane.rs), the place link build (place_link_versions_build.rs) and the text search index (search_name_index_sync.rs); any other lane ignores the setting and would run the whole country, and test_aws_prod_check reads each sido lane's command for the setting. `partition`: a lane partitioned by 시도 (sido_partitions.partitioned) runs the one partition its run names (dagster/partition). `whole`: a small lane whose whole run the coordinator or the owner approved at a cost (`max_cost_usd`, on-demand Fargate at its size class, checks.code_changed; `approved`: who, when, why). Its run is failed when that cost is spent (dagster/max_runtime), never retried, and launched from here once a day at most."

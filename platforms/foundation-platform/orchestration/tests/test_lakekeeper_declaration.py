@@ -69,7 +69,7 @@ def with_bake(**fields):
 
 AWS = {"collect": {"lanes": {
     "x_collect": {"handover": "none", "write_prefixes": ["bronze/source=xorkr__x_detail/", "media/display/"]},
-    "x_silver": {"handover": "none", "write_prefixes": ["control/media_index/silver/x_file/"]},
+    "x_silver": {"handover": "none", "write_prefixes": []},
 }}}
 
 

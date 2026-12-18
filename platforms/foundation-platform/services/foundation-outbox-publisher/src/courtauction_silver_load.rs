@@ -401,7 +401,7 @@ impl Run {
         ordered.sort_unstable_by_key(|(at, _, _)| *at);
         let mut changed = false;
         for (_, table, pass) in ordered {
-            let committed = pass.commit(&self.committer, stage, None).await?;
+            let committed = pass.commit(&self.committer, stage).await?;
             checks.entry(table).or_default().committed(committed.rows);
             changed |= committed.appended;
         }

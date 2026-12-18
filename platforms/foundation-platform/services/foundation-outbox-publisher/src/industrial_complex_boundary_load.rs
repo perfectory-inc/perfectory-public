@@ -141,7 +141,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             "null_shapes": report.null_shape_count, "refused": report.skipped.len(),
         }));
     }
-    let committed = pass.commit(&committer, &stage, None).await?;
+    let committed = pass.commit(&committer, &stage).await?;
     ensure!(
         committed.rows == total.rows,
         "the commit appended {} rows of the files' {}",

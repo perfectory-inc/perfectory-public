@@ -199,10 +199,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             group = ("silver", "gold") if lane.get("started_by") == "inputs" else ("collect",)
             self.assertIn(jobs[name]["dagster_group"], group, name)
 
-    def test_a_lane_writes_bronze_media_and_its_index_delta_only_and_names_no_table(self) -> None:
+    def test_a_lane_writes_bronze_and_media_only_and_names_no_table(self) -> None:
         # A lane reaches a table only through the Lakekeeper catalog, with the grants generated from the graph
-        # (config/lakekeeper-declaration.v1.json); its object scope never names one. A load of a media index on that
-        # catalog also writes the index's key deltas for the host's media reconciler (coordinator 2026-11-28). The
+        # (config/lakekeeper-declaration.v1.json); its object scope never names one. The
         # parcel source contract's accepted editions are written by the one lane that contract names (W101c,
         # coordinator 2026-12-02: an edition accepted by the contract's rule, no pull request). A Silver refresh load
         # writes and reads the handoff prefix its table's source contract declares, that one only (coordinator
@@ -217,8 +216,6 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # A lane a person alone starts (started_by hand: the old members' schema, read off a restored copy) writes nothing.
             if lane.get("started_by") not in ("inputs", "hand") and not declaration["lanes"].get(name, {}).get("write"):
                 self.assertTrue(lane["write_prefixes"], f"{name} has no write prefix")
-            deltas = {f"control/media_index/{table.replace('.', '/')}/"
-                      for table in declaration["lanes"].get(name, {}).get("write", [])}
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
             owned = ({handoffs[table] for table in declaration["lanes"].get(name, {}).get("write", []) if table in handoffs}
                      if lane["command"] == "run-silver-refresh" else set())
@@ -237,12 +234,14 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             if lane["command"] == "export-industrial-complex-gold-profiles":
                 owned |= {serving_root("profile_gateway"), complex_index_prefix()}
             for prefix in lane["write_prefixes"]:
-                self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas or prefix in accepts
+                self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in accepts
                                 or prefix in owned, f"{name}: {prefix}")
             self.assertNotIn("read_tables", lane, f"{name}: a lane's tables are its catalog grants")
             # Every reader of the parcel source contract lays the accepted editions over it (W121).
             for prefix in lane.get("read_prefixes", []):
-                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned or prefix in reads,
+                # The media reconciler lists the shared media store it holds the indexes against.
+                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned or prefix in reads
+                                or (prefix in MEDIA and name == "media_reconcile"),
                                 f"{name} reads {prefix}")
         self.assertIn(parcel["prefix"], lanes()[parcel["writer_lane"]]["write_prefixes"])
 

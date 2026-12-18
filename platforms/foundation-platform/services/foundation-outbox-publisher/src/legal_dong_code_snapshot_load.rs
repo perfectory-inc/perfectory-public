@@ -191,7 +191,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
         &[source_record_id.to_owned()],
         (!held).then_some("legal_dong_snapshot"),
     )?;
-    let appended = pass.commit(&committer, &stage, None).await?.appended;
+    let appended = pass.commit(&committer, &stage).await?.appended;
     drop(stage);
     if let Some(path) = settings::one(LATEST_MARKER_OUTPUT_ENV)? {
         // Which snapshot is now the latest: the hub exports refuse a crosswalk projection built
