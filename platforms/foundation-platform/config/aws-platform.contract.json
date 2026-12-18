@@ -661,7 +661,6 @@
       "collect-vworld-parcel-number-change": "FOUNDATION_PLATFORM_VWORLD_PARCEL_NUMBER_CHANGE",
       "export-industrial-complex-gold-profiles": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE",
       "import-gongzzang-listings": "FOUNDATION_PLATFORM_GONGZZANG_LISTING_IMPORT",
-      "import-gongzzang-members": "FOUNDATION_PLATFORM_GONGZZANG_MEMBER_IMPORT",
       "load-industrial-complex-canonical": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_CANONICAL_LOAD",
       "load-real-estate-broker-lookup": "FOUNDATION_PLATFORM_REAL_ESTATE_BROKER_LOOKUP",
       "run-administrative-boundary": "FOUNDATION_PLATFORM_ADMIN_BOUNDARY_RELEASE",
@@ -1665,26 +1664,6 @@
         "work_dirs": [],
         "write_prefixes": ["media/display/", "media/received/"],
         "read_prefixes": []
-      },
-      "gongzzang_member_import": {
-        "$comment": "One-off, run again at will before launch (root ADR-0664 §7; one-off: 옛 공짱 회원 이전 완료): the old Gongzzang's member tables, read from a copy of its database restored for each run from the snapshot its account shares with this one (restored_database: owner 2026-12-18 option 1; the coordinator shared it, the old account's settings and deployments otherwise untouched). The run restores the snapshot straight from the share (no copy is kept in this account), in the platform database's subnets and security group, with a password only the run holds, and deletes it when the run ends however it ends (no final snapshot, no backups kept); an instance a killed run left behind is deleted past its expiry (max_hours) by the code location's sensor restored_database_sweep (orchestration/dagster/aws/restored_database.py). The command (gongzzang_member_import.rs) reports the copy's schemas, tables, columns and row counts, never a row: names and numbers only reach the run's log and metadata, and personal values reach only the member schema of the platform database once config/gongzzang-member-import.contract.json maps them (root ADR-0664 §4, §5). Started by its inputs, of which it has none: it runs on its first evaluation and again when its code changes. Cost a run (AWS Price List, ap-northeast-2): the snapshot's 1,000 GB of gp3 restore at about 0.18 USD an hour (0.131 USD a GB-month) beside db.t4g.micro at 0.025, under an hour a run with the restore's wait.",
-        "role": "import-gongzzang-members",
-        "command": "import-gongzzang-members",
-        "size": "small",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {},
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": [],
-        "restored_database": {
-          "snapshot": "arn:aws:rds:ap-northeast-2:673325085549:snapshot:gongzzang-member-export-2026-12-18",
-          "snapshot_key": "arn:aws:kms:ap-northeast-2:673325085549:key/d84698ae-9097-48c5-8941-a0c1d46d6985",
-          "instance_class": "db.t4g.micro",
-          "max_hours": 3,
-          "reason": "The old Gongzzang's database (prod-gongzzang-api-db, PostgreSQL 18.3, 1,000 GB allocated, in its account's private network), which no part of this platform may reach: the coordinator copied its snapshot under a key of its own (snapshot_key, alias gongzzang-member-export; the default aws/rds key cannot be shared) and shared both with this account (2026-12-18). The lane's role may restore that one snapshot, use that one key, and change and delete only the instances it restores (infra/aws/collect.tf). max_hours bounds a restored instance's life when its run could not delete it: three hours is the restore's wait, the read and room."
-        }
       },
       "listing_version_silver_load": {
         "$comment": "Root ADR-0658 §1 (slice 2): the listing store's versions into silver.listing_version (listing_version_load.rs). The store writes each version with its outbox event listing.version.appended.v1, which carries the whole version; the load reads those events (the runtime role's SELECT on catalog) and appends the versions the table does not hold, once each, in one commit. small: 108 versions at the first run.",
