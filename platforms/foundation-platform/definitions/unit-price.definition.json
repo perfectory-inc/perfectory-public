@@ -7,6 +7,7 @@
       "id": "by_pnu_unit_price_bake",
       "dagster_group": "gold",
       "started_by": "inputs",
+      "commits": "as_it_goes",
       "description": "Reflect each new Gold snapshot of gold.unit_official_price, the unit prices' table of appended row versions built on AWS (root ADR-0190, ADR-0564), in R2 by-PNU serving as the unit price lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its documents follow the building lane's (documents_follow_lane): it bakes a snapshot only once the building lane serves a gold.building_profile commit that read the same register snapshots as that snapshot's commit (the rebuild contract's pins_from), and otherwise ends `waiting` (by_pnu_bake_lane/follow.rs, the host's lane_follow_gate.py read from the AWS commits). Its first run is the takeover from the host's gold.unit_price packs (root ADR-0564 §6), an attended full bake. The host unit foundation-by-pnu-unit-price-bake.service baked it until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-unit-official-price-to-unit-price-by-pnu-section-packs",

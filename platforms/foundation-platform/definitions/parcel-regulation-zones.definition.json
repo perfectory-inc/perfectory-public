@@ -23,6 +23,7 @@
       "id": "by_pnu_parcel_regulation_zones_bake",
       "dagster_group": "gold",
       "started_by": "inputs",
+      "commits": "as_it_goes",
       "description": "Reflect each new commit of gold.parcel_regulation_zone (the own-producer 규제 구역 kind, root ADR-0375) in R2 by-PNU serving as the lane's section packs (root ADR-0147, ADR-0193 §9), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Nothing to do until the lane's first publish, the operator's pack-only gate (root ADR-0190): until then each run ends unchanged. It replaces the host unit foundation-by-pnu-lane-bake@parcel-regulation-zones.service, which never ran.",
       "pipeline_graph_edges": [
         "gold-parcel-regulation-zone-to-parcel-regulation-zones-by-pnu-section-packs"

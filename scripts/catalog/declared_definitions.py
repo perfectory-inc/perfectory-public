@@ -1020,6 +1020,8 @@ def family_definitions(contracts):
             "id": "silver_refresh_hub_lane_family",
             "dagster_group": "silver",
             "started_by": "inputs",
+            # Each lane's release is its own commit and the next run resumes at the lane it did not finish.
+            "commits": "as_it_goes",
             "description": (
                 f"Silver refresh of the {len(estimates)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
                 f"{', '.join(files)}), one run for all, as the AWS lane of the same id (config/aws-platform.contract.json "

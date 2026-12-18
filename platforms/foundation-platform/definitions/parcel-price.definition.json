@@ -161,6 +161,7 @@
       "id": "by_pnu_parcel_price_bake",
       "dagster_group": "gold",
       "started_by": "inputs",
+      "commits": "as_it_goes",
       "description": "Reflect each new Gold snapshot of gold.parcel_price, the 공시지가 kind's table of appended row versions built on AWS (gold_price_versions_build, land_section_stage), in R2 by-PNU serving as the parcel-price lane's section packs (root ADR-0147, ADR-0193 §9), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation (root ADR-0274). Its first run is the takeover from the host's packs (root ADR-0564 §6): the contract's first 시도 alone, held by the blocking first_sido_held check, then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, ADR-0646 PR 6, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-parcel-price-to-parcel-price-by-pnu-section-packs"
