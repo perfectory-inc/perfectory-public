@@ -7,6 +7,7 @@
 #
 # Prints one line: registered <managed node id> / waiting; exits non-zero when registration fails.
 set -Eeuo pipefail
+# bash reads this script from stdin as it runs, so every command that could read stdin gets </dev/null instead.
 
 env_file="${REGISTER_AI_NODE_ENV_FILE:-/etc/foundation-platform/ai-node-activation.env}"
 registration="${REGISTER_AI_NODE_REGISTRATION:-/var/lib/amazon/ssm/registration}"
@@ -42,7 +43,7 @@ if [[ "${installed}" != "${agent_version}"* ]]; then
   install -d -m 0700 "${work}"
   curl -fsSL --retry 3 -o "${work}/amazon-ssm-agent.deb" "${agent_url}"
   printf '%s  %s\n' "${agent_sha256}" "${work}/amazon-ssm-agent.deb" | sha256sum --check --quiet -
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${work}/amazon-ssm-agent.deb" >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${work}/amazon-ssm-agent.deb" >/dev/null </dev/null
 fi
 
 # Values never reach the output; the code lives only as long as this run (the agent takes it as its argument for
@@ -51,8 +52,8 @@ if [[ -z "${id}" || -z "${code}" ]]; then
   printf 'register-ai-node: the activation lacks its id or code\n' >&2
   exit 1
 fi
-amazon-ssm-agent -register -y -id "${id}" -code "${code}" -region "${region}" >/dev/null 2>&1
+amazon-ssm-agent -register -y -id "${id}" -code "${code}" -region "${region}" >/dev/null 2>&1 </dev/null
 unset code
-systemctl restart amazon-ssm-agent
+systemctl restart amazon-ssm-agent </dev/null
 rm -f -- "${env_file}"
 printf 'register-ai-node: registered %s\n' "$(node_id)"
