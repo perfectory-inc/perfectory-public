@@ -397,7 +397,8 @@ fn step(name: &str) -> anyhow::Result<Step> {
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
     let step = step(&settings::required(&format!("{ENV}_STEP"))?)?;
-    let whole = code_change::whole(code_change::rebuild()?.as_deref());
+    let rebuild = code_change::rebuild()?;
+    let whole = code_change::whole(rebuild.as_deref());
     let work = PathBuf::from(settings::required(&format!("{ENV}_OUTPUT_DIR"))?);
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let committer = LakehouseDataCommitter::from_env().await?;
@@ -417,10 +418,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         newly_stale += summary["newly_stale"].as_u64().unwrap_or(0);
         units.insert(name.to_owned(), summary);
     }
-    let summary = json!({
+    let mut summary = json!({
         "job": "run-map-edit-fold", "engine": "duckdb", "step": format!("{step:?}").to_lowercase(), "units": units,
         "newly_stale": newly_stale, "seconds": seconds(started),
     });
+    // A rebuild with nothing to write still finished what its version owed.
+    if let (false, Some(version)) = (changed_any, rebuild) {
+        summary[code_change::REBUILT_UNDER] = json!(version);
+    }
     println!("map-edit-fold-summary-json {summary}");
     foundation_publisher_core::pipes::outcome(
         if changed_any { "changed" } else { "unchanged" },

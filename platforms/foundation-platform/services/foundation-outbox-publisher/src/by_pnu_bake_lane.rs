@@ -120,15 +120,16 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         heads_unwarmed: Some(0),
         ..pipes::Findings::default()
     };
-    let mut takeover = None;
-    let word = bake.run(&mut findings, &mut takeover)?;
+    let (mut takeover, mut rebuilt_under) = (None, None);
+    let word = bake.run(&mut findings, &mut takeover, &mut rebuilt_under)?;
     // The Gold head it read and what the served packs reflect at its end: the shared check
     // served_current fails when a run left them apart (orchestration/dagster/aws/findings.py, W134).
     // A takeover's switch: what it compared, kept with the run (root ADR-0564 §6-5).
-    pipes::outcome(
-        word,
-        Some(&serde_json::json!({ "findings": findings, "takeover": takeover })),
-    );
+    let mut summary = serde_json::json!({ "findings": findings, "takeover": takeover });
+    if let Some(version) = rebuilt_under {
+        summary[code_change::REBUILT_UNDER] = version.into();
+    }
+    pipes::outcome(word, Some(&summary));
     Ok(())
 }
 
@@ -165,11 +166,13 @@ impl Lane {
     }
 
     /// The run, to its word: `changed` when it published, `unchanged` when there was nothing to.
-    /// `findings` gets the Gold head it read and the snapshot the served packs reflect at its end.
+    /// `findings` gets the Gold head it read and the snapshot the served packs reflect at its end;
+    /// `rebuilt_under` the rebuild a lane not cut over yet read and had nothing to write for.
     fn run(
         &self,
         findings: &mut pipes::Findings,
         takeover: &mut Option<Value>,
+        rebuilt_under: &mut Option<String>,
     ) -> anyhow::Result<&'static str> {
         let state_path = self.work.join("state.json");
         self.step(
@@ -184,6 +187,7 @@ impl Lane {
             LaneState::NotCutOver { gold } => {
                 self.log("nothing to do: the lane is not cut over yet; its first publish is the operator's pack-only gate (root ADR-0190)");
                 findings.gold_snapshot = gold;
+                rebuilt_under.clone_from(&self.rebuild);
                 return Ok("unchanged");
             }
             LaneState::Serves(served) => *served,
