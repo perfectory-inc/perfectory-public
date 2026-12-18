@@ -40,7 +40,6 @@
   "container_images": {
     "cloudflare/cloudflared:2026.10.7": "sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba",
     "alpine:3.19": "sha256:6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1",
-    "amazon/aws-cli:2.17.0": "sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73",
     "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu": "sha256:f1110dcf657da69b714af4c5aa91655f966570f0bd4c3c78e5ea31163b47bb3c",
     "busybox:1.36": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
     "debian:bookworm-slim": "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
