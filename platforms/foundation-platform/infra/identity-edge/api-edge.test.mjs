@@ -48,8 +48,22 @@ test("an undeclared path, method or an exhausted allowance never reaches a servi
 });
 
 test("Access refusing the token is a 502, not its login redirect", async () => {
-  const refused = async () => new Response(null, { status: 302, headers: { location: "https://login.example.test" } });
+  const refused = async () =>
+    new Response(null, { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/x" } });
   const response = await answer(new Request("https://api.example.test/v1/listings"), env(), refused);
   assert.equal(response.status, 502);
   assert.equal(response.headers.get("location"), null);
+});
+
+test("the service's own redirect reaches the caller, pointed at the edge (places:lookup 303/301)", async () => {
+  for (const [status, location, edge] of [
+    [303, "/v1/listings/abc", "/v1/listings/abc"],
+    [301, "https://listing.example.test/v1/listings/abc?x=1", "/v1/listings/abc?x=1"],
+  ]) {
+    const moved = async () => new Response(null, { status, headers: { location, "set-cookie": "CF_Authorization=x" } });
+    const response = await answer(new Request("https://api.example.test/v1/listings"), env(), moved);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("location"), edge);
+    assert.equal(response.headers.get("set-cookie"), null);
+  }
 });
