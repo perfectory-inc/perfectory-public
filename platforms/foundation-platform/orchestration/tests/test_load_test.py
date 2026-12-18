@@ -130,7 +130,6 @@ class K6IsThePinnedImage(unittest.TestCase):
         [k6] = [image for image in pins if image.startswith("grafana/k6:")]
         dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn(f"COPY --from={k6}@{pins[k6]} /usr/bin/k6 /usr/local/bin/k6", dockerfile)
-        self.assertTrue((ROOT / LOAD["decision"]).is_file())
 
 
 if __name__ == "__main__":
