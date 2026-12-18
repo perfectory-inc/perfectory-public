@@ -118,7 +118,10 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
                 self.assertIn(address, self.OWN, f"{directory.name}: {address} gives kms:Decrypt")
                 grants = [statement for statement in block.get("statement", [])] + [
                     content for each in block.get("dynamic", {}).get("statement", []) for content in each["content"]]
-                [grant] = [statement for statement in grants if "kms:Decrypt" in statement.get("actions", [])]
+                # The key of a snapshot shared for a lane's restored database is another account's, not the parameters'
+                # (collect.tf UseTheSnapshotsKey, restored_database.py); it is held below to the lanes that restore one.
+                [grant] = [statement for statement in grants if "kms:Decrypt" in statement.get("actions", [])
+                           and statement.get("sid") != "UseTheSnapshotsKey"]
                 self.assertEqual(grant["actions"], ["kms:Decrypt"], address)
                 conditions = {condition["variable"]: condition for condition in grant["condition"]}
                 self.assertEqual(conditions["kms:ViaService"]["test"], "StringEquals", address)
@@ -130,6 +133,10 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
         lane = body("data.aws_iam_policy_document.lane", STACK)
         [decrypt] = [each for each in lane["dynamic"]["statement"] if each["content"][0]["sid"] == "DecryptItsClientSecret"]
         self.assertEqual(decrypt["for_each"], "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}")
+        [snapshot] = [each for each in lane["dynamic"]["statement"] if each["content"][0]["sid"] == "UseTheSnapshotsKey"]
+        self.assertEqual(snapshot["for_each"],
+                         "${try(each.value.restored_database, null) == null ? [] : [each.value.restored_database]}")
+        self.assertEqual(snapshot["content"][0]["resources"], ["${statement.value.snapshot_key}"])
         task = body("data.aws_iam_policy_document.task_lane", STACK)
         [decrypt] = [each for each in task["dynamic"]["statement"] if each["content"][0]["sid"] == "DecryptItsClientSecret"]
         self.assertEqual(decrypt["for_each"], "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}")
