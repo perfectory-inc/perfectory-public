@@ -52,6 +52,8 @@ pre-commit:
       glob: "*.rs"
       exclude:
         - "products/gongzzang/**"
+        # Generated text the schema registry check holds byte for byte; its `mod` is #[rustfmt::skip].
+        - "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/host_document_schemas.rs"
       run: rustfmt --edition 2021 {staged_files}
       stage_fixed: true
       skip:
