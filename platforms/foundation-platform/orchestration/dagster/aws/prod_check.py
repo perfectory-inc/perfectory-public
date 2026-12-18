@@ -538,8 +538,9 @@ def launch_run(args, context):
         config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
     elif entry["scope"] == "partition":
         tags[PARTITION_TAG] = args["sido"]
-    else:
-        # The approved cost is a ceiling on its run's time, and a retry would spend it again.
+    if "max_cost_usd" in entry:
+        # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
+        # retry would spend it again.
         tags["dagster/max_runtime"] = str(whole_run_seconds(lane, entry, context.contract))
         tags["dagster/max_retries"] = "0"
     if approved:
