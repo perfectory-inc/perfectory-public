@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{check, discover, script_names, LaneTarget};
+use super::{check, discover, scripts_of, LaneTarget};
 use crate::{repo_root, Area, LaneGating, LiveLane, NodeTests, PythonTests, AREAS};
 
 const LANES: &[LiveLane] = &[
@@ -312,13 +312,23 @@ fn every_cargo_workspace_is_an_area() {
 #[test]
 fn a_test_script_runs_from_a_workflow_an_area_suite_or_a_local_only_declaration() {
     let manifest = r#"{"name": "x", "scripts": {"test": "vitest", "test:e2e": "playwright", "build": "tsc"}, "pnpm": {"scripts": {"test:nested": "no"}}}"#;
-    assert_eq!(script_names(manifest), ["test", "test:e2e", "build"]);
 
     const AT_ROOT: Area = Area {
         dir: "products/app",
         ..IGNORED
     };
     let root = tree("scripts", &[("products/app/web/package.json", manifest)]);
+    let file = root.join("products/app/web/package.json");
+    let found: Vec<String> = scripts_of(&[&file])
+        .unwrap()
+        .into_iter()
+        .map(|(_, script)| script)
+        .collect();
+    assert_eq!(
+        found,
+        ["test", "test:e2e", "build"],
+        "top-level scripts only"
+    );
     let workflows = root.join(".github/workflows");
     let found = check(&root, &[AT_ROOT], &workflows);
     assert!(

@@ -347,42 +347,74 @@ fn script_problems(
     files: &[PathBuf],
     workflows: &[String],
 ) -> Vec<String> {
-    let mut problems = Vec::new();
-    for file in files
+    let manifests: Vec<&PathBuf> = files
         .iter()
         .filter(|file| file.file_name().is_some_and(|name| name == "package.json"))
-    {
-        let Ok(text) = std::fs::read_to_string(file) else {
+        .collect();
+    let scripts = match scripts_of(&manifests) {
+        Ok(scripts) => scripts,
+        Err(problem) => return vec![problem],
+    };
+    let mut problems = Vec::new();
+    for (file, script) in scripts {
+        if !(script.contains("test") || script.contains("probe")) {
             continue;
-        };
-        let manifest = relative(root, file);
-        for script in script_names(&text) {
-            if !(script.contains("test") || script.contains("probe")) {
-                continue;
-            }
-            let invoked = workflows.iter().any(|workflow| {
-                ["run ", "turbo ", "turbo run "]
-                    .iter()
-                    .any(|verb| invokes(workflow, &format!("{verb}{script}")))
-            });
-            let owned = areas.iter().any(|area| {
-                area.node_tests.iter().any(|suite| {
-                    format!("{}/{}/package.json", area.dir, suite.dir) == manifest
-                        && suite.scripts.contains(&script.as_str())
-                })
-            });
-            let local_only = LOCAL_ONLY_SCRIPTS
+        }
+        let manifest = relative(root, Path::new(&file));
+        let invoked = workflows.iter().any(|workflow| {
+            ["run ", "turbo ", "turbo run "]
                 .iter()
-                .any(|entry| entry.manifest == manifest && entry.script == script);
-            if !(invoked || owned || local_only) {
-                problems.push(format!(
-                    "{manifest} script '{script}': no workflow invokes it, no area suite owns it and \
-                     it is not declared local-only"
-                ));
-            }
+                .any(|verb| invokes(workflow, &format!("{verb}{script}")))
+        });
+        let owned = areas.iter().any(|area| {
+            area.node_tests.iter().any(|suite| {
+                format!("{}/{}/package.json", area.dir, suite.dir) == manifest
+                    && suite.scripts.contains(&script.as_str())
+            })
+        });
+        let local_only = LOCAL_ONLY_SCRIPTS
+            .iter()
+            .any(|entry| entry.manifest == manifest && entry.script == script);
+        if !(invoked || owned || local_only) {
+            problems.push(format!(
+                "{manifest} script '{script}': no workflow invokes it, no area suite owns it and \
+                 it is not declared local-only"
+            ));
         }
     }
     problems
+}
+
+/// Each manifest's top-level `scripts` keys as (manifest, script), read by Python's json module
+/// (xtask has no dependencies; the Python suites it runs already need python3).
+fn scripts_of(manifests: &[&PathBuf]) -> Result<Vec<(String, String)>, String> {
+    if manifests.is_empty() {
+        return Ok(Vec::new());
+    }
+    const READ: &str = "import json, sys\n\
+        for path in sys.argv[1:]:\n\
+        \x20   with open(path, encoding='utf-8') as handle:\n\
+        \x20       data = json.load(handle)\n\
+        \x20   for name in (data.get('scripts') or {}) if isinstance(data, dict) else ():\n\
+        \x20       print(f'{path}\\t{name}')\n";
+    let output = std::process::Command::new("python3")
+        .arg("-I")
+        .arg("-c")
+        .arg(READ)
+        .args(manifests)
+        .output()
+        .map_err(|error| format!("cannot run python3 to read package.json scripts: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "python3 could not read the package.json scripts: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim_end_matches('\r').split_once('\t'))
+        .map(|(path, name)| (path.to_owned(), name.to_owned()))
+        .collect())
 }
 
 /// `text` holds `call` followed by no word character.
@@ -393,56 +425,6 @@ fn invokes(text: &str, call: &str) -> bool {
             .next()
             .is_some_and(|next| next.is_alphanumeric() || next == '_')
     })
-}
-
-/// The keys of a `package.json`'s top-level `scripts` object.
-fn script_names(json: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let (mut depth, mut in_scripts, mut last_string) = (0usize, false, None::<String>);
-    let mut chars = json.chars().peekable();
-    while let Some(char) = chars.next() {
-        match char {
-            '"' => {
-                let mut string = String::new();
-                while let Some(next) = chars.next() {
-                    match next {
-                        '\\' => {
-                            if let Some(escaped) = chars.next() {
-                                string.push(escaped);
-                            }
-                        }
-                        '"' => break,
-                        other => string.push(other),
-                    }
-                }
-                last_string = Some(string);
-            }
-            ':' => {
-                if let Some(key) = last_string.take() {
-                    if depth == 2 && in_scripts {
-                        names.push(key);
-                    } else if depth == 1 && key == "scripts" {
-                        in_scripts = true;
-                    }
-                }
-            }
-            '{' | '[' => depth += 1,
-            '}' | ']' => {
-                depth = depth.saturating_sub(1);
-                if depth == 1 {
-                    in_scripts = false;
-                }
-            }
-            ',' => {
-                last_string = None;
-                if depth == 1 {
-                    in_scripts = false;
-                }
-            }
-            _ => {}
-        }
-    }
-    names
 }
 
 #[cfg(test)]
