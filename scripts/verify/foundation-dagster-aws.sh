@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Runs the AWS code location's Dagster tests (platforms/foundation-platform/orchestration/tests/test_dagster_*.py)
-# with the Dagster the location runs: an image of the same Python base, installed from the location's hashed lock
-# (orchestration/dagster/requirements-aws.txt, the one Dockerfile.aws installs). The default CI runner has no Dagster,
+# with the Dagster the location runs: an image of the same Python base, installed from the location's CI lock
+# (orchestration/dagster/requirements-ci.txt: the hashed lock Dockerfile.aws installs, requirements-aws.txt, held as a
+# constraint, and the dg CLI the image has no use for). Then the location as a dg project (orchestration/dagster/dg.toml):
+# `dg check defs`, and what the change does to its definitions against its base (scripts/ci/dagster_defs_diff.py, a
+# review aid printed and added to the job summary; root ADR-0663 2026-12-18 revision). The default CI runner has no Dagster,
 # so those tests skip there ("requires dagster ..."); here the repository is mounted read-only and a test that still
 # skips for want of Dagster fails the run.
 set -euo pipefail
@@ -28,7 +31,7 @@ fi
 SECONDS=0
 cat >"$work/Dockerfile" <<DOCKERFILE
 FROM $base
-COPY requirements-aws.txt /tmp/requirements.txt
+COPY requirements-ci.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt && rm /tmp/requirements.txt
 DOCKERFILE
 docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./platforms/foundation-platform/orchestration/dagster
@@ -45,5 +48,27 @@ fi
 if grep -E "skipped '(requires|.*dagster)" "$log"; then
   echo "foundation-dagster-aws: FAILED: the tests above skipped for want of the runtime this lane provides" >&2
   exit 1
+fi
+
+# The change's base: where it left main (on main, the commit before). Its tree generates its own declared artifacts.
+head="$(git rev-parse HEAD)"
+base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+if [ -z "$base" ] || [ "$base" = "$head" ]; then
+  base="$(git rev-parse HEAD~1)"
+fi
+mkdir -p "$work/base" "$work/out"
+git archive "$base" platforms/foundation-platform scripts | tar -x -C "$work/base"
+python3 "$work/base/scripts/catalog/declared_definitions.py" generate --root "$work/base" >/dev/null
+cp "$dagster_dir/dg.toml" "$work/base/$dagster_dir/dg.toml"
+dg_run() {
+  docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -v "$work/base:/base:ro" -v "$work/out:/out" \
+    -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONUTF8=1 -e DAGSTER_DISABLE_TELEMETRY=1 -e HOME=/tmp \
+    foundation-dagster-aws-tests:local sh -c "$1"
+}
+dg_run "cd /repo/$dagster_dir && dg check defs --use-active-venv && dg list defs --json >/out/head.json"
+if dg_run "cd /base/$dagster_dir && dg list defs --json >/out/base.json"; then
+  python3 scripts/ci/dagster_defs_diff.py "$work/out/base.json" "$work/out/head.json" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+else
+  echo "foundation-dagster-aws: the base ${base:0:10} lists no definitions; no diff"
 fi
 echo "foundation-dagster-aws: OK"

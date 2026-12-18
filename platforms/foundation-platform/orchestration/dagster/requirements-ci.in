@@ -1,0 +1,6 @@
+# The AWS code location's CI environment: its runtime lock (requirements-aws.txt, held as a constraint so every
+# shared package is the very version the image runs) and the dg CLI, which checks the location as a project
+# (dg.toml: dg check defs, dg list defs) in scripts/verify/foundation-dagster-aws.sh. Never in the image.
+#   uv pip compile requirements-ci.in --universal --generate-hashes --python-version=3.14 --constraint=requirements-aws.txt --output-file=requirements-ci.txt
+-r requirements-aws.in
+dagster-dg-cli==1.13.27
