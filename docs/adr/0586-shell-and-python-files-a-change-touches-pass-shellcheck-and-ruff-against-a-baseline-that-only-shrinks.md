@@ -87,3 +87,10 @@
 `scripts/ci/lint_changed.py check` 의 종료 코드다. 위 "바뀐 줄만 본다" 를 물리친 이유(줄 번호가 밀리면 옛 위반이 새 것으로
 보인다)는 reviewdog 이 diff 의 덩어리로 줄을 맞추므로 해당하지 않는다: 밀리기만 한 줄은 더한 줄이 아니다. 손대지 않은 옛
 위반은 목록 없이 그대로 있고, 그 줄을 고칠 때 깨끗해야 한다. 설정(`.shellcheckrc` 등)을 바꾼 변경도 바뀐 줄만 본다.
+
+## 덧붙임 — 2026-12-18, 옛 위반을 고쳤으니 건드린 파일 전체를 본다
+
+고칠 것은 고쳤다(ruff 9건, 지울 파일 밖의 ShellCheck 전부; SC2016 은 `.shellcheckrc` 에서 끔: 20건 모두 의도된 문자열). 남은 것은 지울 파일
+(Spark 시험의 E402·B023 17건, 퇴역 호스트 스크립트)과 `products/gongzzang/infra`(손대지 않음) 뿐이다. 그래서 reviewdog 을
+`-filter-mode=file` 로 바꾼다: 변경이 건드린 파일은 통째로 깨끗해야 한다. 바뀐 줄만 보던 방식은 옛 위반이 한 파일 안에 계속
+남는 길이었다. semgrep 규칙 fixture(`tools/semgrep/rules/`, 일부러 규칙을 어기는 스크립트)는 ruff 처럼 ShellCheck 에서도 뺀다.
