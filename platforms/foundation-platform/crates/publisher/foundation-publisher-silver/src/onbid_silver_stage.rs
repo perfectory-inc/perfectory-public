@@ -36,9 +36,9 @@ const KEY: [&str; 2] = ["cltr_mng_no", "pbct_cdtn_no"];
 const ASKED_THROUGH: [&str; 1] = ["pbct_cdtn_no"];
 
 const SOURCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/data-go-kr-onbid.contract.json");
+    include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json");
 const FIELDS: &str =
-    include_str!("../../../../infra/lakehouse/contracts/data-go-kr-onbid.fields.json");
+    include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json");
 const VALUES_SQL: &str = include_str!("onbid_silver_stage/values.sql");
 const ANSWERS_SQL: &str = include_str!("onbid_silver_stage/answers.sql");
 const ITEM_CHANGES_SQL: &str = include_str!("onbid_silver_stage/item_changes.sql");

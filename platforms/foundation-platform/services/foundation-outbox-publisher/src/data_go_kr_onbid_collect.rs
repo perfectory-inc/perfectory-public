@@ -49,9 +49,9 @@ use crate::bronze_object_storage::{
 use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
 
-/// `infra/lakehouse/contracts/data-go-kr-onbid.contract.json`, as compiled in.
+/// `datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json`, as compiled in.
 pub(crate) const CONTRACT_JSON: &str =
-    include_str!("../../../infra/lakehouse/contracts/data-go-kr-onbid.contract.json");
+    include_str!("../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json");
 const PROVIDER: &str = "data.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_ONBID";
 const SERVICE_KEY_ENV: &str = "DATA_GO_KR_SERVICE_KEY";

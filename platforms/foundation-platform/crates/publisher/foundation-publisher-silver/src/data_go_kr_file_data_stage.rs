@@ -45,8 +45,9 @@ use crate::{
 mod file_rows;
 pub use file_rows::FileRows;
 
-pub(crate) const CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/data-go-kr-file-data.contract.json");
+pub(crate) const CONTRACT: &str = include_str!(
+    "../../../../datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
+);
 /// Every source contract whose files this part loads, and where each lists them (root ADR-0654).
 ///
 /// The data.go.kr file contract lists its files under `files`, another source contract its Bronze

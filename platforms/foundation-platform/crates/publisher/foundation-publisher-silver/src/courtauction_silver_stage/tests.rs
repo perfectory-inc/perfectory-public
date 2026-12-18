@@ -456,7 +456,7 @@ fn the_contract_names_the_tables_the_roles_write() -> anyhow::Result<()> {
     // people, are public in the one media store under document/ (the owner, 2026-11-28, root
     // ADR-0626 §6-3), which the reconcile does not list.
     let onbid: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
+        "../../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
     ))?;
     let index = onbid["media"]["reconcile"]["index_tables"]
         .as_array()

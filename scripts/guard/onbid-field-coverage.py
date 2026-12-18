@@ -32,8 +32,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FP = ROOT / "platforms" / "foundation-platform"
-INVENTORY = FP / "infra" / "lakehouse" / "contracts" / "data-go-kr-onbid.fields.json"
-SOURCE = FP / "infra" / "lakehouse" / "contracts" / "data-go-kr-onbid.contract.json"
+INVENTORY = FP / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"
+SOURCE = FP / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
 LAKEHOUSE = FP / "infra" / "lakehouse" / "contracts" / "industrial_complex_lakehouse_contracts.json"
 SUBJECT = "foundation-platform.parcel_public_auction_by_pnu"
 PANELS = ROOT / "products" / "gongzzang" / "apps" / "web" / "components" / "panels" / "parcel"

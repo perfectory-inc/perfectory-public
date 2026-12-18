@@ -27,7 +27,7 @@ data "archive_file" "edge_probe" {
   # The probe and what it reads, at the paths it reads them from (its PLATFORM is the package's root).
   dynamic "source" {
     for_each = toset(["scripts/ops/by-pnu-edge-probe.py", "config/r2-connections.contract.json", "config/worker-deploys.contract.json",
-    "infra/lakehouse/contracts/data-go-kr-onbid.contract.json", "config/load-test.contract.json", "config/cdn-front-door.contract.json"])
+    "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json", "config/load-test.contract.json", "config/cdn-front-door.contract.json"])
     content {
       filename = source.key
       content  = file("${path.module}/../../${source.key}")

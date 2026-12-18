@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-file-data.contract.json",
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json",
         "ADR-0604"
       ],
       "surface_kind": "scheduler"

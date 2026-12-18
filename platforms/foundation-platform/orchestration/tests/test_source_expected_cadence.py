@@ -12,7 +12,7 @@ import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 CATALOG = json.loads((PLATFORM / "docs/catalog/public-source-endpoint-catalog.v1.json").read_text(encoding="utf-8"))
-FILE_DATA = json.loads((PLATFORM / "infra/lakehouse/contracts/data-go-kr-file-data.contract.json").read_text(encoding="utf-8"))
+FILE_DATA = json.loads((PLATFORM / "datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json").read_text(encoding="utf-8"))
 RELEASES = {"continuous", "daily", "monthly", "bimonthly", "quarterly", "yearly", "irregular"}
 
 
