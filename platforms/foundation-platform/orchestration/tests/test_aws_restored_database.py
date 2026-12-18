@@ -29,12 +29,17 @@ class NotFound(Exception):
     pass
 
 
+class Exists(Exception):
+    pass
+
+
 class FakeRds:
     """RDS as far as a lease uses it: instances by name, each with its status, tags and pending changes."""
 
     class exceptions:
         DBInstanceNotFoundFault = NotFound
         InvalidDBInstanceStateFault = Refused
+        DBInstanceAlreadyExistsFault = Exists
 
     def __init__(self, instances=None, fail_restore_wait=False):
         self.instances = instances or {}
@@ -67,6 +72,8 @@ class FakeRds:
     def restore_db_instance_from_db_snapshot(self, **request):
         self.check("RestoreDBInstanceFromDBSnapshot", request)
         self.calls.append(("restore", request))
+        if request["DBInstanceIdentifier"] in self.instances:
+            raise Exists()
         self.instances[request["DBInstanceIdentifier"]] = {
             "DBInstanceIdentifier": request["DBInstanceIdentifier"], "DBInstanceStatus": "creating",
             "TagList": request["Tags"], "MasterUsername": "old_admin", "DBName": "gongzzang",
@@ -102,6 +109,7 @@ class LeaseTest(unittest.TestCase):
         self.assertEqual(restore["VpcSecurityGroupIds"], ["sg-database"])
         self.assertFalse(restore["PubliclyAccessible"])
         self.assertFalse(restore["DeletionProtection"])
+        self.assertEqual(restore["BackupRetentionPeriod"], 0)
         self.assertIn({"Key": restored_database.EXPIRES_TAG, "Value": "2099-01-01T15:00:00Z"}, restore["Tags"])
         delete = dict(rds.calls)["delete"]
         self.assertTrue(delete["SkipFinalSnapshot"])
@@ -121,6 +129,15 @@ class LeaseTest(unittest.TestCase):
         with self.assertRaises(RuntimeError), lease(rds, []):
             pass
         self.assertEqual([call for call, _ in rds.calls], ["restore", "delete"])
+
+    def test_a_retry_of_the_step_waits_for_the_copy_its_earlier_attempt_restored(self):
+        name = restored_database.identifier("gongzzang_member_import", "0123456789abcdef")
+        rds = FakeRds({name: {"DBInstanceIdentifier": name, "DBInstanceStatus": "creating", "TagList": [],
+                              "MasterUsername": "old_admin", "Endpoint": {"Address": "restored.internal", "Port": 5432}}})
+        with lease(rds, []) as url:
+            self.assertTrue(url.endswith("@restored.internal:5432/postgres?sslmode=require"))
+        self.assertEqual([call for call, _ in rds.calls], ["restore", "modify", "delete"])
+        self.assertEqual(list(rds.instances), ["platform-db"])
 
     def test_a_lane_without_one_gets_none_and_rds_is_not_asked(self):
         rds = FakeRds()

@@ -110,23 +110,31 @@ def lease(rds, platform, job_id, run_id, lane, log, now=None, sleep=time.sleep, 
     # The platform database's network: its subnet group and security group, which the run tasks reach (dagster.tf).
     home = rds.describe_db_instances(DBInstanceIdentifier=platform["database"]["identifier"])["DBInstances"][0]
     name = identifier(job_id, run_id)
-    rds.restore_db_instance_from_db_snapshot(
-        DBInstanceIdentifier=name,
-        DBSnapshotIdentifier=wanted["snapshot"],
-        DBInstanceClass=wanted["instance_class"],
-        DBSubnetGroupName=home["DBSubnetGroup"]["DBSubnetGroupName"],
-        VpcSecurityGroupIds=[group["VpcSecurityGroupId"] for group in home["VpcSecurityGroups"]],
-        # The snapshot is another account's, under its key: the instance is encrypted with this account's own.
-        KmsKeyId="alias/aws/rds",
-        PubliclyAccessible=False,
-        MultiAZ=False,
-        DeletionProtection=False,
-        AutoMinorVersionUpgrade=False,
-        CopyTagsToSnapshot=False,
-        Tags=[{"Key": FOR_TAG, "Value": job_id}, {"Key": EXPIRES_TAG, "Value": expires_at(now, wanted["max_hours"])},
-              *({"Key": key, "Value": value} for key, value in platform["tags"].items())],
-    )
-    log(f"restored database {name}: restoring {wanted['snapshot']} as {wanted['instance_class']}")
+    try:
+        rds.restore_db_instance_from_db_snapshot(
+            DBInstanceIdentifier=name,
+            DBSnapshotIdentifier=wanted["snapshot"],
+            DBInstanceClass=wanted["instance_class"],
+            DBSubnetGroupName=home["DBSubnetGroup"]["DBSubnetGroupName"],
+            VpcSecurityGroupIds=[group["VpcSecurityGroupId"] for group in home["VpcSecurityGroups"]],
+            # The snapshot is another account's, under its key: the instance is encrypted with this account's own.
+            KmsKeyId="alias/aws/rds",
+            # No automated backups: the copy lives one run, and a 1 TB copy's first backup held it in backing-up past
+            # AVAILABLE_SECONDS (run bb4992a5, 2026-12-18).
+            BackupRetentionPeriod=0,
+            PubliclyAccessible=False,
+            MultiAZ=False,
+            DeletionProtection=False,
+            AutoMinorVersionUpgrade=False,
+            CopyTagsToSnapshot=False,
+            Tags=[{"Key": FOR_TAG, "Value": job_id},
+                  {"Key": EXPIRES_TAG, "Value": expires_at(now, wanted["max_hours"])},
+                  *({"Key": key, "Value": value} for key, value in platform["tags"].items())],
+        )
+        log(f"restored database {name}: restoring {wanted['snapshot']} as {wanted['instance_class']}")
+    except rds.exceptions.DBInstanceAlreadyExistsFault:
+        # A retry of this run's step: the name is the run's, so the copy is the one its earlier attempt restored.
+        log(f"restored database {name}: restored by this run's earlier attempt; waiting for it")
     try:
         wait(rds, name, available, sleep, clock)
         password = secrets.token_urlsafe(32)
