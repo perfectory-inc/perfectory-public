@@ -52,7 +52,9 @@ use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_patch_export::{self as patch_export, PatchTarget};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_kept, KeptPrefix, TableReader};
+use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_kept, KeptPrefix};
+// The bake's Gold reader, also the verification's: it reads the rows the bake renders, the same way.
+pub(super) use crate::lakehouse_snapshot_scan::TableReader;
 use crate::r2_layout::by_pnu_packs;
 
 /// The schema of a lane's export summary; the publish reads only its own lane's (a pack-only

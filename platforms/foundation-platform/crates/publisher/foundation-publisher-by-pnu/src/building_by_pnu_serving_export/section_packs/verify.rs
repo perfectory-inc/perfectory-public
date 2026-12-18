@@ -21,14 +21,13 @@ use foundation_publisher_core::pipes::ServedVsGold;
 use foundation_shared_kernel::settings;
 use serde_json::Value as JsonValue;
 
-use super::bake::{self, BakeConfig, Pass, DEFAULT_MAX_CONCURRENCY};
+use super::bake::{self, BakeConfig, Pass, TableReader, DEFAULT_MAX_CONCURRENCY};
 use super::expansion::{self, Probe};
 use super::monitor::{check_at, Target};
 use super::sections::{self, Renderer};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
-use crate::lakehouse_snapshot_scan::TableReader;
 
 /// The sample a whole lane would yield at the draw's rate: about 200 documents for a 시도 that holds
 /// a twentieth of the lane's, enough that a fault in 2% of them escapes with probability under 2%.
