@@ -64,9 +64,7 @@ const PART_TABLES: [(&str, &str); 9] = [
 ];
 /// The (dataset, 계약 달) pairs the whole Silver holds: `history_coverage` reads every one.
 const MONTHS: &str = "rt_months";
-/// The code change table and the newest code snapshot, whole, as the placement reads them. The
-/// shared build keeps a `code_changes` of its own (the pairs in force only).
-const CODE_CHANGES: &str = "rt_code_changes";
+/// The newest code snapshot, whole, as the placement reads it.
 const CODE_NAMES: &str = "rt_code_names";
 /// The codes' resolution (`silver.legal_dong_code_current`), whole, as the placement reads it.
 const CODE_CURRENT: &str = "rt_code_current";
@@ -120,20 +118,17 @@ pub fn place_inference() -> anyhow::Result<&'static Value> {
     Ok(&rt_contract()?["place_inference"])
 }
 
-/// Leaves the code change table, the newest code snapshot and the codes' resolution, whole (small),
+/// Leaves the newest code snapshot and the codes' resolution, whole (small),
 /// as the placement reads them: the build's spool and the training's export read them alike.
 ///
 /// # Errors
 /// A pin missing or a SQL error.
 pub fn code_tables_into(connection: &Connection, source: &Source<'_>) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE {CODE_CHANGES} AS \
-           SELECT kind, old_code, new_code, level, effective_date, source FROM {changes}; \
-         CREATE OR REPLACE TABLE {CODE_NAMES} AS \
+        "CREATE OR REPLACE TABLE {CODE_NAMES} AS \
            SELECT region_cd, full_name, status FROM {names} \
            WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names}); \
          CREATE OR REPLACE TABLE {CODE_CURRENT} AS SELECT * FROM {current};",
-        changes = source.of(placement::CODE_CHANGE_SOURCE.as_str())?,
         names = source.of(placement::LEGAL_DONG_SOURCE.as_str())?,
         current = source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
     ))?;
@@ -146,13 +141,7 @@ pub fn code_tables_into(connection: &Connection, source: &Source<'_>) -> anyhow:
 /// # Errors
 /// As `placement::candidates_from`.
 pub fn candidates(connection: &Connection) -> anyhow::Result<placement::Scoring> {
-    placement::candidates_from(
-        connection,
-        place_inference()?,
-        CODE_CHANGES,
-        CODE_NAMES,
-        CODE_CURRENT,
-    )
+    placement::candidates_from(connection, place_inference()?, CODE_NAMES, CODE_CURRENT)
 }
 
 /// The build month's first day, taken once: every document names it (`as_of_month`, and the
@@ -246,12 +235,11 @@ const DEALS_READ: &str = "rt_deals_all";
 const LINEAGE_READ: &str = "rt_lineage_all";
 
 impl RealTransactionKind {
-    /// What the placement derives from the code tables ([`CODE_CHANGES`], [`CODE_NAMES`],
-    /// [`CODE_CURRENT`]): the
+    /// What the placement derives from the code tables ([`CODE_NAMES`], [`CODE_CURRENT`]): the
     /// crosswalk, the codes that split, the served forms and the address codes.
     fn reference(connection: &Connection) -> anyhow::Result<()> {
         let (remap, ambiguous) =
-            placement::crosswalk_tables_from(connection, CODE_CHANGES, CODE_NAMES, CODE_CURRENT)?;
+            placement::crosswalk_tables_from(connection, CODE_NAMES, CODE_CURRENT)?;
         placement::address_code_table_from(connection, CODE_NAMES, &remap, &ambiguous)?;
         Ok(())
     }
@@ -372,7 +360,7 @@ impl KindVersionsStage for RealTransactionKind {
             placement::permit_source(),
             placement::LINEAGE_SOURCE.as_str(),
             placement::LINEAGE_RUN_SOURCE.as_str(),
-            placement::CODE_CHANGE_SOURCE.as_str(),
+            crate::kind_versions_stage::CODE_CHANGE_SOURCE.as_str(),
             placement::CODE_CURRENT_SOURCE.as_str(),
             placement::LEGAL_DONG_SOURCE.as_str(),
             BRIDGE_SOURCE.as_str(),
@@ -383,7 +371,7 @@ impl KindVersionsStage for RealTransactionKind {
     /// may move any deal.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         vec![
-            placement::CODE_CHANGE_SOURCE.as_str(),
+            crate::kind_versions_stage::CODE_CHANGE_SOURCE.as_str(),
             placement::CODE_CURRENT_SOURCE.as_str(),
             placement::LEGAL_DONG_SOURCE.as_str(),
         ]
@@ -602,13 +590,7 @@ impl KindVersionsStage for RealTransactionKind {
             .collect::<Vec<_>>()
             .join("\n");
         connection.execute_batch(&tables)?;
-        placement::place_from(
-            connection,
-            place_inference()?,
-            CODE_CHANGES,
-            CODE_NAMES,
-            CODE_CURRENT,
-        )?;
+        placement::place_from(connection, place_inference()?, CODE_NAMES, CODE_CURRENT)?;
         // A dataset the contract does not serve is placed like any, and shown nowhere.
         if let Some(unserved) = unserved_sql()? {
             connection.execute_batch(&format!(

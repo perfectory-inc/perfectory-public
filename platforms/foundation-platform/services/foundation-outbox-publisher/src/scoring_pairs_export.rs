@@ -124,7 +124,6 @@ async fn export(
         placement::OWNERSHIP_SOURCE,
         placement::LAND_HISTORY_SOURCE,
         placement::SUB_PARCEL_SOURCE,
-        placement::CODE_CHANGE_SOURCE,
         placement::CODE_CURRENT_SOURCE,
         placement::LEGAL_DONG_SOURCE,
     ] {

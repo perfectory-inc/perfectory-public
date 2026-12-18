@@ -31,9 +31,6 @@ pub const RT_SOURCE: lakehouse_domain::TableName =
 /// The parcels; the served edition's are the ones a deal is placed on.
 pub const PARCEL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
-/// The code change table the crosswalk is read from.
-pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
-    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// Each code's resolution the crosswalk is read from (SSOT item 1).
 pub const CODE_CURRENT_SOURCE: lakehouse_domain::TableName =
     crate::place_identity_stage::CODE_CURRENT_TABLE;
@@ -149,19 +146,15 @@ fn has_table(connection: &duckdb::Connection, name: &str) -> anyhow::Result<bool
 
 /// The code crosswalk as tables (`crosswalk`, `ambiguous`, `served_forms`): the one place-identity
 /// resolver's (`place_identity_stage::reference_from_current`, root ADR-0288 §1), read back for the
-/// address codes from the code change table `changes`, the code snapshot `names` and the codes'
-/// resolution `current` (`silver.legal_dong_code_current`'s columns), for a
-/// caller whose connection holds another `code_changes` (the shared versions build keeps its own,
-/// of the pairs in force only).
+/// address codes from the code snapshot `names` and the codes' resolution `current`
+/// (`silver.legal_dong_code_current`'s columns).
 pub(crate) fn crosswalk_tables_from(
     connection: &duckdb::Connection,
-    changes: &str,
     names: &str,
     current: &str,
 ) -> anyhow::Result<(BTreeMap<String, String>, BTreeSet<String>)> {
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE place_code_changes AS SELECT * FROM {changes};
-         CREATE OR REPLACE TEMP TABLE place_dong_names AS SELECT * FROM {names};"
+        "CREATE OR REPLACE TEMP TABLE place_dong_names AS SELECT * FROM {names};"
     ))?;
     crate::place_identity_stage::reference_from_current(connection, current)?;
     connection.execute_batch(
@@ -305,13 +298,7 @@ pub fn place(
     connection: &duckdb::Connection,
     inference: &Value,
 ) -> anyhow::Result<PlacementCounts> {
-    place_from(
-        connection,
-        inference,
-        "code_changes",
-        "code_names",
-        "code_current_read",
-    )
+    place_from(connection, inference, "code_names", "code_current_read")
 }
 
 /// The deals and their candidates as [`place`] scores them, without scoring them.
@@ -325,12 +312,10 @@ pub fn place(
 pub fn candidates_from(
     connection: &duckdb::Connection,
     inference: &Value,
-    code_changes: &str,
     code_names: &str,
     code_current: &str,
 ) -> anyhow::Result<Scoring> {
-    let (remap, ambiguous) =
-        crosswalk_tables_from(connection, code_changes, code_names, code_current)?;
+    let (remap, ambiguous) = crosswalk_tables_from(connection, code_names, code_current)?;
     address_code_table_from(connection, code_names, &remap, &ambiguous)?;
     for register in REGISTERS {
         connection.execute_batch(&REGISTERS_SQL.replace("@table@", register))?;
@@ -345,25 +330,17 @@ pub fn candidates_from(
 
 /// [`place`] with the code tables under the names given.
 ///
-/// The code change table, the code snapshot and the codes' resolution: the shared
-/// versions build keeps a `code_changes` of its own on the connection (the pairs in force only).
+/// The code snapshot and the codes' resolution.
 ///
 /// # Errors
 /// As [`place`].
 pub fn place_from(
     connection: &duckdb::Connection,
     inference: &Value,
-    code_changes: &str,
     code_names: &str,
     code_current: &str,
 ) -> anyhow::Result<PlacementCounts> {
-    let scoring = candidates_from(
-        connection,
-        inference,
-        code_changes,
-        code_names,
-        code_current,
-    )?;
+    let scoring = candidates_from(connection, inference, code_names, code_current)?;
     connection.execute_batch(INFERRED_SQL)?;
     for (dataset, model) in &scoring.models {
         connection.execute_batch(&format!(

@@ -24,7 +24,7 @@ use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "2";
+pub const CODE_VERSION: &str = "3";
 
 pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/reference.sql");
 
@@ -147,20 +147,17 @@ fn source(table: &str, snapshot: i64) -> anyhow::Result<String> {
     )
 }
 
-/// Reads the code changes, their resolution and the newest 법정동 snapshot at `pins`, and builds the
+/// Reads the codes' resolution and the newest 법정동 snapshot at `pins`, and builds the
 /// crosswalk and the address readings ([`reference_from_current`]).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
 pub fn load_reference(stage: &DuckDbParquetStage, pins: &PlacePins) -> anyhow::Result<()> {
-    let changes = source(CODE_CHANGE_TABLE.as_str(), pins.code_changes)?;
     let names = source(DONG_NAME_TABLE.as_str(), pins.dong_names)?;
     stage
         .connection()
         .execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE place_code_changes AS \
-             SELECT kind, old_code, new_code, level, effective_date, source FROM {changes};\n\
-             CREATE OR REPLACE TEMP TABLE place_dong_names AS \
+            "CREATE OR REPLACE TEMP TABLE place_dong_names AS \
              SELECT region_cd, full_name, status FROM {names} \
              WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});"
         ))
@@ -190,8 +187,7 @@ pub(crate) fn reference_sql() -> anyhow::Result<String> {
 
 /// Builds the crosswalk and the address readings (`reference.sql`) over the codes' resolution.
 ///
-/// It reads `place_code_changes` and `place_dong_names`, which the caller loaded at its own pins,
-/// and `current`: a relation of `silver.legal_dong_code_current`'s columns, each code's resolution
+/// It reads `place_dong_names`, which the caller loaded at its own pin, and `current`: a relation of `silver.legal_dong_code_current`'s columns, each code's resolution
 /// as of its run's day, the one resolution every reader reads (SSOT item 1). Adds
 /// `python_values.sql`.
 ///
@@ -209,9 +205,8 @@ pub fn reference_from_current(
         .join(", ");
     connection
         .execute_batch(&format!(
-            "{}\n{}\nCREATE OR REPLACE TEMP TABLE code_current AS SELECT {columns} FROM {current};\n{}",
+            "{}\nCREATE OR REPLACE TEMP TABLE code_current AS SELECT {columns} FROM {current};\n{}",
             crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
-            crate::legal_dong_code_change_stage::pair_rows_sql("place_code_changes", "place_pair_rows"),
             reference(),
         ))
         .context("DuckDB failed to build the place-identity reference tables")

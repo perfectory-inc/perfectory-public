@@ -542,7 +542,6 @@ fn the_training_s_pairs_are_the_pairs_the_scoring_compares() -> anyhow::Result<(
     candidates_from(
         &connection,
         &inference(true),
-        "code_changes",
         "code_names",
         "code_current_read",
     )?;

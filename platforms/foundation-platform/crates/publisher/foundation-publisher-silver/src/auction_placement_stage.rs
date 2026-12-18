@@ -130,9 +130,8 @@ fn plain(name: &str) -> bool {
 
 /// Leaves `crosswalk(old_code, current_code)` and `served_forms(_code10, _form10, _rank)`.
 ///
-/// They come from `code_changes` (the code change table's `kind, old_code, new_code, level,
-/// effective_date, source` at the run's pin) and `current` (its resolution, `silver.legal_dong_code_current`
-/// at the run's pin): the one place-identity resolver's (`place_identity_stage`, root ADR-0288 §1,
+/// They come from `current` (the codes' resolution, `silver.legal_dong_code_current` at the run's
+/// pin): the one place-identity resolver's (`place_identity_stage`, root ADR-0288 §1,
 /// ADR-0329, SSOT item 1), which `place_identity_resolver.crosswalk_of` and `served_forms` read in Spark. No 법정동 name is read: an auction row names its code, not its
 /// address.
 ///
@@ -140,8 +139,7 @@ fn plain(name: &str) -> bool {
 /// Returns a `DuckDB` failure.
 pub fn crosswalk(connection: &Connection, current: &str) -> anyhow::Result<()> {
     connection.execute_batch(
-        "CREATE OR REPLACE TEMP TABLE place_code_changes AS SELECT * FROM code_changes; \
-         CREATE OR REPLACE TEMP TABLE place_dong_names \
+        "CREATE OR REPLACE TEMP TABLE place_dong_names \
            (region_cd VARCHAR, full_name VARCHAR, status VARCHAR);",
     )?;
     crate::place_identity_stage::reference_from_current(connection, current)?;

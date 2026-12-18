@@ -228,7 +228,6 @@ customProperties:
     value:
       - "silver.industrial_complex"
       - "silver.legal_dong_code"
-      - "silver.legal_dong_code_change"
       - "silver.legal_dong_code_current"
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY complex_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

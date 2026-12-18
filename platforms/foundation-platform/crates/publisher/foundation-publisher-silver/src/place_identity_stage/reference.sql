@@ -3,25 +3,22 @@
 -- the address readings of the newest 법정동 snapshot. It was `place_identity_resolver.crosswalk_of`,
 -- `served_forms` and `address_pnu.sido_prefixes` / `legal_dong_index` (Python over collected rows).
 --
--- Input: place_code_changes(kind, old_code, new_code, level, effective_date, source): every row of
--- silver.legal_dong_code_change at the run's pin; place_pair_rows: its pairs in force (pair_rows.sql
--- over place_code_changes); place_dong_names(region_cd, full_name, status):
--- every row of the newest snapshot of silver.legal_dong_code.
--- Output: code_current (code_current.sql), place_remap(old_code, current_code), place_ambiguous(code), place_forms(code10, form10, rank),
+-- Input: code_current (silver.legal_dong_code_current's columns: each code's resolution as of the
+-- run's day, the one resolution every reader reads, SSOT item 1); place_dong_names(region_cd,
+-- full_name, status): every row of the newest snapshot of silver.legal_dong_code.
+-- Output: place_remap(old_code, current_code), place_ambiguous(code), place_forms(code10, form10, rank),
 -- place_sido_prefixes(prefix, sido), place_dongs(sido, place, code).
 
--- The pairs in force: place_pair_rows, which the shared pair_rows.sql left over place_code_changes
--- (legal_dong_code_change_stage::pair_rows_sql, the one rendering of the rule).
-CREATE OR REPLACE TEMP TABLE place_pairs AS
-SELECT DISTINCT old_code, new_code FROM place_pair_rows;
-
--- code_crosswalk: each code resolved to its current code by the one resolution (code_current,
--- legal_dong_code_change_stage/code_current.sql, SSOT item 1), which reference_sql() runs over
--- place_pair_rows first; a split or a cycle is ambiguous. A code recorded as changing to itself is no change.
+-- code_crosswalk: each code resolved to its current code by the one resolution; a split or a cycle
+-- is ambiguous. A code recorded as changing to itself is no change.
 CREATE OR REPLACE TEMP TABLE place_remap AS
 SELECT code AS old_code, current_code FROM code_current WHERE status = 'current' AND hops > 0;
 CREATE OR REPLACE TEMP TABLE place_ambiguous AS
 SELECT code FROM code_current WHERE status IN ('split', 'cycle');
+
+-- The moves the 시도 and 법정동 readings below follow: the same resolution, not the pairs walked again.
+CREATE OR REPLACE TEMP TABLE place_pairs AS
+SELECT old_code, current_code AS new_code FROM place_remap;
 
 -- served_forms: (code, an earlier form of it, rank) for every code a recorded pair touches: rank 1
 -- the code itself when it is superseded, rank 2 every other code the pairs carry to the same current.
