@@ -49,7 +49,9 @@ artifact, where a worker reads them with gh.
   in code starts RUNNING and the next stop takes it too); start starts each one stopped (January's restart). Its
   mutations (INSTIGATOR_MUTATIONS) are those four alone; with launch-run's, the only writes of this file.
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
-  estimated from its newest successful run (the owner's January list, 2026-12-17); no arguments.
+  estimated from its longest recent successful run (the owner's January list, 2026-12-17), and the preview of approving
+  them all (coordinator 2026-12-19): the loads downstream of them, each lane's runs in Dagster's order, the totals and
+  the deployment's sensors and schedules; january_preview.py renders it beside the code that will run. No arguments.
 - logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
@@ -104,6 +106,7 @@ from redact import redact  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import code_change  # noqa: E402
 import collect_lane  # noqa: E402
+import january_preview  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -385,7 +388,8 @@ def runs_of(context, run_filter, limit, url=None):
 # and their latest materialization's labels: a probe of one 시도 that found another result (definitions.PROBE), a run
 # that left its new code version unread (outcome code_change.NOT_REBUILT).
 STALE_QUERY = """query Stale {
-  assetNodes { assetKey { path } jobNames opVersion staleCauses { key { path } category dependency { path } }
+  assetNodes { assetKey { path } jobNames opVersion dependencyKeys { path }
+    staleCauses { key { path } category dependency { path } }
     assetMaterializations(limit: 1) { metadataEntries { label ... on TextMetadataEntry { text } } } }
 }"""
 PROBE_LABEL = "perfectory-platform/probe"
@@ -422,19 +426,45 @@ def fitting_size(classes, peak):
     return min(fits)[2] if fits else None
 
 
+def run_usd(size, hours, price):
+    """A run's on-demand Fargate price: `hours` at a size class (cpu units, memory MiB) and the contract's prices."""
+    return round(hours * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
+
+
+def lane_price(context, lane_id, assets, url):
+    """A lane's national run priced from the longest of its recent successful runs (PRICED_RUNS) at its size class, and
+    at the size its runs' peak memory needs (`fits`)."""
+    price, classes = context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"]
+    size_name = context.contract["collect"]["lanes"][lane_id]["size"]
+    runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
+    spans = [run["endTime"] - run["startTime"] for run in runs if run.get("endTime") and run.get("startTime") is not None]
+    hours = max(spans) / 3600 if spans else None
+    peak = peak_rss_mib(context, [asset.split("/") for asset in assets], url)
+    fits = fitting_size(classes, peak)
+    return {"longest_run_hours": None if hours is None else round(hours, 2), "cpu": classes[size_name]["cpu"],
+            "memory": classes[size_name]["memory"],
+            "usd_estimate": None if hours is None else run_usd(classes[size_name], hours, price), "size": size_name,
+            "peak_rss_mib": peak, "fits": fits,
+            "usd_at_fits": None if hours is None or fits is None else run_usd(classes[fits], hours, price)}
+
+
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
     (code_change.held keeps such a load from running without the owner's approval), with the price of a national run
-    estimated from the longest of its recent successful runs (PRICED_RUNS): its hours at its size class (contract collect.size_classes) at the
-    contract's on-demand Fargate price (checks.code_changed), and the size its runs' peak memory needs (`fits`). A lane whose latest materialization is a probe that found
-    another result (PROBE_LABEL "differs ...") or a run that left its new code version unread (code_change.NOT_REBUILT)
-    is on it too, as Dagster takes that run's code as the asset's."""
-    price, lanes = context.contract["checks"]["code_changed"], context.contract["collect"]["lanes"]
+    (lane_price). A lane whose latest materialization is a probe that found another result (PROBE_LABEL "differs ...")
+    or a run that left its new code version unread (code_change.NOT_REBUILT) is on it too, as Dagster takes that run's
+    code as the asset's. Then the preview of approving them all (january_preview.py, coordinator 2026-12-19): each load
+    downstream of one, priced the same way (`downstream_of`), every lane's step and runs in Dagster's order (`plan`), the
+    plan's totals on the summary, and the deployment's sensors and schedules with their states (`instigators`)."""
+    lanes = context.contract["collect"]["lanes"]
     url = webserver(context)
     nodes = (graphql(context, STALE_QUERY, {}, url).get("assetNodes")) or []
-    changed = {}
+    changed, assets_of = {}, {}
     for node in nodes:
         path = node["assetKey"]["path"]
+        for job in node.get("jobNames") or []:
+            if job.endswith("_job") and job.removesuffix("_job") in lanes:
+                assets_of.setdefault(job.removesuffix("_job"), set()).add("/".join(path))
         latest = (node.get("assetMaterializations") or [{}])[0].get("metadataEntries") or []
         unsettled = any(entry.get("label") == PROBE_LABEL and str(entry.get("text", "")).startswith("differs")
                       or entry.get("label") == "outcome" and entry.get("text") == code_change.NOT_REBUILT
@@ -446,26 +476,45 @@ def code_changed_lanes(args, context):
             lane = job.removesuffix("_job")
             if job.endswith("_job") and lane in lanes:
                 changed.setdefault(lane, []).append((path, node.get("opVersion")))
-    total, unpriced = 0.0, []
+    rows = {}
     for lane_id, nodes_of in sorted(changed.items()):
-        size = context.contract["collect"]["size_classes"][lanes[lane_id]["size"]]
-        runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
-        spans = [run["endTime"] - run["startTime"] for run in runs if run.get("endTime") and run.get("startTime") is not None]
-        hours = max(spans) / 3600 if spans else None
-        usd = None if hours is None else round(hours * (size["cpu"] / 1024 * price["vcpu_hour_usd"]
-                                                         + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
-        total += usd or 0.0
-        if usd is None:
-            unpriced.append(lane_id)
         # The code version an approval names (checks.code_changed.approved; code_change.changed takes the least).
         versions = sorted({version for _, version in nodes_of if version})
         assets = sorted({"/".join(path) for path, _ in nodes_of})
-        peak = peak_rss_mib(context, [asset.split("/") for asset in assets], url)
-        yield {"lane": lane_id, "assets": assets,
-               "version": versions[0] if versions else None, "longest_run_hours": None if hours is None else round(hours, 2),
-               "cpu": size["cpu"], "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane_id]["size"],
-               "peak_rss_mib": peak, "fits": fitting_size(context.contract["collect"]["size_classes"], peak)}
-    yield {"lanes": len(changed), "total_usd_estimate": round(total, 2), "unpriced": unpriced}
+        rows[lane_id] = {"lane": lane_id, "assets": assets, "version": versions[0] if versions else None,
+                         **lane_price(context, lane_id, assets, url)}
+    upstream = january_preview.lane_graph(nodes, lanes)
+    # What starts a lane is its job's definition (collect_lane.contract fills it in; the contract does not state it).
+    loads = {lane_id for lane_id, lane in collect_lane.contract()["collect"]["lanes"].items()
+             if collect_lane.started_by_inputs(lane)}
+    below = january_preview.downstream(set(changed) & loads, upstream, loads)
+    for lane_id in sorted(below):
+        assets = sorted(assets_of.get(lane_id, ()))
+        rows[lane_id] = {"lane": lane_id, "assets": assets, "version": None,
+                         "downstream_of": sorted(upstream.get(lane_id, set()) & (below | set(changed))),
+                         **lane_price(context, lane_id, assets, url)}
+    steps, hours = january_preview.plan(set(changed), upstream, loads, {
+        lane_id: row["longest_run_hours"] for lane_id, row in rows.items()})
+    totals = {"usd": [0.0, 0.0], "usd_at_fits": [0.0, 0.0], "runs": [0, 0]}
+    for lane_id, row in sorted(rows.items()):
+        if lane_id in steps:
+            step, fewest, most = steps[lane_id]
+            row["plan"] = {"step": step, "runs": [fewest, most]}
+            for key, value in [("runs", 1), ("usd", row["usd_estimate"] or 0.0),
+                               ("usd_at_fits", row["usd_at_fits"] or row["usd_estimate"] or 0.0)]:
+                totals[key][0] += fewest * value
+                totals[key][1] += most * value
+        yield row
+    priced = [row for lane_id, row in rows.items() if lane_id in changed]
+    yield {"lanes": len(changed), "total_usd_estimate": round(sum(row["usd_estimate"] or 0.0 for row in priced), 2),
+           "unpriced": sorted(row["lane"] for row in priced if row["usd_estimate"] is None),
+           "plan": {"runs": totals["runs"], "usd": [round(each, 2) for each in totals["usd"]],
+                    "usd_at_fits": [round(each, 2) for each in totals["usd_at_fits"]], "hours": list(hours),
+                    "unpriced": sorted(lane_id for lane_id in steps if rows[lane_id]["usd_estimate"] is None),
+                    "beat": sorted(set(changed) - loads)}}
+    yield {"instigators": [{"kind": kind, "name": name, "status": status, "default": default, "runs": runs}
+                           for kind, name, _, _, status, default, runs in
+                           sorted(instigator_states(context, url), key=lambda state: state[:2])]}
 
 
 # The code location and repository that hold each job (launchRun's selector names them), and each job's run tags: a
@@ -643,9 +692,9 @@ INSTIGATOR_MUTATIONS = {
 INSTIGATOR_ACTIONS = ("list", "stop", "start")
 
 
-def runnable_instigators(context, url):
-    """(kind, name, its repository selector, its state id, status, code default) of each schedule and each sensor with a
-    target, in every repository the webserver holds."""
+def instigator_states(context, url):
+    """(kind, name, its repository selector, its state id, status, code default, whether it can start a run) of each
+    schedule and sensor in every repository the webserver holds: every schedule can, a sensor with a target can."""
     answer = graphql(context, INSTIGATORS_QUERY, {}, url).get("repositoriesOrError") or {}
     if answer.get("__typename") != "RepositoryConnection":
         raise Unfinished(f"Dagster did not list its repositories: {answer.get('message') or answer}")
@@ -653,11 +702,17 @@ def runnable_instigators(context, url):
         where = {"repositoryLocationName": node["location"]["name"], "repositoryName": node["name"]}
         for schedule in node.get("schedules") or []:
             state = schedule["scheduleState"]
-            yield "schedule", schedule["name"], where, state["id"], state["status"], schedule["defaultStatus"]
+            yield "schedule", schedule["name"], where, state["id"], state["status"], schedule["defaultStatus"], True
         for sensor in node.get("sensors") or []:
-            if sensor.get("targets") or sensor.get("assetSelection"):
-                state = sensor["sensorState"]
-                yield "sensor", sensor["name"], where, state["id"], state["status"], sensor["defaultStatus"]
+            state = sensor["sensorState"]
+            yield ("sensor", sensor["name"], where, state["id"], state["status"], sensor["defaultStatus"],
+                   bool(sensor.get("targets") or sensor.get("assetSelection")))
+
+
+def runnable_instigators(context, url):
+    """(kind, name, its repository selector, its state id, status, code default) of each instigator that can start a
+    run (instigator_states)."""
+    return [state[:6] for state in instigator_states(context, url) if state[6]]
 
 
 def instigators(args, context):

@@ -650,13 +650,21 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
         # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.
         lanes = CONTRACT["collect"]["lanes"]
-        lane = next(name for name, entry in sorted(lanes.items()) if "size" in entry)
+        lane = next(name for name, entry in sorted(prod_check.collect_lane.contract()["collect"]["lanes"].items())
+                    if "size" in entry and prod_check.collect_lane.started_by_inputs(entry))
         size = CONTRACT["collect"]["size_classes"][lanes[lane]["size"]]
         sent = []
 
         def urlopen(request, timeout):
             payload = json.loads(request.data)
             sent.append(payload)
+            if payload["query"] == prod_check.INSTIGATORS_QUERY:
+                return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [
+                    {"name": "r", "location": {"name": "l"}, "schedules": [],
+                     "sensors": [{"name": f"{lane}_sensor", "defaultStatus": "STOPPED", "targets": [{"pipelineName": "x"}],
+                                  "sensorState": {"id": "1", "status": "STOPPED"}},
+                                 {"name": "alerts", "defaultStatus": "RUNNING", "targets": [],
+                                  "sensorState": {"id": "2", "status": "RUNNING"}}]}]}}}).encode())
             if payload["query"] == prod_check.STALE_QUERY:
                 own = {"key": {"path": ["iceberg", "t"]}, "category": "CODE", "dependency": None}
                 upstream = {"key": {"path": ["iceberg", "u"]}, "category": "CODE", "dependency": {"path": ["x"]}}
@@ -691,12 +699,20 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(code, 0)
         price = CHECKS["code_changed"]
         usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
+        fits = prod_check.fitting_size(CONTRACT["collect"]["size_classes"], 700)
+        at_fits = prod_check.run_usd(CONTRACT["collect"]["size_classes"][fits], 2.0, price)
         self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "version": "v9",
                                     "longest_run_hours": 2.0, "cpu": size["cpu"],
                                     "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane]["size"],
-                                    "peak_rss_mib": 700,
-                                    "fits": prod_check.fitting_size(CONTRACT["collect"]["size_classes"], 700)})
-        self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": []})
+                                    "peak_rss_mib": 700, "fits": fits, "usd_at_fits": at_fits,
+                                    "plan": {"step": 0, "runs": [1, 1]}})
+        self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": [],
+                                    "plan": {"runs": [1, 1], "usd": [usd, usd], "usd_at_fits": [at_fits, at_fits],
+                                             "hours": [2.0, 2.0], "unpriced": [], "beat": []}})
+        # The deployment's sensors, the alarms' among them: the preview compares their names with the code's.
+        self.assertEqual(sorted(lines[2]["instigators"], key=lambda row: row["runs"]), [
+            {"kind": "sensor", "name": "alerts", "status": "RUNNING", "default": "RUNNING", "runs": False},
+            {"kind": "sensor", "name": f"{lane}_sensor", "status": "STOPPED", "default": "STOPPED", "runs": True}])
         runs_sent = [payload for payload in sent if payload["query"] == prod_check.RUNS_QUERY]
         self.assertEqual(runs_sent[0]["variables"]["filter"],
                          {"tags": [{"key": "perfectory-platform/lane", "value": lane}], "statuses": ["SUCCESS"]})
