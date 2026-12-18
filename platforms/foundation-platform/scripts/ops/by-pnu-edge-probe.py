@@ -49,7 +49,7 @@ from typing import Any, Callable, Iterator
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM / "config/r2-connections.contract.json"
 DEPLOYS = PLATFORM / "config/worker-deploys.contract.json"
-ONBID = PLATFORM / "infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
+ONBID = PLATFORM / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
 # The PNU's digits; a longer key carries the lane's key suffix (root ADR-0204, request_path_of).
 PNU_DIGITS = 19
 SHA256 = re.compile(r"[0-9a-f]{64}")

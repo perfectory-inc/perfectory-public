@@ -76,7 +76,7 @@ pub const SCHEMA: &str = include_str!(
 );
 /// The Onbid source contract: which media kinds are a thumbnail's full-size original.
 const SOURCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/data-go-kr-onbid.contract.json");
+    include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json");
 /// One document's ceiling (root ADR-0193) and the envelope it keeps for the rest.
 pub const DOCUMENT_BYTE_LIMIT: u64 = 256 * 1024;
 /// What the document keeps of its ceiling for its envelope.

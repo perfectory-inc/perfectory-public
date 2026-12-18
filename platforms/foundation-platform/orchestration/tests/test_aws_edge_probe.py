@@ -237,7 +237,7 @@ class TheStack(unittest.TestCase):
         text = (STACK / "edge-probe.tf").read_text(encoding="utf-8")
         probe = (PLATFORM / "scripts/ops/by-pnu-edge-probe.py").read_text(encoding="utf-8")
         for relative in ("config/r2-connections.contract.json", "config/worker-deploys.contract.json",
-                         "infra/lakehouse/contracts/data-go-kr-onbid.contract.json"):
+                         "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"):
             self.assertIn(f'"{relative}"', text)
             self.assertIn(relative, probe)
         self.assertIn('"scripts/ops/by-pnu-edge-probe.py"', text)

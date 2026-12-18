@@ -70,9 +70,10 @@ use crate::data_go_kr_onbid_collect::{call_gateway, read_answer, Answer, ResultC
 use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
 
-/// `infra/lakehouse/contracts/data-go-kr-file-data.contract.json`, as compiled in.
-pub(crate) const CONTRACT_JSON: &str =
-    include_str!("../../../infra/lakehouse/contracts/data-go-kr-file-data.contract.json");
+/// `datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json`, as compiled in.
+pub(crate) const CONTRACT_JSON: &str = include_str!(
+    "../../../datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
+);
 const PROVIDER: &str = "data.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA";
 const MANIFEST_SCHEMA: &str = "foundation-platform.data_go_kr_file_data_collect.v1";

@@ -11,7 +11,7 @@
       "status": "partial",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
+        "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
       ],
       "endpoint_catalog_group": "onbid_open_api",
       "unmapped_status": "collected_only"
