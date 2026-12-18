@@ -17,6 +17,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
@@ -574,8 +575,11 @@ pub async fn run() -> anyhow::Result<()> {
         foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"head": null})));
         return Ok(());
     };
-    // A record without its index (a new disk) is no record.
-    let held = if client.get_index(&contract.index).await.is_ok() {
+    // A record without its index (a new disk) is no record; nor is one under a code change, since the
+    // index records no code version (code_change::whole).
+    let held = if code_change::whole(code_change::rebuild()?.as_deref()) {
+        None
+    } else if client.get_index(&contract.index).await.is_ok() {
         state(&client, &contract).await
     } else {
         None
