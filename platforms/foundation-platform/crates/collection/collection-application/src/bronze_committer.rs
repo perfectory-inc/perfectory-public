@@ -34,6 +34,39 @@ use crate::vworld_cadastral_bronze_plan::VWorldCadastralPageRequest;
 use crate::vworld_land_register_bronze_plan::VWorldLandRegisterPageRequest;
 use crate::vworld_ned_bronze_plan::VWorldNedPageRequest;
 
+/// The `bronze_object` row of this source at `object_key`, settled against `checksum_sha256`: none ->
+/// `Ok(None)` (the key is the run's to write); the same checksum -> idempotent success (already
+/// collected and recorded); another -> [`BronzeCommitError::ChecksumConflict`] (quarantine).
+async fn settle_recorded<Uow>(
+    uow: &Uow,
+    object_key: &str,
+    checksum_sha256: &str,
+    record: &BronzeObject,
+) -> Result<Option<Result<BronzeCommitOutcome, BronzeCommitError>>, BronzeCommitError>
+where
+    Uow: BronzeIngestUnitOfWork + ?Sized,
+{
+    let row = uow
+        .find_bronze_object_by_object_key(record.source_catalog_id, object_key)
+        .await
+        .map_err(|source| BronzeCommitError::Record {
+            key: object_key.to_owned(),
+            source,
+        })?;
+    Ok(row.map(|row| {
+        if row.checksum_sha256 == checksum_sha256 {
+            Ok(BronzeCommitOutcome {
+                object_key: object_key.to_owned(),
+                checksum_sha256: checksum_sha256.to_owned(),
+            })
+        } else {
+            Err(BronzeCommitError::ChecksumConflict {
+                key: object_key.to_owned(),
+            })
+        }
+    }))
+}
+
 /// Raw Bronze payload to persist at the planned object key.
 ///
 /// Today the only variant is [`BronzePayload::InMemory`] (the full page bytes already buffered in
@@ -570,6 +603,8 @@ impl BronzeCommitter {
     /// [`BronzeWriteOutcome::AlreadyExists`], i.e. the R2 `412`) self-healing instead of a hard
     /// failure:
     ///
+    /// - **A `bronze_object` row already exists for this key** (read before writing): settled by
+    ///   checksum like the 412 branch below, and the body is never sent.
     /// - **Write `Written`** (key was absent): record the row and succeed — the unchanged 200 path.
     /// - **Write `AlreadyExists` + a `bronze_object` row exists for this key:**
     ///   - same checksum -> **idempotent success** (already collected + recorded; write nothing, record
@@ -610,6 +645,13 @@ impl BronzeCommitter {
             checksum_sha256,
             record,
         } = planned;
+
+        // The ledger first: a page this source already recorded at this key is settled by checksum
+        // without sending its body. A `CreateOnly` write sends the whole body before R2 answers 412,
+        // so a re-collected unchanged page paid AWS egress for nothing (coordinator 2026-12-18).
+        if let Some(settled) = settle_recorded(uow, &object_key, &checksum_sha256, &record).await? {
+            return settled;
+        }
 
         // Intentionally an exhaustive `match`, NOT a single-pattern `let`: when the future
         // `Streaming` variant lands (see `BronzePayload`), this becomes the one compile error that
@@ -682,28 +724,9 @@ impl BronzeCommitter {
         Writer: BronzeRawObjectWriter + ?Sized,
         Uow: BronzeIngestUnitOfWork + ?Sized,
     {
-        let source_catalog_id = record.source_catalog_id;
-
-        // (a) Look up the bronze_object row for this deterministic (source_catalog_id, object_key).
-        let existing_row = uow
-            .find_bronze_object_by_object_key(source_catalog_id, object_key)
-            .await
-            .map_err(|source| BronzeCommitError::Record {
-                key: object_key.to_owned(),
-                source,
-            })?;
-
-        if let Some(row) = existing_row {
-            // (b) Row EXISTS: same checksum = idempotent success; different = quarantine.
-            if row.checksum_sha256 == checksum_sha256 {
-                return Ok(BronzeCommitOutcome {
-                    object_key: object_key.to_owned(),
-                    checksum_sha256: checksum_sha256.to_owned(),
-                });
-            }
-            return Err(BronzeCommitError::ChecksumConflict {
-                key: object_key.to_owned(),
-            });
+        // (a, b) A row for this key (recorded between our ledger read and the write): settled by checksum.
+        if let Some(settled) = settle_recorded(uow, object_key, checksum_sha256, record).await? {
+            return settled;
         }
 
         // (c) NO row (R2 written previously, DB record failed): read the stored object's checksum.
