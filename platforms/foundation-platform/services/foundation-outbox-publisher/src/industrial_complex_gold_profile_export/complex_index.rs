@@ -62,14 +62,15 @@ pub(super) struct IndexDocument {
 
 impl IndexDocument {
     /// The next generation over `complexes` (sorted here), or `None` when they are the entries
-    /// `previous` already serves: then nothing is written.
+    /// `previous` already serves and the index is not made `whole` again: then nothing is written.
     pub(super) fn next(
         previous: Option<&Self>,
         source: IndexSource,
         mut complexes: Vec<IndexEntry>,
+        whole: bool,
     ) -> anyhow::Result<Option<Self>> {
         complexes.sort_by(|a, b| a.complex_id.cmp(&b.complex_id));
-        if previous.is_some_and(|previous| previous.complexes == complexes) {
+        if !whole && previous.is_some_and(|previous| previous.complexes == complexes) {
             return Ok(None);
         }
         let subject =
@@ -192,7 +193,7 @@ mod tests {
             let row = row(name, "999990000000000001");
             entry(&row, key.to_owned(), content_sha256(&row)?)
         };
-        let first = IndexDocument::next(None, source(), vec![one("fixture complex")?])?
+        let first = IndexDocument::next(None, source(), vec![one("fixture complex")?], false)?
             .ok_or_else(|| anyhow::anyhow!("the first index is written"))?;
         assert_eq!(first.generation, 1);
         let part = &first.complexes[0];
@@ -200,10 +201,16 @@ mod tests {
         assert_eq!(part.parent_official_complex_code.as_deref(), Some("999990"));
         assert_eq!(part.parent_method.as_deref(), Some("inferred_code_scheme"));
         assert!(
-            IndexDocument::next(Some(&first), source(), vec![one("fixture complex")?])?.is_none()
+            IndexDocument::next(Some(&first), source(), vec![one("fixture complex")?], false)?
+                .is_none()
         );
-        let second = IndexDocument::next(Some(&first), source(), vec![one("renamed complex")?])?
-            .ok_or_else(|| anyhow::anyhow!("a changed entry writes a generation"))?;
+        let rebuilt =
+            IndexDocument::next(Some(&first), source(), vec![one("fixture complex")?], true)?
+                .ok_or_else(|| anyhow::anyhow!("a rebuild writes the same entries again"))?;
+        assert_eq!(rebuilt.generation, 2);
+        let second =
+            IndexDocument::next(Some(&first), source(), vec![one("renamed complex")?], false)?
+                .ok_or_else(|| anyhow::anyhow!("a changed entry writes a generation"))?;
         assert_eq!(second.generation, 2);
         let (body, _) = second.body()?;
         let parsed: IndexDocument = serde_json::from_slice(&body)?;

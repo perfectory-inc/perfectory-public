@@ -21,6 +21,7 @@
 //! whose objects, read by their ZIP member names, cover the contract's regions (`land.rs`); every
 //! complete one loads oldest first as the hub lanes' months do. Steps 2 and 3 are the same: the
 //! table's own record, the lane's existing export, the same load.
+use foundation_publisher_core::code_change;
 use foundation_shared_kernel::settings;
 use std::collections::BTreeSet;
 
@@ -411,7 +412,12 @@ async fn refresh_land(
             let editions: Vec<&str> = releases
                 .iter()
                 .filter(|release| {
-                    land::decide(release, &candidates.found, &ingested) == Decision::ExportAndLoad
+                    land::decide(
+                        release,
+                        &candidates.found,
+                        &ingested,
+                        runtime.rebuild.as_deref(),
+                    ) == Decision::ExportAndLoad
                 })
                 .map(|release| release.vintage.as_str())
                 .collect();
@@ -535,7 +541,7 @@ async fn commit_land(
             .load_ingested_batch_objects(contract.table)
             .await?
             .unwrap_or_default();
-        let decision = land::decide(release, candidates, &ingested);
+        let decision = land::decide(release, candidates, &ingested, runtime.rebuild.as_deref());
         let identity = release.source_snapshot_id(rule)?;
         if decision != Decision::ExportAndLoad {
             held = Some(outcome_line(
@@ -622,7 +628,21 @@ fn runtime(lane: Lane, lookup: &mut impl FnMut(&str) -> Option<String>) -> anyho
     Ok(Runtime {
         lane_root: state_root.join(lane.id()),
         publisher: std::env::current_exe().context("cannot locate the running publisher")?,
+        rebuild: code_change::rebuild()?,
     })
+}
+
+/// Whether the table holds `key` for a run under `rebuild` (`code_change::owed`): loaded under that code version, or
+/// under any when there is none.
+pub(super) fn loaded(ingested: &BTreeSet<String>, key: &str, rebuild: Option<&str>) -> bool {
+    !code_change::owed(ingested, std::iter::once(key), rebuild)
+}
+
+/// What a commit of `runtime`'s run records `keys` as (`code_change::recorded_as`).
+pub(super) fn recorded(keys: &[String], runtime: &Runtime) -> Vec<String> {
+    keys.iter()
+        .map(|key| code_change::recorded_as(key, runtime.rebuild.as_deref()))
+        .collect()
 }
 
 /// The one line a run ends with, for the job log and whatever reads it next (ADR-0169 §4).
@@ -645,9 +665,14 @@ pub(super) fn outcome_line(
     )
 }
 
-/// A one-run lane: its release is in the table when the table records its run identity.
-pub(super) fn decide_run(lane: Lane, release: &Release, ingested: &BTreeSet<String>) -> Decision {
-    if ingested.contains(&release.run_identity(lane.id())) {
+/// A one-run lane: its release is in the table when the table records its run identity (under the run's rebuild).
+pub(super) fn decide_run(
+    lane: Lane,
+    release: &Release,
+    ingested: &BTreeSet<String>,
+    rebuild: Option<&str>,
+) -> Decision {
+    if loaded(ingested, &release.run_identity(lane.id()), rebuild) {
         return Decision::Unchanged("already_loaded");
     }
     let vintage = release.vintage();
@@ -670,7 +695,7 @@ async fn refresh_run(
     plan: bool,
 ) -> anyhow::Result<(Decision, String, Option<u64>)> {
     let identity = release.run_identity(contract.lane.id());
-    let decision = decide_run(contract.lane, release, ingested);
+    let decision = decide_run(contract.lane, release, ingested, runtime.rebuild.as_deref());
     if decision != Decision::ExportAndLoad || plan {
         return Ok((decision, identity, None));
     }
@@ -686,7 +711,7 @@ async fn refresh_run(
     let environment = execute::export_environment(contract, release, &identity, &work)?;
     execute::export(runtime, contract, &environment)?;
     let handoffs = local_handoffs(&work.join(execute::HANDOFF), contract.kind)?;
-    let objects = vec![identity.clone()];
+    let objects = recorded(std::slice::from_ref(&identity), runtime);
     let summary = work.join(execute::EXPORT_SUMMARY);
     let summary: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(&summary)
@@ -705,6 +730,7 @@ async fn refresh_run(
             expected_rows: None,
             work_store: None,
             unkept: &unkept,
+            rebuild: runtime.rebuild.as_deref(),
         },
         &identity,
         Vec::new(),
@@ -874,18 +900,19 @@ async fn refresh_each_object(
     last.context("a lane whose objects are releases has at least one")
 }
 
-/// A part lane: its release is in the table when every part of its manifest is recorded.
+/// A part lane: its release is in the table when every part of its manifest is recorded (under the run's rebuild).
 pub(super) fn decide_parts(
     prefix: &str,
     release: &Release,
     manifest: Option<&HubManifest>,
     ingested: &BTreeSet<String>,
+    rebuild: Option<&str>,
 ) -> Decision {
     if let Some(manifest) = manifest {
         return if manifest
             .parts
             .iter()
-            .all(|part| ingested.contains(&part.object_key))
+            .all(|part| loaded(ingested, &part.object_key, rebuild))
         {
             Decision::Unchanged("already_loaded")
         } else {
@@ -941,12 +968,20 @@ async fn refresh_parts(
     let mut decision = match &manifest {
         // An object is its own release: a newer one loaded first says nothing about it (ADR-0396).
         None if contract.releases_each_object => Decision::ExportAndLoad,
-        _ => decide_parts(prefix, release, manifest.as_ref(), ingested),
+        _ => decide_parts(
+            prefix,
+            release,
+            manifest.as_ref(),
+            ingested,
+            runtime.rebuild.as_deref(),
+        ),
     };
     // The unit areas loaded a release as one run until 2026-11 (root ADR-0391 addendum): a month a
     // run identity records is held, whatever its parts would be called.
     if contract.kind == ExportKind::UnitArea {
-        if let Decision::Unchanged(reason) = decide_run(contract.lane, release, ingested) {
+        if let Decision::Unchanged(reason) =
+            decide_run(contract.lane, release, ingested, runtime.rebuild.as_deref())
+        {
             decision = Decision::Unchanged(reason);
         }
     }
@@ -981,11 +1016,14 @@ async fn refresh_parts(
         .iter()
         .map(|part| work_store.url(&part.object_key))
         .collect();
-    let objects: Vec<String> = manifest
-        .parts
-        .iter()
-        .map(|part| part.object_key.clone())
-        .collect();
+    let objects = recorded(
+        &manifest
+            .parts
+            .iter()
+            .map(|part| part.object_key.clone())
+            .collect::<Vec<_>>(),
+        runtime,
+    );
     let unkept = unkept_of_summary(&serde_json::json!({
         "rejected_row_reasons": manifest.rejected_row_reasons,
         "rejected_rows": manifest.rejected_rows,
@@ -1001,6 +1039,7 @@ async fn refresh_parts(
             expected_rows: Some(manifest.parts.iter().map(|part| part.rows).sum()),
             work_store: Some(&work_store),
             unkept: &unkept,
+            rebuild: runtime.rebuild.as_deref(),
         },
         &evidence_name,
         Vec::new(),

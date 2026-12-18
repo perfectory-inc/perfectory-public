@@ -27,6 +27,9 @@ pub(in crate::remote_lakehouse_job) struct Runtime {
     pub lane_root: PathBuf,
     /// The publisher binary that runs the export.
     pub publisher: PathBuf,
+    /// The code version the run rebuilds under (`code_change::rebuild`): what the table holds counts under it alone,
+    /// and the run records what it loads under it.
+    pub rebuild: Option<String>,
 }
 
 impl Runtime {

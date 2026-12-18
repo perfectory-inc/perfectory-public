@@ -105,6 +105,8 @@ pub(in crate::remote_lakehouse_job) fn run_identity_month(
     lane: &str,
     identity: &str,
 ) -> Option<String> {
+    // A load recorded under a code version names its month all the same (`code_change::recorded_as`).
+    let identity = identity.split_once('@').map_or(identity, |(key, _)| key);
     let rest = identity.strip_prefix(&run_identity_prefix(lane))?;
     let (month, digest) = rest.split_once('-')?;
     (month.len() == 6

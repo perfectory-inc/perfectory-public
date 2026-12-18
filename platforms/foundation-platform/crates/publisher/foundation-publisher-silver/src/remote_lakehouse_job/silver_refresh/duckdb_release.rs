@@ -22,6 +22,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
+use foundation_publisher_core::code_change;
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile, Unkept,
 };
@@ -109,6 +110,8 @@ pub struct Release<'a> {
     /// The rows the exports read and did not write into the handoffs, each under its reason (their
     /// summaries' `rejected_row_reasons`): the release's row account counts them read and dropped.
     pub unkept: &'a [Unkept],
+    /// The code version the release is loaded again under (`code_change::rebuild`), named in its commit's summary.
+    pub rebuild: Option<&'a str>,
 }
 
 /// What a compare append needs of the table it appends to: a lane's contract says it
@@ -657,6 +660,9 @@ pub async fn append_release(
         (REMOVED_KEYS_KEY.to_owned(), report.removed_keys.to_string()),
         (RELEASE_VERSION_KEY.to_owned(), version),
     ]);
+    if let Some(rebuild) = release.rebuild {
+        summary.insert(code_change::COMMIT_SUMMARY.to_owned(), rebuild.to_owned());
+    }
     let mut properties = BTreeMap::new();
     if let Some(edition) = &edition {
         summary.insert(EDITION_KEY.to_owned(), edition.clone());
@@ -861,6 +867,7 @@ mod tests {
             expected_rows: None,
             work_store: None,
             unkept: &[],
+            rebuild: None,
         };
         let directory = work.join("release-copy");
         write("e1")?;

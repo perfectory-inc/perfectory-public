@@ -28,6 +28,7 @@ use std::{
 
 use anyhow::{ensure, Context};
 use chrono::{SecondsFormat, Utc};
+use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS;
@@ -132,6 +133,8 @@ struct ProfileExportConfig {
     expected_row_count: Option<u64>,
     max_concurrency: usize,
     summary_path: Option<PathBuf>,
+    /// The code version the run rebuilds under (`code_change::rebuild`).
+    rebuild: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -213,6 +216,7 @@ impl ProfileExportConfig {
                 .transpose()?
                 .unwrap_or(DEFAULT_MAX_CONCURRENCY),
             summary_path: settings::one(SUMMARY_PATH_ENV)?.map(PathBuf::from),
+            rebuild: code_change::rebuild()?,
         })
     }
 }
@@ -281,8 +285,12 @@ async fn export(
         ),
         None => None,
     };
+    // The index records no code version: a run told to rebuild writes every profile and the index
+    // again, for the served ones were built by the old code (`code_change::whole`).
+    let whole = code_change::whole(config.rebuild.as_deref());
     let served: HashMap<&str, &IndexEntry> = previous
         .iter()
+        .filter(|_| !whole)
         .flat_map(|index| index.complexes.iter())
         .map(|entry| (entry.complex_id.as_str(), entry))
         .collect();
@@ -324,17 +332,18 @@ async fn export(
         table: provenance.table.clone(),
         iceberg_snapshot_id: provenance.iceberg_snapshot_id.clone(),
     };
-    let index_generation = match IndexDocument::next(previous.as_ref(), source, index_entries)? {
-        Some(mut index) => Some(
-            output
-                .publish_index(index.generation, |generation| {
-                    index.generation = generation;
-                    index.body()
-                })
-                .await?,
-        ),
-        None => None,
-    };
+    let index_generation =
+        match IndexDocument::next(previous.as_ref(), source, index_entries, whole)? {
+            Some(mut index) => Some(
+                output
+                    .publish_index(index.generation, |generation| {
+                        index.generation = generation;
+                        index.body()
+                    })
+                    .await?,
+            ),
+            None => None,
+        };
 
     let created_object_count = entries.iter().filter(|entry| entry.created).count();
     Ok(ProfileExportSummary {
