@@ -98,6 +98,8 @@ const REDIRECTS: &[(&str, &str)] = &[("e", "f"), ("f", "k")];
 
 fn connection() -> anyhow::Result<Connection> {
     let connection = Connection::open_in_memory()?;
+    // As every engine's connection: the canonical `is_pnu` the recipes ask.
+    connection.execute_batch(&crate::duckdb_parquet_stage::session_sql())?;
     connection.execute_batch(
         "CREATE TABLE silver_building_register_title (mgm_bldrgst_pk VARCHAR, \
            register_parcel_key VARCHAR, ingested_at_utc TIMESTAMPTZ, valid_from_utc TIMESTAMPTZ, \
@@ -471,11 +473,13 @@ fn a_land_row_is_placed_by_its_own_pnu_as_of_its_reference_date() -> anyhow::Res
            ('9999910200300080000', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '20990901', \
             '임야', 1.0, NULL, NULL, NULL, NULL), \
            ('99999102001', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, NULL, \
+            '대', 1.0, NULL, NULL, NULL, NULL), \
+           ('9999910200800080000', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '2099-09-01', \
             '대', 1.0, NULL, NULL, NULL, NULL);",
     )?;
     load_shared(&connection, &Source::Local, None)?;
     let loaded = load_source(&connection, &Source::Local, Part::Nation, &land)?;
-    assert_eq!((loaded.rows, loaded.undated_rows), (3, 1));
+    assert_eq!((loaded.rows, loaded.undated_rows), (4, 1));
     place(&connection, &methods(), &land)?;
     let rows: Placed = connection
         .prepare("SELECT row_key, place_id, method, unresolved_reason FROM link_rows")?
@@ -486,6 +490,11 @@ fn a_land_row_is_placed_by_its_own_pnu_as_of_its_reference_date() -> anyhow::Res
     assert_eq!(rows["9999910200100080000"], found("c", SOURCE_PNU_METHOD));
     assert_eq!(rows["9999910200300080000"], unresolved("unparsed"));
     assert_eq!(rows["99999102001"], unresolved("unparsed"));
+    // A closed ledger's PNU (대장구분 8) is a PNU: no bridge line holds its lot, so it is retired.
+    assert_eq!(
+        rows["9999910200800080000"],
+        unresolved("retired_without_history")
+    );
     let (date, rules): (String, String) = connection.query_row(
         "SELECT CAST(vintage_date AS VARCHAR), rules_version FROM link_rows \
          WHERE row_key = '9999910200100080000'",

@@ -127,7 +127,10 @@ const RECIPE_STAGE: &str = crate::parcel_lineage_stage::PNU_STAGE;
 
 /// The recipes this engine knows, each a PNU of the source's `code` column and the reason it makes
 /// none (`NULL` when it makes one): the building register's hub key (시군구, 법정동, 대지구분, 본번,
-/// 부번; 대지구분 `0` is a 일반 lot and `1` a 산 lot), and a PNU a source already holds (산 `2`).
+/// 부번; 대지구분 `0` is a 일반 lot and `1` a 산 lot), and a PNU a source already holds: a PNU is
+/// what the one canonical test says (`is_pnu`, `pnu.contract.json`: 대장구분 1, 2 and the closed
+/// ledgers' 8, 9), never a pattern of its own (2026-12-18: closed-ledger PNUs of 토지특성 were
+/// `unparsed`, 987 in 시도 36).
 const RECIPES: &[(&str, &str, &str)] = &[
     (
         "hub_register_key",
@@ -142,9 +145,8 @@ const RECIPES: &[(&str, &str, &str)] = &[
     (
         "pnu_as_given",
         "code",
-        "CASE WHEN NOT regexp_full_match(coalesce(code, ''), '[0-9]{19}') THEN 'unparsed' \
+        "CASE WHEN NOT is_pnu(code) THEN 'unparsed' \
            WHEN substr(code, 6, 5) = '00000' THEN 'no_legal_dong' \
-           WHEN substr(code, 11, 1) NOT IN ('1', '2') THEN 'unparsed' \
            WHEN substr(code, 12, 4) = '0000' THEN 'no_lot' END",
     ),
 ];

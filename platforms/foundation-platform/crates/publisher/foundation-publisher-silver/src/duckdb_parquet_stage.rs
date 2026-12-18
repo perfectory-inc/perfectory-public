@@ -148,7 +148,7 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
 /// What every connection of an engine holds: [`STATEMENT_METRICS`] and `is_pnu(v)`, the canonical PNU
 /// form of `pnu.contract.json` (SSOT item 3) as the one test every statement asks, never a pattern of
 /// its own.
-fn session_sql() -> String {
+pub(crate) fn session_sql() -> String {
     format!(
         "{STATEMENT_METRICS} CREATE OR REPLACE TEMP MACRO is_pnu(v) AS coalesce(regexp_full_match(v, '{}'), false);",
         foundation_shared_kernel::pnu::pattern()
