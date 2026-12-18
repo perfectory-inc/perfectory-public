@@ -62,7 +62,7 @@
       "from": "silver-industrial-complex-notice-attachment",
       "to": "media-store-reconcile-alert",
       "relation": "feeds",
-      "status": "planned",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
       ],
@@ -82,7 +82,7 @@
       "from": "silver-industrial-land-sale-notice-attachment",
       "to": "media-store-reconcile-alert",
       "relation": "feeds",
-      "status": "planned",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
       ],
