@@ -5,5 +5,5 @@
 # compiled from this file only:
 #   uv pip compile requirements-matching.in --universal --generate-hashes --python-version=3.14 --output-file=requirements-matching.txt
 dagster-pipes==1.13.27
-duckdb==2.0.1
+duckdb==2.0.0
 splink==5.0.0
