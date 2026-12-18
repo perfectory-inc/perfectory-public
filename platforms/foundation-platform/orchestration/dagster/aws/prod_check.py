@@ -393,13 +393,40 @@ PROBE_LABEL = "perfectory-platform/probe"
 # hold and end in seconds (2026-12-19: silver_refresh_land_use_plan priced 0.00 USD from a held run, its national
 # load took 387 minutes).
 PRICED_RUNS = 30
+# The memory each run's command peaked at (collect_lane.memory_facts), over the asset's latest PRICED_RUNS
+# materializations: the size a lane needs is read from its runs, a held run's few MiB beside the national one's.
+PEAK_QUERY = """query Peak($key: AssetKeyInput!, $limit: Int!) {
+  assetNodeOrError(assetKey: $key) { ... on AssetNode { assetMaterializations(limit: $limit) {
+    metadataEntries { label ... on IntMetadataEntry { intValue } } } } }
+}"""
+# A task's memory holds 1.5 times its runs' measured peak, the rule the contract's size_reason sizes by.
+SIZE_MARGIN = 1.5
+
+
+def peak_rss_mib(context, paths, url):
+    """The highest peak_rss_mib the latest materializations of the assets at `paths` record; None when none does."""
+    peaks = []
+    for path in paths:
+        node = graphql(context, PEAK_QUERY, {"key": {"path": path}, "limit": PRICED_RUNS}, url).get("assetNodeOrError") or {}
+        for event in node.get("assetMaterializations") or []:
+            peaks += [entry["intValue"] for entry in event.get("metadataEntries") or []
+                      if entry.get("label") == "peak_rss_mib" and entry.get("intValue") is not None]
+    return max(peaks, default=None)
+
+
+def fitting_size(classes, peak):
+    """The size class of least memory that holds SIZE_MARGIN times `peak`; None without a peak or a class that holds it."""
+    if peak is None:
+        return None
+    fits = [(size["memory"], size["cpu"], name) for name, size in classes.items() if size["memory"] >= SIZE_MARGIN * peak]
+    return min(fits)[2] if fits else None
 
 
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
     (code_change.held keeps such a load from running without the owner's approval), with the price of a national run
     estimated from the longest of its recent successful runs (PRICED_RUNS): its hours at its size class (contract collect.size_classes) at the
-    contract's on-demand Fargate price (checks.code_changed). A lane whose latest materialization is a probe that found
+    contract's on-demand Fargate price (checks.code_changed), and the size its runs' peak memory needs (`fits`). A lane whose latest materialization is a probe that found
     another result (PROBE_LABEL "differs ...") or a run that left its new code version unread (code_change.NOT_REBUILT)
     is on it too, as Dagster takes that run's code as the asset's."""
     price, lanes = context.contract["checks"]["code_changed"], context.contract["collect"]["lanes"]
@@ -418,7 +445,7 @@ def code_changed_lanes(args, context):
         for job in node.get("jobNames") or []:
             lane = job.removesuffix("_job")
             if job.endswith("_job") and lane in lanes:
-                changed.setdefault(lane, []).append(("/".join(path), node.get("opVersion")))
+                changed.setdefault(lane, []).append((path, node.get("opVersion")))
     total, unpriced = 0.0, []
     for lane_id, nodes_of in sorted(changed.items()):
         size = context.contract["collect"]["size_classes"][lanes[lane_id]["size"]]
@@ -432,9 +459,12 @@ def code_changed_lanes(args, context):
             unpriced.append(lane_id)
         # The code version an approval names (checks.code_changed.approved; code_change.changed takes the least).
         versions = sorted({version for _, version in nodes_of if version})
-        yield {"lane": lane_id, "assets": sorted({asset for asset, _ in nodes_of}),
+        assets = sorted({"/".join(path) for path, _ in nodes_of})
+        peak = peak_rss_mib(context, [asset.split("/") for asset in assets], url)
+        yield {"lane": lane_id, "assets": assets,
                "version": versions[0] if versions else None, "longest_run_hours": None if hours is None else round(hours, 2),
-               "cpu": size["cpu"], "memory": size["memory"], "usd_estimate": usd}
+               "cpu": size["cpu"], "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane_id]["size"],
+               "peak_rss_mib": peak, "fits": fitting_size(context.contract["collect"]["size_classes"], peak)}
     yield {"lanes": len(changed), "total_usd_estimate": round(total, 2), "unpriced": unpriced}
 
 

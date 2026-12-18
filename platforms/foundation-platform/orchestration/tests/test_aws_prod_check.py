@@ -674,6 +674,12 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     {"assetKey": {"path": ["iceberg", "c"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
                      "assetMaterializations": [{"metadataEntries": [{"label": "outcome", "text": "unchanged"}]}]},
                     {"assetKey": {"path": ["other"]}, "jobNames": ["no_lane_job"], "staleCauses": [own]}]}}).encode())
+            if payload["query"] == prod_check.PEAK_QUERY:
+                # The national run's peak and a held run's few MiB: the highest sizes the lane.
+                peaks = {"t": [700, 12], "n": [None]}.get(payload["variables"]["key"]["path"][-1], [])
+                return Answer(json.dumps({"data": {"assetNodeOrError": {"assetMaterializations": [
+                    {"metadataEntries": [{"label": "peak_rss_mib", "intValue": peak}, {"label": "outcome", "text": "x"}]}
+                    for peak in peaks]}}}).encode())
             # A held run of seconds after the national one: the longest prices it.
             return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [
                 {"runId": "h", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 9000.0, "endTime": 9030.0,
@@ -687,12 +693,24 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
         self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "version": "v9",
                                     "longest_run_hours": 2.0, "cpu": size["cpu"],
-                                    "memory": size["memory"], "usd_estimate": usd})
+                                    "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane]["size"],
+                                    "peak_rss_mib": 700,
+                                    "fits": prod_check.fitting_size(CONTRACT["collect"]["size_classes"], 700)})
         self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": []})
-        self.assertEqual(sent[1]["variables"]["filter"],
+        runs_sent = [payload for payload in sent if payload["query"] == prod_check.RUNS_QUERY]
+        self.assertEqual(runs_sent[0]["variables"]["filter"],
                          {"tags": [{"key": "perfectory-platform/lane", "value": lane}], "statuses": ["SUCCESS"]})
         self.assertTrue(prod_check.STALE_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.STALE_QUERY.lower(), r"mutation|subscription")
+        self.assertNotRegex(prod_check.PEAK_QUERY.lower(), r"mutation|subscription")
+
+    def test_the_fitting_size_holds_one_and_a_half_times_the_peak_in_the_least_memory(self):
+        classes = {"small": {"cpu": 256, "memory": 1024}, "medium": {"cpu": 512, "memory": 4096},
+                   "big": {"cpu": 4096, "memory": 16384}}
+        self.assertEqual(prod_check.fitting_size(classes, 682), "small")
+        self.assertEqual(prod_check.fitting_size(classes, 683), "medium")
+        self.assertEqual(prod_check.fitting_size(classes, 20000), None)
+        self.assertEqual(prod_check.fitting_size(classes, None), None)
 
     def test_a_check_that_cannot_finish_says_so_and_fails(self):
         code, lines = run(["dagster-runs", "{}"], clients={"ecs": Ecs(webserver=False)})
