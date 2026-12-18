@@ -1,4 +1,4 @@
-"""The parcels a person has to look at, and nothing else (root ADR-0113 §10, ADR-0103 §4).
+"""The parcels a person has to look at, and nothing else.
 
 A parcel is on the queue when the best lineage row it has is `needs_review` (ownership disagrees
 with an otherwise unique match) or `pending` (nothing matched). Everything graded higher is in
@@ -9,7 +9,7 @@ effect and never shown. An item leaves the queue by data, not by code:
     (decider, reason and time in `evidence_ref`), so the lineage stays the one record of why.
 
 Each item carries its candidates — the non-pending rows for the parcel with their evidence — so
-the reviewer sees what the derivation saw. Pure Python. Since the queue's takeover (root ADR-0564 §6-9) the
+the reviewer sees what the derivation saw. Pure Python. Since the queue's takeover the
 publisher builds the parcel queue (`lineage_review_queue_stage`); the legal-dong pairing and `steward_resolved`'s
 readers still use this module.
 """
@@ -38,12 +38,12 @@ class ReviewItem:
     evidence_etag: str
     from_snapshot_id: str
     to_snapshot_id: str
-    # 법정동 items only: what the pairing run recorded (root ADR-0263).
+    # 법정동 items only: what the pairing run recorded.
     evidence_json: str = ""
 
 
 def evidence_etag(status: str, candidates_json: str) -> str:
-    """SHA-256 hex of `<status>\n<candidates_json>` — what a steward saw (root ADR-0115 §3).
+    """SHA-256 hex of `<status>\n<candidates_json>` — what a steward saw.
 
     The API recomputes it from the same stored bytes (`stewardship_domain::evidence_etag`); a
     decision carrying another value is refused, and a decision whose value no longer matches the
@@ -77,7 +77,7 @@ def fingerprint(derivation_rows: Iterable[Mapping[str, Any]]) -> tuple[str, str,
                 "grade": r["grade"],
                 "evidence_kind": r.get("evidence_kind") or "",
                 "evidence_ref": r.get("evidence_ref") or "",
-                # The link in effect: only a sampled automatic link (ADR-0115 §10) has one, since
+                # The link in effect: only a sampled automatic link has one, since
                 # a review item's best row is below that line.
                 "in_effect": status == "sample" and r is best,
             }
@@ -101,7 +101,7 @@ def steward_ref(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def standing_decision(rows: Iterable[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    """The steward row in force for one parcel, or None (root ADR-0115 §3·§8).
+    """The steward row in force for one parcel, or None.
 
     A decision stands only on the evidence it was made on: when a later derivation changes the
     parcel's candidates, the fingerprint no longer matches and the decision lapses — the parcel goes
@@ -122,7 +122,7 @@ def standing_decision(rows: Iterable[Mapping[str, Any]]) -> Mapping[str, Any] | 
 
 def newest_derivations(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """Of the derived rows, only the newest derivation run's for each (edition pair, successor);
-    steward decisions are kept as they are (root ADR-0286 §6).
+    steward decisions are kept as they are.
 
     The table appends every run (`Events`). Deriving a pair again after a supersession appends a
     second run beside the first, and folding both would read links the newer run withdrew. A run's
@@ -150,7 +150,7 @@ def steward_resolved(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any
     a pending row that links nothing). Every other parcel keeps its derived rows; lapsed steward
     rows are dropped. The registry, the attribute carry, the matching gate and the queue all read
     through this one function, so none of them can disagree about what a person decided. A code
-    change link a better-graded 동 pair replaced is not read either (root ADR-0329 §3).
+    change link a better-graded 동 pair replaced is not read either.
     """
 
     by_successor: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
@@ -212,7 +212,7 @@ HANDOFF_SCHEMA_VERSION = "foundation-platform.lineage_review_handoff.v1"
 
 
 def handoff_document(items: Iterable[ReviewItem], unit: str, published_at_utc: str) -> dict[str, Any]:
-    """The queue as the steward API's database loads it (root ADR-0115 §9: the database is a
+    """The queue as the steward API's database loads it (the database is a
     projection the lakehouse can rebuild at any time).
 
     One JSON document, not JSON lines: a file cut short does not parse, so a partial queue can never

@@ -165,7 +165,7 @@ test_the_compiler_cache_endpoint_is_admitted_only_in_its_workflows if {
 	refused(named("other.yml", with_job("test", "steps", step)))
 }
 
-# Root ADR-0294 path B (W126e): the retired perfectory-sccache pair is no longer admitted anywhere.
+# The retired perfectory-sccache pair is no longer admitted anywhere.
 test_the_retired_compiler_cache_pair_is_refused if {
 	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
 	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
@@ -196,7 +196,7 @@ test_another_secret_in_foundation_ci_is_refused if {
 	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
 }
 
-# Root ADR-0637: the edge environment's secrets, only in the edge workflow, only in a job that enters cloudflare-prod.
+# The edge environment's secrets, only in the edge workflow, only in a job that enters cloudflare-prod.
 test_edge_secrets_are_admitted_only_in_the_edge_workflow_s_environment_jobs if {
 	step := [{"env": {"CLOUDFLARE_API_TOKEN": "${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}"}, "run": "echo"}]
 	entering := json.patch(with_job("test", "steps", step), [{"op": "add", "path": "/jobs/test/environment", "value": "cloudflare-prod"}])
@@ -252,7 +252,7 @@ advisory := {
 # once a day).
 after_release(document) := json.patch(document, [{"op": "add", "path": "/true/workflow_run", "value": {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}}])
 
-# Root ADR-0554 5, ADR-0570 (2026-11-21): issues are off in this repository; no workflow writes one.
+# Issues are off in this repository (since 2026-11-21); no workflow writes one.
 test_no_workflow_writes_issues if {
 	refused(array.concat(one(valid), named("dependency-advisories.yml", advisory)))
 	refused(array.concat(one(valid), named("main-health.yml", advisory)))
@@ -265,7 +265,7 @@ audit_events := {
 	"jobs": {"write": {"name": "Write", "runs-on": "ubuntu-24.04", "environment": "audit-events", "permissions": {"contents": "read", "pull-requests": "read", "actions": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
 }
 
-# Root ADR-0642 §2: the audit events' writer takes its own role's token in its one job, on its schedule only.
+# The audit events' writer takes its own role's token in its one job, on its schedule only.
 test_the_audit_events_writer_takes_the_token_in_its_one_job_on_its_schedule if {
 	accepted(array.concat(one(valid), named("audit-events.yml", audit_events)))
 	refused(array.concat(one(valid), named("other.yml", audit_events)))
@@ -321,7 +321,7 @@ test_the_ci_health_alert_jobs_alone_take_the_alarm_role_s_token if {
 	refused(array.concat(one(valid), named("main-health.yml", object.union(json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]), {"true": {"push": {"branches": ["main"]}}}))))
 }
 
-# Root ADR-0661 덧붙임 2026-12-18: main-health.yml's `revert` job alone writes contents (and dispatches workflows).
+# Main-health.yml's `revert` job alone writes contents (and dispatches workflows).
 test_only_main_health_s_revert_job_writes_contents if {
 	revert := json.patch(advisory, [
 		{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "write", "actions": "write"}},
@@ -382,7 +382,7 @@ test_local_action_is_refused if {
 	refused(one(with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
 }
 
-# Root ADR-0155 덧붙임 2026-12-18: a local Action is one of the repository's composite Actions, and the Actions it uses
+# A local Action is one of the repository's composite Actions, and the Actions it uses
 # are held to the same pins and list as a workflow's.
 composite(steps) := {"name": "Setup", "description": "synthetic", "runs": {"using": "composite", "steps": steps}}
 
@@ -400,7 +400,7 @@ test_a_composite_action_s_actions_are_held_to_the_list_and_one_pin if {
 	accepted(with_action("setup", composite([{"uses": "example/tool@1111111111111111111111111111111111111111"}]), with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
 }
 
-# Root ADR-0155: cargo runs only after the one Rust setup, which installs and caches Rust for the whole job.
+# Cargo runs only after the one Rust setup, which installs and caches Rust for the whole job.
 rust_setup_step := {"name": "Set up Rust", "uses": "./.github/actions/rust-setup", "with": {"workspaces": "tools/xtask", "save": "main"}}
 
 rust_job(steps) := with_action("rust-setup", composite([{"run": "bash scripts/ci/rust-setup.sh", "shell": "bash"}]), with_job("test", "steps", steps))
@@ -446,7 +446,7 @@ test_allowlisted_action_that_no_workflow_uses_is_refused if {
 	count(deny) > 0 with input as one(valid) with data.context as unused
 }
 
-# Root ADR-0627, ADR-0661: the AWS plan takes the plan role's token in its plan job, on a worker branch's push.
+# The AWS plan takes the plan role's token in its plan job, on a worker branch's push.
 aws_plan := object.union(valid, {"true": object.union(valid["true"], {"push": {"branches": ["w/**"]}}), "jobs": object.union(valid.jobs, {"plan": {
 	"name": "Plan", "runs-on": "ubuntu-24.04",
 	"permissions": {"contents": "read", "id-token": "write"},
@@ -490,7 +490,7 @@ test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if 
 	alarm := {"name": "Tell the alarm channel the apply failed", "if": "${{ failure() }}", "run": "echo"}
 	accepted(one(with_job("test", "steps", [alarm])))
 	refused(one(with_job("test", "steps", [object.union(alarm, {"if": "${{ always() }}"})])))
-	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs.
+	# The Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs.
 	canary := {"name": "Run the canary", "if": "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}", "run": "echo"}
 	accepted(one(with_job("test", "steps", [canary])))
 	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ always() }}"})])))
@@ -511,7 +511,7 @@ test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
 	accepted(array.concat(one(valid), named("main-health.yml", after_release(with_jobs({"decide": decide, "alert": gated})))))
 	refused(array.concat(one(valid), named("main-health.yml", after_release(with_jobs({"decide": decide, "alert": ungated})))))
 	refused(array.concat(one(valid), named("dependency-advisories.yml", with_jobs({"decide": decide, "repository-alert": alert}))))
-	# Root ADR-0627 덧붙임 2026-12-09 (W133): the nightly ReadOnlyAccess check's alert, on its schedule.
+	# The nightly ReadOnlyAccess check's alert, on its schedule.
 	accepted(array.concat(one(valid), named("read-only-access.yml", with_jobs({"decide": decide, "alert": gated}))))
 	refused(array.concat(one(valid), named("read-only-access.yml", with_jobs({"decide": decide, "alert": ungated}))))
 }
@@ -532,14 +532,14 @@ test_gate_condition_only_on_the_shared_setup_steps if {
 	refused(one(with_job("test", "steps", [{"name": "Tool", "if": foundation_gate_if, "run": "echo"}])))
 }
 
-# The workspace build is saved only from main (root ADR-0201).
+# The workspace build is saved only from main.
 test_the_pnpm_store_is_saved_only_from_main if {
 	accepted(one(with_job("test", "steps", [{"name": "Save pnpm store", "if": main_only_if, "run": "echo"}])))
 	refused(one(with_job("test", "steps", [{"name": "Save pnpm store", "if": "always()", "run": "echo"}])))
 	refused(one(with_job("test", "steps", [{"name": "Tool", "if": main_only_if, "run": "echo"}])))
 }
 
-# A report workflow (root ADR-0203) with another trigger is back under the pull request rule.
+# A report workflow with another trigger is back under the pull request rule.
 test_scheduled_report_with_a_push_trigger_is_refused if {
 	report := {
 		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null, "push": {"branches": ["main"]}},
@@ -549,14 +549,14 @@ test_scheduled_report_with_a_push_trigger_is_refused if {
 	refused(array.concat(one(valid), named("report.yml", report)))
 }
 
-# Root ADR-0276 §3, §9: the release build's signing job.
+# The release build's signing job.
 test_the_release_build_signing_job_refuses_each_widening if {
 	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/true/pull_request", "value": {"branches": ["main"]}}]))))
 	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/permissions/id-token", "value": "write"}]))))
 	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "replace", "path": "/jobs/sign/permissions/contents", "value": "write"}]))))
 }
 
-# Root ADR-0269, ADR-0421: actions: write stays job-level, beside contents: read, in schedule-only files.
+# actions: write stays job-level, beside contents: read, in schedule-only files.
 test_actions_write_refuses_each_widening if {
 	pruner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
 	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(pruner, [{"op": "add", "path": "/true/push", "value": {"branches": ["main"]}}]))))

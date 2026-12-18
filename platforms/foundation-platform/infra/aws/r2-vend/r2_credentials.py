@@ -1,11 +1,11 @@
 """R2 temporary credentials minted from an API token (`POST /accounts/{id}/r2/temp-access-credentials`): the one
-copy of the mint code (root ADR-0623 §2-11). The AWS credential vendor (vend.py) mints a lane's credentials with
-it; the host's shape-ledger key (scripts/ops/shape-ledger-writer-key.py, root ADR-0476) imports it.
+copy of the mint code. The AWS credential vendor (vend.py) mints a lane's credentials with
+it; the host's shape-ledger key (scripts/ops/shape-ledger-writer-key.py) imports it.
 
 A temporary credential is narrower than its parent token: one object permission, on the prefixes asked, for
 the lifetime asked. Its parent access key is the token's own id, read from Cloudflare's verify endpoint (the
 user's, or the account's for an account-owned token). An empty prefix list would be the whole bucket, so it is
-refused unless the caller says `whole_bucket` (root ADR-0623 §2-3).
+refused unless the caller says `whole_bucket`.
 
 Errors name the HTTP status and Cloudflare's error codes, never a value.
 """

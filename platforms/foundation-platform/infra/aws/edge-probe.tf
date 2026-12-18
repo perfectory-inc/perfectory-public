@@ -1,4 +1,4 @@
-# The edge probe from outside Cloudflare (root ADR-0327; contract edge_probe, coordinator 2026-12-18): an EventBridge
+# The edge probe from outside Cloudflare (contract edge_probe, coordinator 2026-12-18): an EventBridge
 # Scheduler schedule starts a Lambda that reads every by-PNU Worker on its production hostname as a user does
 # (edge-probe/handler.py around the unchanged scripts/ops/by-pnu-edge-probe.py), with each lane's newest gate sample
 # read through the credential vendor's by-pnu-smoke alias (collect.tf, read-only on control/by-pnu-gate-sample/), and
@@ -71,7 +71,7 @@ resource "aws_iam_role_policy" "edge_probe" {
 
 resource "aws_lambda_function" "edge_probe" {
   function_name    = local.edge_probe_name
-  description      = "Reads every by-PNU Worker and the current map tiles on their production hostnames as a user does (root ADR-0327)."
+  description      = "Reads every by-PNU Worker and the current map tiles on their production hostnames as a user does."
   role             = aws_iam_role.edge_probe.arn
   runtime          = "python3.14"
   architectures    = ["arm64"]
@@ -133,7 +133,7 @@ resource "aws_iam_role_policy" "edge_probe_schedule" {
 # No retry: the next quarter-hour is the retry, and a missed one shows on the heartbeat alarm.
 resource "aws_scheduler_schedule" "edge_probe" {
   name                = local.edge_probe_name
-  description         = "The quarter-hourly edge probe (root ADR-0327)."
+  description         = "The quarter-hourly edge probe."
   schedule_expression = local.edge_probe.schedule
   flexible_time_window {
     mode = "OFF"
@@ -153,7 +153,7 @@ resource "aws_scheduler_schedule" "edge_probe" {
 resource "aws_cloudwatch_metric_alarm" "edge_probe_lane" {
   for_each            = local.edge_probe_lanes
   alarm_name          = "${local.edge_probe_name}-${each.key}"
-  alarm_description   = "The edge lane ${each.key} failed the edge probe (root ADR-0327): it is not served as a user reads it. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
+  alarm_description   = "The edge lane ${each.key} failed the edge probe: it is not served as a user reads it. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
   namespace           = local.edge_probe.namespace
   metric_name         = "LaneFailed"
   dimensions          = { Lane = each.key }

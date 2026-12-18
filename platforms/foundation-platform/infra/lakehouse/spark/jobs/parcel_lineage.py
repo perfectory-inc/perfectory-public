@@ -1,7 +1,7 @@
-"""What the readers of the parcel lineage share (root ADR-0113): its grades, its link and the rules over them.
+"""What the readers of the parcel lineage share: its grades, its link and the rules over them.
 
 The derivation runs in DuckDB inside the publisher (`foundation-publisher-silver/src/parcel_lineage_stage`,
-root ADR-0559, rules v3 of root ADR-0645 §3); the v1/v2 derive kernels this module held were removed before
+rules v3); the v1/v2 derive kernels this module held were removed before
 launch (W134d). What stays is what other jobs import: the grade order, the link, the identity relations, the
 legal-dong pairing's overlap line, the PNU shape and the 동 pair rule over lineage rows.
 
@@ -19,12 +19,12 @@ from typing import Iterable, Mapping, Sequence
 import legal_dong_code_change_views as views
 import platform_contracts
 
-# Grades, strongest first (ADR-0113 §4). The effective link of an old parcel is its highest grade.
+# Grades, strongest first. The effective link of an old parcel is its highest grade.
 GRADES = ("official", "inferred", "code_derived", "evidence_strong", "evidence_weak", "needs_review", "pending")
 GRADE_RANK = {grade: rank for rank, grade in enumerate(GRADES)}
-# A dong whose lots survive under its new code below this share has been split, not renamed
-# (ADR-0113 §5); only its vanished lots go on to the evidence rules. The 법정동 change pairing uses the
-# same line to pair a dong by its 지번 set (ADR-0144), so the value lives in its contract.
+# A dong whose lots survive under its new code below this share has been split, not renamed;
+# only its vanished lots go on to the evidence rules. The 법정동 change pairing uses the
+# same line to pair a dong by its 지번 set, so the value lives in its contract.
 SPLIT_SIGNAL_OVERLAP = float(
     json.loads(
         (Path(__file__).resolve().parents[2] / "contracts" / "code-go-kr-legal-dong.contract.json").read_text(encoding="utf-8")
@@ -55,7 +55,7 @@ SAME_LOT_PAIRED_DONG = "same_lot_paired_dong"
 
 
 def drop_outranked_code_changes(rows: Iterable[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    """The lineage rows without the code_change links a better-graded 동 pair replaced (root ADR-0329 §3).
+    """The lineage rows without the code_change links a better-graded 동 pair replaced.
 
     A parcel renumbered with its 동 has one successor. When a derived 동 pair was later superseded by
     official evidence, the re-derivation appends the link the official pair carries next to the one

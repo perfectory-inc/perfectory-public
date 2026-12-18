@@ -3,10 +3,10 @@ name: identity-ci
 on:
   # Required context must also be runnable for a history-free public root.
   workflow_dispatch:
-  # Unfiltered: a run narrows itself (root ADR-0202).
+  # Unfiltered: a run narrows itself.
   pull_request:
     branches: [main]
-  # A pull request verifies only the crates it reaches (root ADR-0269); every night
+  # A pull request verifies only the crates it reaches; every night
   # main verifies every crate.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
@@ -34,7 +34,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json).
+  # Whether this workflow's area changed (tools/ci/change-scope.json).
   # An untouched area skips every job below and the run succeeds.
   scope:
     name: Change scope
@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Select
@@ -72,7 +72,7 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
@@ -87,7 +87,7 @@ jobs:
             tools/xtask
           shared-key: identity-dependencies
           save: main
-      # Single verification SSOT (ADR-0004): xtask owns fmt+clippy+test with the
+      # Single verification SSOT: xtask owns fmt+clippy+test with the
       # one flag policy. Runs from the repo root (this workflow defaults to the area).
       - name: Verify (fmt, clippy, test)
         working-directory: ${{ github.workspace }}
@@ -96,7 +96,7 @@ jobs:
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: cargo xtask verify identity --affected
-      # Root ADR-0580: the OpenAPI determinism check and the supply-chain policy are steps of this job.
+      # The OpenAPI determinism check and the supply-chain policy are steps of this job.
       # As jobs of their own each held a runner for 4-8 s of work behind 30-60 s of setup.
       - name: Regenerate OpenAPI contract
         run: cargo run --locked --quiet -p identity-api --bin export-openapi -- /tmp/identity.v1.json
@@ -105,7 +105,7 @@ jobs:
       - name: Install cargo-deny
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci install-cargo-deny
-      # Root ADR-0628: bans, licenses and sources in every event, never advisories: what a change brings is
+      # Bans, licenses and sources in every event, never advisories: what a change brings is
       # the repository OSV gate's, what main has is the daily check's (dependency-advisories.yml).
       - name: cargo-deny (supply-chain policy)
         working-directory: ${{ github.workspace }}
@@ -140,7 +140,7 @@ jobs:
       # The identity postgres lane declares both URLs. Only the first was set, so
       # the lane could never be called and a raw `cargo test` naming one test
       # inside one of its two targets grew in its place — which is why
-      # `live_provisioning` had never executed (ADR-0010 debt #5, ADR-0011).
+      # `live_provisioning` had never executed.
       IDENTITY_PROVISIONER_TEST_DATABASE_URL: postgres://identity_admin:identity_ci@localhost:5432/identity
       IDENTITY_MIGRATOR_DATABASE_URL: postgres://identity_admin:identity_ci@localhost:5432/identity
     steps:
@@ -149,13 +149,13 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:
-          # Reads the area's one dependency cache, which rust-quality saves (root ADR-0269).
+          # Reads the area's one dependency cache, which rust-quality saves.
           workspaces: |
             platforms/identity-platform
             tools/xtask
@@ -167,7 +167,7 @@ jobs:
       # has to carry the schema before either starts.
       - name: Migrate the identity contract database
         run: cargo run --locked -p identity-database-migrator
-      # The lane is the SSOT for which targets run (ADR-0011). Naming a single
+      # The lane is the SSOT for which targets run. Naming a single
       # test here is how the other target stayed unexecuted while CI reported a
       # passing live-contract job.
       - name: Run identity live database contracts
@@ -198,7 +198,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Build and start clean Compose stack
@@ -248,8 +248,8 @@ jobs:
         run: scripts/compose-smoke.sh -- rerun-all
       - name: Verify migration history and role separation
         run: |
-          # The provisioner grants every capability the principal policy lists (root ADR-0550 gave
-          # gongzzang-api a second one): the count is the policy's, not a number here.
+          # The provisioner grants every capability the principal policy lists (gongzzang-api
+          # holds two): the count is the policy's, not a number here.
           grants="$(python3 -c 'import json; print(sum(len(p["capabilities"]) for p in json.load(open("config/workload-principal-policy.v1.json"))["principals"]))')"
           contract="$(docker compose exec -T identity-db psql -X -A -t -v ON_ERROR_STOP=1 -U identity_admin -d identity -c "
             SELECT

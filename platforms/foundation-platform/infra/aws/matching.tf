@@ -1,4 +1,4 @@
-# The masked-lot models' training (root ADR-0662 §5). The AWS code location's matching asset
+# The masked-lot models' training. The AWS code location's matching asset
 # (orchestration/dagster/aws/matching.py) runs only when its job is launched, as a small run of that location with the
 # matching role; the run starts one task of the task definition below through Dagster Pipes and waits for it. Two
 # containers share the task's own volume: `export` (the code location's image) writes one 시도's scoring pairs with the
@@ -72,7 +72,7 @@ resource "aws_iam_role_policy" "matching_execution" {
 }
 
 # Only once the applied release's record names the matching image (a release before it gives null). The parameters are
-# the Lakekeeper stack's, applied before this one (root ADR-0627).
+# the Lakekeeper stack's, applied before this one.
 resource "aws_ecs_task_definition" "matching" {
   count                    = var.matching_image == null ? 0 : 1
   family                   = local.matching.family

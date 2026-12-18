@@ -1,7 +1,7 @@
 name: ci-time-budget
 # Weekly trend of pull request CI wall time against the one budget in
-# tools/ci/ci-time-budget.contract.json (root ADR-0203), and the runner wait per event beside it
-# (root ADR-0582; reported, not judged). It gates no pull request:
+# tools/ci/ci-time-budget.contract.json, and the runner wait per event beside it
+# (reported, not judged). It gates no pull request:
 # a red run here means last week's median PR waited longer than the budget.
 on:
   schedule:
@@ -18,13 +18,13 @@ jobs:
   trend:
     name: CI time trend
     runs-on: ubuntu-24.04
-    # The runner wait reads one jobs list per sampled run (root ADR-0582): 1 week measured 4 min 50 s.
+    # The runner wait reads one jobs list per sampled run: 1 week measured 4 min 50 s.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Unit tests
@@ -36,7 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/ci_time_budget.py measure --weeks 4 --out ci-time-trend.json --markdown "$GITHUB_STEP_SUMMARY"
       - name: Upload trend
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin, ADR 0028)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
         with:
           name: ci-time-trend
           path: ci-time-trend.json

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI refuses a declared table's column change the Lakekeeper reconciler cannot make (root ADR-0124, 2026-12-10
+"""CI refuses a declared table's column change the Lakekeeper reconciler cannot make (2026-12-10
 addendum). Synthetic tables only."""
 
 from __future__ import annotations

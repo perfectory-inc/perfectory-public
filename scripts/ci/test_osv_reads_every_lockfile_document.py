@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The pinned OSV-Scanner reads every YAML document of a pnpm lockfile (root ADR-0414 amendment, W85).
+"""The pinned OSV-Scanner reads every YAML document of a pnpm lockfile.
 
 pnpm 12 writes `pnpm-lock.yaml` as two documents when the project declares `packageManager`: a boot
 document (pnpm's own version and binaries) and then the project's dependency graph. Measured

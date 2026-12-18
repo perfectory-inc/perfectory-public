@@ -1,7 +1,7 @@
-//! Pure rules for stewards deciding review items (root ADR-0115, ADR-0263).
+//! Pure rules for stewards deciding review items.
 //!
-//! A review item is what an automatic derivation could not settle: a parcel's lineage (root
-//! ADR-0113 §10, kind [`ItemKind::Parcel`]) or the pair of an abolished 법정동 code (root ADR-0144 §3,
+//! A review item is what an automatic derivation could not settle: a parcel's lineage (
+//! kind [`ItemKind::Parcel`]) or the pair of an abolished 법정동 code (
 //! kind [`ItemKind::LegalDong`]). A steward decides it through one API; this crate owns what that API
 //! may accept. It has no database, HTTP,
 //! clock, or lakehouse dependency: time comes in as an argument and every rule is a function.
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-/// How long a claim holds an item for one steward (ADR-0115 §5).
+/// How long a claim holds an item for one steward.
 pub const CLAIM_TTL_MINUTES: i64 = 30;
 
 /// Longest free-text note a decision or approval may carry.
@@ -36,13 +36,13 @@ pub enum ReviewStatus {
     NeedsReview,
     /// Nothing matched.
     Pending,
-    /// An automatic link sent to a person as a quality sample (ADR-0115 §10).
+    /// An automatic link sent to a person as a quality sample.
     Sample,
-    /// A 법정동 change the data did not pair; a steward may pair it (ADR-0144 §3.4).
+    /// A 법정동 change the data did not pair; a steward may pair it.
     Steward,
-    /// A 법정동 split into several codes: the data's to record, never a steward's (ADR-0144 §4).
+    /// A 법정동 split into several codes: the data's to record, never a steward's.
     Split,
-    /// A 법정동 change waiting for the data that decides it (ADR-0144 §4).
+    /// A 법정동 change waiting for the data that decides it.
     AwaitingData,
 }
 
@@ -57,7 +57,7 @@ pub const STATUSES: [ReviewStatus; 6] = [
 ];
 
 impl ReviewStatus {
-    /// Whether the data, not a person, settles an item in this status (ADR-0144 §4): it needs no
+    /// Whether the data, not a person, settles an item in this status: it needs no
     /// human action, so the default review list leaves it out.
     #[must_use]
     pub const fn data_decides(self) -> bool {
@@ -65,7 +65,7 @@ impl ReviewStatus {
     }
 }
 
-/// What kind of thing a review item decides; the `unit` column (ADR-0263).
+/// What kind of thing a review item decides; the `unit` column.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemKind {
@@ -73,7 +73,7 @@ pub enum ItemKind {
     Parcel,
     /// Where an abolished 법정동 code went: the subject is the old code, a candidate a new one.
     LegalDong,
-    /// The rows a parcel source could not place (root ADR-0483 §5): the subject is
+    /// The rows a parcel source could not place: the subject is
     /// `<source table>|<pnu_unresolved_reason>|<법정동 code or ->`, the candidates its
     /// [`PlaceReferenceEvidence`]. A steward reads it; what settles it is a resolver rule or the
     /// source's value, so it takes no link.
@@ -160,7 +160,7 @@ fn is_place_reference(code: &str) -> bool {
 }
 
 /// What the place-reference queue recorded for one (source, reason, 법정동 code), stored as the
-/// item's `candidates_json` (root ADR-0483 §5); `lineage_review_queue_stage::place_reference_items` writes it.
+/// item's `candidates_json`; `lineage_review_queue_stage::place_reference_items` writes it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceReferenceEvidence {
@@ -189,7 +189,7 @@ impl PlaceReferenceEvidence {
     }
 }
 
-/// What a steward decided (ADR-0115 §2).
+/// What a steward decided.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
@@ -204,14 +204,14 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// Whether this outcome becomes a lineage row when folded (ADR-0115 §9).
+    /// Whether this outcome becomes a lineage row when folded.
     #[must_use]
     pub const fn writes_lineage(self) -> bool {
         matches!(self, Self::Link | Self::NotALink)
     }
 }
 
-/// The fixed reasons a lineage-writing decision cites (ADR-0115 §2).
+/// The fixed reasons a lineage-writing decision cites.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReasonCode {
@@ -247,7 +247,7 @@ pub struct Candidate {
     pub in_effect: bool,
 }
 
-/// One new code the pairing run offers for an abolished 법정동 code (ADR-0263).
+/// One new code the pairing run offers for an abolished 법정동 code.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LegalDongCandidate {
@@ -260,7 +260,7 @@ pub struct LegalDongCandidate {
 }
 
 /// What the pairing run recorded about an abolished 법정동 code, stored as the item's
-/// `evidence_json` (root ADR-0263). `legal_dong_code_change_pairs.review_handoff` writes it.
+/// `evidence_json`. `legal_dong_code_change_pairs.review_handoff` writes it.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LegalDongEvidence {
@@ -340,7 +340,7 @@ impl ReviewItem {
             .map_err(|error| StewardshipError::InvalidItem(format!("candidates_json: {error}")))
     }
 
-    /// The fingerprint of what a steward saw (ADR-0115 §3).
+    /// The fingerprint of what a steward saw.
     #[must_use]
     pub fn evidence_etag(&self) -> String {
         evidence_etag(self.status, &self.candidates_json)
@@ -460,7 +460,7 @@ pub enum StewardshipError {
     #[error("a decision cannot be approved by the steward who made it")]
     SelfApproval,
     /// A 법정동 item the data decides (a split, or one awaiting data) cannot be paired by a person.
-    #[error("{subject} is {status}; the data decides it, not a steward (ADR-0144 §4)")]
+    #[error("{subject} is {status}; the data decides it, not a steward")]
     DataDecides {
         /// The abolished code.
         subject: String,
@@ -481,7 +481,7 @@ pub enum StewardshipError {
     /// The decision does not exist or needs no approval.
     #[error("{0}")]
     InvalidState(String),
-    /// The store refused the write: here the steward tables are read-only (root ADR-0635).
+    /// The store refused the write: here the steward tables are read-only.
     #[error("read-only: stewardship moved to AWS")]
     ReadOnly,
     /// The store failed.
@@ -495,10 +495,10 @@ impl fmt::Display for ReviewStatus {
     }
 }
 
-/// Everything the API checks before it stores a decision; the dry run runs exactly this
-/// (ADR-0115 §6). `claim` is the live claim on the item, if any.
+/// Everything the API checks before it stores a decision; the dry run runs exactly this.
+/// `claim` is the live claim on the item, if any.
 ///
-/// Returns whether the decision needs a second person (ADR-0115 §7).
+/// Returns whether the decision needs a second person.
 ///
 /// # Errors
 /// Returns the first rule the draft breaks.
@@ -536,7 +536,7 @@ pub fn check_decision(
     }
     if item.kind == ItemKind::PlaceReference && draft.outcome.writes_lineage() {
         return Err(StewardshipError::InvalidInput(format!(
-            "{}: a place-reference item takes no link or not-a-link; a resolver rule or the source's value settles it (root ADR-0483 §5)",
+            "{}: a place-reference item takes no link or not-a-link; a resolver rule or the source's value settles it",
             item.subject_code
         )));
     }
@@ -556,7 +556,7 @@ pub fn check_decision(
         (_, None) => {}
     }
     // A reason and a note are optional for every kind: who, when, what and the evidence it stood on
-    // are recorded with the decision. Only `other` must say what it is (root ADR-0268).
+    // are recorded with the decision. Only `other` must say what it is.
     if draft.reason_code == Some(ReasonCode::Other) && draft.note.trim().is_empty() {
         return Err(StewardshipError::InvalidInput(
             "the reason other needs a note saying what".to_owned(),
@@ -566,7 +566,7 @@ pub fn check_decision(
 }
 
 /// A link names one of the item's candidates. A 법정동 item the run offered no candidate for takes
-/// any other well-formed code; the pairing run checks it against the full code table (ADR-0263).
+/// any other well-formed code; the pairing run checks it against the full code table.
 fn check_candidate(
     item: &ReviewItem,
     candidates: &[Candidate],
@@ -592,7 +592,7 @@ fn check_candidate(
     }
 }
 
-/// A decision against a link already in effect needs a second person (ADR-0115 §7).
+/// A decision against a link already in effect needs a second person.
 #[must_use]
 pub fn requires_approval(candidates: &[Candidate], draft: &DecisionDraft) -> bool {
     let Some(effective) = candidates.iter().find(|c| c.in_effect) else {
@@ -621,7 +621,7 @@ pub fn check_idempotency_key(key: &str) -> Result<(), StewardshipError> {
     Ok(())
 }
 
-/// A second person may approve; the decider may not (ADR-0115 §7).
+/// A second person may approve; the decider may not.
 ///
 /// # Errors
 /// Returns [`StewardshipError::SelfApproval`] or [`StewardshipError::InvalidState`].

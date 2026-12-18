@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Revert on main the commits main_health.py is certain turned it red, and check the revert (ADR-0661 덧붙임 2026-12-18).
+"""Revert on main the commits main_health.py is certain turned it red, and check the revert.
 
   revert_culprit.py --sha "FULL_SHA [FULL_SHA ...]" --workflows '["foundation-ci.yml"]' [--branch w/<topic>]
 
@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     shas = args.sha.split()
     run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ.get('GITHUB_REPOSITORY', '')}" \
               f"/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
-    line = f"main-health 자동 되돌림(ADR-0661 덧붙임 2026-12-18): 빨간 워크플로 {', '.join(workflows)}, {run_url}"
+    line = f"main-health 자동 되돌림: 빨간 워크플로 {', '.join(workflows)}, {run_url}"
     try:
         reverted = revert(shas, workflows, line)
         culprit = shas[0][:10] if len(shas) == 1 else f"{shas[0][:10]}..{shas[-1][:10]} ({len(shas)}개)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Say when AWS's ReadOnlyAccess grants a data read the CI's floor does not refuse (root ADR-0627 §3, W133).
+"""Say when AWS's ReadOnlyAccess grants a data read the CI's floor does not refuse.
 
   read_only_drift.py check     (AWS credentials that may read the policy: the alarm role; the internet)
 

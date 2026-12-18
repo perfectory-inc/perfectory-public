@@ -1,11 +1,11 @@
-# Prod's acceptance task (root ADR-0624 A1, decisions 4-4 and 4-7; the contract's acceptance): the A1 tests that
+# Prod's acceptance task (decisions 4-4 and 4-7; the contract's acceptance): the A1 tests that
 # need prod, T13 at 50 concurrent on prod's own database and T17 (the migration method), as one-off runs of
 # probes/acceptance.py (with probes/common.py and probes/measure.py), read from the image (probes.tf). probe.sh runs one step (LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <step> ...).
 #
 # It is the current release's own code-location image by digest, the one the reconciler takes (reconciler.tf),
 # so it exists only when an apply gives one, like the reconciler. Its Python takes the pinned duckdb wheel by hash and loads the DuckDB extension
 # files that image carries, by path: nothing is downloaded at run time, and its group has no plain-HTTP way out
-# (root ADR-0559 §6). It runs under the reconciler's execution role, the one role that reads the warehouse
+#. It runs under the reconciler's execution role, the one role that reads the warehouse
 # credential (coordinator 2026-11-28, option b): it adds no reader to that secret and no secret. T17 attaches Basin
 # READ_ONLY with that credential (an Admin Read & Write token of the account, which Basin also accepts); this read
 # path goes with Basin at A9. Its tables live in the contract's namespace (probe) only, and its drop step removes

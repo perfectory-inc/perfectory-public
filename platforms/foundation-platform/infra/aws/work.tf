@@ -1,7 +1,7 @@
 # The work store (W140, contract collect.work_store): the S3 bucket a run hands its intermediate files through, from one
 # step to the next, in the tasks' Region. R2 is on the internet, so a handoff kept there left AWS as egress and came back
-# (2026-12-01..11: 373 GB of work/ handoffs, Cloudflare R2 analytics). No bucket policy (the CI may make none, root
-# ADR-0627 §4): only the lanes' run roles name it (collect.tf), each its own work/<source>/ prefixes.
+# (2026-12-01..11: 373 GB of work/ handoffs, Cloudflare R2 analytics). No bucket policy (the CI may make
+# none): only the lanes' run roles name it (collect.tf), each its own work/<source>/ prefixes.
 resource "aws_s3_bucket" "work" {
   bucket = local.contract.collect.work_store.bucket
 }

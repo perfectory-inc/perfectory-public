@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# sccache: a shared Rust compiler cache on R2 (root ADR-0294), run as its own CI step AFTER
+# sccache: a shared Rust compiler cache on R2, run as its own CI step AFTER
 # scripts/ci/rust-setup.sh. Keeping it out of rust-setup.sh is deliberate: rust-setup is the one
-# setup every Rust CI job goes through (root ADR-0155), and if it reached the pinned downloader every
+# setup every Rust CI job goes through, and if it reached the pinned downloader every
 # such job would have to restore the pinned cache first (scripts/ci/fetch_pinned.py refuses otherwise). So
 # only the jobs that opt into caching run this step, and only they carry the restore. A change then
 # recompiles only the units whose inputs changed, not the whole target.
 #
 # R2's S3 API refuses anonymous requests, so sccache runs only when the store's key pair is in the
-# environment: a fork pull request gets none and builds as before. Path B (root ADR-0294, W126e): the
+# environment: a fork pull request gets none and builds as before. Path B: the
 # repository's pair reads the store and every job here reads only (SCCACHE_S3_RW_MODE=READ_ONLY); the
 # pair of environment ci-cache-write, which only main enters, writes it, and only a job that sets
 # CI_SCCACHE_WRITES=true asks to (foundation-ci's rust-cache-fill). A pull request's compile then can
 # never put an object in the store main and every other pull request read.
 # A bad or unreachable backend never breaks a build — sccache compiles directly on any backend error,
 # and if the wrapper cannot run a probe the job builds without it. The binary comes through the one
-# pinned downloader (root ADR-0197), published for Linux only. The endpoint is public (it names the
+# pinned downloader, published for Linux only. The endpoint is public (it names the
 # bucket's account, not a key), so it travels as a plain env value.
 set -euo pipefail
 

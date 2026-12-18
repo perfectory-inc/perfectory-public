@@ -9,14 +9,14 @@ on:
     branches: ["w/**", main]
   pull_request:
     branches: [main]
-  # A pull request verifies only the crates it reaches (root ADR-0269); every night
+  # A pull request verifies only the crates it reaches; every night
   # main verifies every crate.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
   # p50 176 s, p90 767 s beside the day's pull requests (20 runners in all).
   schedule:
     - cron: "33 17 * * *"
-    # Unfiltered: a run narrows itself (root ADR-0202).
+    # Unfiltered: a run narrows itself.
 defaults:
   run:
     working-directory: platforms/intelligence-platform
@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}
 
 jobs:
-  # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json).
+  # Whether this workflow's area changed (tools/ci/change-scope.json).
   # An untouched area skips every job below and the run succeeds.
   scope:
     name: Change scope
@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Select
@@ -76,7 +76,7 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
@@ -99,7 +99,7 @@ jobs:
             tools/xtask
           shared-key: intelligence-dependencies
           save: main
-      # Single verification SSOT (ADR-0004): xtask owns fmt+clippy+test with the one
+      # Single verification SSOT: xtask owns fmt+clippy+test with the one
       # flag policy and the native deps (python3 for the jobs' tests). Runs from the
       # repo root (this job defaults to the area). The default suite is backend-free;
       # DB-backed contracts run in the explicit Postgres lane below.
@@ -118,17 +118,17 @@ jobs:
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
           INTELLIGENCE_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/intelligence
         run: cargo xtask integration intelligence postgres --affected
-      # Root ADR-0580: the supply-chain policy is a step of this job, not a job of its own. As a job it
+      # The supply-chain policy is a step of this job, not a job of its own. As a job it
       # held a runner for 4 s of work behind 30-60 s of setup and a queue wait (2026-11-18 measurement).
       - name: Install cargo-deny
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci install-cargo-deny
-      # Root ADR-0628: bans, licenses and sources in every event, never advisories: what a change brings is
+      # Bans, licenses and sources in every event, never advisories: what a change brings is
       # the repository OSV gate's, what main has is the daily check's (dependency-advisories.yml).
       - name: cargo-deny (supply-chain policy)
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci cargo-deny platforms/intelligence-platform --locked
-      # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
+      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache
         if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}

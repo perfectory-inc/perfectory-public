@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A static parameter of the platform database takes effect only when the instance restarts (root ADR-0630 §5,
+# A static parameter of the platform database takes effect only when the instance restarts (
 # 2026-12-04 note): #1872's class change restarted perfectory-platform while RDS still had its new parameter group
 # to apply, which then stayed pending-reboot, so the contract's max_connections was not in effect.
 # terraform_data.database_reboot in dagster.tf runs this when the group's values change. It reboots only when RDS

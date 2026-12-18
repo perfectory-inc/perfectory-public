@@ -1,4 +1,4 @@
-"""The views of `silver.legal_dong_code_change` that replaced the stored copies (root ADR-0145).
+"""The views of `silver.legal_dong_code_change` that replaced the stored copies.
 
 Codes are synthetic (the reserved 99999 range and the synthetic 시도 97–99), except the 27 baseline
 pairs, which are read from their fixture file and dressed in made-up rows.
@@ -75,7 +75,7 @@ class LeafPairWindowTest(unittest.TestCase):
 
 
 class SupersessionTest(unittest.TestCase):
-    """Root ADR-0329: a `supersession` row withdraws a derived pair in every view; never a steward's."""
+    """a `supersession` row withdraws a derived pair in every view; never a steward's."""
 
     INFERRED = change("9999910100", "9999910300", "eupmyeondong")
     OFFICIAL = change("9999910100", "9999910500", "eupmyeondong", source="official:parcel-history")

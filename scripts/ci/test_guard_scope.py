@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/ci/guard_scope.py (root ADR-0207)."""
+"""Unit tests for scripts/ci/guard_scope.py."""
 
 from __future__ import annotations
 
@@ -165,7 +165,7 @@ class CheckTest(unittest.TestCase):
         self.assertRefused(f, "states why")
 
     def test_always_without_a_budget_is_refused(self) -> None:
-        """Root ADR-0313: an `always` guard runs on every change; 2026-10-28 one took 8.5 minutes."""
+        """an `always` guard runs on every change; 2026-10-28 one took 8.5 minutes."""
         for budget in (None, 0, 61, "5", 5.0):
             with self.subTest(budget=budget):
                 f = Fixture(self)

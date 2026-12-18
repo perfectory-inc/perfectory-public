@@ -1,4 +1,4 @@
-# The principals' clients as SSM parameters (W128 L2, root ADR-0624's 2026-12-04 note), where each had a Secrets
+# The principals' clients as SSM parameters, where each had a Secrets
 # Manager secret: a standard parameter is free where a secret is 0.40 USD a month, and none of these rotates (Cognito
 # keeps a client's secret for the client's life). Per principal, its client id (String) and secret (SecureString); the
 # catalog's address once for all (String). ECS injects a parameter whole (it has no JSON key, as a secret has), and a
@@ -11,7 +11,7 @@
 # readers are the platform's run roles: the key's policy hands decryption through SSM to IAM for the run-role path
 # alone, and each run role's own IAM policy names the one client secret it may decrypt (infra/aws collect.tf,
 # maintenance.tf). So the policy's size does not grow with the lanes (a statement per lane reached 88 % of KMS's 32,768
-# with 51 principals, 2026-12-04; root ADR-0624's 2026-12-04 note, coordinator decision E). The few other readers (the
+# with 51 principals, 2026-12-04). The few other readers (the
 # reconciler, CI's roles) are named here, by aws:PrincipalArn, not as principals, so no role need exist
 # when the policy is put. The account's root administers the key and does no other cryptography. CI's plan role
 # decrypts through SSM to refresh (provider 6.72.0 reads a parameter decrypted), its apply role encrypts too; both see

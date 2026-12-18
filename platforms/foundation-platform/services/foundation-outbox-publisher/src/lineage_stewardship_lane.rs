@@ -1,4 +1,4 @@
-//! `run-lineage-stewardship`: the lineage stewardship as one AWS lane command (root ADR-0635).
+//! `run-lineage-stewardship`: the lineage stewardship as one AWS lane command.
 //!
 //! The host ran it as the AWS lane's `run-lineage-stewardship`: the 법정동 pairing (the AWS lane's `run-lineage-stewardship`
 //! `legal_dong_pair`), then the lineage derive, the steward fold and the review queue. Each step
@@ -10,7 +10,7 @@
 //!
 //! Two lanes run it, each its steps (`STEPS` in the lane's contract environment): `pairing` (the
 //! pairing, the crosswalk and the pairing's steward lists) and `lineage` (the relation lines of the
-//! land transfer history, root ADR-0645 §2, then the derive, the steward fold and the review queue,
+//! land transfer history, then the derive, the steward fold and the review queue,
 //! which read tables of later switches: the real transactions and the land transfer history). Each
 //! table has one writer lane (a lane's tables are its assets).
 //!
@@ -25,7 +25,7 @@
 //!   database's decisions are read as on the host;
 //! - the daily summary is the outcome's; a steward pair the official record contradicts warns the
 //!   run; so do the lots of a 동 code no official pair carries, which the derive leaves unlinked and
-//!   names instead of refusing their group (root ADR-0645 §4(e); the host failed the run).
+//!   names instead of refusing their group (the host failed the run).
 
 use std::{
     ffi::OsString,
@@ -343,14 +343,14 @@ fn shadow(
     Ok(())
 }
 
-/// The relation lines of the land transfer history (root ADR-0645 §2), built when the history or the
+/// The relation lines of the land transfer history, built when the history or the
 /// rules moved since the build the table records: the build's id, its lines, what it appended and, per
 /// reason code, the lines read and not read. Before the history holds a snapshot, what it waits for.
 async fn relations(work: &Path) -> anyhow::Result<Value> {
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let table = contract(relation::RELATION_TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    // A table is born on its first commit (root ADR-0564 §1); on Lakekeeper the reconciler made it.
+    // A table is born on its first commit; on Lakekeeper the reconciler made it.
     committer.create_table_if_absent(table).await?;
     let Some(history) = main_head(&catalog, relation::HISTORY_TABLE).await? else {
         return Ok(json!({"waiting_for": relation::HISTORY_TABLE}));
@@ -397,7 +397,7 @@ async fn relations(work: &Path) -> anyhow::Result<Value> {
 /// relation build did.
 fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
     let deadline = lane_env("DERIVE_DEADLINE_MINUTES")?;
-    // The lineage derive (root ADR-0113 §1): each group the lineage does not hold yet, within the
+    // The lineage derive: each group the lineage does not hold yet, within the
     // deadline; the groups left are the next run's.
     let derive_summary = work.join("derive-summary.json");
     publisher(
@@ -445,7 +445,7 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
         folded = count(&read_json(&fold_summary)?, "fold-summary.json", "rows")?;
     }
 
-    // The review queue (root ADR-0564 §6-9): the changed items, loaded into the steward database
+    // The review queue: the changed items, loaded into the steward database
     // when the queue table took a commit (the database holds the list of every earlier one).
     let queue_dir = work.join("queue");
     let queue_summary = work.join("queue-summary.json");
@@ -498,8 +498,8 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
     if unpaired == 0 {
         pipes::outcome(word, Some(&summary));
     } else {
-        // Which lots, of which 동 codes, are in the derive's `parcel-lineage-unpaired` lines above
-        // (root ADR-0645 §4(e)): no one decides them, the code table or 30527 will.
+        // Which lots, of which 동 codes, are in the derive's `parcel-lineage-unpaired` lines above:
+        // no one decides them, the code table or 30527 will.
         pipes::outcome_warned(
             word,
             Some(&summary),
@@ -576,7 +576,7 @@ async fn write_crosswalk(
 ) -> anyhow::Result<Value> {
     let table = contract(CROSSWALK_TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    // A table is born on its first commit (root ADR-0564 §1); on Lakekeeper the reconciler made it.
+    // A table is born on its first commit; on Lakekeeper the reconciler made it.
     committer.create_table_if_absent(table).await?;
     let directory = made(out.join("crosswalk"))?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(

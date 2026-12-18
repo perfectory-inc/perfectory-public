@@ -1,6 +1,6 @@
 # The probe programs of prod's one-off tasks (acceptance.tf, basin.tf): probes/acceptance.py and probes/basin.py with
 # the shared probes/common.py (and probes/measure.py for acceptance), read from the release's image. The dev rig's
-# per-principal probe tasks are retired (root ADR-0633): the upgrade canary runs probes/probe.py in CI's containers
+# per-principal probe tasks are retired: the upgrade canary runs probes/probe.py in CI's containers
 # (scripts/ci/lakekeeper-canary.py), with this file's probe_environment (orchestration/tests/test_lakekeeper_canary.py).
 
 locals {
@@ -51,7 +51,7 @@ resource "aws_security_group" "probe" {
 }
 
 # Out: the token endpoint, image pulls, Basin and R2 over TLS; the catalog's port. No plain HTTP: the acceptance task
-# loads the DuckDB extension files its image carries (root ADR-0559 §6).
+# loads the DuckDB extension files its image carries.
 resource "aws_vpc_security_group_egress_rule" "probe" {
   for_each = !local.acceptance ? {} : {
     https   = { port = 443, cidr = "0.0.0.0/0", group = null }

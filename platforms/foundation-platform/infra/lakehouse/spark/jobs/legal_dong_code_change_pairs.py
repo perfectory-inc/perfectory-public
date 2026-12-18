@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Pair 법정동 code changes into the one record of them, and project the 시군구 crosswalk the hub
-loaders read (root ADR-0143, ADR-0144, ADR-0145).
+loaders read.
 
-No Spark (root ADR-0559): the rules here are plain Python, and the lakehouse is read and written by
+No Spark: the rules here are plain Python, and the lakehouse is read and written by
 the publisher's DuckDB, which exchanges files with this module in the run's work folder (`--inputs`):
 
     publisher export-legal-dong-pairing-inputs   (tables)   snapshot.json, recorded.json, official-links.txt
@@ -24,17 +24,17 @@ One run reads one code.go.kr full-table snapshot (`silver.legal_dong_code`, load
    the contract does not hold, or the table does not, waits for them by name), and a roll-up of
    동 pairs to the 시군구 and 시도 above them. The official parcel-number history (필지고유번호변동연혁,
    VWorld 30527) is read from `silver.parcel_number_change_history` (`--official-history-table`): the
-   links of every date, decided before the 지번 step (root ADR-0150). Off
-   without the option, and what only it could settle is reported `awaiting_data` (ADR-0144 §4).
-   The parcel lineage is not evidence here: it reads its 동 pairs from this table (ADR-0145 §2);
+   links of every date, decided before the 지번 step. Off
+   without the option, and what only it could settle is reported `awaiting_data`.
+   The parcel lineage is not evidence here: it reads its 동 pairs from this table;
 2. appends the changes not yet recorded to `silver.legal_dong_code_change`, the only table it
    writes: the pairs, and a `supersession` row for each recorded inference that official evidence of
-   the same change contradicts (root ADR-0329; the views then read the official pair in its place);
+   the same change contradicts (the views then read the official pair in its place);
 3. writes the crosswalk projection (`--projection-output`) the hub exports read: a view of the
    change table (`legal_dong_code_change_views.sigungu_crosswalk_view`) naming the change table
    snapshot it was read at, and the steward list (`--review-output`).
 
-The 코드변경안내 notice board is not a source (ADR-0144).
+The 코드변경안내 notice board is not a source.
 
 `--validate-only` does all of it and writes nothing to the lakehouse, only the output files. With
 `--table-html` it reads a local full-table file (and `--edition-pnus` files for the parcel table);
@@ -42,7 +42,7 @@ with `--inputs` it reads the lakehouse as a scheduled run does (the snapshot, th
 the parcel editions, as the publisher exported them) — the real-data check (its host wrapper left
 with the host, W136).
 
-The steward list reaches the people who decide it through the steward API (root ADR-0263): the run
+The steward list reaches the people who decide it through the steward API: the run
 writes it as a review handoff (`--review-handoff-output`, unit `legal_dong`) that
 `load-lineage-review-items` loads into the steward database, and a steward approves or refuses each
 pair on the Dawneer screen. The standing approvals come back as `export-legal-dong-steward-decisions`
@@ -96,7 +96,7 @@ def change_key(kind: str, source: str, old_code: str, new_code: str) -> str:
 
 def decided_pairs(recorded: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
     """Every pair in force in the change table, with its source: they stand in every later run until
-    official evidence of the same change supersedes one (root ADR-0329). A superseded pair is not
+    official evidence of the same change supersedes one. A superseded pair is not
     judged again."""
 
     superseded = views.superseded_pairs(recorded)
@@ -109,7 +109,7 @@ def decided_pairs(recorded: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]
 
 
 def supersession_rows(result: cg.PairingResult, derivation_run_id: str, now: datetime) -> list[dict[str, Any]]:
-    """One `supersession` row per recorded derived pair the official evidence withdrew (root ADR-0329 §1).
+    """One `supersession` row per recorded derived pair the official evidence withdrew.
 
     Its `old_code`/`new_code` name the withdrawn pair (the views leave that pair out), its `source` the
     evidence that withdrew it, its `effective_date` the change it corrects (the old code's 폐지일), and
@@ -216,7 +216,7 @@ def plan_derivation(
     """
 
     pairing = contract["pairing"]
-    # Official evidence of the same change supersedes a recorded inference (root ADR-0329): the
+    # Official evidence of the same change supersedes a recorded inference: the
     # official pair and the supersession row are appended together, in one load.
     result = cg.pair_changes(rows, decided_pairs(recorded), jibun, official_links,
                              float(pairing["jibun_overlap_min_share"]), cg.land_match_tolerance(contract))
@@ -258,12 +258,12 @@ def plan_derivation(
             },
             **awaiting_counts(review),
             # Parcels the official rows move without deciding a 동's pair (boundary adjustments), by old
-            # code: parcel-lineage evidence, never a pair (root ADR-0156).
+            # code: parcel-lineage evidence, never a pair.
             "official_partial_moves": result.official_partial_moves,
             # Decisive official evidence dated outside a code's change window that names another code:
             # not this change's evidence, so no conflict, but each is on the review list for a person.
             "official_off_window_decisive": result.official_off_window_decisive,
-            # The audit trail of root ADR-0329: recorded inferences this run withdrew (each also a
+            # The audit trail: recorded inferences this run withdrew (each also a
             # `supersession` row), this run's inferences the official evidence decided otherwise, and
             # steward pairs the official evidence contradicts (standing, and on the review list).
             "superseded_pairs": [{key: item[key] for key in ("old_code", "new_code", "source", "official_targets", "kind")}
@@ -291,8 +291,8 @@ def awaiting_counts(review: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, 
 def projection_document(
     plan: Mapping[str, Any], snapshot_date: str, snapshot_record: str, change_snapshot_id: str, now: datetime
 ) -> dict[str, Any]:
-    """The file the hub exports read (root ADR-0143 §5): the crosswalk view of the change table at
-    `change_snapshot_id`, old → new (ADR-0145)."""
+    """The file the hub exports read: the crosswalk view of the change table at
+    `change_snapshot_id`, old → new."""
 
     return {
         "schema_version": PROJECTION_SCHEMA,
@@ -318,10 +318,10 @@ def steward_rows(
     """Steward rows for approvals of items on the current steward list; anything else is refused.
 
     `approvals` are `OLD=NEW`. OLD must be an open pair item whose status is `steward`: an item
-    awaiting data, or a split, is the data's to decide (ADR-0144 §4). NEW must be one of its
+    awaiting data, or a split, is the data's to decide. NEW must be one of its
     candidates when it has any, and a code the full table holds in every case (`table_codes`; None
     when staging a decision without the table, the pairing run checks it again). `reason` is
-    optional: who, when and which pair are recorded either way (root ADR-0268).
+    optional: who, when and which pair are recorded either way.
     """
 
     if not STEWARD_ID.fullmatch(steward):
@@ -337,7 +337,7 @@ def steward_rows(
         if item is None:
             raise ValueError(f"{old} is not on the steward list; only listed changes can be approved")
         if item.get("status", "steward") != "steward":
-            raise ValueError(f"{old} is {item['status']} ({item.get('jibun', '')}); the data decides it, not a steward (ADR-0144 §4)")
+            raise ValueError(f"{old} is {item['status']} ({item.get('jibun', '')}); the data decides it, not a steward")
         if (table_codes is not None and new not in table_codes) or (item["candidates"] and new not in item["candidates"]):
             raise ValueError(f"{new} is not a candidate for {old} ({item['candidates'] or 'a code in the full table'})")
         # The pair takes effect when the code list says OLD was abolished, never on the day it was
@@ -442,7 +442,7 @@ def fold_steward_decisions(
 def db_decisions(export: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """The steward database's standing approvals (`export-legal-dong-steward-decisions`) as the
     decisions `fold_steward_decisions` judges: one per decision, named `db:<decision id>`, its steward
-    the decider's principal id and its reason the decision's note (root ADR-0263)."""
+    the decider's principal id and its reason the decision's note."""
 
     if export.get("schema_version") != DECISION_EXPORT_SCHEMA:
         raise ValueError(f"steward decision export is {export.get('schema_version')!r}, not {DECISION_EXPORT_SCHEMA}")
@@ -471,7 +471,7 @@ def review_handoff(
     official_partial_moves: Mapping[str, int],
     now: datetime,
 ) -> dict[str, Any]:
-    """The steward list as the steward database loads it (root ADR-0263): one item per open `pair`,
+    """The steward list as the steward database loads it: one item per open `pair`,
     its candidates with their names and creation dates from the table, and what the run recorded
     about it (`stewardship_domain::LegalDongEvidence`). Other review kinds are a person's reading
     (runbook `legal-dong-code-changes.md`), never a pair to approve, so they stay in the file only."""
@@ -541,7 +541,7 @@ def edition_evidence(
     동 held only: a 지번 none of them held cannot count toward any overlap, and the codes created
     hold whole provinces (2026-07's 전남광주 is 6.3 million parcels) where the
     abolished 동 hold thousands. Either way a missing edition is not read as "no parcels": the code
-    waits, and its reason names the edition it needs (ADR-0144 §4).
+    waits, and its reason names the edition it needs.
     """
 
     before_codes, after_codes = evidence_codes(rows)
@@ -658,7 +658,7 @@ def _local_parcels(files: Mapping[str, str], edition: str, codes: set[str], lots
             if p[0][:10] in codes and (lots is None or (cg.pl.PNU_PATTERN.fullmatch(p[0]) and cg.pl.lot(p[0]) in lots))]
 
 
-# --- the lakehouse, as the publisher exported it (root ADR-0559) --------------------------------
+# --- the lakehouse, as the publisher exported it --------------------------------
 
 SNAPSHOT_FILE, RECORDED_FILE, LINKS_FILE = "snapshot.json", "recorded.json", "official-links.txt"
 REQUESTS_FILE, PARCELS_FILE = "parcel-requests.json", "parcels.json"
@@ -764,7 +764,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "list and the summary from the table as it now stands.")
     parser.add_argument("--official-history-table",
                         help="The 필지고유번호변동연혁 table (namespace.table) whose links dated in the pairing window "
-                             "are the official step (root ADR-0150), exported as official-links.txt. Off without it.")
+                             "are the official step, exported as official-links.txt. Off without it.")
     parser.add_argument("--official-links", help="With --validate-only and --table-html: 'OLD_PNU NEW_PNU YYYYMMDD' per line, the window's links.")
     parser.add_argument("--steward-decisions", help="A directory of staged steward decision files to fold in.")
     parser.add_argument("--steward-decision-export",

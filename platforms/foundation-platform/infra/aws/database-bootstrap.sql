@@ -1,4 +1,4 @@
--- The Dagster database's own role (root ADR-0616 A1, least privilege): the Dagster service and every
+-- The Dagster database's own role (least privilege): the Dagster service and every
 -- run task connect as it, never as the RDS master user. Run by the bootstrap task as the master user
 -- (infra/aws/foundation-database.tf) when its definition or a password's
 -- version changes. Idempotent. psql variables: app_user, db_name; the password is the environment's

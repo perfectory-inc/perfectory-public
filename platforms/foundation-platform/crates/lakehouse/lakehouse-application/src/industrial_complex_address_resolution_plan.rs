@@ -1,6 +1,6 @@
 //! Derivation of the injected address resolution for the industrial-complex Bronze JSONL producer.
 //!
-//! Root ADR-0033 made "an industrial complex without a sourced address" unrepresentable and left the
+//! The domain makes "an industrial complex without a sourced address" unrepresentable and leaves the
 //! address as an injected input. This module is where that input is actually derived, from Bronze
 //! objects only:
 //!
@@ -10,7 +10,7 @@
 //! - a city/county/district authority, which is what makes "this code is current" checkable.
 //!
 //! Three rules, applied in order. They are not equally strong and the output says which one
-//! produced each value (root ADR-0034):
+//! produced each value:
 //!
 //! | tier | rule | strength |
 //! |---|---|---|
@@ -20,8 +20,8 @@
 //! | [`ResolutionTier::AddressTextOnly`] | no rule produced a code; the official address text alone | none |
 //!
 //! The fourth row is not a fourth rule. It is what the derivation says when the three rules find
-//! nothing: the complex keeps its published address text and its region columns are `null`. Before
-//! root ADR-0035 that outcome failed the whole export, because region was a requirement; it no
+//! nothing: the complex keeps its published address text and its region columns are `null`. Earlier
+//! that outcome failed the whole export, because region was a requirement; it no
 //! longer is, and a made-up district code would still be forbidden.
 //!
 //! The migration table is **learned, never typed**. A constant list of "old code -> new code" pairs
@@ -30,7 +30,7 @@
 //! silently picking a winner.
 //!
 //! The join is by code throughout — `krihs_irstt_code` = `danji_cd`. Never by name (two complexes
-//! share a name often enough that a name join is a guess) and never by geometry (root ADR-0020).
+//! share a name often enough that a name join is a guess) and never by geometry.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -64,7 +64,7 @@ pub enum ResolutionTier {
     ///
     /// Distinct from the three above rather than a fourth way of getting a code, because there is
     /// no code. The resolution still carries the official address text and its provenance, and the
-    /// exported row writes `null` for every region column (root ADR-0035).
+    /// exported row writes `null` for every region column.
     AddressTextOnly,
 }
 
@@ -141,7 +141,7 @@ pub const NOTICE_DATASET_SLUG_SUFFIX: &str = "industrial_complex_notice";
 ///
 /// Both variants are about the address text, not the administrative code: a complex with no words
 /// and no code has no location to record, while a complex with words and no code is resolved with
-/// [`ResolutionTier::AddressTextOnly`] (root ADR-0035).
+/// [`ResolutionTier::AddressTextOnly`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UnresolvedReason {
     /// The address source does not list this complex at all.
@@ -489,7 +489,7 @@ fn decide_from_source_and_notices(
 /// Turns a pass-one decision into an outcome now that the learned migrations are complete.
 ///
 /// A complex whose code no rule could establish is not an error here: it keeps whatever address the
-/// source published and its region columns are `null` (root ADR-0035).
+/// source published and its region columns are `null`.
 fn settle(decision: Decision, learned: &LearnedMigrations) -> Result<Decided, UnresolvedReason> {
     match decision {
         Decision::Unresolved(reason) => Err(reason),
@@ -574,7 +574,7 @@ fn resolution_for(
         official_complex_code: code.to_owned(),
         // Every code this derivation can produce is district-granularity: the source's own codes end
         // in five zeros and so do the notice codes. The value says so rather than the reader
-        // assuming it (root ADR-0034).
+        // assuming it.
         administrative_code: decided.administrative_code,
         address_text: address_text.to_owned(),
         address_source_dataset: dataset.to_owned(),

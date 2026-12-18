@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The version contract's OpenTofu on a CI runner (root ADR-0627 §7): the binary copied out of the pinned
+# The version contract's OpenTofu on a CI runner: the binary copied out of the pinned
 # image by digest (tools/technology-versions.contract.json, the same pin the host's edge settings run), the
 # way OpenTofu's documentation asks since 1.10 (copy /usr/local/bin/tofu from the official image; the image is
 # no longer meant to be run). One pin, no second download to keep in step.

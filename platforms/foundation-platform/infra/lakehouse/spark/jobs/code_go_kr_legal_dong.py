@@ -1,4 +1,4 @@
-"""Parser and pairing kernels for the 법정동 code change source (root ADR-0143, ADR-0144).
+"""Parser and pairing kernels for the 법정동 code change source.
 
 The collector (`collect-code-go-kr-legal-dong` in the outbox publisher) lands the code.go.kr 법정동
 전체 표 in Bronze unchanged: one HTML table, every code current and abolished, with its parent and
@@ -7,15 +7,15 @@ the test lane that runs `infra/lakehouse/spark/tests` (no PySpark, standard libr
 every rule:
 
 - the full table, refused whole when its shape changed;
-- pairing, from downloaded data only (ADR-0144; the site's 코드변경안내 notice board is
+- pairing, from downloaded data only (the site's 코드변경안내 notice board is
   not a source): the date + name rule, then the official parcel-number history, then the 지번 sets
-  of two parcel snapshots matched as the same land (지목 and area; ADR-0113 §5), and everything else
+  of two parcel snapshots matched as the same land (지목 and area), and everything else
   to the steward;
 - the 시군구 crosswalk the hub loaders read, and which merged 시도 it governs.
 
 A response that no longer has the shape the contract names is refused with `SourceFormatError`:
-nothing is loaded, and the job fails so the scheduler's failure alert fires (ADR-0143 §6). Polygons
-are never evidence (ADR-0113 §4).
+nothing is loaded, and the job fails so the scheduler's failure alert fires. Polygons
+are never evidence.
 """
 
 from __future__ import annotations
@@ -322,17 +322,17 @@ Land = tuple[str, float]
 
 
 # A pair from these sources is an inference, so official evidence of the same change supersedes it
-# (`official_contradiction`, root ADR-0329); a steward's pair is a person's and is only reported.
+# (`official_contradiction`); a steward's pair is a person's and is only reported.
 DERIVED_SOURCES = ("derived:parcel-jibun:", "derived:code-go-kr:date+name:")
-# The sources the parcel lineage reads a 동 pair from (root ADR-0645 §3·§4 and its 2026-12-09
-# addendum): the official records (공식) and the code table's date + name rule (inference A, 추정). A
+# The sources the parcel lineage reads a 동 pair from:
+# the official records (공식) and the code table's date + name rule (inference A, 추정). A
 # code only another source holds (지번 sets, a steward, a roll-up) is still open to the date + name rule.
 LINEAGE_PAIR_SOURCES = ("official:", "derived:code-go-kr:")
 
 
 def own_name(row: Mapping[str, str]) -> str:
-    """The name the date + name rule matches a code on (root ADR-0645 §4(b)): its own, the last part of
-    its full name. A 시도's is empty: a merger renames the 시도, never what lies under it (ADR-0113 §5)."""
+    """The name the date + name rule matches a code on: its own, the last part of
+    its full name. A 시도's is empty: a merger renames the 시도, never what lies under it."""
 
     parts = row["full_name"].split()
     return "" if code_level(row["region_cd"]) == "sido" or not parts else parts[-1]
@@ -397,7 +397,7 @@ def same_land(before: Land, after: Land, tolerance: tuple[float, float]) -> bool
 class EditionEvidence:
     """Each abolished 동·리's own `JibunEvidence`: the two parcel editions that bracket its change
     (`vworld_parcel_editions.bracketing`), so each reorganization is read from its own pair. A code
-    whose pair is not held yet is in `awaiting`, with the edition it needs named (ADR-0144 §4)."""
+    whose pair is not held yet is in `awaiting`, with the edition it needs named."""
 
     by_code: Mapping[str, JibunEvidence]
     awaiting: Mapping[str, str]
@@ -413,13 +413,13 @@ class PairingResult:
     # window naming a code its pair does not (`off_window_moves`); each is also on the review list
     official_off_window_decisive: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     # Recorded derived pairs decisive official evidence of the same change contradicts: each is withdrawn
-    # by a `supersession` row (root ADR-0329 §1), with the evidence that withdrew it
+    # by a `supersession` row, with the evidence that withdrew it
     superseded: list[dict[str, Any]] = field(default_factory=list)
     # This run's own inferences (date + name, 지번) the official evidence decided otherwise: never
     # recorded, so nothing to withdraw; reported for the audit trail
     overruled: list[dict[str, Any]] = field(default_factory=list)
     # {old code: the steward pair and the official evidence against it}: a person's pair stands and is
-    # put before a person again (root ADR-0329 §2)
+    # put before a person again
     steward_contradicted: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -432,14 +432,14 @@ def pair_changes(
     land_tolerance: tuple[float, float] | None = None,
 ) -> PairingResult:
     """Old code → new code for every code the table has abolished, of every year it holds, from data only
-    (root ADR-0645 §4(a): no floor).
+    (no floor).
 
-    The order is the evidence's strength for what it can see (ADR-0144):
+    The order is the evidence's strength for what it can see:
 
     0. A pair the change table already records (`decided`: a steward's `steward:<who>`, or an
        earlier run's) stands: the ledger is append-only, so what one run recorded is not undone by
        a later run that lacks its evidence.
-    1. **Date + name** (`derived:code-go-kr:date+name:<day>`, root ADR-0645 §4(b)): a code created on
+    1. **Date + name** (`derived:code-go-kr:date+name:<day>`): a code created on
        the 폐지일, at the same level, with the same own name (`own_name`), unique at the narrowest
        scope that has one (`name_scopes`): under a related parent (the same parent, or one the pairs
        already carry it to), where one such code is the pair even when another old code names it too
@@ -448,8 +448,8 @@ def pair_changes(
        (`date_name_answers`), a code step 1 left is matched inside the 시군구 → 시군구 mapping the
        pairs and step 1 show (`sigungu_mapping`). A 리 matches under its parent only. It runs top-down, so a 시군구 paired here relates the 읍면동 under it. A code only a
        pair of a source the parcel lineage does not read holds (지번 sets, a steward) is answered too:
-       the same code is a second pair, another code none (root ADR-0645 §3).
-    2. **Official parcel-number history** (`official:parcel-history`, root ADR-0150): the
+       the same code is a second pair, another code none.
+    2. **Official parcel-number history** (`official:parcel-history`): the
        필지고유번호변동연혁 links (`official_links`, (old PNU, new PNU, 토지이동일자 YYYYMMDD)). A
        동-level row (`is_dong_level_link`) naming exactly one current code settles it (`detail`
        `dong_level`); otherwise the parcel rows do, when they carry every linked parcel of the old
@@ -460,20 +460,20 @@ def pair_changes(
        the 지번 step's in this run — is held against decisive official evidence of the same event
        (`official_contradiction`): 동-level rows, or parcel rows moving at least `min_share` of the
        old code's parcels into one code, dated in the old code's change window (its 폐지일 or the day
-       after). When that evidence names other codes, the official evidence wins (root ADR-0329): a
+       after). When that evidence names other codes, the official evidence wins: a
        recorded pair is withdrawn (`superseded`, which the caller records as a `supersession` row)
        and the code is settled as if it had never been recorded; this run's inference is not
        accepted (`overruled`). A steward's pair stands and is reported in `steward_contradicted`.
        Parcel rows moving fewer (a boundary adjustment of a few parcels, often months earlier, while
        the 동 lives on) are evidence for those parcels' lineage, never for the 동's pair; they are
-       counted in `official_partial_moves` (root ADR-0156).
+       counted in `official_partial_moves`.
     3. **지번 sets** (`derived:parcel-jibun:<snapshots>`), for what 1 and 2 cannot settle (a
        renamed, split or merged 동): of the codes at its level that newly hold parcels in the later
        snapshot, lie in its 시도 or one a 시도 pair carries it onto, and were created in its change
        window (its 폐지일 or the day after), the one holding the largest share of the old code's
        parcels — a lot counts only where it is the same land in both editions (`same_land`: 지목
        and area within `land_tolerance`, the contract's `pairing.land_match`) — when that share is
-       at least `min_share` (the contract's `pairing.jibun_overlap_min_share`, ADR-0113 §5) and no
+       at least `min_share` (the contract's `pairing.jibun_overlap_min_share`) and no
        other code holds as many. Off when `jibun` is None. With `EditionEvidence` each code is
        read from the editions that bracket its own change; a code whose editions are not held
        waits for them.
@@ -482,7 +482,7 @@ def pair_changes(
        (weighted by their 지번 where the snapshots are given).
 
     Steps 1–4 repeat until nothing changes, since each one's pairs relate the next. Whatever is
-    left goes on the review list with what each step saw and a `status` (ADR-0144 §3–4):
+    left goes on the review list with what each step saw and a `status`:
 
     - `awaiting_data` — a step that could decide it lacks its data (no parcel snapshot pair, or no
       parcel-number history). Data decides it when it arrives; the name rule does not guess, and a
@@ -684,8 +684,7 @@ def pair_changes(
         old code held in the earlier edition: a few boundary-adjustment rows are evidence of where
         those parcels went, not of where the 동 went. Decisive evidence of the change itself (dated
         in its window, `event_moves`) naming one current code decides before all of that, so a
-        boundary adjustment on another day cannot keep the change's own record from settling it
-        (root ADR-0329)."""
+        boundary adjustment on another day cannot keep the change's own record from settling it."""
 
         targets, how, _ = event_moves(old)
         if len(targets) == 1 and targets <= alive:
@@ -733,7 +732,7 @@ def pair_changes(
         """Decisive official evidence dated outside `old`'s change window that moves it somewhere its
         pair does not name. Not this change's evidence, so it contradicts nothing (`event_moves`), but
         if the provider dated the same reorganization more than a day off, the pair written may be
-        wrong: a person looks (root ADR-0156)."""
+        wrong: a person looks."""
 
         window, paired = change_window(old), successors.get(old, set())
         by_day: dict[str, list[tuple[str, str]]] = {}
@@ -810,7 +809,7 @@ def pair_changes(
     def children_received(old: str) -> tuple[dict[str, int], int]:
         """Where a 시도's or 시군구's own 동·리 went: ({new code at its level: weight of the leaves paired
         into it}, total weight of its abolished leaves). The rollup pairs it from this; when the leaves
-        went to two or more codes it is a split, the data's to record (ADR-0144 §4), not a steward's."""
+        went to two or more codes it is a split, the data's to record, not a steward's."""
 
         level = code_level(old)
         leaves = leaves_under.get(old, [])
@@ -824,7 +823,7 @@ def pair_changes(
     answered_by_name: set[str] = set()
 
     def date_name_answers(level: str) -> dict[str, tuple[str, str]]:
-        """Inference A, the date + name rule (root ADR-0645 §4(b)), for the codes of `level` no official
+        """Inference A, the date + name rule, for the codes of `level` no official
         or code-table pair holds: {old: (new, detail)}. One rule in two fixed steps; a candidate is a
         code of the same level and own name created on the old code's 폐지일 (`name_candidates`).
 
@@ -895,7 +894,7 @@ def pair_changes(
                 if held and new not in held:
                     # A recorded pair of another source names another code: the rule adds no second
                     # successor (a split the table never saw). The lineage reads neither and names the
-                    # code among its unpaired ones (root ADR-0645 §4(e)).
+                    # code among its unpaired ones.
                     continue
                 source = f"derived:code-go-kr:date+name:{by_code[old]['abolished_date']}"
                 against = official_contradiction(old, new)
@@ -1002,7 +1001,7 @@ def pair_changes(
     result.overruled = [overruled[key] for key in sorted(overruled)]
     for old, contradiction in sorted(result.steward_contradicted.items()):
         row = by_code.get(old)
-        # A person's pair is not withdrawn by a rule (root ADR-0329 §2): it stands, and both answers go
+        # A person's pair is not withdrawn by a rule: it stands, and both answers go
         # before a person. Its own kind, like `official_off_window`: no approval clears it.
         result.review.append({
             "kind": "official_contradicts_steward", "old_code": old, "level": code_level(old),
@@ -1092,7 +1091,7 @@ def _manifest_object(manifest: Mapping[str, Any], base: Path, role: str) -> tupl
     return found[0], raw
 
 
-# --- changed-since probe (root ADR-0322 §2) ------------------------------------------------------
+# --- changed-since probe ------------------------------------------------------
 
 KST = timezone(timedelta(hours=9))
 
@@ -1148,7 +1147,7 @@ def _probe_anchor(probe_dir: Path, contract: Mapping[str, Any]) -> dict[str, Any
 
 
 def check_probe(probe_dir: Path, state_dir: Path, contract: Mapping[str, Any], now: datetime) -> dict[str, Any]:
-    """Whether the probe alone confirms the accepted table (root ADR-0322 §2).
+    """Whether the probe alone confirms the accepted table.
 
     `unchanged` when a full run anchored this same window, the site returns the same rows for it,
     and no full run is owed: the run records the confirmation (`checked_at_utc`, which the hub
@@ -1191,7 +1190,7 @@ def stage_handoff(collect_dir: Path, state_dir: Path, contract: Mapping[str, Any
     writes nothing and says `changed`: the job then commits the table to Bronze and stages it. Only
     a table that differs from the accepted one is stored (2026-10: 283 identical 58 MB objects).
 
-    `probe_dir` is the changed-since probe this run made before the table (root ADR-0322 §2): a run
+    `probe_dir` is the changed-since probe this run made before the table: a run
     that confirms or stages the table anchors that probe's window and rows, and records the full
     confirmation that the probe's reconcile interval counts from.
     """
@@ -1246,7 +1245,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """The collection job's native step (no Spark): `stage-handoff` validates the run and writes a
     pending-load handoff when the table changed (`stage_handoff`); `check` only says whether it did;
     `probe-window` prints the day the changed-since probe asks from, and `probe` says whether that
-    probe alone confirms the table (root ADR-0322 §2)."""
+    probe alone confirms the table."""
 
     import argparse  # noqa: PLC0415
 

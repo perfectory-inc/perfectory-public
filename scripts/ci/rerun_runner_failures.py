@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Re-run a workflow run that failed only because its runner, or Sigstore's log, did (root ADR-0421).
+"""Re-run a workflow run that failed only because its runner, or Sigstore's log, did.
 
 A job whose conclusion is ``failure`` but none of whose steps failed never reached a verdict: the
 runner died, lost its log blob (BlobNotFound) or ran out of disk before a step could report. Such a

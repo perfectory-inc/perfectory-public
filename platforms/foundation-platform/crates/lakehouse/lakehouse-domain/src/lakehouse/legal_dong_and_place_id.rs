@@ -38,7 +38,7 @@ pub(super) const REFERENCE_LEGAL_DONG_CODE_SNAPSHOT_COLUMNS: &[LakehouseColumn] 
         logical_type: "timestamp",
         required: true,
     },
-    // code.go.kr 전체 표가 더 주는 칸 (root ADR-0143 §2). 옛 전체자료 파일 적재분에는 없으므로 비어 있다.
+    // code.go.kr 전체 표가 더 주는 칸. 옛 전체자료 파일 적재분에는 없으므로 비어 있다.
     LakehouseColumn {
         name: "parent_cd",
         logical_type: "string",
@@ -73,7 +73,7 @@ pub(super) const REFERENCE_LEGAL_DONG_CODE_SNAPSHOT_COLUMNS: &[LakehouseColumn] 
 
 /// Every snapshot of the official 법정동 code list.
 ///
-/// The 전체자료 file (root ADR-0113 §5) carries code, full name and 존재/폐지 only; the code.go.kr full table (root ADR-0143 §2) adds the parent code,
+/// The 전체자료 file carries code, full name and 존재/폐지 only; the code.go.kr full table adds the parent code,
 /// 생성일, 폐지일, the lowest name and the 주민/지적 codes. Dates are `YYYYMMDD` text, blank when the
 /// source leaves them blank.
 pub const REFERENCE_LEGAL_DONG_CODE_SNAPSHOT: LakehouseTableContract = LakehouseTableContract {
@@ -166,14 +166,14 @@ pub(super) const REFERENCE_LEGAL_DONG_CODE_CHANGE_COLUMNS: &[LakehouseColumn] = 
 
 /// Every 법정동 code change the data implies, old code → new code.
 ///
-/// Root ADR-0143 §3–4, ADR-0144: from downloaded data only. `source` names the evidence:
+/// From downloaded data only. `source` names the evidence:
 /// `derived:code-go-kr:date+name:<day>` (the date + name rule over the full table),
-/// `derived:parcel-jibun:<snapshots>` (the 지번 sets of two parcel snapshots, ADR-0113 §5),
+/// `derived:parcel-jibun:<snapshots>` (the 지번 sets of two parcel snapshots),
 /// `official:parcel-history` (`silver.parcel_number_change_history`, the 필지고유번호변동연혁 links), `derived:children` (a 시군구 or
 /// 시도 rolled up from its 동) or `steward:<who>`. Append-only: a change is recorded once, keyed by
 /// `change_key`; a load is one derivation run or one steward decision. A derived pair that official
-/// evidence of the same change contradicts is withdrawn by a `supersession` row naming it (root
-/// ADR-0329): the row stays, and every view reads the pair in force instead.
+/// evidence of the same change contradicts is withdrawn by a `supersession` row naming it:
+/// the row stays, and every view reads the pair in force instead.
 pub const REFERENCE_LEGAL_DONG_CODE_CHANGE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.legal_dong_code_change"),
     layer: LakehouseLayer::Reference,
@@ -292,7 +292,7 @@ pub(super) const SILVER_LEGAL_DONG_CODE_CURRENT_COLUMNS: &[LakehouseColumn] = &[
 /// Each code the code change table moves, resolved to the code in force today.
 ///
 /// SSOT item 1: the one resolution every stage reads. A current table computed from the change table at its head and
-/// the run's day (root ADR-0656, `current_tables`' computed kind): the commit of the change table and
+/// the run's day (`current_tables`' computed kind): the commit of the change table and
 /// the pairing lane's run replace its rows.
 pub const SILVER_LEGAL_DONG_CODE_CURRENT: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.legal_dong_code_current"),
@@ -314,12 +314,12 @@ pub const SILVER_LEGAL_DONG_CODE_CURRENT: LakehouseTableContract = LakehouseTabl
 
 /// The 시군구 crosswalk the HUB exports compose PNUs through.
 ///
-/// It is the 시군구 view of the code change table (root ADR-0145: one record of code changes, this
+/// It is the 시군구 view of the code change table (one record of code changes, this
 /// is its view, not a second record), one build per pairing run, old → new like the table.
 ///
 /// A build holds the merged 시도 the cadastral parcel set does not carry yet (`level` `sido`, one row
 /// per superseded 시도 code) and the 시군구 pairs from one onto the other (`level` `sigungu`), with the
-/// full-table snapshot and the change table snapshot it was built from (root ADR-0635: the pairing
+/// full-table snapshot and the change table snapshot it was built from (the pairing
 /// lane writes it on AWS, where the host's projection file cannot be read). A reader takes the newest
 /// build and refuses one whose change table snapshot is not the table's current one.
 pub const SILVER_SIGUNGU_CROSSWALK: LakehouseTableContract = LakehouseTableContract {
@@ -328,7 +328,7 @@ pub const SILVER_SIGUNGU_CROSSWALK: LakehouseTableContract = LakehouseTableContr
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A build is an edition: the newest is the crosswalk (root ADR-0635, `run-lineage-stewardship`).
+    // A build is an edition: the newest is the crosswalk (`run-lineage-stewardship`).
     row_versions: LakehouseRowVersions::Editions {
         edition_column: "build_id",
         newest_first: &["built_at_utc"],
@@ -422,8 +422,8 @@ pub(super) const SILVER_PARCEL_LINEAGE_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Old parcel -> new parcel, with relation, grade and evidence, for one pair of cadastral snapshots
-/// (root ADR-0113 §1·§4). Append-only; the effective link is the highest grade per parcel.
+/// Old parcel -> new parcel, with relation, grade and evidence, for one pair of cadastral snapshots.
+/// Append-only; the effective link is the highest grade per parcel.
 pub const SILVER_PARCEL_LINEAGE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.parcel_lineage"),
     layer: LakehouseLayer::Silver,
@@ -441,7 +441,7 @@ pub const SILVER_PARCEL_LINEAGE: LakehouseTableContract = LakehouseTableContract
         "append_only",
         "grade is official, inferred, code_derived, evidence_strong, evidence_weak, needs_review or pending",
         "relation is code_change, jurisdiction_transfer, registration_conversion, jibun_change, parcel_number_change, merge, split, resurvey or other",
-        "a rules v3 row is 1:1: evidence_kind is the method that made it and grade the method's kind, official or inferred (root ADR-0645 §3, 2026-12-09 addendum)",
+        "a rules v3 row is 1:1: evidence_kind is the method that made it and grade the method's kind, official or inferred",
         "predecessor_pnu is empty only for pending",
         "polygon overlap is never evidence",
     ],
@@ -498,8 +498,8 @@ pub(super) const SILVER_PARCEL_LINEAGE_RUN_COLUMNS: &[LakehouseColumn] = &[
 /// edition: which run its readers read.
 ///
 /// Written after the run's rows, also when it made none: the readers of a bundle read the rows of its
-/// latest marker, so a run that made no link leaves the bundle with none (root ADR-0645, 2026-12-09
-/// addendum). Append-only.
+/// latest marker, so a run that made no link leaves the bundle with none.
+/// Append-only.
 pub const SILVER_PARCEL_LINEAGE_RUN: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.parcel_lineage_run"),
     layer: LakehouseLayer::Silver,
@@ -516,7 +516,7 @@ pub const SILVER_PARCEL_LINEAGE_RUN: LakehouseTableContract = LakehouseTableCont
     quality_gates: &[
         "append_only",
         "one marker per bundle (an edition pair and one sido of the later edition) and derivation, written after its rows, a row_count of 0 included",
-        "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage, root ADR-0645 2026-12-09 addendum)",
+        "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage)",
     ],
     // 묶음의 도출 한 번이 표지 한 번이다. 같은 실행을 다시 고르면(방법을 껐다 켬) 새 표지가 선다.
     load: LakehouseLoadUnit::Run {
@@ -557,7 +557,7 @@ pub(super) const SILVER_PARCEL_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
     },
     // The method of the lineage link that carried the id to this PNU (its `evidence_kind`, a
     // `parcel-lineage.contract.json` `link_methods` line or `steward`), on the row a carry opens;
-    // none on a row no link made. The bridge names it on the period (root ADR-0646 §4).
+    // none on a row no link made. The bridge names it on the period.
     LakehouseColumn {
         name: "method",
         logical_type: "string",
@@ -585,10 +585,10 @@ pub(super) const SILVER_PARCEL_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Bitemporal parcel registry: which stable `parcel_id` a PNU carried, from when to when (root ADR-0113
-/// §2·§3). Rows only open, close or redirect; folding them in date order gives the registry now.
+/// Bitemporal parcel registry: which stable `parcel_id` a PNU carried, from when to when.
+/// Rows only open, close or redirect; folding them in date order gives the registry now.
 ///
-/// Every row names the edition it registered: readers fold as of an edition (root ADR-0490 §4a).
+/// Every row names the edition it registered: readers fold as of an edition.
 pub const SILVER_PARCEL_REGISTRY: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.parcel_registry"),
     layer: LakehouseLayer::Silver,
@@ -658,7 +658,7 @@ pub(super) const GOLD_PLACE_ID_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Every id a unit ever served and its status now (root ADR-0113 §8, the GERS registry).
+/// Every id a unit ever served and its status now (the GERS registry).
 pub const GOLD_PLACE_ID_REGISTRY: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.place_id_registry"),
     layer: LakehouseLayer::Gold,
@@ -714,8 +714,7 @@ pub(super) const GOLD_PLACE_ID_BRIDGE_COLUMNS: &[LakehouseColumn] = &[
         required: false,
     },
     // The method that made the line (`parcel-lineage.contract.json` `link_methods`): a code
-    // change's line names `code_change_official`; a period the registry gave names none (root
-    // ADR-0646 §2.2, PR 3).
+    // change's line names `code_change_official`; a period the registry gave names none.
     LakehouseColumn {
         name: "method",
         logical_type: "string",
@@ -733,14 +732,14 @@ pub(super) const GOLD_PLACE_ID_BRIDGE_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Id <-> source code (PNU or legal-dong code) with the period the pair held (root ADR-0113 §8).
+/// Id <-> source code (PNU or legal-dong code) with the period the pair held.
 pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.place_id_bridge"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
-    // Root ADR-0646 (W129·W138 2026-12-11): `place_id_join::place_ids_sql` still reads every version
+    // `place_id_join::place_ids_sql` still reads every version
     // appended, not the current rows; a change that removes a line or moves its id ships that fix first
     // (planned with E, the re-key's removal).
     row_versions: LakehouseRowVersions::Replaced {
@@ -812,7 +811,7 @@ pub(super) const GOLD_PLACE_ID_CHANGELOG_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// What each release changed: added, retired, renumbered, redirected ids (root ADR-0113 §8).
+/// What each release changed: added, retired, renumbered, redirected ids.
 pub const GOLD_PLACE_ID_CHANGELOG: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.place_id_changelog"),
     layer: LakehouseLayer::Gold,
@@ -885,7 +884,7 @@ pub(super) const GOLD_LINEAGE_REVIEW_QUEUE_COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// The parcels a person has to decide: best lineage grade `needs_review` or `pending`, no steward
-/// row yet (root ADR-0113 §10).
+/// row yet.
 pub const GOLD_LINEAGE_REVIEW_QUEUE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.lineage_review_queue"),
     layer: LakehouseLayer::Gold,
@@ -894,8 +893,8 @@ pub const GOLD_LINEAGE_REVIEW_QUEUE: LakehouseTableContract = LakehouseTableCont
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["unit", "subject_code"]),
-        // Root ADR-0626 rule 7: its versions table since the queue moved to Lakekeeper with the
-        // lineage lane (root ADR-0635's 2026-12-03 addendum, W121g).
+        // Its versions table since the queue moved to Lakekeeper with the
+        // lineage lane.
         twin: Some("gold.lineage_review_queue"),
     },
     columns: GOLD_LINEAGE_REVIEW_QUEUE_COLUMNS,
@@ -906,7 +905,7 @@ pub const GOLD_LINEAGE_REVIEW_QUEUE: LakehouseTableContract = LakehouseTableCont
         "one row per (unit, subject_code)",
         "status is needs_review or pending",
         "item_id is the UUIDv5 of lineage-review:<unit>:<subject_code>",
-        "evidence_etag is the sha256 of status, a newline, and candidates_json (ADR-0115)",
+        "evidence_etag is the sha256 of status, a newline, and candidates_json",
     ],
     // silver.parcel_lineage 에서 매번 다시 쓴다. 결정은 이 표가 아니라 계보 행으로 쌓인다.
     load: LakehouseLoadUnit::Derived,

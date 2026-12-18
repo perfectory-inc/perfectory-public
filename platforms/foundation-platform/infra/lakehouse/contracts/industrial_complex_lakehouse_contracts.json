@@ -16274,7 +16274,7 @@
         "append_only",
         "grade is official, inferred, code_derived, evidence_strong, evidence_weak, needs_review or pending",
         "relation is code_change, jurisdiction_transfer, registration_conversion, jibun_change, parcel_number_change, merge, split, resurvey or other",
-        "a rules v3 row is 1:1: evidence_kind is the method that made it and grade the method's kind, official or inferred (root ADR-0645 §3, 2026-12-09 addendum)",
+        "a rules v3 row is 1:1: evidence_kind is the method that made it and grade the method's kind, official or inferred",
         "predecessor_pnu is empty only for pending",
         "polygon overlap is never evidence"
       ],
@@ -16345,7 +16345,7 @@
       "quality_gates": [
         "append_only",
         "one marker per bundle (an edition pair and one sido of the later edition) and derivation, written after its rows, a row_count of 0 included",
-        "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage, root ADR-0645 2026-12-09 addendum)"
+        "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage)"
       ],
       "load": {
         "unit": "run",
@@ -16534,7 +16534,7 @@
         "of the current rows: one row per (unit, subject_code)",
         "of the current rows: status is needs_review or pending",
         "of the current rows: item_id is the UUIDv5 of lineage-review:<unit>:<subject_code>",
-        "of the current rows: evidence_etag is the sha256 of status, a newline, and candidates_json (ADR-0115)",
+        "of the current rows: evidence_etag is the sha256 of status, a newline, and candidates_json",
         "of the current rows: row_digest contains content only"
       ],
       "load": {

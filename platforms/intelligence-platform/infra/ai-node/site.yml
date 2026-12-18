@@ -1,4 +1,4 @@
-# The AI node's playbook (root ADR-0643): Systems Manager runs it as root on ai-server, at a commit of main, through
+# The AI node's playbook: Systems Manager runs it as root on ai-server, at a commit of main, through
 # the fixed layer's document perfectory-ai-node-converge (infra/aws-ci-root ai-node.tf); infra/aws ai-node.tf's
 # association gives it the release's commit at every release and once a day. Everything it installs is pinned in
 # platforms/intelligence-platform/config/ai-node.contract.json. It never touches the contract's foreign_data.
@@ -69,13 +69,13 @@
         dest: "{{ cloudwatch }}/etc/common-config.toml"
         mode: "0644"
         content: |
-          # The SSM agent shares its credentials here on a hybrid node (root ADR-0643).
+          # The SSM agent shares its credentials here on a hybrid node.
           [credentials]
             shared_credential_profile = "default"
             shared_credential_file = "/root/.aws/credentials"
       notify: Load the CloudWatch agent's configuration
 
-    # Patching is Ubuntu's unattended-upgrades (root ADR-0643, 2026-12-09 addendum), which comes with the system.
+    # Patching is Ubuntu's unattended-upgrades, which comes with the system.
     - name: What is installed
       ansible.builtin.package_facts:
 

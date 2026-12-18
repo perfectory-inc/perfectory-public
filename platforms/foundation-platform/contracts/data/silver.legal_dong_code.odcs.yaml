@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다(루트 ADR-0113)."
+  purpose: "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다."
 team:
   name: "foundation-platform"
 servers:

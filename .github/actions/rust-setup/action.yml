@@ -1,4 +1,4 @@
-# The one Rust setup of every CI job that runs cargo (root ADR-0155, its 2026-12-18 addendum): the toolchain the
+# The one Rust setup of every CI job that runs cargo (its 2026-12-18 addendum): the toolchain the
 # root rust-toolchain.toml pins with the registry settings scripts/ci/rust-setup.sh exports, then the dependency
 # cache, whose key hashes those settings. A job takes both or neither, in this order, so no workflow can leave
 # either out; tools/conftest/workflow refuses a job that runs cargo without this action before it.
@@ -28,7 +28,7 @@ runs:
       run: bash scripts/ci/rust-setup.sh
     - name: Rust cache
       if: ${{ inputs.cache != 'false' }}
-      uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1 (SHA pin, ADR 0028)
+      uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1 (SHA pin)
       with:
         workspaces: ${{ inputs.workspaces }}
         shared-key: ${{ inputs.shared-key }}

@@ -222,7 +222,7 @@ fn unresolved_rows_group_by_reason_and_code_with_sorted_distinct_samples() -> an
 }
 
 /// Every table the queue reads that has a lane feeds the queue in the pipeline graph. The run reads
-/// only the tables its job's edges name (root ADR-0624 A1) and skips the rest, so a source with a lane
+/// only the tables its job's edges name and skips the rest, so a source with a lane
 /// and no edge would drop out of the queue unseen. A table whose contract carries a `pnu` and its reason
 /// before its load runs (`contract_only`, `collected_only`) needs none yet (2026-12-09:
 /// `silver.elevator_installation`, `silver.knowledge_industry_center`, `silver.standard_land_price`

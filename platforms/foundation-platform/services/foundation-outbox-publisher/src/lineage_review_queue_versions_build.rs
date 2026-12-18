@@ -1,5 +1,5 @@
-//! The publisher's build of the steward queue as a table of appended row versions (root ADR-0564
-//! §6-9, ADR-0113 §10, ADR-0483 §5): `build-lineage-review-queue-versions`.
+//! The publisher's build of the steward queue as a table of appended row versions:
+//! `build-lineage-review-queue-versions`.
 //!
 //! `DuckDB` inside the publisher computes the queue's two units from their inputs
 //! (`foundation_publisher_silver::lineage_review_queue_stage`): the parcel unit from
@@ -17,12 +17,12 @@
 //! The steward cycle (the AWS lane's `run-lineage-stewardship`) runs it after it folds the
 //! stewards' decisions, at the heads of its inputs, and loads the steward database from the handoff
 //! files it writes: one per unit (`<unit>.json`, `stewardship_domain::handoff`, the type the load
-//! parses), from the table's current rows after the commit (root ADR-0564 §6-9, the takeover). It
+//! parses), from the table's current rows after the commit (the takeover). It
 //! took the queue over from the Spark jobs `lineage_review_queue_to_gold` and
 //! `place_reference_queue_to_gold` on the verdict `takeover_equal` of 2026-11-25 (651 items of 시도
 //! 47 and 22,580 nationally, the same on both engines). A run before the lineage exists waits.
 //!
-//! Of root ADR-0564 §3-4's checks it keeps the ones that hold of a queue: one row per key (the diff)
+//! Of the row-version builds' checks it keeps the ones that hold of a queue: one row per key (the diff)
 //! and each unit's statuses. It has no floor on lost rows and no bound on changed keys: an item
 //! leaves when a steward decides it or stronger evidence closes it, so the queue may empty in one
 //! run, and the Spark jobs it replaces had neither.
@@ -68,8 +68,8 @@ use crate::{
 use foundation_shared_kernel::settings;
 
 /// The versions table, under the name of the queue table the Spark jobs wrote, whose columns are the
-/// queue's (the versions table adds its own): root ADR-0626 rule 7, since the queue moved to
-/// Lakekeeper with the lineage lane (W121g).
+/// queue's (the versions table adds its own), since the queue moved to
+/// Lakekeeper with the lineage lane.
 const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_LINEAGE_REVIEW_QUEUE.table_name;
 const JOB: &str = "build-lineage-review-queue-versions";
 const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
@@ -86,7 +86,7 @@ const FRESH_TABLE: &str = "CREATE OR REPLACE TABLE fresh (unit VARCHAR, subject_
 
 /// `built` from `fresh` and the head's current rows (`head_rows`): a place reference item whose
 /// evidence did not change keeps the snapshot pair it has. `row_digest` (the column the versions
-/// table adds, root ADR-0564 §2) is the SHA-256 of `to_json` of the content but the stamp.
+/// table adds) is the SHA-256 of `to_json` of the content but the stamp.
 const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     WITH kept AS ( \
       SELECT f.unit, f.subject_code, f.item_id, f.status, f.candidates_json, f.evidence_etag, \
@@ -104,7 +104,7 @@ const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
 
 /// The head of every input of the queue (`lineage_review_queue_stage::inputs`), or `None` while the
 /// lineage does not exist yet (nothing to review). A place reference source that does not exist yet
-/// has no unresolved rows, and neither has one the run's job does not name (root ADR-0624 A1): a
+/// has no unresolved rows, and neither has one the run's job does not name: a
 /// table whose contract carries a `pnu` and its reason before its load has a lane (`contract_only`).
 /// Every source with a lane feeds the queue in the pipeline graph
 /// (`every_source_with_a_lane_feeds_the_queue_in_the_pipeline_graph`).

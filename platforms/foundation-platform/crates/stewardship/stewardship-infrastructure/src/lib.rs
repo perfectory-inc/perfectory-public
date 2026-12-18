@@ -1,4 +1,4 @@
-//! `PostgreSQL` store for review items, claims, decisions and approvals (root ADR-0115, ADR-0263).
+//! `PostgreSQL` store for review items, claims, decisions and approvals.
 //!
 //! Every write runs in one transaction that locks the review item first, then reruns the domain
 //! rules against the rows stored at that instant. The tables enforce what must hold even if a
@@ -38,7 +38,7 @@ impl PgLineageStewardshipStore {
         Self { pool }
     }
 
-    /// Every standing decision that writes lineage (ADR-0115 §9): lineage-writing, standing (not
+    /// Every standing decision that writes lineage: lineage-writing, standing (not
     /// superseded), in effect (no second person needed, or approved), and on an item whose
     /// snapshots are known. Oldest first, so a correction folds after what it corrects.
     ///
@@ -61,7 +61,7 @@ impl PgLineageStewardshipStore {
                AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
                                WHERE s.supersedes_decision_id = d.decision_id)
                AND i.from_snapshot_id IS NOT NULL AND i.to_snapshot_id IS NOT NULL
-               -- A decision on evidence that has since changed has lapsed (ADR-0115 §3).
+               -- A decision on evidence that has since changed has lapsed.
                AND d.evidence_etag = i.evidence_etag
              ORDER BY d.decided_at, d.decision_id",
         )
@@ -91,7 +91,7 @@ impl PgLineageStewardshipStore {
             .collect()
     }
 
-    /// The 법정동 pairs a steward approved (root ADR-0263): approvals (`link`) that stand — not
+    /// The 법정동 pairs a steward approved: approvals (`link`) that stand — not
     /// superseded, the latest lineage-writing decision of their item, on the item's current evidence.
     /// A decision whose item left the list (the change was paired since) or whose evidence changed has
     /// lapsed and is not exported. Oldest first.
@@ -183,7 +183,7 @@ impl PgLineageStewardshipStore {
         Ok(inserted.rows_affected())
     }
 
-    /// Replaces a unit's review items with the queue the lakehouse handed off (ADR-0115 §9).
+    /// Replaces a unit's review items with the queue the lakehouse handed off.
     ///
     /// One transaction: the unit's items are deleted and the handoff's inserted, so a reader sees
     /// the old queue or the new one, never half of each. Claims on items that left the queue go
@@ -763,7 +763,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
 }
 
 /// The rules that need other stored decisions: a superseded decision belongs to this item, and
-/// one older parcel is not already the same land as another newer one (ADR-0115 §6). Several
+/// one older parcel is not already the same land as another newer one. Several
 /// abolished 법정동 codes may go into one new code (a merger), so that rule is the parcels' only.
 async fn check_references(
     tx: &mut Transaction<'_, Postgres>,
@@ -784,7 +784,7 @@ async fn check_references(
         command.draft.outcome,
         command.draft.candidate_code.as_deref(),
     ) {
-        // One older parcel cannot be the same land as two newer ones (ADR-0115 §6).
+        // One older parcel cannot be the same land as two newer ones.
         let taken = sqlx::query(
             "SELECT d.subject_code FROM catalog.lineage_steward_decision d
              LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)

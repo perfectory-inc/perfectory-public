@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds, checks and publishes the AWS images of one commit (root ADR-0619 §7).
+"""Builds, checks and publishes the AWS images of one commit.
 
 Runs in foundation-release-build.yml's aws-images job, on GitHub's arm64 runner, beside the release job of the same
 commit, not after it (2026-12-03: waiting on it put the arm64 build ~50 minutes behind, so a merge reached AWS 2-4
@@ -13,21 +13,21 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
 - the code location (orchestration/dagster/Dockerfile.aws) is built for linux/arm64 only, because only
   AWS runs it: <commit>-aws-code-location. It carries the arm64 publisher and the arm64 DuckDB extension
   files the contract pins, and before anything is pushed its publisher loads them with no network.
-- the maintenance Spark task (orchestration/dagster/Dockerfile.maintenance, root ADR-0632: the stock Spark image
+- the maintenance Spark task (orchestration/dagster/Dockerfile.maintenance: the stock Spark image
   with Iceberg's runtime, Dagster Pipes' external half and the procedure program, which the AWS location's
   maintenance runs start through Pipes) is built for linux/arm64 only: <commit>-aws-maintenance. Before anything
   is pushed its jars, program and Pipes are there and spark-submit answers, with no network;
-- the masked-lot training task (orchestration/dagster/Dockerfile.matching, root ADR-0662 §5: Splink on DuckDB, Dagster
+- the masked-lot training task (orchestration/dagster/Dockerfile.matching: Splink on DuckDB, Dagster
   Pipes' external half and the training program, which the AWS location's matching runs start through Pipes) is built
   for linux/arm64 only: <commit>-aws-matching. Before anything is pushed its program imports Splink and DuckDB, with no
   network. Its inputs are its own three files, so a release whose commits touched none of them takes it (`--base`);
-- the tiles task (orchestration/dagster/Dockerfile.aws-tiles, W135: the map tile bakes' lanes run their command in it,
-  root ADR-0618 §4) is built for linux/arm64 only on the pinned GDAL image, with tippecanoe built for this platform
+- the tiles task (orchestration/dagster/Dockerfile.aws-tiles, W135: the map tile bakes' lanes run their command in it)
+  is built for linux/arm64 only on the pinned GDAL image, with tippecanoe built for this platform
   from infra/tiles/tippecanoe/Dockerfile and the publisher of this run: <commit>-aws-tiles. Before anything is
   pushed both tools answer with the tile-bake contract's banners, with no network;
 - the Dagster image (orchestration/dagster/Dockerfile.aws-dagster: the webserver and the daemon, no
   location's code) is tagged aws-dagster-<hash of its inputs> and built only when that tag is not in the
-  package yet, so its digest, and the Dagster service, stay put across code releases (root ADR-0616 §2-2).
+  package yet, so its digest, and the Dagster service, stay put across code releases.
   A digest found under that tag is taken only once `gh attestation verify` shows this workflow signed it for
   an earlier commit of main and that commit's inputs hash to the same tag (a signed image of other inputs
   moved under the tag stops the build); the record names that commit for it, and this run does not sign it
@@ -35,7 +35,7 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
 - the images of the version contract that AWS runs but nobody here builds (aws-platform.contract.json
   images.mirrors: psql's postgres) are copied by their pinned digest into the release package, all
   platforms and digests preserved, so ECS pulls them from GHCR by that digest and never from Docker Hub;
-- the RAON archives' task image (orchestration/dagster/Dockerfile.aws-raon, root ADR-0170 2026-12-03 W123h note) is
+- the RAON archives' task image (orchestration/dagster/Dockerfile.aws-raon) is
   linux/amd64 only, because the vendor's RAON K agent is: `--raon` builds it natively on GitHub's x86 runner (the
   release workflow's aws-raon job; foundation-ci's release-image job checks it with --check-only), on the worker's image
   (Dockerfile.raon-batch, the package contract's pinned agent) and the release's own linux/amd64 publisher, checks it
@@ -43,7 +43,7 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   <commit>-aws-raon;
 - the runtime image (the compose build of services/foundation-api/Dockerfile, the same entry and build
   arguments as the release's) is built for linux/arm64 too, because AWS runs its foundation-migrate before
-  every rollout (root ADR-0616 A1b): <commit>-aws-runtime. Before anything is pushed its migrator starts
+  every rollout: <commit>-aws-runtime. Before anything is pushed its migrator starts
   with no network and asks for its database URL.
 
 `--check-only` (a pull request, foundation-ci's aws-images job): the same arm64 builds, from the release package's
@@ -320,7 +320,7 @@ def run(*args: str, capture: bool = False) -> str:
     return result.stdout if capture else ""
 
 
-# The pinned cosign the audit digest signs with (root ADR-0642 §3): the one pinned fetcher, for the runner's own
+# The pinned cosign the audit digest signs with: the one pinned fetcher, for the runner's own
 # platform, which the build checks is TARGET's.
 COSIGN_PINS = ("tools/cosign.env", "tools/pinned-artifacts.json")
 
@@ -335,7 +335,7 @@ def fetch_cosign(output: Path) -> None:
 
 
 def fetch_extensions(output: Path) -> list[str]:
-    """Every extension file the contract pins for TARGET, through the one pinned fetcher (root ADR-0197)."""
+    """Every extension file the contract pins for TARGET, through the one pinned fetcher."""
     contract = json.loads(EXTENSIONS_CONTRACT.read_text(encoding="utf-8"))
     names = []
     for distribution in contract["load_order"]:

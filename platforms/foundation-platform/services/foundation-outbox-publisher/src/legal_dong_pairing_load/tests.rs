@@ -1,4 +1,4 @@
-//! The change table's load units are one pass (root ADR-0631): one commit records every unit, a unit
+//! The change table's load units are one pass: one commit records every unit, a unit
 //! an earlier run committed refuses the run, also once expiry left only the same-commit record, and
 //! a run with no unit commits nothing.
 
@@ -87,7 +87,7 @@ async fn the_units_of_a_run_are_one_commit_that_records_each() -> anyhow::Result
     Ok(())
 }
 
-/// The re-run guard reads the same-commit record (root ADR-0624 P3): a unit an earlier run
+/// The re-run guard reads the same-commit record: a unit an earlier run
 /// committed is refused, not dropped, after expiry removed the summary that named it too.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_unit_an_earlier_run_committed_refuses_the_run_after_expiry_too() -> anyhow::Result<()> {

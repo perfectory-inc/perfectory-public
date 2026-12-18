@@ -1,5 +1,5 @@
 //! Everything one pairing run decides, without touching the lakehouse
-//! (`legal_dong_code_change_pairs.plan_derivation`, root ADR-0143, ADR-0329).
+//! (`legal_dong_code_change_pairs.plan_derivation`).
 //!
 //! The change rows not yet recorded, the crosswalk the change table will hold once they are
 //! appended, the steward list and the counts.

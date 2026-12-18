@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes the artifacts the declared definitions generate into this checkout (root ADR-0418): the job
+# Writes the artifacts the declared definitions generate into this checkout: the job
 # list, the pipeline graph, the by-PNU lane lines, the host memory entries, the schema subjects and
 # what is rendered from them. They are not committed; every CI job that checks out the whole tree
 # runs this right after its checkout, so every reader finds them where it always has.

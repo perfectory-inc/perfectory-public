@@ -2,7 +2,7 @@
 """Select Foundation CI's expensive integration gates from changed repository paths.
 
 The workflow always starts. Its `scope` job asks `--skipped-jobs` which jobs have no work, and
-those never take a runner (root ADR-0324).
+those never take a runner.
 A job that runs still asks `--gate` for itself and guards every step, as before.
 """
 
@@ -29,10 +29,10 @@ GATES = (
 )
 
 # The jobs a presubmit run (a worker-branch push, read as a pull request) leaves to the push to main, which still
-# selects them by path, as do a manual run and the nightly one: tools/ci/change-scope.json `postsubmit` (root
-# ADR-0661 addendum 2026-12-18, owner: a worker branch runs the fast checks only). A presubmit keeps what catches its
+# selects them by path, as do a manual run and the nightly one: tools/ci/change-scope.json `postsubmit` (a
+# worker branch runs the fast checks only). A presubmit keeps what catches its
 # own mistakes cheaply: the Rust job (fmt, clippy, the unit tests of the crates it reaches), the Python and Node
-# suites, the supply-chain gates and the guards (root ADR-0580: 258 pull-request runs, 2026-11-12..19, only 3 of
+# suites, the supply-chain gates and the guards (258 pull-request runs, 2026-11-12..19, only 3 of
 # their failures were first caught by a job now listed there).
 WORKFLOW = "foundation-ci.yml"
 CONTRACT = change_scope.load_contract()
@@ -46,25 +46,25 @@ JOB_PATHS = change_scope.job_paths(CONTRACT, WORKFLOW)
 EVERY_GATE = "every-gate"
 RULES = {gate: JOB_PATHS[gate] for gate in GATES}
 
-# The jobs `--skipped-jobs` may name besides the gates (root ADR-0324). Each has no work when:
+# The jobs `--skipped-jobs` may name besides the gates. Each has no work when:
 # rust-quality and postgres-integration: the change reaches no crate (`change_scope.py crates`);
 # suites: it selects no Python or Node suite (`change_scope.py suites`); supply-chain: it changes
 # no manifest, lock, cargo-deny policy or pinned tool (SUPPLY_CHAIN_RULE).
 CRATE_JOBS = ("rust-quality", "postgres-integration")
 SUITE_JOB = "suites"
 SUPPLY_CHAIN_JOB = "supply-chain"
-# Root ADR-0345: the release build as a dry run (no attestation, no push). It has work exactly when
-# merging would give main a release build: the release workflow's own scope (root ADR-0309,
+# The release build as a dry run (no attestation, no push). It has work exactly when
+# merging would give main a release build: the release workflow's own scope (
 # tools/ci/change-scope.json), asked of the same change. It runs only when someone starts Foundation
 # CI by hand on a branch (workflow_dispatch); a push to main and the nightly run leave it to the
 # release workflow, which builds main for real.
 # 2026-10-29: #939 compiled in a file the publisher image lacked; every pull request passed and
 # every release build on main failed for 11 hours.
-# Root ADR-0580 revision 2026-11-25 (owner): the merge queue no longer runs it. It was the longest
+# The merge queue no longer runs it. It was the longest
 # job of every queue run (25 green runs on 2026-11-24: median 1,053 s, the six slowest 2,340-3,312 s,
 # up to 49 minutes of a 50-minute run) while each entry waited on it, and the queue builds few
 # entries at once. A change that breaks the release now fails main's release build, which stops the
-# deploy and raises FoundationReleaseMissing (root ADR-0345 §4) instead of dropping the entry.
+# deploy and raises FoundationReleaseMissing instead of dropping the entry.
 RELEASE_JOB = "release-image"
 RELEASE_WORKFLOW = "foundation-release-build.yml"
 RELEASE_EVENTS = frozenset({"workflow_dispatch"})
@@ -167,7 +167,7 @@ def git_changed_paths(repository: Path, base: str, head: str) -> set[str]:
         f"{base}...{head}",
     ]
     completed = subprocess.run(command, check=True, capture_output=True)
-    # A definition change is a change of every artifact it generates (root ADR-0418).
+    # A definition change is a change of every artifact it generates.
     return declared_definitions.with_generated(
         os.fsdecode(raw_path) for raw_path in completed.stdout.split(b"\0") if raw_path
     )
@@ -195,7 +195,7 @@ def path_selected_gates(
 
 
 def deferred_gates(event_name: str, path_selected: set[str]) -> set[str]:
-    """The path-selected gates a presubmit run leaves to the push to main (POSTSUBMIT, root ADR-0661)."""
+    """The path-selected gates a presubmit run leaves to the push to main (POSTSUBMIT)."""
     return set(path_selected) & POSTSUBMIT if event_name == "pull_request" else set()
 
 
@@ -217,7 +217,7 @@ def deferral_warning(gate: str) -> str:
     """A workflow annotation, so the run's page says the job did not run here."""
     return (
         f"::warning title={gate} deferred to main push::This change reaches {gate}, which a worker branch "
-        "leaves to the push to main (tools/ci/change-scope.json postsubmit, root ADR-0661). It has not run here; "
+        "leaves to the push to main (tools/ci/change-scope.json postsubmit). It has not run here; "
         "it runs on main after the push."
     )
 
@@ -255,7 +255,7 @@ def skipped_jobs(
     *, selected: set[str], paths: Iterable[str] | None, crates_answer: str, suites_answer: str,
     event_name: str,
 ) -> list[str]:
-    """The Foundation CI jobs with no work (root ADR-0324), from the gate selection and the crate
+    """The Foundation CI jobs with no work, from the gate selection and the crate
     and suite selectors' answers. An empty (unreadable) answer skips none of its jobs."""
     skipped = {gate for gate in GATES if gate not in selected}
     if not release_image_selected(event_name, paths):
@@ -351,7 +351,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--skipped-jobs needs --affected and --github-output")
     ref = os.environ.get("GITHUB_REF", "")
     event, args.base = change_scope.presubmit(args.event_name, args.base, args.head, ref, args.repository)
-    # A push to main is the postsubmit (root ADR-0661): narrowed by path from the commit it moved main from, like a
+    # A push to main is the postsubmit: narrowed by path from the commit it moved main from, like a
     # presubmit, but it stays a push, so it runs the POSTSUBMIT jobs its paths select instead of leaving them.
     if not (args.event_name == "push" and ref == change_scope.MAIN_REF):
         args.event_name = event

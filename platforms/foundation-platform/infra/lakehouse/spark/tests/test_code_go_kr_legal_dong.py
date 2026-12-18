@@ -1,4 +1,4 @@
-"""The code.go.kr parser, the pairing and the crosswalk derivation (root ADR-0143, ADR-0144),
+"""The code.go.kr parser, the pairing and the crosswalk derivation,
 on synthetic data.
 
 Every gate here is proven by planting what it must refuse: a reordered table, a shrunken table, a
@@ -179,10 +179,10 @@ def renamed_table():
 
 
 # 갑동's 지번 all left (renumbered), and the parcel-number history is loaded but has no link yet:
-# every step had its data and none decided, so a person does (ADR-0144 §3.4).
+# every step had its data and none decided, so a person does.
 RENUMBERED = cg.JibunEvidence({"9811010100": lots(1, 2)}, {"9911010100": lots(901, 902)}, "b->a")
 # 갑동 held no parcel in the earlier snapshot: the 지번 step had its data and found nothing to weigh,
-# and no other step can see it, so a person decides (ADR-0144 §3.4).
+# and no other step can see it, so a person decides.
 NO_PARCELS_BEFORE = cg.JibunEvidence({}, {"9911010100": lots(901)}, "b->a")
 
 
@@ -206,7 +206,7 @@ class PairingTest(unittest.TestCase):
     def test_created_the_day_before_the_abolition_is_not_the_same_change(self):
         # 강원 51 (2023-06): the table dates the new codes the day before the old ones' 폐지일. The rule
         # read that day too until 2026-12-09; the 30527 동 rows carry those 1,485 pairs, and leaving them
-        # to it lost no PNU (root ADR-0645 §4, measured 2026-12-09).
+        # to it lost no PNU (measured 2026-12-09).
         rows = merged_table()
         for cells in rows:
             if cells[2] == "폐지":
@@ -239,7 +239,7 @@ class PairingTest(unittest.TestCase):
         self.assertEqual({item["reason"] for item in review}, {"not_one_to_one"})
 
     def test_without_the_data_a_code_awaits_it_and_no_steward_may_decide_it(self):
-        # ADR-0144 §4: 연속지적 두 판이 없으면 2단계는 돌지 않고, 이름 규칙으로 추정하지도 않는다.
+        # 연속지적 두 판이 없으면 2단계는 돌지 않고, 이름 규칙으로 추정하지도 않는다.
         parsed = renamed_table()
         [item] = cg.pair_changes(parsed).review
         self.assertEqual((item["old_code"], item["status"], item["jibun"]), ("9811010100", "awaiting_data", "jibun evidence off"))
@@ -251,7 +251,7 @@ class PairingTest(unittest.TestCase):
         plan = pairs_job.plan_derivation(parsed, [], CONTRACT, CADASTRAL, "run", NOW)
         self.assertEqual(plan["counts"]["review_by_status"], {"awaiting_data": 1})
         # The job has no parcel-number history to give (not collected, and the parcel lineage is not
-        # evidence: ADR-0145 §2), so a renumbered 동 waits for that data even with both snapshots.
+        # evidence), so a renumbered 동 waits for that data even with both snapshots.
         renumbered = pairs_job.plan_derivation(parsed, [], CONTRACT, CADASTRAL, "run", NOW, RENUMBERED)
         self.assertEqual(renumbered["counts"]["review_by_status"], {"awaiting_data": 1})
         with self.assertRaisesRegex(ValueError, "awaiting_data"):
@@ -277,7 +277,7 @@ class PairingTest(unittest.TestCase):
 
 
 class DateNameScopeTest(unittest.TestCase):
-    """The date + name rule's scopes (root ADR-0645 §4(b)): the same day, the same own name, unique at
+    """The date + name rule's scopes: the same day, the same own name, unique at
     the narrowest scope that has one — under the parent, then in the 시도."""
 
     @staticmethod
@@ -302,7 +302,7 @@ class DateNameScopeTest(unittest.TestCase):
 
     def test_a_code_a_recorded_jibun_pair_holds_is_answered_by_the_rule_too(self):
         # 2026-07-01: 인천 중구·동구·서구 동 codes held only by an earlier run's 지번 pair, which the
-        # parcel lineage does not read (root ADR-0645 §3). The rule records its own pair to the same code.
+        # parcel lineage does not read. The rule records its own pair to the same code.
         table = as_rows(table_html([
             row("9700000000", "합성시", parent="0000000000", created="20000101"),
             row("9731000000", "합성시 가군", parent="9700000000", created="20000101"),
@@ -405,7 +405,7 @@ class DateNameScopeTest(unittest.TestCase):
 
 
 class JibunEvidenceTest(unittest.TestCase):
-    """ADR-0113 §5's 지번 overlap, the second step (ADR-0144). Polygons are never read."""
+    """The 지번 overlap, the second step. Polygons are never read."""
 
     def evidence(self, before, after):
         return cg.JibunEvidence(before, after, "before->after")
@@ -432,7 +432,7 @@ class JibunEvidenceTest(unittest.TestCase):
         self.assertGreater(MIN_SHARE, 0.9, "the planted share must sit below the contract's line")
 
     def test_a_dong_split_into_two_is_recorded_as_a_split(self):
-        # ADR-0144 §3.2: 여러 동으로 나뉘면 분할이다. 어디로 몇 개 갔는지 남기고, 짝으로 쓰지 않는다.
+        # 여러 동으로 나뉘면 분할이다. 어디로 몇 개 갔는지 남기고, 짝으로 쓰지 않는다.
         rows = merged_table()
         rows[5] = row("9911010100", "합성특별시 가구 새갑동", parent="9911000000", created=DAY)
         rows.append(row("9911010300", "합성특별시 가구 다른동", parent="9911000000", created=DAY))
@@ -608,7 +608,7 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         pair = {p["old_code"]: p for p in cg.pair_changes(table, jibun=jibun, official_links=agree,
                                                          min_share=MIN_SHARE).pairs}["9811010100"]
         self.assertEqual((pair["new_code"], pair["source"]), ("9911010100", "official:parcel-history"))
-        # 심은 불일치: 공식 이력은 다른동, 지번은 새갑동. 공식 이력이 이긴다(root ADR-0329); 지번 추정은
+        # 심은 불일치: 공식 이력은 다른동, 지번은 새갑동. 공식 이력이 이긴다; 지번 추정은
         # 기록되지 않고 감사 기록(`official_overruled_inferences`)에 남는다.
         disagree = dated([(pnu("9811010100", 1), pnu("9911010300", 9)), (pnu("9811010100", 2), pnu("9911010300", 10))])
         result = cg.pair_changes(table, jibun=jibun, official_links=disagree, min_share=MIN_SHARE)
@@ -639,7 +639,7 @@ class OfficialParcelHistoryTest(unittest.TestCase):
     def test_a_recorded_derived_pair_the_official_history_contradicts_is_superseded(self):
         # Review of #339: a pair already in the change table skipped the official check. 심은 사고: a
         # 지번 pair recorded before the official history arrived says 새갑동; the history says 다른동. The
-        # official evidence supersedes it (root ADR-0329): nothing stops, nothing is deleted.
+        # official evidence supersedes it: nothing stops, nothing is deleted.
         rows = merged_table()
         rows[5] = row("9911010100", "합성특별시 가구 새갑동", parent="9911000000", created=DAY)
         rows.append(row("9911010300", "합성특별시 가구 다른동", parent="9911000000", created=DAY))
@@ -719,7 +719,7 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         result = cg.pair_changes(as_rows(table_html(merged_table())), official_links=agree, min_share=MIN_SHARE)
         self.assertEqual(result.overruled, [])
 
-    # --- only decisive evidence of the same change contradicts a pair (root ADR-0156) -------------
+    # --- only decisive evidence of the same change contradicts a pair -------------
 
     EARLIER = "20990415"
     HELD = cg.JibunEvidence({"9811010100": lots(*range(1, 201))}, {"9911010100": lots(*range(14, 201))}, "b->a")
@@ -849,7 +849,7 @@ class OfficialParcelHistoryTest(unittest.TestCase):
                 pairs_job.main(base + ["--official-links", str(root / "links.txt")])
 
 
-# --- official evidence supersedes a recorded inference (root ADR-0329) ---------------------------
+# --- official evidence supersedes a recorded inference ---------------------------
 
 # 시군구 99999: 갑동 (OLD) is abolished on DAY. The code list creates a 갑동 of the same name that day
 # (INFERRED, which the date + name rule pairs it with) and a 새갑동 (OFFICIAL, where the official
@@ -956,7 +956,7 @@ class OfficialSupersedesInferenceTest(unittest.TestCase):
         recorded = self.first_run()
         off_window = dated([(dong_row(OLD), dong_row(OFFICIAL))], "20990415")
         plan = self.plan(recorded, off_window, run="run2", now=LATER)
-        self.assertEqual(plan["fresh_changes"], [], "no supersession: another day is another change (ADR-0156 §2)")
+        self.assertEqual(plan["fresh_changes"], [], "no supersession: another day is another change")
         self.assertEqual(plan["counts"]["superseded_pairs"], [])
         self.assertEqual(views.leaf_pairs(recorded)[OLD], {INFERRED: f"derived:code-go-kr:date+name:{DAY}"})
         [item] = [i for i in plan["review"] if i["old_code"] == OLD]
@@ -1045,7 +1045,7 @@ class HandoffTest(unittest.TestCase):
 
 
 def probe_dir(root, table_rows, since, name="regcode-probe-20990702T051500Z"):
-    """A changed-since probe's output directory, as the Rust collector writes it (root ADR-0322 §2)."""
+    """A changed-since probe's output directory, as the Rust collector writes it."""
 
     collect_dir(root, table_rows, name=name)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
@@ -1056,7 +1056,7 @@ def probe_dir(root, table_rows, since, name="regcode-probe-20990702T051500Z"):
 
 
 class ChangedSinceProbeTest(unittest.TestCase):
-    """The probe confirms the accepted table only for the window a full run anchored (root ADR-0322 §2).
+    """The probe confirms the accepted table only for the window a full run anchored.
 
     The incident: the collector downloaded the 58 MB table about ten times a day (2026-10 audit) while
     it stood still; the site's 변경기간 filter answers the same question in about 70 KB.
@@ -1130,7 +1130,7 @@ class ChangedSinceProbeTest(unittest.TestCase):
 
 
 class StrayLotTest(unittest.TestCase):
-    """A 동 with one real destination below the line is a person's, not a split (ADR-0113 §5, ADR-0144 §4).
+    """A 동 with one real destination below the line is a person's, not a split.
 
     Measured shape (2026-07, 서구 가정동): 94.9% of its 지번 under one new 동, and single same-land lots
     scattered over many others. Counting every stray as a destination made it `split`, which no
@@ -1220,7 +1220,7 @@ class StewardOnlyRerunTest(unittest.TestCase):
         codes = {r["region_cd"] for r in table}
         registry, held = set(), []
         # The 지번 step ran and found nothing (no parcels under these codes), so what is left is a
-        # steward's (ADR-0144 §3.4).
+        # steward's.
         data = (cg.JibunEvidence({}, {}, "b->a"),)
 
         def append(batch):
@@ -1298,7 +1298,7 @@ class SeedReproductionTest(unittest.TestCase):
                                               "effective_date": DAY}])
         self.assertEqual(review, [])
         # The projection is the crosswalk view of the change table once this run's rows are in it,
-        # old → new (ADR-0145): the 27 pairs come back from the table's rows alone.
+        # old → new: the 27 pairs come back from the table's rows alone.
         plan = pairs_job.plan_derivation(parsed, [], CONTRACT, CADASTRAL, "run", NOW)
         projection = pairs_job.projection_document(plan, "2099-07-02", "bronze/k", "1", NOW)
         self.assertEqual(projection["schema_version"], "foundation-platform.sigungu_crosswalk_projection.v2")
@@ -1311,7 +1311,7 @@ class SeedReproductionTest(unittest.TestCase):
 
 class TheNoticeBoardIsNotASourceTest(unittest.TestCase):
     def test_no_board_endpoint_or_parser_remains(self):
-        # ADR-0144: 원천은 내려받은 데이터뿐이다. 게시판 주소가 계약으로 돌아오면 거부한다.
+        # 원천은 내려받은 데이터뿐이다. 게시판 주소가 계약으로 돌아오면 거부한다.
         self.assertFalse({"notice_list", "notice_detail", "attachment"} & set(CONTRACT))
         self.assertNotIn("bbsmng", json.dumps(CONTRACT))
         for name in ("parse_notice_list_html", "notices_to_fetch", "parse_notice_spreadsheet", "notice_official_pairs"):
@@ -1324,7 +1324,7 @@ if __name__ == "__main__":
 
 class TheChangeTableDoesNotReadTheLineageTest(unittest.TestCase):
     def test_the_pairing_job_reads_no_parcel_lineage(self):
-        # ADR-0145 §2: the lineage reads its 동 pairs from the change table, so the change table may not
+        # The lineage reads its 동 pairs from the change table, so the change table may not
         # take the lineage as evidence, or each would read the other. 심은 위반: the option or a read of
         # the lineage table coming back into the job.
         import ast

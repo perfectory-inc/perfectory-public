@@ -1,6 +1,6 @@
-# The credential vendor and the lanes' run roles (root ADR-0623 §2). A lane is data (config/aws-platform.contract.json,
+# The credential vendor and the lanes' run roles. A lane is data (config/aws-platform.contract.json,
 # collect.lanes: its role's suffix and its scope); no block here names one. Only the vendor's object half is here
-# (coordinator 2026-11-27): a lane reaches a table through the Lakekeeper catalog (root ADR-0624), with its own client,
+# (coordinator 2026-11-27): a lane reaches a table through the Lakekeeper catalog, with its own client,
 # whose slot infra/aws-lakekeeper makes for each lane config/lakekeeper-declaration.v1.json grants, and which the lane's
 # role alone reads.
 
@@ -14,18 +14,18 @@ locals {
   lane_role_suffix = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? lane.role : "${substr(lane.role, 0, 54 - length(local.project))}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
   lakehouse_bucket = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   tile_bucket      = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET
-  # The runtime manifest the tile edge serves: every tile lane's release writes it, its pointer and immutable copy (root
-  # ADR-0636 §3 addendum 2026-12-16), so every tile lane reaches both and no lane names them.
+  # The runtime manifest the tile edge serves: every tile lane's release writes it, its pointer and immutable copy,
+  # so every tile lane reaches both and no lane names them.
   tile_runtime_manifest = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).vector_tile_gateway.runtime_manifest
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
   # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports. The Worker
-  # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else (root ADR-0637);
+  # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else;
   # the edge probe (edge-probe.tf) reads them through it too.
   # The production checks' r2-list is a third, read-only on the serving area alone (contract checks.r2_list).
   # A tile lane's tile prefixes (its unit's releases and prefix cache, and the runtime manifest its release writes) are on
-  # the tile derivatives bucket (root ADR-0618 2026-12-09 addendum 5); every other lane has none.
+  # the tile derivatives bucket; every other lane has none.
   # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
-  # wrote it (basin_reads; infra/aws-lakekeeper/basin.tf, root ADR-0564 §6-5 2026-12-10 addendum); none once Basin is off.
+  # wrote it (basin_reads; infra/aws-lakekeeper/basin.tf); none once Basin is off.
   # Each lane's prefixes, a Silver refresh lane's from its source contract (generated, SSOT item 35).
   lane_prefixes = jsondecode(file("${path.module}/../../config/collect-lane-prefixes.v1.json")).lanes
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
@@ -68,11 +68,11 @@ locals {
   lakekeeper_name       = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).name
   lakekeeper_parameters = "arn:aws:ssm:${local.contract.region}:${local.contract.account.id}:parameter/${local.lakekeeper_name}"
   lakekeeper_catalog    = [for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : "${local.lakekeeper_parameters}/catalog/${field}"]
-  # Basin, until A9 (root ADR-0624): the served tables the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/basin.tf).
+  # Basin, until A9: the served tables the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/basin.tf).
   basin_on        = contains(["live", "retiring"], try(jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.r2_data_catalog.status, "retired"))
   basin_parameter = "/${local.lakekeeper_name}/basin/served_tables"
   # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
-  # runtime role, or the publisher for a lane that publishes tile releases (root ADR-0618 2026-12-09 addendum 2).
+  # runtime role, or the publisher for a lane that publishes tile releases.
   lane_database_secret = { for id, lane in local.collect.lanes : id => try(lane.database, "runtime") == "publisher" ? aws_secretsmanager_secret.foundation_publisher.arn : aws_secretsmanager_secret.foundation_runtime.arn }
   # Source key slots, each with the lanes whose commands read it (contract collect.source_secrets).
   source_secrets = { for name, slot in local.collect.source_secrets : name => {
@@ -244,7 +244,7 @@ data "archive_file" "r2_vend" {
 
 resource "aws_lambda_function" "r2_vend" {
   function_name    = local.vendor_name
-  description      = "Vends a lane's R2 temporary credentials on its own prefixes (root ADR-0623 2, object half)."
+  description      = "Vends a lane's R2 temporary credentials on its own prefixes (objects only)."
   role             = aws_iam_role.r2_vend.arn
   runtime          = "python3.14"
   architectures    = ["arm64"]
@@ -270,7 +270,7 @@ resource "aws_lambda_function" "r2_vend" {
   depends_on = [aws_iam_role_policy.r2_vend]
 }
 
-# A lane is its alias: the vendor reads the lane from the alias it was invoked through (ADR-0623 §2-2).
+# A lane is its alias: the vendor reads the lane from the alias it was invoked through.
 resource "aws_lambda_alias" "lane" {
   for_each         = local.collect.lanes
   name             = each.key
@@ -379,7 +379,7 @@ data "aws_iam_policy_document" "lane" {
       }
     }
   }
-  # A lane that reads a snapshot restored for its run (restored_database.py, root ADR-0664 §7): it restores that one
+  # A lane that reads a snapshot restored for its run (restored_database.py): it restores that one
   # shared snapshot into the platform database's subnet group, and names, tags, re-passwords and deletes only the
   # instances under the restored prefix; it reads the platform instance's network and lists instances to sweep.
   dynamic "statement" {

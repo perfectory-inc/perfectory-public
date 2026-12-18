@@ -7,7 +7,7 @@
       "id": "serving-lineage-stewardship",
       "type": "serving_group",
       "title": "스튜어드 결정 (필지 계보·법정동 짝)",
-      "description": "검토 목록의 투영과 스튜어드의 맡기·결정·승인·접힘 기록이다(루트 ADR-0115). 항목은 두 종류다: 필지 계보와 법정동 코드 짝(루트 ADR-0263). 정본은 레이크하우스 행이고, 이 표는 그 앞의 작은 입구다.",
+      "description": "검토 목록의 투영과 스튜어드의 맡기·결정·승인·접힘 기록이다. 항목은 두 종류다: 필지 계보와 법정동 코드 짝. 정본은 레이크하우스 행이고, 이 표는 그 앞의 작은 입구다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -26,7 +26,7 @@
       "id": "silver-legal-dong-code",
       "type": "silver_table",
       "title": "법정동코드 스냅숏",
-      "description": "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다(루트 ADR-0113).",
+      "description": "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -38,7 +38,7 @@
       "id": "silver-parcel-number-change-history",
       "type": "silver_table",
       "title": "필지고유번호변동연혁",
-      "description": "VWorld 필지고유번호변동연혁(MK/30527): 지적 공부에서 고유번호가 바뀐 기록, 옛 PNU → 새 PNU 와 토지이동사유·토지이동일자(루트 ADR-0144 §4). 시도 파일을 받은 그대로 쌓는 원천 표다. 대장구분 0·본번·부번 0000 인 행은 법정동 하나가 통째로 옮겨 간 기록이다. 날짜를 읽을 수 없는 행은 격리 사유와 함께 남고 근거로 쓰이지 않는다. 법정동 짝 맞추기가 기간 안의 짝을 공식 근거로 읽는다.",
+      "description": "VWorld 필지고유번호변동연혁(MK/30527): 지적 공부에서 고유번호가 바뀐 기록, 옛 PNU → 새 PNU 와 토지이동사유·토지이동일자. 시도 파일을 받은 그대로 쌓는 원천 표다. 대장구분 0·본번·부번 0000 인 행은 법정동 하나가 통째로 옮겨 간 기록이다. 날짜를 읽을 수 없는 행은 격리 사유와 함께 남고 근거로 쓰이지 않는다. 법정동 짝 맞추기가 기간 안의 짝을 공식 근거로 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -51,7 +51,7 @@
       "id": "silver-legal-dong-code-change",
       "type": "silver_table",
       "title": "법정동 코드 변경 원장",
-      "description": "지역 코드(시도·시군구·읍면동·리) 변경의 유일한 정본이다(루트 ADR-0145). 옛 코드 → 새 코드 짝을 근거(날짜·이름 규칙(루트 ADR-0645 §4(b)), 필지 번호 공식 이력, 지번 겹침, 스튜어드)와 함께 쌓는다(ADR-0143, ADR-0144). 허브 내보내기의 시군구 대응표·행정경계 id 의 선행 코드·필지 계보의 동 짝은 모두 이 표의 view 다. 어느 근거로도 정해지지 않은 코드는 스튜어드 목록이나 판단 대기로 남는다.",
+      "description": "지역 코드(시도·시군구·읍면동·리) 변경의 유일한 정본이다. 옛 코드 → 새 코드 짝을 근거(날짜·이름 규칙, 필지 번호 공식 이력, 지번 겹침, 스튜어드)와 함께 쌓는다. 허브 내보내기의 시군구 대응표·행정경계 id 의 선행 코드·필지 계보의 동 짝은 모두 이 표의 view 다. 어느 근거로도 정해지지 않은 코드는 스튜어드 목록이나 판단 대기로 남는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -64,7 +64,7 @@
       "id": "silver-sigungu-crosswalk",
       "type": "silver_table",
       "title": "시군구 크로스워크",
-      "description": "코드 변경 표의 시군구 view(루트 ADR-0145: 변경의 기록은 그 표 하나, 이것은 그 view): 지적 필지 집합이 아직 싣지 않은 통합 시도(level sido)와 그 시도에서 옛 시도로 가는 시군구 짝(level sigungu), 짝짓기 실행 한 번이 한 빌드. HUB 내보내기가 PNU 를 이 표로 짠다. 짝짓기 레인이 AWS 에서 쓴다(루트 ADR-0635); 그 전에는 짝짓기가 쓰는 투영 파일이다.",
+      "description": "코드 변경 표의 시군구 view(변경의 기록은 그 표 하나, 이것은 그 view): 지적 필지 집합이 아직 싣지 않은 통합 시도(level sido)와 그 시도에서 옛 시도로 가는 시군구 짝(level sigungu), 짝짓기 실행 한 번이 한 빌드. HUB 내보내기가 PNU 를 이 표로 짠다. 짝짓기 레인이 AWS 에서 쓴다; 그 전에는 짝짓기가 쓰는 투영 파일이다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -78,7 +78,7 @@
       "id": "silver-legal-dong-code-current",
       "type": "silver_table",
       "title": "법정동 코드 오늘 해석",
-      "description": "코드 변경 표가 옮기는 코드마다 오늘 효력 있는 코드(사슬 끝까지, 갈라짐·순환은 표시)를 한 번 계산해 둔 표다(SSOT 항목 1). 변경 표의 머리와 실행일(KST)에서 계산하는 현재 표이고(루트 ADR-0656), 자기 레인(legal_dong_code_current, 자기 Dagster 자산)이 변경 표의 데이터 판이 움직이거나 한국 자정이 되면 돌고, 머리나 날이 움직였을 때만 행을 바꾼다(사장 12-17).",
+      "description": "코드 변경 표가 옮기는 코드마다 오늘 효력 있는 코드(사슬 끝까지, 갈라짐·순환은 표시)를 한 번 계산해 둔 표다(SSOT 항목 1). 변경 표의 머리와 실행일(KST)에서 계산하는 현재 표이고, 자기 레인(legal_dong_code_current, 자기 Dagster 자산)이 변경 표의 데이터 판이 움직이거나 한국 자정이 되면 돌고, 머리나 날이 움직였을 때만 행을 바꾼다(사장 12-17).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -92,7 +92,7 @@
       "id": "silver-land-transfer-relation",
       "type": "silver_table",
       "title": "토지이동 관계 줄",
-      "description": "토지이동연혁의 현재 행 가운데 사유 문장이 다른 필지를 가리키는 줄(등록전환 10·11, 지번변경 43)을 정해진 꼴로 읽어 그 지번과 PNU 를 단다(루트 ADR-0645 §2). 다른 꼴의 문장은 unparsed 로 남기고 사유 코드별로 센다. 계보 레인이 연혁이나 규칙이 바뀌었을 때만 짓고, 바뀐 줄과 사라진 줄의 삭제 표시만 덧붙인다.",
+      "description": "토지이동연혁의 현재 행 가운데 사유 문장이 다른 필지를 가리키는 줄(등록전환 10·11, 지번변경 43)을 정해진 꼴로 읽어 그 지번과 PNU 를 단다. 다른 꼴의 문장은 unparsed 로 남기고 사유 코드별로 센다. 계보 레인이 연혁이나 규칙이 바뀌었을 때만 짓고, 바뀐 줄과 사라진 줄의 삭제 표시만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -106,7 +106,7 @@
       "id": "silver-parcel-lineage",
       "type": "silver_table",
       "title": "필지 계보",
-      "description": "두 지적 스냅숏 사이의 옛 필지 → 새 필지를 계약의 방법 목록으로 쌓는다: 코드 변경(공식 동 짝, 이름 규칙 추정), 등록전환, 지번변경, 30527 필지 기록이고, 공식이 추정보다 먼저이며, 양쪽 끝이 모두 1:1 일 때만 잇는다(규칙 v3, 루트 ADR-0645 §3·2026-12-09 덧붙임). 분할·합병은 잇지 않고, 폴리곤은 근거가 아니다.",
+      "description": "두 지적 스냅숏 사이의 옛 필지 → 새 필지를 계약의 방법 목록으로 쌓는다: 코드 변경(공식 동 짝, 이름 규칙 추정), 등록전환, 지번변경, 30527 필지 기록이고, 공식이 추정보다 먼저이며, 양쪽 끝이 모두 1:1 일 때만 잇는다(규칙 v3). 분할·합병은 잇지 않고, 폴리곤은 근거가 아니다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -118,7 +118,7 @@
       "id": "silver-parcel-lineage-run",
       "type": "silver_table",
       "title": "필지 계보 도출 실행 표지",
-      "description": "계보 도출 한 번이 묶음(판 쌍 × 나중 판의 시도)마다 남기는 표지: 규칙 판, 실행 ID, 시각, 행 수(0 포함). 행을 쌓은 뒤에 쓴다. 읽는 쪽은 묶음마다 가장 새 표지 가운데 그 행이 계보에 다 있는 것의 실행이 내놓은 행만 읽고, 그 실행이 0행이면 그 묶음에는 링크가 없다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임). 스케줄은 가장 새 표지의 규칙 판으로 묶음을 쥔다.",
+      "description": "계보 도출 한 번이 묶음(판 쌍 × 나중 판의 시도)마다 남기는 표지: 규칙 판, 실행 ID, 시각, 행 수(0 포함). 행을 쌓은 뒤에 쓴다. 읽는 쪽은 묶음마다 가장 새 표지 가운데 그 행이 계보에 다 있는 것의 실행이 내놓은 행만 읽고, 그 실행이 0행이면 그 묶음에는 링크가 없다(parcel_lineage_stage::current_lineage). 스케줄은 가장 새 표지의 규칙 판으로 묶음을 쥔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -130,7 +130,7 @@
       "id": "gold-lineage-review-queue",
       "type": "gold_table",
       "title": "스튜어드 검토 큐(판을 쌓는 표)",
-      "description": "루트 ADR-0113 §10·ADR-0483 §5 의 스튜어드 검토 큐를 판을 쌓는 표로(루트 ADR-0564 §1·§2): 은퇴한 Spark 큐 표의 칸에 version_seq·row_state 를 더해 바뀐 항목의 행만 덧붙인다. 현재 행은 (unit, subject_code) 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 항목은 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 넘겨받기(루트 ADR-0564 §6-9) 뒤로 스튜어드 순환이 접기 다음에 이 표를 짓고, 그 현재 행에서 unit 마다 쓴 넘김 파일로 스튜어드 DB 를 채운다. 계보 레인과 함께 Lakekeeper 로 옮기며 은퇴한 큐 표의 이름을 받았다(루트 ADR-0626 규칙 7, ADR-0635 2026-12-03 덧붙임, W121g).",
+      "description": "스튜어드 검토 큐를 판을 쌓는 표로: 은퇴한 Spark 큐 표의 칸에 version_seq·row_state 를 더해 바뀐 항목의 행만 덧붙인다. 현재 행은 (unit, subject_code) 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 항목은 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 넘겨받기 뒤로 스튜어드 순환이 접기 다음에 이 표를 짓고, 그 현재 행에서 unit 마다 쓴 넘김 파일로 스튜어드 DB 를 채운다. 계보 레인과 함께 Lakekeeper 로 옮기며 은퇴한 큐 표의 이름을 받았다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -151,7 +151,7 @@
         "platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py",
         "platforms/foundation-platform/scripts/ops/data-quality-check.py"
       ],
-      "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
+      "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -162,7 +162,7 @@
         "platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py",
         "platforms/foundation-platform/scripts/ops/data-quality-check.py"
       ],
-      "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 법정동 코드 변경 표(짝이 있는 옛 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
+      "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired)을 판정하려고 법정동 코드 변경 표(짝이 있는 옛 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
       "from": "silver-parcel-lineage",
@@ -184,7 +184,7 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
       ],
-      "description": "짝짓기 레인이 짝짓기마다 변경 표의 시군구 view(투영)를 빌드 하나로 쓴다(루트 ADR-0635). 같은 투영은 같은 빌드라 다시 쓰지 않는다."
+      "description": "짝짓기 레인이 짝짓기마다 변경 표의 시군구 view(투영)를 빌드 하나로 쓴다. 같은 투영은 같은 빌드라 다시 쓰지 않는다."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -195,7 +195,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/computed_current_lane.rs"
       ],
-      "description": "자기 레인이 돌 때마다, 변경 표의 머리나 실행일(KST)이 움직였으면 오늘 해석을 다시 계산해 행을 바꾼다(루트 ADR-0656)."
+      "description": "자기 레인이 돌 때마다, 변경 표의 머리나 실행일(KST)이 움직였으면 오늘 해석을 다시 계산해 행을 바꾼다."
     },
     {
       "from": "source-mois-standard-code",
@@ -233,7 +233,7 @@
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py"
       ],
-      "description": "날짜·이름 규칙이 못 정한 폐지 동은 개편 전후 두 필지 스냅숏에서 그 지번(본번-부번) 집합을 가장 많이 가진 새 동과, 겹침이 계약의 하한 이상일 때만 짝짓는다(ADR-0113 §5). AWS 짝짓기(lineage_stewardship)는 받아들인 판들로 이 단계를 돈다(`--jibun-evidence editions`, lineage_stewardship_lane.rs). 폴리곤은 근거가 아니다."
+      "description": "날짜·이름 규칙이 못 정한 폐지 동은 개편 전후 두 필지 스냅숏에서 그 지번(본번-부번) 집합을 가장 많이 가진 새 동과, 겹침이 계약의 하한 이상일 때만 짝짓는다. AWS 짝짓기(lineage_stewardship)는 받아들인 판들로 이 단계를 돈다(`--jibun-evidence editions`, lineage_stewardship_lane.rs). 폴리곤은 근거가 아니다."
     },
     {
       "from": "source-vworld-dataset",
@@ -248,7 +248,7 @@
       "source_slugs": [
         "vworldkr__parcel_number_change_history"
       ],
-      "description": "제공자 갱신일이 바뀐 시도 파일만 Bronze 에 받고, 읽기 키로 되읽어 계약의 형식으로 검사한 뒤 넘김을 쓴다(격리 행은 버리지 않고 quarantine_reason 으로 남는다; 행 수·격리 비율의 숫자 관문은 없다, 루트 ADR-0654). AWS 에서는 수집 레인 parcel_number_change_history 가 받고 적재 레인 parcel_number_change_history_silver 가 쌓는다."
+      "description": "제공자 갱신일이 바뀐 시도 파일만 Bronze 에 받고, 읽기 키로 되읽어 계약의 형식으로 검사한 뒤 넘김을 쓴다(격리 행은 버리지 않고 quarantine_reason 으로 남는다; 행 수·격리 비율의 숫자 관문은 없다). AWS 에서는 수집 레인 parcel_number_change_history 가 받고 적재 레인 parcel_number_change_history_silver 가 쌓는다."
     },
     {
       "from": "silver-parcel-number-change-history",
@@ -259,7 +259,7 @@
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py"
       ],
-      "description": "날짜를 읽을 수 있는 모든 해의 공식 짝이(바닥 날짜 없음, 루트 ADR-0645 §4(a)) 날짜·이름 규칙 다음, 지번 단계보다 먼저 정한다: 동 단위 행이 새 코드 하나를 가리키거나, 필지 행이 옛 동의 필지를 모두 새 동 하나로 옮길 때. 공식 짝과 지번 근거가 다르게 정하면 아무것도 쓰지 않고 멈춘다. 표가 행을 가질 때만 켜진다."
+      "description": "날짜를 읽을 수 있는 모든 해의 공식 짝이(바닥 날짜 없음) 날짜·이름 규칙 다음, 지번 단계보다 먼저 정한다: 동 단위 행이 새 코드 하나를 가리키거나, 필지 행이 옛 동의 필지를 모두 새 동 하나로 옮길 때. 공식 짝과 지번 근거가 다르게 정하면 아무것도 쓰지 않고 멈춘다. 표가 행을 가질 때만 켜진다."
     },
     {
       "from": "silver-legal-dong-code",
@@ -280,7 +280,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
       ],
-      "description": "계보는 동·리 짝을 직접 계산하지 않고 변경표에서 읽는다(루트 ADR-0145 §2). 공식 원천의 짝(코드 표 규칙, 30527 동 행)만 읽고 지번 겹침·스튜어드 짝은 세기만 한다(루트 ADR-0645 §4). 변경표는 계보를 증거로 읽지 않는다."
+      "description": "계보는 동·리 짝을 직접 계산하지 않고 변경표에서 읽는다. 공식 원천의 짝(코드 표 규칙, 30527 동 행)만 읽고 지번 겹침·스튜어드 짝은 세기만 한다. 변경표는 계보를 증거로 읽지 않는다."
     },
     {
       "from": "silver-parcel-boundary",
@@ -300,7 +300,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_transfer_relation_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
       ],
-      "description": "연혁의 현재 행을 한 번 읽어 링크를 만드는 사유 문장만 푼다(루트 ADR-0645 §2). 분할·합병 문장은 읽지 않는다."
+      "description": "연혁의 현재 행을 한 번 읽어 링크를 만드는 사유 문장만 푼다. 분할·합병 문장은 읽지 않는다."
     },
     {
       "from": "silver-land-transfer-relation",
@@ -310,7 +310,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
       ],
-      "description": "계보 도출 v3(루트 ADR-0645 §3)이 등록전환(두 필지의 줄이 서로를 가리킬 때)·지번변경 링크를 이 표의 parsed 줄에서 읽는다. 양쪽 모두 1:1 이 아닌 주장은 세기만 한다."
+      "description": "계보 도출 v3이 등록전환(두 필지의 줄이 서로를 가리킬 때)·지번변경 링크를 이 표의 parsed 줄에서 읽는다. 양쪽 모두 1:1 이 아닌 주장은 세기만 한다."
     },
     {
       "from": "silver-parcel-number-change-history",
@@ -320,7 +320,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
       ],
-      "description": "필지고유번호변동연혁(VWorld 30527)의 옛 PNU → 새 PNU 기록은 공식 계보다(parcel_number_change): 동 단위가 아니고, 날짜가 창 안이며(가장 이른 판 쌍은 이력의 처음부터), 두 끝이 모두 1:1 인 기록(루트 ADR-0645 §3). 그 창에 기록이 늦게 더해지면 그 묶음을 다시 도출한다(루트 ADR-0329 §3 개정)."
+      "description": "필지고유번호변동연혁(VWorld 30527)의 옛 PNU → 새 PNU 기록은 공식 계보다(parcel_number_change): 동 단위가 아니고, 날짜가 창 안이며(가장 이른 판 쌍은 이력의 처음부터), 두 끝이 모두 1:1 인 기록. 그 창에 기록이 늦게 더해지면 그 묶음을 다시 도출한다."
     },
     {
       "from": "silver-building-register-title",
@@ -340,7 +340,7 @@
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_items_load.rs"
       ],
-      "description": "짝 맞추기가 정하지 못한 폐지 동의 스튜어드 목록(--review-handoff-output)을 load-lineage-review-items 가 스튜어드 DB 에 legal_dong 항목으로 바꿔 넣는다(루트 ADR-0263)."
+      "description": "짝 맞추기가 정하지 못한 폐지 동의 스튜어드 목록(--review-handoff-output)을 load-lineage-review-items 가 스튜어드 DB 에 legal_dong 항목으로 바꿔 넣는다."
     },
     {
       "from": "serving-lineage-stewardship",
@@ -351,7 +351,7 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_steward_fold.rs",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"
       ],
-      "description": "서 있는 법정동 짝 승인을 export-legal-dong-steward-decisions 가 내보내고, 짝 맞추기가 표와 목록으로 다시 검사해 steward:<결정자> 행으로 쌓은 뒤 record-lineage-steward-folds 가 접힘을 기록한다(루트 ADR-0263)."
+      "description": "서 있는 법정동 짝 승인을 export-legal-dong-steward-decisions 가 내보내고, 짝 맞추기가 표와 목록으로 다시 검사해 steward:<결정자> 행으로 쌓은 뒤 record-lineage-steward-folds 가 접힘을 기록한다."
     },
     {
       "from": "serving-lineage-stewardship",
@@ -363,7 +363,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_steward_fold_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_data_commit.rs"
       ],
-      "description": "서 있는 스튜어드 결정을 evidence_kind=steward 계보 행으로 접는다. 모든 계보 소비자는 steward_resolved 로 읽는다(루트 ADR-0115 9항)."
+      "description": "서 있는 스튜어드 결정을 evidence_kind=steward 계보 행으로 접는다. 모든 계보 소비자는 steward_resolved 로 읽는다."
     },
     {
       "from": "silver-parcel-lineage",
@@ -373,7 +373,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "계보에서 검토 받을 필지(가장 좋은 행이 needs_review·pending 이고 서 있는 스튜어드 결정이 없는 것)를 parcel unit 항목으로 만든다(DuckDB, 루트 ADR-0113 §10). 계보가 움직였을 때만 그 unit 을 다시 짓는다."
+      "description": "계보에서 검토 받을 필지(가장 좋은 행이 needs_review·pending 이고 서 있는 스튜어드 결정이 없는 것)를 parcel unit 항목으로 만든다(DuckDB). 계보가 움직였을 때만 그 unit 을 다시 짓는다."
     },
     {
       "from": "silver-airport",
@@ -383,7 +383,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-commercial-district",
@@ -393,7 +393,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-court-auction-item",
@@ -403,7 +403,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-court-auction-sale-result",
@@ -413,7 +413,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-port",
@@ -423,7 +423,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-railway-station",
@@ -433,7 +433,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-real-transaction",
@@ -443,7 +443,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-registered-factory",
@@ -453,7 +453,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-school-location",
@@ -463,7 +463,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-subway-station",
@@ -473,7 +473,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-university",
@@ -483,7 +483,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "silver-onbid-real-estate-item",
@@ -493,7 +493,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
       ],
-      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB, 루트 ADR-0483 §5). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
       "from": "gold-lineage-review-queue",
@@ -504,7 +504,7 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_queue_versions_build.rs",
         "run-lineage-stewardship"
       ],
-      "description": "넘겨받기 PR 이 스튜어드 순환의 넘김 파일을 이 표의 현재 행에서 쓰게 하면(판정 equal 뒤, 루트 ADR-0564 §6) 스튜어드 DB 가 이 표를 읽는다. 그때까지 아무도 읽지 않는 그림자다."
+      "description": "넘겨받기 PR 이 스튜어드 순환의 넘김 파일을 이 표의 현재 행에서 쓰게 하면(판정 equal 뒤) 스튜어드 DB 가 이 표를 읽는다. 그때까지 아무도 읽지 않는 그림자다."
     }
   ],
   "aws_jobs": [
@@ -512,7 +512,7 @@
       "id": "lineage_derive",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history, root ADR-0645 §2) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3, root ADR-0645 §3), folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the relation build reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
+      "description": "The parcel lineage on AWS: the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3), folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the relation build reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
       "pipeline_graph_edges": [
         "silver-land-transfer-history-to-silver-land-transfer-relation",
         "silver-legal-dong-code-to-silver-land-transfer-relation",
@@ -547,7 +547,7 @@
       "id": "lineage_stewardship",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue (root ADR-0115) as gold.lineage_review_queue with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (root ADR-0564 §6-9, the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history (root ADR-0144 §4), then loads and pairs any pending legal-dong code handoff (root ADR-0143), reading the official links of the pairing window once that table holds rows: the snapshot into silver.legal_dong_code, the changes into silver.legal_dong_code_change (the one record of region code changes, root ADR-0145), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage (root ADR-0113 §1): for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
+      "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue as gold.lineage_review_queue with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history, then loads and pairs any pending legal-dong code handoff, reading the official links of the pairing window once that table holds rows: the snapshot into silver.legal_dong_code, the changes into silver.legal_dong_code_change (the one record of region code changes), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage: for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
       "pipeline_graph_edges": [
         "silver-legal-dong-code-to-silver-legal-dong-code-change",
         "silver-parcel-boundary-to-silver-legal-dong-code-change",
@@ -563,13 +563,13 @@
       "id": "legal_dong_code_current",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The codes' resolution as of today, silver.legal_dong_code_current (SSOT item 1, root ADR-0656), as its own asset (owner 2026-12-17, the per-table Dagster redesign's step 가): the publisher's run-computed-current-table computes it again, one DuckDB batch over the change table at its head and the day (KST), when either moved since its rows, and does nothing otherwise. It starts when the change table's data version moves and at midnight KST (its lane's beat), since a change whose day arrives moves the answer with no new row.",
+      "description": "The codes' resolution as of today, silver.legal_dong_code_current (SSOT item 1), as its own asset (owner 2026-12-17, the per-table Dagster redesign's step 가): the publisher's run-computed-current-table computes it again, one DuckDB batch over the change table at its head and the day (KST), when either moved since its rows, and does nothing otherwise. It starts when the change table's data version moves and at midnight KST (its lane's beat), since a change whose day arrives moves the answer with no new row.",
       "pipeline_graph_edges": [
         "silver-legal-dong-code-change-to-silver-legal-dong-code-current"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when the change table moves or a change's day arrives: `unchanged` is its normal daily outcome. That it is not behind its input is the asset reconciler's lag (root ADR-0333)."
+        "no_change_bound_reason": "Changes only when the change table moves or a change's day arrives: `unchanged` is its normal daily outcome. That it is not behind its input is the asset reconciler's lag."
       }
     }
   ]

@@ -1,4 +1,4 @@
-"""Views of `silver.legal_dong_code_change`, the one record of region code changes (root ADR-0145).
+"""Views of `silver.legal_dong_code_change`, the one record of region code changes.
 
 The change table holds every old code → new code pair (시도, 시군구, 읍면동, 리), oldest to newest,
 with its evidence. Everything else that needs a code pair reads it through one of these views
@@ -11,14 +11,14 @@ instead of storing its own copy:
 - `renumbered_into`: which code a parcel attribute keyed under one side of a renumbering is
   served under.
 - `region_pairs`: which 시도 codes a reorganization joins, for the section coverage bound
-  (root ADR-0272).
+ .
 
 Plain Python over plain rows, so the test lane without PySpark exercises every view. A row is a
 mapping with at least `kind`, `old_code`, `new_code`, `level`, `effective_date` and `source`, as the
 change table's contract names them.
 
 Every view reads the pairs through `pair_rows`, so none of them sees a pair that official evidence
-superseded (root ADR-0329): the table holds both rows forever, and the view resolves to the one in
+superseded: the table holds both rows forever, and the view resolves to the one in
 force.
 """
 
@@ -33,8 +33,8 @@ PAIR, SUPERSESSION = "pair", "supersession"
 STEWARD_SOURCE = "steward:"
 OFFICIAL_SOURCE = "official:parcel-history"
 # The evidence grade of a pair, by its `source` (the provenance it is recorded under), strongest
-# first (root ADR-0329 §1). A steward's pair is a person's decision: no evidence outranks it
-# automatically. The official parcel-number history (ADR-0150) outranks every inference.
+# first. A steward's pair is a person's decision: no evidence outranks it
+# automatically. The official parcel-number history outranks every inference.
 EVIDENCE_RANKS: tuple[tuple[str, int], ...] = (
     (STEWARD_SOURCE, 0),
     ("official:", 1),
@@ -51,7 +51,7 @@ def evidence_rank(source: str) -> int:
 
 
 def superseded_pairs(rows: Iterable[Mapping[str, Any]]) -> set[tuple[str, str]]:
-    """Every (old, new) a `supersession` row withdraws (root ADR-0329 §1)."""
+    """Every (old, new) a `supersession` row withdraws."""
 
     return {(str(row["old_code"]), str(row["new_code"])) for row in rows
             if row.get("kind") == SUPERSESSION and row.get("old_code") and row.get("new_code")}
@@ -70,7 +70,7 @@ def pair_rows(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
     """The pairs in force, one per distinct (old, new, source), as plain strings.
 
     The table is append-only and a pair may be recorded by several runs; the view repeats none. A
-    pair a `supersession` row withdraws is left out (root ADR-0329).
+    pair a `supersession` row withdraws is left out.
     """
 
     rows = list(rows)
@@ -151,9 +151,9 @@ def renumbered_into(rows: Iterable[Mapping[str, Any]], served_codes: Iterable[st
 
     A Silver lane keys its rows by the codes of its own release, the map by the codes of the served
     parcel edition; across a reorganization the two disagree (2026-07: 29·46 → 12). Only a 1:1
-    renumbering is translated, either way: its lots keep their numbers (ADR-0144 §3.1), so the rest
+    renumbering is translated, either way: its lots keep their numbers, so the rest
     of the PNU still names the same parcel. A split or merged code, or one changed twice, is not
-    one place on both sides and is left for the parcel lineage (ADR-0113). A code the served
+    one place on both sides and is left for the parcel lineage. A code the served
     edition holds is never translated.
     """
 
@@ -191,9 +191,9 @@ def changed_codes(
     columns: Sequence[str] = ("kind", "old_code", "new_code", "level"),
 ) -> set[str]:
     """Both codes of every row that differs between two reads of the table, by `columns` (the Gold
-    build's). The parcels under them are the ones a change of the table can reach (root ADR-0273):
+    build's). The parcels under them are the ones a change of the table can reach:
     a supersession reaches its old code, the code it withdrew and the code that replaced it, and
-    nothing else (root ADR-0329 §3)."""
+    nothing else."""
 
     def keyed(rows: Iterable[Mapping[str, Any]]) -> set[tuple[str, ...]]:
         return {tuple(str(row.get(column) or "") for column in columns) for row in rows}

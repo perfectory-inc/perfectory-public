@@ -1,4 +1,4 @@
-"""The pairing run's half of the one steward path for 법정동 pairs (root ADR-0263), on synthetic data.
+"""The pairing run's half of the one steward path for 법정동 pairs, on synthetic data.
 
 The run publishes its steward list as a review handoff the steward database loads, reads the
 standing approvals the database exports, judges each again against the table and its own list, and
@@ -168,7 +168,7 @@ class ValidateOnlyRunTest(unittest.TestCase):
                     "--table-html", str(page), "--jibun-evidence", "editions", "--steward-decision-export", str(decisions),
                     "--review-handoff-output", str(tmp / "handoff.json"),
                     "--steward-fold-summary-output", str(tmp / "fold.json"), "--summary-output", str(tmp / "summary.json")]
-            # The 지번 step ran and found nothing to weigh, so the change is a person's (ADR-0144 §3.4).
+            # The 지번 step ran and found nothing to weigh, so the change is a person's.
             with mock.patch.object(pairs_job, "edition_evidence", return_value=NO_PARCELS_BEFORE):
                 self.assertEqual(pairs_job.main(argv), 0)
             fold = json.loads((tmp / "fold.json").read_text(encoding="utf-8"))

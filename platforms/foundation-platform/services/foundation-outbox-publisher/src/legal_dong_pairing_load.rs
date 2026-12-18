@@ -1,12 +1,12 @@
 //! `export-legal-dong-pairing-inputs` and `append-legal-dong-code-changes`: the lakehouse side of
-//! the 법정동 code-change pairing (root ADR-0143, ADR-0145).
+//! the 법정동 code-change pairing.
 //!
 //! the AWS lane's `run-lineage-stewardship` runs the pairing's rules (`legal_dong_code_change_pairs.py`, plain
 //! Python) between these two: `DuckDB` inside the publisher writes the tables the rules read into
 //! the run's work folder, then appends the rows they decided to `silver.legal_dong_code_change`
 //! in the table's one commit of the pass, which records every load unit
-//! (`silver_load_lane::TablePass`, root ADR-0631), and writes the table back for the projection
-//! (root ADR-0559, ADR-0560). They were the Spark session of that job. Every read is pinned on the
+//! (`silver_load_lane::TablePass`), and writes the table back for the projection
+//!. They were the Spark session of that job. Every read is pinned on the
 //! snapshot the table's `main` is at when the command starts.
 
 use std::{
@@ -293,7 +293,7 @@ pub(crate) async fn append_changes() -> anyhow::Result<()> {
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
-    // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
+    // A table is born on its first commit, as the Spark job made it.
     committer.create_table_if_absent(changes).await?;
     // The staged rows live as long as the stage: it is kept until the commit is done.
     let stage = Mutex::new(stage_in(&directory)?);

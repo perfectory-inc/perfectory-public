@@ -3,20 +3,20 @@ name: db-migrations
 on:
   # Required context must also be runnable for a history-free public root.
   workflow_dispatch:
-  # Postsubmit (tools/ci/change-scope.json `postsubmit`, root ADR-0661 덧붙임 2026-12-18): a worker branch does not
+  # Postsubmit (tools/ci/change-scope.json `postsubmit`): a worker branch does not
   # run it; a push to main does, narrowed against the commit it moved main from (scripts/ci/change_scope.py presubmit).
   push:
     branches: [main]
   pull_request:
     branches: [main]
-  # A pull request verifies only the crates it reaches (root ADR-0269); every night
+  # A pull request verifies only the crates it reaches; every night
   # main verifies every crate.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
   # p50 176 s, p90 767 s beside the day's pull requests (20 runners in all).
   schedule:
     - cron: "49 17 * * *"
-    # Unfiltered: a run narrows itself (root ADR-0202).
+    # Unfiltered: a run narrows itself.
 
 defaults:
   run:
@@ -37,7 +37,7 @@ env:
   POSTGRES_DB: postgres
 
 jobs:
-  # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json).
+  # Whether this workflow's area changed (tools/ci/change-scope.json).
   # An untouched area skips every job below and the run succeeds.
   scope:
     name: Change scope
@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Select
@@ -88,31 +88,31 @@ jobs:
       DATABASE_URL: postgres://gongzzang:ci_only_changeme@localhost:5432/gongzzang_migration_smoke
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
 
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:
-          # Reads the dependency cache gongzzang's `rust` job saves (root ADR-0269); its own 315 MB
+          # Reads the dependency cache gongzzang's `rust` job saves; its own 315 MB
           # entry was a second copy of those builds. sqlx-cli itself is cached alone, below.
           workspaces: |
             products/gongzzang
             tools/xtask
           shared-key: gongzzang-dependencies
           save: never
-      # sqlx publishes no release binaries, so the pinned fetcher (ADR-0197) has nothing to verify.
+      # sqlx publishes no release binaries, so the pinned fetcher has nothing to verify.
       # On a miss cargo builds it from crates.io (every crate checked against the index checksum,
       # dependencies pinned by --locked); only the two executables are kept, keyed by the version.
       - name: Restore sqlx-cli
         id: sqlx-cli
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin, ADR 0028)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: |
             ~/.cargo/bin/sqlx
@@ -129,7 +129,7 @@ jobs:
           fi
       - name: Save sqlx-cli
         if: ${{ github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin, ADR 0028)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: |
             ~/.cargo/bin/sqlx
@@ -153,7 +153,7 @@ jobs:
         run: bash tests/migrations/test_v002_audit_immutable.sh
 
       # The live-resource lane in tools/xtask is the SSOT for this command
-      # (ADR-0010). The raw `cargo test -p gongzzang-persistence --features
+      #. The raw `cargo test -p gongzzang-persistence --features
       # integration` it replaces did run the suite, but it was a second, private
       # definition of what "the gongzzang postgres suite" means: nothing tied it
       # to the lane, so the targets xtask knows of were not the set any CI job

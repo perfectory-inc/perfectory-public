@@ -1,11 +1,11 @@
-"""Read-only measurements on both catalogs (root ADR-0646, W129), steps of prod's acceptance task (acceptance.py).
+"""Read-only measurements on both catalogs, steps of prod's acceptance task (acceptance.py).
 
 The task's loader reads this file from the release image and loads it as the module `measure` (probes.tf), as it
 does common.py; acceptance.py opens the session (`measured`) and runs a step on it. Steps: lake-parcel-coverage (today's
 parcels against the sources that describe them); lake-place-inference-shape (what the declared placing rules leave);
 lake-table-history <namespace.table> [column] (a table on each catalog); lake-court-unit-area (whether a court auction
 unit's area text carries the unit's exclusive area); lake-takeover-accounting <old> <new> (each one-side key of the 실거래
-takeover by its cause); lake-filter-attributes <시도[,시도|all...]> (the filter table and tiles, ADR-0655). Each step takes the session as its first argument.
+takeover by its cause); lake-filter-attributes <시도[,시도|all...]> (the filter table and tiles). Each step takes the session as its first argument.
 """
 
 import json
@@ -297,7 +297,7 @@ def step_lake_parcel_coverage(session):
              examples=[dict(zip(("side", "cause", "sigungu", "polygon_edition", "source_edition", "row_edition",
                                  "changed", "why"), row, strict=True)) for row in examples], codes=codes)
 
-# What the declared placing rules leave, measured before any matching engine is chosen for it (root ADR-0646,
+# What the declared placing rules leave, measured before any matching engine is chosen for it (
 # coordinator 2026-12-09: an exact unique match on declared fields is a plain declared rule, an engine only where the
 # remainder's volume and variety call for one). Nothing here places a row, and no PNU is written out.
 #
@@ -459,7 +459,7 @@ def current_rows_of(contracts, relation, table, condition="TRUE", columns="*"):
 
 def step_lake_place_inference_shape(session):
     """The volume and shape of what the declared placing rules leave, read only, before any matching engine is chosen
-    (root ADR-0646): inference B by 시도 and polygon edition pair (inference_b); each placing source's rows by how they
+   : inference B by 시도 and polygon edition pair (inference_b); each placing source's rows by how they
     were placed and, unplaced, by reason, text class (TEXT_SHAPE) and candidate count, with three digit-masked texts of
     each class; and the building 동 and unit 호 names sources give against the register's (NAME_SHAPE), with five that
     match none. Each table is read on this catalog when it has rows here, else on Basin."""
@@ -532,7 +532,7 @@ def step_lake_place_inference_shape(session):
 def step_lake_table_history(session, table, group=None):
     """One table on each catalog, read only: its snapshots (how many, the first and the last, the last eight), its rows,
     its current rows (the contract's current-row rule) and, given a column, its rows by that column. lake_session reads
-    a table on whichever catalog has rows; this says what each catalog held and since when (root ADR-0646: the real
+    a table on whichever catalog has rows; this says what each catalog held and since when (the real
     transaction counts that differed between 12-09 and 12-10)."""
     contracts, _relation, step = session
     template = contracts.get(table, {}).get("current_rows_sql")
@@ -579,7 +579,7 @@ AREA_AGREEMENT = """CASE
 
 
 def step_lake_court_unit_area(session):
-    """Whether a court auction unit's area text carries the unit's exclusive area, read only (root ADR-0646 §8: the
+    """Whether a court auction unit's area text carries the unit's exclusive area, read only (the
     second declared key for a 호 several units share). The unit rows (BUILDING_NAMES court_auction_unit) by area text
     class (AREA_SHAPE), with three digit-masked texts of each; then each row against the register's units on its PNU
     (silver.building_register_unit_area, area_kind exclusive, summed per unit) by name (NAME_SHAPE) and area
@@ -827,7 +827,7 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
     check("takeover accounting: every one-side key has its cause", 0, total_residual)
 
 
-# ADR-0655 (data API, W143): what the filter table (E1) and its parcel tiles weigh on today's data, read only. The bands
+# The data API: what the filter table (E1) and its parcel tiles weigh on today's data, read only. The bands
 # and steps are the filter catalog's (config/filter-catalog.contract.json, decision 4), in the release image.
 FILTER_CATALOG = "/opt/foundation-platform/current/config/filter-catalog.contract.json"
 
@@ -881,7 +881,7 @@ FILTER_TILES = 3  # the densest z14 tiles of the 시도
 
 
 def step_lake_filter_attributes(session, scope, spatial_load, catalog=None):
-    """The filter table and tiles on today's data, read only (ADR-0655). `scope` is 시도 codes and `all`, comma-separated;
+    """The filter table and tiles on today's data, read only. `scope` is 시도 codes and `all`, comma-separated;
     the first is a 시도. For each 시도 (every 시도 of the current polygons when `all` is named), E1 is built from the
     current polygons' PNUs and the current rows of the land characteristics (지목·면적), the land use plan (용도지역, the
     lowest included code as the main one), the individual land price, the real transactions (the latest deal month) and

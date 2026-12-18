@@ -1,4 +1,4 @@
--- The audit chain's restore into the AWS foundation database (audit-ledger.tf; W130 P3 with W136, root ADR-0584). psql
+-- The audit chain's restore into the AWS foundation database (audit-ledger.tf; W130 P3 with W136). psql
 -- runs it as the migrator, which owns the tables, in one transaction (--single-transaction, ON_ERROR_STOP), with
 -- `counts` (the export's rows per table), `facts` (its events' rows_sha256), `dump_key` and `dump_sha256` (the pinned
 -- export) set. /move/restore.sql is the export as pg_restore writes it.

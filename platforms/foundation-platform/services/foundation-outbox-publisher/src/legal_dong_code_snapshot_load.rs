@@ -1,18 +1,18 @@
 //! `load-legal-dong-code-snapshot`: one code.go.kr 법정동 전체 표 into
-//! `silver.legal_dong_code` (root ADR-0143 §2).
+//! `silver.legal_dong_code`.
 //!
 //! the AWS lane's `run-lineage-stewardship` runs it for each handoff the collector left: the table file, the day
 //! it was taken and its Bronze key. The publisher reads the table and checks its shape and size
 //! (`foundation_publisher_silver::legal_dong_code_snapshot_stage`), `DuckDB` inside the publisher
 //! stages the rows, and the publisher appends them in the table's one commit of the pass
-//! (`silver_load_lane::TablePass`, root ADR-0631), which records the file, so the same file is
-//! never loaded twice (root ADR-0559, ADR-0560). It was the Spark job
+//! (`silver_load_lane::TablePass`), which records the file, so the same file is
+//! never loaded twice. It was the Spark job
 //! `legal_dong_code_snapshot_to_reference.py`. A table out of its shape or its bounds loads
 //! nothing and the command fails. The last stdout line is
 //! `legal-dong-code-snapshot-summary-json {json}`, the one the Spark job printed.
 //!
-//! `run-legal-dong-code-snapshot-silver` is the same load as an AWS lane's one command (root ADR-0626 §4,
-//! ADR-0631): `silver_load_lane::run_passes` plans from the ledger over `codegokr__legal_dong_code`, one table a
+//! `run-legal-dong-code-snapshot-silver` is the same load as an AWS lane's one command:
+//! `silver_load_lane::run_passes` plans from the ledger over `codegokr__legal_dong_code`, one table a
 //! pass (the contract's `silver_load`), and each planned object is the table file, its ledger row's
 //! `collected_at` in UTC the day the collector names it by, and its key the source record.
 
@@ -129,7 +129,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     let snapshot_date = NaiveDate::parse_from_str(day, "%Y-%m-%d")
         .with_context(|| format!("the snapshot day {day:?} is not YYYY-MM-DD"))?;
     // A table collected before the Bronze epoch and not loaded yet names its key under the source's
-    // former id (root ADR-0626 §4).
+    // former id.
     ensure!(
         code_go_kr_table_prefixes()
             .iter()
@@ -152,7 +152,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
-    // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
+    // A table is born on its first commit, as the Spark job made it.
     committer.create_table_if_absent(table_contract).await?;
     // One instant for the load, to the second, as the Spark job took one.
     let ingested_at = DateTime::from_timestamp(Utc::now().timestamp(), 0)
@@ -195,7 +195,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     drop(stage);
     if let Some(path) = settings::one(LATEST_MARKER_OUTPUT_ENV)? {
         // Which snapshot is now the latest: the hub exports refuse a crosswalk projection built
-        // from an older one (root ADR-0143 §5).
+        // from an older one.
         let marker = json!({
             "row_count": row_count, "snapshot_date": day, "source_record_id": source_record_id,
         });
@@ -214,7 +214,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
         "same_day_table_held": held,
         "appended": appended,
         "seconds": (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
-        // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
+        // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     if let Some(path) = settings::one(SUMMARY_OUTPUT_ENV)? {

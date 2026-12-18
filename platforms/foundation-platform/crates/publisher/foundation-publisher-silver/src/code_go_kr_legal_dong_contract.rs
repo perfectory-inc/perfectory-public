@@ -1,4 +1,4 @@
-//! The code.go.kr 법정동 source contract (root ADR-0143), embedded once.
+//! The code.go.kr 법정동 source contract, embedded once.
 //!
 //! The collector reads its endpoints, form fields and request spacing; the hub exports' crosswalk
 //! check reads how old a confirmed collection may be (`projection.max_age_days`). One embedding

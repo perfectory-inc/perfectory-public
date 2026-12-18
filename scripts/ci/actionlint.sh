@@ -12,7 +12,7 @@ for command_name in python3 realpath; do
   }
 done
 
-# aqua downloads, checks and caches the release aqua.yaml pins (root ADR-0197, its aqua addendum); the
+# aqua downloads, checks and caches the release aqua.yaml pins (its aqua addendum); the
 # path is resolved first so actionlint itself runs in the sanitized environment below.
 python3 scripts/ci/aqua.py install actionlint >&2
 actionlint="$(python3 scripts/ci/aqua.py which actionlint)"

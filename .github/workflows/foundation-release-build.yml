@@ -1,7 +1,7 @@
 name: foundation-release-build
 # Each commit on main is built once into the AWS images of that commit and their record, signed with a Sigstore
-# keyless SLSA provenance attestation (root ADR-0276 §3, §9, ADR-0620); the record is what an apply reads
-# (aws-apply.yml). The data host's release (job build) went with the host (root ADR-0659, 2026-12-17): nothing read
+# keyless SLSA provenance attestation; the record is what an apply reads
+# (aws-apply.yml). The data host's release (job build) went with the host: nothing read
 # it, and it was 13-31 min of every run. It gates no pull request: a pull request does not build a release.
 # workflow_dispatch rebuilds the same ref.
 on:
@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 
-# One group for main's pushes (root ADR-0276 §9, its 2026-12-02 W120 note): the build that runs is never
+# One group for main's pushes: the build that runs is never
 # cancelled, and a newer commit's run that waits replaces an older one that waits, so the commits between get
 # no release. Only the newest release is applied (aws-apply), and builds that ran at once each took about three
 # times as long (2026-12-02: the release job 50-60 min and the AWS images 40+ min with three or four at once,
@@ -23,9 +23,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Root ADR-0309: a commit that changes nothing the release is made of (tools/ci/change-scope.json)
+  # A commit that changes nothing the release is made of (tools/ci/change-scope.json)
   # since the newest commit whose release is whole gets no release. That commit, not the push before:
-  # a skipped or failed build's changes still count (root ADR-0276 §9, 2026-12-02 W120 note). When the registry cannot be read
+  # a skipped or failed build's changes still count. When the registry cannot be read
   # the base is empty and the build runs. A manual run always builds. 2026-10-27: the web-only #879
   # got a 10.5 min release build and a 12 min deploy.
   #
@@ -41,12 +41,12 @@ jobs:
       # The AWS images take what nothing touched since this release from its record (the aws-images job's --base).
       base: ${{ steps.released.outputs.base }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: The newest commit with a published release
@@ -67,7 +67,7 @@ jobs:
           CHANGE_SCOPE_HEAD: ${{ github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow foundation-release-build.yml
 
-  # The RAON archives' task image of the same commit (root ADR-0170, 2026-12-03 W123h note): the one AWS image off
+  # The RAON archives' task image of the same commit: the one AWS image off
   # Graviton, because the vendor's RAON K agent ships for amd64 alone (config/aws-platform.contract.json
   # collect.lanes.vworld_dataset_sweep.files.task). Built natively on GitHub's x86 runner on an amd64 publisher it builds
   # itself (the one aws-record joins with the arm64 one), checked with no network, pushed by digest and signed here;
@@ -79,7 +79,7 @@ jobs:
     name: Build and attest the RAON task image
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    # The environment whose secrets write CI's compiler cache (root ADR-0294 path B), for the amd64 publisher it builds.
+    # The environment whose secrets write CI's compiler cache, for the amd64 publisher it builds.
     environment: ci-cache-write
     outputs:
       raon: ${{ steps.raon.outputs.raon }}
@@ -91,15 +91,15 @@ jobs:
       packages: write
     steps:
       # The history: a RAON image nothing touched since the newest whole release is that release's (--base).
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # The publisher's build peaked at 16.7 GiB anonymous memory (ADR-0137); the runner has 16 GB.
+      # The publisher's build peaked at 16.7 GiB anonymous memory; the runner has 16 GB.
       - name: Room for the build
         run: bash scripts/ci/release-build-runner-room.sh
       - name: Install skopeo
@@ -120,7 +120,7 @@ jobs:
           BASE: ${{ needs.scope.outputs.base }}
           # gh attestation verify reads the attestations of the build cache it imports (NV-8) and of the newest record.
           GH_TOKEN: ${{ github.token }}
-          # CI's compiler cache (root ADR-0294 path B): this environment's key pair writes it; main alone enters it.
+          # CI's compiler cache: this environment's key pair writes it; main alone enters it.
           SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
           CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
           CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
@@ -137,16 +137,16 @@ jobs:
         run: if [ -s "$RUNNER_TEMP/raon/buildcache.sha256" ]; then echo pushed=true >>"$GITHUB_OUTPUT"; fi
       - name: Attest the build cache it pushed (NV-8)
         if: ${{ steps.buildcache.outputs.pushed == 'true' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin)
         with:
           subject-checksums: ${{ runner.temp }}/raon/buildcache.sha256
       - name: Attest the RAON task image and the amd64 publisher it built
         if: ${{ steps.raon.outputs.built == 'true' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin)
         with:
           subject-checksums: ${{ runner.temp }}/raon/subjects.sha256
 
-  # The AWS images of the same commit (root ADR-0619 §7, ADR-0620): AWS runs on Graviton, so the
+  # The AWS images of the same commit: AWS runs on Graviton, so the
   # publisher is built natively on GitHub's arm64 runner and joined with aws-raon's amd64 one into
   # one index, and the code location only AWS runs is built for arm64. It signs only the build cache
   # it pushed; aws-record signs the images: the same workflow, so the same certificate identity the
@@ -157,7 +157,7 @@ jobs:
     name: Build the AWS images
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
-    # The environment whose secrets write CI's compiler cache (root ADR-0294 path B): only main may enter it, so a
+    # The environment whose secrets write CI's compiler cache: only main may enter it, so a
     # build of another ref is refused here; no release of another ref is ever applied (--source-ref refs/heads/main).
     environment: ci-cache-write
     outputs:
@@ -169,12 +169,12 @@ jobs:
       packages: write
     steps:
       # The history: an image nothing touched since the newest whole release is that release's (--base).
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Room for the build
@@ -183,7 +183,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" skopeo
       # The linux-aarch64 extension files are pinned downloads too, from this runner's own cache: every
       # pinned cache's key names the architecture, because runner.os is Linux on both runners and the x86
-      # cache holds no aarch64 file (root ADR-0559 §6). This job saves what it fetched on main, below.
+      # cache holds no aarch64 file. This job saves what it fetched on main, below.
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
@@ -198,7 +198,7 @@ jobs:
           # gh attestation verify reads the attestations of the newest release's record and of a Dagster image an
           # earlier commit built.
           GH_TOKEN: ${{ github.token }}
-          # CI's compiler cache (root ADR-0294 path B): this environment's key pair writes it; main alone enters it.
+          # CI's compiler cache: this environment's key pair writes it; main alone enters it.
           SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
           CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
           CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
@@ -215,7 +215,7 @@ jobs:
         run: if [ -s "$RUNNER_TEMP/aws/buildcache.sha256" ]; then echo pushed=true >>"$GITHUB_OUTPUT"; fi
       - name: Attest the build cache it pushed (NV-8)
         if: ${{ steps.buildcache.outputs.pushed == 'true' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin)
         with:
           subject-checksums: ${{ runner.temp }}/aws/buildcache.sha256
       # Only the files this job fetched (the aarch64 extension files), not every aarch64 pin: the pinned
@@ -225,7 +225,7 @@ jobs:
         with:
           mode: save
 
-  # The AWS images' record (root ADR-0616 §2-4, ADR-0620), once both builds are done: aws-raon's amd64 publisher
+  # The AWS images' record, once both builds are done: aws-raon's amd64 publisher
   # joined with the arm64 one aws-images built into <commit>-aws-publisher, the record of every image, and one
   # attestation over the images this commit signs and the record. The last signing job, so the record is
   # still the last thing a release build publishes (job scope reads it as "this release is whole").
@@ -241,7 +241,7 @@ jobs:
       attestations: write
       packages: write
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
       # The arm image has no skopeo (aws-images installs it the same way).
@@ -263,10 +263,10 @@ jobs:
           python3 scripts/deploy/aws-images-record.py --join --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --release-publisher "$RELEASE_PUBLISHER" --raon-image "$RAON_IMAGE"
       # The images and their record (aws-images.json), under one attestation.
       - name: Attest the AWS images
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin)
         with:
           subject-checksums: ${{ runner.temp }}/aws/subjects.sha256
-      # Only an attested record goes up: <commit>-aws-images is the one input an apply reads (root ADR-0616 §2-4).
+      # Only an attested record goes up: <commit>-aws-images is the one input an apply reads.
       - name: Publish the AWS image record
         run: python3 scripts/deploy/aws-images-record.py --publish-record --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
       - name: Report what was built

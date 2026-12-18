@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one place a CI job fetches a container image (root ADR-0001 guard: container-runtime-policy).
+# The one place a CI job fetches a container image (guard: container-runtime-policy).
 #
 #   docker-pull.sh IMAGE...            each IMAGE is name[:tag]@sha256:<64 hex>; one already in the
 #                                      engine is skipped, the rest are pulled

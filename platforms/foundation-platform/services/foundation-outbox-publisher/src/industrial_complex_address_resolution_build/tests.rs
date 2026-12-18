@@ -291,7 +291,7 @@ fn a_non_district_authority_code_is_refused() {
 }
 
 /// A complex is unresolved only when there is no location to record at all. Missing words, not a
-/// missing code, is what stops a complex now (root ADR-0035).
+/// missing code, is what stops a complex now.
 #[test]
 fn every_way_a_complex_can_stay_unresolved_is_named() -> anyhow::Result<()> {
     let mut without_text = complex("400004", Some("1153000000"));
@@ -486,7 +486,7 @@ fn the_written_resolution_carries_the_granularity_and_the_tier() -> anyhow::Resu
 
 /// A complex with no district code is written with neither key rather than with `""`. An absent key
 /// makes the reader decide; a blank one lets it slide through as if a source had said something
-/// (root ADR-0035).
+///.
 #[test]
 fn a_resolution_without_a_code_omits_both_code_keys() -> anyhow::Result<()> {
     let path = temp_path("industrial-complex-address-resolution-codeless").join("addresses.jsonl");

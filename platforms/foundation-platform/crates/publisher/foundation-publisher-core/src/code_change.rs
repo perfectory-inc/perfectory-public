@@ -1,5 +1,5 @@
-//! A code change every lane's run follows (owner 10-31: all data follows code changes; root ADR-0120
-//! 2026-12-10 addendum, made every lane's on 2026-12-18 by root ADR-0663).
+//! A code change every lane's run follows (owner 10-31: all data follows code changes; made every
+//! lane's on 2026-12-18).
 //!
 //! A lane's code version is its asset's Dagster code version (the digest of the texts the lane
 //! derives rows with). While the lane's tables have not settled under it, Dagster gives each run of
@@ -31,7 +31,7 @@ pub const COMMIT_SUMMARY: &str = "foundation.derivation";
 /// not read the version (`code_change.outcome`, `not_rebuilt`).
 pub const REBUILT_UNDER: &str = "rebuilt_under";
 
-/// The rebuild setting (root ADR-0410 R1: a setting is a clap argument).
+/// The rebuild setting (a setting is a clap argument).
 #[derive(clap::Args, Clone, Debug, Default)]
 struct Rebuild {
     /// The code version this run rebuilds under; unset for a run of what is new.
@@ -47,7 +47,7 @@ fn code_version_setting(value: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// A value that is not a code version (64 lowercase hexadecimal digits): it is recorded after each
-/// input's key, which an `@` or a `,` would break (root ADR-0120 §1).
+/// input's key, which an `@` or a `,` would break.
 pub fn rebuild() -> anyhow::Result<Option<String>> {
     Ok(foundation_shared_kernel::settings::load::<Rebuild>()?.version)
 }
@@ -68,7 +68,7 @@ pub fn code_version(version: &str) -> anyhow::Result<String> {
 }
 
 /// What a commit records input `key` as: the key, or `{key}@{version}` under a rebuild, so the input
-/// is loaded once more under each code version and once only under each (root ADR-0120 §1).
+/// is loaded once more under each code version and once only under each.
 #[must_use]
 pub fn recorded_as(key: &str, rebuild: Option<&str>) -> String {
     rebuild.map_or_else(|| key.to_owned(), |version| format!("{key}@{version}"))

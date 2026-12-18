@@ -57,7 +57,7 @@ pub struct CrosswalkEntry {
     pub source: String,
 }
 
-/// The 시군구 crosswalk the hub exports read (root ADR-0143 §5).
+/// The 시군구 crosswalk the hub exports read.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Crosswalk {
     /// The governed 시도.

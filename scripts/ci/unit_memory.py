@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Every systemd unit's memory lines, rendered from the host memory budget (root ADR-0455).
+"""Every systemd unit's memory lines, rendered from the host memory budget.
 
 `tools/host-memory-budget.contract.json` `systemd_units` declares, once per unit file, its class and
 its hard cap (`memory_max`), sized from the unit's measured `memory peak` with headroom. The unit's
 `MemoryHigh=` (the soft bound where the kernel throttles and reclaims before it kills), `MemoryMax=`
 and `OOMScoreAdjust=` (from the class: batch is the OOM killer's first choice, recovery its last)
 are rendered from that entry and nowhere else. A unit a job runs gets its entry from the job's
-`memory_max` (root ADR-0574 §8: the declared-definitions generator writes it), and an instance of a
+`memory_max` (the declared-definitions generator writes it), and an instance of a
 template whose job holds less than the template gets `systemd_units.instances`, rendered into the
 instance's own drop-in (`<instance>.service.d/50-memory.conf`) over the template's lines. `--write` renders them into the committed units;
 every-container-has-a-memory-cap.sh holds the units to their rendering, refuses a unit file with no
@@ -36,11 +36,11 @@ DEFAULT_UNITS = "platforms/foundation-platform/infra/systemd"
 SIZE = re.compile(r"([0-9]+)([KMG])")
 BYTES = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
 KEYS = ("MemoryHigh", "MemoryMax", "OOMScoreAdjust")
-MARK = "# Memory: rendered from tools/host-memory-budget.contract.json systemd_units (root ADR-0455); do not edit."
-# An instance's memory drop-in, beside the units (root ADR-0574 §8).
+MARK = "# Memory: rendered from tools/host-memory-budget.contract.json systemd_units; do not edit."
+# An instance's memory drop-in, beside the units.
 DROPIN = "50-memory.conf"
 ENTRY_KEYS = {"class", "memory_max", "measured_peak", "measured", "headroom_why", "disk_max", "disk_measured"}
-# What a job's DuckDB stage holds on disk at most (its definition's disk_max, root ADR-0622): the stage
+# What a job's DuckDB stage holds on disk at most (its definition's disk_max): the stage
 # reads it and opens only where it fits (duckdb_parquet_stage::DISK_MAX_ENV).
 DISK_ENV = "FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES"
 
@@ -140,7 +140,7 @@ def entry_problem(entry: dict, section: dict, room: int | None, batch_only: bool
     if not isinstance(entry["measured"], str) or not entry["measured"].strip():
         raise UnitMemoryError("measured says where the peak comes from, or why there is none yet")
     if ("disk_max" in entry) != ("disk_measured" in entry) or (batch_only and "disk_max" not in entry):
-        raise UnitMemoryError("a job's unit names disk_max and disk_measured, the disk its DuckDB stage holds (root ADR-0622)")
+        raise UnitMemoryError("a job's unit names disk_max and disk_measured, the disk its DuckDB stage holds")
     if "disk_max" in entry:
         size(entry["disk_max"])
         if not isinstance(entry["disk_measured"], str) or not entry["disk_measured"].strip():
@@ -191,7 +191,7 @@ def problems(root: pathlib.Path, contract: dict, room: int | None = None) -> lis
     standing service and host_reserved; a cap above it alone could take the host down."""
     section = contract.get("systemd_units")
     if not isinstance(section, dict):
-        return [f"{CONTRACT}: systemd_units is missing; every systemd unit declares its memory (root ADR-0455)"]
+        return [f"{CONTRACT}: systemd_units is missing; every systemd unit declares its memory"]
     found: list[str] = []
     units = root / section["units"]
     declared = section["unit_files"]

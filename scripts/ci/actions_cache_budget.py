@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold the repository's Actions cache under one budget (root ADR-0269).
+"""Hold the repository's Actions cache under one budget.
 
     check    the contract is well formed (unique prefixes, positive limits, a protected entry).
     measure  read the live cache list (GitHub API, paginated), print a Markdown table (also to

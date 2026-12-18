@@ -1,37 +1,37 @@
 # Repository contracts for the GitHub Actions workflows under .github/workflows, evaluated by
 # `conftest test --combine` (scripts/guard/check-workflow-policy.sh) over the documents Conftest's
-# YAML parser reads (root ADR-0422). Every rule reads parsed values, so quoting, flow maps, anchors
+# YAML parser reads. Every rule reads parsed values, so quoting, flow maps, anchors
 # and key spacing cannot hide a key from it. General Actions security (pinned SHAs and digests,
 # persisted credentials, dangerous triggers) is zizmor's (scripts/guard/zizmor-workflows.sh).
 #
 # What each family prevents:
 # - permissions: a public workflow's token writing to the repository. Every map is exactly
-#   `contents: read`; four reviewed jobs add one named write (root ADR-0269, ADR-0271, ADR-0276,
-#   ADR-0421), each only in its own file and on its own triggers. One job writes contents: main-health.yml's
-#   `revert` (root ADR-0661 덧붙임 2026-12-18, main_revert_job below). The AWS workflows (root ADR-0627)
+#   `contents: read`; four reviewed jobs add one named write,
+#   each only in its own file and on its own triggers. One job writes contents: main-health.yml's
+#   `revert` (main_revert_job below). The AWS workflows
 #   take an OIDC token without signing, in their named jobs only: aws-plan.yml's plan job on a worker
-#   branch's push (root ADR-0661), aws-apply.yml's stack jobs after the release build.
+#   branch's push, aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
-#   exceptions are the R2 compiler cache's names in its three workflows (root ADR-0294) and the edge environment's.
-# - triggers: a gate that never starts on a pull request (root ADR-0155).
+#   exceptions are the R2 compiler cache's names in its three workflows and the edge environment's.
+# - triggers: a gate that never starts on a pull request.
 # - the Action allowlist: a third-party Action outside the audited list (tools/github/selected-actions.json), in a
 #   workflow or in one of this repository's own composite Actions (.github/actions/<name>/action.yml), the only local
-#   Actions a workflow may use (root ADR-0155 덧붙임 2026-12-18).
+#   Actions a workflow may use.
 # - the Rust setup: a job that runs cargo without ./.github/actions/rust-setup first, or installs or caches Rust
-#   another way (root ADR-0155).
+#   another way.
 # - the pinned release binaries cache: a workflow naming the cache's path itself instead of
-#   ./.github/actions/pinned-cache, whose one key the fetcher's refusal relies on (root ADR-0197).
-#   No ruleset requires a check before launch (root ADR-0661), so no context is matched against one.
+#   ./.github/actions/pinned-cache, whose one key the fetcher's refusal relies on.
+#   No ruleset requires a check before launch, so no context is matched against one.
 #
 # `data.context`: `area_dirs` (tools/areas.contract.json) and `selected_actions` (the audited third-party Actions).
 package workflow
 
 import rego.v1
 
-# GitHub-hosted only. ubuntu-24.04-arm builds what AWS runs on Graviton natively (root ADR-0620).
+# GitHub-hosted only. ubuntu-24.04-arm builds what AWS runs on Graviton natively.
 trusted_runners := {"ubuntu-24.04", "ubuntu-24.04-arm", "windows-2022"}
 
-# CI's compiler cache (root ADR-0294 path B): the endpoint and the store's pair (the repository's pair reads,
+# CI's compiler cache: the endpoint and the store's pair (the repository's pair reads,
 # environment ci-cache-write's writes). foundation-ci reads it; the release build and the cache's fill workflow
 # (main only) write it.
 sccache_secrets := {"SCCACHE_R2_ENDPOINT", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY"}
@@ -40,7 +40,7 @@ compiler_cache_fill := "ci-compiler-cache-fill.yml"
 
 compiler_cache_workflows := {"foundation-ci.yml", "foundation-release-build.yml", compiler_cache_fill}
 
-# Root ADR-0637: the secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
+# The secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
 # edge workflow's jobs that enter that environment read.
 edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "PERFECTORY_CI_WORKERS_DEPLOY_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN"}
 
@@ -76,11 +76,11 @@ conditional_steps := {
 	["Fill pinned release binaries", cache_writer_if],
 	["Restore apt package cache", foundation_gate_if],
 	["Save apt package cache", apt_cache_save_if],
-	# Root ADR-0627: the plan role only on a worker branch's push (its 2026-12-15 addendum, W136); the alarm when an AWS
+	# The plan role only on a worker branch's push; the alarm when an AWS
 	# job failed.
 	["Assume the plan role", "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/') }}"],
 	["Tell the alarm channel the apply failed", "${{ failure() }}"],
-	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
+	# The Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
 	# (terraform_data.canary_inputs, the 2026-12-03 addendum); the apply role again, for the alarm, when it failed (the
 	# canary role only reads its secret).
 	["Assume the canary role", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
@@ -148,7 +148,7 @@ release_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# Root ADR-0627 §5: aws-apply.yml runs once the release build on main has finished, or by hand. The
+# aws-apply.yml runs once the release build on main has finished, or by hand. The
 # release build runs on no pull request, and the apply takes none of its artifacts.
 # W126f item 7, W126g: codeql.yml analyzes main by schedule or by hand, never on a push (a superseded analysis left
 # every main commit a cancelled check the host's deploy refused) nor a pull request (the shared runners are the bound).
@@ -162,7 +162,7 @@ deploy_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# After each release build of main, by hand, and on a schedule: root ADR-0637's cloudflare-apply.yml applies the edge
+# After each release build of main, by hand, and on a schedule: cloudflare-apply.yml applies the edge
 # stacks after the same release build and plans them daily to tell drift; W123o's CI-health reports (main-health.yml,
 # security-alerts.yml) run after it because GitHub runs this repository's schedules about once a day.
 after_release_trigger(document) if {
@@ -171,7 +171,7 @@ after_release_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# main-health.yml (ADR-0661 덧붙임 2026-12-18) also runs after the gating workflows' runs on main, so a push run that
+# main-health.yml also runs after the gating workflows' runs on main, so a push run that
 # failed is read in minutes, not after the release build: the same trigger with more names in its list.
 main_health_trigger(document) if {
 	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
@@ -181,8 +181,8 @@ main_health_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# The jobs of the AWS workflows that may take an OIDC token, by file (root ADR-0627 §5), the edge stacks' jobs and
-# the Workers' deploy (root ADR-0637: perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the
+# The jobs of the AWS workflows that may take an OIDC token, by file, the edge stacks' jobs and
+# the Workers' deploy (perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the
 # CI-health workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
 # only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"plan"} if {
@@ -198,11 +198,11 @@ aws_oidc_jobs(path) := {"plan"} if {
 } else := {"alert"} if {
 	file_name(path) == "security-alerts.yml"
 } else := {"write"} if {
-	# Root ADR-0642 §2: the audit events' writer assumes its own role (perfectory-ci-audit, environment audit-events,
+	# The audit events' writer assumes its own role (perfectory-ci-audit, environment audit-events,
 	# main only) to add GitHub's merged pull requests and applies to the audit bucket.
 	file_name(path) == "audit-events.yml"
 } else := {"check", "alert"} if {
-	# Root ADR-0627 덧붙임 2026-12-09 (W133): the nightly ReadOnlyAccess check reads that one policy, and its alert
+	# The nightly ReadOnlyAccess check reads that one policy, and its alert
 	# publishes, as perfectory-ci-alarm (environment ci-alarm, main only).
 	file_name(path) == "read-only-access.yml"
 } else := set()
@@ -244,7 +244,7 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	file_name(path) == "rerun-runner-failures.yml"
 	after_release_trigger(document)
 } else := {"security-events", "id-token"} if {
-	# Root ADR-0414 (revision 2026-11-25): the daily OSV scan of main files code scanning alerts; the
+	# The daily OSV scan of main files code scanning alerts; the
 	# repository-drift alert takes the alarm role's token (aws_oidc_jobs).
 	file_name(path) == "dependency-advisories.yml"
 	schedule_only(document)
@@ -262,12 +262,12 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	file_name(path) == "security-alerts.yml"
 	after_release_trigger(document)
 } else := {"id-token", "pull-requests", "actions"} if {
-	# Root ADR-0642 §2: the audit events' writer reads merged pull requests and aws-apply's runs (only `read`) and
+	# The audit events' writer reads merged pull requests and aws-apply's runs (only `read`) and
 	# takes its own role's token (aws_oidc_jobs), on its daily schedule or by hand.
 	file_name(path) == "audit-events.yml"
 	schedule_only(document)
 } else := {"id-token"} if {
-	# Root ADR-0627 덧붙임 2026-12-09 (W133): the nightly ReadOnlyAccess check and its alert take the alarm role's
+	# The nightly ReadOnlyAccess check and its alert take the alarm role's
 	# token (aws_oidc_jobs), on their schedule or by hand.
 	file_name(path) == "read-only-access.yml"
 	schedule_only(document)
@@ -287,7 +287,7 @@ release_signer(path, document) if {
 	"id-token" in extra_writes(path, document)
 }
 
-# A report workflow (schedule and workflow_dispatch only, root ADR-0203), the release build and the
+# A report workflow (schedule and workflow_dispatch only), the release build and the
 # AWS apply after it gate no pull request, so they carry no PR trigger.
 scheduled(path, document) if schedule_only(document)
 
@@ -298,7 +298,7 @@ scheduled(path, document) if {
 	deploy_trigger(document)
 }
 
-# Root ADR-0294 path B (W126e): the compiler cache's one writer runs after each push to main and nightly; it gates
+# The compiler cache's one writer runs after each push to main and nightly; it gates
 # no pull request.
 scheduled(path, document) if {
 	file_name(path) == compiler_cache_fill
@@ -338,10 +338,10 @@ deny contains msg if {
 	msg := sprintf("%s: job %s permissions must be contents: read plus only this file's reviewed write", [path, id])
 }
 
-# Root ADR-0661 덧붙임 2026-12-18 (owner): main-health.yml's `revert` job pushes a revert of the one commit
+# main-health.yml's `revert` job pushes a revert of the one commit
 # main_health.py is certain turned main red, then dispatches the red workflows on it. It is the repository's only job
 # whose token may write contents, so the security posture changes here: a GITHUB_TOKEN that can push to main (whose
-# ruleset requires no check, ADR-0661) runs in this one job, on main's own triggers (after the release build or a
+# ruleset requires no check) runs in this one job, on main's own triggers (after the release build or a
 # gating run on main, the cron, by hand; never a pull request), from main's code, and takes only actions: write besides (gh workflow run). What it
 # pushes is `git revert` of a commit already on main, which may not be a revert itself and is reverted once only
 # (scripts/ci/revert_culprit.py); the token cannot change workflow files (no `workflows` permission exists for it).
@@ -393,9 +393,9 @@ deny contains msg if {
 }
 
 # The release build signs in its named jobs only, in the one workflow whose identity the release is
-# verified by: aws-images (the build cache of the AWS images of the commit, root ADR-0620), aws-raon (the one
+# verified by: aws-images (the build cache of the AWS images of the commit), aws-raon (the one
 # x86 task image, the V-World sweep's RAON step, W123h) and aws-record (those images and their record, once
-# the builds are done). The data host's release job (build) went with the host (root ADR-0659). Any other
+# the builds are done). The data host's release job (build) went with the host. Any other
 # signing job, or a second job under another name, is refused.
 release_signing_jobs := {"aws-images", "aws-raon", "aws-record"}
 
@@ -435,7 +435,7 @@ deny contains msg if {
 
 # A job that acts on production through the release's deploy scripts (it assumes an AWS role and runs
 # scripts/deploy/) reads the tree as the release has it, its declared artifacts included: they are never committed,
-# and generate-declared.sh writes them after the checkout (root ADR-0418). On 2026-12-03 cloudflare-apply's first
+# and generate-declared.sh writes them after the checkout. On 2026-12-03 cloudflare-apply's first
 # `Deploy the Workers` (#1896) ran worker_autodeploy.py without them and failed on the missing
 # config/r2-connections.contract.json (W123m).
 deny contains msg if {
@@ -447,7 +447,7 @@ deny contains msg if {
 	some index, step in steps
 	contains(object.get(step, "run", ""), "scripts/deploy/")
 	not generated_before(steps, index)
-	msg := sprintf("%s: job %s runs scripts/deploy/ without bash \"$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh\" before it (root ADR-0418)", [path, id])
+	msg := sprintf("%s: job %s runs scripts/deploy/ without bash \"$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh\" before it", [path, id])
 }
 
 # The AWS account, its region and the CI roles' paths and names live once, in config/aws-platform.contract.json, which
@@ -586,7 +586,7 @@ admitted_secrets(path) := sccache_secrets if {
 }
 
 # An environment secret is read only by a job that enters its environment: elsewhere it is empty, and the run would
-# fail later and less clearly (root ADR-0637).
+# fail later and less clearly.
 deny contains msg if {
 	some [path, document] in workflows
 	file_name(path) == "cloudflare-apply.yml"
@@ -618,7 +618,7 @@ deny contains msg if {
 	some [path, document] in workflows
 	not scheduled(path, document)
 	not "pull_request" in trigger_names(document)
-	msg := sprintf("%s: a required workflow must run on pull_request (root ADR-0155)", [path])
+	msg := sprintf("%s: a required workflow must run on pull_request", [path])
 }
 
 # --- steps and runners ----------------------------------------------------------------------------
@@ -641,7 +641,7 @@ deny contains msg if {
 
 # --- jobs ----------------------------------------------------------------------------------------
 # A workflow's verdict is its jobs' own: no terminal job gathers them, as no ruleset requires a context
-# (root ADR-0661) and one more job at the end of every run waited for a runner (root ADR-0324 덧붙임 2026-12-18).
+# and one more job at the end of every run waited for a runner.
 
 deny contains msg if {
 	some [path, document] in workflows
@@ -744,7 +744,7 @@ deny contains msg if {
 	msg := sprintf("tools/github/selected-actions.json admits Actions no workflow uses: %v", [unused])
 }
 
-# --- the Rust setup (root ADR-0155) ------------------------------------------------------------
+# --- the Rust setup ------------------------------------------------------------
 
 rust_setup := "./.github/actions/rust-setup"
 
@@ -802,7 +802,7 @@ rust_outside_the_action(step) if startswith(object.get(step, "uses", ""), "Swati
 
 rust_outside_the_action(step) if contains(object.get(step, "run", ""), "rust-setup.sh")
 
-# --- the pinned release binaries cache (root ADR-0197) ------------------------------------------------
+# --- the pinned release binaries cache ------------------------------------------------
 
 pinned_cache := "./.github/actions/pinned-cache"
 

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""A declared table's column change the Lakekeeper reconciler cannot make fails here, not at its deploy (root
-ADR-0124, 2026-12-10 addendum).
+"""A declared table's column change the Lakekeeper reconciler cannot make fails here, not at its deploy.
 
   lakekeeper-migration-check.py [--root DIR] [--base SHA]
 
-The reconciler holds every declared table to its contract and fails the apply on any drift (root ADR-0624 A6), so a
+The reconciler holds every declared table to its contract and fails the apply on any drift, so a
 live table is the contract of the last apply, and each contract main carries since is one more step the next apply
 takes. This judges the step from the base commit (--base, else CHANGE_SCOPE_BASE: the pull request's base, the merge
 group's, or the pushed range's) to this tree; steps it allows one by one, the reconciler takes in one apply.
@@ -13,8 +12,8 @@ The reconciler takes a step in two ways (services/foundation-outbox-publisher/sr
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
 order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
 makeColumnOptional), it removes an optional column the contract dropped that no partition spec or sort order reads
-(2026-12-18 addendum 6, Iceberg's deleteColumn: the column's field id is never given again), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
-reconciler.rebuild) changed. A change of the rule a declared table's rows pile up under (root ADR-0286: the rows written
+(Iceberg's deleteColumn: the column's field id is never given again), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
+reconciler.rebuild) changed. A change of the rule a declared table's rows pile up under (the rows written
 under one rule are not rows of another; #2204 turned an editions table into a latest-per-key one) must change the
 table's rebuild id in the same change.
 
@@ -93,8 +92,7 @@ def pinned(contract: dict) -> set[str]:
 def appended(before: list, after: list, held_by_layout: set[str] = frozenset()) -> bool:
     """Whether `after` is `before` in its order with optional primitive columns added at any place, required
     columns made optional and optional columns no partition or sort field reads (`held_by_layout`) removed: the
-    change the reconciler makes itself (root ADR-0124, 2026-12-10 second addendum, 2026-12-11 addendum 4 and
-    2026-12-18 addendum 6)."""
+    change the reconciler makes itself."""
     removed = dropped(before, after)
     if any(column[2] or column[0] in held_by_layout for column in removed):
         return False
@@ -147,7 +145,7 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
     undeclared table or of migrated state, and each new one no writer publishes (`published`, publishers(); None:
     every table). `held` is what the catalog held at the base (None: every declared table): a declared table it did
     not hold is made new from its contract, whatever an older contract under its name said (a by-PNU lane's takeover
-    gives its versions table the Basin Gold's name, root ADR-0564 §6-4, ADR-0635 B5)."""
+    gives its versions table the Basin Gold's name)."""
     found = []
     judged = declared if held is None else declared & held
     for table in sorted(head_rebuild):
@@ -158,21 +156,20 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
         if published is not None and table not in published and head_rebuild[table] != base_rebuild.get(table):
             found.append(f"{table}: a rebuild is built on a branch and published by its writer's contract step, and "
                          "the table's one writer is not an AWS load lane that runs whole (no files, slices or task) "
-                         "with the table's data contract (root ADR-0124, 2026-12-15 addendum 5)")
+                         "with the table's data contract")
     for table in sorted(judged & base.keys() & head.keys()):
         before, after = columns(base[table]), columns(head[table])
         if before != after and not appended(before, after, pinned(base[table])):
             found.append(f"{table}: columns {before} become {after}: the reconciler only adds optional primitive "
                          "columns, makes required ones optional and removes optional ones no partition or sort field "
                          "reads, the live ones kept in their order, and a rebuild keeps the table's schema, since it "
-                         "is built on a branch of the same table (root ADR-0124, 2026-12-15 addendum 5, 2026-12-18 "
-                         "addendum 6): make the change such an evolution, or give the reconciler the evolution "
-                         "Iceberg allows (a rename, a type promotion)")
+                         "is built on a branch of the same table: make the change such an evolution, or give the "
+                         "reconciler the evolution Iceberg allows (a rename, a type promotion)")
         for column in dropped(before, after):
             still = [column[0]] if read is None else read(column[0])
             if still:
                 found.append(f"{table}: removes column {column[0]}, which {', '.join(still)} still reads: a column "
-                             "is removed when nothing reads it (root ADR-0124, 2026-12-18 addendum 6)")
+                             "is removed when nothing reads it")
         if row_rule(base[table]) == row_rule(head[table]) or (
                 head_rebuild.get(table) and head_rebuild.get(table) != base_rebuild.get(table)):
             continue
@@ -196,7 +193,7 @@ def held_at(root: Path, base: str) -> set[str]:
     """The tables the Lakekeeper declaration held at commit `base`, read from the commit, not generated again: the
     declaration's `tables` are the graph's `catalog: lakekeeper` tables (scripts/catalog/declared_definitions.py
     lakekeeper_declaration), which are its definitions' marked assets and every HUB family lane's Silver table
-    (family_definitions marks them all, root ADR-0635 B2)."""
+    (family_definitions marks them all)."""
     def git(*args: str, stdin: bytes | None = None) -> bytes:
         shown = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, check=False)
         if shown.returncode != 0:
@@ -224,7 +221,7 @@ def held_at(root: Path, base: str) -> set[str]:
             for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
     held |= {f"silver.{lane.replace('-', '_')}" for family in families for lane in family["lanes"]}
-    # A versioned table's current table is held with it, a family lane's too (root ADR-0656, declared_definitions.current_tables).
+    # A versioned table's current table is held with it, a family lane's too (declared_definitions.current_tables).
     return held | {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
 
 

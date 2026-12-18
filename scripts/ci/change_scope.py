@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decide whether a pull-request workflow does its work, from the changed paths (root ADR-0202).
+"""Decide whether a pull-request workflow does its work, from the changed paths.
 
 `tools/ci/change-scope.json` is the one place an area's inputs are written. Every
 scoped workflow starts on every pull request; its `scope` job runs `select`, and the
@@ -40,7 +40,7 @@ NARROWED_EVENTS = frozenset({"pull_request"})
 # main checked on push), and in full every night.
 PRESUBMIT_REF = "refs/heads/w/"
 MAIN_REF = "refs/heads/main"
-# The verification tool every area CI runs lives outside every area (ADR-0004, ADR-0010).
+# The verification tool every area CI runs lives outside every area.
 XTASK_RUN = re.compile(r"cargo\s+.*xtask\s+(verify|integration)")
 # xtask installs an area's Debian packages through scripts/ci/apt-install.sh (tools/xtask/src/process.rs).
 XTASK_INPUTS = ("tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml", "scripts/ci/apt-install.sh")
@@ -89,7 +89,7 @@ def load_contract(root: Path = ROOT) -> dict:
 
 def postsubmit_jobs(contract: dict, workflow: str) -> frozenset[str]:
     """The jobs of `workflow` a worker-branch push leaves to the push to main (`{"*"}`: the whole workflow); the
-    contract's `postsubmit` list (root ADR-0661 addendum 2026-12-18, owner: a worker branch runs the fast checks)."""
+    contract's `postsubmit` list (owner: a worker branch runs the fast checks)."""
     return frozenset(contract.get("postsubmit", {}).get(workflow, []))
 
 
@@ -220,7 +220,7 @@ def git_changed_paths(root: Path, base: str, head: str) -> set[str] | None:
     except (OSError, subprocess.CalledProcessError) as error:
         print(f"change-scope: git comparison unavailable, running everything: {error}", file=sys.stderr)
         return None
-    # A definition change is a change of every artifact it generates (root ADR-0418).
+    # A definition change is a change of every artifact it generates.
     return declared_definitions.with_generated(os.fsdecode(p) for p in out.split(b"\0") if p)
 
 
@@ -277,7 +277,7 @@ def check_postsubmit(workflow: str, text: str, jobs: frozenset[str]) -> list[str
 def check_workflow(workflow: str, text: str) -> list[str]:
     errors = []
     on_block = text.split("\njobs:\n", 1)[0]
-    # A pull request narrows (root ADR-0313); the nightly full run is what still sees an input no
+    # A pull request narrows; the nightly full run is what still sees an input no
     # contract declares.
     if re.search(r"^  pull_request:", on_block, re.MULTILINE) and not re.search(r"^  schedule:", on_block, re.MULTILINE):
         errors.append(f"{workflow}: a scoped workflow a pull request narrows keeps a `schedule:` full run")
@@ -308,7 +308,7 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
         tracked = subprocess.run(
             ["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True
         ).stdout.decode().split("\0")
-        # A generated artifact is a file of every checkout without being tracked (root ADR-0418).
+        # A generated artifact is a file of every checkout without being tracked.
         tracked += list(declared_definitions.GENERATED)
     tracked = [t for t in tracked if t]
     for workflow in sorted(set(scoped) & set(unscoped)):
@@ -651,9 +651,9 @@ def unlisted_reads(root: Path, workflow: str, globs: list[str], tracked: list[st
     return sorted(errors)
 
 
-# --- crates: which workspace crates a pull request affects (root ADR-0269) ------------------------
+# --- crates: which workspace crates a pull request affects ------------------------
 
-# A pull request (and a push, read as one through `presubmit`) narrows to crates (root ADR-0313). The nightly run and
+# A pull request (and a push, read as one through `presubmit`) narrows to crates. The nightly run and
 # a manual run verify every crate.
 CRATE_SELECT_EVENTS = NARROWED_EVENTS
 
@@ -710,7 +710,7 @@ QUOTED_WORD = re.compile(r"""(?<![\w)\]]\[)["']([\w-]+)["'](?=\s*[,\])])""")
 def member_reads(
     root: Path, workspace: str, members: dict[str, tuple[str, set[str]]], tracked: list[str]
 ) -> dict[str, set[str]]:
-    """Member name -> the repository paths its Rust sources name in quotes (ADR-0202 §6's reader).
+    """Member name -> the repository paths its Rust sources name in quotes.
 
     A bare quoted word that is a top folder of the workspace holding members (`"crates"`) reads that
     whole folder: a test that walks every crate's sources is a reader of every crate.
@@ -740,7 +740,7 @@ def member_reads(
 
 
 def checkout_files(root: Path) -> list[str]:
-    """Every file of a checkout: git's tracked files and the generated artifacts (root ADR-0418).
+    """Every file of a checkout: git's tracked files and the generated artifacts.
 
     A source naming a generated artifact (`orchestration/jobs.v1.json`) reads it like any file, and a
     change to a definition changes it (`declared_definitions.with_generated`). Until 2026-11-11 the
@@ -827,7 +827,7 @@ def decide_crates(
 
 def suite_reads(root: Path, workspace: str, tracked: list[str]) -> set[str]:
     """Repository paths the workspace's non-Rust sources (the Python and Node suites and what they
-    run) name in quotes, with ADR-0202 §6's reader."""
+    run) name in quotes, read the same way."""
     tracked_set = set(tracked)
     tracked_dirs = {p for t in tracked for p in map(str, PurePosixPath(t).parents) if p != "."}
     reads: set[str] = set()

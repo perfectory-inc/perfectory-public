@@ -2,12 +2,12 @@
 # a boundary on it, and may never edit or lift the boundary; IAM user guide, "Permissions boundaries for IAM
 # entities", DelegatedUserBoundary's CreateOrChangeOnlyWithBoundary, NoBoundaryPolicyEdit and NoBoundaryUserDelete).
 #
-# - The ceiling (root ADR-0640): every role under ci.path carries it, and so does the IAM pipeline role. It is what CI
+# - The ceiling: every role under ci.path carries it, and so does the IAM pipeline role. It is what CI
 #   can ever grant itself: a merged change of infra/aws-ci may rewrite the CI roles' own policies, never past it. Every
 #   deny a CI role must keep whatever its policies say is here (the fixed layer, the CI's roles themselves, the
 #   boundaries, users and keys, trusts, the organization, the state bucket's settings, sharing, public secret policies,
 #   a key's lockout check, workload data), not in infra/aws-ci, which the pipeline changes.
-# - The workload boundary (root ADR-0627 §4): every role of the stacks CI applies carries it. Nothing in IAM but
+# - The workload boundary: every role of the stacks CI applies carries it. Nothing in IAM but
 #   reading and handing a role to a service, nothing of the organization or the account, nothing of the states, never
 #   a CI role, and no resource policy that opens a resource to another principal. No workload of the stacks needs
 #   more: none writes IAM (the Dagster role passes run roles, which iam:PassRole does), none reads a state, none
@@ -152,12 +152,12 @@ data "aws_iam_policy_document" "ceiling" {
     resources = [local.state_bucket]
   }
   # Refused on every resource, in one statement:
-  # - a resource policy that lets another principal in (root ADR-0627 §4, contract ci.sharing): none of the stacks makes
+  # - a resource policy that lets another principal in (contract ci.sharing): none of the stacks makes
   #   one but the secrets' own deny policies, which must block public access (SecretPoliciesBlockPublicAccess);
   # - a boundary lifted, a user, a key or a credential made (AWS's NoBoundaryUserDelete; SES's SMTP user is the SSO
   #   mail stack's, infra/aws-mail-root);
-  # - a role's trust changed, the account or the organization: a trust is set when the role is made (root ADR-0627 §4,
-  #   root ADR-0640 D5); orchestration/tests/test_aws_ci_identity.py holds every trust in the pull request, and a change
+  # - a role's trust changed, the account or the organization: a trust is set when the role is made;
+  #   orchestration/tests/test_aws_ci_identity.py holds every trust in the pull request, and a change
   #   of one is the SSO profile's.
   statement {
     sid       = "NoSharingUserKeyOrTrust"
@@ -204,7 +204,7 @@ data "aws_iam_policy_document" "ceiling" {
 resource "aws_iam_policy" "ceiling" {
   name        = local.ci.ceiling
   path        = local.ci.root.path
-  description = "The permissions boundary of every CI role: the most CI can grant itself (root ADR-0640)."
+  description = "The permissions boundary of every CI role: the most CI can grant itself."
   policy      = data.aws_iam_policy_document.ceiling.json
 }
 
@@ -305,7 +305,7 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["sts:AssumeRole", "sts:AssumeRoleWithWebIdentity", "sts:TagSession"]
     resources = [local.ci_roles, local.root_roles]
   }
-  # The AI node (root ADR-0643): a role the stacks make gets no shell by Systems Manager, writes no document, makes no
+  # The AI node: a role the stacks make gets no shell by Systems Manager, writes no document, makes no
   # association or activation and never holds the node's role, so none steps around the guard the CI roles carry
   # (ai-node.tf ai_node_guard). The node's own role carries this boundary too and needs none of it.
   statement {
@@ -344,10 +344,10 @@ data "aws_iam_policy_document" "workload_boundary" {
   }
 }
 
-# Made by infra/aws-ci until root ADR-0640, under the same name and path, and adopted as it was.
+# Made by infra/aws-ci until this fixed layer took it over, under the same name and path, and adopted as it was.
 resource "aws_iam_policy" "workload_boundary" {
   name        = local.ci.boundary
   path        = local.ci.path
-  description = "The permissions boundary of every role the stacks CI applies make (root ADR-0627)."
+  description = "The permissions boundary of every role the stacks CI applies make."
   policy      = data.aws_iam_policy_document.workload_boundary.json
 }

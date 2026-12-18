@@ -133,7 +133,7 @@ KEYS = {"SCCACHE_R2_ENDPOINT": "https://example.invalid", "CI_SCCACHE_ACCESS_KEY
 class CompilerCache(Buildx):
     """W126d: a Dockerfile with the empty stage `sccache` gets the pinned sccache in its place on every build, and the
     store's settings as a BuildKit secret only when the job holds the key; only a build that writes the BuildKit cache
-    writes the store (root ADR-0294 path B, NV-8)."""
+    writes the store (NV-8)."""
 
     def settings(self) -> str:
         return (self.environment or {}).get("PERFECTORY_SCCACHE_SETTINGS", "")
@@ -182,8 +182,8 @@ class CompilerCache(Buildx):
 
 class CacheRefused(unittest.TestCase):
     """2026-12-10 15:49Z the release build 48579365714 failed after compiling the publisher: ghcr.io refused the job's
-    token for the cached layers the final stage counted on. A cache that cannot be read costs a full build (root
-    ADR-0276 §14): the build runs once more without it, and any other failure is the build's own."""
+    token for the cached layers the final stage counted on. A cache that cannot be read costs a full build:
+    the build runs once more without it, and any other failure is the build's own."""
 
     REFUSED = ("#44 ERROR: failed to copy: httpReadSeeker: failed open: failed to authorize: "
                "failed to fetch oauth token: denied: denied\n")

@@ -1,4 +1,4 @@
-"""The credential vendor (root ADR-0623 §2): the one way an AWS job reaches the lakehouse, the way Lake Formation
+"""The credential vendor: the one way an AWS job reaches the lakehouse, the way Lake Formation
 or Unity Catalog vend scoped credentials.
 
 This function alone reads the minting token (its own execution role, infra/aws/collect.tf; the token's slot
@@ -7,16 +7,16 @@ invoke: the lane is the alias, never the request body (§2-2). One call, `creden
 temporary credentials, object read-write on the lane's write prefixes (its Bronze and media prefixes and its own
 state prefix, infra/aws/collect.tf) and, for a lane that reads another source's objects, object read-only on its
 read prefixes, for the platform's one lifetime (CREDENTIAL_TTL_SECONDS). An alias that only reads (the Worker
-deploys' smoke in CI, root ADR-0637) gets no writer.
+deploys' smoke in CI) gets no writer.
 
 Only the object half is here (coordinator 2026-11-27): no lane reads a table, so there is no `pin` and no catalog
-token. Which tables a lane may read, and at which snapshot, waits for the catalog decision (root ADR-0624).
+token. Which tables a lane may read, and at which snapshot, waits for the catalog decision.
 
-A tile lane (root ADR-0618 2026-12-09 addendum 5) also gets a pair on the tile derivatives bucket (TILE_DERIVATIVES_BUCKET):
+A tile lane also gets a pair on the tile derivatives bucket (TILE_DERIVATIVES_BUCKET):
 read-write and read-only, each on its `tile_prefixes` alone (its unit's releases and its prefix cache), as
 `tile_derivatives`. Two pairs, because the publisher holds the release's reader apart from its writer.
 
-A by-PNU bake lane whose packs still answer from a table on Basin (root ADR-0564 §6-5, 2026-12-10 addendum) is also
+A by-PNU bake lane whose packs still answer from a table on Basin is also
 minted read-only on that one table's prefix, and told its table, snapshot and metadata file as `basin`: the Lakekeeper
 stack's resolver writes them to the parameter BASIN_PARAMETER (infra/aws-lakekeeper/basin.tf), the only one of that
 stack's parameters this function reads, and only for a lane the package marks `basin_reads`. That goes at A9.
@@ -94,7 +94,7 @@ def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None,
          basin_tables=None):
     """The answer for one call of lane `lane_name`; `basin_tables` the resolver's, for a lane marked `basin_reads`."""
     if call_name not in CALLS:
-        raise Refused(f"no call {call_name!r}: this vendor serves objects only (root ADR-0624 decides tables)")
+        raise Refused(f"no call {call_name!r}: this vendor serves objects only (tables are the catalog's)")
     lane = lanes[lane_name]
     write_prefixes, read_prefixes = lane.get("write_prefixes") or [], lane.get("read_prefixes") or []
     basin = (basin_tables or {}).get(lane_name) if lane.get("basin_reads") else None
@@ -105,7 +105,7 @@ def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None,
     if not write_prefixes and not read_prefixes:
         raise Refused(f"{lane_name} has no prefix")
     if lane.get("read_tables"):
-        raise Refused(f"{lane_name} names tables: the table half waits for the catalog decision (root ADR-0624)")
+        raise Refused(f"{lane_name} names tables: the table half waits for the catalog decision")
     held, missing = minting(mint_value)
     if held is None:
         return {"inert": missing}

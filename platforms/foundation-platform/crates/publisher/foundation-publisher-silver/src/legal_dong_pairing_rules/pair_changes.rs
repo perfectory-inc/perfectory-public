@@ -1,5 +1,4 @@
-//! Old code → new code for every code the table has abolished (`code_go_kr_legal_dong.pair_changes`,
-//! root ADR-0143, ADR-0144, ADR-0329, ADR-0645).
+//! Old code → new code for every code the table has abolished (`code_go_kr_legal_dong.pair_changes`).
 //!
 //! The order is the evidence's strength for what it can see: 0. a pair the change table already
 //! records stands (a derived one official evidence contradicts is withdrawn); 1. date + name;
@@ -26,7 +25,7 @@ const LEVELS: [&str; 4] = ["sido", "sigungu", "eupmyeondong", "ri"];
 const LEAF_LEVELS: [&str; 2] = ["eupmyeondong", "ri"];
 /// A pair from these sources is an inference: official evidence of the same change supersedes it.
 const DERIVED_SOURCES: [&str; 2] = ["derived:parcel-jibun:", "derived:code-go-kr:date+name:"];
-/// The sources the parcel lineage reads a 동 pair from (root ADR-0645 §3·§4).
+/// The sources the parcel lineage reads a 동 pair from.
 const LINEAGE_PAIR_SOURCES: [&str; 2] = ["official:", "derived:code-go-kr:"];
 const OFFICIAL_HISTORY_MISSING: &str =
     "the official parcel-number history (필지고유번호변동연혁), not collected";

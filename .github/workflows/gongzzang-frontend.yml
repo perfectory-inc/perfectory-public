@@ -10,8 +10,8 @@ on:
     branches: ["w/**", main]
   pull_request:
     branches: [main]
-    # Unfiltered: a run narrows itself (root ADR-0202).
-  # A pull request narrows to this area's inputs (root ADR-0313); every night main runs it whole.
+    # Unfiltered: a run narrows itself.
+  # A pull request narrows to this area's inputs; every night main runs it whole.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
   # p50 176 s, p90 767 s beside the day's pull requests (20 runners in all).
@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 jobs:
-  # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json).
+  # Whether this workflow's area changed (tools/ci/change-scope.json).
   # An untouched area skips every job below and the run succeeds.
   scope:
     name: Change scope
@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Select
@@ -90,29 +90,29 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
 
-      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8 (SHA pin, ADR 0028)
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8 (SHA pin)
         with:
           version: 12.21.0
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0 (SHA pin, ADR 0028)
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0 (SHA pin)
         with:
           node-version: "24.20.0"
       # setup-node's own pnpm cache saves on every ref, so each merge-queue branch kept a copy
-      # no later run can read (root ADR-0269). The store is restored everywhere and saved from
+      # no later run can read. The store is restored everywhere and saved from
       # main only, under the same node-cache- key.
       - name: Locate pnpm store
         id: pnpm-store
         shell: bash
         run: echo "dir=$(pnpm store path --silent)" >>"$GITHUB_OUTPUT"
       - name: Restore pnpm store
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin, ADR 0028)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-gongzzang-${{ runner.os }}-pnpm-${{ hashFiles('products/gongzzang/pnpm-lock.yaml') }}
@@ -127,7 +127,7 @@ jobs:
       - name: Biome check
         run: pnpm biome check .
 
-      # Was pre-commit only until ADR-0149; the hook lints staged files, this lints them all.
+      # The pre-commit hook lints staged files only; this lints them all.
       - name: Markdown lint
         run: pnpm markdownlint-cli2 "**/*.md" "#**/node_modules"
 
@@ -135,7 +135,7 @@ jobs:
         run: pnpm turbo typecheck
 
       # Before either lane runs, so a file no project collects is reported as
-      # itself rather than as two green lanes (ADR-0011 남은 부채 2). Needs the
+      # itself rather than as two green lanes. Needs the
       # install above; `vitest list --static-parse` collects without importing, so
       # this does not touch the Redis service.
       - name: Vitest lane completeness
@@ -192,7 +192,7 @@ jobs:
           pnpm --filter=@gongzzang/web exec playwright install chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-      # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
+      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache
         if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
@@ -220,14 +220,14 @@ jobs:
 
       - name: Upload Playwright report (on failure)
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin, ADR 0028)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
         with:
           name: playwright-report
           path: products/gongzzang/apps/web/playwright-report/
           retention-days: 7
       - name: Save pnpm store
         if: ${{ github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin, ADR 0028)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-gongzzang-${{ runner.os }}-pnpm-${{ hashFiles('products/gongzzang/pnpm-lock.yaml') }}

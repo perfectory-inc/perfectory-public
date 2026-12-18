@@ -1,5 +1,5 @@
-//! Staff routes for deciding review items (root ADR-0115): parcel lineage, and the pairs of
-//! abolished 법정동 codes as a second item kind on the same routes (root ADR-0263).
+//! Staff routes for deciding review items: parcel lineage, and the pairs of
+//! abolished 법정동 codes as a second item kind on the same routes.
 //!
 //! Every route is staff-only and authorized by the Identity Platform: reading, claiming and deciding
 //! need `foundation.lineage:review`; ruling on a decision that needs a second person needs

@@ -1,4 +1,4 @@
-# What the apply role may do to the AI node (root ADR-0643, contract ci.ai_node): register it (an activation, which
+# What the apply role may do to the AI node (contract ci.ai_node): register it (an activation, which
 # hands the fixed layer's node role to Systems Manager) and associate the fixed layer's one document with it, with a
 # commit of main as its parameter. Never run a command or open a session (the ceiling's NoShellAndNoDocumentWrites),
 # never another document (AnAssociationRunsOnlyTheAiNodesDocument); the node role goes nowhere but Systems Manager.

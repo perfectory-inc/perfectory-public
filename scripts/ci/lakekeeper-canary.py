@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Lakekeeper upgrade canary on a CI runner (root ADR-0633): the pinned catalog, OpenFGA and PostgreSQL with a
+"""The Lakekeeper upgrade canary on a CI runner: the pinned catalog, OpenFGA and PostgreSQL with a
 mock OIDC issuer as containers of one run, our reconciler from the release's code-location image, and the dev probes
 (platforms/foundation-platform/infra/aws-lakekeeper/probes) as its steps. Nothing outlives the run.
 

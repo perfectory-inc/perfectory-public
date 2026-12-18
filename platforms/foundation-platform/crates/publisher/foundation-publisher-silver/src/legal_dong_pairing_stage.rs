@@ -1,5 +1,4 @@
-//! The lakehouse side of the 법정동 code-change pairing, on `DuckDB` (root ADR-0143, ADR-0145,
-//! ADR-0559).
+//! The lakehouse side of the 법정동 code-change pairing, on `DuckDB`.
 //!
 //! The pairing's rules are plain Python (`legal_dong_code_change_pairs.py`); they read and write
 //! the lakehouse through files in the run's work folder. This stage writes the files the rules
@@ -44,7 +43,7 @@ pub const HISTORY_TABLE: lakehouse_domain::TableName =
 /// The parcel editions whose 지번 sets bracket a change.
 pub const PARCEL_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
-/// The 시군구 crosswalk (root ADR-0635).
+/// The 시군구 crosswalk.
 ///
 /// One build of the change table's 시군구 view per distinct projection.
 pub const CROSSWALK_TABLE: lakehouse_domain::TableName =
@@ -197,10 +196,10 @@ pub fn export_changes(
 
 /// `official-links.txt`: one `OLD_PNU NEW_PNU YYYYMMDD` line per link; returns the line count.
 ///
-/// The distinct links of every row of the history not quarantined, of every date (root ADR-0150
-/// 2026-12-09 addendum: no floor):
+/// The distinct links of every row of the history not quarantined, of every date (no
+/// floor):
 /// the table's one reader (its contract's `canonical_reader`). The
-/// table is events (root ADR-0318 §8): a load appends only the events it does not hold, so no
+/// table is events: a load appends only the events it does not hold, so no
 /// file is the whole history and none is picked.
 ///
 /// # Errors

@@ -1,4 +1,4 @@
-# A command that opens an input names that input itself (root ADR-0068).
+# A command that opens an input names that input itself.
 #
 # Prevents: on 2026-08-31 the same archive was recorded under two names — one caller passed the
 # bucket key, an earlier one passed only the file name — and the re-run guard, which compares those
@@ -18,7 +18,7 @@ rules:
     severity: ERROR
     message: >-
       This script hands a command an input and also tells it the input's record name. The command
-      already knows what it opened; derive the value there — root ADR-0068.
+      already knows what it opened; derive the value there.
     paths:
       include:
         - "*.sh"
@@ -29,7 +29,7 @@ rules:
     severity: ERROR
     message: >-
       This command opens an input and takes its record name from the environment, so the two can
-      disagree. Derive the value from what it opened — root ADR-0068.
+      disagree. Derive the value from what it opened.
     paths:
       include:
         - "*.rs"

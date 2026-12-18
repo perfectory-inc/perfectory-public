@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The change-scope selector and its contract check (root ADR-0202)."""
+"""The change-scope selector and its contract check."""
 
 from __future__ import annotations
 
@@ -204,7 +204,7 @@ class DecideTest(unittest.TestCase):
         self.assertTrue(fixture.decide("schedule", set()))
 
     def test_a_pull_request_narrows(self) -> None:
-        """Root ADR-0313: a pull request compares its head with its base, not everything every time."""
+        """a pull request compares its head with its base, not everything every time."""
         fixture = Fixture(self)
         self.assertFalse(fixture.decide("pull_request", {"docs/guide.md"}))
         self.assertTrue(fixture.decide("pull_request", {"platforms/example/src/lib.rs"}))
@@ -373,7 +373,7 @@ class CheckTest(unittest.TestCase):
 
 
 class PostsubmitTest(unittest.TestCase):
-    """Root ADR-0661 addendum 2026-12-18: one list says which jobs only a push to main runs."""
+    """one list says which jobs only a push to main runs."""
 
     def fixture(self, branches: str, jobs: list[str] | None) -> Fixture:
         fixture = Fixture(self)
@@ -507,7 +507,7 @@ class ReadScanTest(unittest.TestCase):
 
 
 class CratesTest(unittest.TestCase):
-    """Which crates of a workspace a pull request verifies (root ADR-0269)."""
+    """Which crates of a workspace a pull request verifies."""
 
     WS = "platforms/ws"
     # kernel <- domain <- api; tool depends on nothing; app dev-depends on domain.
@@ -600,7 +600,7 @@ class CratesTest(unittest.TestCase):
         self.assertEqual(cs.decide_crates(contract, self.WS, "pull_request", changed, self.MEMBERS, reads)[0], {"tool"})
 
     def test_a_generated_artifact_is_read_like_a_tracked_file(self) -> None:
-        # A job list change (a definition, root ADR-0418) reaches the crates that quote the job list.
+        # A job list change (a definition) reaches the crates that quote the job list.
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
         source = "platforms/ws/tools/tool/src/lib.rs"
@@ -665,7 +665,7 @@ class CratesTest(unittest.TestCase):
 
 
 class SuitesTest(unittest.TestCase):
-    """Whether a pull request runs a workspace's Python and Node suites (root ADR-0269)."""
+    """Whether a pull request runs a workspace's Python and Node suites."""
 
     WS = CratesTest.WS
     MEMBERS = CratesTest.MEMBERS
@@ -779,7 +779,7 @@ class ComputedPathsTest(unittest.TestCase):
 
 
 class SuiteModulesTest(unittest.TestCase):
-    """Which Python test modules and Node packages a pull request runs (root ADR-0269)."""
+    """Which Python test modules and Node packages a pull request runs."""
 
     WS = "platforms/ws"
     FILES = {

@@ -1,5 +1,5 @@
 # Repository contracts for the root lefthook.yml, evaluated by `conftest test`
-# (scripts/guard/lefthook-policy.sh) over the document Conftest's YAML parser reads (root ADR-0422).
+# (scripts/guard/lefthook-policy.sh) over the document Conftest's YAML parser reads.
 #
 # Prevents: a hook command that swallows its own failure. `cargo check || echo "cargo not installed
 # - CI enforces"` and `gitleaks protect --staged || echo ...` once made two Gongzzang hooks pass

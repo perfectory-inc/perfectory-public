@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Which repository guards a pull request runs, from the changed paths (root ADR-0207).
+"""Which repository guards a pull request runs, from the changed paths.
 
-`tools/ci/change-scope.json` (root ADR-0202) holds the one ordered list of the
+`tools/ci/change-scope.json` holds the one ordered list of the
 guards `scripts/guard/monorepo-guard.sh` runs, under `guards`. Each entry either
 names the paths whose change can change its verdict (`paths`), or runs on every
-change, says why (`always`) and how long it may take on a CI runner (`budget_seconds`, root
-ADR-0313; the runner fails a CI sweep in which it takes longer). A guard's own script, its `.py` twin, the
+change, says why (`always`) and how long it may take on a CI runner (`budget_seconds`;
+the runner fails a CI sweep in which it takes longer). A guard's own script, its `.py` twin, the
 repository files its scripts name (followed through the scripts they name), and,
 for `<guard>-self-test`, the scripts of `<guard>`, are inputs without being
 listed. A pull request (and a push, read as one through change_scope.presubmit) runs the guards whose inputs it
@@ -39,7 +39,7 @@ SELF = "scripts/ci/guard_scope.py"
 # and required/repository hit its time limit on #1860, #1896 (twice) and #1906.
 RUN_ALL = (cs.RUN_ALL - {cs.CONTRACT}) | {SELF, RUNNER}
 RUN_ALL_GLOBS = (f"{GUARD_DIR}/lib/**",)
-# A pull request is narrowed (root ADR-0313). main, the daily run and a manual
+# A pull request is narrowed. main, the daily run and a manual
 # run keep the whole sweep: it catches drift no diff shows.
 SCOPED_EVENTS = cs.NARROWED_EVENTS
 # What an `always` guard may cost: it runs on every pull request and every push. On
@@ -182,7 +182,7 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
         tracked = subprocess.run(
             ["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True
         ).stdout.decode().split("\0")
-        # A generated artifact is a file of every checkout without being tracked (root ADR-0418).
+        # A generated artifact is a file of every checkout without being tracked.
         tracked += list(cs.declared_definitions.GENERATED)
     tracked = [t for t in tracked if t]
     entries = guards(contract)
@@ -223,7 +223,7 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
     listed = {f"{n}.sh" for n in names}
     started = started_by(guard_dir)
     # Each guard runs once per sweep: from the list, or from exactly one other guard.
-    # public-github-policy.sh used to re-run seven listed self-tests (root ADR-0207).
+    # public-github-policy.sh used to re-run seven listed self-tests.
     for script, parents in sorted(started.items()):
         callers = (["the guard list"] if script in listed else []) + parents
         if len(callers) > 1:

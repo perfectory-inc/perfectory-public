@@ -1,10 +1,10 @@
-//! The parcel lineage's carry walk (root ADR-0113 §6).
+//! The parcel lineage's carry walk.
 //!
 //! Ported once from `infra/lakehouse/spark/jobs/parcel_attribute_carry.py` (W81c): which earlier parcels a current
 //! parcel may take a value from, nearest first, and the path its screen names.
 //!
 //! The walk follows one link back at a time while the chain is a single line of the official 1:1
-//! relations (root ADR-0645 §5): a split, merge or any other relation, a parcel with more than one
+//! relations: a split, merge or any other relation, a parcel with more than one
 //! predecessor, a link not in effect, a cycle or more than `MAX_HOPS` stops it. It runs over the
 //! rows a walk from the asked sources reads (a few per source), not over the table.
 
@@ -20,14 +20,14 @@ pub const GRADES: [&str; 7] = [
     "needs_review",
     "pending",
 ];
-/// Grades a walk never crosses (root ADR-0113 §4).
+/// Grades a walk never crosses.
 pub const NOT_IN_EFFECT: [&str; 2] = ["needs_review", "pending"];
 /// The longest chain a walk follows.
 pub const MAX_HOPS: usize = 8;
 /// Relations that keep the parcel the same land: a code, register or number change. The walk crosses
-/// only these; splits, merges and developments make no lineage (root ADR-0645 §5).
+/// only these; splits, merges and developments make no lineage.
 ///
-/// The four official ones of root ADR-0645. The earlier rules' `jurisdiction_transfer` is gone: the
+/// The four official ones of the rules v3. The earlier rules' `jurisdiction_transfer` is gone: the
 /// lineage was rebuilt under the rules v3 alone (2026-12-15, no steward decision folded before or
 /// after it), so no group holds it.
 pub const IDENTITY_RELATIONS: [&str; 4] = [
