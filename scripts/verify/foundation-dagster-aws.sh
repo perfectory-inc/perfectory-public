@@ -7,6 +7,10 @@
 # review aid printed and added to the job summary; root ADR-0663 2026-12-18 revision). The default CI runner has no Dagster,
 # so those tests skip there ("requires dagster ..."); here the repository is mounted read-only and a test that still
 # skips for want of Dagster fails the run.
+#
+# DEFS_SAME=1 makes it the proof of a move (the repository layout overhaul, coordinator 2026-12-18): any definition,
+# code version or default status that differs from the base fails it, and so does a base that lists nothing. CI runs
+# this job on main only (a postsubmit job, root ADR-0661), so a move runs it before it lands, where Docker runs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
@@ -65,9 +69,19 @@ dg_run() {
     -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONUTF8=1 -e DAGSTER_DISABLE_TELEMETRY=1 -e HOME=/tmp \
     foundation-dagster-aws-tests:local sh -c "$1"
 }
-dg_run "cd /repo/$dagster_dir && dg check defs --use-active-venv && dg list defs --json >/out/head.json"
-if dg_run "cd /base/$dagster_dir && dg list defs --json >/out/base.json"; then
-  python3 scripts/ci/dagster_defs_diff.py "$work/out/base.json" "$work/out/head.json" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+# The code versions and default statuses dg does not list come from the head's script, run in each tree.
+listed="python /repo/scripts/ci/dagster_defs_diff.py list ."
+dg_run "cd /repo/$dagster_dir && dg check defs --use-active-venv && dg list defs --json >/out/head.json && $listed >/out/head-list.json"
+same=()
+if [ "${DEFS_SAME:-}" = 1 ]; then
+  same=(--same)
+fi
+if dg_run "cd /base/$dagster_dir && dg list defs --json >/out/base.json && $listed >/out/base-list.json"; then
+  python3 scripts/ci/dagster_defs_diff.py "${same[@]}" "$work/out/base.json" "$work/out/head.json" \
+    "$work/out/base-list.json" "$work/out/head-list.json" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+elif [ "${DEFS_SAME:-}" = 1 ]; then
+  echo "foundation-dagster-aws: the base ${base:0:10} lists no definitions; a move cannot be proven" >&2
+  exit 1
 else
   echo "foundation-dagster-aws: the base ${base:0:10} lists no definitions; no diff"
 fi
