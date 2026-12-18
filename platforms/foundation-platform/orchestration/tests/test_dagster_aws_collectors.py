@@ -321,6 +321,22 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(module.selected_tables_environment(lane, keys, set(keys[1:3])),
                          {f"{lane['env_prefix']}_SELECTED_TABLES": ",".join(".".join(key.path[1:]) for key in keys[1:3])})
 
+    def test_only_a_lane_whose_command_reads_the_selection_runs_some_of_its_tables(self):
+        # The contract's selects_tables_reason: a lane of tables that writes all of them each run is asked for all of
+        # them together, or a run asked for one would commit the others unrecorded (Dagster drops a subset's
+        # unselected results, in_selection) and their readers would never start.
+        module, collect_lane = load()
+        declaration, lanes = collect_lane.lakekeeper_declaration(), collect_lane.contract()["collect"]["lanes"]
+        alone = {job_id for job_id, lane in lanes.items() if collect_lane.started_by_inputs(lane)
+                 and module.subsets(lane, module.lane_keys(job_id, lane, declaration))
+                 and len(module.lane_keys(job_id, lane, declaration)) > 1}
+        self.assertIn("silver_refresh_hub_lane_family", alone)
+        self.assertNotIn("court_auction_silver", alone)
+        self.assertNotIn("industrial_land_sale_notice_silver", alone)
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == "court_auction_silver")
+        self.assertFalse(asset.can_subset)
+
     def test_a_run_that_wrote_materializes_and_passes_both_checks(self):
         result, _ = self.run_lane(lambda *a, **k: ran("changed", state_read="s", state_written="w"))
         self.assertTrue(result.success)
