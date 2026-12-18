@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-register-master-source-objects.json",
+        "platforms/foundation-platform/datasets/silver/building-register-master/hub-building-register-master-source-objects.json",
         "ADR-0357"
       ],
       "catalog": "lakekeeper"

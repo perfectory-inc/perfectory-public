@@ -5,11 +5,11 @@ use crate::hub_register_silver_export::{self, Layout};
 /// The 전기 lane's source contract, embedded once: the export reads its layout and the Silver
 /// refresh reads its release rules from these same bytes (root ADR-0169).
 pub const ELECTRICITY_CONTRACT_JSON: &str = include_str!(
-    "../../../../infra/lakehouse/contracts/hub-building-energy-monthly-electricity-source-objects.json"
+    "../../../../datasets/silver/building-energy-monthly-electricity/hub-building-energy-monthly-electricity-source-objects.json"
 );
 /// The 가스 lane's source contract, the same way.
 pub const GAS_CONTRACT_JSON: &str = include_str!(
-    "../../../../infra/lakehouse/contracts/hub-building-energy-monthly-gas-source-objects.json"
+    "../../../../datasets/silver/building-energy-monthly-gas/hub-building-energy-monthly-gas-source-objects.json"
 );
 
 pub(crate) fn electricity_layout() -> anyhow::Result<Layout> {

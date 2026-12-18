@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-maintenance-regular-inspection-history-source-objects.json",
+        "platforms/foundation-platform/datasets/silver/building-maintenance-regular-inspection-history/hub-building-maintenance-regular-inspection-history-source-objects.json",
         "ADR-0404",
         "ADR-0402"
       ],

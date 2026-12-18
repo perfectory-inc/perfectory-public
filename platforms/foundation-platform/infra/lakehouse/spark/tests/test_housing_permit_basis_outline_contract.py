@@ -11,7 +11,7 @@ sys.path.insert(0, str(SPARK / "jobs"))
 from platform_contracts import current_row_latest, load_lakehouse_contract
 
 TABLE = "silver.housing_permit_basis_outline"
-SOURCE = SPARK.parent / "contracts/hub-housing-permit-basis-outline-source-objects.json"
+SOURCE = SPARK.parents[2] / "datasets/silver/housing-permit-basis-outline/hub-housing-permit-basis-outline-source-objects.json"
 
 
 class HousingPermitBasisOutlineContractTest(unittest.TestCase):
