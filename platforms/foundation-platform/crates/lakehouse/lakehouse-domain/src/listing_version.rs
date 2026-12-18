@@ -53,7 +53,7 @@ pub const SILVER_LISTING_VERSION: LakehouseTableContract = LakehouseTableContrac
     sort_order: &["listing_id", "version"],
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &[
-        "(listing_id, version) unique",
+        "(listing_id, version, export_batch_id) unique; a reader takes each version's newest load",
         "listing_json is the version's whole document under its contract",
         "append_only",
     ],

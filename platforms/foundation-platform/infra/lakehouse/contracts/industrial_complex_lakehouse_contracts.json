@@ -6329,7 +6329,7 @@
       ],
       "write_distribution": "hash",
       "quality_gates": [
-        "(listing_id, version) unique",
+        "(listing_id, version, export_batch_id) unique; a reader takes each version's newest load",
         "listing_json is the version's whole document under its contract",
         "append_only"
       ],

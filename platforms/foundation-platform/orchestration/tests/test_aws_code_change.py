@@ -24,7 +24,6 @@ DECIDES = re.compile(r"\bcode_change::(?:owed|moved|whole|rebuild)\(|\.is_owed\(
 # them onto it (coordinator 2026-12-18: each group before 12-24, the January national run at the latest). It only
 # shrinks: a command that adopts the part leaves it, and the end is an empty table.
 PENDING = {
-    "run-listing-version-load": (1, "thread 4"),
     "run-gold-versions": (2, "thread 3"),  # unit official price, place link
     "load-industrial-complex-canonical": (1, "thread 3"),
     "load-real-estate-broker-lookup": (1, "thread 3"),

@@ -5,11 +5,15 @@
 //! versions `silver.listing_version` does not hold yet are appended once each, in one commit; a
 //! version the table holds under another event is refused, since both are append-only. Events stay in
 //! the outbox after the relay delivers them (nothing prunes it), so a run sees every version.
+//!
+//! A code change derives every version once more (root ADR-0120: a changed derivation appends the
+//! same source once more under its label): the event log is the one input `code_change::owed`
+//! judges, recorded under each code version once, and a reader takes each version's newest load.
 
 use std::{collections::BTreeMap, path::PathBuf, time::Instant};
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb::{params, Connection},
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
@@ -26,6 +30,8 @@ use crate::{
 
 /// The lane's settings (its contract `env_prefix`).
 const ENV: &str = "FOUNDATION_PLATFORM_LISTING_VERSION_LOAD";
+/// The input a code change derives once more, whole: the store's version events.
+const EVENT_LOG: &str = foundation_listing_api::VERSION_APPENDED;
 
 /// One appended version, as its outbox event carries it.
 #[derive(Debug, PartialEq, Eq)]
@@ -106,7 +112,8 @@ async fn events(pool: &sqlx::PgPool) -> anyhow::Result<Vec<Appended>> {
         .collect()
 }
 
-/// The versions the table holds at `snapshot`, each with the event it came from.
+/// The versions the table holds at `snapshot`, each with the event it came from (a version loaded
+/// again under a code change comes from the same event).
 fn held(
     connection: &Connection,
     snapshot: Option<i64>,
@@ -125,13 +132,15 @@ fn held(
     let mut held = BTreeMap::new();
     for row in rows {
         let (key, event): ((String, i64), String) = row?;
-        ensure!(
-            held.insert(key.clone(), event).is_none(),
-            "{} holds listing {} version {} twice",
-            SILVER_LISTING_VERSION.table_name,
-            key.0,
-            key.1
-        );
+        if let Some(other) = held.insert(key.clone(), event.clone()) {
+            ensure!(
+                other == event,
+                "{} holds listing {} version {} from events {other} and {event}",
+                SILVER_LISTING_VERSION.table_name,
+                key.0,
+                key.1
+            );
+        }
     }
     Ok(held)
 }
@@ -182,6 +191,7 @@ fn stage_rows(
 /// commit is refused.
 pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
+    let rebuild = code_change::rebuild()?;
     let work = PathBuf::from(settings::required(&format!("{ENV}_OUTPUT_DIR"))?);
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
@@ -194,10 +204,24 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let table = SILVER_LISTING_VERSION.table_name;
     let events = events(&pool).await?;
     let table_head = head(&catalog, table).await?;
-    let new = fresh(&held(stage.connection(), table_head)?, &events)?;
+    let mut new = fresh(&held(stage.connection(), table_head)?, &events)?;
     let batch = format!("listing-version-load-{}", Uuid::now_v7());
-    if !new.is_empty() {
+    let mut batches = vec![batch.clone()];
+    // shortcut: a code change with no events yet appends nothing and stays unsettled; the store has events.
+    let into = if rebuild.is_some() || !new.is_empty() {
         let (shape, recorded) = target(&catalog, &committer, table).await?;
+        if rebuild.is_some()
+            && code_change::owed(&recorded, std::iter::once(EVENT_LOG), rebuild.as_deref())
+        {
+            new = events.iter().collect();
+            batches.push(code_change::recorded_as(EVENT_LOG, rebuild.as_deref()));
+        }
+        Some((shape, recorded))
+    } else {
+        None
+    };
+    let rederived = batches.len() > 1;
+    if let (false, Some((shape, recorded))) = (new.is_empty(), &into) {
         stage_rows(
             stage.connection(),
             &new,
@@ -205,15 +229,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             chrono::Utc::now().timestamp(),
         )?;
         let file = stage.write(
-            &shape,
+            shape,
             "SELECT * FROM listing_append ORDER BY listing_id, version",
             &format!("silver-listing_version-{batch}"),
         )?;
-        commit(&committer, table, file, (&batch, &recorded, table_head)).await?;
+        commit(&committer, table, file, (&batches, recorded, table_head)).await?;
     }
     let summary = json!({
         "job": "run-listing-version-load", "engine": "duckdb", "batch": batch, "events": events.len(),
-        "appended": new.len(), "seconds": seconds(started),
+        "appended": new.len(), "rederived": rederived, "seconds": seconds(started),
     });
     println!("listing-version-load-summary-json {summary}");
     foundation_publisher_core::pipes::outcome(

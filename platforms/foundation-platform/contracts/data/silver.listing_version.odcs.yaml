@@ -75,7 +75,7 @@ schema:
         required: true
     quality:
       - type: "text"
-        description: "(listing_id, version) unique"
+        description: "(listing_id, version, export_batch_id) unique; a reader takes each version's newest load"
       - type: "text"
         description: "listing_json is the version's whole document under its contract"
       - type: "text"

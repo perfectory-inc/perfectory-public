@@ -328,13 +328,13 @@ pub(crate) async fn target(
     Ok((committer.table_shape(table).await?, recorded))
 }
 
-/// One append of the staged `file` to `table` as the batch `batch`, on the head `expected`. No
+/// One append of the staged `file` to `table`, recording `batches`, on the head `expected`. No
 /// `DuckDB` session is held across it: the session is not `Sync`.
 pub(crate) async fn commit(
     committer: &LakehouseDataCommitter,
     table: lakehouse_domain::TableName,
     file: StagedFile,
-    (batch, recorded, expected): (&str, &BTreeSet<String>, Option<i64>),
+    (batches, recorded, expected): (&[String], &BTreeSet<String>, Option<i64>),
 ) -> anyhow::Result<()> {
     // An events table keeps every row: each row of the file is read and kept, none replaced.
     let account = staged_account(
@@ -349,7 +349,7 @@ pub(crate) async fn commit(
                 table_name: table,
                 contract: contract(table.as_str())?,
                 files: &[file],
-                batch: &[batch.to_owned()],
+                batch: batches,
                 already_ingested: recorded,
                 summary: BTreeMap::new(),
                 account: &account,
@@ -478,7 +478,7 @@ async fn fold(
                     committer,
                     STALE_TABLE,
                     file,
-                    (&batch, &recorded, stale_head),
+                    (std::slice::from_ref(&batch), &recorded, stale_head),
                 )
                 .await?;
             }
@@ -510,7 +510,7 @@ async fn fold(
             committer,
             LEDGER_TABLE,
             file,
-            (&batch, &recorded, ledger_head),
+            (std::slice::from_ref(&batch), &recorded, ledger_head),
         )
         .await?;
         pinned

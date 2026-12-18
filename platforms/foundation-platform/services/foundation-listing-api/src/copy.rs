@@ -252,7 +252,7 @@ fn build(
         .prepare(&format!(
             "SELECT listing_json, CAST(place_id AS VARCHAR) FROM ({}) \
              ORDER BY CAST(listing_id AS VARCHAR) DESC",
-            crate::shown(&versions, "")
+            crate::shown(&newest_loads(&versions), "")
         ))
         .context("the listing copy did not build")?;
     let rows: Vec<(String, Option<String>)> = statement
@@ -374,6 +374,15 @@ fn points(
         .collect())
 }
 
+/// Each version's newest load of `versions`: a code change loads every version once more, under its
+/// own batch (root ADR-0120), and the newest load is the version.
+fn newest_loads(versions: &str) -> String {
+    format!(
+        "(SELECT * FROM {versions} QUALIFY row_number() OVER (PARTITION BY listing_id, version \
+         ORDER BY ingested_at_utc DESC, export_batch_id DESC) = 1)"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use foundation_publisher_silver::duckdb::Connection;
@@ -401,6 +410,27 @@ mod tests {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         assert_eq!(shown, [("a".to_owned(), 1), ("c".to_owned(), 3)]);
+        Ok(())
+    }
+
+    /// A version loaded again under a code change is read as its newest load only.
+    #[test]
+    fn a_version_loaded_again_reads_as_its_newest_load() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE versions AS SELECT * FROM (VALUES
+                ('a', 1, 'published', 'old', TIMESTAMPTZ '2099-01-01 00:00:00+00', 'b1'),
+                ('a', 1, 'published', 'new', TIMESTAMPTZ '2099-01-02 00:00:00+00', 'b2')
+            ) AS v(listing_id, version, status, place_id, ingested_at_utc, export_batch_id)",
+        )?;
+        let places = connection
+            .prepare(&format!(
+                "SELECT place_id FROM ({})",
+                crate::shown(&super::newest_loads("versions"), "")
+            ))?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(places, ["new"]);
         Ok(())
     }
 }
