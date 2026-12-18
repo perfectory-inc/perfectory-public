@@ -19,18 +19,18 @@ use super::*;
 const PRICE: &str = "vworldkr__land_individual_price";
 const ZONE: &str = "vworldkr__land_use_zone_code";
 
-const LAND_LANES: [Lane; 11] = [
-    Lane::LandCharacteristic,
-    Lane::LandForestLedger,
-    Lane::LandIndividualPrice,
-    Lane::LandOwnership,
-    Lane::LandRightRegistration,
-    Lane::LandTransferHistory,
-    Lane::LandUsePlan,
-    Lane::LandUseZoneArea,
-    Lane::LandUseZoneCode,
-    Lane::RealEstateBrokerOffice,
-    Lane::RealEstateBrokerMember,
+const LAND_LANES: [&str; 11] = [
+    "land-characteristic",
+    "land-forest-ledger",
+    "land-individual-price",
+    "land-ownership",
+    "land-right-registration",
+    "land-transfer-history",
+    "land-use-plan",
+    "land-use-zone-area",
+    "land-use-zone-code",
+    "real-estate-broker-office",
+    "real-estate-broker-member",
 ];
 
 fn rule() -> LandRule {
@@ -604,7 +604,7 @@ fn a_release_the_table_records_or_a_newer_one_is_unchanged() -> anyhow::Result<(
         Decision::Unchanged("newer_release_loaded")
     );
     let line = outcome_line(
-        Lane::LandIndividualPrice,
+        Lane::named("land-individual-price"),
         &newest.vintage,
         &Decision::Unchanged("already_loaded"),
         &newest.source_snapshot_id(&rule())?,
@@ -662,7 +662,7 @@ fn a_lane_takes_every_complete_release_oldest_first() -> anyhow::Result<()> {
 #[test]
 fn every_land_contract_is_a_land_lane_of_its_export() -> anyhow::Result<()> {
     let mut prefixes = std::collections::BTreeSet::new();
-    for lane in LAND_LANES {
+    for lane in LAND_LANES.map(Lane::named) {
         let contract = lane.contract()?;
         let rule = contract
             .land
@@ -700,20 +700,20 @@ fn every_land_contract_is_a_land_lane_of_its_export() -> anyhow::Result<()> {
 
 /// For each lane, a synthetic member it loads and siblings in its prefix it must not.
 fn members(lane: Lane) -> (&'static str, &'static [&'static str]) {
-    match lane {
-        Lane::LandCharacteristic => ("AL_D195_97_20991231.csv", &["AL_D194_97110_20991231.shp"]),
-        Lane::LandForestLedger => ("AL_D003_97_20991231.csv", &["CH_D003_97_20991231.csv"]),
-        Lane::LandIndividualPrice => ("AL_D151_97_20991231.csv", &["AL_D150_97_20991231.dbf"]),
-        Lane::LandOwnership => ("AL_D161_97_20991231.csv", &["AL_D160_97_20991231.dbf"]),
-        Lane::LandRightRegistration => ("AL_D006_97_20991231.csv", &["CH_D006_97_20991231.csv"]),
-        Lane::LandTransferHistory => ("AL_D157_97_20991231.csv", &["CH_D157_97_20991231.csv"]),
-        Lane::LandUsePlan => ("AL_D155_97_20991231.csv", &["AL_D154_97_20991231.shp"]),
-        Lane::LandUseZoneArea => ("AL_D032_00_20991231.shp", &["AL_D032_00_20991231.dbf"]),
-        Lane::RealEstateBrokerOffice => (
+    match lane.id() {
+        "land-characteristic" => ("AL_D195_97_20991231.csv", &["AL_D194_97110_20991231.shp"]),
+        "land-forest-ledger" => ("AL_D003_97_20991231.csv", &["CH_D003_97_20991231.csv"]),
+        "land-individual-price" => ("AL_D151_97_20991231.csv", &["AL_D150_97_20991231.dbf"]),
+        "land-ownership" => ("AL_D161_97_20991231.csv", &["AL_D160_97_20991231.dbf"]),
+        "land-right-registration" => ("AL_D006_97_20991231.csv", &["CH_D006_97_20991231.csv"]),
+        "land-transfer-history" => ("AL_D157_97_20991231.csv", &["CH_D157_97_20991231.csv"]),
+        "land-use-plan" => ("AL_D155_97_20991231.csv", &["AL_D154_97_20991231.shp"]),
+        "land-use-zone-area" => ("AL_D032_00_20991231.shp", &["AL_D032_00_20991231.dbf"]),
+        "real-estate-broker-office" => (
             "AL_D171_00_20991231.csv",
             &["AL_D172_00_20991231.csv", "AL_D170_00_20991231.shp"],
         ),
-        Lane::RealEstateBrokerMember => (
+        "real-estate-broker-member" => (
             "AL_D172_00_20991231.csv",
             &["AL_D171_00_20991231.csv", "AL_D170_00_20991231.shp"],
         ),
@@ -723,7 +723,7 @@ fn members(lane: Lane) -> (&'static str, &'static [&'static str]) {
 
 #[test]
 fn every_land_rule_reads_what_its_export_converts_and_nothing_beside_it() -> anyhow::Result<()> {
-    for lane in LAND_LANES {
+    for lane in LAND_LANES.map(Lane::named) {
         let contract = lane.contract()?;
         let rule = contract.land.as_ref().context("a land rule")?;
         let regex = rule.member_regex()?;
@@ -764,7 +764,7 @@ fn every_land_rule_reads_what_its_export_converts_and_nothing_beside_it() -> any
                 .any(|region| region == &captures["region"]));
             assert_eq!(&captures["vintage"], "20991231");
         } else {
-            assert_eq!(lane, Lane::LandUseZoneCode);
+            assert_eq!(lane, Lane::named("land-use-zone-code"));
         }
     }
     Ok(())
@@ -783,48 +783,48 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
     let refused: Vec<(Lane, Edit)> = vec![
         // hand-picked releases back in the contract
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["selected_vintage"] = "20991231".into()),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["objects"] = serde_json::json!([])),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["granularity_counts"] = serde_json::json!({"sido": 17})),
         ),
         (
-            Lane::LandUseZoneCode,
+            Lane::named("land-use-zone-code"),
             Box::new(|v| v["objects"] = serde_json::json!([])),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["silver_refresh"]["selected_vintage"] = "20991231".into()),
         ),
         // another table than the export writes
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| {
                 v["silver_refresh"]["export"] = "export-land-individual-price-silver-handoff".into()
             }),
         ),
         // a rule that cannot say the region or the vintage, or is not anchored
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| {
                 v["silver_refresh"]["member_name"] = r"^AL_D155_[0-9]{2}_[0-9]{8}\.csv$".into()
             }),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| {
                 v["silver_refresh"]["member_name"] =
                     r"AL_D155_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})".into()
             }),
         ),
         (
-            Lane::LandUseZoneCode,
+            Lane::named("land-use-zone-code"),
             Box::new(|v| {
                 v["silver_refresh"]["member_name"] = r"^(?P<region>LART)_LMISZONE\.csv$".into()
             }),
@@ -832,22 +832,22 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
         // completeness that is not 시도 from the code list or national 1: a hand-written 시도
         // count (17 stopped being true on 2026-07-01) or another list of regions
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["silver_refresh"]["completeness"]["count"] = 17.into()),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["silver_refresh"]["completeness"]["count"] = 16.into()),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| {
                 v["silver_refresh"]["completeness"]["regions_from"] =
                     "silver.administrative_boundary".into()
             }),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| {
                 if let Some(block) = v["silver_refresh"]["completeness"].as_object_mut() {
                     block.remove("regions_from");
@@ -855,31 +855,31 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
             }),
         ),
         (
-            Lane::LandUseZoneCode,
+            Lane::named("land-use-zone-code"),
             Box::new(|v| v["silver_refresh"]["completeness"]["count"] = 2.into()),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| {
                 v["silver_refresh"]["completeness"]["load_granularity"] = "sigungu".into()
             }),
         ),
         // hub fields, or another provider's source
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["silver_refresh"]["roles"] = serde_json::json!({"source": PRICE})),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["silver_refresh"]["source"] = "hubgokr__building_register_main".into()),
         ),
         // a handoff in a format its export does not write (gzip JSON Lines until W138)
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["handoff_suffix"] = ".jsonl.gz".into()),
         ),
         (
-            Lane::LandUsePlan,
+            Lane::named("land-use-plan"),
             Box::new(|v| v["handoff_prefix"] = "bronze/elsewhere".into()),
         ),
     ];
@@ -888,14 +888,17 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
         assert!(LaneContract::parse(lane, &text).is_err(), "accepted {text}");
     }
     // The unedited contracts parse, so each refusal above is its planted break.
-    for lane in [Lane::LandUsePlan, Lane::LandUseZoneCode] {
+    for lane in [
+        Lane::named("land-use-plan"),
+        Lane::named("land-use-zone-code"),
+    ] {
         LaneContract::parse(lane, &planted(lane, |_| {})?)?;
     }
     // A hub lane may not carry land fields.
-    let text = planted(Lane::Titles, |v| {
+    let text = planted(Lane::named("building-register-titles"), |v| {
         v["silver_refresh"]["source"] = PRICE.into()
     })?;
-    assert!(LaneContract::parse(Lane::Titles, &text).is_err());
+    assert!(LaneContract::parse(Lane::named("building-register-titles"), &text).is_err());
     Ok(())
 }
 
@@ -903,7 +906,7 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
 
 #[test]
 fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::Result<()> {
-    let contract = Lane::LandIndividualPrice.contract()?;
+    let contract = Lane::named("land-individual-price").contract()?;
     let rule = contract.land.clone().context("a land rule")?;
     let object = ledger(PRICE, "SYNTHETIC-01", 1, None)?;
     let handoff = rule.handoff_key("20991231", &object)?;
@@ -1026,7 +1029,7 @@ fn a_land_run_takes_the_step_dagster_names() -> anyhow::Result<()> {
 
 #[test]
 fn the_editions_line_changes_only_while_the_table_lacks_an_edition() {
-    let lane = LAND_LANES[0];
+    let lane = Lane::named(LAND_LANES[0]);
     let owed = super::editions_line(lane, &["20990101", "20990201"]);
     assert!(owed.contains(" outcome=changed ") && owed.ends_with(" editions=20990101,20990201"));
     let none = super::editions_line(lane, &[]);
@@ -1068,7 +1071,7 @@ fn every_land_lane_on_aws_runs_by_edition() -> anyhow::Result<()> {
 
 #[test]
 fn the_land_lanes_never_compare_their_key_or_load_columns() -> anyhow::Result<()> {
-    for lane in LAND_LANES {
+    for lane in LAND_LANES.map(Lane::named) {
         let contract = lane.contract()?;
         let latest =
             lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&contract.table)
@@ -1100,17 +1103,26 @@ fn a_compare_the_table_cannot_answer_is_refused() -> anyhow::Result<()> {
     let refused = [
         // the key, a column the table lacks, nothing
         (
-            Lane::LandTransferHistory,
+            Lane::named("land-transfer-history"),
             compare(serde_json::json!(["pnu"])),
         ),
         (
-            Lane::LandTransferHistory,
+            Lane::named("land-transfer-history"),
             compare(serde_json::json!(["no_such_column"])),
         ),
-        (Lane::LandTransferHistory, compare(serde_json::json!([]))),
+        (
+            Lane::named("land-transfer-history"),
+            compare(serde_json::json!([])),
+        ),
         // the key, on another lane, and a compare with no bucket width
-        (Lane::LandUsePlan, compare(serde_json::json!(["pnu"]))),
-        (Lane::Titles, compare(serde_json::json!(["pnu"]))),
+        (
+            Lane::named("land-use-plan"),
+            compare(serde_json::json!(["pnu"])),
+        ),
+        (
+            Lane::named("building-register-titles"),
+            compare(serde_json::json!(["pnu"])),
+        ),
     ];
     for (lane, edit) in refused {
         let text = planted(lane, edit)?;
@@ -1123,7 +1135,7 @@ fn a_compare_the_table_cannot_answer_is_refused() -> anyhow::Result<()> {
 fn a_geometry_tolerance_is_measured_bounded_and_over_the_tables_geometry() -> anyhow::Result<()> {
     // The zone lane tolerates a provider's few-centimetre re-projection; no other lane does.
     for lane in Lane::all() {
-        let expected = (lane == Lane::LandUseZoneArea)
+        let expected = (lane == Lane::named("land-use-zone-area"))
             .then(|| "geometry_wkb,geometry_checksum_sha256,0.1".to_owned());
         assert_eq!(
             lane.contract()?.compare_geometry_tolerance,
@@ -1149,18 +1161,19 @@ fn a_geometry_tolerance_is_measured_bounded_and_over_the_tables_geometry() -> an
         |t| t["unknown"] = true.into(),
     ];
     for edit in refused {
-        let text = planted(Lane::LandUseZoneArea, tolerance(edit))?;
+        let text = planted(Lane::named("land-use-zone-area"), tolerance(edit))?;
         assert!(
-            LaneContract::parse(Lane::LandUseZoneArea, &text).is_err(),
+            LaneContract::parse(Lane::named("land-use-zone-area"), &text).is_err(),
             "accepted {text}"
         );
     }
     let at_most_one = planted(
-        Lane::LandUseZoneArea,
+        Lane::named("land-use-zone-area"),
         tolerance(|t| t["metres"] = 1.0.into()),
     )?;
     assert_eq!(
-        LaneContract::parse(Lane::LandUseZoneArea, &at_most_one)?.compare_geometry_tolerance,
+        LaneContract::parse(Lane::named("land-use-zone-area"), &at_most_one)?
+            .compare_geometry_tolerance,
         Some("geometry_wkb,geometry_checksum_sha256,1".to_owned())
     );
     Ok(())
