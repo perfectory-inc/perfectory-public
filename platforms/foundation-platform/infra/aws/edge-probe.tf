@@ -1,15 +1,17 @@
 # The edge probe from outside Cloudflare (root ADR-0327; contract edge_probe, coordinator 2026-12-18): an EventBridge
 # Scheduler schedule starts a Lambda that reads every by-PNU Worker on its production hostname as a user does
 # (edge-probe/handler.py around the unchanged scripts/ops/by-pnu-edge-probe.py), with each lane's newest gate sample
-# read through the credential vendor's by-pnu-smoke alias (collect.tf, read-only on control/by-pnu-gate-sample/).
+# read through the credential vendor's by-pnu-smoke alias (collect.tf, read-only on control/by-pnu-gate-sample/), and
+# one tile of each current map release on the tile gateway's public host (the tile lane).
 # It puts one metric a lane and the lanes it probed; the alarms below judge each change and tell the alarm topic,
 # which Chatbot carries to Slack (the OK through the account's one OK rule, contract alarms.ok_reason). No key or webhook is stored, and nothing remembers a verdict but CloudWatch.
 locals {
   edge_probe = local.contract.edge_probe
   # The lanes the probe reads: every by-PNU Worker the Workers deploy lists, as the probe script reads them.
-  edge_probe_lanes = toset([for worker in jsondecode(file("${path.module}/../../config/worker-deploys.contract.json")).workers :
-  worker.smoke.lane if worker.smoke.kind == "by-pnu"])
-  edge_probe_name = "${local.project}-edge-probe"
+  edge_probe_lanes = toset(concat([for worker in jsondecode(file("${path.module}/../../config/worker-deploys.contract.json")).workers :
+  worker.smoke.lane if worker.smoke.kind == "by-pnu"], [local.edge_probe_tile_lane]))
+  edge_probe_tile_lane = "tiles"
+  edge_probe_name      = "${local.project}-edge-probe"
 }
 
 data "archive_file" "edge_probe" {
@@ -22,7 +24,7 @@ data "archive_file" "edge_probe" {
   # The probe and what it reads, at the paths it reads them from (its PLATFORM is the package's root).
   dynamic "source" {
     for_each = toset(["scripts/ops/by-pnu-edge-probe.py", "config/r2-connections.contract.json", "config/worker-deploys.contract.json",
-    "infra/lakehouse/contracts/data-go-kr-onbid.contract.json"])
+    "infra/lakehouse/contracts/data-go-kr-onbid.contract.json", "config/load-test.contract.json", "config/cdn-front-door.contract.json"])
     content {
       filename = source.key
       content  = file("${path.module}/../../${source.key}")
@@ -69,7 +71,7 @@ resource "aws_iam_role_policy" "edge_probe" {
 
 resource "aws_lambda_function" "edge_probe" {
   function_name    = local.edge_probe_name
-  description      = "Reads every by-PNU Worker on its production hostname as a user does (root ADR-0327)."
+  description      = "Reads every by-PNU Worker and the current map tiles on their production hostnames as a user does (root ADR-0327)."
   role             = aws_iam_role.edge_probe.arn
   runtime          = "python3.14"
   architectures    = ["arm64"]
@@ -82,6 +84,7 @@ resource "aws_lambda_function" "edge_probe" {
     variables = {
       VEND_FUNCTION    = "${aws_lambda_function.r2_vend.function_name}:${aws_lambda_alias.by_pnu_smoke.name}"
       METRIC_NAMESPACE = local.edge_probe.namespace
+      TILE_LANE        = local.edge_probe_tile_lane
     }
   }
   logging_config {
@@ -145,12 +148,12 @@ resource "aws_scheduler_schedule" "edge_probe" {
   depends_on = [aws_iam_role_policy.edge_probe_schedule]
 }
 
-# A lane that failed its reads. No data (the lane not cut over, or the probe not run) leaves it as it was: the
+# A lane that failed its reads. No data (a by-PNU lane not cut over, or the probe not run) leaves it as it was: the
 # heartbeat below says when the probe itself stopped.
 resource "aws_cloudwatch_metric_alarm" "edge_probe_lane" {
   for_each            = local.edge_probe_lanes
   alarm_name          = "${local.edge_probe_name}-${each.key}"
-  alarm_description   = "The by-PNU edge of lane ${each.key} failed the edge probe (root ADR-0327): its documents or media are not served as a user reads them. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
+  alarm_description   = "The edge lane ${each.key} failed the edge probe (root ADR-0327): it is not served as a user reads it. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
   namespace           = local.edge_probe.namespace
   metric_name         = "LaneFailed"
   dimensions          = { Lane = each.key }
@@ -163,11 +166,11 @@ resource "aws_cloudwatch_metric_alarm" "edge_probe_lane" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
-# The probe ran and read at least one lane in each of the last heartbeat_periods periods; a run that failed, or that
-# found no gate sample at all, puts nothing.
+# The probe ran in each of the last heartbeat_periods periods (the tile lane is read on every run); a run that failed
+# puts nothing.
 resource "aws_cloudwatch_metric_alarm" "edge_probe_silent" {
   alarm_name          = "${local.edge_probe_name}-silent"
-  alarm_description   = "The edge probe read no by-PNU lane for ${local.edge_probe.heartbeat_periods} runs: it fails, or no lane has a gate sample. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
+  alarm_description   = "The edge probe read no lane for ${local.edge_probe.heartbeat_periods} runs: it fails or does not run. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
   namespace           = local.edge_probe.namespace
   metric_name         = "LanesProbed"
   statistic           = "Maximum"

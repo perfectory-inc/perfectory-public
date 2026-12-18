@@ -3,14 +3,18 @@
 Each run takes the newest gate sample of every cut-over by-PNU lane through the credential vendor's read-only alias
 (the one the Worker deploy's smoke reads them through), reads every by-PNU Worker on its production hostname with the
 unchanged scripts/ops/by-pnu-edge-probe.py (GET twice, as a user reads), and puts one metric per lane (1 failed, 0
-passed) and the number of lanes probed. CloudWatch alarms judge the change and tell the alarm topic: no state is kept
-here, and no PNU leaves this function (the metrics name lanes).
+passed) and the number of lanes probed. One more lane, TILE_LANE, reads the map's current tiles on the tile gateway's
+public host as the web app does: the runtime manifest from the page that serves it, then one tile of every publication
+unit's active release, at its layer's lowest tile zoom under the middle of the load test's sampling box (a sampling
+input, not a place), each held to 200, the gateway's content type and a body. CloudWatch alarms judge the change and
+tell the alarm topic: no state is kept here, and no PNU leaves this function (the metrics name lanes).
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import tempfile
@@ -81,6 +85,44 @@ def probe_lanes(probe, samples: dict[str, str]) -> dict[str, list[str]]:
     return results
 
 
+def tile_of(lon: float, lat: float, z: int) -> tuple[int, int]:
+    """The web-mercator tile under a point (the load test's tileOf)."""
+
+    scale = 2 ** z
+    return int((lon + 180) / 360 * scale), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * scale)
+
+
+def probe_tiles(probe) -> list[str]:
+    """The tile lane's failures: the hosts, the manifest's place and the box come from the contracts the load test reads."""
+
+    contract = probe.load(probe.CONTRACT)
+    load = probe.load(probe.PLATFORM / "config/load-test.contract.json")
+    door = probe.load(probe.PLATFORM / "config/cdn-front-door.contract.json")["doors"][load["tile_manifest"]["door"]]
+    gateway = contract["vector_tile_gateway"]
+    page = probe.Probe(contract, f"https://{door['public_hostname']}")
+    tiles = probe.Probe(contract, f"https://{gateway['public_hostname']}")
+    status, _, body = page.get(load["tile_manifest"]["path"])
+    try:
+        units = json.loads(body)["publication_units"] if status == 200 else None
+    except (ValueError, KeyError):
+        units = None
+    if not units:
+        tiles.fail(f"the runtime manifest answered {status or body.decode(errors='replace')} without publication units")
+        return tiles.failures
+    relay = f"https://{door['public_hostname']}{load['tile_manifest']['relay_prefix']}"
+    west, south, east, north = load["sampling"]["bbox"]
+    for name, unit in sorted(units.items()):
+        template = unit["source"]["tiles_url_template"]
+        if not template.startswith(f"{relay}/"):
+            tiles.fail(f"unit {name}'s tiles are not behind the relay {relay}: {template}")
+            continue
+        z = next(iter(unit["layers"].values()))["tile_min_zoom"]
+        x, y = tile_of((west + east) / 2, (south + north) / 2, z)
+        path = template.removeprefix(relay).replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
+        tiles.hold(path, gateway["content_type"], lambda answer: None if answer[2] else "an empty body")
+    return tiles.failures
+
+
 def put_metrics(results: dict[str, list[str]], cloudwatch=None) -> None:
     namespace = os.environ["METRIC_NAMESPACE"]
     data = [{"MetricName": "LaneFailed", "Dimensions": [{"Name": "Lane", "Value": lane}], "Value": 1.0 if failures else 0.0}
@@ -94,6 +136,7 @@ def handler(event, context):
     with tempfile.TemporaryDirectory(prefix="edge-probe-") as directory:
         samples = fetch_samples(context.aws_request_id, pathlib.Path(directory))
         results = probe_lanes(probe, samples)
+    results[os.environ["TILE_LANE"]] = probe_tiles(probe)
     put_metrics(results)
     for lane, failures in sorted(results.items()):
         print(json.dumps({"lane": lane, "failed": bool(failures), "failures": len(failures)}), flush=True)
