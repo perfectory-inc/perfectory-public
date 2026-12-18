@@ -140,10 +140,16 @@ def rows_verdict(now, previous, renumbered, account=None, prop=None):
     """(passed, findings) of the rows per group `now` against `previous` (None at the first evaluation): a group that
     lost more rows than the gate admits fails. A 시도 that is gone now and that the code change table moved to one new
     one (`renumbered`) counts under the new one. With `account` (a Lakekeeper table's load, from the Dagster
-    instance), every group is also held to it exactly (`account_verdict`)."""
+    instance), every group is also held to it exactly (`account_verdict`), from the second evaluation on, or from the
+    first when the load replaced the whole table or started from an empty one (its rows before are then none)."""
     findings = {"rows": sum(now.values()), "groups": len(now), "rows_by_group": json.dumps(now, sort_keys=True)}
     held = True
-    if account is not None:
+    if account is not None and previous is None and not (account.get("whole") or account.get("from_empty")):
+        # The rows before the load are the previous evaluation's: at the first one they are unknown, and this one is
+        # the baseline the next load is held to (2026-12-18: silver.industrial_complex, first judged after a load that
+        # replaced 1,436 of 1,442 rows, failed every 시도 against a before of nothing).
+        findings["account_not_held"] = "first evaluation: no rows before the load to hold its account to"
+    elif account is not None:
         held, found = account_verdict(now, renumber(previous, now, renumbered), account, prop)
         findings.update(found)
     if not previous:

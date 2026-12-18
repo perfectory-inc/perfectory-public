@@ -139,6 +139,11 @@ class TheTableChecks(unittest.TestCase):
         found, _ = self.run_checks(before, [ROWS], previous, account={})
         self.assertTrue(found["contract_rows_by_sido"][0])
 
+        found, _ = self.run_checks(after, [ROWS], None, account=account)
+        passed, _, metadata = found["contract_rows_by_sido"]
+        self.assertTrue(passed, "a first evaluation has no rows before the load: it is the baseline")
+        self.assertIn("first evaluation", metadata["account_not_held"])
+
         other = {**account, "property": "pnu"}
         found, _ = self.run_checks(after, [ROWS], previous, account=other)
         self.assertIn("the table's 시도 is 'sido_code'", found["contract_rows_by_sido"][2]["unexplained"])
