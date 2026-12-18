@@ -496,8 +496,17 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         params = sent[-1]["variables"]["params"]
         self.assertEqual(params["runConfigData"], {})
         self.assertIn({"key": prod_check.PARTITION_TAG, "value": "28"}, params["executionMetadata"]["tags"])
+        self.assertNotIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
         self.assertEqual(self.launch({"lane": "lineage_stewardship", "reason": "national"}, platform=platform)[0],
                          prod_check.REFUSED)
+        # An approved cost bounds a partition's run as it does a whole lane's.
+        platform["checks"]["launch"]["lanes"]["lineage_stewardship"] = {"scope": "partition", "max_cost_usd": 0.1,
+                                                                         "approved": "one 시도"}
+        _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "28", "reason": "shadow"}, platform=platform)
+        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+        self.assertEqual(tags["dagster/max_retries"], "0")
+        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.whole_run_seconds(
+            "lineage_stewardship", platform["checks"]["launch"]["lanes"]["lineage_stewardship"], platform)))
 
     def test_launch_run_refuses_a_national_run_an_unlisted_lane_and_a_second_run(self):
         for args in ({"lane": "lineage_stewardship", "reason": "x"},
@@ -589,7 +598,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             if entry["scope"] == "partition":
                 # A versions build that commits a 시도 at a time (sido_partitions.partitioned; no Dagster here).
                 self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], "run-gold-versions", lane)
-            if entry["scope"] == "whole":
+            if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertEqual(set(entry), {"scope", "max_cost_usd", "approved"}, lane)
                 self.assertGreater(entry["max_cost_usd"], 0, lane)
                 self.assertTrue(entry["approved"].strip(), lane)

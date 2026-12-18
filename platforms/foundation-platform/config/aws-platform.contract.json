@@ -3124,6 +3124,7 @@
       "lanes": {
         "lineage_stewardship": { "scope": "sido" },
         "gold_place_link_versions_build": { "scope": "sido" },
+        "gold_parcel_zoning_versions_build": { "scope": "partition", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-18: one 시도 partition's shadow run (인천 28, thread 3) under the new code, at most 0.10 USD (xlarge, about 28 minutes)" },
         "search_name_index_sync": { "scope": "sido" },
         "legal_dong_code_current": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the current 법정동 code table's first fill (thread 3), under 0.01 USD" },
         "silver_refresh_real_estate_broker_member": { "scope": "whole", "max_cost_usd": 0.08, "approved": "coordinator 2026-12-18: one refresh (thread 3), about 0.04 USD; the ceiling is twice that" },
