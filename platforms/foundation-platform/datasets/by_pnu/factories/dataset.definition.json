@@ -58,7 +58,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/definitions/parcel-factories.definition.json",
+        "platforms/foundation-platform/datasets/by_pnu/factories/dataset.definition.json",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
