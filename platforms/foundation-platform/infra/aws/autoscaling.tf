@@ -55,3 +55,33 @@ resource "aws_appautoscaling_policy" "service_cpu" {
     }
   }
 }
+
+# The staff task runs on the contract's schedule (staff.service.schedule): one task while staff work, none otherwise.
+# Scheduled actions on the service's own target, no policy: Application Auto Scaling moves the desired count into the
+# bounds each action sets.
+resource "aws_appautoscaling_target" "staff" {
+  service_namespace  = "ecs"
+  scalable_dimension = "ecs:service:DesiredCount"
+  resource_id        = "service/${aws_ecs_cluster.platform.name}/${local.staff_service.name}"
+  min_capacity       = 0
+  max_capacity       = 1
+  depends_on         = [aws_ecs_service.staff]
+  lifecycle {
+    enabled = local.staff_runs
+  }
+}
+
+resource "aws_appautoscaling_scheduled_action" "staff" {
+  for_each           = local.staff_runs ? { open = 1, close = 0 } : {}
+  name               = "${local.staff_service.name}-${each.key}"
+  service_namespace  = "ecs"
+  scalable_dimension = "ecs:service:DesiredCount"
+  resource_id        = "service/${aws_ecs_cluster.platform.name}/${local.staff_service.name}"
+  schedule           = local.staff_service.schedule[each.key]
+  timezone           = local.staff_service.schedule.timezone
+  scalable_target_action {
+    min_capacity = each.value
+    max_capacity = each.value
+  }
+  depends_on = [aws_appautoscaling_target.staff]
+}

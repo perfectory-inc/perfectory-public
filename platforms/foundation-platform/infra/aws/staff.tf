@@ -300,5 +300,7 @@ resource "aws_ecs_service" "staff" {
 
   lifecycle {
     enabled = local.staff_runs
+    # Its schedule sets the count (autoscaling.tf aws_appautoscaling_scheduled_action.staff).
+    ignore_changes = [desired_count]
   }
 }

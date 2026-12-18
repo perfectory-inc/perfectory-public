@@ -38,8 +38,8 @@ class CountFollowsTheLoad(unittest.TestCase):
 
     def test_the_launch_checklist_names_only_what_launch_still_changes(self):
         launch = {path: wanted for path, wanted in CONTRACT["at_launch"].items() if path != "reason"}
-        self.assertEqual(launch, {"identity.service.scaling.min_tasks": 2, "identity.service.size.cpu": 256, "database.multi_az": True},
-                         "the sign-in survives a task or a zone from launch, on smaller copies; the database fails over")
+        self.assertEqual(launch, {"identity.service.scaling.min_tasks": 2, "database.multi_az": True},
+                         "the sign-in survives a task or a zone from launch; the database fails over")
         for path, wanted in launch.items():
             current = CONTRACT
             for part in path.split("."):
@@ -74,6 +74,24 @@ class CountFollowsTheLoad(unittest.TestCase):
         for address in ("aws_ecs_service.identity", "aws_ecs_service.dagster"):
             [lifecycle] = body(address)["lifecycle"]
             self.assertEqual(lifecycle["ignore_changes"], ["${desired_count}"], address)
+
+    def test_the_staff_task_runs_on_its_schedule_alone(self):
+        # One task while staff work, none otherwise: two scheduled actions, no policy.
+        schedule = CONTRACT["staff"]["service"]["schedule"]
+        self.assertEqual(set(schedule), {"timezone", "open", "close"})
+        for key in ("open", "close"):
+            self.assertRegex(schedule[key], r"^cron\(.+\)$")
+        target = body("aws_appautoscaling_target.staff")
+        self.assertEqual((target["min_capacity"], target["max_capacity"]), (0, 1))
+        self.assertEqual(target["lifecycle"][0]["enabled"], "${local.staff_runs}")
+        action = body("aws_appautoscaling_scheduled_action.staff")
+        self.assertEqual(action["for_each"], "${local.staff_runs ? { open = 1, close = 0 } : {}}")
+        self.assertEqual(action["schedule"], "${local.staff_service.schedule[each.key]}")
+        self.assertEqual(action["timezone"], "${local.staff_service.schedule.timezone}")
+        self.assertEqual(action["scalable_target_action"], [{"min_capacity": "${each.value}", "max_capacity": "${each.value}"}])
+        self.assertEqual(target["resource_id"], action["resource_id"])
+        [lifecycle] = body("aws_ecs_service.staff")["lifecycle"]
+        self.assertEqual(lifecycle["ignore_changes"], ["${desired_count}"])
 
 
 class EachServiceNamesItsCapacity(unittest.TestCase):
