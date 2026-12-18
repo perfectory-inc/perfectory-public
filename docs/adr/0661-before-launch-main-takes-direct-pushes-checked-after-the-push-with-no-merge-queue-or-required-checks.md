@@ -67,3 +67,9 @@ Foundation CI 의 Rust 잡은 러너 둘로 나눈다(사장 12-18 CI 속도). `
 툴체인), `test` 는 Rust 시험이다. 나누는 값은 `XTASK_CARGO_STEP` 하나이고 xtask 가 엄격히 읽으며, 한쪽만 도는 워크플로는 xtask 시험이
 막는다. 전 크레이트를 고른 같은 변경에서 한 잡 632초가 둘 중 느린 쪽 459초가 됐다. 대가는 Rust push 마다 러너 잡 하나다. 착지 뒤 24시간의
 러너 대기 p50·p90 과 모든 가지의 끝 시각을 착지 전 24시간과 한 번 비교해 어느 쪽이든 늘었으면 되돌린다.
+
+## 덧붙임 2026-12-18: merge_group 처리 삭제
+
+워크플로의 `merge_group` 트리거와 스크립트의 머지 큐 분기는 지웠다(b12c350317). 출시 뒤 머지 큐를 다시 켜면 이 ADR 을 대체하는 ADR 과
+함께 새로 붙인다(트리거 한 줄과 범위 판정). GitHub 룰셋의 `gh-readonly-queue` 제외(`tools/github/non-main-branch-firewall.json`)는
+살아 있는 룰셋의 선언이라 관리자 적용과 함께 뺀다.
