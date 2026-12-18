@@ -5,7 +5,7 @@ use duckdb::Connection;
 
 use super::*;
 
-/// (id, code, checksum) of the current official boundaries.
+/// (id, code, checksum) of the current official boundaries, each of no known level.
 type Complex<'a> = (&'a str, &'a str, &'a str);
 /// (`change_seq`, `feature_id`, op, properties, checksum, base checksum).
 type Edit<'a> = (i64, &'a str, &'a str, &'a str, &'a str, &'a str);
@@ -39,8 +39,9 @@ fn loaded(complexes: &[Complex<'_>], edits: &[Edit<'_>]) -> anyhow::Result<Conne
     connection.execute_batch(&format!(
         "CREATE TABLE complex_source (complex_id VARCHAR, official_complex_code VARCHAR, \
            geometry_wkb BLOB, geometry_srid INTEGER, geometry_checksum_sha256 VARCHAR, \
-           source_snapshot_id VARCHAR); \
-         INSERT INTO complex_source VALUES {source}; \
+           source_snapshot_id VARCHAR, hierarchy_level INTEGER); \
+         INSERT INTO complex_source (complex_id, official_complex_code, geometry_wkb, geometry_srid, \
+           geometry_checksum_sha256, source_snapshot_id) VALUES {source}; \
          CREATE VIEW fold_source AS SELECT complex_id AS feature_id, geometry_checksum_sha256 \
            FROM complex_source; \
          CREATE TABLE edit_ledger (change_seq BIGINT, feature_id VARCHAR, op VARCHAR, geometry_wkb BLOB, \
@@ -149,6 +150,31 @@ fn an_edit_that_gives_two_complexes_one_code_is_refused() -> anyhow::Result<()> 
     )?;
     build(&connection, 11, "2099-01-02T03:04:05Z")?;
     assert_eq!(breaches(&connection)?, vec!["complex_code_served_twice"]);
+    Ok(())
+}
+
+#[test]
+fn a_part_is_not_tiled_over_its_complex_nor_by_an_edit() -> anyhow::Result<()> {
+    let connection = loaded(
+        &COMPLEXES,
+        &[(
+            1,
+            "c2",
+            "upsert",
+            r#"{"official_complex_code":"K-2"}"#,
+            "'dd'",
+            "'bb'",
+        )],
+    )?;
+    connection.execute_batch(
+        "UPDATE complex_source SET hierarchy_level = 0 WHERE complex_id = 'c1'; \
+         UPDATE complex_source SET hierarchy_level = 1 WHERE complex_id = 'c2';",
+    )?;
+    assert_eq!(build(&connection, 11, "2099-01-02T03:04:05Z")?, 1);
+    assert_eq!(
+        served(&connection)?,
+        vec![("c1".to_owned(), "K-1".to_owned(), "source".to_owned())]
+    );
     Ok(())
 }
 
