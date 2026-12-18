@@ -578,10 +578,24 @@ fn root_tile_contract_inputs_trigger_their_authoritative_ci_lanes() {
         .expect("gongzzang-frontend.yml is a scoped workflow");
 
     // Foundation CI is a scoped workflow too (root ADR-0313): its inputs are in the contract, and a
-    // change to the contract itself reruns every scoped workflow.
-    let foundation_inputs = change_scope["workflows"]["foundation-ci.yml"]["paths"]
+    // change to the contract itself reruns every scoped workflow. An `@<workflow>` item stands for
+    // that workflow's paths (scripts/ci/change_scope.py expand_references, one level).
+    let workflows = &change_scope["workflows"];
+    let foundation_inputs: Vec<&serde_json::Value> = workflows["foundation-ci.yml"]["paths"]
         .as_array()
-        .expect("foundation-ci.yml is a scoped workflow");
+        .expect("foundation-ci.yml is a scoped workflow")
+        .iter()
+        .flat_map(
+            |item| match item.as_str().and_then(|s| s.strip_prefix('@')) {
+                Some(name) => workflows[name]["paths"]
+                    .as_array()
+                    .expect("an `@` item names a scoped workflow")
+                    .iter()
+                    .collect(),
+                None => vec![item],
+            },
+        )
+        .collect();
     for (input, why) in [
         ("scripts/tiles/**", "tile proof/config inputs"),
         (
@@ -590,7 +604,7 @@ fn root_tile_contract_inputs_trigger_their_authoritative_ci_lanes() {
         ),
     ] {
         assert!(
-            foundation_inputs.iter().any(|glob| glob == input),
+            foundation_inputs.iter().any(|glob| *glob == input),
             "Foundation CI must take {why} ({input}) as an input"
         );
     }
