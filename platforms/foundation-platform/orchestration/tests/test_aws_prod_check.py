@@ -438,7 +438,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertIn(action, field.lower().replace("stoprunning", "stop"))
             self.assertIn(kind, field.lower())
 
-    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None):
+    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2"):
         sent = []
 
         def urlopen(request, timeout):
@@ -450,7 +450,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             if payload["query"] == prod_check.JOBS_QUERY:
                 nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
                           "jobs": [{"name": name, "runTags": [{"key": "ecs/task_overrides", "value": f"role of {name}"}] if tagged else []}
-                                   for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job")]}
+                                   for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job")],
+                          "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
+                                         {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
                 return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": nodes}}}).encode())
             return Answer(json.dumps({"data": {"launchRun": answer or {"__typename": "LaunchRunSuccess", "run": {
@@ -534,7 +536,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_launch_run_runs_an_approved_whole_lane_once_a_day_within_its_cost(self):
         code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "first fill", "approved": True})
         self.assertEqual(code, 0)
-        going, today, _, launch = sent
+        going, _, today, launch = sent
         self.assertEqual(today["variables"]["filter"], {"pipelineName": "legal_dong_code_current_job",
                                                         "tags": [prod_check.LAUNCHED_BY], "updatedAfter": 1_000_000.0 - 86400})
         self.assertEqual(today["variables"]["limit"], 5)
@@ -545,12 +547,24 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertNotIn(prod_check.PARTITION_TAG, tags)
         self.assertEqual(launch["variables"]["params"]["runConfigData"], {})
         self.assertEqual(tags["perfectory-platform/approved-national"], "first fill")
-        code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"},
-                                        today=[{"runId": "r7", "jobName": "legal_dong_code_current_job", "status": "SUCCESS",
-                                                "startTime": 1.0, "endTime": 2.0, "tags": []}])
+        self.assertEqual(tags[prod_check.CODE_VERSION_TAG], "v2", "the job's own assets' version, not another job's")
+        succeeded_under = [{"runId": "r7", "jobName": "legal_dong_code_current_job", "status": "SUCCESS",
+                            "startTime": 1.0, "endTime": 2.0, "tags": [{"key": prod_check.CODE_VERSION_TAG, "value": "v2"}]}]
+        code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"}, today=succeeded_under)
         self.assertEqual(code, prod_check.REFUSED)
         self.assertIn("r7", lines[-1]["refused"])
         self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        # Coordinator 2026-12-18: the day limits a version's repeat runs, never the build of a new version; a run that
+        # names no version (launched before the tag) is no run of this one.
+        for earlier in ("v1", None):
+            run = dict(succeeded_under[0], tags=[] if earlier is None else [{"key": prod_check.CODE_VERSION_TAG, "value": earlier}])
+            code, _, sent = self.launch({"lane": "legal_dong_code_current", "reason": "new code"}, today=[run])
+            self.assertEqual(code, 0, earlier)
+            self.assertIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        # A job whose assets carry no code version spends its day on any run that succeeded.
+        code, _, _ = self.launch({"lane": "legal_dong_code_current", "reason": "again"}, version=None,
+                                 today=[dict(succeeded_under[0], tags=[])])
+        self.assertEqual(code, prod_check.REFUSED)
 
     def test_a_failed_whole_run_is_retried_and_the_fourth_failure_is_refused(self):
         # Coordinator 2026-12-18: the day counts the runs that succeeded; a failed one does not spend it.
