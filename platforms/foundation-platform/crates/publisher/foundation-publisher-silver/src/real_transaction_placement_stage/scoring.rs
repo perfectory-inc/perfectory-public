@@ -4,7 +4,8 @@
 //! The candidates are every parcel of the deal's 법정동·산·본번 range as it was on the contract day
 //! (the 토지이동이력 row whose `[moved_at, erased_at)` holds the day, a closed parcel too; a parcel no
 //! row names, by its land register row) and every bundle (parcels of one 법정동·산 sold by
-//! 소유권이전 on one day, their areas summed). A pair's weight is the sum of its comparisons'
+//! 소유권이전 on one day, their areas summed), each with its main buildings' titles (사용승인 years,
+//! floor areas and their sum; a bundle's or site's every member's). A pair's weight is the sum of its comparisons'
 //! log2(m/u), each comparison the first of its levels whose SQL holds (Splink's own `CASE`); a
 //! deal's probabilities are normalised over its candidates. The best candidate is linked when the
 //! band of its probability measured a precision whose Wilson low end reaches `precision_bar`
@@ -28,8 +29,24 @@ pub const LINKED: &str = "linked";
 pub const CANDIDATE: &str = "candidate";
 /// The columns a level's SQL may read of the deal (`_l`) and of the candidate (`_r`): the names the
 /// models were trained on (Splink appends the side).
-const LEFT_COLUMNS: [&str; 4] = ["area", "zone", "jimok", "deal_date"];
-const RIGHT_COLUMNS: [&str; 5] = ["area", "zone", "jimok", "sold_on", "owner_file_end"];
+const LEFT_COLUMNS: [&str; 6] = [
+    "area",
+    "zone",
+    "jimok",
+    "deal_date",
+    "building_year",
+    "floor_area",
+];
+const RIGHT_COLUMNS: [&str; 8] = [
+    "area",
+    "zone",
+    "jimok",
+    "sold_on",
+    "owner_file_end",
+    "years",
+    "floors",
+    "floor_sum",
+];
 
 /// One level of a comparison: its SQL and its weight, log2(m/u) (0 for a null level).
 #[derive(Debug, Clone, PartialEq)]
@@ -265,9 +282,10 @@ site_spans AS (
 ),
 site_held AS (
   SELECT s.lots, s.b, s.e, v.dong, v.mtn, v.bon, v.area, v.zone, v.jimok, v.zone_as_of, v.from_history,
-         v.valid_from AS _from
+         v.valid_from AS _from, t.years, t.floors, t.floor_sum
   FROM site_spans s JOIN site_members m ON m.lots = s.lots
   JOIN score_versions v ON v.pnu = m.pnu AND v.valid_from <= s.b AND s.b < v.valid_to
+  LEFT JOIN score_titles t ON t.pnu = m.pnu
 ),
 -- The days every member was sold on.
 site_sold AS (
@@ -283,46 +301,16 @@ sites AS (
          CASE WHEN count(DISTINCT h.zone) = 1 THEN min(h.zone) END AS zone,
          CASE WHEN count(DISTINCT h.jimok) = 1 THEN min(h.jimok) END AS jimok,
          any_value(o.sold_on) AS sold_on, h.b AS valid_from, h.e AS valid_to,
-         max(h._from) FILTER (WHERE h.from_history) AS area_as_of, min(h.zone_as_of) AS zone_as_of
+         max(h._from) FILTER (WHERE h.from_history) AS area_as_of, min(h.zone_as_of) AS zone_as_of,
+         flatten(list(coalesce(h.years, []))) AS years, flatten(list(coalesce(h.floors, []))) AS floors,
+         sum(h.floor_sum) AS floor_sum
   FROM site_held h LEFT JOIN site_sold o ON o.lots = h.lots
   GROUP BY h.lots, h.b, h.e HAVING count(*) = len(h.lots) AND count(DISTINCT h.dong) = 1
 )";
 
-/// The candidates, once per placement: `score_versions` (a parcel's 지목, area and range of days,
-/// today's zone), `score_sold` (its sale days) and `score_candidates` (every version, bundle and register's site,
-/// with the newest sale day the file holds).
-///
-/// Reads `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`, `erased_at`), `land` (`pnu`,
-/// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `ownership` (`pnu`,
-/// `ownership_changed_on`, `ownership_change_reason`) and `crosswalk`.
-#[must_use]
-pub fn candidates_sql(scoring: &Scoring) -> String {
-    let causes = if scoring.ownership_causes.is_empty() {
-        "NULL".to_owned()
-    } else {
-        scoring
-            .ownership_causes
-            .iter()
-            .map(|c| quoted(c))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let (fewest, most) = scoring.bundle_parcels;
-    let triples = if most >= 3 {
-        "  UNION ALL\n  SELECT a.dong, a.mtn, a.day, [a.pnu, b.pnu, c.pnu] FROM score_days a\n    \
-         JOIN score_days b ON a.dong = b.dong AND a.mtn = b.mtn AND a.day = b.day AND a.pnu < b.pnu\n    \
-         JOIN score_days c ON a.dong = c.dong AND a.mtn = c.mtn AND a.day = c.day AND b.pnu < c.pnu\n"
-    } else {
-        ""
-    };
-    let pairs = if fewest <= 2 {
-        "  SELECT a.dong, a.mtn, a.day, [a.pnu, b.pnu] AS lots FROM score_days a JOIN score_days b\n    \
-         ON a.dong = b.dong AND a.mtn = b.mtn AND a.day = b.day AND a.pnu < b.pnu\n"
-    } else {
-        "  SELECT NULL::VARCHAR AS dong, NULL::VARCHAR AS mtn, NULL::DATE AS day, []::VARCHAR[] AS lots WHERE false\n"
-    };
-    format!(
-        "CREATE OR REPLACE TABLE score_versions AS
+/// A parcel's versions: its 토지이동이력 rows one state at a time (a parcel no row names, by its land
+/// register row), today's zone, its 법정동 carried to the current code (`score_candidates`' singles).
+const VERSIONS_TABLE: &str = "CREATE OR REPLACE TABLE score_versions AS
 WITH hist AS (
   SELECT pnu, land_category, area_m2, TRY_CAST(moved_at AS DATE) AS valid_from,
          coalesce(TRY_CAST(nullif(erased_at, '9999-12-31') AS DATE), DATE '9999-12-31') AS valid_to,
@@ -351,10 +339,53 @@ LEFT JOIN (SELECT pnu, any_value(zone_name_1) AS zone_name_1, max(data_reference
            FROM land GROUP BY pnu) z ON z.pnu = v.pnu
 LEFT JOIN crosswalk x ON x.old_code = substr(v.pnu, 1, 10)
 WHERE v.valid_from < v.valid_to;
-CREATE OR REPLACE TABLE score_sold AS
+";
+
+/// The candidates, once per placement: `score_versions` (a parcel's 지목, area and range of days,
+/// today's zone), `score_sold` (its sale days), `score_titles` (its main buildings' 사용승인 years and
+/// floor areas) and `score_candidates` (every version, bundle and register's site, with the newest
+/// sale day the file holds).
+///
+/// Reads `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`, `erased_at`), `land` (`pnu`,
+/// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `ownership` (`pnu`,
+/// `ownership_changed_on`, `ownership_change_reason`), `titles` (`pnu`, `approval_year`,
+/// `floor_area_m2`: the main buildings'), `sub_parcels` and `crosswalk`.
+#[must_use]
+pub fn candidates_sql(scoring: &Scoring) -> String {
+    let causes = if scoring.ownership_causes.is_empty() {
+        "NULL".to_owned()
+    } else {
+        scoring
+            .ownership_causes
+            .iter()
+            .map(|c| quoted(c))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let (fewest, most) = scoring.bundle_parcels;
+    let triples = if most >= 3 {
+        "  UNION ALL\n  SELECT a.dong, a.mtn, a.day, [a.pnu, b.pnu, c.pnu] FROM score_days a\n    \
+         JOIN score_days b ON a.dong = b.dong AND a.mtn = b.mtn AND a.day = b.day AND a.pnu < b.pnu\n    \
+         JOIN score_days c ON a.dong = c.dong AND a.mtn = c.mtn AND a.day = c.day AND b.pnu < c.pnu\n"
+    } else {
+        ""
+    };
+    let pairs = if fewest <= 2 {
+        "  SELECT a.dong, a.mtn, a.day, [a.pnu, b.pnu] AS lots FROM score_days a JOIN score_days b\n    \
+         ON a.dong = b.dong AND a.mtn = b.mtn AND a.day = b.day AND a.pnu < b.pnu\n"
+    } else {
+        "  SELECT NULL::VARCHAR AS dong, NULL::VARCHAR AS mtn, NULL::DATE AS day, []::VARCHAR[] AS lots WHERE false\n"
+    };
+    format!(
+        "{VERSIONS_TABLE}CREATE OR REPLACE TABLE score_sold AS
   SELECT pnu, list(DISTINCT TRY_CAST(ownership_changed_on AS DATE)) AS sold_on FROM ownership
   WHERE ownership_change_reason IN ({causes}) AND TRY_CAST(ownership_changed_on AS DATE) IS NOT NULL
   GROUP BY pnu;
+-- As the models were trained: every main title's year and floor area, nulls kept.
+CREATE OR REPLACE TABLE score_titles AS
+  SELECT pnu, list(DISTINCT TRY_CAST(approval_year AS INTEGER)) AS years, list(floor_area_m2) AS floors,
+         sum(floor_area_m2) AS floor_sum
+  FROM titles WHERE pnu IS NOT NULL GROUP BY pnu;
 CREATE OR REPLACE TEMP TABLE score_days AS
   SELECT * FROM (
     SELECT DISTINCT s.pnu, v.dong, v.mtn, unnest(s.sold_on) AS day
@@ -364,15 +395,18 @@ CREATE OR REPLACE TEMP TABLE score_days AS
 WITH singles AS (
   SELECT v.pnu || '#' || CAST(v.valid_from AS VARCHAR) AS candidate, [v.pnu] AS lots, v.dong, v.mtn,
          v.bon, v.bon AS bon_max, v.area, v.zone, v.jimok, s.sold_on, v.valid_from, v.valid_to,
-         CASE WHEN v.from_history THEN v.valid_from END AS area_as_of, v.zone_as_of
-  FROM score_versions v LEFT JOIN score_sold s USING (pnu)
+         CASE WHEN v.from_history THEN v.valid_from END AS area_as_of, v.zone_as_of,
+         t.years, t.floors, t.floor_sum
+  FROM score_versions v LEFT JOIN score_sold s USING (pnu) LEFT JOIN score_titles t USING (pnu)
 ),
 sets AS (
 {pairs}{triples}),
 members AS (SELECT s.*, unnest(s.lots) AS pnu FROM sets s),
 dated AS (
-  SELECT m.*, v.area, v.zone, v.jimok, v.bon, v.zone_as_of, v.from_history, v.valid_from AS _from
+  SELECT m.*, v.area, v.zone, v.jimok, v.bon, v.zone_as_of, v.from_history, v.valid_from AS _from,
+         t.years, t.floors, t.floor_sum
   FROM members m JOIN score_versions v ON v.pnu = m.pnu AND v.valid_from <= m.day AND m.day < v.valid_to
+  LEFT JOIN score_titles t ON t.pnu = m.pnu
 ),
 bundles AS (
   SELECT array_to_string(lots, '+') || '@' || CAST(day AS VARCHAR) AS candidate, lots, dong, mtn,
@@ -380,7 +414,9 @@ bundles AS (
          CASE WHEN count(DISTINCT zone) = 1 THEN min(zone) END AS zone,
          CASE WHEN count(DISTINCT jimok) = 1 THEN min(jimok) END AS jimok, [day] AS sold_on,
          CAST(day - INTERVAL {days} DAY AS DATE) AS valid_from, CAST(day + INTERVAL 1 DAY AS DATE) AS valid_to,
-         max(_from) FILTER (WHERE from_history) AS area_as_of, min(zone_as_of) AS zone_as_of
+         max(_from) FILTER (WHERE from_history) AS area_as_of, min(zone_as_of) AS zone_as_of,
+         flatten(list(coalesce(years, []))) AS years, flatten(list(coalesce(floors, []))) AS floors,
+         sum(floor_sum) AS floor_sum
   FROM dated GROUP BY dong, mtn, day, lots HAVING count(*) = len(lots)
 ),
 {SITE_CTES}
@@ -447,7 +483,8 @@ pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
     format!(
         "WITH l AS (
   SELECT row_id, legal_dong_code AS dong, CASE WHEN lot_mountain THEN '2' ELSE '1' END AS mtn, lot_low, lot_high,
-         land_area_m2 AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l
+         land_area_m2 AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l,
+         TRY_CAST(building_year AS INTEGER) AS building_year_l, TRY_CAST(floor_area_m2 AS DOUBLE) AS floor_area_l
   FROM masked WHERE deal_date IS NOT NULL AND lot_low IS NOT NULL
 ),
 binned AS (
@@ -456,8 +493,9 @@ binned AS (
 ),
 pairs AS (
   SELECT b.row_id, c.candidate, c.lots, c.area_as_of, c.zone_as_of, b.area_l, b.zone_l, b.jimok_l, b.deal_date_l,
-         c.area AS area_r, c.zone AS zone_r, c.jimok AS jimok_r, c.sold_on AS sold_on_r,
-         c.owner_file_end AS owner_file_end_r
+         b.building_year_l, b.floor_area_l, c.area AS area_r, c.zone AS zone_r, c.jimok AS jimok_r,
+         c.sold_on AS sold_on_r, c.owner_file_end AS owner_file_end_r, c.years AS years_r, c.floors AS floors_r,
+         c.floor_sum AS floor_sum_r
   FROM binned b JOIN score_candidates c
     ON c.dong = b.dong AND c.mtn = b.mtn AND c._bin = b._bin AND c.bon >= b.lot_low AND c.bon_max <= b.lot_high
    AND c.valid_from <= b.deal_date_l AND b.deal_date_l < c.valid_to

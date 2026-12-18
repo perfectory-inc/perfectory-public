@@ -58,7 +58,7 @@
     "mutable_columns": ["해제사유발생일", "등기일자"]
   },
   "place_inference": {
-    "$comment": "Root ADR-0662, superseding ADR-0351's level ladder and ADR-0405's 본번 group. A masked lot (3**) is scored by Fellegi-Sunter weights Splink 5 trained (real_transaction_placement_stage/scoring.rs renders the SQL): its candidates are every parcel of its 법정동·산·본번 range as it was on the contract day (silver.land_transfer_history's [moved_at, erased_at) row holding the day, a closed parcel too; a parcel no row names by its land register row) and every bundle of 2 to 3 parcels of one 법정동·산 sold by 소유권이전 on one day (areas summed, valid for the days_before_sale before the sale), and every building register's site (its main parcel and 부속지번, areas summed; bundle_reason). A pair's weight is the sum of its comparisons' log2(m/u), each comparison the first level whose sql_condition holds; p = (prior/N)·2^w / ((prior/N)·Σ2^w + 1 − prior) over the deal's N candidates, a pair under min_pair_weight left out of the sum (as the training's prediction left it). The best candidate is linked (place_tier linked) when the band of its p measured a precision whose 95% Wilson low end reaches precision_bar (coordinator 2026-12-18: one rule, the band's measurement decides, never a probability per dataset, so a band out of order, as 토지's are, falls where it measured); otherwise up to max_candidates at or over candidate_floor are listed (place_tier candidate). Every row carries the precision its band of p measured (accuracy), which the API serves and the screen shows.",
+    "$comment": "Root ADR-0662, superseding ADR-0351's level ladder and ADR-0405's 본번 group. A masked lot (3**) is scored by Fellegi-Sunter weights Splink 5 trained (real_transaction_placement_stage/scoring.rs renders the SQL): its candidates are every parcel of its 법정동·산·본번 range as it was on the contract day (silver.land_transfer_history's [moved_at, erased_at) row holding the day, a closed parcel too; a parcel no row names by its land register row) and every bundle of 2 to 3 parcels of one 법정동·산 sold by 소유권이전 on one day (areas summed, valid for the days_before_sale before the sale), and every building register's site (its main parcel and 부속지번, areas summed; bundle_reason), each candidate with its main buildings' titles (사용승인 years, floor areas and their sum, a bundle's or site's every member's; a building dataset's model weighs them against the deal's 건축년도 and 연면적). A pair's weight is the sum of its comparisons' log2(m/u), each comparison the first level whose sql_condition holds; p = (prior/N)·2^w / ((prior/N)·Σ2^w + 1 − prior) over the deal's N candidates, a pair under min_pair_weight left out of the sum (as the training's prediction left it). The best candidate is linked (place_tier linked) when the band of its p measured a precision whose 95% Wilson low end reaches precision_bar (coordinator 2026-12-18: one rule, the band's measurement decides, never a probability per dataset, so a band out of order, as 토지's are, falls where it measured); otherwise up to max_candidates at or over candidate_floor are listed (place_tier candidate). Every row carries the precision its band of p measured (accuracy), which the API serves and the screen shows.",
     "prior_in_block": 0.95,
     "min_pair_weight": -6,
     "precision_bar": 0.99,
@@ -76,29 +76,47 @@
             "output_column_name": "area",
             "comparison_levels": [
               {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.907451, "u_probability": 0.000323556},
-              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00233496, "u_probability": 0.00373268},
-              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.00721715, "u_probability": 0.0152178},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.0829972, "u_probability": 0.980726}
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.905445, "u_probability": 0.000320222},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00232165, "u_probability": 0.0037524},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.00717602, "u_probability": 0.0152782},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.085057, "u_probability": 0.980649}
             ]
           },
           {
             "output_column_name": "zone",
             "comparison_levels": [
               {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.980042, "u_probability": 0.0907464},
-              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.019958, "u_probability": 0.0143137},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025, "u_probability": 0.89494}
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.979528, "u_probability": 0.0915267},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.0204721, "u_probability": 0.0143615},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025, "u_probability": 0.894112}
             ]
           },
           {
             "output_column_name": "owner",
             "comparison_levels": [
               {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
-              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.532983, "u_probability": 0.00745861},
-              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.0321429, "u_probability": 0.0208211},
-              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.225, "u_probability": 0.25748},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.209874, "u_probability": 0.714241}
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.533737, "u_probability": 0.00737137},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.0319616, "u_probability": 0.0203391},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.226238, "u_probability": 0.252882},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.208064, "u_probability": 0.719408}
+            ]
+          },
+          {
+            "output_column_name": "byear",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "building_year_l IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "list_contains(coalesce(years_r, []), building_year_l)", "m_probability": 0.863499, "u_probability": 0.00501643},
+              {"label": "no building", "sql_condition": "len(coalesce(years_r, [])) = 0", "m_probability": 0.0274339, "u_probability": 0.77439},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.109067, "u_probability": 0.220593}
+            ]
+          },
+          {
+            "output_column_name": "floor",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "floor_area_l IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "abs(floor_sum_r - floor_area_l) < 0.05 OR len(list_filter(coalesce(floors_r, []), lambda f: abs(f - floor_area_l) < 0.05)) > 0", "m_probability": 0.850476, "u_probability": 0.000154738},
+              {"label": "2%", "sql_condition": "abs(floor_sum_r - floor_area_l) <= 0.02 * floor_area_l", "m_probability": 0.0114286, "u_probability": 0.00148828},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.138095, "u_probability": 0.998357}
             ]
           }
         ]
@@ -110,10 +128,10 @@
             "output_column_name": "area",
             "comparison_levels": [
               {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.932067, "u_probability": 0.000610459},
-              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.002374, "u_probability": 0.00346369},
-              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.00547845, "u_probability": 0.014888},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.0600804, "u_probability": 0.981038}
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.932531, "u_probability": 0.000608179},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.00237053, "u_probability": 0.00346719},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.00547046, "u_probability": 0.0148729},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.059628, "u_probability": 0.981052}
             ]
           },
           {
@@ -129,10 +147,28 @@
             "output_column_name": "owner",
             "comparison_levels": [
               {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
-              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.690833, "u_probability": 0.00727868},
-              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.065924, "u_probability": 0.017529},
-              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.0244704, "u_probability": 0.0279486},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.218773, "u_probability": 0.947244}
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.691831, "u_probability": 0.00726351},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.0654632, "u_probability": 0.0174925},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.0246171, "u_probability": 0.0278904},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.218089, "u_probability": 0.947354}
+            ]
+          },
+          {
+            "output_column_name": "byear",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "building_year_l IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "list_contains(coalesce(years_r, []), building_year_l)", "m_probability": 0.728618, "u_probability": 0.00392267},
+              {"label": "no building", "sql_condition": "len(coalesce(years_r, [])) = 0", "m_probability": 0.0513523, "u_probability": 0.795833},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.220029, "u_probability": 0.200244}
+            ]
+          },
+          {
+            "output_column_name": "floor",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "floor_area_l IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "abs(floor_sum_r - floor_area_l) < 0.05 OR len(list_filter(coalesce(floors_r, []), lambda f: abs(f - floor_area_l) < 0.05)) > 0", "m_probability": 0.887879, "u_probability": 0.000146503},
+              {"label": "2%", "sql_condition": "abs(floor_sum_r - floor_area_l) <= 0.02 * floor_area_l", "m_probability": 0.00345266, "u_probability": 0.00225953},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.108668, "u_probability": 0.997594}
             ]
           }
         ]
@@ -144,29 +180,47 @@
             "output_column_name": "area",
             "comparison_levels": [
               {"label": "null", "sql_condition": "area_l IS NULL OR area_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.832694, "u_probability": 0.000283264},
-              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.0166667, "u_probability": 0.00298978},
-              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.0153492, "u_probability": 0.0122217},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.151957, "u_probability": 0.984505}
+              {"label": "exact", "sql_condition": "abs(area_l - area_r) < 0.05", "m_probability": 0.834109, "u_probability": 0.000286383},
+              {"label": "1%", "sql_condition": "abs(area_l - area_r) <= 0.01 * area_r", "m_probability": 0.0166667, "u_probability": 0.00298333},
+              {"label": "5%", "sql_condition": "abs(area_l - area_r) <= 0.05 * area_r", "m_probability": 0.0147287, "u_probability": 0.0122115},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.151163, "u_probability": 0.984519}
             ]
           },
           {
             "output_column_name": "zone",
             "comparison_levels": [
               {"label": "null", "sql_condition": "zone_l IS NULL OR zone_r IS NULL", "is_null_level": true},
-              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.967791, "u_probability": 0.182895},
-              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.0322086, "u_probability": 0.00646738},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025, "u_probability": 0.810638}
+              {"label": "exact", "sql_condition": "zone_l = zone_r", "m_probability": 0.966692, "u_probability": 0.18313},
+              {"label": "split", "sql_condition": "zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')", "m_probability": 0.0333075, "u_probability": 0.00649417},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.025, "u_probability": 0.810375}
             ]
           },
           {
             "output_column_name": "owner",
             "comparison_levels": [
               {"label": "file out", "sql_condition": "deal_date_l > owner_file_end_r", "is_null_level": true},
-              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.543712, "u_probability": 0.00917079},
-              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.0322086, "u_probability": 0.0221404},
-              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.163344, "u_probability": 0.185833},
-              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.260736, "u_probability": 0.782856}
+              {"label": "0-120d", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0", "m_probability": 0.54299, "u_probability": 0.0090234},
+              {"label": "near", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN -60 AND 400)) > 0", "m_probability": 0.0317583, "u_probability": 0.0218562},
+              {"label": "resold later", "sql_condition": "len(list_filter(coalesce(sold_on_r, []), lambda x: x > deal_date_l + 120)) > 0", "m_probability": 0.163439, "u_probability": 0.184912},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.261813, "u_probability": 0.784208}
+            ]
+          },
+          {
+            "output_column_name": "byear",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "building_year_l IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "list_contains(coalesce(years_r, []), building_year_l)", "m_probability": 0.879121, "u_probability": 0.00613296},
+              {"label": "no building", "sql_condition": "len(coalesce(years_r, [])) = 0", "m_probability": 0.041514, "u_probability": 0.768258},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.0793651, "u_probability": 0.225609}
+            ]
+          },
+          {
+            "output_column_name": "floor",
+            "comparison_levels": [
+              {"label": "null", "sql_condition": "floor_area_l IS NULL", "is_null_level": true},
+              {"label": "exact", "sql_condition": "abs(floor_sum_r - floor_area_l) < 0.05 OR len(list_filter(coalesce(floors_r, []), lambda f: abs(f - floor_area_l) < 0.05)) > 0", "m_probability": 0.75496, "u_probability": 0.000114788},
+              {"label": "2%", "sql_condition": "abs(floor_sum_r - floor_area_l) <= 0.02 * floor_area_l", "m_probability": 0.0138889, "u_probability": 0.00145151},
+              {"label": "else", "sql_condition": "ELSE", "m_probability": 0.231151, "u_probability": 0.998434}
             ]
           }
         ]
@@ -216,34 +270,34 @@
     },
     "accuracy": {
       "real_transaction_commercial_trade": [
-        {"p_min": 0.999, "p_max": 1.0, "judged": 1862, "right": 1862, "precision": 1.0, "precision_wilson_low": 0.9979},
-        {"p_min": 0.995, "p_max": 0.999, "judged": 770, "right": 762, "precision": 0.9896, "precision_wilson_low": 0.9796},
-        {"p_min": 0.99, "p_max": 0.995, "judged": 389, "right": 383, "precision": 0.9846, "precision_wilson_low": 0.9668},
-        {"p_min": 0.95, "p_max": 0.99, "judged": 760, "right": 736, "precision": 0.9684, "precision_wilson_low": 0.9534},
-        {"p_min": 0.9, "p_max": 0.95, "judged": 195, "right": 170, "precision": 0.8718, "precision_wilson_low": 0.8176},
-        {"p_min": 0.5, "p_max": 0.9, "judged": 352, "right": 264, "precision": 0.75, "precision_wilson_low": 0.7022},
-        {"p_min": 0.2, "p_max": 0.5, "judged": 889, "right": 325, "precision": 0.3656, "precision_wilson_low": 0.3346},
-        {"p_min": 0.05, "p_max": 0.2, "judged": 1444, "right": 178, "precision": 0.1233, "precision_wilson_low": 0.1073}
+        {"p_min": 0.999, "p_max": 1.0, "judged": 2951, "right": 2942, "precision": 0.997, "precision_wilson_low": 0.9942},
+        {"p_min": 0.995, "p_max": 0.999, "judged": 34, "right": 33, "precision": 0.9706, "precision_wilson_low": 0.8508},
+        {"p_min": 0.99, "p_max": 0.995, "judged": 11, "right": 9, "precision": 0.8182, "precision_wilson_low": 0.523},
+        {"p_min": 0.95, "p_max": 0.99, "judged": 12, "right": 6, "precision": 0.5, "precision_wilson_low": 0.2538},
+        {"p_min": 0.9, "p_max": 0.95, "judged": 8, "right": 5, "precision": 0.625, "precision_wilson_low": 0.3057},
+        {"p_min": 0.5, "p_max": 0.9, "judged": 39, "right": 22, "precision": 0.5641, "precision_wilson_low": 0.4098},
+        {"p_min": 0.2, "p_max": 0.5, "judged": 12, "right": 7, "precision": 0.5833, "precision_wilson_low": 0.3195},
+        {"p_min": 0.05, "p_max": 0.2, "judged": 19, "right": 4, "precision": 0.2105, "precision_wilson_low": 0.0851}
       ],
       "real_transaction_detached_house_trade": [
-        {"p_min": 0.999, "p_max": 1.0, "judged": 1851, "right": 1844, "precision": 0.9962, "precision_wilson_low": 0.9922},
-        {"p_min": 0.995, "p_max": 0.999, "judged": 1076, "right": 1063, "precision": 0.9879, "precision_wilson_low": 0.9794},
-        {"p_min": 0.99, "p_max": 0.995, "judged": 434, "right": 429, "precision": 0.9885, "precision_wilson_low": 0.9733},
-        {"p_min": 0.95, "p_max": 0.99, "judged": 778, "right": 756, "precision": 0.9717, "precision_wilson_low": 0.9576},
-        {"p_min": 0.9, "p_max": 0.95, "judged": 288, "right": 269, "precision": 0.934, "precision_wilson_low": 0.8993},
-        {"p_min": 0.5, "p_max": 0.9, "judged": 384, "right": 339, "precision": 0.8828, "precision_wilson_low": 0.8468},
-        {"p_min": 0.2, "p_max": 0.5, "judged": 1108, "right": 418, "precision": 0.3773, "precision_wilson_low": 0.3492},
-        {"p_min": 0.05, "p_max": 0.2, "judged": 1393, "right": 134, "precision": 0.0962, "precision_wilson_low": 0.0818}
+        {"p_min": 0.999, "p_max": 1.0, "judged": 4907, "right": 4891, "precision": 0.9967, "precision_wilson_low": 0.9947},
+        {"p_min": 0.995, "p_max": 0.999, "judged": 24, "right": 21, "precision": 0.875, "precision_wilson_low": 0.69},
+        {"p_min": 0.99, "p_max": 0.995, "judged": 18, "right": 13, "precision": 0.7222, "precision_wilson_low": 0.4913},
+        {"p_min": 0.95, "p_max": 0.99, "judged": 19, "right": 16, "precision": 0.8421, "precision_wilson_low": 0.6243},
+        {"p_min": 0.9, "p_max": 0.95, "judged": 6, "right": 4, "precision": 0.6667, "precision_wilson_low": 0.3},
+        {"p_min": 0.5, "p_max": 0.9, "judged": 23, "right": 12, "precision": 0.5217, "precision_wilson_low": 0.3296},
+        {"p_min": 0.2, "p_max": 0.5, "judged": 83, "right": 37, "precision": 0.4458, "precision_wilson_low": 0.3436},
+        {"p_min": 0.05, "p_max": 0.2, "judged": 168, "right": 17, "precision": 0.1012, "precision_wilson_low": 0.0641}
       ],
       "real_transaction_industrial_trade": [
-        {"p_min": 0.999, "p_max": 1.0, "judged": 518, "right": 518, "precision": 1.0, "precision_wilson_low": 0.9926},
-        {"p_min": 0.995, "p_max": 0.999, "judged": 220, "right": 220, "precision": 1.0, "precision_wilson_low": 0.9828},
-        {"p_min": 0.99, "p_max": 0.995, "judged": 144, "right": 143, "precision": 0.9931, "precision_wilson_low": 0.9617},
-        {"p_min": 0.95, "p_max": 0.99, "judged": 252, "right": 249, "precision": 0.9881, "precision_wilson_low": 0.9656},
-        {"p_min": 0.9, "p_max": 0.95, "judged": 37, "right": 35, "precision": 0.9459, "precision_wilson_low": 0.823},
-        {"p_min": 0.5, "p_max": 0.9, "judged": 42, "right": 29, "precision": 0.6905, "precision_wilson_low": 0.5397},
-        {"p_min": 0.2, "p_max": 0.5, "judged": 157, "right": 58, "precision": 0.3694, "precision_wilson_low": 0.2979},
-        {"p_min": 0.05, "p_max": 0.2, "judged": 387, "right": 63, "precision": 0.1628, "precision_wilson_low": 0.1294}
+        {"p_min": 0.999, "p_max": 1.0, "judged": 939, "right": 936, "precision": 0.9968, "precision_wilson_low": 0.9906},
+        {"p_min": 0.995, "p_max": 0.999, "judged": 26, "right": 26, "precision": 1.0, "precision_wilson_low": 0.8713},
+        {"p_min": 0.99, "p_max": 0.995, "judged": 5, "right": 5, "precision": 1.0, "precision_wilson_low": 0.5655},
+        {"p_min": 0.95, "p_max": 0.99, "judged": 4, "right": 2, "precision": 0.5, "precision_wilson_low": 0.15},
+        {"p_min": 0.9, "p_max": 0.95, "judged": 3, "right": 2, "precision": 0.6667, "precision_wilson_low": 0.2077},
+        {"p_min": 0.5, "p_max": 0.9, "judged": 20, "right": 10, "precision": 0.5, "precision_wilson_low": 0.2993},
+        {"p_min": 0.2, "p_max": 0.5, "judged": 23, "right": 13, "precision": 0.5652, "precision_wilson_low": 0.3681},
+        {"p_min": 0.05, "p_max": 0.2, "judged": 8, "right": 3, "precision": 0.375, "precision_wilson_low": 0.1368}
       ],
       "real_transaction_land_trade": [
         {"p_min": 0.999, "p_max": 1.0, "judged": 4549, "right": 4463, "precision": 0.9811, "precision_wilson_low": 0.9767},
@@ -256,7 +310,7 @@
         {"p_min": 0.05, "p_max": 0.2, "judged": 692, "right": 36, "precision": 0.052, "precision_wilson_low": 0.0378}
       ]
     },
-    "accuracy_method": "Measured 2026-12-17, re-measured 2026-12-18 with sites among the candidates, the bands cut finer at the top (0.999, 0.995, 0.99) and a parcel's 토지이동이력 rows held one state at a time (a later row's moved_at ends the one before: rows the register leaves open beside each other had counted a parcel twice and halved its probability), read-only copies of 충북 (43), deals 2006-01..2026-11, the test half of a hash split (the train half fitted m from labels, u from 5M random pairs, Splink 5.0.0 on DuckDB 2.0.1; scratch scripts fs5.py, for 토지 fs3.py, and to_contract.py in the coordinator's masked-lot-matching-scripts). Truth: a building dataset's deal is right when its candidate holds the one parcel whose main building register title matches the deal's 사용승인 year and floor area (independent of the model's comparisons), or lies within that register's site (its main parcel and 부속지번: a deal names the lot it sold, which may be a 부속지번 of the site whose register carries the building; 2026-12-18, 공장창고's top band 518 right of 518); a 토지 deal by two views that label each other (area·zone·지목 against the owner's sale 0..120 days after), a band's precision the lower of the two. precision_wilson_low is the 95% Wilson low end. 토지's bands are not monotone (its owner-unique truth is noisy): the API serves each band's own number."
+    "accuracy_method": "Measured 2026-12-17, re-measured 2026-12-18 with sites among the candidates and, for the building datasets, the building titles compared (byear: the deal's 건축년도 among the candidate's main titles' 사용승인 years, or no building; floor: the deal's 연면적 within 0.05 m² of one title's or of their sum, or within 2%), the bands cut finer at the top (0.999, 0.995, 0.99) and a parcel's 토지이동이력 rows held one state at a time (a later row's moved_at ends the one before: rows the register leaves open beside each other had counted a parcel twice and halved its probability), read-only copies of 충북 (43), deals 2006-01..2026-11, the test half of a hash split (the train half fitted m from labels, u from 5M random pairs, Splink 5.0.0 on DuckDB 2.0.1; scratch scripts fs6.py, for 토지 fs3.py, and to_contract6.py in the coordinator's masked-lot-matching-scripts). Truth: a building dataset's deal is right when its candidate holds the one parcel whose main building register title matches the deal's 사용승인 year and floor area (independent of the model's comparisons), or lies within that register's site (its main parcel and 부속지번: a deal names the lot it sold, which may be a 부속지번 of the site whose register carries the building). That truth reads the building titles the full model weighs, so a building dataset is measured by two views, each trained blind to its own evidence: the land comparisons (area, zone, 지목, owner) fitted on the register truth, the building comparisons (byear, floor) fitted on the land unique fit (area exact, zone, 지목 and a sale 0..120 days after, as of the deal), the full model holding both views' m; a band's precision is the lower of the two truths' measurements (per_truth in the scratch output; 2026-12-18, top band 공장창고 1242/1242 and 936/939, 단독다가구 5278/5286 and 4891/4907, 상업업무 4612/4613 and 2942/2951); a 토지 deal by two views that label each other (area·zone·지목 against the owner's sale 0..120 days after), a band's precision the lower of the two. precision_wilson_low is the 95% Wilson low end. 토지's bands are not monotone (its owner-unique truth is noisy): the API serves each band's own number."
   },
   "silver_load": {
     "$comment": "What one Silver load takes (plan-silver-load-objects): the Bronze objects no commit of silver.real_transaction records, within window_days, at most max_objects a load.",

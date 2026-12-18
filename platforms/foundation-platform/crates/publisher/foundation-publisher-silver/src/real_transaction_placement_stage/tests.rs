@@ -457,6 +457,39 @@ fn a_deal_no_candidate_links_lists_its_candidates_with_their_accuracy() -> anyho
 }
 
 #[test]
+fn a_main_building_whose_floor_area_is_the_deal_s_links_the_parcel_it_stands_on(
+) -> anyhow::Result<()> {
+    // Root ADR-0662 slice 4: two parcels match the area and neither was sold (each about 0.5 alone);
+    // the deal's 500 m² building is the main title on one of them, which the floor comparison links.
+    let (first, second) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (first.clone(), "공장용지", 800.0),
+        (second.clone(), "공장용지", 800.0),
+    ];
+    let ownership = [(pnu(OTHER, 999, 0), "2098-06-01", "소유권이전")];
+    let connection = inputs(&deals, &[], &[first.clone(), second], &land, &ownership)?;
+    connection.execute_batch(&format!(
+        "INSERT INTO titles VALUES ('{first}', 2001, 500.0);"
+    ))?;
+    let mut inference = inference(true);
+    inference["models"][INDUSTRIAL]["comparisons"]
+        .as_array_mut()
+        .context("the model's comparisons")?
+        .push(json!({"output_column_name": "floor", "comparison_levels": [
+            {"sql_condition": "floor_area_l IS NULL", "is_null_level": true},
+            {"sql_condition": "abs(floor_sum_r - floor_area_l) < 0.05 OR len(list_filter(coalesce(floors_r, []), lambda f: abs(f - floor_area_l) < 0.05)) > 0",
+             "m_probability": 0.9, "u_probability": 0.001},
+            {"sql_condition": "ELSE", "m_probability": 0.1, "u_probability": 0.999}]}));
+    place(&connection, &inference)?;
+    assert_eq!(
+        scored(&connection)?,
+        [("m-1".to_owned(), first, LINKED.to_owned(), 0.995, None)]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_register_ahead_of_the_served_edition_is_read_on_the_served_parcels() -> anyhow::Result<()> {
     // 가동 (OLD) became 신구 가동 (NEW), and the land and ownership registers moved to the new code
     // while the served parcels still carry the old one (전남광주통합특별시, 2026-11): the masked deal
