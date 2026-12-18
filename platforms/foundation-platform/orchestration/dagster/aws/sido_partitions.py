@@ -12,10 +12,14 @@ The run's partition reaches the build as `<env_prefix>_PARTITIONS` (kind_version
 partition last settled and the version it stands at are read of that partition alone (latest). The build reports
 every 시도 of its inputs and head (`sidos` in its summary); one that is no partition would never be asked for, so the
 blocking check CHECK fails the run that found it.
+
+A lane built whole (no partition) that a person narrows to one 시도 takes it as its run's config (RunScope), Dagster's own
+input of a run, not a tag of it (root ADR-0663 R4 decision point A (b)).
 """
 
-from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetRecordsFilter,
+from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetRecordsFilter, Config,
                      StaticPartitionsDefinition)
+from pydantic import Field
 from dagster._core.storage.tags import PARTITION_NAME_TAG
 
 import collect_lane
@@ -23,6 +27,18 @@ import collect_lane
 # The command whose builds commit a 시도 at a time, and the blocking check that each 시도 a build found is a partition.
 VERSIONS_COMMAND = "run-gold-versions"
 CHECK = "sidos_partitioned"
+# The materialization metadata of a run of one 시도 of a lane built whole: it settles nothing of the whole table
+# (alerts.settled). The text is the run tag's it replaces, so what such runs materialized before stays told apart.
+ONE_SIDO = "perfectory-platform/sido"
+
+
+class RunScope(Config):
+    """A lane's run config (`ops.<lane id>.config`): `sido`, the one 시도 (two digits) a person's run of a lane built
+    whole narrows to, which its command reads as `<env_prefix>_SIDO` (the pairing's lineage stewardship, the place
+    link, the search index). Empty, as an automated run's, for every 시도. Owner 2026-12-17: until January a person's
+    AWS run covers one 시도 (prod_check launch-run)."""
+
+    sido: str = Field(default="", pattern=r"^([0-9]{2})?$")
 
 
 def codes(platform):
@@ -52,9 +68,11 @@ def of_run(run):
     return run.tags.get(PARTITION_NAME_TAG) if run is not None else None
 
 
-def environment(lane, partition):
-    """What the run's partition gives the build: the 시도 it builds (`<env_prefix>_PARTITIONS`)."""
-    return {f"{lane['env_prefix']}_PARTITIONS": partition} if partition is not None else {}
+def environment(lane, partition, sido=""):
+    """What the run's 시도 gives its command: its partition's (`<env_prefix>_PARTITIONS`, the build's), or the one its
+    config narrows a lane built whole to (`<env_prefix>_SIDO`, RunScope)."""
+    return {**({f"{lane['env_prefix']}_PARTITIONS": partition} if partition is not None else {}),
+            **({f"{lane['env_prefix']}_SIDO": sido} if sido else {})}
 
 
 def materializations(instance, key, partition, limit, cursor=None):

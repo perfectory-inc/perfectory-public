@@ -523,19 +523,18 @@ def data_version(instance, key, wrote, run_id, partition=None):
 
 # The owner's approval of a load's national run under a code version it has not settled (owner 2026-12-17: a code change
 # alone never starts a national run; it waits for a cost estimate and approval): its reason, a tag of the run a person
-# starts. Without it such a run is held (held); with collect_lane.SIDO_TAG it lets one 시도 run (no national table).
+# starts. Without it such a run is held (held); with a 시도 in the run's config it lets one 시도 run (no national table).
 APPROVED_TAG = collect_lane.APPROVED_TAG
 # The same approval lets a run build a current table never built whose history is over the first-fill ceiling (root
 # ADR-0656 §7-8; a smaller one is built by its writer's next run). The committer reads it (FIRST_BUILD_ENV).
 FIRST_BUILD_ENV = collect_lane.env_name("CURRENT_TABLE_FIRST_BUILD")
 
 
-def first_build_environment(tags):
+def first_build_environment(tags, sido=""):
     """The approval's reason as FIRST_BUILD_ENV for a national run that carries APPROVED_TAG; nothing for a run of one
-    시도 (collect_lane.SIDO_TAG), which builds no national table, or one without the approval."""
+    시도 (sido_partitions.RunScope), which builds no national table, or one without the approval."""
     reason = (tags.get(APPROVED_TAG) or "").strip()
-    one_sido = (tags.get(collect_lane.SIDO_TAG) or "").strip()
-    return {FIRST_BUILD_ENV: reason} if reason and not one_sido else {}
+    return {FIRST_BUILD_ENV: reason} if reason and not sido else {}
 
 
 # A load's run that held instead of running its command (held), or whose versions build held for an input's current table
@@ -827,7 +826,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                               *unfetched_specs, *time_limit_specs, *stop_specs, *summary_specs, *gate_specs(keys),
                               # Whether a serving run left the service behind its Gold (findings.py, W134).
                               *findings.specs(key, lane["command"]), *sido_partitions.specs(key, parts)])
-    def collector(context):
+    def collector(context, config: sido_partitions.RunScope):
         import boto3
 
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
@@ -869,14 +868,14 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # line (collect_lane.engine_log_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
-                     **first_build_environment(context.run.tags),
+                     **first_build_environment(context.run.tags, config.sido),
                      **collect_lane.derivation_environment(lane, versions),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys),
                      # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
                      **edition_lane.commit_environment(context.instance, job_id, lane,
                                                        export_version(job_id, lane, granted))}
-            extra.update(sido_partitions.environment(lane, partition))
+            extra.update(sido_partitions.environment(lane, partition, config.sido))
             extra.update(probed or code_environment(context.instance, key, versions, partition))
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
@@ -958,7 +957,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
         facts.update(collect_lane.memory_facts(platform, lane, result["report"], context.log.warning, job_id))
         metadata = {"outcome": word, **facts}
-        sido = (context.run.tags.get(collect_lane.SIDO_TAG) or "").strip()
+        sido = config.sido
         if probe is not None:
             summary = result["report"].summary or {}
             # A 시도 built under new code that appends no row still commits its state (kind_versions_build state_owed),
@@ -973,7 +972,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             metadata[EFFECTIVE] = extra[collect_lane.CODE_VERSION_ENV]
         if sido:
             # A run of one 시도 settles nothing for the whole table (alerts.settled passes over it).
-            metadata[collect_lane.SIDO_TAG] = sido
+            metadata[sido_partitions.ONE_SIDO] = sido
         wrote = word == collect_lane.MATERIALIZES
         if "files" in lane:
             # The plan's files that are no partition yet become partitions; the plan changed when one did.

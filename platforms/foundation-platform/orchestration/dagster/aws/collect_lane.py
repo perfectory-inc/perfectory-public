@@ -1076,18 +1076,14 @@ FULL_BAKE_REASON_TAG = "perfectory-platform/full-bake-reason"
 # of a lane taken over, one 시도 before every other (W129, coordinator 2026-12-16). The run bakes those shards of the new
 # generation and publishes nothing; a run without the tag bakes the rest into the same generation and publishes it.
 BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
-# The one 시도 (two digits) an attended run narrows its lane to, as <prefix>_SIDO, which a lane built whole reads (the
-# place link: place_link_versions_build.rs, W149). Owner 2026-12-17: until January a person's AWS run covers one 시도.
-SIDO_TAG = "perfectory-platform/sido"
 APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval of a held load's run (definitions.held)
 
 
 def attended_environment(lane, tags):
-    """What an attended run's tags give the lane's command: the reason for a full bake, the prefixes it bakes first and
-    the one 시도 it narrows to, or nothing."""
+    """What an attended run's tags give the lane's command: the reason for a full bake and the prefixes it bakes first,
+    or nothing. The one 시도 a run narrows to is its config's (sido_partitions.RunScope)."""
     given = {"FORCE_FULL_REASON": (tags.get(FULL_BAKE_REASON_TAG) or "").strip(),
-             "PREFIXES": (tags.get(BAKE_PREFIXES_TAG) or "").strip(),
-             "SIDO": (tags.get(SIDO_TAG) or "").strip()}
+             "PREFIXES": (tags.get(BAKE_PREFIXES_TAG) or "").strip()}
     return {f"{lane['env_prefix']}_{name}": value for name, value in given.items() if value}
 
 
