@@ -56,5 +56,5 @@ resource "cloudflare_workers_custom_domain" "api_edge" {
   hostname   = local.api_edge.hostname
   service    = cloudflare_workers_script.api_edge.script_name
   # The services admit the Worker before its name serves anything.
-  depends_on = [cloudflare_zero_trust_access_application.listing_api]
+  depends_on = [cloudflare_zero_trust_access_application.listing_api, cloudflare_zero_trust_access_application.data_api]
 }

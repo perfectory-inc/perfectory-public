@@ -2,9 +2,9 @@
 # routes to foundation-data-api on the task's loopback, the token in the task's secret, and its hostname behind
 # Access. The data API task (infra/aws data-api.tf) runs the connector, as the identity task runs its own.
 #
-# Until the edge Worker with the key system (ADR-0655 decision 6) stands in front of it, only staff reach the hostname:
-# the console's Access policy (console-edge.tf, whoever the Zitadel provider signs in), so nothing public is served
-# before the key check exists. The Worker joins as a service token on this application when it is built.
+# Staff reach the hostname (the console's Access policy, console-edge.tf) and so does the API edge Worker (api-edge.tf,
+# its Access service token): the public asks the edge (api.perfectory.io), as for the listing API; the key check joins
+# that Worker when the key ledger exists (ADR-0655 decision 6).
 
 locals {
   data_api        = local.platform.data_api
@@ -42,7 +42,10 @@ resource "cloudflare_zero_trust_access_application" "data_api" {
   allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
   auto_redirect_to_identity = true
   app_launcher_visible      = false
-  policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
+  policies = [
+    { id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.api_edge.id, precedence = 2 },
+  ]
 }
 
 # Only once Access guards the hostname does the name resolve to the tunnel.
