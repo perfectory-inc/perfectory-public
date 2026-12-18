@@ -150,7 +150,7 @@ class TheProbe(EdgeFixture):
         Edge.seen = []
         Edge.routes[path] = [DOCUMENT, DOCUMENT, *[NO_ANSWER] * POLICY["transport_tries"], NO_ANSWER]
         self.assertEqual(self.run_probe(), 1)
-        self.assertIn(f"(read 2 of 2) answered", self.output)
+        self.assertIn("(read 2 of 2) answered", self.output)
         self.assertIn(f"({POLICY['transport_tries']} tries)", self.output)
         # An answer, even a 500, is the edge's: never asked again.
         Edge.seen = []
