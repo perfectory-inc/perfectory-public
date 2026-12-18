@@ -58,6 +58,11 @@ fixture() {
   done
   mkdir -p "$root/$definitions" "$root/platforms/foundation-platform/contracts/data"
   cp "$definitions"/*.json "$root/$definitions/"
+  # A dataset is a folder (repo overhaul v3): its definition and the contracts it holds.
+  git ls-files 'platforms/foundation-platform/datasets/*.json' | while IFS= read -r path; do
+    mkdir -p "$root/$(dirname "$path")"
+    cp "$path" "$root/$path"
+  done
   # The HUB family files hold definitions of their own (root ADR-0551), and every source contract's silver_refresh
   # block gives its Silver refresh lane's prefixes (SSOT 35).
   mkdir -p "$root/platforms/foundation-platform/infra/lakehouse/contracts"
