@@ -383,16 +383,20 @@ def runs_of(context, run_filter, limit, url=None):
 # and their latest materialization's labels: a probe of one 시도 that found another result (definitions.PROBE), a run
 # that left its new code version unread (outcome code_change.NOT_REBUILT).
 STALE_QUERY = """query Stale {
-  assetNodes { assetKey { path } jobNames staleCauses { key { path } category dependency { path } }
+  assetNodes { assetKey { path } jobNames opVersion staleCauses { key { path } category dependency { path } }
     assetMaterializations(limit: 1) { metadataEntries { label ... on TextMetadataEntry { text } } } }
 }"""
 PROBE_LABEL = "perfectory-platform/probe"
+# The lane's successful runs a national run's price is read from: the longest of them, as most runs of a held lane
+# hold and end in seconds (2026-12-19: silver_refresh_land_use_plan priced 0.00 USD from a held run, its national
+# load took 387 minutes).
+PRICED_RUNS = 30
 
 
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
     (code_change.held keeps such a load from running without the owner's approval), with the price of a national run
-    estimated from its newest successful run: its hours at its size class (contract collect.size_classes) at the
+    estimated from the longest of its recent successful runs (PRICED_RUNS): its hours at its size class (contract collect.size_classes) at the
     contract's on-demand Fargate price (checks.code_changed). A lane whose latest materialization is a probe that found
     another result (PROBE_LABEL "differs ...") or a run that left its new code version unread (code_change.NOT_REBUILT)
     is on it too, as Dagster takes that run's code as the asset's."""
@@ -412,18 +416,22 @@ def code_changed_lanes(args, context):
         for job in node.get("jobNames") or []:
             lane = job.removesuffix("_job")
             if job.endswith("_job") and lane in lanes:
-                changed.setdefault(lane, []).append("/".join(path))
+                changed.setdefault(lane, []).append(("/".join(path), node.get("opVersion")))
     total, unpriced = 0.0, []
-    for lane_id, assets in sorted(changed.items()):
+    for lane_id, nodes_of in sorted(changed.items()):
         size = context.contract["collect"]["size_classes"][lanes[lane_id]["size"]]
-        newest = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, 1, url)
-        hours = (newest[0]["endTime"] - newest[0]["startTime"]) / 3600 if newest and newest[0]["endTime"] else None
+        runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
+        spans = [run["endTime"] - run["startTime"] for run in runs if run.get("endTime") and run.get("startTime") is not None]
+        hours = max(spans) / 3600 if spans else None
         usd = None if hours is None else round(hours * (size["cpu"] / 1024 * price["vcpu_hour_usd"]
                                                          + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
         total += usd or 0.0
         if usd is None:
             unpriced.append(lane_id)
-        yield {"lane": lane_id, "assets": sorted(set(assets)), "last_run_hours": None if hours is None else round(hours, 2),
+        # The code version an approval names (checks.code_changed.approved; code_change.changed takes the least).
+        versions = sorted({version for _, version in nodes_of if version})
+        yield {"lane": lane_id, "assets": sorted({asset for asset, _ in nodes_of}),
+               "version": versions[0] if versions else None, "longest_run_hours": None if hours is None else round(hours, 2),
                "cpu": size["cpu"], "memory": size["memory"], "usd_estimate": usd}
     yield {"lanes": len(changed), "total_usd_estimate": round(total, 2), "unpriced": unpriced}
 

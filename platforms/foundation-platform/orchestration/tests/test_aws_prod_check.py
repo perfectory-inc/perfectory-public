@@ -652,7 +652,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 own = {"key": {"path": ["iceberg", "t"]}, "category": "CODE", "dependency": None}
                 upstream = {"key": {"path": ["iceberg", "u"]}, "category": "CODE", "dependency": {"path": ["x"]}}
                 return Answer(json.dumps({"data": {"assetNodes": [
-                    {"assetKey": {"path": ["iceberg", "t"]}, "jobNames": [f"{lane}_job"], "staleCauses": [own]},
+                    {"assetKey": {"path": ["iceberg", "t"]}, "jobNames": [f"{lane}_job"], "staleCauses": [own], "opVersion": "v9"},
                     {"assetKey": {"path": ["iceberg", "u"]}, "jobNames": [f"{lane}_job"], "staleCauses": [upstream]},
                     {"assetKey": {"path": ["iceberg", "p"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
                      "assetMaterializations": [{"metadataEntries": [
@@ -665,15 +665,19 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     {"assetKey": {"path": ["iceberg", "c"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
                      "assetMaterializations": [{"metadataEntries": [{"label": "outcome", "text": "unchanged"}]}]},
                     {"assetKey": {"path": ["other"]}, "jobNames": ["no_lane_job"], "staleCauses": [own]}]}}).encode())
-            return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [{
-                "runId": "r", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 0.0, "endTime": 7200.0,
-                "tags": []}]}}}).encode())
+            # A held run of seconds after the national one: the longest prices it.
+            return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [
+                {"runId": "h", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 9000.0, "endTime": 9030.0,
+                 "tags": []},
+                {"runId": "r", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 0.0, "endTime": 7200.0,
+                 "tags": []}]}}}).encode())
 
         code, lines = run(["code-changed-lanes", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
         self.assertEqual(code, 0)
         price = CHECKS["code_changed"]
         usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
-        self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "last_run_hours": 2.0, "cpu": size["cpu"],
+        self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "version": "v9",
+                                    "longest_run_hours": 2.0, "cpu": size["cpu"],
                                     "memory": size["memory"], "usd_estimate": usd})
         self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": []})
         self.assertEqual(sent[1]["variables"]["filter"],
