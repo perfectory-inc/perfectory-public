@@ -358,7 +358,9 @@ def freshness_policy(lane, entry=None):
     that window, so a served output whose inputs stop moving altogether is late too (coordinator 2026-12-16, W136: a
     served output had no producer for 20 days and nothing noticed). A load that states none (a by-PNU bake, root
     ADR-0444) has the behind judge alone. dagster 1.13 freshness_evaluator.py; alerts.py posts a FAIL."""
-    if collect_lane.started_by_inputs(lane) or lane.get("started_by") == collect_lane.HAND:
+    if collect_lane.started_by_hand(lane):
+        return None
+    if collect_lane.started_by_inputs(lane):
         hours = ((entry or {}).get("expected_outcome") or {}).get("changes_within_hours")
         return FreshnessPolicy.time_window(fail_window=datetime.timedelta(hours=hours)) if hours else None
     days = collect_lane.freshness_days(lane)
@@ -747,7 +749,6 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     """The assets, the automation sensor and the job of lane `job_id`. A lane by edition's tables commit its exports
     (edition_lane.py): they depend on those, and its inputs are its editions'."""
     load = collect_lane.started_by_inputs(lane)
-    hand = lane.get("started_by") == collect_lane.HAND
     job_entry = next((entry for entry in collect_lane.all_jobs(job_list) if entry["id"] == job_id), None)
     keys = lane_keys(job_id, lane, declaration or {"lanes": {}})
     key = keys[0]
@@ -817,8 +818,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if each.path[0] == "iceberg" or each in cuts
                                   else {"serving"} if load else {"bronze"},
-                                  automation_condition=None if hand else start_condition(
-                                      lane, key if each == key else None, each if load and each != key else None),
+                                  automation_condition=None if collect_lane.started_by_hand(lane) else
+                                  start_condition(lane, key if each == key else None,
+                                                  each if load and each != key else None),
                                   code_version=collect_lane.asset_code_version(lane, each, cuts.get(each)),
                                   freshness_policy=freshness_policy(lane, job_entry),
                                   owners=table_owners(each),
@@ -1034,7 +1036,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         context.log.info(f"{job_id}: {word}")
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
-    sensor = None if hand else AutomationConditionSensorDefinition(
+    sensor = None if collect_lane.started_by_hand(lane) else AutomationConditionSensorDefinition(
         f"{job_id}_automation", target=keys, run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
