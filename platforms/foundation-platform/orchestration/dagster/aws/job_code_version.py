@@ -3,8 +3,10 @@ collect_lane.code_version, and the crates of the workspace (`_crates`, read by c
 
 Dagster gives every asset a `code_version` and AutomationCondition.code_version_changed() starts it
 again when a deployment changes it. The version is computed from the tree, so nothing is kept by hand:
-the digest is SHA-256 over each file's path and the SHA-256 of its bytes (a JSON contract's without its
-row-neutral fields), in path order. A file that cannot be read is a part of its own ("unreadable"), so a
+the digest is SHA-256 over the SHA-256 of each file's bytes (a JSON contract's without its row-neutral fields),
+in their own order, not over the files' paths: a file moved to another folder moves no lane's version (the
+repository layout overhaul, coordinator 2026-12-18; root ADR-0663). Two files of the same bytes trading places is
+the one change it cannot see, and no row can. A file that cannot be read is a part of its own ("unreadable"), so a
 version is always made.
 """
 
@@ -99,9 +101,10 @@ def _digest(platform: pathlib.Path, relative: str) -> str:
 
 
 def _version_of(relatives: list[str], platform: pathlib.Path, digest_of=None) -> str:
+    """The digest of the files' contents, sorted, without their paths (module docstring)."""
     digest = hashlib.sha256()
-    for relative in relatives:
-        digest.update(f"{relative}\0{(digest_of or _digest)(platform, relative)}\n".encode())
+    for part in sorted((digest_of or _digest)(platform, relative) for relative in relatives):
+        digest.update(f"{part}\n".encode())
     return digest.hexdigest()
 
 
