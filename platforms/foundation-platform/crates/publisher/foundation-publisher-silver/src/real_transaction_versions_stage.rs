@@ -93,6 +93,49 @@ fn rt_contract() -> anyhow::Result<&'static Value> {
         .context("rt-molit-real-transaction.contract.json is not JSON")
 }
 
+/// The contract's `place_inference`: the scoring the placement and the training's export read.
+///
+/// # Errors
+/// The contract is not JSON.
+pub fn place_inference() -> anyhow::Result<&'static Value> {
+    Ok(&rt_contract()?["place_inference"])
+}
+
+/// Leaves the code change table, the newest code snapshot and the codes' resolution, whole (small),
+/// as the placement reads them: the build's spool and the training's export read them alike.
+///
+/// # Errors
+/// A pin missing or a SQL error.
+pub fn code_tables_into(connection: &Connection, source: &Source<'_>) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE {CODE_CHANGES} AS \
+           SELECT kind, old_code, new_code, level, effective_date, source FROM {changes}; \
+         CREATE OR REPLACE TABLE {CODE_NAMES} AS \
+           SELECT region_cd, full_name, status FROM {names} \
+           WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names}); \
+         CREATE OR REPLACE TABLE {CODE_CURRENT} AS SELECT * FROM {current};",
+        changes = source.of(placement::CODE_CHANGE_SOURCE.as_str())?,
+        names = source.of(placement::LEGAL_DONG_SOURCE.as_str())?,
+        current = source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
+    ))?;
+    Ok(())
+}
+
+/// The deals and their candidates as the build scores them (`placement::candidates_from` over the
+/// [`code_tables_into`] tables), for the training's export (root ADR-0662 §5).
+///
+/// # Errors
+/// As `placement::candidates_from`.
+pub fn candidates(connection: &Connection) -> anyhow::Result<placement::Scoring> {
+    placement::candidates_from(
+        connection,
+        place_inference()?,
+        CODE_CHANGES,
+        CODE_NAMES,
+        CODE_CURRENT,
+    )
+}
+
 /// The build month's first day, taken once: every document names it (`as_of_month`, and the
 /// windows it opens), so its period ([`KindVersionsStage::period`]) is the month and a new month
 /// rebuilds every PNU.
@@ -353,17 +396,7 @@ impl KindVersionsStage for RealTransactionKind {
 
         // The code tables, whole (small), and what the placement derives from them.
         let at = Instant::now();
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE {CODE_CHANGES} AS \
-               SELECT kind, old_code, new_code, level, effective_date, source FROM {changes}; \
-             CREATE OR REPLACE TABLE {CODE_NAMES} AS \
-               SELECT region_cd, full_name, status FROM {names} \
-               WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names}); \
-             CREATE OR REPLACE TABLE {CODE_CURRENT} AS SELECT * FROM {current};",
-            changes = source.of(placement::CODE_CHANGE_SOURCE.as_str())?,
-            names = source.of(placement::LEGAL_DONG_SOURCE.as_str())?,
-            current = source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
-        ))?;
+        code_tables_into(connection, source)?;
         Self::reference(connection)?;
         read_millis.insert(placement::LEGAL_DONG_SOURCE.to_string(), elapsed(at));
 
@@ -441,7 +474,14 @@ impl KindVersionsStage for RealTransactionKind {
             let at = Instant::now();
             // The edition names the parcels only; a register is read by its own current rows (the
             // owners by every edition's: the sales).
-            placement::pnu_rows_into(connection, source, input.as_str(), table, "registers")?;
+            placement::pnu_rows_into(
+                connection,
+                source,
+                input.as_str(),
+                table,
+                "registers",
+                "TRUE",
+            )?;
             unkeyed.insert(
                 name,
                 spool_by_part(connection, &self.pnu_query(table), name, suffix, dir_text)?,
@@ -524,10 +564,9 @@ impl KindVersionsStage for RealTransactionKind {
             .collect::<Vec<_>>()
             .join("\n");
         connection.execute_batch(&tables)?;
-        let inference = &rt_contract()?["place_inference"];
         placement::place_from(
             connection,
-            inference,
+            place_inference()?,
             CODE_CHANGES,
             CODE_NAMES,
             CODE_CURRENT,

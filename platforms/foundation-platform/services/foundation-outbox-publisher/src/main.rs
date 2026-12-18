@@ -175,6 +175,7 @@ use foundation_publisher_collection::rt_molit_real_transaction_collect;
 use foundation_publisher_core::r2_layout;
 use foundation_publisher_core::runtime_environment;
 use foundation_publisher_silver::remote_lakehouse_job;
+mod scoring_pairs_export;
 mod served_handoff;
 mod serving_source_lineage_register;
 mod shapefile_polygon_reader;
@@ -463,6 +464,8 @@ enum Command {
     LoadIndustrialComplexSilver,
     #[command(name = "export-parcel-boundary-handoff")]
     ExportParcelBoundaryHandoff,
+    #[command(name = "export-scoring-pairs")]
+    ExportScoringPairs,
     /// `build-<kind>-versions` of a Gold the build registry holds, by its job: the name is said once,
     /// in `kind_versions_build::KIND_BUILDS` (SSOT item 35).
     #[command(flatten)]
@@ -1058,6 +1061,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::LoadIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::load()),
         Command::ExportParcelBoundaryHandoff => Box::pin(parcel_boundary_handoff_export::run()),
+        Command::ExportScoringPairs => Box::pin(scoring_pairs_export::run()),
         Command::KindVersions(Table(KindVersions(job))) => {
             Box::pin(kind_versions_build::run_named(job))
         }

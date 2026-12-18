@@ -20,6 +20,7 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             "export-parcel-boundary-handoff",
             Command::ExportParcelBoundaryHandoff,
         ),
+        ("export-scoring-pairs", Command::ExportScoringPairs),
         ("run-tile-step", Command::RunTileStep),
         ("run-map-edit-fold", Command::RunMapEditFold),
     ] {

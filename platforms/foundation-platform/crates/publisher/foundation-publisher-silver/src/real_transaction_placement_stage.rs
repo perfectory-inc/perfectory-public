@@ -437,13 +437,15 @@ fn windowed_into(
 /// Builds `target` from `table`'s current rows at its pin, projecting `columns`, by the contract's one
 /// rendering (root ADR-0564 §4). The pinned table is read once, into a local copy of the columns the
 /// rule needs; the rule then runs over it a slice of keys at a time. A table whose rule keeps no ties
-/// is refused, on the built table, when two current rows of a key tie.
+/// is refused, on the built table, when two current rows of a key tie. `rows` keeps rows before the
+/// rule ranks them (a PNU range: it keeps or drops a key's rows together).
 fn current_rows_into(
     connection: &duckdb::Connection,
     source: &Source<'_>,
     table: &str,
     columns: &[&str],
     target: &str,
+    rows: &str,
 ) -> anyhow::Result<()> {
     let contract = contract_of(table)?;
     let template = contract
@@ -490,7 +492,7 @@ fn current_rows_into(
             .join(", ")
     };
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE {raw} AS SELECT {needed} FROM {from}"
+        "CREATE OR REPLACE TABLE {raw} AS SELECT {needed} FROM {from} WHERE {rows}"
     ))?;
     let first_key = latest
         .key
@@ -534,11 +536,14 @@ pub fn deal_rows_into(
         RT_SOURCE.as_str(),
         &DEAL_COLUMNS,
         target,
+        "TRUE",
     )
 }
 
-/// Leaves `table` (one of [`PNU_INPUTS`]) as `place` reads it, from `input` at the pin of `source`:
-/// the served `edition`'s parcels, or a register's current rows.
+/// Leaves `table` (one of [`PNU_INPUTS`]) as `place` reads it, from `input` at the pin of `source`.
+///
+/// The served `edition`'s parcels, or a register's current rows; `rows` keeps rows by their `pnu`
+/// (`TRUE` for all, a 시도's range for the training's export).
 ///
 /// # Errors
 /// An edition that is not a plain snapshot id, an input that is not one of [`PNU_INPUTS`], a pin
@@ -549,6 +554,7 @@ pub fn pnu_rows_into(
     input: &str,
     table: &str,
     edition: &str,
+    rows: &str,
 ) -> anyhow::Result<()> {
     ensure!(
         !edition.is_empty()
@@ -569,7 +575,7 @@ pub fn pnu_rows_into(
             connection.execute_batch(&format!(
                 "CREATE OR REPLACE TABLE {table} AS
                    SELECT DISTINCT pnu FROM {parcels}
-                   WHERE source_snapshot_id = '{edition}' AND ({predicate}) AND pnu IS NOT NULL;",
+                   WHERE source_snapshot_id = '{edition}' AND ({predicate}) AND pnu IS NOT NULL AND {rows};",
                 parcels = source.of(PARCEL_SOURCE.as_str())?,
             ))?;
         }
@@ -585,6 +591,7 @@ pub fn pnu_rows_into(
                 "data_reference_date",
             ],
             table,
+            rows,
         )?,
         Some(TITLE_SOURCE) => {
             current_rows_into(
@@ -598,6 +605,7 @@ pub fn pnu_rows_into(
                     "main_or_annex_kind",
                 ],
                 table,
+                rows,
             )?;
             connection.execute_batch(&format!(
                 "DELETE FROM {table} WHERE main_or_annex_kind IS DISTINCT FROM 'main';
@@ -610,6 +618,7 @@ pub fn pnu_rows_into(
             LAND_HISTORY_SOURCE.as_str(),
             &["pnu", "land_category", "area_m2", "moved_at", "erased_at"],
             table,
+            rows,
         )?,
         // Not carried to the served codes (`registers.sql` moves `pnu` only): a site whose members a
         // code change split is no site of one 법정동, and the scoring leaves it out.
@@ -619,6 +628,7 @@ pub fn pnu_rows_into(
             SUB_PARCEL_SOURCE.as_str(),
             &["mgmt_key", "pnu", "sub_pnu"],
             table,
+            rows,
         )?,
         _ => {
             // Every edition's rows: an owner a later edition replaced still names the day it bought,
@@ -632,7 +642,7 @@ pub fn pnu_rows_into(
             connection.execute_batch(&format!(
                 "CREATE OR REPLACE TABLE {table} AS
                    SELECT DISTINCT pnu, ownership_changed_on, ownership_change_reason FROM {from}
-                   WHERE pnu IS NOT NULL AND ownership_changed_on IS NOT NULL;"
+                   WHERE pnu IS NOT NULL AND ownership_changed_on IS NOT NULL AND {rows};"
             ))?;
         }
     }
