@@ -220,9 +220,9 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         self.assertGreater(len(keys), 1)
         first = keys[0]
         judged = [(".".join(first.asset_key.path[1:]), first.name, True, "ERROR", {})]
-        # The run changed its tables (each latest materialization is at the run's id), and the catalog judged one check;
-        # the op judges the rest itself (no such table: ERROR), and its blocking checks fail the step.
-        with mock.patch.object(module, "version_of", return_value=mock.ANY), \
+        # The run changed its tables (each latest materialization records its commit, changed_in), and the catalog
+        # judged one check; the op judges the rest itself (no such table: ERROR), and its blocking checks fail the step.
+        with mock.patch.object(module, "changed_in", return_value=True), \
                 mock.patch.object(collect_lane, "contract_checks", return_value=judged), \
                 mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}):
             found = self.evaluations(module, check, succeeds=False)
@@ -242,7 +242,7 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         self.assertIn("gold.search_name__current", declaration["lanes"][lane]["write"])
         check = module.contract_definitions(lane, platform["collect"]["lanes"][lane], platform, declaration)
         asked = []
-        with mock.patch.object(module, "version_of", return_value=mock.ANY), \
+        with mock.patch.object(module, "changed_in", return_value=True), \
                 mock.patch.object(collect_lane, "contract_checks",
                                   side_effect=lambda job_id, tables, *rest, **named: asked.append(tables) or []), \
                 mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}):
