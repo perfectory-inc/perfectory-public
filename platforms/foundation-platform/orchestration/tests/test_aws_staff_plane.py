@@ -106,7 +106,7 @@ class TheConsoleCutover(unittest.TestCase):
     def test_its_token_slot_is_the_contract_s_and_only_the_staff_execution_role_reads_it(self) -> None:
         collect = aws_stack.contract()["collect"]
         self.assertEqual(collect["source_secrets"][body("local.staff_map_edit_slot")], aws_stack.contract()["staff"]["map_edit_write_slot"])
-        self.assertIn("perfectory-platform-staff-execution", json.dumps(body("data.aws_iam_policy_document.source_secret")))
+        self.assertIn("${local.project}-staff-execution", json.dumps(body("data.aws_iam_policy_document.source_secret")))
         # Minted by the flip, and so bound to the gateway's write_token_binding, which it takes from the host.
         self.assertEqual(collect["minted_source_secrets"][body("local.staff_map_edit_slot")],
                          {"length": 48, "gateway": "map_edit_gateway", "binding": "write_token_binding"})
