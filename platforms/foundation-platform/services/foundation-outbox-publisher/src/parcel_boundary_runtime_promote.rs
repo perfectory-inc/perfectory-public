@@ -38,8 +38,8 @@ const TILES_URL_ENV: &str =
 const PROJECTION_LOAD_ENV: &str =
     "FOUNDATION_PLATFORM_PARCEL_BOUNDARY_RUNTIME_PROMOTE_PROJECTION_LOAD_ID";
 
-/// The zooms `parcels` tiles are cut over, and the same range `scripts/tiles/martin-dynamic.yaml`
-/// declares for this source.
+/// The zooms `parcels` tiles are cut over, and the same range the retired Martin dynamic config
+/// declared for this source.
 ///
 /// 14 at the low end because there are tens of millions of parcels: below it a tile holds so many
 /// polygons that each degenerates past legibility, and the anchor layers are the honest answer

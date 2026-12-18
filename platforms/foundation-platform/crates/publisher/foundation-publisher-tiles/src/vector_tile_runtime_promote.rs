@@ -81,7 +81,7 @@ pub struct UnitPromotion {
     /// something else (ADR-0024).
     pub feature_id_property: &'static str,
     /// `(min, max)` for `tile_min_zoom`/`tile_max_zoom`: the zooms tiles are actually cut over,
-    /// which is the range `scripts/tiles/martin-dynamic.yaml` declares for the same source.
+    /// which is the range the retired Martin dynamic config declared for the same source.
     pub tile_zoom: (i16, i16),
     /// `(min, max)` for `render_min_zoom`/`render_max_zoom`: the zooms a client should draw the
     /// layer at. Above `tile_zoom.1` the client overzooms the last cut tile, so the two maxima are

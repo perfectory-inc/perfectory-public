@@ -863,12 +863,6 @@
       "not_on_host": [
         {
           "files": [
-            "scripts/tiles/compose.yaml"
-          ],
-          "why": "The tile slice proof stack runs on a developer machine or CI runner only. It still states caps: Docker Desktop's VM is the whole budget there."
-        },
-        {
-          "files": [
             "platforms/foundation-platform/docker-compose.yml"
           ],
           "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."

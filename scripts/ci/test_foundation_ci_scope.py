@@ -37,13 +37,6 @@ def pnpm_caches_without_pnpm(workflow: str) -> list[str]:
 class FoundationCiScopeTest(unittest.TestCase):
     def test_each_gate_covers_every_independent_witness(self) -> None:
         witnesses = {
-            "boundary-slice": (
-                "scripts/tiles/boundary-slice-proof.sh",
-                "platforms/foundation-platform/migrations/20260819030646_project_industrial_complex_boundaries_into_postgis.sql",
-                "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_boundary_static_release_publish.rs",
-                "platforms/foundation-platform/crates/foundation-outbox/src/object_storage/file.rs",
-                "platforms/foundation-platform/crates/catalog/catalog-domain/src/vector_tile.rs",
-            ),
             "compose-smoke": (
                 "platforms/foundation-platform/.dockerignore",
                 "platforms/foundation-platform/docker-compose.yml",
@@ -97,15 +90,15 @@ class FoundationCiScopeTest(unittest.TestCase):
             set(scope.GATES),
         )
 
-    def test_a_presubmit_leaves_the_boundary_slice_to_main_push(self) -> None:
-        boundary = ["scripts/tiles/boundary-slice-proof.sh"]
+    def test_a_presubmit_leaves_the_compose_smoke_to_main_push(self) -> None:
+        compose = ["platforms/foundation-platform/docker-compose.yml"]
         self.assertIn(
-            "boundary-slice",
-            scope.selected_gates(event_name="push", base="a" * 40, head="b" * 40, paths=boundary),
+            "compose-smoke",
+            scope.selected_gates(event_name="push", base="a" * 40, head="b" * 40, paths=compose),
         )
         self.assertNotIn(
-            "boundary-slice",
-            scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=boundary),
+            "compose-smoke",
+            scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=compose),
         )
         # Root ADR-0661 addendum 2026-12-18: a presubmit leaves every gate to the push to main (all are in
         # change-scope.json postsubmit), even when a lock change selects them all; a push to main runs them all.
@@ -121,8 +114,8 @@ class FoundationCiScopeTest(unittest.TestCase):
     def test_a_presubmit_leaves_every_postsubmit_gate_to_main_push(self) -> None:
         self.assertLessEqual(set(scope.GATES), scope.POSTSUBMIT)
         self.assertEqual(
-            scope.deferred_gates("pull_request", {"boundary-slice", "dagster-aws"}),
-            {"boundary-slice", "dagster-aws"},
+            scope.deferred_gates("pull_request", {"compose-smoke", "dagster-aws"}),
+            {"compose-smoke", "dagster-aws"},
         )
         for event in ("push", "schedule"):
             self.assertEqual(scope.deferred_gates(event, set(scope.GATES)), set())
@@ -133,19 +126,19 @@ class FoundationCiScopeTest(unittest.TestCase):
             with mock.patch.object(scope, "git_changed_paths", return_value=paths), \
                     redirect_stdout(io.StringIO()) as out:
                 scope.main([
-                    "--gate", "boundary-slice", "--event-name", event_name,
+                    "--gate", "compose-smoke", "--event-name", event_name,
                     "--base", "a" * 40, "--head", "b" * 40, "--github-env", str(github_env),
                 ])
             return out.getvalue(), github_env.read_text(encoding="utf-8")
 
     def test_a_deferred_slice_warns_on_the_presubmit_and_only_then(self) -> None:
-        boundary = {"scripts/tiles/boundary-slice-proof.sh"}
-        out, env = self.run_selector("pull_request", boundary)
-        self.assertIn("::warning title=boundary-slice deferred to main push::", out)
+        compose = {"platforms/foundation-platform/docker-compose.yml"}
+        out, env = self.run_selector("pull_request", compose)
+        self.assertIn("::warning title=compose-smoke deferred to main push::", out)
         self.assertIn("FOUNDATION_CI_GATE_SELECTED=false", env)
-        self.assertIn('"deferred_to_main_push": ["boundary-slice"]', out)
+        self.assertIn('"deferred_to_main_push": ["compose-smoke"]', out)
 
-        out, env = self.run_selector("push", boundary)
+        out, env = self.run_selector("push", compose)
         self.assertNotIn("::warning", out)
         self.assertIn("FOUNDATION_CI_GATE_SELECTED=true", env)
 
@@ -168,19 +161,18 @@ class FoundationCiScopeTest(unittest.TestCase):
         # every gate, the Postgres integration job and the AWS images; the release dry run is by hand only.
         self.assertEqual(
             skipped,
-            ["aws-images", "boundary-slice", "compose-smoke", "dagster-aws",
+            ["aws-images", "compose-smoke", "dagster-aws",
              "postgres-integration", "release-image", "static-release-toolchain-windows", "suites",
              "supply-chain"],
         )
         self.assertNotIn("rust-quality", skipped)
-        # The push to main runs what the same change reaches: the boundary slice and Postgres integration.
+        # The push to main runs what the same change reaches: Postgres integration.
         on_main = scope.skipped_jobs(
             selected=scope.selected_gates(event_name="push", base="a" * 40, head="b" * 40, paths=[crate]),
             paths=[crate],
             crates_answer="some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n",
             suites_answer="some\tno suite reads it\n", event_name="push",
         )
-        self.assertNotIn("boundary-slice", on_main)
         self.assertNotIn("postgres-integration", on_main)
         # And the presubmit is told which jobs it left there.
         self.assertEqual(
@@ -284,10 +276,8 @@ class FoundationCiScopeTest(unittest.TestCase):
                 return out.getvalue(), json.loads(output.read_text(encoding="utf-8").removeprefix("skipped="))
 
         out, skipped = run("pull_request", {crate})
-        for job in ("boundary-slice", "postgres-integration"):
-            with self.subTest(job=job):
-                self.assertIn(f"::warning title={job} deferred to main push::", out)
-                self.assertIn(job, skipped)
+        self.assertIn("::warning title=postgres-integration deferred to main push::", out)
+        self.assertIn("postgres-integration", skipped)
         self.assertNotIn("rust-quality", skipped)
         self.assertNotIn("title=dagster-aws", out, "a gate the change does not reach is not announced")
         # Root ADR-0580 revision 2026-11-25: main runs no release dry run, so none is announced.
@@ -295,7 +285,6 @@ class FoundationCiScopeTest(unittest.TestCase):
 
         out, skipped = run("schedule", {crate})
         self.assertNotIn("::warning", out)
-        self.assertNotIn("boundary-slice", skipped)
         self.assertNotIn("postgres-integration", skipped)
 
         # No comparison: every gate counts as selected, and a presubmit still leaves them all.
@@ -328,7 +317,7 @@ class FoundationCiScopeTest(unittest.TestCase):
 
         out, skipped = run("refs/heads/main")
         self.assertNotIn("::warning", out)
-        for job in ("boundary-slice", "postgres-integration", "rust-quality"):
+        for job in ("postgres-integration", "rust-quality"):
             self.assertNotIn(job, skipped)
         self.assertIn("dagster-aws", skipped, "a gate the change does not reach is still skipped on main")
         self.assertIn(scope.AWS_IMAGES_JOB, skipped, "the change reaches no AWS image")
@@ -342,8 +331,6 @@ class FoundationCiScopeTest(unittest.TestCase):
 
     def test_removing_a_required_route_is_detected(self) -> None:
         mutations = (
-            ("boundary-slice", "scripts/tiles/**"),
-            ("boundary-slice", "platforms/foundation-platform/crates/foundation-outbox/**"),
             ("compose-smoke", "platforms/foundation-platform/infra/compose/**"),
             ("compose-smoke", "platforms/foundation-platform/.dockerignore"),
             ("static-release-toolchain-windows", "platforms/foundation-platform/config/static-release-toolchain.contract.json"),
@@ -451,15 +438,15 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.workflow = FOUNDATION_WORKFLOW.read_text(encoding="utf-8")
 
-    def test_required_foundation_aggregates_the_scope_and_ten_jobs(self) -> None:
+    def test_required_foundation_aggregates_the_scope_and_nine_jobs(self) -> None:
         self.assertIn(
             "needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, "
-            "postgres-integration, compose-smoke, boundary-slice, release-image, "
+            "postgres-integration, compose-smoke, release-image, "
             "aws-images, dagster-aws]",
             self.workflow,
         )
-        # The ten jobs and the area scope job (root ADR-0313, ADR-0345, the AWS Dagster tests, the AWS images' check run).
-        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 11)
+        # The nine jobs and the area scope job (root ADR-0313, ADR-0345, the AWS Dagster tests, the AWS images' check run).
+        self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 10)
         # Root ADR-0324: the scope job names the jobs with no work; each gate and the result read it.
         self.assertIn("--skipped-jobs", self._job_section("scope"))
         self.assertIn("CHANGE_SCOPE_SKIPPED: ${{ needs.scope.outputs.skipped }}", self.workflow)

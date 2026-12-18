@@ -31,8 +31,6 @@ rules:
       exclude:
         # Not CSV: an SQL identifier in a DuckDB partition expression (`partition."<field>"`).
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_partitions.rs
-        # Not CSV: a JSON string escape in the MVT assertion script's report.
-        - /scripts/tiles/mvt_assert.rs
         # A const fn finds a key of the maintenance contract's JSON while compiling (reader_tag!), where
         # serde_json cannot run.
         - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/snapshot_pin.rs

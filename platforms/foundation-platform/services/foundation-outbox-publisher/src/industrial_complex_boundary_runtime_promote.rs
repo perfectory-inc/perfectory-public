@@ -41,8 +41,8 @@ const TILES_URL_ENV: &str =
 const PROJECTION_LOAD_ENV: &str =
     "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BOUNDARY_RUNTIME_PROMOTE_PROJECTION_LOAD_ID";
 
-/// The zooms `complex` tiles are cut over, and the same range `scripts/tiles/martin-dynamic.yaml`
-/// declares for this source.
+/// The zooms `complex` tiles are cut over, and the same range the retired Martin dynamic config
+/// declared for this source.
 ///
 /// Wider at the low end than `parcels` (14) and one step narrower than `admin` (5), because the
 /// features are neither. There are 1,343 designation polygons in the whole country, so one tile at

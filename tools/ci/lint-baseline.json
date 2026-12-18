@@ -278,17 +278,6 @@
    "SC2089": 1,
    "SC2090": 1
   },
-  "scripts/tiles/boundary-slice-proof.sh": {
-   "SC2312": 11
-  },
-  "scripts/tiles/tiles-slice-proof.sh": {
-   "SC1090": 1,
-   "SC2034": 3,
-   "SC2094": 4,
-   "SC2155": 1,
-   "SC2163": 6,
-   "SC2312": 12
-  },
   "scripts/verify/cargo-verify.sh": {
    "SC2312": 4
   },

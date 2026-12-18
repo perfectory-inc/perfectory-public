@@ -77,12 +77,11 @@ R2가 이미 가진 데이터의 Postgres 사본 다섯을 생산자를 만드�
 **지표.** CI가 끝까지 덮는 수직 경로 — 동적(PostGIS → Martin MVT) 경로 2026-08-06 달성,
 정적(PMTiles) 경로도 같은 증명에 들어 있다
 
-**재측정.** `.github/workflows/foundation-ci.yml`의 `required/foundation` `needs`에
-`boundary-slice`가 있는지. 그 잡은 `scripts/tiles/boundary-slice-proof.sh`를 돌린다 — 다이제스트
-고정 이미지로 자기 Postgres와 Martin을 띄우고 자격증명을 쓰지 않으며, `complex` 단위는
-PostGIS → MBTiles → PMTiles → Martin 디코드까지 정적 경로를 이어서 증명한다(R2에는 쓰지 않는다).
-작업 가지 push 가 아닌 main push 에서만 도는 이유는 root ADR-0661 덧붙임(2026-12-18)과, 머지 큐 시절의 root
-[ADR-0199](../adr/0199-verify-runs-side-suites-beside-cargo-and-pull-requests-leave-the-boundary-slice-to-the-merge-queue.md)가 소유한다.
+**재측정.** 2026-08-06부터 이 경로를 증명하던 `boundary-slice` 잡(경계 슬라이스 증명 스크립트,
+PostGIS → Martin MVT)은 2026-12-18 지웠다. 그 경로가 증명하던 Martin·PostGIS 서빙은 root
+[ADR-0108](../adr/0108-retire-the-postgres-serving-projections-superseded-by-r2-bakes.md)·[ADR-0110](../adr/0110-serve-all-map-tiles-from-r2-static-pmtiles.md)로
+퇴역했다. 운영 타일은 Dagster 타일 레인이 R2 PMTiles로 굽고 Worker가 서빙하며, 굽기마다
+차단 asset check `gated`가 검사한다. CI 안의 새 수직 경로는 아직 없다 — 이 목표는 다시 열렸다.
 
 가운데가 비어 있다는 진단은 **수직 슬라이스 하나로만 반증되거나 확증된다** — 단계별 테스트를
 아무리 늘려도 단계 사이가 이어져 있다는 것은 증명하지 못한다.

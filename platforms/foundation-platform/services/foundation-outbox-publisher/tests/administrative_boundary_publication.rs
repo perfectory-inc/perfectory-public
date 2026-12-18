@@ -6,12 +6,11 @@
 //! complete manifest and moves the runtime pointer, which is what decides the rows the public map
 //! reads.
 //!
-//! Until now the only thing that exercised either end to end was
-//! `scripts/tiles/boundary-slice-proof.sh`, which needs Docker Compose and a Martin
-//! deployment and therefore is not in CI. ADR-0016 records that absence as the reason earlier
-//! regressions in exactly this path reached the branch uncaught. Neither command needs any of that:
-//! both are `DATABASE_URL` and their own inputs. Martin enters only where the slice proof goes on to
-//! decode a tile, which is still the slice proof's job.
+//! Before these tests the only thing that exercised either end to end was a Docker Compose and
+//! Martin slice proof, which is not in CI (it was deleted with the rest of the retired Martin
+//! serving path). ADR-0016 records that absence as the reason earlier regressions in exactly this
+//! path reached the branch uncaught. Neither command needs any of that: both are `DATABASE_URL` and
+//! their own inputs.
 //!
 //! The command is a process, not a function: it reads its whole configuration from the environment
 //! and opens its own pool. So these tests drive the built binary and assert against the rows it

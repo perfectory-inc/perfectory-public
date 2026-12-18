@@ -23,7 +23,6 @@ import declared_definitions  # noqa: E402
 
 
 GATES = (
-    "boundary-slice",
     "compose-smoke",
     "static-release-toolchain-windows",
     "dagster-aws",
@@ -86,14 +85,6 @@ SUPPLY_CHAIN_RULE = JOB_PATHS[SUPPLY_CHAIN_JOB]
 # category must retain at least one concrete path whose removal from RULES makes
 # validation fail before any CI decision is emitted.
 REQUIRED_WITNESSES = {
-    "boundary-slice": {
-        "tile harness": "scripts/tiles/boundary-slice-proof.sh",
-        "serving schema": "platforms/foundation-platform/migrations/20260819030646_project_industrial_complex_boundaries_into_postgis.sql",
-        "publisher": "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_boundary_static_release_publish.rs",
-        "object storage": "platforms/foundation-platform/crates/foundation-outbox/src/object_storage/file.rs",
-        "tile domain": "platforms/foundation-platform/crates/catalog/catalog-domain/src/vector_tile.rs",
-        "R2 key layout": "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/r2_layout.rs",
-    },
     "compose-smoke": {
         "compose definition": "platforms/foundation-platform/docker-compose.yml",
         "build context": "platforms/foundation-platform/.dockerignore",
