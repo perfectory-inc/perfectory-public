@@ -182,7 +182,7 @@
                 ]
               },
               "attached_via": {
-                "description": "The lineage path when the deal's parcel was split or merged since (root ADR-0113).",
+                "description": "The lineage path when the deal's parcel was retired since and an official 1:1 link carries the deal to its successor; a split or merge carries nothing (root ADR-0645 §5).",
                 "type": [
                   "string",
                   "null"
