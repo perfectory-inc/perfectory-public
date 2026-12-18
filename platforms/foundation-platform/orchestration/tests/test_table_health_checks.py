@@ -239,6 +239,28 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual(severity, "WARN", "a source's placed rows always serve")
         self.assertIn("land", json.loads(metadata["failed_groups"]))
 
+    def test_the_resolvers_output_shows_each_outcomes_share_and_unplaced_keys(self):
+        # gold.place_link's rule: the shares and the sample are shown, the verdict stays the placed and inferred shares'.
+        spec = {**PLACED["implementation"], "method": "method", "reason": "unresolved_reason", "key": "row_key"}
+        con = duckdb.connect()
+        con.execute("CREATE TABLE t (source VARCHAR, row_key VARCHAR, place_id VARCHAR, method_kind VARCHAR, "
+                    "method VARCHAR, unresolved_reason VARCHAR)")
+        con.executemany("INSERT INTO t VALUES (?, ?, ?, ?, ?, ?)",
+                        [("land", f"k{i}", f"p{i}", "official", "source_pnu", None) for i in range(6)]
+                        + [("land", "k6", "p6", "official", "code_change_official", None)]
+                        + [("land", f"u{i}", None, None, None, "lot_absent") for i in range(7)]
+                        + [("deal", "d0", "p9", "inferred", "code_change_by_name", None)])
+        result = con.execute(self.job.health_sql(self.job.RESOLUTION, spec, "t"))
+        names = [item[0] for item in result.description]
+        rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+        passed, metadata = self.job.health_verdict(self.job.RESOLUTION, rows, None, {})
+        self.assertTrue(passed, "the first evaluation has nothing to compare")
+        self.assertEqual(json.loads(metadata["outcome_shares_by_group"]),
+                         {"deal": {"method:code_change_by_name": 1.0},
+                          "land": {"method:source_pnu": round(6 / 14, 4), "method:code_change_official": round(1 / 14, 4),
+                                   "reason:lot_absent": 0.5}})
+        self.assertEqual(json.loads(metadata["unplaced_sample_by_group"]), {"land": ["u0", "u1", "u2", "u3", "u4"]})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -123,6 +123,9 @@ schema:
           identity: "place_id"
           estimated: "method_kind"
           group: "source"
+          method: "method"
+          reason: "unresolved_reason"
+          key: "row_key"
         description: "the rows with a place_id and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"

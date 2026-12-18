@@ -37,6 +37,9 @@ SIDO_COLUMNS = ("pnu", "legal_dong_code", "sigungu_code", "sido_code")
 IDENTITY_COLUMNS = ("place_id", "pnu")
 METHOD_KIND = "method_kind"
 SOURCE = "source"
+# In the resolver's own output, the method that placed a row, the reason none did, and the row's key: the check reports
+# each source's share of every outcome and a sample of the rows left unplaced.
+OUTCOME_COLUMNS = {"method": "method", "reason": "unresolved_reason", "key": "row_key"}
 # ODCS status for the graph's declared status; the declared value is kept in customProperties.
 STATUS = {"implemented": "active", "contract_only": "draft", "planned": "proposed"}
 # ODCS logical types. A physical type ODCS has no logical word for (binary geometry) keeps only
@@ -103,6 +106,7 @@ def health_quality(contract):
                 "identity": identity,
                 **({"estimated": METHOD_KIND} if estimated else {}),
                 **({"group": SOURCE} if estimated and SOURCE in names else {}),
+                **(OUTCOME_COLUMNS if set(OUTCOME_COLUMNS.values()) <= set(names) else {}),
             },
             "description": f"the rows with a {identity} and those placed by an inferred method do not worsen",
         })

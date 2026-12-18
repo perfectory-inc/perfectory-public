@@ -87,7 +87,8 @@ class TheRenderedContracts(unittest.TestCase):
         link = self.documents["gold.place_link.odcs.yaml"]["schema"][0]
         (resolution,) = [q for q in link["quality"] if q.get("implementation", {}).get("check") == "resolution"]
         self.assertEqual(resolution["implementation"],
-                         {"check": "resolution", "identity": "place_id", "estimated": "method_kind", "group": "source"})
+                         {"check": "resolution", "identity": "place_id", "estimated": "method_kind", "group": "source",
+                          "method": "method", "reason": "unresolved_reason", "key": "row_key"})
         owners = self.documents["silver.land_ownership.odcs.yaml"]["schema"][0]
         (rows,) = [q for q in owners["quality"] if q.get("implementation", {}).get("check") == "rows_by_sido"]
         self.assertEqual(rows["implementation"], {"check": "rows_by_sido", "property": "pnu"})

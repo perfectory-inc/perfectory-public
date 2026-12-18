@@ -12,7 +12,9 @@ In its place every table is held, after each load that changed it, to three chec
   table renumbered (전라남도·광주 to 12, 2026) is compared under its new code; and every group is held exactly to what
   the run's commits said became of the rows they read (`account_verdict`: the shared commit's `row_account`);
 - `contract_resolution`: the rows the ADR-0646 resolver placed (its identity column not null) and placed by an
-  inferred method (`method_kind`), per group (`source` in its output), against the previous evaluation.
+  inferred method (`method_kind`), per group (`source` in its output), against the previous evaluation; in its output
+  (`gold.place_link`) also each group's share of every outcome (the method that placed a row, or the reason none
+  did: the method list's names) and a sample of its unplaced rows, shown, not judged.
 
 The previous evaluation is Dagster's own (the check's metadata in its event log; no second store), as
 place_identity_checks.py first read it. Every number is the acceptance gates' list's (root ADR-0647): `table_key_unique`,
@@ -69,11 +71,18 @@ def key_sql(spec, current):
 
 
 def resolution_sql(spec, current):
-    """Per group: rows, rows placed, rows placed by an inferred method."""
+    """Per group: rows, rows placed, rows placed by an inferred method; with the spec's `method`, `reason` and `key`
+    columns also the rows of each outcome (`outcomes`, JSON) and up to SAMPLE unplaced keys (`unplaced_sample`)."""
     group = f"coalesce(CAST({quoted(spec['group'])} AS VARCHAR), '{NONE}')" if spec.get("group") else f"'{WHOLE}'"
     estimated = f"count_if({quoted(spec['estimated'])} = '{INFERRED}')" if spec.get("estimated") else "0"
+    outcomes = ""
+    if spec.get("method"):
+        method, reason, key = (quoted(spec[name]) for name in ("method", "reason", "key"))
+        outcomes = (f", CAST(to_json(histogram(coalesce('method:' || {method}, 'reason:' || coalesce({reason}, '{NONE}'))))"
+                    f" AS VARCHAR) AS outcomes, CAST(to_json(coalesce(min({key}, {SAMPLE}) FILTER "
+                    f"(WHERE {quoted(spec['identity'])} IS NULL), [])) AS VARCHAR) AS unplaced_sample")
     return (f"SELECT {group} AS grp, count(*) AS n, count({quoted(spec['identity'])}) AS resolved, "
-            f"{estimated} AS estimated FROM {current} GROUP BY 1")
+            f"{estimated} AS estimated{outcomes} FROM {current} GROUP BY 1")
 
 
 MOVES_SQL = ("SELECT DISTINCT substr(old_code, 1, 2) AS old, substr(new_code, 1, 2) AS new FROM {source} "
@@ -180,9 +189,12 @@ def judge(now, previous):
     return not (dropped or newly > noise_bound(added, before_share)), findings
 
 
-def resolution_verdict(now, previous):
+def resolution_verdict(now, previous, outcomes=None):
     """(passed, findings) of {group: [rows, resolved, estimated]} against the previous evaluation's (None at the first):
-    each group judged as `judge` does, and its inferred share may not rise past the gate's bound."""
+    each group judged as `judge` does, and its inferred share may not rise past the gate's bound. `outcomes`
+    ({group: ({outcome: rows}, unplaced sample)}, from `resolution_sql`'s outcome columns) is shown as each group's
+    share of every outcome and its sample; it judges nothing (the coordinator 2026-12-18: measured first, a bound
+    against a baseline later)."""
     rise = acceptance_gates.threshold(RESOLUTION, "estimated_share_rise")
     failed = {}
     for group, (rows, resolved, estimated) in sorted(now.items()):
@@ -193,7 +205,14 @@ def resolution_verdict(now, previous):
         if not passed:
             failed[group] = found
     rows = sum(value[0] for value in now.values())
-    return not failed, {"rows": rows, "resolved": sum(value[1] for value in now.values()),
-                        "estimated": sum(value[2] for value in now.values()),
-                        "resolution_by_group": json.dumps(now, sort_keys=True),
-                        "failed_groups": json.dumps(failed, sort_keys=True, ensure_ascii=False)}
+    findings = {"rows": rows, "resolved": sum(value[1] for value in now.values()),
+                "estimated": sum(value[2] for value in now.values()),
+                "resolution_by_group": json.dumps(now, sort_keys=True),
+                "failed_groups": json.dumps(failed, sort_keys=True, ensure_ascii=False)}
+    if outcomes:
+        findings["outcome_shares_by_group"] = json.dumps(
+            {group: {outcome: round(n / now[group][0], 4) for outcome, n in counts.items()}
+             for group, (counts, _) in outcomes.items() if now[group][0]}, sort_keys=True)
+        findings["unplaced_sample_by_group"] = json.dumps(
+            {group: sample for group, (_, sample) in outcomes.items() if sample}, sort_keys=True, ensure_ascii=False)
+    return not failed, findings
