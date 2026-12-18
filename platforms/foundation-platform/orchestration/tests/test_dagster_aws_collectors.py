@@ -434,9 +434,9 @@ class WhatARunReports(unittest.TestCase):
 
     def test_only_an_approved_national_run_may_build_a_current_table_never_built(self):
         module, _ = load()  # root ADR-0656 §8: a first build reads the parent's whole history
-        runs = (({}, ""), ({module.APPROVED_TAG: "  "}, ""), ({module.APPROVED_TAG: "x"}, "36"), ({module.APPROVED_TAG: "ok "}, ""))
-        self.assertEqual([module.first_build_environment(tags, sido) for tags, sido in runs],
-                         [{}, {}, {}, {module.FIRST_BUILD_ENV: "ok"}])
+        runs = (("", ""), ("x", "36"), ("ok", ""))
+        self.assertEqual([module.first_build_environment(reason, sido) for reason, sido in runs],
+                         [{}, {}, {module.FIRST_BUILD_ENV: "ok"}])
 
     def test_a_load_not_ready_waits_without_failing(self):
         # W109g: 2026-12-01 21:24Z ILIS's new load found its catalog slot empty. Since W131 a Lakekeeper apply that

@@ -29,6 +29,17 @@ def changed(versions):
     return moved[0] if moved else None
 
 
+def approval(platform, job_id, tags, versions):
+    """The owner's approval of a run's rebuild, its reason or "": the run's APPROVED_TAG (a run a person starts), or the
+    contract's approval of the very code version the lane moved to (checks.code_changed.approved: the owner's national
+    run started by the lanes' own conditions, owner 2026-12-19). A later code change is approved by nobody."""
+    tagged = (tags.get(collect_lane.APPROVED_TAG) or "").strip()
+    if tagged:
+        return tagged
+    entry = platform["checks"]["code_changed"].get("approved", {}).get(job_id)
+    return entry["approved"] if entry and entry["version"] == changed(versions) else ""
+
+
 def held(lane, approved, versions):
     """The code version a lane's run is held at, None to run it: one started by its inputs whose assets moved to another
     code version runs only when `approved` (definitions.APPROVED_TAG): it would rebuild under the new code, a national

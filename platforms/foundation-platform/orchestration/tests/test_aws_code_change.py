@@ -87,6 +87,24 @@ class TheRule(unittest.TestCase):
         self.assertIsNone(code_change.held(load, True, [("v2", "v1")]), "the owner's approval runs it")
         self.assertIsNone(code_change.held(collector, False, [("v2", "v1")]))
 
+    def test_the_owner_approves_a_run_by_its_tag_or_the_contract_by_the_version_it_moved_to(self):
+        platform = {"checks": {"code_changed": {"approved": {"lane_a": {"version": "v2", "approved": "owner 01-02"}}}}}
+        tag = {collect_lane.APPROVED_TAG: " by hand "}
+        self.assertEqual(code_change.approval(platform, "lane_a", {}, [("v2", "v1")]), "owner 01-02")
+        self.assertEqual(code_change.approval(platform, "lane_a", {}, [("v3", "v1")]), "", "a later change: nobody's")
+        self.assertEqual(code_change.approval(platform, "lane_a", {}, [("v1", "v1")]), "", "nothing moved")
+        self.assertEqual(code_change.approval(platform, "lane_b", {}, [("v2", "v1")]), "")
+        self.assertEqual(code_change.approval(platform, "lane_b", tag, [("v2", "v1")]), "by hand")
+        self.assertEqual(code_change.approval({"checks": {"code_changed": {}}}, "lane_a", {}, [("v2", "v1")]), "")
+
+    def test_every_approval_in_the_contract_names_a_lane_a_version_and_why(self):
+        approved = collect_lane.contract()["checks"]["code_changed"].get("approved", {})
+        for job_id, entry in approved.items():
+            self.assertIn(job_id, self.LANES)
+            self.assertTrue(collect_lane.started_by_inputs(self.LANES[job_id]), f"{job_id}: only a load is held")
+            self.assertEqual(set(entry), {"version", "approved"}, job_id)
+            self.assertTrue(entry["version"].strip() and entry["approved"].strip(), job_id)
+
     def test_a_command_that_wrote_nothing_under_a_rebuild_did_not_rebuild(self):
         rebuild = {code_change.REBUILD_ENV: "v2"}
         self.assertEqual(code_change.outcome("unchanged", rebuild), code_change.NOT_REBUILT)

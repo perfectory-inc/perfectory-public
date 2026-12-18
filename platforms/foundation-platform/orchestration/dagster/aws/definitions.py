@@ -531,10 +531,9 @@ APPROVED_TAG = collect_lane.APPROVED_TAG
 FIRST_BUILD_ENV = collect_lane.env_name("CURRENT_TABLE_FIRST_BUILD")
 
 
-def first_build_environment(tags, sido=""):
-    """The approval's reason as FIRST_BUILD_ENV for a national run that carries APPROVED_TAG; nothing for a run of one
-    시도 (sido_partitions.RunScope), which builds no national table, or one without the approval."""
-    reason = (tags.get(APPROVED_TAG) or "").strip()
+def first_build_environment(reason, sido=""):
+    """The owner's approval (code_change.approval) as FIRST_BUILD_ENV for a national run; nothing for a run of one 시도
+    (sido_partitions.RunScope), which builds no national table, or one without the approval."""
     return {FIRST_BUILD_ENV: reason} if reason and not sido else {}
 
 
@@ -827,7 +826,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             return [(collect_lane.asset_code_version(lane, each, cuts.get(each)), settled_code_version(context.instance, each, part))
                     for each in keys if each in context.selected_asset_keys]
         versions = versions_in(partition)
-        hold = code_change.held(lane, bool((context.run.tags.get(APPROVED_TAG) or "").strip()), versions)
+        approved = code_change.approval(platform, job_id, context.run.tags, versions)
+        hold = code_change.held(lane, bool(approved), versions)
         probe = partition if hold is not None and partition == probe_sido else None
         # Another held 시도 builds under the code its tables were built under once the probe's 시도 changed nothing.
         probed = code_environment(context.instance, key, versions_in(probe_sido), probe_sido) \
@@ -838,7 +838,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # the asset's code version unsynced, and what it last settled stays the run before.
             # Not judged (alerts.NOT_JUDGED): a hold raises no alarm on each input change; the owner's list is the
             # held lanes' runs.
-            text = f"held: code version {hold} not settled; a national run needs {APPROVED_TAG}"
+            text = (f"held: code version {hold} not settled; a national run needs the owner's approval "
+                    f"({APPROVED_TAG} or checks.code_changed.approved)")
             why = {alerts.NOT_JUDGED: text, HELD: hold}
             context.log.warning(f"{job_id}: {text}")
             yield from in_selection(step_results(None, [
@@ -856,7 +857,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # line (collect_lane.engine_log_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
-                     **first_build_environment(context.run.tags, config.sido),
+                     **first_build_environment(approved, config.sido),
                      **code_change.environment(lane, versions),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys),
