@@ -562,7 +562,8 @@ resource "aws_ecs_service" "identity" {
     }
   }
   network_configuration {
-    subnets          = [for subnet in aws_subnet.private : subnet.id]
+    # Two copies or more take two zones (a zone that fails leaves the sign-in the other); one sits in the databases' zone.
+    subnets          = local.identity_service.scaling.min_tasks > 1 ? [for subnet in aws_subnet.private : subnet.id] : local.egress_subnets
     security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id, aws_security_group.identity_mail.id]
     assign_public_ip = false
   }

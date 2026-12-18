@@ -116,18 +116,23 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
                 self.assertIs(network["assign_public_ip"], False, f"{directory.name}: {name}")
                 self.assertIn(network["subnets"], ("${[for subnet in aws_subnet.private : subnet.id]}", "${local.subnets}",
                                                    "${local.dagster_processes[each.key].subnets}",
+                                                   # Identity: two zones from two copies, else the NAT's.
+                                                   "${local.identity_service.scaling.min_tasks > 1 ? [for subnet in aws_subnet.private : subnet.id] : local.egress_subnets}",
                                                    # The data API: one task, in the NAT's zone (W136).
                                                    "${local.egress_subnets}",
                                                    # Lakekeeper's catalog and authz: their database's zone or zones.
                                                    "${local.service_subnets}"), name)
 
-    def test_the_runs_go_out_in_the_nat_s_zone_and_the_webserver_in_every_zone(self) -> None:
+    def test_the_runs_and_the_one_copy_services_sit_in_the_nat_s_zone(self) -> None:
         # W136 (2026-12-11): every run sat in the daemon's zone, 2c, and the NAT in 2a; 2,438 GB crossed zones on 12-10.
         egress = aws_stack.contract()["network"]["egress"]
         self.assertIn("NAT's zone", egress["runs_zone_reason"])
         processes = aws_stack.stack(STACK)["locals"]["dagster_processes"]
         self.assertEqual(processes["daemon"]["subnets"], "${local.egress_subnets}")
-        self.assertEqual(processes["webserver"]["subnets"], "${[for subnet in aws_subnet.private : subnet.id]}")
+        self.assertEqual(processes["webserver"]["subnets"], "${local.egress_subnets}")
+        for name in ("code_server", "staff"):
+            [network] = aws_stack.stack(STACK)["resource"]["aws_ecs_service"][name]["network_configuration"]
+            self.assertEqual(network["subnets"], "${local.egress_subnets}", name)
         self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["private_subnets"])
         self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["subnets"], "${sort(data.aws_subnets.private.ids)}")
 
