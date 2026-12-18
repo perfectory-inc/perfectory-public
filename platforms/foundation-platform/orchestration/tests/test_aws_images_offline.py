@@ -240,6 +240,15 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
             {f"{TREE}/infra/lakehouse/contracts/duckdb-extensions.contract.json"}, record))
         self.assertEqual(self.taken({"scripts/deploy/aws-images-build.py"}, record), {})
 
+    def test_the_matching_image_is_built_only_when_its_own_files_change(self) -> None:
+        # Root ADR-0662 §5: its Dockerfile, its lock and the training program; a crate or another image's file leaves it.
+        record = {"source_commit": "c" * 40, "images": {"matching": {"tag": "t:m", "digest": "sha256:" + "5" * 64}}}
+        for untouched in (f"{TREE}/crates/x/src/lib.rs", f"{TREE}/orchestration/dagster/aws/maintenance.py",
+                          f"{TREE}/orchestration/dagster/requirements-maintenance.txt"):
+            self.assertEqual(sorted(self.taken({untouched}, record)), ["matching"], untouched)
+        for own in ("Dockerfile.matching", "requirements-matching.txt", "matching/train_masked_lots.py"):
+            self.assertEqual(self.taken({f"{TREE}/orchestration/dagster/{own}"}, record), {}, own)
+
     def test_with_no_base_record_or_answer_from_git_every_image_is_built(self) -> None:
         self.assertEqual(self.module.reusable(None, self.inputs(), Path(".")), {})
         self.assertEqual(self.taken(set(), None), {})

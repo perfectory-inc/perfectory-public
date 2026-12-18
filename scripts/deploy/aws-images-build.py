@@ -17,6 +17,10 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   with Iceberg's runtime, Dagster Pipes' external half and the procedure program, which the AWS location's
   maintenance runs start through Pipes) is built for linux/arm64 only: <commit>-aws-maintenance. Before anything
   is pushed its jars, program and Pipes are there and spark-submit answers, with no network;
+- the masked-lot training task (orchestration/dagster/Dockerfile.matching, root ADR-0662 §5: Splink on DuckDB, Dagster
+  Pipes' external half and the training program, which the AWS location's matching runs start through Pipes) is built
+  for linux/arm64 only: <commit>-aws-matching. Before anything is pushed its program imports Splink and DuckDB, with no
+  network. Its inputs are its own three files, so a release whose commits touched none of them takes it (`--base`);
 - the tiles task (orchestration/dagster/Dockerfile.aws-tiles, W135: the map tile bakes' lanes run their command in it,
   root ADR-0618 §4) is built for linux/arm64 only on the pinned GDAL image, with tippecanoe built for this platform
   from infra/tiles/tippecanoe/Dockerfile and the publisher of this run: <commit>-aws-tiles. Before anything is
@@ -103,6 +107,7 @@ images_contract, push, index_digest, readable = _record.images_contract, _record
 EXTENSIONS_CONTRACT = PLATFORM_TREE / "infra" / "lakehouse" / "contracts" / "duckdb-extensions.contract.json"
 CODE_LOCATION_DOCKERFILE = "orchestration/dagster/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/dagster/Dockerfile.maintenance"
+MATCHING_DOCKERFILE = "orchestration/dagster/Dockerfile.matching"
 RAON_BATCH_DOCKERFILE = "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch"
 RAON_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-raon"
 # The tiles task (W135, config/aws-platform.contract.json collect.lanes.<id>.task): GDAL, tippecanoe and the publisher, on
@@ -237,6 +242,7 @@ def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None)
             "code-location": [*dockerfile_inputs(CODE_LOCATION_DOCKERFILE, "."),
                               EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix(), *COSIGN_PINS],
             "maintenance": dockerfile_inputs(MAINTENANCE_DOCKERFILE, "."),
+            "matching": dockerfile_inputs(MATCHING_DOCKERFILE, "."),
             "tiles": [*dockerfile_inputs(TILES_DOCKERFILE, "."),
                       *dockerfile_inputs(TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT),
                       EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix(), RELEASE_BUILD_CONTRACT.relative_to(ROOT).as_posix()]}
@@ -413,6 +419,26 @@ def maintenance_loads(archive: Path, config: str) -> None:
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded maintenance image is not {config}: {loaded.strip()}")
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "python3", config, "-c", MAINTENANCE_CHECK)
+
+
+# The matching task in its image, with no network: the program loads with its Splink, DuckDB and Pipes, and DuckDB answers.
+MATCHING_CHECK = """
+import importlib.util
+import dagster_pipes, duckdb, splink
+spec = importlib.util.spec_from_file_location("train_masked_lots", "/opt/matching/train_masked_lots.py")
+spec.loader.exec_module(importlib.util.module_from_spec(spec))
+assert duckdb.connect().execute("SELECT 42").fetchall() == [(42,)]
+print("aws-images: the matching task holds Splink", splink.__version__, "and DuckDB", duckdb.__version__)
+"""
+
+
+def matching_loads(archive: Path, config: str) -> None:
+    """The matching task's image holds what the training program needs."""
+    loaded = run("docker", "load", "--input", str(archive), capture=True)
+    match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
+    if (match.group(1) if match else None) != config:
+        raise SystemExit(f"FAIL aws-images: the loaded matching image is not {config}: {loaded.strip()}")
+    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "python", config, "-c", MATCHING_CHECK)
 
 
 # The tiles task in its image, with no network: both tools answer with the banners the tile-bake contract pins (the bake
@@ -761,6 +787,10 @@ def main() -> int:
             images["maintenance-arm64"], measured["maintenance-arm64"] = build.build_image(
                 release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, cache_read_only,
                 platform=TARGET, cache_subjects=out / "buildcache.sha256")
+        if "matching" not in reused:
+            images["matching-arm64"], measured["matching-arm64"] = build.build_image(
+                release, "matching-arm64", MATCHING_DOCKERFILE, ".", {}, work, blobs, repository, cache_read_only,
+                platform=TARGET, cache_subjects=out / "buildcache.sha256")
         if "runtime" not in reused:
             _, dockerfile, context, args = runtime
             images["runtime-arm64"], measured["runtime-arm64"] = build.build_image(
@@ -796,6 +826,8 @@ def main() -> int:
             tiles_loads(work / "tiles-arm64.oci.tar", images["tiles-arm64"]["config"])
         if "maintenance-arm64" in images:
             maintenance_loads(work / "maintenance-arm64.oci.tar", images["maintenance-arm64"]["config"])
+        if "matching-arm64" in images:
+            matching_loads(work / "matching-arm64.oci.tar", images["matching-arm64"]["config"])
         if "runtime-arm64" in images:
             migrator_starts(work / "runtime-arm64.oci.tar", images["runtime-arm64"]["config"])
         for name in SERVICE_IMAGES:
@@ -817,7 +849,7 @@ def main() -> int:
     for name, image in images.items():
         push(out, name, image["oci_manifest"], f"{repository}:{commit}-aws-{name}")
     entries = {name: entry for name, entry in reused.items() if name != "publisher"}
-    for name in ("code-location", "maintenance", "tiles", "runtime", *SERVICE_IMAGES):
+    for name in ("code-location", "maintenance", "matching", "tiles", "runtime", *SERVICE_IMAGES):
         if name not in reused:
             tag = f"{repository}:{commit}-aws-{name}"
             run("docker", "buildx", "imagetools", "create", "--tag", tag,
