@@ -26,7 +26,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/juso-electronic-map.contract.json",
+        "platforms/foundation-platform/datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json",
         "ADR-0475"
       ],
       "surface_kind": "scheduler"
@@ -41,7 +41,7 @@
       "evidence_refs": [
         "ADR-0355",
         "ADR-0475",
-        "platforms/foundation-platform/infra/lakehouse/contracts/juso-electronic-map.contract.json"
+        "platforms/foundation-platform/datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json"
       ],
       "endpoint_catalog_group": "juso_electronic_map_bulk",
       "unmapped_status": "collected_only"

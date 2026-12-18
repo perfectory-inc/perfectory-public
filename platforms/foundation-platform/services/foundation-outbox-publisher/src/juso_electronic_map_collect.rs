@@ -55,9 +55,10 @@ use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
 use outbound_http_infrastructure::{slow_down_in_chain, ProviderRate};
 
-/// `infra/lakehouse/contracts/juso-electronic-map.contract.json`, as compiled in.
-pub(crate) const CONTRACT_JSON: &str =
-    include_str!("../../../infra/lakehouse/contracts/juso-electronic-map.contract.json");
+/// `datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json`, as compiled in.
+pub(crate) const CONTRACT_JSON: &str = include_str!(
+    "../../../datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json"
+);
 const PROVIDER: &str = "juso.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_JUSO_ELECTRONIC_MAP";
 const MANIFEST_SCHEMA: &str = "foundation-platform.juso_electronic_map_collect.v1";
