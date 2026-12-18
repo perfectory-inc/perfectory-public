@@ -54,7 +54,8 @@ def connect():
 
 
 def decide(rows, jobs, now):
-    """What each request read asks: (run requests, skipped lines). rows: (id, job_id, actor, requested_at, expires_at)."""
+    """What each request read asks: (run requests, skipped lines). rows: (id, job_id, actor, requested_at, expires_at);
+    jobs: {name: job}. A job of a table cut into 시도 (sido_partitions) runs each 시도, one run a partition."""
     runs, skipped = [], []
     for request, job_id, actor, _, expires_at in rows:
         job = job_name(job_id)
@@ -63,13 +64,15 @@ def decide(rows, jobs, now):
         elif expires_at is None or expires_at <= now:
             skipped.append(f"{request}: {job} expired at {expires_at}")
         else:
-            runs.append(RunRequest(run_key=request, job_name=job, tags={REQUEST_TAG: request, ACTOR_TAG: actor}))
+            parts = jobs[job].partitions_def
+            runs.extend(RunRequest(run_key=request if partition is None else f"{request}:{partition}", job_name=job,
+                                   partition_key=partition, tags={REQUEST_TAG: request, ACTOR_TAG: actor})
+                        for partition in (parts.get_partition_keys() if parts is not None else [None]))
     return runs, skipped
 
 
 def run_now_sensor(jobs, read=None, now=None):
-    """The sensor over the lane jobs named `jobs` (their names); `read` and `now` are the tests'."""
-    names = set(jobs)
+    """The sensor over the lane jobs `jobs` ({name: job}); `read` and `now` are the tests'."""
 
     def ledger(cursor):
         with connect() as connection, connection.cursor() as rows:
@@ -94,7 +97,7 @@ def run_now_sensor(jobs, read=None, now=None):
         rows, _ = read((datetime.datetime.fromisoformat(cursor[0]), cursor[1]))
         if not rows:
             return SkipReason("no new run-now request")
-        runs, skipped = decide(rows, names, clock())
+        runs, skipped = decide(rows, jobs, clock())
         for line in skipped:
             context.log.warning(f"run-now not started: {line}")
         last = rows[-1]

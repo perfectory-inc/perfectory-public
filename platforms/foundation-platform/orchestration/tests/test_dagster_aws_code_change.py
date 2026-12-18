@@ -55,8 +55,9 @@ class ACodeChange(unittest.TestCase):
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {national.run_id})
 
     def test_a_held_gold_that_commits_by_sido_probes_one_sido_and_settles_only_when_nothing_moved(self):
-        # Owner 2026-12-17: a code change builds one 시도 first; the same result settles with no national run and the
-        # build keeps the version the table was built under; another result stays on the January list.
+        # Owner 2026-12-17: a code change builds one 시도 first (its partition, sido_partitions); the same result lets
+        # every other 시도 build under the version the table was built under; another result keeps them held for the
+        # January list.
         _, collect_lane = base.load()
         platform = collect_lane.contract()
         job_id = next(name for name, lane in sorted(platform["collect"]["lanes"].items())
@@ -64,8 +65,10 @@ class ACodeChange(unittest.TestCase):
                       and collect_lane.job(name).get("commits") == collect_lane.AS_IT_GOES)
         instance = base.dagster.DagsterInstance.ephemeral()
         envs = []
+        sido = platform["collect"]["probe"]["sido"]
+        other = next(code for code in platform["collect"]["sido_partitions"]["codes"] if code != sido)
 
-        def lane_run(module, outcome, summary=None, tags=None):
+        def lane_run(module, outcome, partition, summary=None):
             asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                          and definition.node_def.name == job_id)
 
@@ -79,51 +82,58 @@ class ACodeChange(unittest.TestCase):
                 report = launch(["publisher"], {})
                 return {**base.ran(outcome), "report": report}
 
+            before = len(envs)
             with mock.patch.object(module, "pipes_launcher", launcher), \
                     mock.patch.object(collect_lane, "collect", collect), \
                     mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
-                result = base.dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags)
+                result = base.dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition)
             self.assertTrue(result.success)
-            return result, asset
+            return result, asset, envs[-1] if len(envs) > before else None
 
-        def settled(asset):
-            return {module.alerts.settled(instance, each).run_id for each in asset.keys}
+        def settled(asset, partition):
+            return {module.alerts.settled(instance, each, partition).run_id for each in asset.keys}
 
         def labels(result):
             [event, *_] = result.get_asset_materialization_events()
             return {name: value.value for name, value in event.materialization.metadata.items()}
 
         module, _ = base.load()
-        first, _ = lane_run(module, "changed")
         partitions = f"{platform['collect']['lanes'][job_id]['env_prefix']}_PARTITIONS"
-        sido = platform["collect"]["probe"]["sido"]
+        first, _, env = lane_run(module, "changed", sido)
+        self.assertEqual(env[partitions], sido, "a run builds its partition's 시도")
+        lane_run(module, "changed", other)
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"):
             module, _ = base.load()
-            probe, asset = lane_run(module, "unchanged", {"base_code_version": "built-under"})
-            self.assertEqual(envs[-1][partitions], sido)
+            held, asset, env = lane_run(module, "changed", other)
+            self.assertIsNone(env, "another 시도 holds until the probe's settled")
+            self.assertEqual(self.materialized(held), set())
+            probe, asset, env = lane_run(module, "unchanged", sido, {"base_code_version": "built-under"})
+            self.assertEqual(env[partitions], sido)
+            self.assertNotIn(collect_lane.CODE_VERSION_ENV, env)
             self.assertEqual(labels(probe)[module.PROBE], f"same in 시도 {sido}")
             self.assertEqual(labels(probe)[module.EFFECTIVE], "built-under")
-            self.assertEqual(settled(asset), {probe.run_id})
-            after, _ = lane_run(module, "unchanged")
-            self.assertNotIn(partitions, envs[-1], "settled: no probe, no hold")
-            self.assertEqual(envs[-1][collect_lane.CODE_VERSION_ENV], "built-under")
+            self.assertEqual(settled(asset, sido), {probe.run_id})
+            after, _, env = lane_run(module, "unchanged", other)
+            self.assertEqual((env[partitions], env[collect_lane.CODE_VERSION_ENV]), (other, "built-under"))
             self.assertEqual(labels(after)[module.EFFECTIVE], "built-under")
+            self.assertEqual(settled(asset, other), {after.run_id})
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "state-only-code"):
             # The probe's 시도 appended nothing but its state commit: a change by its outcome, the same by its diff.
             module, _ = base.load()
-            state_only, asset = lane_run(module, "changed", {"base_code_version": "built-under", "diff": {
+            state_only, asset, _ = lane_run(module, "changed", sido, {"base_code_version": "built-under", "diff": {
                 "built": 7, "added": 0, "changed": 0, "removed": 0, "current_in_range": 7}})
             self.assertEqual(labels(state_only)[module.PROBE], f"same in 시도 {sido}")
-            self.assertEqual(settled(asset), {state_only.run_id})
-            after, _ = lane_run(module, "unchanged")
+            self.assertEqual(settled(asset, sido), {state_only.run_id})
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "newer-code"):
             module, _ = base.load()
-            differs, asset = lane_run(module, "changed")
-            self.assertEqual(envs[-1][partitions], sido)
+            differs, asset, env = lane_run(module, "changed", sido)
+            self.assertEqual(env[partitions], sido)
             self.assertEqual(labels(differs)[module.PROBE], f"differs in 시도 {sido}")
-            self.assertEqual(settled(asset), {after.run_id}, "one 시도's run settles nothing")
+            self.assertEqual(settled(asset, sido), {differs.run_id}, "the probe's 시도 is built under the new code")
+            _, _, env = lane_run(module, "changed", other)
+            self.assertIsNone(env, "the others stay held for the owner's approved run")
+            self.assertEqual(settled(asset, other), {after.run_id})
         self.assertNotEqual(first.run_id, after.run_id)
-
 
 if __name__ == "__main__":
     unittest.main()
