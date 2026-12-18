@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proves runtime-secrets-contract refuses what it exists to refuse: the 2026-10-05 unit whose files
-# lack the key its script requires, a hand-edited EnvironmentFile line, and a runbook that writes
+# lack the key its script requires, a hand-edited EnvironmentFile line, and an ops script that writes
 # one by hand. Each is planted in a copy of the tree; the copy must pass before anything is planted.
 set -euo pipefail
 
@@ -13,12 +13,11 @@ area="$fixture/platforms/foundation-platform"
 
 fresh() {
   rm -rf "$fixture/platforms"
-  mkdir -p "$area/scripts" "$area/infra" "$area/docs"
+  mkdir -p "$area/scripts" "$area/infra"
   cp -R "$root/platforms/foundation-platform/config" "$area/config"
   cp -R "$root/platforms/foundation-platform/infra/systemd" "$area/infra/systemd"
   cp -R "$root/platforms/foundation-platform/scripts/ops" \
     "$root/platforms/foundation-platform/scripts/deploy" "$area/scripts/"
-  cp -R "$root/platforms/foundation-platform/docs/runbooks" "$area/docs/runbooks"
   # runtime_secrets.py imports the shared redaction (orchestration/redaction/redact.py, W130).
   mkdir -p "$area/orchestration/redaction"
   cp "$root/platforms/foundation-platform/orchestration/redaction/redact.py" "$area/orchestration/redaction/"
@@ -72,7 +71,7 @@ sed -i 's|^\[Service\]$|&\nEnvironmentFile=/etc/foundation-platform/vworld-live.
 expect_fail "a hand-edited EnvironmentFile line" "intelligence-model-runtime-ollama.service: EnvironmentFile lines"
 
 fresh
-printf 'sudo systemd-run -p EnvironmentFile=/etc/foundation-platform/recovery.env x\n' > "$area/docs/runbooks/planted.md"
-expect_fail "a runbook that hand-writes an EnvironmentFile" "docs/runbooks/planted.md:1: hand-written EnvironmentFile"
+printf '#!/bin/sh\nsudo systemd-run -p EnvironmentFile=/etc/foundation-platform/recovery.env x\n' > "$area/scripts/ops/planted.sh"
+expect_fail "an ops script that hand-writes an EnvironmentFile" "scripts/ops/planted.sh:2: hand-written EnvironmentFile"
 
 echo "OK $name"
