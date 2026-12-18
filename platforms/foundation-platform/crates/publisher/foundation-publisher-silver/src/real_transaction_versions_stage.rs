@@ -41,7 +41,7 @@ use crate::real_transaction_placement_stage as placement;
 /// `rt-molit-real-transaction.contract.json`: the placement's inference rules and each dataset's
 /// first month.
 const RT_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
+    include_str!("../../../../datasets/sources/rt-molit/rt-molit-real-transaction.contract.json");
 
 /// The table a part's rows are appended to: the replaced table's content columns, in its order.
 pub const BUILT_TABLE: &str =

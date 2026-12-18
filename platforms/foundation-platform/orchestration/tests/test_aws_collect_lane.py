@@ -244,7 +244,7 @@ class Run(unittest.TestCase):
         self.assertTrue(collect_lane.description("data_go_kr_rtms_collect", lane))
 
     def test_the_rtms_lane_writes_its_contract_s_kinds_and_reads_the_legal_dong_table(self):
-        rtms = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "data-go-kr-rtms.contract.json").read_text(encoding="utf-8"))
+        rtms = json.loads((collect_lane.PLATFORM_ROOT / "datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json").read_text(encoding="utf-8"))
         lane = LANES["data_go_kr_rtms_collect"]
         self.assertEqual(sorted(lane["write_prefixes"]),
                          sorted(f"bronze/source=datagokr__{name}/" for name in rtms["kinds"]))

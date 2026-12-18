@@ -18,8 +18,9 @@ use serde_json::Value;
 use super::{names_sql, plain, PlannedObject, Read, RtMolitSource, COLUMNS_SQL};
 
 /// The RTMS lane's source contract, compiled in.
-const RTMS_CONTRACT: &str =
-    include_str!("../../../../../infra/lakehouse/contracts/data-go-kr-rtms.contract.json");
+const RTMS_CONTRACT: &str = include_str!(
+    "../../../../../datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json"
+);
 /// The Bronze source prefix of the RTMS lane's objects.
 pub const API_SOURCE_PREFIX: &str = "datagokr__";
 /// The export's headers this reader writes besides the mapped fields.
