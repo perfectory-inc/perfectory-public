@@ -1,0 +1,114 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "place-filter-attribute",
+  "aws_jobs": [
+    {
+      "id": "gold_place_filter_attribute_versions_build",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The places' filter attributes the place list and count read (root ADR-0655 E1; publisher build-place-filter-attribute-versions through run-gold-versions): gold.place_filter_attribute, one row per served parcel the place-id bridge places, its columns the filter catalog's places (config/filter-catalog.contract.json x-filter.column): 지목, area, the lowest included 용도지역, the newest 개별공시지가 from the parcel profile, whether the building profile names a title on it, and the newest contract month of its 실거래 deals placed at or above the 실거래 contract's precision_bar. DuckDB inside the publisher builds it one 시도 at a time (place_filter_attribute_stage::PLACE_FILTER_ATTRIBUTES) and the shared driver appends the parcels whose digest moved and a removal marker for one that left, a commit per 시도. Paused until its first build, the January national run.",
+      "pipeline_graph_edges": [
+        "silver-parcel-boundary-to-gold-place-filter-attribute",
+        "gold-parcel-profile-to-gold-place-filter-attribute",
+        "gold-building-profile-to-gold-place-filter-attribute",
+        "gold-parcel-real-transaction-to-gold-place-filter-attribute",
+        "silver-legal-dong-code-change-to-gold-place-filter-attribute",
+        "gold-place-id-bridge-to-gold-place-filter-attribute"
+      ],
+      "commits": "as_it_goes",
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333)."
+      },
+      "disk_max": "8G"
+    }
+  ],
+  "assets": [
+    {
+      "id": "gold-place-filter-attribute",
+      "type": "gold_table",
+      "title": "장소 필터 속성(판을 쌓는 표)",
+      "description": "루트 ADR-0655 E1: 장소 목록과 개수가 거르는 속성을 필지가 있는 장소마다 한 줄로 모은다. 칸은 필터 목록(config/filter-catalog.contract.json places 의 x-filter.column)과 같다 — 지목 코드, 면적(㎡), 포함된 용도지역 중 가장 낮은 코드, 가장 새 개별공시지가(원/㎡), 건물 유무, 실거래 정밀도 기준을 넘는 거래의 가장 새 계약 연월. 열쇠는 PNU, place_id 는 장소 등록부 다리에서 읽는다. 시도마다 짓고 내용이 바뀐 필지만 덧붙인다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-parcel-boundary",
+      "to": "gold-place-filter-attribute",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs"
+      ],
+      "description": "서빙 필지와 그 시도를 읽어 줄을 시도마다 나눈다."
+    },
+    {
+      "from": "gold-parcel-profile",
+      "to": "gold-place-filter-attribute",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs"
+      ],
+      "description": "현재 행의 토지특성(지목 이름을 지목 코드로, 면적), 용도지역(포함 코드 1 중 가장 낮은 코드), 개별공시지가(원/㎡)를 읽는다."
+    },
+    {
+      "from": "gold-building-profile",
+      "to": "gold-place-filter-attribute",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs"
+      ],
+      "description": "현재 행이 건물(표제부)을 하나라도 담으면 건물이 있다."
+    },
+    {
+      "from": "gold-parcel-real-transaction",
+      "to": "gold-place-filter-attribute",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs"
+      ],
+      "description": "현재 행의 거래 중 해제되지 않고 실거래 계약의 precision_bar 이상으로 그 필지에 놓인 거래의 가장 새 계약 연월(YYYYMM)을 읽는다. 본번 묶음 등급은 필지가 아니라 묶음을 말하므로 세지 않는다."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-place-filter-attribute",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs"
+      ],
+      "description": "재편으로 바뀐 코드의 행을 서빙 필지의 코드 아래로 옮긴다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-place-filter-attribute",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs"
+      ],
+      "description": "필지 코드마다 장소 등록부의 place_id 를 단다. 장소가 없는 필지는 줄이 없다."
+    },
+    {
+      "from": "gold-place-filter-attribute",
+      "to": "listing-list",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "docs/adr/0658-listing-fields-are-declared-once-in-a-listing-contract-and-the-store-the-filters-and-the-api-schema-follow-it.md"
+      ],
+      "description": "매물 목록·개수의 장소 쪽 필터(지역·지목·면적·용도지역·공시지가)가 이 표의 현재 행에 place_id 로 조인한다(루트 ADR-0658, ADR-0655 E1)."
+    }
+  ]
+}

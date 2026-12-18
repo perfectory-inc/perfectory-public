@@ -9717,6 +9717,122 @@
       },
       "current_table": "gold.search_name__current"
     },
+    "gold.place_filter_attribute": {
+      "table_name": "gold.place_filter_attribute",
+      "physical_format": "Parquet",
+      "serving_role": "Projection",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "pnu"
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.place_filter_attribute"
+      },
+      "columns": [
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "jimok",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "area",
+          "logical_type": "double",
+          "required": false
+        },
+        {
+          "name": "zone",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "price",
+          "logical_type": "long",
+          "required": false
+        },
+        {
+          "name": "last_trade_ym",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "has_building",
+          "logical_type": "boolean",
+          "required": true
+        },
+        {
+          "name": "place_unit",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "place_code_until",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "row_digest",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "published_at_utc",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [
+        "truncate(2, pnu)"
+      ],
+      "sort_order": [
+        "pnu"
+      ],
+      "write_distribution": "range",
+      "quality_gates": [
+        "append_only",
+        "(pnu, version_seq) unique",
+        "of the current rows: one row per pnu",
+        "of the current rows: pnu matches the cadastral grammar",
+        "of the current rows: place_id is present"
+      ],
+      "load": {
+        "unit": "derived"
+      },
+      "current_table": "gold.place_filter_attribute__current"
+    },
     "gold.administrative_boundary_served": {
       "table_name": "gold.administrative_boundary_served",
       "physical_format": "Parquet",

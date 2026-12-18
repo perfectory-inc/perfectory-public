@@ -49,7 +49,7 @@ use foundation_publisher_silver::{
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_nearby_stage::{NearbyPins, Source, NEARBY},
     parcel_panel_stage::PANEL,
-    process_memory,
+    place_filter_attribute_stage, process_memory,
     real_transaction_versions_stage::REAL_TRANSACTION,
     record_kind_stage::{DEMOLITIONS, REGISTER_MASTERS},
     regulation_zone_stage::REGULATION_ZONES,

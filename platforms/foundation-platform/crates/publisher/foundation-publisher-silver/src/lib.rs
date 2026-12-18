@@ -185,6 +185,8 @@ pub mod parcel_nearby_stage;
 /// The parcel panel's Gold in `DuckDB` (root ADR-0096, ADR-0564 §9 차례 5).
 pub mod parcel_panel_stage;
 pub mod parcel_registry_stage;
+/// The places' filter attributes in `DuckDB` (root ADR-0655 E1).
+pub mod place_filter_attribute_stage;
 /// The parcel place ids every kind row carries, by one rule (root ADR-0483).
 pub mod place_id_join;
 /// The place-id release's registry and bridge (root ADR-0113 §8, ADR-0481).

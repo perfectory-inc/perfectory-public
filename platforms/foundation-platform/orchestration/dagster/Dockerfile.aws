@@ -25,6 +25,7 @@ COPY contracts/schema-registry /platform/contracts/schema-registry
 COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.json
 COPY config/search-index.contract.json /platform/config/search-index.contract.json
 COPY config/gongzzang-listing-import.contract.json /platform/config/gongzzang-listing-import.contract.json
+COPY config/land-categories.contract.json /platform/config/land-categories.contract.json
 COPY orchestration/dagster/aws/job_code_version.py /platform/orchestration/dagster/aws/job_code_version.py
 COPY orchestration/dagster/aws/code_versions.py /platform/orchestration/dagster/aws/code_versions.py
 RUN python3 /platform/orchestration/dagster/aws/code_versions.py --write /code-versions.json

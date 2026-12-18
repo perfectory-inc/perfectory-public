@@ -362,8 +362,21 @@ pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
     },
 };
 
+/// The places' filter attributes the place list and count read (root ADR-0655 E1), keyed and cut
+/// by the parcel; nothing is replaced, so no takeover compares it.
+pub(crate) const PLACE_FILTER_ATTRIBUTE_BUILD: KindBuild = KindBuild {
+    table: place_filter_attribute_stage::TABLE.as_str(),
+    lane: Serves::Table(place_filter_attribute_stage::TABLE.as_str()),
+    replaced: place_filter_attribute_stage::TABLE.as_str(),
+    job: "build-place-filter-attribute-versions",
+    partitioning: Partitioning::Sido {
+        stage: &place_filter_attribute_stage::PLACE_FILTER_ATTRIBUTES,
+        per_sido_commits: true,
+    },
+};
+
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 26] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 27] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -390,4 +403,5 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 26] = [
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
     &SEARCH_NAME_BUILD,
+    &PLACE_FILTER_ATTRIBUTE_BUILD,
 ];

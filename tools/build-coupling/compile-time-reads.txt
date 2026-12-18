@@ -16,6 +16,7 @@ platforms/foundation-platform/crates/foundation-shared-kernel/src/pnu.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/by_pnu_kind.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/hub_lane_family.rs:2
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/naming.rs:1
+platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/place_filter_attribute.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_contract_artifact.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_lineage_event.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_quality_rules.rs:1
@@ -105,6 +106,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/p
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage/tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage/tests.rs:1
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs:4
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage.rs:3

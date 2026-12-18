@@ -248,7 +248,8 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// and by place id, never by PNU.
 /// The served administrative and complex boundaries are read by their tile bakes and the map-edit
 /// fold lane (root ADR-0618 addenda 4 and 6). The search names are read by the search index's sync
-/// alone (root ADR-0657).
+/// alone (root ADR-0657). The places' filter attributes are read by the place list and count (root
+/// ADR-0655 E1).
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS,
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
@@ -265,6 +266,7 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED,
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
     &crate::search_name::GOLD_SEARCH_NAME,
+    &crate::place_filter_attribute::GOLD_PLACE_FILTER_ATTRIBUTE,
 ];
 
 /// The versions tables of the Golds outside the by-PNU lanes; empty when one cannot be derived

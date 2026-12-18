@@ -36,7 +36,7 @@ fn a_run_is_asked_for_sido_by_their_two_digits_or_for_none() -> anyhow::Result<(
 }
 
 /// Every lane on the shared driver.
-const LANES: [&KindBuild; 15] = [
+const LANES: [&KindBuild; 16] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -52,6 +52,7 @@ const LANES: [&KindBuild; 15] = [
     &NEARBY_BUILD,
     &COURT_AUCTION_BUILD,
     &BOUNDARY_SERVED_BUILD,
+    &PLACE_FILTER_ATTRIBUTE_BUILD,
 ];
 
 /// A kind line that names `place_identity` gives its table a `place_id` column (by_pnu_kind
