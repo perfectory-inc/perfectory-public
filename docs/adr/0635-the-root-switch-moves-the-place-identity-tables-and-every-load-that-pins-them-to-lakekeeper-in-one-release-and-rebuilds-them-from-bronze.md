@@ -623,6 +623,9 @@ Lakekeeper 에 있고, Bronze 원천 `vworldkr__real_estate_broker` 는 AWS 의 
   기록한다(`code_change.outcome`). 그 물질화는 정착이 아니고(`alerts.settled` 가 건너뜀), 확인은 경고·판정 안 함(경보 없음),
   레인은 다시 보류되고 prod-check `code-changed-lanes` 1월 목록에 남는다. 예외 목록 없음. 탐침과 유효 판을 받은 빌드
   (`CODE_VERSION`)는 이미 판을 정한 것이라 제외한다.
+- 쓸 것이 없는 새 판(같은 날, 스레드 1 물음): 신호를 읽고 그 판이 빚진 것을 끝냈는데 쓸 것이 없으면(접을 편집 없음·빈 입력·
+  운영자 관문인 첫 발행) 명령이 실행 요약에 `rebuilt_under: <판>`(`code_change::REBUILT_UNDER`)을 적는다. Dagster 는 그
+  실행을 정착으로 친다. 판을 적지 않고 안 쓴 실행은 여전히 `not_rebuilt` 다 — 레인 목록 없이 명령이 읽었다는 증거 하나.
 - 끝 조건: `test_aws_code_change` 가 114개를 레인마다 반영/미반영으로 가르고, 미반영은 명령별 정확한 표(`PENDING`,
   담당 스레드)여야 한다. 표는 줄기만 한다 — 비면 끝. 담당: silver refresh·단지 내보내기=스레드 2, by-PNU 굽기·타일·지도
   편집·현재 표=스레드 1, 검색·매물=스레드 4, gold 판 빌드 2개(단가: 새 판에도 안 지은 판만 짓는다; 장소 연결: 바뀐 행이

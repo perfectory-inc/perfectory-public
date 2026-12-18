@@ -15,6 +15,8 @@ import collect_lane
 
 REBUILD_ENV = collect_lane.env_name("REBUILD_CODE_VERSION")
 NOT_REBUILT = "not_rebuilt"
+# The summary field a command names the version in when it read it and the version owed nothing to write.
+REBUILT_UNDER = "rebuilt_under"
 # What a command reports when it wrote nothing: under a rebuild, the version was not read.
 UNWRITTEN = ("unchanged", "skipped")
 
@@ -40,9 +42,11 @@ def environment(lane, versions):
     return {REBUILD_ENV: version} if version else {}
 
 
-def outcome(word, extra):
+def outcome(word, extra, summary=None):
     """A run's outcome as Dagster records it: NOT_REBUILT for a command that wrote nothing although `extra` (the run's
-    environment) asked it to rebuild, else what the command reported. A build told the version its tables were built
+    environment) asked it to rebuild and its `summary` does not name that version (REBUILT_UNDER: it read it, and the
+    version owed nothing to write), else what the command reported. A build told the version its tables were built
     under (collect_lane.CODE_VERSION_ENV, after a probe that changed nothing: definitions.EFFECTIVE) rebuilds nothing."""
-    rebuild = REBUILD_ENV in extra and collect_lane.CODE_VERSION_ENV not in extra
-    return NOT_REBUILT if rebuild and word in UNWRITTEN else word
+    rebuild = extra.get(REBUILD_ENV) if collect_lane.CODE_VERSION_ENV not in extra else None
+    read = (summary or {}).get(REBUILT_UNDER) == rebuild
+    return NOT_REBUILT if rebuild and word in UNWRITTEN and not read else word

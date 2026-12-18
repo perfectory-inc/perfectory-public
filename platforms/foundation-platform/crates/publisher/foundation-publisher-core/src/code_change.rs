@@ -25,6 +25,11 @@ pub const REBUILD_ENV: &str = foundation_shared_kernel::settings::names::REBUILD
 /// The snapshot summary field a commit under [`REBUILD_ENV`] names the version in, so a reader sees
 /// why the rows were appended.
 pub const COMMIT_SUMMARY: &str = "foundation.derivation";
+/// The run summary field a command that read [`REBUILD_ENV`] and finished what the version owes
+/// names it in, when that left it nothing to write (no edit to fold, an empty input, a first
+/// publish an operator gates). Dagster settles such a run; one that wrote nothing without it did
+/// not read the version (`code_change.outcome`, `not_rebuilt`).
+pub const REBUILT_UNDER: &str = "rebuilt_under";
 
 /// The rebuild setting (root ADR-0410 R1: a setting is a clap argument).
 #[derive(clap::Args, Clone, Debug, Default)]
