@@ -35,11 +35,12 @@ served_matches_gold: WARN when an attended run that named a 시도 to verify (co
 check of what a screen reads) found a sampled document of that 시도 served otherwise than its Gold row renders, in the
 packs or on the live hostname, or none to compare. The bake reports `served_vs_gold` in its findings
 (verify-<lane>-served-against-gold), and so does the industrial-complex profile export (PROFILE_COMMAND: every current
-complex of the 시도 in the served index with its Gold row's content, and a sample of its profiles live), none from a run
-that names no 시도.
+complex of the 시도 in the served index with its Gold row's content, and a sample of its profiles live) and the search
+index's sync (SEARCH_COMMAND: a sample of the place registry's current parcels of the 시도 asked of the public data API's
+lookup, each leading to the place Gold gives it), none from a run that names no 시도.
 
-Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's and the profile
-export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
+Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's, the profile
+export's and the search sync's served_matches_gold (VERIFYING_COMMANDS), only the versions command
 base_pins_held (VERSIONS_COMMAND) and only the edition collector served_edition_current (EDITION_COMMAND), so only their
 lanes declare them: a check no run of a lane could judge would
 stand there without a result (root ADR-0647, addendum 2026-12-11). A bake run that reports no Gold head (a waiting run)
@@ -73,7 +74,9 @@ EDITION_COMMAND = "collect-vworld-parcel-edition"
 # The command that reports served_matches_gold beside the bake: the industrial-complex profile export's
 # (industrial_complex_gold_profile_export/verify.rs).
 PROFILE_COMMAND = "export-industrial-complex-gold-profiles"
-VERIFYING_COMMANDS = (COMMAND, PROFILE_COMMAND)
+# And the data API's: the search index sync's (search_name_index_sync/verify.rs).
+SEARCH_COMMAND = "sync-search-names"
+VERIFYING_COMMANDS = (COMMAND, PROFILE_COMMAND, SEARCH_COMMAND)
 
 
 def specs(key, command):

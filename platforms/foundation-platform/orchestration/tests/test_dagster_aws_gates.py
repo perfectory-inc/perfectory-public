@@ -269,6 +269,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         versions = command_source(findings.VERSIONS_COMMAND).read_text(encoding="utf-8")
         edition = command_source(findings.EDITION_COMMAND).read_text(encoding="utf-8")
         profiles = (PUBLISHER / "industrial_complex_gold_profile_export.rs").read_text(encoding="utf-8")
+        search = (PUBLISHER / "search_name_index_sync.rs").read_text(encoding="utf-8")
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
         self.assertRegex(NATIONAL_CHECKS.read_text(encoding="utf-8"),
                          r"if let Some\(gate\) = check\.bound \{[^}]*gate_verdict\(\s*gate,")
@@ -300,6 +301,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     continue
                 elif spec.name == findings.SERVED_MATCHES_GOLD and lane["command"] == findings.PROFILE_COMMAND \
                         and '"served_vs_gold": verified' in profiles:
+                    continue
+                elif spec.name == findings.SERVED_MATCHES_GOLD and lane["command"] == findings.SEARCH_COMMAND \
+                        and '"served_vs_gold": verified' in search:
                     continue
                 elif spec.name == findings.BASE_PINS_HELD and lane["command"] == findings.VERSIONS_COMMAND \
                         and '"lost_base_pins"' in versions and "with_findings(" in versions:

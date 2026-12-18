@@ -37,6 +37,8 @@ use sha2::{Digest, Sha256};
 
 use crate::gold_versions_support::contract as table_contract;
 
+mod verify;
+
 /// The index's one declaration (root ADR-0657 §2).
 const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
 /// The search engine's address inside the VPC.
@@ -51,6 +53,12 @@ const WORK_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_WORK_DIR";
 const SERVING_DIR_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR";
 /// How long one engine task may take before the run gives up.
 const TASK_TIMEOUT: Duration = Duration::from_secs(600);
+/// The 시도 (two digits) or 시군구 (five) an attended run checks the public API against Gold for,
+/// syncing nothing (the launch check `served_matches_gold`).
+const VERIFY_SIDO_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_VERIFY_SIDO";
+/// The platform contract's API edge block (`<file>#/api_edge`, the lane's platform_files): the
+/// hostname the public asks the data API on.
+const API_EDGE_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_EDGE";
 
 /// `config/search-index.contract.json`.
 #[derive(Debug, Deserialize)]
@@ -556,12 +564,35 @@ pub async fn run() -> anyhow::Result<()> {
     let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)
         .context("config/search-index.contract.json is not the index's shape")?;
     let scope = scope_from(settings::one(SIDO_ENV)?.as_deref())?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    if let Some(area) = settings::one(VERIFY_SIDO_ENV)? {
+        ensure!(
+            matches!(area.len(), 2 | 5) && area.bytes().all(|byte| byte.is_ascii_digit()),
+            "{VERIFY_SIDO_ENV}: {area:?} is not a 시도's two digits or a 시군구's five"
+        );
+        let registry = &contract.parcels.registry;
+        let head = catalog
+            .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(registry)?)
+            .await?
+            .with_context(|| format!("{registry} does not exist"))?
+            .with_context(|| format!("{registry} holds no snapshot to verify against"))?;
+        let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
+        let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
+        let asked = verify::sample(duck.connection(), &contract, head, &area)?;
+        let answers = verify::ask(&format!("https://{}", api_edge_hostname()?), &asked).await?;
+        let verified = verify::judged(&area, &head.to_string(), &asked, &answers)?;
+        println!("search-sync verify {}", serde_json::to_string(&verified)?);
+        foundation_publisher_core::pipes::outcome(
+            "unchanged",
+            Some(&json!({ "findings": { "served_vs_gold": verified } })),
+        );
+        return Ok(());
+    }
     let client = Client::new(
         settings::required(URL_ENV)?,
         Some(settings::required(KEY_ENV)?),
     )
     .context("the search engine's address is not usable")?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let table = foundation_publisher_core::lakehouse_catalog::contract_table(&contract.table)?;
     let Some(head) = catalog
         .load_input_pin(table)
@@ -683,6 +714,21 @@ pub async fn run() -> anyhow::Result<()> {
         Some(&summary),
     );
     Ok(())
+}
+
+/// The API edge's public hostname, read from the contract part the lane is given ([`API_EDGE_ENV`]).
+fn api_edge_hostname() -> anyhow::Result<String> {
+    let given = settings::required(API_EDGE_ENV)?;
+    let (file, pointer) = given.split_once('#').unwrap_or((given.as_str(), ""));
+    let contract: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(file).with_context(|| format!("{API_EDGE_ENV}: failed to read {file}"))?,
+    )
+    .with_context(|| format!("{API_EDGE_ENV}: {file} is not JSON"))?;
+    contract
+        .pointer(pointer)
+        .and_then(|edge| edge["hostname"].as_str())
+        .map(str::to_owned)
+        .with_context(|| format!("{API_EDGE_ENV}: {given} names no hostname"))
 }
 
 #[cfg(test)]

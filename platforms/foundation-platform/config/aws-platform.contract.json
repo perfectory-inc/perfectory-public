@@ -1148,6 +1148,9 @@
         "command": "sync-search-names",
         "size": "small",
         "handover": "none",
+        "platform_files": {
+          "API_EDGE": "config/aws-platform.contract.json#/api_edge"
+        },
         "state": "table",
         "secrets": ["FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY"],
         "environment": {"URL": "http://search.perfectory-platform.internal:7700"},

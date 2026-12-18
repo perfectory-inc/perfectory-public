@@ -107,6 +107,8 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
                          "a run that names no 시도 judges it not")
         self.assertEqual([spec.name for spec in self.findings.specs(dagster.AssetKey(["x"]), self.findings.PROFILE_COMMAND)],
                          [self.findings.SERVED_MATCHES_GOLD], "the profile export verifies a 시도 too, and reports no other")
+        self.assertEqual([spec.name for spec in self.findings.specs(dagster.AssetKey(["x"]), self.findings.SEARCH_COMMAND)],
+                         [self.findings.SERVED_MATCHES_GOLD], "so does the search sync, of the data API")
 
     def test_a_versions_build_whose_inputs_lost_its_base_pins_warns(self):
         findings, key, reported = self.findings, dagster.AssetKey(["iceberg", "gold", "x"]), self.reported
