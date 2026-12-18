@@ -565,7 +565,7 @@ AWS_JOB_COMMITS = ("nothing", "at_end", "as_it_goes")
 AWS_JOB_REQUIRED = ("id", "dagster_group", "description", "pipeline_graph_edges", "started_by")
 # What starts a job: its inputs (a load), or else its beat (a collector). SSOT item 5: said once, by its definition; the
 # AWS lane of the same id states none (collect_lane.contract fills it in from the job list).
-STARTED_BY = ("inputs", "schedule")
+STARTED_BY = ("inputs", "schedule", "hand")
 COMMITS_NOTHING = "nothing"
 DAGSTER_GROUPS = ("gold", "silver", "collect", "operations")
 

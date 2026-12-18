@@ -39,7 +39,9 @@ class EveryLaneIsHeldToItsCadence(unittest.TestCase):
                     continue
                 policy = graph.get(key).freshness_policy
                 with self.subTest(job_id=job_id, asset=key.to_user_string()):
-                    if collect_lane.started_by_inputs(lane):
+                    if collect_lane.started_by_hand(lane):
+                        self.assertIsNone(policy)  # a person starts it; nothing is late
+                    elif collect_lane.started_by_inputs(lane):
                         if hours:
                             windows += 1
                             self.assertEqual(policy.fail_window.to_timedelta(), datetime.timedelta(hours=hours))
