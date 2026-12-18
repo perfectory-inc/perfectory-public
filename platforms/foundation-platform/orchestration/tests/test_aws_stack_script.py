@@ -277,6 +277,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                    "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64, "matching_image": None}
         out = io.StringIO()
         with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module, "images", return_value=release), \
+                mock.patch.object(self.module, "node_commit", return_value="2" * 40), \
                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
             for name in self.contract["ci"]["stacks"]["platform"]["variables"]:
                 os.environ.pop(f"TF_VAR_{name}", None)
@@ -301,12 +302,22 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                                                                        "maintenance_image": "m", "runtime_image": "c",
                                                                        "raon_image": "x", "console_image": "y",
                                                                        "identity_image": "z", "tiles_image": "t",
-                                                                       "matching_image": "n"}):
+                                                                       "matching_image": "n"}), \
+                mock.patch.object(self.module, "node_commit", return_value="2" * 40):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
-        self.assertEqual(sorted(values), ["console_image", "dagster_image", "dagster_service_image", "identity_image",
-                                          "maintenance_image", "matching_image", "raon_image", "release_commit", "runtime_image",
+        self.assertEqual(sorted(values), ["ai_node_commit", "console_image", "dagster_image", "dagster_service_image",
+                                          "identity_image", "maintenance_image", "matching_image", "raon_image", "runtime_image",
                                           "tiles_image"])
-        self.assertEqual(values["release_commit"], "1" * 40)
+        self.assertEqual(values["ai_node_commit"], "2" * 40)
+
+    def test_the_ai_node_runs_the_newest_commit_that_changed_its_files(self) -> None:
+        git = ["git", "-C", str(self.module.ROOT)]
+        head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        paths = [path.rstrip("/") for path in self.contract["ci"]["ai_node"]["sparse"]]
+        expected = subprocess.run([*git, "log", "-1", "--format=%H", head, "--", *paths], capture_output=True, text=True,
+                                  check=True).stdout.strip()
+        self.assertRegex(expected, r"^[0-9a-f]{40}$")
+        self.assertEqual(self.module.node_commit(self.contract, head), expected)
 
     def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:
         with self.assertRaises(SystemExit) as raised:

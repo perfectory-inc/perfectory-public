@@ -35,20 +35,19 @@ data "aws_iam_policy_document" "ai_node_trust" {
   }
 }
 
-# What the node may do: the SSM agent's association path and heartbeat, then the CloudWatch agent's metrics and logs
-# and the node's own parameters. Nothing else of Systems Manager reaches the node, whichever principal of the account
-# asks (root ADR-0643, 2026-12-09 addendum), so no role, user or administrator is named here or needs to be:
-# - Run Command, Session Manager (shells and port forwarding), an automation's runCommand step and a maintenance
-#   window's task come to the agent only as messages over ssmmessages and ec2messages, which the role refuses.
-# - An association of any other document fails before it runs: the agent fetches an association's document with the
-#   node's own credentials (ssm:GetDocument), and the role reads the fixed document alone. AWS-owned documents too
-#   (Patch Manager's AWS-RunPatchBaseline, inventory, Distributor, agent updates): patching is the playbook's.
-# The association path stands without the channels (amazon-ssm-agent 3.3 source, read 2026-12-09): the message
-# service's MDS interactor initializes without calling the service and starts the command processor, which starts the
-# association processor; that lists the node's associations every 10 minutes (ssm:ListInstanceAssociations) and loads
-# each one's document (association/service LoadAssociationDetail). The refused channels leave AccessDenied lines in the
-# agent's log, paced by its stop policy. The parameters' key lets the node decrypt them through SSM by its own policy
-# (infra/aws), not here.
+# What the node may do: the SSM agent's association path, its command channel and heartbeat, then the CloudWatch
+# agent's metrics and logs and the node's own parameters (root ADR-0643, 2026-12-09 addendum, corrected 2026-12-19):
+# - An association's run comes to the agent as a Run Command invocation over a message channel: Systems Manager's
+#   "Command documents" arrive over ssmmessages (Message Gateway Service) when it is allowed, else over ec2messages
+#   (Message Delivery Service) (docs systems-manager-setting-up-messageAPIs). With both refused, every run of the
+#   association waited as Delayed and the node never converged (2026-12-18, mi-0d36e4d60e40576c7). The role takes its
+#   commands over ec2messages and refuses ssmmessages, which Session Manager (shells and port forwarding) needs too.
+# - Who may send a command is held on the sender's side: every workload role's boundary refuses ssm:SendCommand and
+#   ssm:StartSession (boundaries.tf NoSystemsManagerShellOrNodeChange) and the guard every CI role's. The node's side
+#   no longer holds it against an account administrator.
+# - An association of any other document is refused its document (ssm:GetDocument): AWS-owned documents too (Patch
+#   Manager's AWS-RunPatchBaseline, inventory, Distributor, agent updates): patching is the playbook's.
+# The parameters' key lets the node decrypt them through SSM by its own policy (infra/aws), not here.
 data "aws_iam_policy_document" "ai_node" {
   statement {
     sid = "RunItsAssociations"
@@ -72,9 +71,21 @@ data "aws_iam_policy_document" "ai_node" {
     resources = [local.ai_node_document]
   }
   statement {
-    sid       = "NoMessageChannel"
+    sid = "TakeItsCommands"
+    actions = [
+      "ec2messages:AcknowledgeMessage",
+      "ec2messages:DeleteMessage",
+      "ec2messages:FailMessage",
+      "ec2messages:GetEndpoint",
+      "ec2messages:GetMessages",
+      "ec2messages:SendReply",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "NoSessionChannel"
     effect    = "Deny"
-    actions   = ["ec2messages:*", "ssmmessages:*"]
+    actions   = ["ssmmessages:*"]
     resources = ["*"]
   }
   statement {

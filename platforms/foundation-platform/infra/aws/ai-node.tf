@@ -1,14 +1,14 @@
 # The AI node (ai-server) as AWS manages it (root ADR-0643, contract ai_node): its registration, the one association
-# that keeps it at the release's commit, its log groups and its alarms. Its role and the association's document are
+# that keeps it at the node's files of the release, its log groups and its alarms. Its role and the association's document are
 # the fixed layer's (infra/aws-ci-root ai-node.tf, contract ci.ai_node); the apply role may make only this
 # (infra/aws-ci node.tf), and no CI role may run a command or open a session on the node.
 
-variable "release_commit" {
-  description = "The release this apply is of (scripts/deploy/aws-stack.py --commit): the node runs its playbook."
+variable "ai_node_commit" {
+  description = "The newest commit of the release that changed the node's files (scripts/deploy/aws-stack.py): the node runs its playbook."
   type        = string
   validation {
-    condition     = can(regex("^[0-9a-f]{40}$", var.release_commit))
-    error_message = "release_commit is a 40-character lowercase commit id."
+    condition     = can(regex("^[0-9a-f]{40}$", var.ai_node_commit))
+    error_message = "ai_node_commit is a 40-character lowercase commit id."
   }
 }
 
@@ -47,14 +47,15 @@ resource "aws_ssm_parameter" "ai_node_activation" {
   }
 }
 
-# The release's commit, once at every release and then daily: the playbook converges the node to it.
+# The node's files of the release, once when they change and then daily: the playbook converges the node to them. A
+# release that leaves them alone leaves the association alone (every release was a new version and a new run).
 resource "aws_ssm_association" "ai_node" {
   name                = local.ai_node_fixed.document
   association_name    = local.ai_node_fixed.document
   schedule_expression = local.ai_node.schedule
   max_concurrency     = "1"
   max_errors          = "0"
-  parameters          = { commit = var.release_commit }
+  parameters          = { commit = var.ai_node_commit }
   targets {
     key    = local.ai_node_target
     values = [local.ai_node.tag.value]

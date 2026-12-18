@@ -163,8 +163,8 @@ def release_images() -> object:
 # The release variables aws-release-images.py writes (its VARIABLES, the one list); code_location_image is a
 # Lakekeeper stack's name for one.
 RELEASE_VARIABLES = frozenset(release_images().VARIABLES)
-# The release's commit itself, for a stack that runs it (infra/aws ai-node.tf's association, root ADR-0643).
-COMMIT_VARIABLE = "release_commit"
+# The newest commit of the release that changed the AI node's files (infra/aws ai-node.tf's association, root ADR-0643).
+COMMIT_VARIABLE = "ai_node_commit"
 
 
 # --- the variables --------------------------------------------------------------------------------------
@@ -314,6 +314,17 @@ def images(commit: str, runtime_commit: str | None, work: pathlib.Path) -> dict[
     return json.loads(out.read_text(encoding="utf-8"))
 
 
+def node_commit(c: dict, commit: str) -> str:
+    """The newest commit up to `commit` that changed what the AI node's document checks out (ci.ai_node.sparse): the
+    association changes, and runs at once, only when the node's files do."""
+    paths = [path.rstrip("/") for path in c["ci"]["ai_node"]["sparse"]]
+    found = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%H", commit, "--", *paths],
+                           capture_output=True, text=True, check=False).stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", found):
+        raise fail(f"no commit up to {commit} changed the AI node's files {paths}")
+    return found
+
+
 def variables(c: dict, stack: dict, commit: str | None, runtime_commit: str | None, work: pathlib.Path) -> dict[str, object]:
     wanted = [name for name in stack["variables"] if f"TF_VAR_{name}" not in os.environ]
     values: dict[str, object] = {}
@@ -324,11 +335,11 @@ def variables(c: dict, stack: dict, commit: str | None, runtime_commit: str | No
         values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
         if "code_location_image" in wanted:
             values["code_location_image"] = release["dagster_image"]
-    # The release's own commit (the AI node's association runs its playbook, infra/aws ai-node.tf, root ADR-0643).
+    # The AI node's association runs the playbook of this commit (infra/aws ai-node.tf, root ADR-0643).
     if COMMIT_VARIABLE in wanted:
         if not commit:
             raise fail("this stack runs the release's commit: give --commit")
-        values[COMMIT_VARIABLE] = commit
+        values[COMMIT_VARIABLE] = node_commit(c, commit)
     for name in wanted:
         if name in values:
             continue
