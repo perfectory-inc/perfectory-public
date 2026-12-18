@@ -248,7 +248,7 @@ last_reviewed: 2026-11-07
 | 건물 | 건축물대장 전유부 (`silver.building_register_exclusive_unit`) | `building`<br>`unit-price` | — | 화면 |
 | 건물 | 건물 층별 정보 (`silver.building_register_floor`) | `building` | — | 화면 |
 | 건물 | 건축물대장 총괄표제부 (`silver.building_register_master`) | `parcel-register-masters` | — | 화면 |
-| 건물 | 건축물대장 부속지번 (`silver.building_register_sub_parcel`) | `parcel-sub-parcels` | — | 화면 |
+| 건물 | 건축물대장 부속지번 (`silver.building_register_sub_parcel`) | `parcel-real-transaction (꺼짐)`<br>`parcel-sub-parcels` | — | 화면 |
 | 건물 | 건물 표제부 (`silver.building_register_title`) | `building`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-factories (꺼짐)`<br>`parcel-nearby (꺼짐)`<br>`parcel-public-auction`<br>`parcel-real-transaction (꺼짐)`<br>`unit-price` | `zoning-overlay-tiles` | 화면 |
 | 건물 | 건물 호별 정보 (`silver.building_register_unit`) | `building`<br>`unit-price` | — | 화면 |
 | 건물 | 호별 전유·공용 면적 (`silver.building_register_unit_area`) | `building` | — | 화면 |

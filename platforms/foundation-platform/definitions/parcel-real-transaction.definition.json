@@ -14,6 +14,8 @@
         "silver-land-characteristic-to-gold-parcel-real-transaction",
         "silver-building-register-title-to-gold-parcel-real-transaction",
         "silver-land-ownership-to-gold-parcel-real-transaction",
+        "silver-land-transfer-history-to-gold-parcel-real-transaction",
+        "silver-building-register-sub-parcel-to-gold-parcel-real-transaction",
         "silver-parcel-lineage-to-gold-parcel-real-transaction",
         "silver-parcel-lineage-run-to-gold-parcel-real-transaction",
         "silver-legal-dong-code-change-to-gold-parcel-real-transaction",
@@ -153,6 +155,28 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "description": "the ownership changes the masked-lot inference reads"
+    },
+    {
+      "from": "silver-land-transfer-history",
+      "to": "gold-parcel-real-transaction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the 토지이동이력 the masked-lot inference reads: a candidate's area and 지목 as of the contract day (root ADR-0662)"
+    },
+    {
+      "from": "silver-building-register-sub-parcel",
+      "to": "gold-parcel-real-transaction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the building registers' 부속지번 the masked-lot inference reads: a register's site is one candidate (root ADR-0662)"
     },
     {
       "from": "silver-parcel-lineage",

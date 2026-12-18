@@ -120,9 +120,11 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.place_id_bridge"
+      - "silver.building_register_sub_parcel"
       - "silver.building_register_title"
       - "silver.land_characteristic"
       - "silver.land_ownership"
+      - "silver.land_transfer_history"
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_change"
       - "silver.legal_dong_code_current"
