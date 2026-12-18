@@ -264,10 +264,10 @@ class TheSlo(unittest.TestCase):
             handler.cloudflare_totals(services, [1], NOW, "z:t", lambda request: {"errors": [{"message": "no"}]})
 
 
-ROOT = PLATFORM.parents[1]
-spec = importlib.util.spec_from_file_location("declared_definitions", ROOT / "scripts/catalog/declared_definitions.py")
+spec = importlib.util.spec_from_file_location("declared_definitions_for_edge_probe",
+                                              PLATFORM.parents[1] / "scripts/catalog/declared_definitions.py")
 declared = importlib.util.module_from_spec(spec)
-sys.path.insert(0, str(ROOT / "scripts/catalog"))
+sys.modules[spec.name] = declared
 spec.loader.exec_module(declared)
 
 
