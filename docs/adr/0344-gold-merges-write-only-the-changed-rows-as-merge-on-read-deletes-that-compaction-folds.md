@@ -124,3 +124,12 @@ copy-on-write 로 100% 쓰기다.
     증분 `parcel_panel` 계산 중에 160분 제한(timeout)이나 중지 신호로 끝났기 때문이다(journal, 11-03..06 10회).
     그 계산 시간은 MERGE 쓰기가 아니라 affected 쪽이다(ADR-0392). 첫 증분 커밋이 남으면 그 커밋의
     `added-files-size` / `total-files-size` 로 §6 을 잰다.
+
+## 덧붙임 2026-12-18 — 접기 한도를 지운다 (숫자 관문 c #47)
+
+`compaction.fold_deletes`(삭제 행 비율 1%, 삭제 바이트 비율 0.2%, 16 MiB, 7일)와 `compaction.min_input_files` 를 계약에서
+지운다. 읽는 코드가 없다: 위치 삭제 파일을 남기던 Spark MERGE 는 은퇴했고, 판본 표는 붙이기만 해서 삭제 파일이 없다
+([ADR-0564](./0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md)
+합치기 항목). AWS 정비(`orchestration/dagster/aws/maintenance.py`)는 `trigger_small_file_count` 를 Iceberg 의
+`min-input-files` 로 넘기므로 두 번째 값도 쓰이지 않았다. 삭제 파일을 쓰는 커밋이 다시 생기면 그때 Iceberg 의
+`delete-file-threshold` 로 한도를 다시 정한다.
