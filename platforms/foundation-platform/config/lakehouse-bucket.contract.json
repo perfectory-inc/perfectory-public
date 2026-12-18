@@ -39,6 +39,30 @@
         "prefix": "media/rendition/ladder=1/",
         "delete_after_seconds": 86400,
         "reason": "Root ADR-0634 §8 (owner approval 2026-12-02): the pre-made photo ladders, derived data no code writes or serves any more; a photo's display sizes are made at the edge from its original under media/display/sha256/, which no rule touches."
+      },
+      {
+        "id": "adr-0413 retired parcel marker anchors gold/parcel-marker-anchor-pbf/",
+        "prefix": "gold/parcel-marker-anchor-pbf/",
+        "delete_after_seconds": 86400,
+        "reason": "Root ADR-0413, ADR-0658 piece 5 (coordinator 2026-12-18: pre-launch Gold, deleted by a lifecycle rule): the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
+      },
+      {
+        "id": "adr-0413 retired parcel marker anchors gold/parcel-marker-anchor-aggregate-pbf/",
+        "prefix": "gold/parcel-marker-anchor-aggregate-pbf/",
+        "delete_after_seconds": 86400,
+        "reason": "Root ADR-0413, ADR-0658 piece 5 (coordinator 2026-12-18: pre-launch Gold, deleted by a lifecycle rule): the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
+      },
+      {
+        "id": "adr-0413 retired parcel marker anchors gold/parcel-marker-anchor-runtime/",
+        "prefix": "gold/parcel-marker-anchor-runtime/",
+        "delete_after_seconds": 86400,
+        "reason": "Root ADR-0413, ADR-0658 piece 5 (coordinator 2026-12-18: pre-launch Gold, deleted by a lifecycle rule): the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
+      },
+      {
+        "id": "adr-0413 retired parcel marker anchors gold/parcel-marker-anchors/",
+        "prefix": "gold/parcel-marker-anchors/",
+        "delete_after_seconds": 86400,
+        "reason": "Root ADR-0413, ADR-0658 piece 5 (coordinator 2026-12-18: pre-launch Gold, deleted by a lifecycle rule): the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
       }
     ]
   }

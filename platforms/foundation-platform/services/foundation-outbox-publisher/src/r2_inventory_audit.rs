@@ -497,13 +497,6 @@ fn classify_key(key: &str) -> Classification {
             reason: "Canonical immutable spatial artifact or manifest.",
         };
     }
-    if is_retired_parcel_marker_anchor_artifact(key) {
-        return Classification {
-            name: "retired_parcel_marker_anchor_artifact",
-            action: "delete_candidate",
-            reason: "The parcel marker anchor pipeline, its readers and its Postgres tables are retired (root ADR-0413, ADR-0658 piece 5); nothing reads these objects.",
-        };
-    }
     if is_legacy_semantic_versioned_gold_key(key) {
         return Classification {
             name: "legacy_gold_artifact",
@@ -840,12 +833,6 @@ fn is_current_spatial_artifact(key: &str) -> bool {
     .any(|root| has_path_root(key, root))
 }
 
-/// Every parcel marker anchor layout (`gold/parcel-marker-anchor-pbf/`, `-aggregate-pbf/`, `-runtime/`,
-/// `gold/parcel-marker-anchors/`): the pipeline that wrote them and its readers retired (root ADR-0413).
-fn is_retired_parcel_marker_anchor_artifact(key: &str) -> bool {
-    key.starts_with("gold/parcel-marker-anchor")
-}
-
 fn has_path_root(key: &str, root: &str) -> bool {
     key.strip_prefix(root)
         .is_some_and(|suffix| suffix.starts_with('/'))
@@ -1109,19 +1096,6 @@ mod tests {
         let legacy = classify_key("gold/v1/parcels/0/0/0.pbf");
         assert_eq!(legacy.name, "legacy_gold_artifact");
         assert_eq!(legacy.action, "review");
-
-        let retired = [
-            "gold/parcel-marker-anchor-pbf/legacy/manifest.json",
-            "gold/parcel-marker-anchor-aggregate-pbf/legacy/manifest.json",
-            "gold/parcel-marker-anchor-runtime/legacy/manifest.json",
-            "gold/parcel-marker-anchors/legacy/manifest.json",
-            "gold/parcel-marker-anchors/artifacts/018f0000-0000-7000-8000-000000000003/manifest.json",
-        ];
-        for key in retired {
-            let classification = classify_key(key);
-            assert_eq!(classification.name, "retired_parcel_marker_anchor_artifact");
-            assert_eq!(classification.action, "delete_candidate");
-        }
     }
 
     #[test]

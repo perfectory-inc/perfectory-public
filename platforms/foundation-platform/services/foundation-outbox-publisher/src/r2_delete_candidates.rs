@@ -411,18 +411,6 @@ mod tests {
             &candidate("gold/v1/parcels/0/0/0.pbf", "legacy_gold_artifact"),
             &[],
         )?;
-        for key in [
-            "gold/parcel-marker-anchor-pbf/legacy/manifest.json",
-            "gold/parcel-marker-anchor-aggregate-pbf/legacy/manifest.json",
-            "gold/parcel-marker-anchor-runtime/legacy/manifest.json",
-            "gold/parcel-marker-anchors/legacy/manifest.json",
-            "gold/parcel-marker-anchors/artifacts/018f0000-0000-7000-8000-000000000003/manifest.json",
-        ] {
-            assert_delete_candidate_object(
-                &candidate(key, "retired_parcel_marker_anchor_artifact"),
-                &[],
-            )?;
-        }
         Ok(())
     }
 }
