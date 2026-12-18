@@ -49,10 +49,12 @@ def handoff_prefixes():
 
 
 def lanes():
-    """The contract's lanes, each with its job's started_by (SSOT item 5: said by its definition only)."""
+    """The contract's lanes, each with its job's started_by (SSOT item 5: said by its definition only) and its generated
+    prefixes (SSOT item 35: a Silver refresh lane's are its source contract's)."""
     listed = json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))
     started = {job["id"]: job.get("started_by") for job in listed["aws_jobs"]}
-    return {name: {**lane, **({"started_by": started[name]} if started.get(name) else {})}
+    prefixes = json.loads((PLATFORM / "config" / "collect-lane-prefixes.v1.json").read_text(encoding="utf-8"))["lanes"]
+    return {name: {**lane, **prefixes[name], **({"started_by": started[name]} if started.get(name) else {})}
             for name, lane in aws_stack.contract()["collect"]["lanes"].items()}
 
 

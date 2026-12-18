@@ -47,6 +47,7 @@ docs/superpowers/
 /platforms/foundation-platform/config/r2-connections.contract.json
 /platforms/foundation-platform/config/naming.contract.json
 /platforms/foundation-platform/config/lakekeeper-declaration.v1.json
+/platforms/foundation-platform/config/collect-lane-prefixes.v1.json
 /platforms/foundation-platform/orchestration/job-tables.v1.json
 /products/gongzzang/apps/web/lib/platform-hosts.json
 /products/gongzzang/apps/web/lib/listings/listing-filters.json

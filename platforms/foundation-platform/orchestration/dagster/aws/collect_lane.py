@@ -105,6 +105,7 @@ LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "infra" / "lakehouse" / "contracts"
 # What the Lakekeeper catalog holds and which lane holds which grant (generated, root ADR-0418), and the catalog's
 # production contract (its name names the principal slots).
 LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
+LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
 TABLE_MOVES = PLATFORM_ROOT / "config" / "table-moves.contract.json"
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 # The quality job's evaluation of the data contracts' rules, which a load lane runs after it materializes (W109f).
@@ -155,10 +156,8 @@ LEDGER_EXPORTS = "control/evidence/ledger_move/"
 
 
 def contract(job_list=None):
-    """The platform contract, each lane's `started_by` its job's (SSOT item 5: what starts a job is said once, by its
-    definition, and the lane of the same id states none) and its `env_prefix` its command's (SSOT item 35,
-    collect.command_env_prefixes: a lane whose command has none is refused)."""
-    platform = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    """The platform contract, each lane with its job's started_by, its command's env_prefix and its generated prefixes (SSOT 5, 35)."""
+    platform, generated = (json.loads(path.read_text(encoding="utf-8")) for path in (CONTRACT, LANE_PREFIXES))
     started = {entry["id"]: entry.get("started_by") for entry in all_jobs(job_list)}
     prefixes = platform["collect"]["command_env_prefixes"]
     for job_id, lane in platform["collect"]["lanes"].items():
@@ -167,6 +166,7 @@ def contract(job_list=None):
         if lane["command"] not in prefixes:
             raise KeyError(f"lane {job_id}: command {lane['command']} has no collect.command_env_prefixes entry")
         lane["env_prefix"] = prefixes[lane["command"]]
+        lane.update(generated["lanes"][job_id])
     return platform
 
 

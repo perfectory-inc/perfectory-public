@@ -76,6 +76,13 @@ JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
 FAMILY_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts"
 FAMILY_GLOB = "hub-lane-family-*.v1.json"
 LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
+# The R2 prefixes of every AWS lane (SSOT item 35), which tofu and the Dagster code location read: a lane states its own,
+# but a Silver refresh lane states none. Its are its source contract's, as the publisher compiles them in: the Bronze
+# sources of its release (`silver_refresh.roles`, else `source`) and the work/ prefix it hands its export through
+# (`handoff_prefix`), in the hand lane's contract whose `silver_refresh.lane` is its LANE, or every family entry's.
+COLLECT_PREFIXES = "platforms/foundation-platform/config/collect-lane-prefixes.v1.json"
+SILVER_REFRESH = "run-silver-refresh"
+FAMILY_LANE = "hub-lane-family"
 
 # Every slot: the artifact, the path of the item collection in it, its shape (a list of objects
 # keyed by `key`, or an object keyed by name) and the definition section that holds its items.
@@ -95,7 +102,7 @@ READ_IN_PLACE = ("asset_checks",)
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
-DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, LISTING_FILTERS)
+DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, LISTING_FILTERS, COLLECT_PREFIXES)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name (root ADR-0626 §1).
 PLATFORM_ARTIFACTS = (NAMING, MEMORY)
@@ -456,7 +463,7 @@ def naming_problems(root, documents):
     for contract, path in (("infra/lakehouse/contracts/data-go-kr-onbid.contract.json", ("media", "object_prefix")),
                            ("infra/lakehouse/contracts/courtauction-go-kr.contract.json", ("sale_specifications", "object_prefix"))):
         consumers[f"{contract} {'.'.join(path)}"] = at(read_json(root / "platforms/foundation-platform" / contract), path) + "/"
-    aws = read_json(root / "platforms/foundation-platform/config/aws-platform.contract.json")
+    aws = aws_contract(root)
     for lane, entry in aws["collect"]["lanes"].items():
         for index, prefix in enumerate(entry.get("write_prefixes", [])):
             consumers[f"aws-platform.contract.json collect.lanes.{lane}.write_prefixes[{index}]"] = prefix
@@ -792,18 +799,19 @@ def derived(root, documents, renderers_root=None):
     renderers_root = renderers_root or root
     catalog = renderers_root / "scripts/catalog"
     pipeline_map = load_module("render_pipeline_map", catalog / "render-pipeline-map.py", catalog)
-    aws_jobs_checked(root, documents, read_json(root / AWS) if (root / AWS).is_file() else {})
+    aws = aws_contract(root)
+    aws_jobs_checked(root, documents, aws)
     return {
         # The API example is the graph itself (render-pipeline-map.py `EXAMPLE`).
         EXAMPLE: dump(documents[GRAPH]),
         MAP: pipeline_map.render(documents[GRAPH], read_json(root / ENDPOINTS)),
         LANE_INDEX: dump(lane_index(documents)),
-        LAKEKEEPER: dump(lakekeeper_declaration(documents, read_json(root / AWS) if (root / AWS).is_file() else {})),
+        LAKEKEEPER: dump(lakekeeper_declaration(documents, aws)),
         JOB_TABLES: dump(job_tables(documents)),
-        PLATFORM_HOSTS: dump(platform_hosts(documents, read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}},
-                                            read_json(root / AWS) if (root / AWS).is_file() else {})),
+        PLATFORM_HOSTS: dump(platform_hosts(documents, read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}}, aws)),
         LISTING_FILTERS: dump(listing_filters(read_json(root / LISTING), read_json(root / FILTER_CATALOG),
                                               root / "platforms" / "foundation-platform")),
+        COLLECT_PREFIXES: dump(collect_prefixes(aws)),
     }
 
 
@@ -1013,6 +1021,56 @@ def family_definitions(contracts):
     return definitions
 
 
+def silver_refresh_sources(root):
+    """{Silver refresh LANE: (its Bronze source slugs, its work/ handoff prefixes)}, from the contracts the publisher
+    compiles in (lane.rs: a hand lane's file; lakehouse-domain hub_lane_family: a family entry's source is
+    hubgokr__<id with _> and its handoff work/<that source>)."""
+    contracts = root / FAMILY_CONTRACTS
+    lanes = {}
+    for path in sorted(contracts.glob("*.json")):
+        document = read_json(path)
+        block = document.get("silver_refresh") if isinstance(document, dict) else None
+        if not isinstance(block, dict) or "lane" not in block:
+            continue
+        if block["lane"] in lanes:
+            raise DefinitionError(f"{FAMILY_CONTRACTS}/{path.name}: silver_refresh.lane {block['lane']} is another contract's too")
+        slugs = list(block["roles"].values()) if block.get("roles") else [document["source"].removeprefix("bronze/source=")]
+        lanes[block["lane"]] = (slugs, [document["handoff_prefix"]] if document.get("handoff_prefix") else [])
+    family = [f"hubgokr__{lane.replace('-', '_')}" for path in sorted(contracts.glob(FAMILY_GLOB)) for lane in read_json(path)["lanes"]]
+    lanes[FAMILY_LANE] = (family, [f"work/{slug}" for slug in family])
+    return lanes
+
+
+def aws_contract(root):
+    """config/aws-platform.contract.json with each Silver refresh lane's prefixes, which the lane does not state
+    (COLLECT_PREFIXES); {} where the tree has none (a test's)."""
+    if not (root / AWS).is_file():
+        return {}
+    aws = read_json(root / AWS)
+    sources = None
+    for lane_id, lane in aws["collect"]["lanes"].items():
+        if lane["command"] != SILVER_REFRESH:
+            continue
+        if "write_prefixes" in lane or "read_prefixes" in lane:
+            raise DefinitionError(f"{AWS} collect.lanes.{lane_id}: a Silver refresh lane's prefixes are its source "
+                                  "contract's (COLLECT_PREFIXES); it states none")
+        sources = sources if sources is not None else silver_refresh_sources(root)
+        name = lane.get("environment", {}).get("LANE")
+        if name not in sources:
+            raise DefinitionError(f"{AWS} collect.lanes.{lane_id}: LANE {name} is no Silver refresh lane of {FAMILY_CONTRACTS}")
+        slugs, handoffs = sources[name]
+        lane["write_prefixes"] = sorted(f"{prefix}/" for prefix in handoffs)
+        lane["read_prefixes"] = sorted({*(f"bronze/source={slug}/" for slug in slugs), *lane["write_prefixes"]})
+    return aws
+
+
+def collect_prefixes(aws):
+    return {"$comment": f"Generated by scripts/catalog/declared_definitions.py from {AWS} collect.lanes and, for a Silver "
+                        f"refresh lane, its source contract (SSOT item 35); never edit.",
+            "lanes": {lane_id: {"write_prefixes": lane.get("write_prefixes", []), "read_prefixes": lane.get("read_prefixes", [])}
+                      for lane_id, lane in sorted(aws.get("collect", {}).get("lanes", {}).items())}}
+
+
 def committed(root):
     return {path: read_json(root / path) for path in SOURCE_ARTIFACTS}
 
@@ -1037,15 +1095,12 @@ def write_artifacts(out, files):
 
 def with_generated(paths):
     """`paths` (a change's files) and, when it changes a definition or the generator, every generated
-    artifact: a reader of an artifact is changed by what generates it (the CI selectors ask this)."""
+    artifact: a reader of an artifact is changed by what generates it (the CI selectors ask this). The lakehouse
+    contracts are inputs too: the HUB family files and every Silver refresh source contract (COLLECT_PREFIXES)."""
     paths = set(paths)
     generator = ("scripts/catalog/declared_definitions.py", "scripts/catalog/definition.v1.schema.json", AWS,
                  LISTING)
-
-    def family(path):
-        return path.startswith(FAMILY_CONTRACTS + "/") and pathlib.PurePosixPath(path).match(FAMILY_GLOB)
-
-    if any(path.startswith(DEFINITIONS + "/") or path in generator or family(path) for path in paths):
+    if any(path.startswith((DEFINITIONS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
         paths |= set(GENERATED)
     return paths
 
