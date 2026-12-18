@@ -36,13 +36,14 @@
     "real_transaction_land_trade",
     "real_transaction_commercial_trade"
   ],
+  "datasets_served_reason": "A dataset is served (its deals in the parcel's 실거래 document, its history in the coverage the screen states) unless it says \"served\": false; one that does is collected and loaded all the same. Owner 2026-12-18: 분양권·입주권 (real_transaction_apartment_presale) is out of the launch.",
   "datasets": {
     "real_transaction_industrial_trade": {"thing_code": "H", "deal_type_code": "1", "first_month": "2006-01"},
     "real_transaction_land_trade": {"thing_code": "G", "deal_type_code": "1", "first_month": "2006-01"},
     "real_transaction_commercial_trade": {"thing_code": "F", "deal_type_code": "1", "first_month": "2006-01"},
     "real_transaction_apartment_trade": {"thing_code": "A", "deal_type_code": "1", "first_month": "2006-01"},
     "real_transaction_apartment_rent": {"thing_code": "A", "deal_type_code": "2", "first_month": "2011-01"},
-    "real_transaction_apartment_presale": {"thing_code": "E", "deal_type_code": "1", "first_month": "2007-06"},
+    "real_transaction_apartment_presale": {"thing_code": "E", "deal_type_code": "1", "first_month": "2007-06", "served": false},
     "real_transaction_officetel_trade": {"thing_code": "D", "deal_type_code": "1", "first_month": "2006-01"},
     "real_transaction_officetel_rent": {"thing_code": "D", "deal_type_code": "2", "first_month": "2011-01"},
     "real_transaction_row_house_trade": {"thing_code": "B", "deal_type_code": "1", "first_month": "2006-01"},

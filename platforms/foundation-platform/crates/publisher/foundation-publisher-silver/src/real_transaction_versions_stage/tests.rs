@@ -179,3 +179,14 @@ fn the_period_is_the_build_month_and_a_plain_id() {
     assert!(is_plain(&period), "{period}");
     assert_eq!(REAL_TRANSACTION.part_tables().len(), PART_TABLES.len());
 }
+
+/// 분양권·입주권 is collected and loaded but out of the launch (owner 2026-12-18): the contract's one
+/// switch leaves it out of the documents, and of the coverage the screen states.
+#[test]
+fn the_contract_serves_every_dataset_but_the_presale_rights() -> anyhow::Result<()> {
+    assert_eq!(
+        unserved_sql()?.as_deref(),
+        Some("'real_transaction_apartment_presale'")
+    );
+    Ok(())
+}

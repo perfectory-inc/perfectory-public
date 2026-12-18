@@ -94,6 +94,24 @@ fn rt_contract() -> anyhow::Result<&'static Value> {
         .context("rt-molit-real-transaction.contract.json is not JSON")
 }
 
+/// Whether the contract serves `dataset`: every one but those it marks `"served": false`, which
+/// are collected and loaded all the same.
+fn served(dataset: &Value) -> bool {
+    dataset["served"] != Value::Bool(false)
+}
+
+/// The contract's datasets it does not serve, as a SQL list of their slugs (`None`: it serves all).
+fn unserved_sql() -> anyhow::Result<Option<String>> {
+    let unserved = rt_contract()?["datasets"]
+        .as_object()
+        .context("the 실거래 contract names no datasets")?
+        .iter()
+        .filter(|(_, dataset)| !served(dataset))
+        .map(|(slug, _)| format!("'{}'", slug.replace('\'', "''")))
+        .collect::<Vec<_>>();
+    Ok((!unserved.is_empty()).then(|| unserved.join(", ")))
+}
+
 /// The contract's `place_inference`: the scoring the placement and the training's export read.
 ///
 /// # Errors
@@ -308,6 +326,7 @@ impl RealTransactionKind {
             .map(|datasets| {
                 datasets
                     .iter()
+                    .filter(|(_, dataset)| served(dataset))
                     .filter_map(|(slug, dataset)| {
                         Some((slug.clone(), dataset["first_month"].as_str()?.to_owned()))
                     })
@@ -590,6 +609,12 @@ impl KindVersionsStage for RealTransactionKind {
             CODE_NAMES,
             CODE_CURRENT,
         )?;
+        // A dataset the contract does not serve is placed like any, and shown nowhere.
+        if let Some(unserved) = unserved_sql()? {
+            connection.execute_batch(&format!(
+                "DELETE FROM placed WHERE dataset_slug IN ({unserved});"
+            ))?;
+        }
         let as_of = build_month();
         gold::gold_rows(connection, as_of, &Self::coverage(connection, as_of)?)?;
         // Only the part's documents: a deal it was shown may belong to a linked part, which builds it.
