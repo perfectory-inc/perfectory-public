@@ -181,6 +181,17 @@ class RunCapacityTest(unittest.TestCase):
                                      "what a cut run keeps: declare commits at_end, or show it in resumes()")
         self.assertTrue(on_spot)
 
+    def test_a_load_that_resumes_states_how_it_commits(self):
+        # 2026-12-19: the host job list's commits went with it (SSOT 19, 2026-12-16) and 36 loads that resume fell to on
+        # demand unsaid; a load this file shows to resume states as_it_goes (Spot) or at_end, never nothing.
+        contract, graph, units = collect_lane.contract(), json.loads(GRAPH.read_text(encoding="utf-8")), refresh_units()
+        kinds = sido_commits()
+        for lane_id, lane in contract["collect"]["lanes"].items():
+            job = collect_lane.job(lane_id)
+            if collect_lane.started_by_inputs(lane) and resumes(lane, job, graph, units, kinds):
+                with self.subTest(lane_id):
+                    self.assertIn(job.get("commits"), (collect_lane.AS_IT_GOES, "at_end"), lane_id)
+
     def test_every_kind_build_is_read_with_its_commits(self):
         kinds = sido_commits()
         self.assertEqual(len(kinds), KINDS.read_text(encoding="utf-8").count("KindBuild = KindBuild {"), kinds)
