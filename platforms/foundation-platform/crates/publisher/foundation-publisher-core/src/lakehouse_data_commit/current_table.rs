@@ -22,16 +22,19 @@ pub trait CurrentRows: Send + Sync {
     ///
     /// `appended` names the local files of the rows `head` added when the current table stands at
     /// `head`'s parent: only their keys are chosen again. `None` when it stands anywhere else (its
-    /// first build, or a commit it missed): every key is.
+    /// first build, or a commit it missed): every key is, from the history copied to the keeper's
+    /// disk, whose size `history_bytes` is (the snapshot's `total-files-size`, when it records one).
     ///
     /// # Errors
-    /// When the tables cannot be read or the current table cannot be written.
+    /// When the tables cannot be read, the history does not fit the keeper's disk, or the current
+    /// table cannot be written.
     async fn follow(
         &self,
         parent: &LakehouseTableContract,
         current: &LakehouseTableContract,
         head: i64,
         appended: Option<&[PathBuf]>,
+        history_bytes: Option<u64>,
     ) -> anyhow::Result<()>;
 
     /// Replaces `computed`'s rows with its batch's answer over its inputs at `pins` and `today`, and
@@ -273,7 +276,19 @@ impl LakehouseDataCommitter {
             return Ok(());
         }
         let only = (rows_of(after) && !appended.is_empty()).then_some(appended);
-        keeper.follow(parent, current, head, only).await?;
+        let history_bytes = history
+            .metadata()
+            .snapshot_by_id(head)
+            .and_then(|snapshot| {
+                snapshot
+                    .summary()
+                    .additional_properties
+                    .get("total-files-size")
+            })
+            .and_then(|bytes| bytes.parse::<u64>().ok());
+        keeper
+            .follow(parent, current, head, only, history_bytes)
+            .await?;
         let table = self.load(name).await?;
         record_rows_head(name.as_str(), table.metadata());
         // A current table of no row may hold no snapshot: readers then read the rule (no pin).

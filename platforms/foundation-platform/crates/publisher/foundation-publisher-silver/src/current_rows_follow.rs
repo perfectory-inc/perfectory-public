@@ -10,7 +10,10 @@
 //!   current table drops those keys' rows and takes the new ones.
 //! - Its first build, or a commit it missed: every key, from the parent's rows at the head, one part
 //!   of the key at a time (as `kind_versions_stage::regional` chooses the 용도지역 rows: the rule over
-//!   a whole table spilled past its ceiling), then the same replacement.
+//!   a whole table spilled past its ceiling), then the same replacement. The history is read from
+//!   the lakehouse once, onto the stage's disk split by the first part; each part is split again
+//!   from there (2026-12-18: a read of the whole history per 시도 read 17 times what the table holds,
+//!   through the NAT, about 21 USD for the first fills of January).
 //!
 //! The run's lane writes both tables, one run at a time (its Dagster pool, root ADR-0630 §3), so the
 //! current table has one writer.
@@ -33,6 +36,12 @@ use crate::duckdb_parquet_stage::{
 /// splits each of those by (a 시도, then a 시군구 of a PNU key).
 const PARTS: (usize, usize) = (2, 5);
 
+/// How many times the history's own size a first build needs free on the stage's disk: the history
+/// copied once, and one of its parts copied again split by the second level, with the spill of the
+/// rule beside them. The largest history of January's first fills (`silver.land_use_plan`, 5.6 GB)
+/// takes a quarter of a 50 GiB task disk.
+const ROOM_FACTOR: u64 = 2;
+
 /// The `DuckDB` keeper of current tables the publisher registers.
 pub struct DuckDbCurrentRows;
 
@@ -44,11 +53,14 @@ impl CurrentRows for DuckDbCurrentRows {
         current: &LakehouseTableContract,
         head: i64,
         appended: Option<&[PathBuf]>,
+        history_bytes: Option<u64>,
     ) -> anyhow::Result<()> {
         let (parent, current) = (*parent, *current);
         let appended = appended.map(<[PathBuf]>::to_vec);
-        tokio::task::spawn_blocking(move || follow(&parent, &current, head, appended.as_deref()))
-            .await?
+        tokio::task::spawn_blocking(move || {
+            follow(&parent, &current, head, appended.as_deref(), history_bytes)
+        })
+        .await?
     }
 
     async fn compute(
@@ -180,6 +192,7 @@ fn follow(
     current: &LakehouseTableContract,
     head: i64,
     appended: Option<&[PathBuf]>,
+    history_bytes: Option<u64>,
 ) -> anyhow::Result<()> {
     let latest = parent
         .current_row_latest()
@@ -218,6 +231,7 @@ fn follow(
             parent.table_name.as_str(),
             lakehouse_infrastructure::SnapshotPin::head(head),
         )?;
+        ensure_room(stage.directory(), history_bytes)?;
         build_all(connection, latest, &history, &columns, stage.directory())?;
         replace(connection, &target, "", &columns)
     };
@@ -260,9 +274,28 @@ fn replace(
     Ok(())
 }
 
+/// Refuses a first build whose history (`history_bytes`) the stage's disk cannot hold
+/// [`ROOM_FACTOR`] times over. Measured where free space is (Unix, the ECS task); a history whose
+/// size the snapshot does not record is not refused.
+fn ensure_room(dir: &Path, history_bytes: Option<u64>) -> anyhow::Result<()> {
+    let Some(bytes) = history_bytes.filter(|_| cfg!(unix)) else {
+        return Ok(());
+    };
+    let free = foundation_publisher_core::free_space::free_bytes(dir)?;
+    let needed = bytes.saturating_mul(ROOM_FACTOR);
+    ensure!(
+        free >= needed,
+        "a first build copies the history ({bytes} bytes) to {} and needs {needed} bytes free there, \
+         {free} are: give the lane's task more ephemeral storage",
+        dir.display()
+    );
+    Ok(())
+}
+
 /// Leaves `foundation_next`, the current rows of every key of `history`, chosen one part of the
-/// key at a time ([`PARTS`]): each first-level part is copied to the stage's disk split by the
-/// second level in one streaming `COPY`, and the rule runs on one split at a time.
+/// key at a time ([`PARTS`]): the history is read once, onto the stage's disk split by the first
+/// level in one streaming `COPY`; each first-level part is split from there by the second level,
+/// and the rule runs on one split at a time.
 fn build_all(
     connection: &Connection,
     latest: LakehouseCurrentRowLatest,
@@ -275,59 +308,66 @@ fn build_all(
     connection.execute_batch(&format!(
         "CREATE TEMP TABLE foundation_next AS SELECT {projection} FROM {history} WHERE FALSE"
     ))?;
-    let outer: Vec<String> = {
-        let mut statement = connection.prepare(&format!(
-            "SELECT DISTINCT substr(CAST({first} AS VARCHAR), 1, {}) FROM {history} ORDER BY 1",
-            PARTS.0
-        ))?;
-        let rows = statement.query_map([], |row| row.get::<_, Option<String>>(0))?;
-        rows.collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect()
-    };
-    for part in outer {
-        ensure!(!part.contains('\''), "a part of {first} holds a quote");
-        let split = dir.join(format!("foundation_part_{part}"));
-        if split.exists() {
-            std::fs::remove_dir_all(&split)?;
-        }
-        let split_text = sql_path(&split)?;
+    let copied = fresh(dir.join("foundation_history"))?;
+    let split_by = |source: &str, length: usize, to: &str| {
         in_any_order(connection, || {
             connection
                 .execute_batch(&format!(
-                    "COPY (SELECT {projection}, substr(CAST({first} AS VARCHAR), 1, {}) AS foundation_part \
-                     FROM {history} WHERE substr(CAST({first} AS VARCHAR), 1, {}) = '{part}') \
-                     TO '{split_text}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (foundation_part))",
-                    PARTS.1, PARTS.0
+                    "COPY (SELECT {projection}, substr(CAST({first} AS VARCHAR), 1, {length}) AS foundation_part \
+                     FROM {source}) TO '{to}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (foundation_part))"
                 ))
-                .with_context(|| format!("splitting part {part} of {first}"))
-        })?;
-        let mut inner = Vec::new();
-        for entry in std::fs::read_dir(&split)? {
-            let name = entry?.file_name();
-            let name = name
-                .to_str()
-                .context("a split directory is not UTF-8")?
-                .to_owned();
-            ensure!(
-                !name.contains('\''),
-                "the split directory {name:?} holds a quote"
-            );
-            inner.push(name);
-        }
-        inner.sort();
-        for name in inner {
-            let read =
-                format!("read_parquet('{split_text}/{name}/*.parquet', hive_partitioning = false)");
+                .with_context(|| format!("splitting {source} by {length} characters of {first}"))
+        })
+    };
+    let copied_text = sql_path(&copied)?;
+    split_by(history, PARTS.0, &copied_text)?;
+    for part in part_names(&copied)? {
+        let split = fresh(dir.join(format!("foundation_split_{part}")))?;
+        let split_text = sql_path(&split)?;
+        split_by(&parquet_of(&copied_text, &part), PARTS.1, &split_text)?;
+        for name in part_names(&split)? {
             connection.execute_batch(&format!(
                 "INSERT INTO foundation_next {}",
-                latest.current_rows_sql(&read, columns, "TRUE")
+                latest.current_rows_sql(&parquet_of(&split_text, &name), columns, "TRUE")
             ))?;
         }
         std::fs::remove_dir_all(&split)?;
+        std::fs::remove_dir_all(copied.join(&part))?;
     }
+    std::fs::remove_dir_all(&copied)?;
     Ok(())
+}
+
+/// `path`, emptied when a run before left it.
+fn fresh(path: PathBuf) -> anyhow::Result<PathBuf> {
+    if path.exists() {
+        std::fs::remove_dir_all(&path)?;
+    }
+    Ok(path)
+}
+
+/// The partition directories a split wrote under `dir`, in order.
+fn part_names(dir: &Path) -> anyhow::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let name = entry?.file_name();
+        let name = name
+            .to_str()
+            .context("a split directory is not UTF-8")?
+            .to_owned();
+        ensure!(
+            !name.contains('\''),
+            "the split directory {name:?} holds a quote"
+        );
+        names.push(name);
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// The rows of one partition directory of a split, without its partition column.
+fn parquet_of(dir: &str, name: &str) -> String {
+    format!("read_parquet('{dir}/{name}/*.parquet', hive_partitioning = false)")
 }
 
 /// `files` as a `DuckDB` list of paths.
@@ -351,4 +391,68 @@ fn sql_path(path: &Path) -> anyhow::Result<String> {
         .replace('\\', "/");
     ensure!(!text.contains('\''), "the path {text:?} holds a quote");
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A first build picks, part by part from the copied history, what the rule picks over the
+    /// whole history at once.
+    #[test]
+    fn a_first_build_from_the_copied_history_picks_what_the_rule_picks() -> anyhow::Result<()> {
+        let latest = LakehouseCurrentRowLatest {
+            key: &["pnu"],
+            newest_first: &["seq"],
+            removal_column: Some("row_state"),
+            keep_ties: false,
+        };
+        let columns = ["pnu", "seq", "row_state", "value"];
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE history (pnu VARCHAR, seq BIGINT, row_state VARCHAR, value VARCHAR); \
+             INSERT INTO history VALUES \
+               ('9999910100100010000', 1, NULL, 'old'), ('9999910100100010000', 2, NULL, 'new'), \
+               ('9999920100100020000', 1, NULL, 'kept'), \
+               ('9899910100100030000', 1, NULL, 'gone'), ('9899910100100030000', 2, 'removed', NULL), \
+               ('9899920100100040000', 3, NULL, 'other sido');",
+        )?;
+        let dir = tempfile::tempdir()?;
+        build_all(&connection, latest, "history", &columns, dir.path())?;
+        let whole = latest.current_rows_sql("history", &columns, "TRUE");
+        assert_eq!(
+            digest(&connection, "foundation_next", &columns)?,
+            digest(&connection, &format!("({whole})"), &columns)?
+        );
+        let values: Vec<String> = connection
+            .prepare("SELECT value FROM foundation_next ORDER BY pnu")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        assert_eq!(values, ["other sido", "new", "kept"]);
+        assert_eq!(
+            std::fs::read_dir(dir.path())?.count(),
+            0,
+            "the copies are removed"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_history_the_disk_cannot_hold_twice_is_refused() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        assert!(
+            ensure_room(dir.path(), None).is_ok(),
+            "an unrecorded size is not refused"
+        );
+        if cfg!(unix) {
+            let refused = ensure_room(dir.path(), Some(u64::MAX / 2));
+            assert!(
+                refused
+                    .as_ref()
+                    .is_err_and(|error| error.to_string().contains("ephemeral storage")),
+                "{refused:?}"
+            );
+        }
+        Ok(())
+    }
 }
