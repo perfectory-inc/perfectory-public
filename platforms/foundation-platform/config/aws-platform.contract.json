@@ -2499,7 +2499,7 @@
       "juso_electronic_map": {
         "role": "collect-juso-electronic-map",
         "command": "collect-juso-electronic-map",
-        "beat": "juso-electronic-map.contract.json#/beat",
+        "beat": "@datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json#/beat",
         "size": "large",
         "handover": "none",
         "secrets": ["FOUNDATION_PLATFORM_JUSO_APP_KEY"],
