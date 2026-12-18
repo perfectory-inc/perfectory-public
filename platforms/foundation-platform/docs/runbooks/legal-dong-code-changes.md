@@ -15,8 +15,8 @@ last_reviewed: 2026-10-05
 지역 코드 변경의 정본은 `silver.legal_dong_code_change` 하나다(루트 ADR-0145). 허브 대장 내보내기(표제부·전유부·
 면적·허브 공통)가 읽는 시군구 대응표 투영, 행정경계 id 의 선행 코드, 필지 계보의 동 짝은 모두 그 표의 view 다
 (`infra/lakehouse/spark/jobs/legal_dong_code_change_views.py`). 손으로 만든 27쌍
-(`infra/lakehouse/contracts/sigungu-crosswalk-baseline.json`)은 시험 자료이고, 첫 실운영이 재현할 때까지만
-비교 기준이다(6 절). 허브 임시값 코드와 부재 시도 상한은 `hub-register-feed.contract.json` 에 있다.
+(`infra/lakehouse/contracts/sigungu-crosswalk-baseline.json`)은 시험 자료일 뿐이다. 첫 실운영이 재현해 운영 비교에서
+빠졌다(6 절). 허브 임시값 코드와 부재 시도 상한은 `hub-register-feed.contract.json` 에 있다.
 
 | 무엇 | 정본 |
 | --- | --- |
@@ -60,7 +60,7 @@ lineage_stewardship (06:50, spark 3자리)
                                                어느 넘김이든 적재 전에 pairing-owed.json 을 쓰고, 짝 맞추기가 성공해야 지운다(4 절)
   0.. 계보 스튜어드 순환                          (ADR-0115)
 허브 내보내기
-  silver.sigungu_crosswalk 의 가장 새 빌드      → 머리에서 읽고 (비교가 켜져 있으면) 기준 27쌍과 비교, 다르면 거부.
+  silver.sigungu_crosswalk 의 가장 새 빌드      → 머리에서 읽는다.
                                                가장 새 전체 표가 빌드의 표가 아니거나, 빌드가 이름한 변경표
                                                스냅숏 뒤에 압축(replace) 아닌 스냅숏이 있으면 거부(2 절)
 ```
@@ -112,12 +112,10 @@ lineage_stewardship (06:50, spark 3자리)
 | `no longer reaches snapshot` | 변경표의 계보가 빌드가 이름한 스냅숏에 닿지 않는다(그 사이가 만료됐다) | 짝짓기 레인을 다시 돌려 새 빌드를 쓴다 |
 | `disagree on what it was made from` / `level` | 한 빌드의 줄이 서로 다른 표·스냅숏을 말하거나 시도·시군구가 아닌 수준이 있다 | 짝짓기 레인의 쓰기를 고친다 |
 | `lakehouse catalog is not configured` | 내보내기 환경에 카탈로그 변수가 없다 | 레인의 환경으로 돌린다 |
-| `disagrees with the hand pairs` | 비교가 켜져 있고 빌드가 기준 27쌍과 다르다 | 6 절 |
-| `baseline_comparison is off without retired_by` | 비교를 증거 없이 껐다 | 6 절의 '기준 비교 끄기' |
 | `UnmappedGovernedSigungu` | 통합 시도의 코드에 짝이 없다 | 스튜어드 목록을 본다(5 절) |
 
 내보내기 요약(`sigungu_sido.crosswalk`, 허브 공통은 `sigungu_crosswalk`)에는 대조 표와 빌드(`build_id`), 전체 표
-스냅숏, 변경표의 Iceberg 스냅숏 id, 기준 비교가 켜졌는지(`baseline_comparison`)가 남는다.
+스냅숏, 변경표의 Iceberg 스냅숏 id 가 남는다.
 
 ## 3. Turning it on
 
@@ -134,20 +132,7 @@ lineage_stewardship (06:50, spark 3자리)
 
    첫 실행은 넘김 하나를 쓴다.
 3. 계보 단위를 한 번 돌린다(Airflow 에서 `lineage_stewardship` 을 수동 실행, 또는 다음 06:50).
-4. 투영이 기준 27쌍을 재현했는지 본다. 같으면 아래가 아무 줄도 내지 않는다.
-
-   ```bash
-   python3 - <<'PY'
-   import json
-   p = json.load(open("/var/lib/foundation-platform/legal-dong-code/sigungu-crosswalk.projection.json"))
-   s = json.load(open("/opt/foundation-platform/current/infra/lakehouse/contracts/sigungu-crosswalk-baseline.json"))
-   a = {(e["old_code"], e["new_code"]) for e in p["sigungu"]}
-   b = {(e["old_code"], e["new_code"]) for e in s["sigungu"]}
-   print(sorted(a ^ b))
-   PY
-   ```
-
-5. 별도 PR 에서 `legal_dong_code_changes` 의 `enabled` 를 `true` 로 바꾸고 `disabled_reason` 을 지운다(ADR-0122 §4).
+4. 별도 PR 에서 `legal_dong_code_changes` 의 `enabled` 를 `true` 로 바꾸고 `disabled_reason` 을 지운다(ADR-0122 §4).
 
 ### 날짜·이름 규칙의 범위 (루트 ADR-0645 §4(b))
 
@@ -310,30 +295,12 @@ lineage_stewardship (06:50, spark 3자리)
 
 옛 길(호스트 수집 스크립트의 `steward` → `steward/pending/` 파일)은 그 스크립트와 함께 지워졌다(2026-12-02, AWS 전용 작업).
 
-## 6. When the crosswalk disagrees with the baseline
+## 6. 손으로 만든 27쌍 (은퇴)
 
-`code-go-kr-legal-dong.contract.json` 의 `projection.baseline_comparison.required` 가 `true` 인 동안, 투영이 기준
-(`sigungu-crosswalk-baseline.json`)이 다스리는 시도(지금은 12)에서 27쌍과 다르면 내보내기가 거부한다. 차이는
-거부 문구에 짝 단위로 나온다.
-
-1. `silver.legal_dong_code_change` 에서 그 시군구 짝의 `source` 와 `rule_verdict` 를 본다. 데이터가 바꾼 것이면
-   기준이 낡은 것이다. 기준의 짝은 원래 파생값이다(ADR-0142 Consequences).
-2. 규칙이 만든 짝이 틀렸으면 스튜어드가 그 옛 코드에 짝을 승인한다(5 절). 다음 실행의 투영이 바뀐다.
-3. 둘 중 어느 쪽인지 정해지기 전에는 내보내기를 돌리지 않는다.
-
-기준이 모르는 새 통합 시도는 차이가 아니다. 지적도에는 없고 짝이 지적도의 옛 시도를 가리키는 시도는 투영이
-스스로 다스린다. 짝을 빠뜨리면 내보내기가 그 코드를 대며 멈춘다(ADR-0142).
-
-### Retiring the baseline comparison
-
-ADR-0145 §3: 27쌍은 첫 실운영에서 변경표가 그것을 재현하면 운영 대조에서 빠진다. 끄는 것은 계약 값 하나지만,
-증거 없이는 끌 수 없다(내보내기가 거부한다).
-
-1. 3 절 4 번 확인이 아무 줄도 내지 않은 실행을 고른다.
-2. 그 실행이 `silver.sigungu_crosswalk` 에 쓴 빌드에서 `change_table_snapshot_id`, `legal_dong_snapshot_record` 와
-   `build_id`(빌드 내용의 sha256, 루트 ADR-0635)를 얻는다. `build_id` 가 `projection_sha256` 자리에 간다.
-3. PR 에서 `projection.baseline_comparison` 을 `{"required": false, "retired_by": {"change_table_snapshot_id": …,
-   "legal_dong_snapshot_record": …, "projection_sha256": …}}` 로 바꾼다. 그 뒤로 기준 파일은 시험 자료로만 남는다.
+ADR-0145 §3: 27쌍은 첫 실운영(2026-10-04)에서 변경표가 그것을 그대로 재현해(7 절) 운영 비교에서 빠졌다. 비교 코드와
+계약의 `projection.baseline_comparison` 은 2026-12-18 에 지웠다. `sigungu-crosswalk-baseline.json` 은 내보내기
+시험이 조립하는 자료로만 남는다. 기준이 모르는 새 통합 시도는 변경표의 투영이 스스로 다스리고, 짝을 빠뜨리면 내보내기가
+그 코드를 대며 멈춘다(ADR-0142).
 
 ## 7. 측정 (2026-10-04)
 

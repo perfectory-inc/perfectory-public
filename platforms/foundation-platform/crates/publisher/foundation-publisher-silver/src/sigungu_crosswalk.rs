@@ -20,11 +20,11 @@
 //! - a build the change table has moved past: a snapshot of [`CHANGE_TABLE`] after the one the build
 //!   names that is not a compaction. Only the pairing lane writes rows to that table, as appends; the
 //!   maintenance lane compacts it into `replace` snapshots that change no row, so a newer snapshot
-//!   alone is not enough ([`confirm_change_table`]);
-//! - while `projection.baseline_comparison.required` holds, a build that disagrees with the 27
-//!   hand pairs of `sigungu-crosswalk-baseline.json` in a 시도 they govern. Those pairs are
-//!   a test fixture; the comparison stays until a live pairing run reproduces them, and that run's
-//!   evidence in the contract turns it off ([`BaselineComparison`]).
+//!   alone is not enough ([`confirm_change_table`]).
+//!
+//! The 27 hand pairs of `sigungu-crosswalk-baseline.json` are a test fixture only. The first live
+//! pairing run (2026-10-04) reproduced them, which retired the comparison against them (root
+//! ADR-0145 §3); the change table is the one record.
 //!
 //! Whether the collector still confirms the code.go.kr table is not this reader's question: it is
 //! the freshness of the collector's own asset (the AWS location's `FreshnessPolicy` on
@@ -67,13 +67,13 @@ const HUB_FEED_JSON: &str =
     include_str!("../../../../infra/lakehouse/contracts/hub-register-feed.contract.json");
 const PARCEL_SOURCE_JSON: &str =
     include_str!("../../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
+#[cfg(test)]
 const BASELINE_FILE: &str = "sigungu-crosswalk-baseline.json";
 const HUB_FEED_FILE: &str = "hub-register-feed.contract.json";
 
-use crate::code_go_kr_legal_dong_contract::CONTRACT_JSON;
-
-/// The 27 hand pairs, the comparison baseline while it is required. Old → new in the view's
-/// shape, so the repository holds code pairs in one direction (root ADR-0145).
+/// The 27 hand pairs, a test fixture. Old → new in the view's shape, so the repository holds code
+/// pairs in one direction (root ADR-0145).
+#[cfg(test)]
 #[derive(Deserialize)]
 struct Baseline {
     sido: Vec<ProjectionSido>,
@@ -160,85 +160,19 @@ struct Build {
     sigungu: Vec<ProjectionPair>,
 }
 
-#[derive(Deserialize)]
-struct SourceContract {
-    projection: ProjectionPolicy,
-}
-
-#[derive(Deserialize)]
-struct ProjectionPolicy {
-    baseline_comparison: BaselineComparison,
-}
-
-/// `projection.baseline_comparison` of `code-go-kr-legal-dong.contract.json` (root ADR-0145 §3).
-///
-/// `required: true, retired_by: null` holds the derived crosswalk to the 27 hand pairs. A live
-/// pairing run that reproduces them retires the comparison: `required: false` and `retired_by`
-/// naming that run. Either half without the other is refused, so the comparison cannot be switched
-/// off without saying which run earned it.
-#[derive(Debug, Deserialize)]
-pub struct BaselineComparison {
-    required: bool,
-    retired_by: Option<RetirementEvidence>,
-}
-
-/// The live run whose projection reproduced the baseline pairs.
-#[derive(Debug, Deserialize)]
-pub struct RetirementEvidence {
-    change_table_snapshot_id: String,
-    legal_dong_snapshot_record: String,
-    projection_sha256: String,
-}
-
-impl BaselineComparison {
-    fn from_contract(contract_json: &str) -> anyhow::Result<Self> {
-        let comparison = serde_json::from_str::<SourceContract>(contract_json)
-            .context(
-                "code-go-kr-legal-dong.contract.json has no readable projection.baseline_comparison",
-            )?
-            .projection
-            .baseline_comparison;
-        match (comparison.required, comparison.retired_by.as_ref()) {
-            (true, None) => {}
-            (true, Some(_)) => bail!(
-                "code-go-kr-legal-dong.contract.json: projection.baseline_comparison names the run \
-                 that retired it but is still required; set required to false or drop retired_by"
-            ),
-            (false, None) => bail!(
-                "code-go-kr-legal-dong.contract.json: projection.baseline_comparison is off without \
-                 retired_by; name the live pairing run that reproduced {BASELINE_FILE} \
-                 ({RUNBOOK}, 'Retiring the baseline comparison')"
-            ),
-            (false, Some(evidence)) => ensure!(
-                !evidence.change_table_snapshot_id.trim().is_empty()
-                    && !evidence.legal_dong_snapshot_record.trim().is_empty()
-                    && evidence.projection_sha256.len() == 64
-                    && evidence
-                        .projection_sha256
-                        .bytes()
-                        .all(|byte| byte.is_ascii_hexdigit()),
-                "code-go-kr-legal-dong.contract.json: projection.baseline_comparison.retired_by must \
-                 name the change table snapshot, the full-table record and the projection's sha256"
-            ),
-        }
-        Ok(comparison)
-    }
-}
-
 fn five_digits(code: &str) -> bool {
     code.len() == 5 && code.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Loads the 시군구 crosswalk the hub exports compose through.
 ///
-/// Root ADR-0143 §5, ADR-0145, ADR-0635. The newest build of [`CROSSWALK_TABLE`] at its head, checked against the baseline while the
-/// contract requires it, and shown current against the newest code.go.kr full table and the change
+/// Root ADR-0143 §5, ADR-0145, ADR-0635. The newest build of [`CROSSWALK_TABLE`] at its head, shown current against the newest code.go.kr full table and the change
 /// table's history. The catalog is the run's (`CatalogSettings`: the lane's client on Lakekeeper).
 ///
 /// # Errors
 /// Refuses when the catalog is not configured or cannot be read, the table holds no build, the
-/// build is stale or the change table moved past it, it is not a consistent crosswalk, or it
-/// disagrees with a required baseline. Every refusal names the runbook step that fixes it.
+/// build is stale or the change table moved past it, or it is not a consistent crosswalk. Every
+/// refusal names the runbook step that fixes it.
 pub async fn hub_sigungu_crosswalk() -> anyhow::Result<SigunguCrosswalk> {
     let settings = CatalogSettings::reader_from_env().with_context(|| {
         format!(
@@ -252,13 +186,7 @@ pub async fn hub_sigungu_crosswalk() -> anyhow::Result<SigunguCrosswalk> {
     let stage =
         DuckDbParquetStage::open_reading_lakehouse(parent.path(), &LakehouseRead::from_env()?)?;
     let (rows, newest_snapshot) = pins.read(&stage)?;
-    crosswalk_from_build(
-        &rows,
-        newest_snapshot.as_ref(),
-        pins.change.as_ref(),
-        CONTRACT_JSON,
-        BASELINE_JSON,
-    )
+    crosswalk_from_build(&rows, newest_snapshot.as_ref(), pins.change.as_ref())
 }
 
 /// The tables the crosswalk is read from, pinned once per run.
@@ -341,13 +269,11 @@ fn crosswalk_from_build(
     rows: &[Map<String, Value>],
     newest_snapshot: Option<&(NaiveDate, String)>,
     change: Option<&IcebergSnapshotRegistry>,
-    contract_json: &str,
-    baseline_json: &str,
 ) -> anyhow::Result<SigunguCrosswalk> {
     let build = newest_build(rows)?;
     confirm_snapshot(&build, newest_snapshot)?;
     confirm_change_table(&build, change)?;
-    crosswalk_of(build, contract_json, baseline_json)
+    crosswalk_of(build)
 }
 
 /// The newest build of `rows` by the table contract's edition order, with its rows' view.
@@ -531,29 +457,14 @@ pub const fn baseline_fixture_json() -> &'static str {
 pub fn hub_sigungu_crosswalk_from_rows(
     rows: &[Map<String, Value>],
 ) -> anyhow::Result<SigunguCrosswalk> {
-    crosswalk_of(newest_build(rows)?, CONTRACT_JSON, BASELINE_JSON)
+    crosswalk_of(newest_build(rows)?)
 }
 
 /// The crosswalk of `build`, its pairs consistent.
-///
-/// While the contract requires it, they are the baseline's in every 시도 the baseline governs.
-fn crosswalk_of(
-    build: Build,
-    contract_json: &str,
-    baseline_json: &str,
-) -> anyhow::Result<SigunguCrosswalk> {
+fn crosswalk_of(build: Build) -> anyhow::Result<SigunguCrosswalk> {
     let origin = format!("build {} of {CROSSWALK_TABLE}", build.id);
     let (governed, pairs) = composing_direction(&build.sido, &build.sigungu);
     let derived = crosswalk_pairs(&governed, &pairs, &origin)?;
-    let comparison = BaselineComparison::from_contract(contract_json)?;
-    if comparison.required {
-        compare_with_baseline(
-            &governed,
-            &derived,
-            &parse_baseline(baseline_json)?,
-            &origin,
-        )?;
-    }
     let hub_feed = parse_hub_feed(HUB_FEED_JSON)?;
     let provenance = BTreeMap::from([
         ("crosswalk_table".to_owned(), CROSSWALK_TABLE.to_string()),
@@ -570,14 +481,6 @@ fn crosswalk_of(
             "change_table_snapshot_id".to_owned(),
             build.change_table_snapshot_id,
         ),
-        (
-            "baseline_comparison".to_owned(),
-            if comparison.required {
-                "required".to_owned()
-            } else {
-                "retired".to_owned()
-            },
-        ),
     ]);
     SigunguCrosswalk::new(derived, governed.into_iter().map(|sido| sido.current_code))
         .and_then(|crosswalk| crosswalk.with_placeholders(hub_feed.placeholder_sigungu.codes))
@@ -585,7 +488,7 @@ fn crosswalk_of(
         .with_context(|| format!("Refusing the export: {origin} is not a consistent crosswalk"))
 }
 
-/// The table, its builds and the baseline run old → new; the kernel composes current →
+/// The table, its builds and the test fixture run old → new; the kernel composes current →
 /// superseded. This is the one place the direction turns.
 fn composing_direction(
     sido: &[ProjectionSido],
@@ -653,73 +556,6 @@ fn crosswalk_pairs(
     Ok(crosswalk)
 }
 
-/// Refuses a derived crosswalk that differs from the baseline's hand pairs in a 시도 the baseline
-/// governs: the same governed 시도 with the same superseded 시도, and exactly the baseline's pairs
-/// under it. A 시도 the baseline does not govern is the derivation's alone (a later merger).
-fn compare_with_baseline(
-    derived_sido: &[Governed],
-    derived: &HashMap<String, String>,
-    baseline: &Baseline,
-    origin: &str,
-) -> anyhow::Result<()> {
-    let (baseline_sido, baseline_sigungu) = composing_direction(&baseline.sido, &baseline.sigungu);
-    let mut differences = Vec::new();
-    for sido in &baseline_sido {
-        let expected = sido.supersedes.iter().collect::<BTreeSet<_>>();
-        match derived_sido
-            .iter()
-            .find(|candidate| candidate.current_code == sido.current_code)
-        {
-            Some(found) if found.supersedes.iter().collect::<BTreeSet<_>>() == expected => {}
-            Some(found) => differences.push(format!(
-                "sido {} supersedes {:?} in the build but {:?} in the baseline",
-                sido.current_code, found.supersedes, sido.supersedes
-            )),
-            None => differences.push(format!(
-                "the build does not govern sido {}",
-                sido.current_code
-            )),
-        }
-    }
-    let baseline_pairs = baseline_sigungu
-        .iter()
-        .map(|entry| (entry.current_code.as_str(), entry.superseded_code.as_str()))
-        .collect::<BTreeMap<_, _>>();
-    for (current, superseded) in &baseline_pairs {
-        match derived.get(*current) {
-            Some(found) if found == superseded => {}
-            Some(found) => differences.push(format!(
-                "{found} -> {current} in the build but {superseded} -> {current} in the baseline"
-            )),
-            None => differences.push(format!(
-                "{superseded} -> {current} is in the baseline but not in the build"
-            )),
-        }
-    }
-    let governed = baseline_sido
-        .iter()
-        .map(|sido| sido.current_code.as_str())
-        .collect::<BTreeSet<_>>();
-    let mut extra = derived
-        .iter()
-        .filter(|(current, _)| {
-            governed.contains(&current[..2]) && !baseline_pairs.contains_key(current.as_str())
-        })
-        .map(|(current, superseded)| format!("{superseded} -> {current} is not in the baseline"))
-        .collect::<Vec<_>>();
-    extra.sort();
-    differences.extend(extra);
-    if differences.is_empty() {
-        return Ok(());
-    }
-    bail!(
-        "Refusing the export: the code.go.kr crosswalk {origin} disagrees with the hand pairs of \
-         {BASELINE_FILE} in a 시도 they govern (root ADR-0143 §5, ADR-0145 §3): {}. A steward \
-         decides which is wrong ({RUNBOOK}, 'When the crosswalk disagrees with the baseline').",
-        differences.join("; ")
-    )
-}
-
 /// The per-export 시도 tally for `crosswalk` over the hub feed's placeholders and bound and the
 /// cadastral parcel set.
 ///
@@ -730,6 +566,7 @@ pub fn hub_sido_tally(crosswalk: &SigunguCrosswalk) -> anyhow::Result<SidoTally>
     SidoTally::from_contracts(crosswalk, HUB_FEED_JSON, PARCEL_SOURCE_JSON)
 }
 
+#[cfg(test)]
 fn parse_baseline(raw: &str) -> anyhow::Result<Baseline> {
     serde_json::from_str(raw).with_context(|| format!("{BASELINE_FILE} is not valid baseline JSON"))
 }
@@ -738,8 +575,8 @@ fn parse_hub_feed(raw: &str) -> anyhow::Result<HubFeed> {
     serde_json::from_str(raw).with_context(|| format!("{HUB_FEED_FILE} is not valid JSON"))
 }
 
-/// The baseline's own hand pairs as a crosswalk, with the hub feed's placeholders. Only tests read
-/// it: the exports read the change table's view, and the baseline is at most its comparison.
+/// The fixture's hand pairs as a crosswalk, with the hub feed's placeholders. Only tests read it:
+/// the exports read the change table's view.
 #[cfg(test)]
 pub(crate) fn baseline_crosswalk() -> anyhow::Result<SigunguCrosswalk> {
     parse_crosswalk(BASELINE_JSON, HUB_FEED_JSON)
@@ -878,9 +715,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{
-        confirm_change_table, crosswalk_from_build, crosswalk_of, newest_build, parse_crosswalk,
-        BaselineComparison, SidoTally, BASELINE_JSON, CONTRACT_JSON, HUB_FEED_JSON,
-        PARCEL_SOURCE_JSON,
+        confirm_change_table, crosswalk_from_build, newest_build, parse_crosswalk, SidoTally,
+        BASELINE_JSON, HUB_FEED_JSON, PARCEL_SOURCE_JSON,
     };
     use chrono::NaiveDate;
     use foundation_shared_kernel::pnu::{
@@ -994,21 +830,7 @@ mod tests {
             &rows_of(view),
             Some(&newest_snapshot(SNAPSHOT_DATE)),
             Some(&history(Some(1), &[(1, None, "append")])),
-            CONTRACT_JSON,
-            BASELINE_JSON,
         )
-    }
-
-    /// `view`'s build under `contract` and the baseline, its currency not asked.
-    fn checked(view: &Value, contract: &str) -> anyhow::Result<super::SigunguCrosswalk> {
-        crosswalk_of(newest_build(&rows_of(view))?, contract, BASELINE_JSON)
-    }
-
-    /// The source contract with `projection.baseline_comparison` replaced.
-    fn contract_with(comparison: &Value) -> anyhow::Result<String> {
-        let mut contract: Value = serde_json::from_str(CONTRACT_JSON)?;
-        contract["projection"]["baseline_comparison"] = comparison.clone();
-        Ok(contract.to_string())
     }
 
     fn refused_with<T: std::fmt::Debug>(result: &anyhow::Result<T>, words: &[&str]) -> bool {
@@ -1072,7 +894,6 @@ mod tests {
         tally.observe(&key("12210"));
         let summary = tally.finish()?;
         assert_eq!(summary["crosswalk"]["change_table_snapshot_id"], "1");
-        assert!(summary["crosswalk"]["baseline_comparison"].is_string());
         Ok(())
     }
 
@@ -1114,13 +935,8 @@ mod tests {
         let rows = rows_of(&view_from_baseline()?);
         let changes = history(Some(1), &[(1, None, "append")]);
         // 심은 위반: 더 새 전체 표가 적재됐는데 짝짓기는 옛 표로 만든 빌드다.
-        let stale = crosswalk_from_build(
-            &rows,
-            Some(&newest_snapshot("2099-01-02")),
-            Some(&changes),
-            CONTRACT_JSON,
-            BASELINE_JSON,
-        );
+        let stale =
+            crosswalk_from_build(&rows, Some(&newest_snapshot("2099-01-02")), Some(&changes));
         assert!(
             refused_with(&stale, &["stale", "2099-01-02"]),
             "got {stale:?}"
@@ -1129,18 +945,12 @@ mod tests {
             newest_snapshot(SNAPSHOT_DATE).0,
             "bronze/source=codegokr__legal_dong_code/regcode-newer.html".to_owned(),
         );
-        let stale = crosswalk_from_build(
-            &rows,
-            Some(&other_record),
-            Some(&changes),
-            CONTRACT_JSON,
-            BASELINE_JSON,
-        );
+        let stale = crosswalk_from_build(&rows, Some(&other_record), Some(&changes));
         assert!(
             refused_with(&stale, &["stale", "regcode-newer"]),
             "got {stale:?}"
         );
-        let none = crosswalk_from_build(&rows, None, Some(&changes), CONTRACT_JSON, BASELINE_JSON);
+        let none = crosswalk_from_build(&rows, None, Some(&changes));
         assert!(
             refused_with(&none, &["holds no full table"]),
             "got {none:?}"
@@ -1209,98 +1019,6 @@ mod tests {
             refused_with(&refused, &["held no snapshot"]),
             "got {refused:?}"
         );
-        Ok(())
-    }
-
-    /// The four ways a build can disagree with the baseline, each planted on a copy of the view
-    /// that reproduces it.
-    fn disagreeing_views() -> anyhow::Result<Vec<(&'static str, Value)>> {
-        let baseline: Value = serde_json::from_str(BASELINE_JSON)?;
-        let new_code = baseline["sigungu"][0]["new_code"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let other_old = baseline["sigungu"][1]["old_code"].clone();
-        let old_sido = baseline["sido"][0]["old_codes"][0]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let mut changed = view_from_baseline()?;
-        changed["sigungu"][0]["old_code"] = other_old;
-        let mut missing = view_from_baseline()?;
-        if let Some(pairs) = missing["sigungu"].as_array_mut() {
-            pairs.remove(0);
-        }
-        let mut extra = view_from_baseline()?;
-        if let Some(pairs) = extra["sigungu"].as_array_mut() {
-            pairs.push(json!({"old_code": format!("{old_sido}999"),
-                              "new_code": format!("{}999", &new_code[..2])}));
-        }
-        // The baseline's 시도 not governed at all: the build holds only an unrelated merger.
-        let mut ungoverned = view_from_baseline()?;
-        ungoverned["sido"] = json!([{"new_code": "98", "old_codes": ["97"]}]);
-        ungoverned["sigungu"] = json!([{"old_code": "97110", "new_code": "98110"}]);
-        Ok(vec![
-            ("changed", changed),
-            ("missing", missing),
-            ("extra", extra),
-            ("ungoverned", ungoverned),
-        ])
-    }
-
-    #[test]
-    fn a_build_that_disagrees_with_a_required_baseline_is_refused() -> anyhow::Result<()> {
-        let required = contract_with(&json!({"required": true, "retired_by": null}))?;
-        for (label, view) in disagreeing_views()? {
-            let refused = checked(&view, &required);
-            assert!(
-                refused.as_ref().is_err_and(|error| {
-                    let message = format!("{error:#}");
-                    message.contains("sigungu-crosswalk-baseline.json")
-                        && (message.contains("disagrees") || message.contains("old codes"))
-                }),
-                "{label}: got {refused:?}"
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn a_retired_baseline_needs_the_run_that_retired_it() -> anyhow::Result<()> {
-        let evidence = json!({"change_table_snapshot_id": "1",
-                              "legal_dong_snapshot_record": SNAPSHOT_RECORD,
-                              "projection_sha256": "a".repeat(64)});
-        // 심은 위반 셋: 증거 없이 끔, 증거를 둔 채 켬, 해시가 아닌 증거.
-        for comparison in [
-            json!({"required": false, "retired_by": null}),
-            json!({"required": true, "retired_by": evidence}),
-            json!({"required": false, "retired_by": {"change_table_snapshot_id": "1",
-                   "legal_dong_snapshot_record": SNAPSHOT_RECORD, "projection_sha256": "abc"}}),
-            json!({"required": false}),
-        ] {
-            let contract = contract_with(&comparison)?;
-            assert!(
-                BaselineComparison::from_contract(&contract).is_err(),
-                "must refuse: {comparison}"
-            );
-        }
-        // 실물 계약은 어느 쪽이든 받아들여지는 모양이어야 한다(켜짐, 또는 증거를 갖춘 꺼짐).
-        BaselineComparison::from_contract(CONTRACT_JSON)?;
-        // 증거를 갖춰 끄면 비교는 돌지 않는다: 기준과 다른 짝도 변경표의 몫이다.
-        let retired = contract_with(&json!({"required": false, "retired_by": evidence}))?;
-        for (label, view) in disagreeing_views()? {
-            if label == "ungoverned" {
-                continue;
-            }
-            let crosswalk = checked(&view, &retired);
-            assert!(
-                crosswalk.as_ref().is_ok_and(|crosswalk| crosswalk
-                    .provenance()
-                    .get("baseline_comparison")
-                    .is_some_and(|value| value == "retired")),
-                "{label}: got {crosswalk:?}"
-            );
-        }
         Ok(())
     }
 

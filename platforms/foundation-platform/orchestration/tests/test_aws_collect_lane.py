@@ -690,7 +690,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertIsNone(collect_lane.freshness_days(LANES["court_auction_collect"]))
         # A pointer to anything but a whole number of days is refused.
         with self.assertRaises(ValueError):
-            collect_lane.freshness_days({"freshness": "code-go-kr-legal-dong.contract.json#/projection/baseline_comparison"})
+            collect_lane.freshness_days({"freshness": "code-go-kr-legal-dong.contract.json#/projection"})
 
     def test_every_beat_is_daily_onbid_s_with_the_loss_the_owner_accepted(self):
         for job_id, lane in BEATS.items():

@@ -74,16 +74,7 @@
   },
   "projection": {
     "$comment": "Root ADR-0143 §5, ADR-0635. How long the collection may go without confirming the code.go.kr table: the AWS collector's asset fails its FreshnessPolicy when no run read the source to the end within max_age_days (config/aws-platform.contract.json `freshness`; every such run materializes, changed or not), and the failure is posted to Slack. The HUB exports no longer refuse on it (coordinator 2026-12-02: freshness belongs to the collector's asset, not to a consumer reading another lane's state). The collection runs daily; three days allows two missed runs, the point at which the runbook says to look at the site.",
-    "max_age_days": 3,
-    "baseline_comparison": {
-      "$comment": "Root ADR-0145 §3. While required is true the hub exports refuse a projection that disagrees with sigungu-crosswalk-baseline.json in a 시도 the baseline governs. A live pairing run that reproduces those pairs ends that: set required to false and retired_by to that run's evidence, copied from its projection file and summary (change_table_snapshot_id, legal_dong_snapshot_record, projection_sha256 = sha256 of the projection file). The exports refuse required=false without that evidence, and evidence while the comparison is still required.",
-      "required": false,
-      "retired_by": {
-        "change_table_snapshot_id": "7063332758209805105",
-        "legal_dong_snapshot_record": "bronze/source=codegokr__legal_dong_code/operation=regCodeL/regcode-20261004T173129Z.html",
-        "projection_sha256": "f5b1b34ed4c451343ec595f648eafb13b73634d8b366f480f75c6ab4721c0361"
-      }
-    }
+    "max_age_days": 3
   },
   "silver_load": {
     "$comment": "The AWS lane run-legal-dong-code-snapshot-silver (root ADR-0631, ADR-0626 §4; W121 2026-12-02): plan-silver-load-objects lists codegokr__legal_dong_code in the ledger, leaves out the objects silver.legal_dong_code records, and fetches the oldest. One object a pass: a pass is one full table, so the size check (check_table_size) still compares it with the snapshot before it at the head the pass commits on. Its day is its ledger row's collected_at in UTC, the day the collector names it by. A table waiting past window_days unloaded fails the run after it is loaded, so the gap is seen: the collector takes one a day.",
