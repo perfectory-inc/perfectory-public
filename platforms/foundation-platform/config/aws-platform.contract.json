@@ -426,7 +426,22 @@
     "heartbeat_periods": 2,
     "timeout_seconds": 300,
     "memory_mb": 256,
-    "reason": "Root ADR-0327, coordinator 2026-12-18: the live by-PNU edges are read the way a user reads them, GET twice, every quarter hour, from outside Cloudflare (a synthetic check inside the system it watches misses that system's outage). GitHub's scheduled workflows run late or are dropped under load (GitHub docs, events that trigger workflows: schedule), so edge-probe.yml gave way to an EventBridge Scheduler schedule (not a rule: a rule reaches a Lambda only through lambda:AddPermission, a ci.sharing call) and a Lambda in this account (infra/aws/edge-probe.tf) running the unchanged scripts/ops/by-pnu-edge-probe.py (and, as one more lane, one tile of each current map release read on the tile gateway's public host as the web app reads it, the hosts and the sampling box from config/load-test.contract.json; and, while data_api.service.desired_count is above 0, the data API's 시도 list, GET /v1/regions on api_edge.hostname as a product's BFF asks it, one more lane and alarm that at 0 tasks do not exist), with the gate samples read through the credential vendor's by-pnu-smoke alias (role-based, temporary and read-only on control/by-pnu-gate-sample/). It puts LaneFailed by lane and LanesProbed in `namespace`; a CloudWatch alarm a lane (from config/worker-deploys.contract.json) and one for a probe that read no lane in heartbeat_periods runs tell the alarm topic when they fire (the OK as every alarm's, alarms.ok_reason), which Chatbot carries to Slack: no key, webhook or kept verdict. Cost: about 2,900 Lambda runs a month (free tier) and an alarm a lane plus the heartbeat at 0.10 USD each; CloudWatch Synthetics (several USD a month) was not used under the 500 USD cap."
+    "slo": {
+      "objective": 0.999,
+      "min_requests": 100,
+      "windows": [
+        {
+          "hours": 1,
+          "burn_rate": 14.4
+        },
+        {
+          "hours": 6,
+          "burn_rate": 6
+        }
+      ]
+    },
+    "slo_reason": "The multi-window burn-rate alert of the Google SRE workbook (Alerting on SLOs): 99.9% of a service's real requests answered without a 5xx, and the probe fails a service whose last hour burns the budget 14.4 times as fast (2% of a 30-day budget in an hour) or whose last six burn it 6 times as fast (5% in six hours); the workbook's 5-minute short windows are left out, as the probe runs every 15 minutes. A window of fewer than min_requests requests says nothing: before launch one 5xx of a handful is not an outage.",
+    "reason": "Root ADR-0327, coordinator 2026-12-18 and 2026-12-19: every public service of the platform is read from outside Cloudflare every quarter hour, as a user reads it (a synthetic check inside the system it watches misses that system's outage), and what its real requests met is judged against `slo`. What is watched is no hand list: config/public-services.v1.json, generated from the contracts (scripts/catalog/declared_definitions.py public_services), names every public hostname with its one health read (a Worker's deploy smoke, an API's and a door's own health) and refuses one without; a service with no task (an API at desired_count 0) is not watched until it runs. An EventBridge Scheduler schedule (GitHub's scheduled workflows run late or are dropped: GitHub docs, schedule; not a rule, which reaches a Lambda only through lambda:AddPermission, a ci.sharing call) starts a Lambda in this account (infra/aws/edge-probe.tf) that reads each by-PNU Worker with the unchanged scripts/ops/by-pnu-edge-probe.py (its gate samples through the credential vendor's read-only by-pnu-smoke alias), asks every other service its declared path, reads one tile of each current map release on the tile gateway as the web app does, and counts the 5xx share of the last hour and six hours of real requests: from CloudFront's default distribution metrics (free, us-east-1) for a service behind a front door, from Cloudflare's HTTP analytics (httpRequestsAdaptiveGroups, every plan; Cloudflare's error-rate alerts are Enterprise-only) for one that is not, once the analytics slot holds \"<zone id>:<token>\" of a token with Analytics Read alone. It puts ServiceFailed by service (its health failed or it burns its error budget too fast) and ServicesProbed in `namespace`; one CloudWatch alarm a watched service and one for a probe that read nothing in heartbeat_periods runs tell the alarm topic (the OK as every alarm's, alarms.ok_reason), which Chatbot carries to Slack. Cost: about 2,900 Lambda runs a month (free tier), GetMetricData of a few series a run (well under 1 USD), the analytics slot 0.40 USD, and per watched service one custom metric (0.30 USD) and one alarm (0.10 USD): about 4 USD a month with the heartbeat for the 8 public services that serve now (the data API's pair joins when it runs); CloudWatch Synthetics (several USD a service) was not used under the 500 USD cap."
   },
   "alarms": {
     "topic": "perfectory-platform-alarms",
@@ -3191,6 +3206,11 @@
     "reason": "Root ADR-0648: the declared production checks, each with its task size. The launcher (infra/aws check.tf, ci.check.launcher) admits these names alone and puts into the task nothing but the name and its arguments (one JSON object as a string), at this size; the task's entry point is the check runner (orchestration/foundation_dagster/prod_check.py), which RunTask cannot override and which checks the name and the arguments again. A check prints JSON lines to its log group, kept log_retention_days (a check's output may carry row-level values; the private repository's run that collects it keeps its artifact for a short while too). dagster-runs asks the Dagster webserver's GraphQL with the runner's own query texts (no mutation exists in the runner) on webserver_port, the port infra/aws dagster.tf's webserver command listens on. lake-snapshot reads a declared table's metadata (its snapshots and their summaries) from Lakekeeper as catalog_principal, a reader with select on every declared table (infra/aws-lakekeeper identity.tf). A new check is a pull request here: its name and size, and its function and test in the runner."
   },
   "data_api": {
+    "health": {
+      "path": "/v1/regions",
+      "status": 200
+    },
+    "health_reason": "The one read the edge probe asks of the data API on the API edge (config/public-services.v1.json, generated): the 시도 list with no parent, as a product's BFF asks it, which reads the task's registry copy (503 without one) behind the edge, the tunnel and Access, so a 200 says each of them answers.",
     "service": {
       "name": "perfectory-platform-data-api",
       "size": {
@@ -3228,6 +3248,11 @@
     "reason": "Root ADR-0655 decision 3 and ADR-0657 §3 (coordinator msg_9eddba484fe8, option A): the domain-1 data API is one always-on task of four containers: the index's init (the code location's foundation-outbox-publisher sync-search-names, once, on an empty index; the same subcommand the Dagster lane runs, so the index has one writer path), Meilisearch (engine_image, pinned and mirrored like every image AWS runs), foundation-data-api on api_port (loopback) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task's catalog identity is catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads: {contract: [field paths]}), generated into the declaration's services (scripts/catalog/declared_definitions.py), never a hand grant; its client is injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf) and the process keeps one Cognito token until shortly before it expires (lakehouse_rest_catalog TOKENS). Dagster runs of index_lane reach Meilisearch at that lane's environment.URL (its Cloud Map name in the platform namespace and its port, which data-api.tf reads from it), the only inbound the task takes."
   },
   "listing_api": {
+    "health": {
+      "path": "/v1/listings/queryables",
+      "status": 200
+    },
+    "health_reason": "The one read the edge probe asks of the listing API on the API edge (config/public-services.v1.json, generated): a route of its OpenAPI document that needs no parameter, so a 200 says the edge, the tunnel and the service answer.",
     "service": {
       "name": "perfectory-platform-listing-api",
       "size": {

@@ -20,6 +20,9 @@ inputs=(
   "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
   "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
   "platforms/foundation-platform/config/aws-platform.contract.json"
+  # The public services: each Worker's smoke and each door's health (PUBLIC_SERVICES).
+  "platforms/foundation-platform/config/worker-deploys.contract.json"
+  "platforms/foundation-platform/config/cdn-front-door.contract.json"
   "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
   "platforms/foundation-platform/config/listing.contract.json"
   # The place attributes the listing filters take (LISTING_FILTERS) and the 지목 table their chips name.
