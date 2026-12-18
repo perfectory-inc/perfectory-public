@@ -27,8 +27,6 @@ pub struct ComplexDocumentsPolicy {
 
 #[derive(Debug, Deserialize)]
 pub struct ProfileGatewayPolicy {
-    /// The hostname the gateway serves the profiles on.
-    pub public_hostname: String,
     pub object_key: ProfileObjectKeyPolicy,
     pub content_type: String,
     pub cache_control: String,
