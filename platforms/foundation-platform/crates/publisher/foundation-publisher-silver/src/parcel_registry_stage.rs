@@ -699,7 +699,9 @@ pub struct Step {
     pub snapshot_parcels: u64,
     /// The changelog counts of the step (`kept`, `carried`, `issued`, `retired`, `missing`,
     /// `redirected`), and `earlier_kept` and `earlier_redirected`: the ids the earlier chain holds
-    /// current that this chain holds too, and the others, redirected (step `earlier`).
+    /// current that this chain holds too, and the others, redirected (step `earlier`); after a lineage
+    /// is read, `lineage_predecessors_unregistered`: its official predecessors the registry has no
+    /// row of (step `carry`).
     pub counts: BTreeMap<String, u64>,
     /// The run's id: the same inputs give the same id.
     pub derivation_run_id: String,
@@ -1122,6 +1124,10 @@ fn carried_step(
             })?;
         counts.insert((*name).to_owned(), u64::try_from(value)?);
     }
+    counts.insert(
+        "lineage_predecessors_unregistered".to_owned(),
+        count(stage, "lineage_unregistered")?,
+    );
     Ok((lineage_runs, counts))
 }
 

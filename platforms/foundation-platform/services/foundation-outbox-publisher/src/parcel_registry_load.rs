@@ -230,6 +230,8 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         json!({"to_snapshot_id": snapshot, "missing": missing, "waiting": waiting.len()})
     );
     let mut changed = false;
+    // Each step's summary, in the run's outcome: Dagster shows it on the run's done check.
+    let mut steps = Vec::new();
     for (to_sido, _) in missing {
         let request = StepRequest {
             to_snapshot: snapshot.clone(),
@@ -239,7 +241,9 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             from_snapshot: None,
             bootstrap: true,
         };
-        changed |= step(&stage_dir, &request, None).await?;
+        let (appended, summary) = step(&stage_dir, &request, None).await?;
+        changed |= appended;
+        steps.push(summary);
     }
     if let Some(why) = unready {
         println!("parcel-registry-waiting {why}");
@@ -256,19 +260,24 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             from_snapshot: Some(region.from_snapshot),
             bootstrap: false,
         };
-        changed |= step(&stage_dir, &request, None).await?;
+        let (appended, summary) = step(&stage_dir, &request, None).await?;
+        changed |= appended;
+        steps.push(summary);
     }
-    foundation_publisher_core::pipes::outcome(if changed { "changed" } else { "unchanged" }, None);
+    foundation_publisher_core::pipes::outcome(
+        if changed { "changed" } else { "unchanged" },
+        Some(&json!({ "steps": steps })),
+    );
     Ok(())
 }
 
 /// Builds and appends the step of `request`, prints the summary line (and writes it to `summary_output`);
-/// whether it appended.
+/// whether it appended, and the summary.
 async fn step(
     stage_dir: &Path,
     request: &StepRequest,
     summary_output: Option<&str>,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<(bool, serde_json::Value)> {
     let started = Instant::now();
     let through = snapshot_ids_through(PARCEL_SOURCE, &request.to_snapshot)?;
     let opened = open(stage_dir).await?;
@@ -341,5 +350,5 @@ async fn step(
         .with_context(|| format!("cannot write {path}"))?;
     }
     println!("parcel-registry-summary-json {summary}");
-    Ok(appended)
+    Ok((appended, summary))
 }

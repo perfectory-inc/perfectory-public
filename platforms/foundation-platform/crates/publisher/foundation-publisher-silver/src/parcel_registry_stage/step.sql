@@ -139,6 +139,14 @@ WITH best AS (
 SELECT successor_pnu, predecessor_pnu, method FROM candidates
 WHERE predecessor_pnu IN (SELECT predecessor_pnu FROM candidates GROUP BY predecessor_pnu HAVING count(*) = 1);
 
+-- The official lineage's predecessors in the region the registry holds no row of: a carry from one
+-- finds no id to carry (the run's `lineage_predecessors_unregistered`, root ADR-0646 §5).
+CREATE OR REPLACE TEMP TABLE lineage_unregistered AS
+SELECT DISTINCT predecessor_pnu FROM lineage_resolved
+WHERE grade = 'official' AND coalesce(predecessor_pnu, '') <> ''
+  AND substr(predecessor_pnu, 1, 2) IN (SELECT DISTINCT substr(pnu, 1, 2) FROM registry_region)
+  AND predecessor_pnu NOT IN (SELECT pnu FROM registry_region WHERE pnu IS NOT NULL);
+
 -- step: bootstrap
 -- The first snapshot: every parcel gets its id, current from that date.
 CREATE OR REPLACE TEMP TABLE registry_rows AS

@@ -590,6 +590,29 @@ fn two_identity_claims_on_one_successor_are_a_conflict() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The official predecessors the registry has no row of are counted; a registered one, and one
+/// only a weaker link names, are not (root ADR-0646 §5: the size of the history the registry lacks).
+#[test]
+fn the_official_predecessors_the_registry_lacks_are_counted() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    stage.connection().execute_batch(
+        "INSERT INTO registry_region VALUES
+           ('p1', '9999910100100010000', 'current', '2099-06-01', NULL, NULL, 'a');
+         INSERT INTO lineage_pair VALUES
+           ('9999910100100010000', '9999920100100010000', 'jibun_change', 'official', 't', NULL, NULL, 'a', 'b'),
+           ('9999910100100020000', '9999920100100020000', 'parcel_number_change', 'official', 't', NULL, NULL, 'a', 'b'),
+           ('9999910100100030000', '9999920100100030000', 'split', 'inferred', 't', NULL, NULL, 'a', 'b')",
+    )?;
+    carry(&stage, "2099-09-01")?;
+    let unregistered: Vec<String> = stage
+        .connection()
+        .prepare("SELECT predecessor_pnu FROM lineage_unregistered")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(unregistered, ["9999910100100020000"]);
+    Ok(())
+}
+
 /// A grade ranks by its place in `lineage_carry::GRADES` (SSOT 28): `inferred` outranks
 /// `code_derived`, so the inferred split is the successor's best link and nothing carries. Ranked
 /// as one, the tie went to the code change by relation and it carried.
