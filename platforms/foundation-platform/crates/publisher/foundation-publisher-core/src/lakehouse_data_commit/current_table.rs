@@ -1,6 +1,6 @@
 //! A versioned table's current table follows each append (root ADR-0656, SSOT item 2).
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use anyhow::Context;
 use iceberg::{
@@ -10,7 +10,7 @@ use iceberg::{
 use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
 pub use lakehouse_domain::{CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
 
-use super::{LakehouseDataCommitter, StagedFile};
+use super::{row_account, LakehouseDataCommitter, RowAccount, StagedFile, Unit};
 
 /// What keeps a versioned table's current table (`<table>__current`, root ADR-0656, SSOT item 2) at
 /// its parent's head. Called after every append to a table that keeps one: the core has no SQL
@@ -34,7 +34,10 @@ pub trait CurrentRows: Send + Sync {
         appended: Option<&[PathBuf]>,
     ) -> anyhow::Result<()>;
 
-    /// Replaces `computed`'s rows with its batch's answer over its inputs at `pins` and `today`.
+    /// Replaces `computed`'s rows with its batch's answer over its inputs at `pins` and `today`, and
+    /// gives the rows it wrote per group (`group`, the SQL of a row's group,
+    /// [`RowAccount::group_sql`]); `None` when the table held the answer already and nothing was
+    /// written.
     ///
     /// # Errors
     /// When the inputs cannot be read, the batch fails, or the table cannot be written.
@@ -43,7 +46,8 @@ pub trait CurrentRows: Send + Sync {
         computed: &ComputedCurrentTable,
         pins: &[(String, i64)],
         today: &str,
-    ) -> anyhow::Result<()>;
+        group: &str,
+    ) -> anyhow::Result<Option<BTreeMap<String, u64>>>;
 }
 
 /// The owner's approval of a national run (Dagster's `perfectory-platform/approved-national` tag,
@@ -163,7 +167,9 @@ impl LakehouseDataCommitter {
 
     /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head or the run's day moved
     /// since its rows ([`COMPUTED_FROM_PROPERTY`]), then marks it: the one writer of a computed
-    /// current table, its own lane's command (owner 2026-12-17).
+    /// current table, its own lane's command (owner 2026-12-17). A batch that wrote says what
+    /// became of the table's rows as every commit does ([`RowAccount`]): its answer is the whole
+    /// table, so the table's `contract_rows_by_sido` check holds it to the rows written.
     ///
     /// # Errors
     /// When an input cannot be read, or the table cannot be computed or marked.
@@ -189,7 +195,14 @@ impl LakehouseDataCommitter {
         if table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
             return Ok(Computed::Unchanged);
         }
-        keeper.compute(computed, &pins, &today).await?;
+        let from_empty = table.metadata().current_snapshot().is_none();
+        let mut account = RowAccount::replacing_all_of(Unit::Rows, computed.contract);
+        if let Some(written) = keeper
+            .compute(computed, &pins, &today, &account.group_sql())
+            .await?
+        {
+            row_account::record(name.as_str(), account.read_all(&written), from_empty)?;
+        }
         let table = self.load(name).await?;
         record_rows_head(name.as_str(), table.metadata());
         let transaction = Transaction::new(&table);
@@ -282,8 +295,6 @@ impl LakehouseDataCommitter {
     }
 }
 
-/// Whether a table holds the same rows at snapshot `from` as at its ancestor `to`: every snapshot
-/// after `to` up to `from` only rewrote files (`replace`, the compaction R2 and Spark run).
 /// Records for `name`'s Dagster materialization the newest snapshot that changed its rows, its
 /// data version on the table asset model (`commit_line::SNAPSHOT_ID`). The batch wrote through
 /// DuckDB, not the committer's append; a batch that found its answer held wrote nothing, so the
@@ -309,6 +320,8 @@ fn record_rows_head(name: &str, metadata: &TableMetadata) {
     }
 }
 
+/// Whether a table holds the same rows at snapshot `from` as at its ancestor `to`: every snapshot
+/// after `to` up to `from` only rewrote files (`replace`, the compaction R2 and Spark run).
 fn same_rows(metadata: &TableMetadata, from: i64, to: i64) -> bool {
     let mut at = from;
     while at != to {

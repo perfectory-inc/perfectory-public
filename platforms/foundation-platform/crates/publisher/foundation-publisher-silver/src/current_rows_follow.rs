@@ -15,7 +15,10 @@
 //! The run's lane writes both tables, one run at a time (its Dagster pool, root ADR-0630 §3), so the
 //! current table has one writer.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
@@ -53,9 +56,11 @@ impl CurrentRows for DuckDbCurrentRows {
         computed: &ComputedCurrentTable,
         pins: &[(String, i64)],
         today: &str,
-    ) -> anyhow::Result<()> {
-        let (computed, pins, today) = (*computed, pins.to_vec(), today.to_owned());
-        tokio::task::spawn_blocking(move || compute(&computed, &pins, &today)).await?
+        group: &str,
+    ) -> anyhow::Result<Option<BTreeMap<String, u64>>> {
+        let (computed, pins, today, group) =
+            (*computed, pins.to_vec(), today.to_owned(), group.to_owned());
+        tokio::task::spawn_blocking(move || compute(&computed, &pins, &today, &group)).await?
     }
 }
 
@@ -69,13 +74,14 @@ fn compute_batch(name: &str) -> anyhow::Result<String> {
 }
 
 /// [`CurrentRows::compute`]: the batch over its inputs read at `pins` and `today`, then its result
-/// replaces the table's rows.
+/// replaces the table's rows; the rows written per `group`, none when the table held them.
 #[allow(clippy::literal_string_with_formatting_args)] // `{today}` and `{<input>}` are the batch's own placeholders (root ADR-0656).
 fn compute(
     computed: &ComputedCurrentTable,
     pins: &[(String, i64)],
     today: &str,
-) -> anyhow::Result<()> {
+    group: &str,
+) -> anyhow::Result<Option<BTreeMap<String, u64>>> {
     ensure!(
         today.len() == 8 && today.bytes().all(|byte| byte.is_ascii_digit()),
         "the day {today:?} is not YYYYMMDD"
@@ -120,10 +126,31 @@ fn compute(
             held.0,
             held.1
         );
-        return Ok(());
+        return Ok(None);
     }
+    let written = rows_by_group(connection, "foundation_next", group)?;
     replace(connection, &target, "", &columns)
-        .with_context(|| format!("{target} was not computed from {pins:?} as of {today}"))
+        .with_context(|| format!("{target} was not computed from {pins:?} as of {today}"))?;
+    Ok(Some(written))
+}
+
+/// The rows of `relation` per `group` (the SQL of a row's group).
+fn rows_by_group(
+    connection: &Connection,
+    relation: &str,
+    group: &str,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT {group}, count(*) FROM {relation} GROUP BY 1"
+    ))?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    rows.map(|row| {
+        let (group, rows) = row?;
+        Ok((group, u64::try_from(rows)?))
+    })
+    .collect()
 }
 
 /// The row count and content digest of `relation` over `columns` (the shadow's comparison).
