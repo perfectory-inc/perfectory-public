@@ -327,7 +327,7 @@ async fn the_same_rows_are_not_landed_again_and_anchor_the_probe() -> anyhow::Re
     let now = at("2099-03-01T05:15:00Z")?;
     // A full run before the probe existed: no anchor, so the table is fetched and compared.
     let host = accepted(
-        json!({"table_digest": digest(&table)?, "row_count": 50_000, "handoff": "h",
+        json!({"table_digest": digest(&table)?, "row_count": 1_000, "handoff": "h",
         "checked_at_utc": "2099-02-28T05:15:31+00:00"}),
     );
     let rig = Rig::new(&server, Some(&host))?;
@@ -354,7 +354,7 @@ async fn changed_rows_are_landed_once_and_become_the_accepted_table() -> anyhow:
     let server = site(&probe, &table).await;
     let now = at("2099-03-01T05:15:00Z")?;
     let host = accepted(
-        json!({"table_digest": "an-older-table", "row_count": 50_000, "handoff": "h",
+        json!({"table_digest": "an-older-table", "row_count": 1_000, "handoff": "h",
         "full_checked_at_utc": "2099-02-28T05:15:31+00:00",
         "probe": {"since": "2099-01-28", "digest": "older"}}),
     );
@@ -365,7 +365,7 @@ async fn changed_rows_are_landed_once_and_become_the_accepted_table() -> anyhow:
     assert_eq!(landed[0].bytes, table.as_bytes());
     let state = rig.accepted()?;
     assert_eq!(state["table_digest"], json!(digest(&table)?));
-    assert_eq!(state["row_count"], 50_003);
+    assert_eq!(state["row_count"], 1_003);
     assert!(state["table_object_key"]
         .as_str()
         .is_some_and(|key| key.starts_with("bronze/source=codegokr__legal_dong_code/")));
@@ -384,7 +384,7 @@ async fn a_first_run_lands_the_table_and_a_shrunk_one_is_refused() -> anyhow::Re
 
     // A table smaller than the accepted one by more than the contract's share stops the run and
     // leaves the state as it was.
-    let held = accepted(json!({"table_digest": "t", "row_count": 60_000,
+    let held = accepted(json!({"table_digest": "t", "row_count": 2_000,
         "full_checked_at_utc": "2099-02-28T05:15:31+00:00"}));
     let shrunk = Rig::new(&server, Some(&held))?;
     let error = shrunk
@@ -392,7 +392,7 @@ async fn a_first_run_lands_the_table_and_a_shrunk_one_is_refused() -> anyhow::Re
         .await
         .err()
         .context("a shrunk table must fail the run")?;
-    assert!(format!("{error:#}").contains("fewer than the previous 60000"));
+    assert!(format!("{error:#}").contains("fewer than the previous 2000"));
     assert_eq!(shrunk.accepted()?, held);
     Ok(())
 }
