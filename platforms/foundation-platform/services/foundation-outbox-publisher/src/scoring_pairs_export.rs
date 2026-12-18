@@ -17,7 +17,7 @@ use foundation_publisher_silver::{
     parcel_nearby_stage::{NearbyPins, Source},
     real_transaction_placement_stage as placement, real_transaction_versions_stage as versions,
 };
-use foundation_shared_kernel::settings;
+use foundation_shared_kernel::settings::{self, names};
 use serde_json::json;
 
 use crate::{
@@ -25,7 +25,6 @@ use crate::{
     kind_versions_build::sido_range,
 };
 
-const ENV: &str = "FOUNDATION_PLATFORM_SCORING_PAIRS_";
 /// The tables the export writes, each the query that gives it.
 const WRITTEN: [(&str, &str); 4] = [
     ("masked", "SELECT * FROM masked"),
@@ -35,8 +34,8 @@ const WRITTEN: [(&str, &str); 4] = [
 ];
 
 pub(crate) async fn run() -> anyhow::Result<()> {
-    let output = PathBuf::from(settings::required(&format!("{ENV}OUTPUT"))?);
-    let sido = settings::required(&format!("{ENV}SIDO"))?;
+    let output = PathBuf::from(settings::required(names::SCORING_PAIRS_OUTPUT)?);
+    let sido = settings::required(names::SCORING_PAIRS_SIDO)?;
     let summary = export(&output, &sido).await?;
     println!("{summary}");
     Ok(())
