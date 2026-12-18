@@ -15,10 +15,7 @@ import {
   validateFoundationVectorManifest,
 } from "@/lib/map/foundation-vector-layer-registry";
 import { registerComplexClick, setupPolygonLayers } from "@/lib/map/listing-map-runtime";
-import {
-  LISTING_POINT_LAYER_ID,
-  PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-} from "@/lib/map/listing-points";
+import { LISTING_POINT_LAYER_ID } from "@/lib/map/listing-points";
 import {
   parseVectorTileRuntimeManifest,
   type VectorTileRuntimeManifest,
@@ -221,11 +218,7 @@ describe("Foundation vector fill layers", () => {
   });
 
   it("inserts the complex layers under the lowest layer that must stay above them", () => {
-    for (const above of [
-      foundationVectorFillLayerId("parcels"),
-      PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-      LISTING_POINT_LAYER_ID,
-    ]) {
+    for (const above of [foundationVectorFillLayerId("parcels"), LISTING_POINT_LAYER_ID]) {
       const mb = fakeMapbox([above]);
       registerFoundationVectorRuntimeUnit(
         mb,

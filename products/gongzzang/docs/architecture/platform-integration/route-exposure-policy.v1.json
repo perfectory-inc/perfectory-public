@@ -45,7 +45,6 @@
   ],
   "forbidden_public_shapes": ["bbox", "bounds", "south", "west", "north", "east"],
   "diagnostic_route_policy": {
-    "foundation_platform_db_backed_marker_tile": "diagnostic_reference_only",
     "current_launch_runtime_source": "r2_cdn_vector_tile_manifest_v1",
     "target_launch_runtime_source": "foundation_catalog_runtime_manifest_v2",
     "target_cutover_gate": "foundation_runtime_manifest_v2_surface_active"

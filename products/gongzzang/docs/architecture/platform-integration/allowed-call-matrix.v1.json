@@ -22,7 +22,6 @@
       "methods": ["GET"],
       "allowed_surfaces": [
         "/catalog/v1/vector-tiles/runtime-manifest",
-        "/map/v1/marker-tiles/contract",
         "/catalog/v1/parcels/by-pnu/:pnu"
       ],
       "traffic_policy_id": "gongzzang_api_to_foundation_catalog",

@@ -569,8 +569,7 @@
         "foundation-platform.catalog.parcel_by_pnu",
         "foundation-platform.catalog.complex_by_lakehouse_id",
         "foundation-platform.catalog.complexes_list",
-        "foundation-platform.catalog.vector_tile_manifest",
-        "foundation-platform.catalog.marker_tile_contract"
+        "foundation-platform.catalog.vector_tile_manifest"
       ],
       "required_resilience": {
         "timeout_required": true,

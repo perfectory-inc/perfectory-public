@@ -442,8 +442,8 @@ mod tests {
     #[test]
     fn axum_template_brace_parameters_unchanged() {
         assert_eq!(
-            to_axum_route_template("/map/v1/marker-tiles/listing/{z}/{x}/{y_pbf}").unwrap(),
-            "/map/v1/marker-tiles/listing/{z}/{x}/{y_pbf}"
+            to_axum_route_template("/me/notifications/{id}/read").unwrap(),
+            "/me/notifications/{id}/read"
         );
     }
 

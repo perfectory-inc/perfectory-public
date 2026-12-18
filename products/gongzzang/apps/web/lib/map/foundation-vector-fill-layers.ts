@@ -3,10 +3,7 @@ import {
   buildFoundationVectorSource,
   FOUNDATION_VECTOR_LAYER_REGISTRY,
 } from "@/lib/map/foundation-vector-layer-registry";
-import {
-  LISTING_POINT_LAYER_ID,
-  PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-} from "@/lib/map/listing-points";
+import { LISTING_POINT_LAYER_ID } from "@/lib/map/listing-points";
 import type { VectorTileRuntimeManifest, VectorTileSource } from "@/lib/map/vector-tile-manifest";
 import { zoningColorExpression, zoningLayerFilter } from "@/lib/map/zoning-families";
 
@@ -167,10 +164,7 @@ export function foundationVectorUnitLayerIds(
  * is under the cursor everywhere and answers nothing when clicked. Yielding to it would mean the
  * complex boundary is never clickable at all.
  */
-export const COMPLEX_CLICK_YIELDS_TO_LAYER_IDS: readonly string[] = [
-  PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-  LISTING_POINT_LAYER_ID,
-];
+export const COMPLEX_CLICK_YIELDS_TO_LAYER_IDS: readonly string[] = [LISTING_POINT_LAYER_ID];
 
 /** The units whose polygons, in every zoom band, own a click that also lands on `complex`. */
 export const COMPLEX_CLICK_YIELDS_TO_UNITS: readonly string[] = ["parcels"];
@@ -199,7 +193,6 @@ export const FOUNDATION_VECTOR_FILL_STYLES: Record<string, FoundationVectorFillS
     insertBelowLayerIds: [
       foundationVectorFillLayerId("parcels"),
       foundationVectorFillLayerId("admin"),
-      PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
       LISTING_POINT_LAYER_ID,
     ],
   },
@@ -214,7 +207,6 @@ export const FOUNDATION_VECTOR_FILL_STYLES: Record<string, FoundationVectorFillS
     insertBelowLayerIds: [
       foundationVectorFillLayerId("parcels"),
       foundationVectorFillLayerId("admin"),
-      PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
       LISTING_POINT_LAYER_ID,
     ],
   },
