@@ -683,7 +683,25 @@ def run_tags(platform, job_id, lane, job_list=None):
         # run's retry resumes after its last commit (W136, 2026-12-11). A job that states no commits is on demand.
         tags[RUN_TASK_KWARGS_TAG] = json.dumps(
             {"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})
+    approval = platform["checks"]["code_changed"].get("approved", {}).get(job_id)
+    if approval:
+        # The owner's approved rebuild (code_change.approval): its cost is each run's ceiling on time, which Dagster's
+        # run monitoring holds (owner 2026-12-19: over the approved cost, stop and report).
+        tags["dagster/max_runtime"] = str(run_seconds(platform, job_id, approval["max_cost_usd"]))
     return tags
+
+
+def run_seconds(platform, job_id, max_cost_usd):
+    """How long a lane's run may run for `max_cost_usd`: the cost over its task's on-demand hourly price (contract
+    checks.code_changed, its size class), with the hourly price of the database a lane restores for its run. The run
+    worker's own small task is not counted."""
+    price = platform["checks"]["code_changed"]
+    lane = platform["collect"]["lanes"][job_id]
+    size = platform["collect"]["size_classes"][lane["size"]]
+    hourly = size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]
+    # A lane that restores a database for its run pays for that instance by the hour too (restored_database.py).
+    hourly += (lane.get("restored_database") or {}).get("hourly_usd", 0)
+    return int(max_cost_usd / hourly * 3600)
 
 
 def files_run_tags(platform, job_id, lane, job_list=None):

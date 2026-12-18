@@ -102,8 +102,21 @@ class TheRule(unittest.TestCase):
         for job_id, entry in approved.items():
             self.assertIn(job_id, self.LANES)
             self.assertTrue(collect_lane.started_by_inputs(self.LANES[job_id]), f"{job_id}: only a load is held")
-            self.assertEqual(set(entry), {"version", "approved"}, job_id)
+            self.assertEqual(set(entry), {"version", "approved", "max_cost_usd"}, job_id)
             self.assertTrue(entry["version"].strip() and entry["approved"].strip(), job_id)
+            seconds = collect_lane.run_seconds(collect_lane.contract(), job_id, entry["max_cost_usd"])
+            self.assertGreater(seconds, 60, job_id)
+
+    def test_an_approved_rebuild_s_cost_is_each_run_s_ceiling_on_time(self):
+        platform = collect_lane.contract()
+        job_id = next(name for name, lane in sorted(self.LANES.items())
+                      if collect_lane.started_by_inputs(lane) and "size" in lane)
+        self.assertNotIn("dagster/max_runtime", collect_lane.run_tags(platform, job_id, self.LANES[job_id]))
+        approved = {**platform, "checks": {**platform["checks"], "code_changed": {
+            **platform["checks"]["code_changed"],
+            "approved": {job_id: {"version": "v2", "approved": "owner", "max_cost_usd": 1.0}}}}}
+        self.assertEqual(collect_lane.run_tags(approved, job_id, self.LANES[job_id])["dagster/max_runtime"],
+                         str(collect_lane.run_seconds(platform, job_id, 1.0)))
 
     def test_a_command_that_wrote_nothing_under_a_rebuild_did_not_rebuild(self):
         rebuild = {code_change.REBUILD_ENV: "v2"}
