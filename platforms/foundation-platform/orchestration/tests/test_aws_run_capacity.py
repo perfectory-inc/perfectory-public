@@ -49,7 +49,7 @@ def refresh_units():
     (`bucket_prefix_length` above 0, root ADR-0318), a HUB family lane's own commit in the family's run, else None: the
     release in one commit."""
     units = {}
-    for path in sorted(CONTRACTS.glob("*-source-objects.json")):
+    for path in sorted([*CONTRACTS.glob("*-source-objects.json"), *(PLATFORM / "datasets").rglob("*-source-objects.json")]):
         refresh = json.loads(path.read_text(encoding="utf-8")).get("silver_refresh") or {}
         if "table" in refresh:
             units[refresh["table"]] = ("batches" if "member_name" in refresh

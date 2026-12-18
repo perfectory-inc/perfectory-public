@@ -26,7 +26,8 @@ class ApartmentPriceContractTest(unittest.TestCase):
         # One exporter (hub_register_silver_export) writes every HUB lane that names a handoff suffix, so the suffix
         # is read from the contracts, never pinned here: each of them names the same one.
         layouts = (json.loads(p.read_text(encoding="utf-8"))
-                   for p in (SPARK.parent / "contracts").glob("hub-*-source-objects.json"))
+                   for p in [*(SPARK.parent / "contracts").glob("hub-*-source-objects.json"),
+                             *(SPARK.parents[2] / "datasets").rglob("hub-*-source-objects.json")])
         self.assertEqual({x["handoff_suffix"] for x in layouts if "handoff_suffix" in x}, {c["handoff_suffix"]})
 
     def test_the_release_is_the_ledgers_not_the_contracts(self):
