@@ -65,9 +65,11 @@ expect_fail "a run without the reader key its script requires" \
   "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID is required by its script but not in its needs"
 
 fresh
-sed -i 's|^EnvironmentFile=/etc/foundation-platform/recovery.env$|&\nEnvironmentFile=/etc/foundation-platform/vworld-live.env|' \
-  "$area/infra/systemd/foundation-intelligence-document-text.service"
-expect_fail "a hand-edited EnvironmentFile line" "foundation-intelligence-document-text.service: EnvironmentFile lines"
+# No unit loads an environment file since the intelligence document jobs left (2026-12-18): one is written into the
+# model runtime's, whose contract entry gives it none.
+sed -i 's|^\[Service\]$|&\nEnvironmentFile=/etc/foundation-platform/vworld-live.env|' \
+  "$area/infra/systemd/intelligence-model-runtime-ollama.service"
+expect_fail "a hand-edited EnvironmentFile line" "intelligence-model-runtime-ollama.service: EnvironmentFile lines"
 
 fresh
 printf 'sudo systemd-run -p EnvironmentFile=/etc/foundation-platform/recovery.env x\n' > "$area/docs/runbooks/planted.md"

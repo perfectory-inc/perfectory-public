@@ -1,6 +1,6 @@
 """A failed unit's notice reaches Slack and names the unit, its owner and its runbook.
 
-scripts/ops/notify-unit-failure.sh is what `foundation-unit-failed@` runs for the intelligence units'
+scripts/ops/notify-unit-failure.sh is what `foundation-unit-failed@` runs for the model runtime's
 `OnFailure=`; Slack answers HTTP 200 with `"ok": false` on a refused post, and that fails the script.
 """
 
@@ -15,7 +15,7 @@ import unittest
 
 AREA = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = AREA / "scripts" / "ops" / "notify-unit-failure.sh"
-UNIT = "foundation-intelligence-document-text.service"
+UNIT = "intelligence-model-runtime-ollama.service"
 
 SYSTEMCTL = """#!/usr/bin/env bash
 # systemctl show -p <Property> --value <unit>: the value from STUB_<Property>.

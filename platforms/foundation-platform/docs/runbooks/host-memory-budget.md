@@ -7,8 +7,8 @@ last_reviewed: 2026-12-17
 
 # ai-server 메모리 예산
 
-ai-server 에 남은 것은 인텔리전스다: 로컬 모델 런타임(`intelligence-model-runtime-ollama.service`)과 고시 첨부 작업 둘
-(`foundation-intelligence-document-{text,fact}.service`)과 그 실패 알림(`foundation-unit-failed@.service`). 데이터 평면은 AWS 로 옮겨
+ai-server 에 남은 것은 인텔리전스다: 로컬 모델 런타임(`intelligence-model-runtime-ollama.service`)과 그 실패 알림
+(`foundation-unit-failed@.service`). 고시 첨부 작업 둘은 2026-12-18 에 지웠다(SSOT 24). 데이터 평면은 AWS 로 옮겨
 은퇴했다(루트 ADR-0659). 규칙은 [루트 ADR-0455](../../../../docs/adr/0455-one-job-cannot-take-the-host-every-unit-declares-its-memory-and-batch-is-killed-first.md):
 유닛마다 메모리를 선언하고, 배치가 먼저 죽는다.
 

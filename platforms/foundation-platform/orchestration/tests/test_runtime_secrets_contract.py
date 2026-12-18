@@ -22,7 +22,7 @@ sys.path.insert(0, str(AREA / "scripts/deploy"))
 import runtime_secrets  # noqa: E402
 
 CONTRACT = AREA / "config/runtime-secrets.contract.json"
-READER_UNIT = "foundation-intelligence-document-text.service"
+READER_UNIT = "foundation-planted-reader.service"
 READER = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID"
 READER_SECRET = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY"
 CATALOG_WRITER = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN"
@@ -46,6 +46,41 @@ def plant_renames(contract):
     return contract
 
 
+def plant_reader(area):
+    """A unit that reads Bronze back with the reader pair, planted in a copy of the tree: the intelligence document
+    jobs were the last units that loaded environment files, and they left on 2026-12-18 (SSOT item 24)."""
+    script = area / "scripts/ops/planted-reader-job.sh"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(f'#!/usr/bin/env bash\n: "${{{READER}:?}}"\n', encoding="utf-8")
+    (area / "infra/systemd" / READER_UNIT).write_text(
+        "[Unit]\nDescription=planted reader\n\n[Service]\nType=oneshot\n"
+        "EnvironmentFile=/etc/foundation-platform/recovery.env\n"
+        "ExecStart=/opt/foundation-platform/current/scripts/ops/planted-reader-job.sh\n", encoding="utf-8")
+    path = area / "config/runtime-secrets.contract.json"
+    contract = json.loads(path.read_text(encoding="utf-8"))
+    contract["consumers"].append({
+        "unit": READER_UNIT,
+        "needs": {"FOUNDATION_PLATFORM_EXECUTION_CONTEXT": "source-sweep",
+                  "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": "lakehouse-reader",
+                  "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": "lakehouse-reader",
+                  READER: "lakehouse-reader", READER_SECRET: "lakehouse-reader"},
+        "unenumerated": {"recovery": "the release admission the planted job runs under",
+                         "map-edit-fold": "the lakehouse catalog the planted job reads"}})
+    path.write_text(json.dumps(contract, indent=2), encoding="utf-8")
+    runtime_secrets.render(area)
+
+
+def planted_tree(test):
+    """A copy of the tree's runtime-secrets inputs with the planted reader unit, removed after `test`."""
+    temp = tempfile.TemporaryDirectory(prefix="runtime-secrets-")
+    test.addCleanup(temp.cleanup)
+    area = pathlib.Path(temp.name)
+    for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy", "docs/runbooks"):
+        shutil.copytree(AREA / relative, area / relative)
+    plant_reader(area)
+    return area
+
+
 class TheRepository(unittest.TestCase):
     def test_the_units_scripts_and_runbooks_agree_with_the_contract(self):
         self.assertEqual(runtime_secrets.check(AREA), [])
@@ -56,7 +91,7 @@ class TheRepository(unittest.TestCase):
         self.assertEqual(units, declared)
 
     def test_a_unit_that_reads_bronze_back_gets_the_reader_pair_alone(self):
-        contract = runtime_secrets.load(AREA)
+        contract = runtime_secrets.load(planted_tree(self))
         reader = contract.groups["lakehouse-reader"]
         # The read-only pair is its only credential; the bucket and endpoint it fills are settings
         # (root ADR-0565), so a unit that only reads never loads a file that holds a writer token.
@@ -107,6 +142,7 @@ class PlantedDefects(unittest.TestCase):
         self.area = pathlib.Path(self.temp.name)
         for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy", "docs/runbooks"):
             shutil.copytree(AREA / relative, self.area / relative)
+        plant_reader(self.area)
         self.assertEqual(runtime_secrets.check(self.area), [], "the copy starts clean")
 
     def contract(self):
@@ -203,7 +239,8 @@ class TheHost(unittest.TestCase):
         self.root = base / "root"
         for relative in ("config", "infra/systemd"):
             shutil.copytree(AREA / relative, self.area / relative)
-        contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+        plant_reader(self.area)
+        contract = json.loads((self.area / "config/runtime-secrets.contract.json").read_text(encoding="utf-8"))
         self.user = pwd.getpwuid(os.getuid()).pw_name
         self.group = grp.getgrgid(os.getgid()).gr_name
         for group in contract["groups"]:
@@ -441,10 +478,11 @@ class TheCommandLine(unittest.TestCase):
         from unittest import mock  # noqa: PLC0415
 
         with mock.patch.object(runtime_secrets, "AREA", pathlib.Path("/area")):
-            self.assertEqual(runtime_secrets.main(["--area", str(AREA), "names", READER_UNIT]), 0)
+            self.assertEqual(runtime_secrets.main(["--area", str(planted_tree(self)), "names", READER_UNIT]), 0)
 
     def test_a_consumer_gets_its_systemd_run_properties_from_the_contract(self):
-        contract = runtime_secrets.load(AREA)
+        area = planted_tree(self)
+        contract = runtime_secrets.load(area)
         expected = " ".join(f"-p EnvironmentFile={line}"
                             for line in runtime_secrets.rendered_lines(contract, contract.consumer(READER_UNIT)))
         self.assertTrue(expected)
@@ -453,7 +491,7 @@ class TheCommandLine(unittest.TestCase):
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(runtime_secrets.main(["properties", READER_UNIT]), 0)
+            self.assertEqual(runtime_secrets.main(["--area", str(area), "properties", READER_UNIT]), 0)
         self.assertEqual(out.getvalue().strip(), expected)
 
 

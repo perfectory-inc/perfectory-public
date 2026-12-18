@@ -120,11 +120,11 @@
     "per_run_limit": 400,
     "run_time_budget_seconds": 3300
   },
-  "containers_means": "The containers the host's document jobs start themselves (root ADR-0477 §6, ADR-0455): their image, their cap and why. foundation's memory budget reads memory_limit from here (definitions/intelligence-documents.definition.json host_memory, the guard every-container-has-a-memory-cap.sh); the job scripts read the rest. One at a time, after the Spark plan step and before the Spark append.",
+  "containers_means": "The containers the host's document jobs started themselves (root ADR-0477 §6, ADR-0455): their image, their cap and why. The host jobs were deleted on 2026-12-18 before their first run (SSOT item 24); a redesigned job reads these values again. foundation's memory budget reads memory_limit from here (definitions/intelligence-documents.definition.json host_memory, the guard every-container-has-a-memory-cap.sh); the job scripts read the rest. One at a time, after the Spark plan step and before the Spark append.",
   "containers": {
     "document_text": {
       "image": "intelligence-document-text:local",
-      "image_from": "the release's own build of jobs/document_text/Dockerfile (compose.document-jobs.yml), tagged by the release admission like every compose image (root ADR-0276 §13)",
+      "image_from": "jobs/document_text/Dockerfile; the release built it through compose.document-jobs.yml until the host jobs were deleted (2026-12-18), and builds it no more",
       "memory_limit": "1280m",
       "memory_reason": "1.5 x the measured peak, rounded up (root ADR-0455 §3): 2026-11-20, with the pages drawn at ocr_raster_dpi 300 first, the 5 documents the 2564m cap still killed and 3 of the largest 2026-11-19 ones, every page OCR'd with the image's packages (ocrmypdf 16.7.0, Tesseract 5.5.0, Ghostscript 10.05.1), ocr_jobs 4: highest container anon 759 MiB; LibreOffice's largest 777 MiB (2026-11-11); plus the run and worker processes (~75 MiB) = 852 MiB -> x1.5 = 1278 -> 1280m. Raising ocr_jobs or ocr_raster_dpi means measuring again.",
       "cpus": 4,

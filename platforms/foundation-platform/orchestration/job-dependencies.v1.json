@@ -246,9 +246,7 @@
         "gold_parcel_register_masters_versions_build",
         "gold_parcel_sub_parcels_versions_build",
         "gold_public_auction_versions_build",
-        "gold_unit_price_versions_build",
-        "intelligence_document_fact",
-        "intelligence_document_text"
+        "gold_unit_price_versions_build"
       ],
       "reads": [
         {
@@ -4047,108 +4045,6 @@
       "runs_on_host": false
     },
     {
-      "id": "intelligence_document_fact",
-      "producers": [
-        "intelligence_document_text"
-      ],
-      "reads": [
-        {
-          "dataset": "perfectory://intelligence.document_fact",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:perfectory,intelligence.document_fact,PROD)",
-          "node_id": "intelligence-document-fact",
-          "title": "고시 첨부에서 뽑은 사실",
-          "kind": "intelligence_table",
-          "surface_kind": null
-        },
-        {
-          "dataset": "perfectory://intelligence.document_text_page",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:perfectory,intelligence.document_text_page,PROD)",
-          "node_id": "intelligence-document-text-page",
-          "title": "고시 첨부 쪽 텍스트",
-          "kind": "intelligence_table",
-          "surface_kind": null
-        },
-        {
-          "dataset": "iceberg://silver.industrial_complex_notice_attachment",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:iceberg,silver.industrial_complex_notice_attachment,PROD)",
-          "node_id": "silver-industrial-complex-notice-attachment",
-          "title": "산업단지 고시 첨부",
-          "kind": "silver_table",
-          "surface_kind": null
-        },
-        {
-          "dataset": "iceberg://silver.industrial_complex_notice_detail",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:iceberg,silver.industrial_complex_notice_detail,PROD)",
-          "node_id": "silver-industrial-complex-notice-detail",
-          "title": "산업단지 고시 읽은 기록",
-          "kind": "silver_table",
-          "surface_kind": null
-        }
-      ],
-      "writes": [
-        {
-          "dataset": "iceberg://gold.complex_document_facts",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:iceberg,gold.complex_document_facts,PROD)",
-          "node_id": "gold-complex-document-facts",
-          "title": "산업단지 고시에서 읽은 사실(패널용)",
-          "kind": "gold_table",
-          "surface_kind": null
-        },
-        {
-          "dataset": "perfectory://intelligence.document_fact",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:perfectory,intelligence.document_fact,PROD)",
-          "node_id": "intelligence-document-fact",
-          "title": "고시 첨부에서 뽑은 사실",
-          "kind": "intelligence_table",
-          "surface_kind": null
-        },
-        {
-          "dataset": "perfectory://intelligence.document_fact_outcome",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:perfectory,intelligence.document_fact_outcome,PROD)",
-          "node_id": "intelligence-document-fact-outcome",
-          "title": "고시 첨부 사실 결과",
-          "kind": "intelligence_table",
-          "surface_kind": null
-        }
-      ],
-      "host_class": "derived",
-      "runs_on_host": false
-    },
-    {
-      "id": "intelligence_document_text",
-      "producers": [],
-      "reads": [
-        {
-          "dataset": "iceberg://silver.industrial_complex_notice_attachment",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:iceberg,silver.industrial_complex_notice_attachment,PROD)",
-          "node_id": "silver-industrial-complex-notice-attachment",
-          "title": "산업단지 고시 첨부",
-          "kind": "silver_table",
-          "surface_kind": null
-        }
-      ],
-      "writes": [
-        {
-          "dataset": "perfectory://intelligence.document_text_outcome",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:perfectory,intelligence.document_text_outcome,PROD)",
-          "node_id": "intelligence-document-text-outcome",
-          "title": "고시 첨부 텍스트 결과",
-          "kind": "intelligence_table",
-          "surface_kind": null
-        },
-        {
-          "dataset": "perfectory://intelligence.document_text_page",
-          "catalog_urn": "urn:li:dataset:(urn:li:dataPlatform:perfectory,intelligence.document_text_page,PROD)",
-          "node_id": "intelligence-document-text-page",
-          "title": "고시 첨부 쪽 텍스트",
-          "kind": "intelligence_table",
-          "surface_kind": null
-        }
-      ],
-      "host_class": "derived",
-      "runs_on_host": false
-    },
-    {
       "id": "media_reconcile",
       "producers": [
         "building_register_floor",
@@ -4171,9 +4067,7 @@
         "gold_parcel_register_masters_versions_build",
         "gold_parcel_sub_parcels_versions_build",
         "gold_public_auction_versions_build",
-        "gold_unit_price_versions_build",
-        "intelligence_document_fact",
-        "intelligence_document_text"
+        "gold_unit_price_versions_build"
       ],
       "reads": [
         {
