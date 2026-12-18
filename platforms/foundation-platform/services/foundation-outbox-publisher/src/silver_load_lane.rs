@@ -20,11 +20,11 @@ use anyhow::Context;
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
 use foundation_publisher_core::code_change::{self, recorded_as};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, Unit,
+    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Unit,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::DuckDbParquetStage,
-    row_account_count::staged_account,
+    row_account_count::{rows_by_group, staged_account},
     silver_load_pass::{rows_at_head, PassRows},
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
@@ -239,7 +239,7 @@ impl TablePass {
     /// What `LakehouseDataCommitter::append_at_head` refuses (`HeadMoved` when another commit landed since the
     /// pass opened), or the delta cannot be written.
     pub(crate) async fn commit(
-        self,
+        mut self,
         committer: &LakehouseDataCommitter,
         stage: &Mutex<DuckDbParquetStage>,
         delta: Option<&R2ObjectStorage>,
@@ -253,11 +253,22 @@ impl TablePass {
         }
         let table = self.contract.table_name;
         let shape = committer.table_shape(table).await?;
-        let files = self.rows.write(
-            &*locked(stage)?,
-            &shape,
-            &pass_file_name(table.as_str(), &self.objects),
-        )?;
+        let files = {
+            let stage = &*locked(stage)?;
+            // Rows two objects of the pass gave one key at one load instant: one stays, the others
+            // are read and dropped as duplicate keys in the account.
+            if let Some(folded) = self.rows.fold(stage)? {
+                let counts = rows_by_group(stage.connection(), &folded, &self.unkept)?;
+                self.unkept
+                    .read_all(&counts)
+                    .dropped_all(Reason::DUPLICATE_KEY, &counts);
+            }
+            self.rows.write(
+                stage,
+                &shape,
+                &pass_file_name(table.as_str(), &self.objects),
+            )?
+        };
         if let Some(store) = delta {
             let keys = locked(stage)?.distinct_media_keys(self.rows.rows())?;
             if !keys.is_empty() {

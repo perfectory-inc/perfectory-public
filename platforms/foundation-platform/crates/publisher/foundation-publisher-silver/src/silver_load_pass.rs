@@ -193,6 +193,42 @@ impl PassRows {
         Ok(u64::try_from(added)?)
     }
 
+    /// Folds the pass's rows that would stand as two current rows of one key: rows of a key tied on
+    /// every `newest_first` column (one commit stamps one load instant on every object of the pass),
+    /// or, in a table that keeps ties, rows equal in every column. The row added last stays: a later
+    /// object of the pass is the newer answer. Returns the stage table of the rows taken out, for
+    /// the row account; `None` for a table that keeps no newest row per key.
+    ///
+    /// # Errors
+    /// A `DuckDB` failure.
+    pub fn fold(&self, stage: &DuckDbParquetStage) -> anyhow::Result<Option<String>> {
+        let Some(latest) = self.contract.current_row_latest() else {
+            return Ok(None);
+        };
+        let tied = if latest.keep_ties {
+            self.columns()
+        } else {
+            latest
+                .key
+                .iter()
+                .chain(latest.newest_first)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let (rows, folded) = (&self.rows, format!("{}_folded", self.rows));
+        // `rowid` grows with each INSERT, so it orders the objects; inside one object's rows it is
+        // arbitrary, and a lane's object already holds one row per key.
+        stage.connection().execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE {rows}_beaten AS SELECT rowid AS pass_rowid FROM {rows} \
+             QUALIFY row_number() OVER (PARTITION BY {tied} ORDER BY rowid DESC) > 1;\n\
+             CREATE OR REPLACE TEMP TABLE {folded} AS SELECT * FROM {rows} \
+             WHERE rowid IN (SELECT pass_rowid FROM {rows}_beaten);\n\
+             DELETE FROM {rows} WHERE rowid IN (SELECT pass_rowid FROM {rows}_beaten);"
+        ))?;
+        Ok(Some(folded))
+    }
+
     /// The pass's rows in the table's sort order as files for its one commit, each about
     /// [`STAGED_FILE_BYTES`] and named `name-0000`, …, or `name-p0001-0000`, … per partition value
     /// of a partitioned table; none when the pass added no row.

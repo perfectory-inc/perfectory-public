@@ -178,6 +178,70 @@ fn a_text_truncate_partition_gets_one_file_set_per_value_and_a_bucket_is_refused
     Ok(())
 }
 
+/// Two objects of one pass give a key at one load instant: one commit would leave both as current
+/// rows (`contract_key_unique`). The later object's row stays; an older version of the key stays as
+/// history; the folded rows are handed back for the account.
+#[test]
+fn rows_of_one_key_tied_on_their_version_fold_to_the_last_added() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let contract = contract(TABLE.as_str())?;
+    let pass = PassRows::open(&stage, contract, None)?;
+    let row = |line: i64, file: i32| {
+        format!(
+            "SELECT 99005::BIGINT AS notice_sequence, 'h' AS sha256, {file} AS file_sequence, \
+             '20990101' AS source_snapshot_id, {line}::BIGINT AS source_line_number"
+        )
+    };
+    contract_table(
+        stage.connection(),
+        contract,
+        "earlier",
+        &format!("{} UNION ALL {}", row(1, 1), row(0, 7)),
+    )?;
+    contract_table(stage.connection(), contract, "later", &row(1, 2))?;
+    pass.add(&stage, "earlier")?;
+    pass.add(&stage, "later")?;
+    let folded = pass.fold(&stage)?.context("a versioned table folds")?;
+    assert_eq!(count(&stage, &folded)?, 1);
+    let mut statement = stage.connection().prepare(&format!(
+        "SELECT source_line_number, file_sequence FROM {} ORDER BY 1",
+        pass.rows()
+    ))?;
+    let kept = statement
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i32>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(kept, [(0, 7), (1, 2)]);
+    Ok(())
+}
+
+/// A table that keeps every row tied as newest folds only rows equal in every column.
+#[test]
+fn a_table_keeping_ties_folds_only_equal_rows() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let contract = contract("silver.building_energy_monthly_gas")?;
+    let pass = PassRows::open(&stage, contract, None)?;
+    let row = |line: i64| {
+        format!(
+            "SELECT ['1'] AS raw_columns, '209901' AS vintage, '20990101' AS source_snapshot_id, \
+             {line}::BIGINT AS source_line_number"
+        )
+    };
+    contract_table(
+        stage.connection(),
+        contract,
+        "one_object",
+        &format!("{} UNION ALL {}", row(1), row(2)),
+    )?;
+    pass.add(&stage, "one_object")?;
+    pass.add(&stage, "one_object")?;
+    let folded = pass.fold(&stage)?.context("a versioned table folds")?;
+    assert_eq!(count(&stage, &folded)?, 2);
+    assert_eq!(count(&stage, pass.rows())?, 2);
+    Ok(())
+}
+
 /// The commit takes one value of an identity partition per file (root ADR-0560 §2).
 #[test]
 fn an_identity_partitioned_table_gets_one_file_set_per_value() -> anyhow::Result<()> {
