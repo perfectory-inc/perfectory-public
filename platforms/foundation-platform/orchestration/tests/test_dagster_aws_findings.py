@@ -105,6 +105,8 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertEqual(refused.metadata["differing"].value, "9999900000100000000")
         self.assertEqual(self.judged({"heads_warmed": 0, "heads_unwarmed": 0}), (True, "WARN"),
                          "a run that names no 시도 judges it not")
+        self.assertEqual([spec.name for spec in self.findings.specs(dagster.AssetKey(["x"]), self.findings.PROFILE_COMMAND)],
+                         [self.findings.SERVED_MATCHES_GOLD], "the profile export verifies a 시도 too, and reports no other")
 
     def test_a_versions_build_whose_inputs_lost_its_base_pins_warns(self):
         findings, key, reported = self.findings, dagster.AssetKey(["iceberg", "gold", "x"]), self.reported

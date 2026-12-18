@@ -508,6 +508,15 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _, _ = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28"},
                                  platform=platform)
         self.assertEqual(code, 0)
+        # One 시군구 is a smaller check of the same kind; anything else is no area.
+        code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28110"},
+                                    platform=platform)
+        self.assertEqual(code, 0)
+        self.assertIn({"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": "28110"},
+                      sent[-1]["variables"]["params"]["executionMetadata"]["tags"])
+        for area in ("281", "2811", "281100"):
+            self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": area},
+                                         platform=platform)[0], prod_check.REFUSED, area)
 
     def test_launch_run_runs_one_partition_of_a_partitioned_lane(self):
         platform = json.loads(json.dumps(CONTRACT))

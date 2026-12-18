@@ -20,6 +20,7 @@
 mod complex_index;
 mod document_facts;
 mod profile_document;
+mod verify;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -60,6 +61,8 @@ const EXPECTED_ROW_COUNT_ENV: &str =
 const MAX_CONCURRENCY_ENV: &str =
     "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE_MAX_CONCURRENCY";
 const SUMMARY_PATH_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE_SUMMARY_PATH";
+/// The 시도 an attended run verifies (the launch's `verify_sido`, collect_lane.attended_environment).
+const VERIFY_SIDO_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE_VERIFY_SIDO";
 const DEFAULT_MAX_CONCURRENCY: usize = 8;
 const MAX_CONCURRENCY: usize = 32;
 
@@ -89,6 +92,34 @@ pub async fn run() -> anyhow::Result<()> {
         None => HashMap::new(),
     };
     let output = ProfileOutput::open(&config.output)?;
+    // An attended run that names a 시도 holds what is served of it to Gold, the launch check, and
+    // writes nothing.
+    if let Some(sido) = settings::one(VERIFY_SIDO_ENV)? {
+        let scanned = rows_at(
+            complex_catalog_current::versions_contract()?,
+            lakehouse_infrastructure::SnapshotPin::head(snapshot.snapshot_id),
+        )?;
+        let base_url = format!(
+            "https://{}",
+            foundation_publisher_core::profile_gateway_contract::profile_gateway_policy()?
+                .public_hostname
+        );
+        let verified = verify::served_against_gold(
+            &output,
+            &complex_catalog_current::current_rows(&scanned)?,
+            &snapshot.snapshot_id.to_string(),
+            &facts,
+            &sido,
+            &base_url,
+        )
+        .await?;
+        tracing::info!(report = ?verified, "industrial-complex documents served against Gold");
+        foundation_publisher_core::pipes::outcome(
+            "unchanged",
+            Some(&serde_json::json!({ "findings": { "served_vs_gold": verified } })),
+        );
+        return Ok(());
+    }
     let summary = export(&config, &output, &snapshot, &facts).await?;
 
     if let Some(summary_path) = &config.summary_path {

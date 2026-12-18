@@ -1,7 +1,7 @@
-//! `verify-<lane>-served-against-gold`: one 시도's sample of Gold held to what the lane serves.
+//! `verify-<lane>-served-against-gold`: one area's sample of Gold held to what the lane serves.
 //!
 //! The launch check of what a screen reads: a seeded sample of the current Gold rows under one PNU
-//! prefix (`PNU_PREFIX`, a 시도's two digits), read at the snapshot the served packs reflect (it is
+//! prefix (`PNU_PREFIX`, a 시도's two digits or a 시군구's five), read at the snapshot the served packs reflect (it is
 //! pinned, root ADR-0146 §2), rendered as the bake renders them and held twice:
 //!
 //! - to the document the lane's packs serve, read as every reader reads them (the expansion
@@ -32,6 +32,9 @@ use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 /// The sample a whole lane would yield at the draw's rate: about 200 documents for a 시도 that holds
 /// a twentieth of the lane's, enough that a fault in 2% of them escapes with probability under 2%.
 const LANE_SAMPLE: u64 = 4_000;
+/// A 시군구 holds about a twelfth of a 시도's documents (about 250 of them under 17 시도), so its draw is
+/// that much denser: about the same 200 documents.
+const SIGUNGU_DENSER: u64 = 12;
 /// Keys the live hostname is asked for: the rest of the sample is held to the packs alone.
 const LIVE_SAMPLE: usize = 200;
 // acceptance-gates: not a bound, how many differing keys the report names.
@@ -48,7 +51,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         env("PNU_PREFIX")?.with_context(|| format!("{} is required", lane.env("PNU_PREFIX")))?;
     ensure!(
         !prefix.is_empty() && prefix.bytes().all(|byte| byte.is_ascii_digit()),
-        "{} must be digits, a 시도's two",
+        "{} must be digits, a 시도's two or a 시군구's five",
         lane.env("PNU_PREFIX")
     );
     let output = ProfileStoreConfig::parse(
@@ -106,7 +109,12 @@ pub async fn verify(
     let lakehouse = TableReader::for_table(table).await?;
     let renderer = Renderer::load(lane).await?;
     let contract = lane.section_packs()?;
-    let per_million = LANE_SAMPLE
+    let lane_sample = if prefix.len() >= 5 {
+        LANE_SAMPLE * SIGUNGU_DENSER
+    } else {
+        LANE_SAMPLE
+    };
+    let per_million = lane_sample
         .saturating_mul(1_000_000)
         .div_ceil(state.document_count.max(1))
         .min(1_000_000);
