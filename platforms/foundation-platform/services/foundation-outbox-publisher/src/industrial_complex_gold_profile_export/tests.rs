@@ -221,3 +221,55 @@ fn the_export_reads_the_current_rows_with_the_catalog_s_columns() -> anyhow::Res
     );
     Ok(())
 }
+
+#[test]
+fn the_launch_check_holds_each_gold_complex_of_the_sido_to_its_served_entry() -> anyhow::Result<()>
+{
+    let served_row = row();
+    let content =
+        complex_index::content_sha256(&super::document_facts::content_row(&served_row, None))?;
+    let mut gone =
+        complex_index::entry(&served_row, "serving/k1.json".to_owned(), content.clone())?;
+    gone.complex_id = "0196e7e0-3c20-7000-8000-100000000009".to_owned();
+    let index = complex_index::IndexDocument {
+        schema_version: "synthetic".to_owned(),
+        schema_revision: None,
+        generation: 1,
+        source: complex_index::IndexSource {
+            table: "gold.complex_catalog".to_owned(),
+            iceberg_snapshot_id: "999990000000000001".to_owned(),
+        },
+        complexes: vec![complex_index::entry(
+            &served_row,
+            "serving/k1.json".to_owned(),
+            content,
+        )?],
+    };
+    let facts = std::collections::HashMap::new();
+    let held = super::verify::compare(&index, std::slice::from_ref(&served_row), &facts, "41")?;
+    assert_eq!((held.compared, held.equal, held.gone), (1, 1, 0));
+    assert_eq!(
+        super::verify::compare(&index, std::slice::from_ref(&served_row), &facts, "11")?.compared,
+        0,
+        "another 시도"
+    );
+
+    let mut renamed = served_row.clone();
+    renamed.insert("name".to_owned(), json!("fixture complex renamed"));
+    let changed = super::verify::compare(&index, &[renamed], &facts, "41")?;
+    assert_eq!(
+        (changed.compared, changed.equal),
+        (1, 0),
+        "a Gold row the index does not serve as it is"
+    );
+
+    let mut stale = index.clone();
+    stale.complexes.push(gone);
+    let extra = super::verify::compare(&stale, &[served_row], &facts, "41")?;
+    assert_eq!(
+        (extra.equal, extra.gone),
+        (1, 1),
+        "a served complex Gold no longer holds"
+    );
+    Ok(())
+}

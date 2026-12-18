@@ -35,8 +35,10 @@ artifact, where a worker reads them with gh.
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
   job (CODE_VERSION_TAG: a new version is built the day it lands, the same one not twice; a failed run is retried, up to
   checks.launch.whole_per_day), never retries and is failed at the
-  time its cost allows (`dagster/max_runtime`). `verify_sido` (two digits) asks a by-PNU bake to hold that 시도's Gold
-  sample to what it serves, baking nothing, the only run of a bake launched here (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). Every run
+  time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's two digits, or one 시군구's five: a smaller check
+  that fits a small cost) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing, the only
+  run of a bake launched here, and the industrial-complex profile export to hold that area's served documents to Gold,
+  writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). Every run
   carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
   lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
   lane (owner 2026-12-17), no other write.
@@ -464,6 +466,8 @@ LAUNCH_MUTATION = """mutation Launch($params: ExecutionParams!) {
   }
 }"""
 SIDO = re.compile(r"^[0-9]{2}$")
+# What a verifying run takes: a 시도, or one 시군구 of it.
+VERIFY_AREA = re.compile(r"^[0-9]{2}([0-9]{3})?$")
 # Why a person launched the run (launch-run's `reason`), on the run; and that launch-run launched it, which the day's
 # limit on a whole lane counts.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
@@ -503,8 +507,8 @@ def launch_run(args, context):
     if not isinstance(approved, bool):
         raise Refused("approved is true or false")
     verify = args.get("verify_sido")
-    if verify is not None and (not isinstance(verify, str) or not SIDO.match(verify)):
-        raise Refused("verify_sido is one 시도's two digits")
+    if verify is not None and (not isinstance(verify, str) or not VERIFY_AREA.match(verify)):
+        raise Refused("verify_sido is one 시도's two digits or one 시군구's five")
     if context.contract["collect"]["lanes"][lane]["command"] == collect_lane.BAKE_COMMAND and verify is None:
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
                       "lane's first publish is the operator's cutover")

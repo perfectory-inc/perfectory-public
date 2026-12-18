@@ -34,9 +34,12 @@ findings now, so no run is added for it. Promotion stays a reviewed change of `s
 served_matches_gold: WARN when an attended run that named a 시도 to verify (collect_lane.VERIFY_SIDO_TAG, the launch
 check of what a screen reads) found a sampled document of that 시도 served otherwise than its Gold row renders, in the
 packs or on the live hostname, or none to compare. The bake reports `served_vs_gold` in its findings
-(verify-<lane>-served-against-gold), none from a run that names no 시도.
+(verify-<lane>-served-against-gold), and so does the industrial-complex profile export (PROFILE_COMMAND: every current
+complex of the 시도 in the served index with its Gold row's content, and a sample of its profiles live), none from a run
+that names no 시도.
 
-Only the bake's command reports served_current, heads_warm, first_sido_held and served_matches_gold (COMMAND), only the versions command
+Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's and the profile
+export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
 base_pins_held (VERSIONS_COMMAND) and only the edition collector served_edition_current (EDITION_COMMAND), so only their
 lanes declare them: a check no run of a lane could judge would
 stand there without a result (root ADR-0647, addendum 2026-12-11). A bake run that reports no Gold head (a waiting run)
@@ -67,6 +70,10 @@ COMMAND = collect_lane.BAKE_COMMAND
 VERSIONS_COMMAND = "run-gold-versions"
 # The command that reports served_edition_current: the parcel edition collector's (vworld_parcel_edition_collect.rs).
 EDITION_COMMAND = "collect-vworld-parcel-edition"
+# The command that reports served_matches_gold beside the bake: the industrial-complex profile export's
+# (industrial_complex_gold_profile_export/verify.rs).
+PROFILE_COMMAND = "export-industrial-complex-gold-profiles"
+VERIFYING_COMMANDS = (COMMAND, PROFILE_COMMAND)
 
 
 def specs(key, command):
@@ -80,10 +87,10 @@ def specs(key, command):
             "(findings.py).")),
         AssetCheckSpec(FIRST_SIDO_HELD, asset=key, blocking=True, description=(
             "A takeover's first run, which bakes one 시도 alone, baked documents and withheld none; only then does the "
-            "next run bake the rest and publish (findings.py).")),
+            "next run bake the rest and publish (findings.py)."))] * (command == COMMAND) + [
         AssetCheckSpec(SERVED_MATCHES_GOLD, asset=key, description=(
-            "A sample of the 시도 an attended run names is served, in the packs and on the live hostname, as its Gold "
-            "rows render (findings.py)."))] * (command == COMMAND) + [
+            "What is served of the 시도 an attended run names, in storage and on the live hostname, is what its Gold "
+            "rows give (findings.py)."))] * (command in VERIFYING_COMMANDS) + [
         AssetCheckSpec(BASE_PINS_HELD, asset=key, description=(
             "The versions build's inputs still held the pins its base commit recorded (findings.py)."))] * (
         command == VERSIONS_COMMAND) + [
