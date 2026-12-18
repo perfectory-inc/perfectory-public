@@ -18989,6 +18989,11 @@
           "required": false
         },
         {
+          "name": "main_lot_group_place_ids",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "row_digest",
           "logical_type": "string",
           "required": true
