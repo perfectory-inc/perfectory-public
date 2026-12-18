@@ -2776,7 +2776,7 @@
       "parcel_number_change_history": {
         "role": "collect-parcel-number-change",
         "command": "collect-vworld-parcel-number-change",
-        "beat": "vworld-parcel-number-change-history.contract.json#/beat",
+        "beat": "@datasets/gold/lineage-stewardship/vworld-parcel-number-change-history.contract.json#/beat",
         "size": "small",
         "handover": "none",
         "state": "ledger",
