@@ -379,19 +379,35 @@ def _parts(platform: pathlib.Path, spec: str) -> dict:
 def rust_version(platform: pathlib.Path, lane: dict) -> str:
     """The digest of the Rust half of `parts`: each entry file's code (comments out) and each declared version. The
     data half is the lane's own files, digested where the lane runs (collect_lane.code_version), as the image has
-    them."""
+    them. No folder is in it: an entry file counts by its content alone and a declaration by its module's Rust name
+    (_rust_name), so moving a file or a crate moves no lane's version (job_code_version, module docstring)."""
     found = parts(platform, lane)
     digest = hashlib.sha256()
+    entries = []
     for each in found["entry"]:
         if not (platform / each).is_file():
             raise FileNotFoundError(f"{each}, an entry of a lane, is not in {platform} (root ADR-0653)")
         # A contract it include_str!s counts without its row-neutral fields, as a lane's platform_files do.
-        part = (hashlib.sha256(_code(platform, each).encode()).hexdigest() if each.endswith(".rs")
-                else job_code_version._lane_digest(platform, each))
-        digest.update(f"entry {each}\0{part}\n".encode())
-    for each, declared in found["declared"].items():
-        digest.update(f"declared {each}\0{declared}\n".encode())
+        entries.append(hashlib.sha256(_code(platform, each).encode()).hexdigest() if each.endswith(".rs")
+                       else job_code_version._lane_digest(platform, each))
+    for part in sorted(entries):
+        digest.update(f"entry {part}\n".encode())
+    for name, declared in sorted((_rust_name(platform, each), declared) for each, declared in found["declared"].items()):
+        digest.update(f"declared {name}\0{declared}\n".encode())
     return digest.hexdigest()
+
+
+def _rust_name(platform: pathlib.Path, path: str) -> str:
+    """The Rust name of module file `path` (`<crate>::a::b`), which names its declaration in a version in place of
+    its folder; the path itself for a file of no workspace crate."""
+    for name, directory in _crate_names(platform).items():
+        source = f"{directory}/src/"
+        if path.startswith(source):
+            segments = list(pathlib.PurePosixPath(path.removeprefix(source)).with_suffix("").parts)
+            if segments and segments[-1] in ("lib", "main", "mod"):
+                segments.pop()
+            return "::".join([name, *segments])
+    return path
 
 
 # What a lane's entry carries at run time that its contract entry does not, which collect_lane.contract() copies in:

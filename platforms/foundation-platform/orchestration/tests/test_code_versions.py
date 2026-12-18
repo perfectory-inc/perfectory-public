@@ -26,15 +26,16 @@ def tree(root: pathlib.Path, files: dict) -> pathlib.Path:
     return root
 
 
-def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1", table=None) -> pathlib.Path:
+def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1", table=None, shared="crates/shared",
+              table_at="table.json") -> pathlib.Path:
     """A workspace of one command (run-thing) whose module reaches a shared module that declares a version and one
-    that declares none."""
+    that declares none; `shared` is the shared crate's folder and `table_at` its included table's path in src."""
     return tree(root, {
-        "Cargo.toml": """
+        "Cargo.toml": f"""
             [workspace]
-            members = ["services/foundation-outbox-publisher", "crates/shared"]
+            members = ["services/foundation-outbox-publisher", "{shared}"]
             [workspace.dependencies]
-            shared = { path = "crates/shared" }
+            shared = {{ path = "{shared}" }}
         """,
         "services/foundation-outbox-publisher/Cargo.toml": """
             [package]
@@ -59,14 +60,14 @@ def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1", tab
             use shared::rules::apply;
             pub async fn run() {{ apply(); shared::plumbing::commit(); }}
         """,
-        "crates/shared/Cargo.toml": '[package]\nname = "shared"\n',
-        "crates/shared/src/lib.rs": "pub mod plumbing;\npub mod rules;\n",
-        "crates/shared/src/rules.rs": f'pub const CODE_VERSION: &str = "{rules}";\n'
-                                      'const TABLE: &str = include_str!("table.json");\npub fn apply() {}\n',
-        "crates/shared/src/table.json": json.dumps(table or {"column": "pnu", "reason": "why"}),
+        f"{shared}/Cargo.toml": '[package]\nname = "shared"\n',
+        f"{shared}/src/lib.rs": "pub mod plumbing;\npub mod rules;\n",
+        f"{shared}/src/rules.rs": f'pub const CODE_VERSION: &str = "{rules}";\n'
+                                  f'const TABLE: &str = include_str!("{table_at}");\npub fn apply() {{}}\n',
+        f"{shared}/src/{table_at}": json.dumps(table or {"column": "pnu", "reason": "why"}),
         "infra/lakehouse/contracts/gold-panel-rebuild.contract.json": json.dumps(
             {"code_version": {"row_neutral": {"keys": {"reason": "", "$comment": ""}}}}),
-        "crates/shared/src/plumbing.rs": f'pub fn commit() {{ let _ = "{plumbing}"; }}\n',
+        f"{shared}/src/plumbing.rs": f'pub fn commit() {{ let _ = "{plumbing}"; }}\n',
         "config/aws-platform.contract.json": json.dumps({"collect": {"lanes": {"thing": {"command": "run-thing"}}}}),
     })
 
@@ -84,6 +85,26 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         self.assertNotEqual(self.version(rules="2"), base, "a raised CODE_VERSION re-runs the lane")
         self.assertEqual(self.version(thing_comment="reworded"), base, "a comment is not code")
         self.assertEqual(self.version(plumbing="2"), base, "shared code that declares nothing is plumbing")
+
+    def test_moving_a_crate_or_an_included_file_moves_no_version(self):
+        # The repository layout overhaul (coordinator 2026-12-18): a version digests contents and Rust names, not
+        # folders, so a move re-runs no lane; the same move with a changed table still does.
+        base = self.version()
+        self.assertEqual(self.version(shared="platform/shared", table_at="contracts/table.json"), base)
+        self.assertNotEqual(self.version(shared="platform/shared", table={"column": "legal_dong_code"}), base)
+
+    def test_moving_a_lane_s_own_file_moves_no_version(self):
+        import job_code_version
+
+        def version(folder, column="pnu"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = tree(pathlib.Path(directory), {
+                    f"{folder}/rules.json": json.dumps({"column": column}),
+                    "infra/lakehouse/contracts/gold-panel-rebuild.contract.json": json.dumps({"code_version": {}})})
+                return job_code_version.lane_version([f"{folder}/rules.json"], root)
+
+        self.assertEqual(version("config"), version("datasets/silver/thing"))
+        self.assertNotEqual(version("config"), version("config", "legal_dong_code"))
 
     def test_a_contract_it_includes_counts_without_its_row_neutral_fields(self):
         base = self.version()
