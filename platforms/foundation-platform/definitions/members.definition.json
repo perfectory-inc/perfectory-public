@@ -6,7 +6,7 @@
     {
       "id": "gongzzang_member_import",
       "dagster_group": "operations",
-      "started_by": "inputs",
+      "started_by": "hand",
       "description": "One-off, run again at will before launch (root ADR-0664 §7; one-off: 옛 공짱 회원 이전 완료): read the old Gongzzang's member tables from a copy of its database restored for the run alone from the snapshot its account shares (restored_database.py: restored straight from the share, deleted when the run ends however it ends, swept past its expiry otherwise). It reports the copy's schema (tables, columns, estimated rows), never a row, until config/gongzzang-member-import.contract.json maps the member tables into the member schema.",
       "pipeline_graph_edges": []
     }
