@@ -3090,6 +3090,7 @@
       "dagster-runs": { "cpu": 256, "memory": 512 },
       "code-changed-lanes": { "cpu": 256, "memory": 512 },
       "launch-run": { "cpu": 256, "memory": 512 },
+      "instigators": { "cpu": 256, "memory": 512 },
       "logs-query": { "cpu": 256, "memory": 512 },
       "metric-stats": { "cpu": 256, "memory": 512 },
       "asset-checks": { "cpu": 256, "memory": 512 },

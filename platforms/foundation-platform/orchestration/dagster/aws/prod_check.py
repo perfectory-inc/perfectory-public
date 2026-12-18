@@ -35,8 +35,14 @@ artifact, where a worker reads them with gh.
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here (a failed run is retried, up to
   checks.launch.whole_per_day), never retries and is failed at the
   time its cost allows (`dagster/max_runtime`). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
-  lane already queued or going is refused. It is the one check that changes anything, and its one mutation
-  (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane (owner 2026-12-17), no other write.
+  lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
+  lane (owner 2026-12-17), no other write.
+- instigators (coordinator 2026-12-18): Dagster's schedules and sensors that can start a run, by their nature, not by a
+  list of names: every schedule, and every sensor with a target (a job or an asset selection: the automation sensors).
+  A sensor with none (the alarms, an observer, a sweep) starts no run and is never touched. `action` list (the
+  default) reads each one's state and its code default; stop stops each one running (December's pause: a sensor new
+  in code starts RUNNING and the next stop takes it too); start starts each one stopped (January's restart). Its
+  mutations (INSTIGATOR_MUTATIONS) are those four alone; with launch-run's, the only writes of this file.
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
   estimated from its newest successful run (the owner's January list, 2026-12-17); no arguments.
 - logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
@@ -350,7 +356,7 @@ def asset_checks(args, context):
 
 
 def graphql(context, query, variables, url=None):
-    """The webserver's answer's `data` to one of this file's texts (LAUNCH_MUTATION, launch-run's, is the one mutation)."""
+    """The webserver's answer's `data` to one of this file's texts (LAUNCH_MUTATION and INSTIGATOR_MUTATIONS are the mutations)."""
     body = json.dumps({"query": query, "variables": variables}).encode()
     request = urllib.request.Request(url or webserver(context), data=body, headers={"Content-Type": "application/json"})
     try:
@@ -533,6 +539,81 @@ def launch_run(args, context):
                          f"{launched.get('message') or launched.get('errors')}")
     run = launched["run"]
     yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags, "config": config}
+
+
+INSTIGATORS_QUERY = """query Instigators {
+  repositoriesOrError {
+    __typename
+    ... on RepositoryConnection { nodes { name location { name }
+      schedules { name defaultStatus scheduleState { id status } }
+      sensors { name defaultStatus targets { pipelineName } assetSelection { assetSelectionString } sensorState { id status } } } }
+    ... on PythonError { message }
+  }
+}"""
+# The four mutations instigators sends, each with the field it answers in: start or stop one schedule or one sensor.
+INSTIGATOR_MUTATIONS = {
+    ("schedule", "start"): ("startSchedule", """mutation Start($selector: ScheduleSelector!) {
+  startSchedule(scheduleSelector: $selector) {
+    __typename ... on ScheduleStateResult { scheduleState { status } } ... on PythonError { message }
+    ... on UnauthorizedError { message } ... on ScheduleNotFoundError { message }
+  }
+}"""),
+    ("schedule", "stop"): ("stopRunningSchedule", """mutation Stop($id: String!) {
+  stopRunningSchedule(id: $id) {
+    __typename ... on ScheduleStateResult { scheduleState { status } } ... on PythonError { message }
+    ... on UnauthorizedError { message } ... on ScheduleNotFoundError { message }
+  }
+}"""),
+    ("sensor", "start"): ("startSensor", """mutation Start($selector: SensorSelector!) {
+  startSensor(sensorSelector: $selector) {
+    __typename ... on Sensor { sensorState { status } } ... on PythonError { message }
+    ... on UnauthorizedError { message } ... on SensorNotFoundError { message }
+  }
+}"""),
+    ("sensor", "stop"): ("stopSensor", """mutation Stop($id: String!) {
+  stopSensor(id: $id) {
+    __typename ... on StopSensorMutationResult { instigationState { status } } ... on PythonError { message }
+    ... on UnauthorizedError { message }
+  }
+}"""),
+}
+INSTIGATOR_ACTIONS = ("list", "stop", "start")
+
+
+def runnable_instigators(context, url):
+    """(kind, name, its repository selector, its state id, status, code default) of each schedule and each sensor with a
+    target, in every repository the webserver holds."""
+    answer = graphql(context, INSTIGATORS_QUERY, {}, url).get("repositoriesOrError") or {}
+    if answer.get("__typename") != "RepositoryConnection":
+        raise Unfinished(f"Dagster did not list its repositories: {answer.get('message') or answer}")
+    for node in answer["nodes"]:
+        where = {"repositoryLocationName": node["location"]["name"], "repositoryName": node["name"]}
+        for schedule in node.get("schedules") or []:
+            state = schedule["scheduleState"]
+            yield "schedule", schedule["name"], where, state["id"], state["status"], schedule["defaultStatus"]
+        for sensor in node.get("sensors") or []:
+            if sensor.get("targets") or sensor.get("assetSelection"):
+                state = sensor["sensorState"]
+                yield "sensor", sensor["name"], where, state["id"], state["status"], sensor["defaultStatus"]
+
+
+def instigators(args, context):
+    action = args.get("action", "list")
+    if action not in INSTIGATOR_ACTIONS:
+        raise Refused(f"action is one of {', '.join(INSTIGATOR_ACTIONS)}")
+    url = webserver(context)
+    wanted = {"stop": "RUNNING", "start": "STOPPED"}.get(action)
+    for kind, name, where, state_id, status, default in sorted(runnable_instigators(context, url), key=lambda each: each[:2]):
+        row = {"kind": kind, "name": name, "status": status, "default": default}
+        if status == wanted:
+            variables = {"id": state_id} if action == "stop" else {"selector": {**where, f"{kind}Name": name}}
+            field, text = INSTIGATOR_MUTATIONS[(kind, action)]
+            answer = graphql(context, text, variables, url).get(field) or {}
+            state = answer.get("scheduleState") or answer.get("sensorState") or answer.get("instigationState") or {}
+            if not state.get("status"):
+                raise Unfinished(f"Dagster did not {action} {kind} {name}: {answer.get('__typename')} {answer.get('message')}")
+            row["status"] = state["status"]
+        yield row
 
 
 def logs_query_text(contains, stream, limit):
@@ -839,6 +920,7 @@ CHECKS = {
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "sido", "reason", "approved")),
+    "instigators": (instigators, ("action",)),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "asset-checks": (asset_checks, ("table", "check", "limit")),
