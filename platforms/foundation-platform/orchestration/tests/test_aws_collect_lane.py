@@ -12,7 +12,7 @@ With the vendor, Secrets Manager, R2 and the publisher replaced:
 - the vendor inert or a source key not placed is NotReady and nothing is asked;
 - the outcome is what the command reported, and a command that reported none counts as `changed`, as on the host.
 
-The command is launched as definitions.py's Dagster Pipes launcher would (test_dagster_aws_collectors.py runs that one
+The command is launched as lanes.py's Dagster Pipes launcher would (test_dagster_aws_collectors.py runs that one
 with Dagster): its output is the log, and its report is its last `fake-report` line here.
 """
 
@@ -135,7 +135,7 @@ REPORT = "fake-report "
 
 
 def launch_into(log):
-    """Stands in for definitions.py's launcher: runs the command, logs its output, and returns the Report of its last
+    """Stands in for lanes.py's launcher: runs the command, logs its output, and returns the Report of its last
     `fake-report <json>` line (collect_lane.Report's fields), or a failure when it exits non-zero."""
     def launch(argv, env):
         done = subprocess.run(argv, env={**os.environ, **env}, capture_output=True, text=True, check=False)
@@ -1235,7 +1235,7 @@ class ADeclaredRebuild(unittest.TestCase):
             self.assertEqual(collect_lane.asset_code_version(lane, table),
                              collect_lane.code_version(lane, rebuild="2099-01-01"))
             self.assertEqual(collect_lane.asset_code_version(lane, bronze), collect_lane.code_version(lane))
-        source = (collect_lane.PLATFORM_ROOT / "orchestration" / "foundation_dagster" / "definitions.py").read_text(
+        source = (collect_lane.PLATFORM_ROOT / "orchestration" / "foundation_dagster" / "lanes.py").read_text(
             encoding="utf-8")
         self.assertNotIn("collect_lane.code_version(", source, "both read collect_lane.asset_code_version")
         # The spec, the re-derivation, and a lane by edition's editions (lane_code_version, W144: a rebuilt table lists
