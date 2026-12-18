@@ -6,9 +6,9 @@
 -- - a deal the 본번 group level links is a row on each current parcel of its group, with the group's
 --   key and size;
 -- - a deal on a current parcel stays there (`attached_via` NULL); one on a retired parcel follows the
---   lineage (`carry`: successor_pnu, source_pnu, hop, path, walked by `lineage_carry`) to every current
---   successor, else the merge it went into (`merges`, `merged:<grade>`); one no path leaves
---   (`lineage_missing`) is not servable and stays unplaced, as does a deal with no PNU at all.
+--   lineage (`carry`: successor_pnu, source_pnu, hop, path, walked by `lineage_carry` over the official
+--   1:1 links only; a split or merge carries nothing, root ADR-0645 §5) to every current successor; one
+--   no path leaves (`lineage_missing`) is not servable and stays unplaced, as does a deal with no PNU at all.
 CREATE OR REPLACE TABLE placed AS
 WITH linked AS (
   SELECT r.* EXCLUDE (pnu, place_identity_grade),
@@ -43,20 +43,9 @@ followed AS (
   JOIN carry c ON c.source_pnu = r.source_pnu
   SEMI JOIN current p ON p.pnu = c.successor_pnu
 ),
-merged_into AS (
-  SELECT DISTINCT m.predecessor_pnu AS source_pnu, m.successor_pnu AS pnu, concat('merged:', m.grade) AS attached_via
-  FROM merges m SEMI JOIN current p ON p.pnu = m.successor_pnu
-  WHERE m.grade NOT IN ('needs_review', 'pending')
-),
-merge_followed AS (
-  SELECT r.*, i.pnu, i.attached_via
-  FROM (SELECT * FROM retired ANTI JOIN (SELECT DISTINCT source_pnu FROM followed) f USING (source_pnu)) r
-  JOIN merged_into i ON i.source_pnu = r.source_pnu
-),
-every_followed AS (SELECT * FROM followed UNION ALL BY NAME SELECT * FROM merge_followed),
 servable AS (
   SELECT * FROM own
-  UNION ALL BY NAME SELECT * FROM every_followed
+  UNION ALL BY NAME SELECT * FROM followed
 )
 SELECT * EXCLUDE (source_pnu) FROM servable
 UNION ALL BY NAME

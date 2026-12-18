@@ -1,7 +1,7 @@
 //! Where an auction's rows are served, on synthetic parcels (PNUs under `99999`): under its own
-//! served PNU, a lineage successor, the parcel it merged into, an earlier form of its code the served
-//! edition still has, or flagged `lineage_missing` — the cases of `onbid.placed` and
-//! `served_form_candidates`.
+//! served PNU, a successor over an official 1:1 link, an earlier form of its code the served edition
+//! still has, or flagged `lineage_missing` (a split or merge carries nothing, root ADR-0645 §5) —
+//! the cases of `onbid.placed` and `served_form_candidates`.
 
 use duckdb::Connection;
 
@@ -11,9 +11,10 @@ use crate::legal_dong_code_change_stage::fixture_code_current;
 const OWN: &str = "9999910100100010000";
 const SUCCESSOR: &str = "9999910100100020000";
 const MERGED_INTO: &str = "9999910100100030000";
-const SPLIT_SOURCE: &str = "9999910100100050000";
+const RENUMBERED: &str = "9999910100100050000";
 const MERGED_SOURCE: &str = "9999910100100060000";
-const UNREVIEWED_SOURCE: &str = "9999910100100070000";
+const SPLIT_SOURCE: &str = "9999910100100070000";
+const SPLIT_CHILD: &str = "9999910100100090000";
 const NO_PATH: &str = "9999910100100080000";
 /// The served edition predates the pair 10200 → 10300: it still holds the lot under the old code.
 const OLD_FORM: &str = "9999910200100040000";
@@ -26,23 +27,23 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
          INSERT INTO code_changes VALUES \
            ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
          CREATE TABLE served (pnu VARCHAR); \
-         INSERT INTO served VALUES ('{OWN}'), ('{SUCCESSOR}'), ('{MERGED_INTO}'), ('{OLD_FORM}'); \
+         INSERT INTO served VALUES ('{OWN}'), ('{SUCCESSOR}'), ('{MERGED_INTO}'), ('{SPLIT_CHILD}'), ('{OLD_FORM}'); \
          CREATE TABLE rounds (round_key VARCHAR, pnu VARCHAR, ltno_pnu_raw VARCHAR); \
          INSERT INTO rounds VALUES \
            ('own', '{OWN}', NULL), \
            ('raw', NULL, '{OWN}'), \
+           ('renumbered', '{RENUMBERED}', NULL), \
            ('split', '{SPLIT_SOURCE}', NULL), \
            ('merged', '{MERGED_SOURCE}', NULL), \
-           ('unreviewed', '{UNREVIEWED_SOURCE}', NULL), \
            ('nowhere', '{NO_PATH}', NULL), \
            ('old-code', NULL, '{OLD_FORM}'), \
            ('unplaced', NULL, '외 6필지'); \
          CREATE TABLE lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, \
            grade VARCHAR, evidence_kind VARCHAR, evidence_ref VARCHAR); \
          INSERT INTO lineage VALUES \
-           ('{SPLIT_SOURCE}', '{SUCCESSOR}', 'split', 'official', 'official_record', 'official:a'), \
-           ('{MERGED_SOURCE}', '{MERGED_INTO}', 'merge', 'official', 'official_record', 'official:b'), \
-           ('{UNREVIEWED_SOURCE}', '{MERGED_INTO}', 'merge', 'needs_review', 'geometry', 'geometry:c');"
+           ('{RENUMBERED}', '{SUCCESSOR}', 'code_change', 'official', 'official_record', 'official:a'), \
+           ('{SPLIT_SOURCE}', '{SPLIT_CHILD}', 'split', 'official', 'official_record', 'official:b'), \
+           ('{MERGED_SOURCE}', '{MERGED_INTO}', 'merge', 'official', 'official_record', 'official:c');"
     ))?;
     Ok(())
 }
@@ -77,8 +78,8 @@ fn every_row_is_served_where_onbid_places_it() -> anyhow::Result<()> {
     assert_eq!(
         placed(&connection)?,
         [
-            // A merge link not yet in effect is not followed.
-            row("merged", MERGED_INTO, Some("merged:official")),
+            // A merge carries nothing: the row stays on its retired parcel.
+            row("merged", MERGED_SOURCE, Some(LINEAGE_MISSING)),
             row("nowhere", NO_PATH, Some(LINEAGE_MISSING)),
             // The source's code is carried to the current one, and the served edition still has the
             // lot under the old form.
@@ -86,8 +87,9 @@ fn every_row_is_served_where_onbid_places_it() -> anyhow::Result<()> {
             row("own", OWN, None),
             // The source's own PNU text when the load resolved none.
             row("raw", OWN, None),
-            row("split", SUCCESSOR, Some("origin:split:official")),
-            row("unreviewed", UNREVIEWED_SOURCE, Some(LINEAGE_MISSING)),
+            row("renumbered", SUCCESSOR, Some("lineage:official")),
+            // Nor does a split.
+            row("split", SPLIT_SOURCE, Some(LINEAGE_MISSING)),
         ]
     );
     assert_eq!(
@@ -95,8 +97,8 @@ fn every_row_is_served_where_onbid_places_it() -> anyhow::Result<()> {
         Placed {
             located: 7,
             own: 2,
-            carried: 3,
-            stranded: 2
+            carried: 2,
+            stranded: 3
         }
     );
     // A stranded row is placed, counted and never served.
@@ -105,7 +107,7 @@ fn every_row_is_served_where_onbid_places_it() -> anyhow::Result<()> {
         [],
         |row| row.get(0),
     )?;
-    assert_eq!(servable, 5);
+    assert_eq!(servable, 4);
     Ok(())
 }
 

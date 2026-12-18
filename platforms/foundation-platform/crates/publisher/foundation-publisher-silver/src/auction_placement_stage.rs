@@ -8,10 +8,10 @@
 //! else the source's own, carried to the current legal-dong code: [`LOCATED_PNU`]). It is served
 //!
 //! - under that PNU when the served parcel edition holds it (`attached_via` null);
-//! - else under every current successor the parcel lineage carries it to (`lineage_carry_stage`, the
-//!   path in `attached_via`), or under the served parcel an earlier form of its code names when the
-//!   served edition predates the code change (`code_served_edition`);
-//! - else under the current parcel it merged into (`merged:<grade>`, a link in effect only);
+//! - else under every current successor the parcel lineage carries it to over the official 1:1 links
+//!   (`lineage_carry_stage`, the path in `attached_via`; a split or merge carries nothing, root
+//!   ADR-0645 §5), or under the served parcel an earlier form of its code names when the served
+//!   edition predates the code change (`code_served_edition`);
 //! - else under itself, flagged `lineage_missing`: kept in the placement's counts, never served
 //!   ([`SERVABLE_SQL`]), since no document of the host lane answers that PNU (root ADR-0292).
 //!
@@ -27,7 +27,7 @@ use duckdb::Connection;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// A located PNU's SQL (`place_identity_resolver.located` and `carried_to_current`).
 ///
@@ -40,8 +40,6 @@ CASE WHEN cw.current_code IS NOT NULL THEN cw.current_code || substr(lp.located,
 pub const CODE_CURRENT_SOURCE: lakehouse_domain::TableName =
     crate::place_identity_stage::CODE_CURRENT_TABLE;
 
-/// The lineage grades a merge link must not have to be followed (`onbid.NOT_IN_EFFECT`).
-pub const NOT_IN_EFFECT: [&str; 2] = crate::lineage_carry::NOT_IN_EFFECT;
 /// The path of a row served under an earlier form of its code (`SERVED_EDITION_GRADE`).
 pub const SERVED_EDITION_GRADE: &str = "code_served_edition";
 /// The flag of a row no lineage path leaves (`onbid.LINEAGE_MISSING`).
@@ -56,7 +54,7 @@ SELECT lp.* EXCLUDE (located, @pnu@), @located_pnu@ AS source_pnu FROM ( \
   FROM @source@ s) lp \
 LEFT JOIN crosswalk cw ON substr(lp.located, 1, 10) = cw.old_code";
 
-/// The candidates and the parcels a placement asks about, from `located`, `carry`, `merges`,
+/// The candidates and the parcels a placement asks about, from `located`, `carry`,
 /// `served_forms(_code10, _form10, _rank)` and the served parcels `@served@`.
 const NAMED_SQL: &str = "\
 CREATE OR REPLACE TEMP TABLE named_sources AS \
@@ -83,8 +81,7 @@ CREATE OR REPLACE TEMP TABLE candidates AS \
   WHERE n = 1; \
 CREATE OR REPLACE TEMP TABLE named AS \
   SELECT source_pnu AS pnu FROM named_sources \
-  UNION SELECT successor_pnu FROM candidates WHERE source_pnu IN (SELECT source_pnu FROM named_sources) \
-  UNION SELECT successor_pnu FROM merges WHERE predecessor_pnu IN (SELECT source_pnu FROM named_sources); \
+  UNION SELECT successor_pnu FROM candidates WHERE source_pnu IN (SELECT source_pnu FROM named_sources); \
 CREATE OR REPLACE TEMP TABLE current_parcels AS \
   SELECT DISTINCT pnu FROM @served@ WHERE pnu IN (SELECT pnu FROM named)";
 
@@ -102,17 +99,10 @@ successors AS ( \
   SELECT source_pnu, successor_pnu AS pnu, path AS attached_via FROM candidates \
   WHERE successor_pnu IN (SELECT pnu FROM current_parcels)), \
 followed AS (SELECT r.*, s.pnu, s.attached_via FROM retired r JOIN successors s USING (source_pnu)), \
-into_current AS ( \
-  SELECT DISTINCT predecessor_pnu AS source_pnu, successor_pnu AS pnu, 'merged:' || grade AS attached_via \
-  FROM merges WHERE grade NOT IN (@not_in_effect@) AND successor_pnu IN (SELECT pnu FROM current_parcels)), \
-merged AS ( \
-  SELECT r.*, m.pnu, m.attached_via FROM retired r JOIN into_current m USING (source_pnu) \
-  WHERE r.source_pnu NOT IN (SELECT source_pnu FROM followed)), \
 stranded AS ( \
   SELECT *, source_pnu AS pnu, '@missing@' AS attached_via FROM retired \
-  WHERE source_pnu NOT IN (SELECT source_pnu FROM followed UNION SELECT source_pnu FROM merged)) \
-SELECT * FROM own UNION ALL BY NAME SELECT * FROM followed UNION ALL BY NAME SELECT * FROM merged \
-UNION ALL BY NAME SELECT * FROM stranded";
+  WHERE source_pnu NOT IN (SELECT source_pnu FROM followed)) \
+SELECT * FROM own UNION ALL BY NAME SELECT * FROM followed UNION ALL BY NAME SELECT * FROM stranded";
 
 /// The placed rows a document carries: every one but `lineage_missing` (`onbid.servable`).
 pub const SERVABLE_SQL: &str =
@@ -125,7 +115,7 @@ pub struct Placed {
     pub located: u64,
     /// Rows served under their own PNU.
     pub own: u64,
-    /// Rows served under a successor, an earlier form or the parcel they merged into.
+    /// Rows served under a successor or an earlier form.
     pub carried: u64,
     /// Rows no path leaves (`lineage_missing`), counted and not served.
     pub stranded: u64,
@@ -185,24 +175,18 @@ pub fn locate(connection: &Connection, source: &str, pnu: &str, raw: &str) -> an
     Ok(())
 }
 
-/// Leaves `placed` from `located`, `carry`, `merges` and `served_forms`, the served parcels read
+/// Leaves `placed` from `located`, `carry` and `served_forms`, the served parcels read
 /// through `served` (a table reference: the spool's served PNUs); returns what it found.
 ///
 /// # Errors
 /// Returns an error when `DuckDB` refuses a statement.
 pub fn place(connection: &Connection, served: &str) -> anyhow::Result<Placed> {
-    let not_in_effect = NOT_IN_EFFECT
-        .iter()
-        .map(|grade| format!("'{grade}'"))
-        .collect::<Vec<_>>()
-        .join(", ");
     for template in [NAMED_SQL, PLACED_SQL] {
         connection.execute_batch(&crate::kind_versions_stage::fill(
             template,
             &[
                 ("served", served),
                 ("served_edition", SERVED_EDITION_GRADE),
-                ("not_in_effect", &not_in_effect),
                 ("missing", LINEAGE_MISSING),
             ],
         ))?;

@@ -73,8 +73,8 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
         required: false,
     },
     // Sections that came from an older PNU through the parcel lineage, as a JSON object
-    // {section: "lineage:<grade>" | "origin:<relation>:<grade>"}; null when every section is the
-    // map PNU's own (root ADR-0113 §6).
+    // {section: "lineage:<grade>"} (official 1:1 links only, root ADR-0645 §5); null when every
+    // section is the map PNU's own (root ADR-0113 §6).
     LakehouseColumn {
         name: "attached_via_json",
         logical_type: "string",

@@ -3,9 +3,10 @@
 //! Ported once from `infra/lakehouse/spark/jobs/parcel_attribute_carry.py` (W81c): which earlier parcels a current
 //! parcel may take a value from, nearest first, and the path its screen names.
 //!
-//! The walk follows one link back at a time while the chain is a single line: a merge, a link not in
-//! effect, a cycle or more than `MAX_HOPS` stops it. It runs over the rows a walk from the asked
-//! sources reads (a few per source), not over the table.
+//! The walk follows one link back at a time while the chain is a single line of the official 1:1
+//! relations (root ADR-0645 §5): a split, merge or any other relation, a parcel with more than one
+//! predecessor, a link not in effect, a cycle or more than `MAX_HOPS` stops it. It runs over the
+//! rows a walk from the asked sources reads (a few per source), not over the table.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,7 +24,8 @@ pub const GRADES: [&str; 7] = [
 pub const NOT_IN_EFFECT: [&str; 2] = ["needs_review", "pending"];
 /// The longest chain a walk follows.
 pub const MAX_HOPS: usize = 8;
-/// Relations that keep the parcel the same land: a code, register or number change, not a split.
+/// Relations that keep the parcel the same land: a code, register or number change. The walk crosses
+/// only these; splits, merges and developments make no lineage (root ADR-0645 §5).
 ///
 /// The four official ones of root ADR-0645. The earlier rules' `jurisdiction_transfer` is gone: the
 /// lineage was rebuilt under the rules v3 alone (2026-12-15, no steward decision folded before or
@@ -57,11 +59,11 @@ pub struct Candidate {
     pub source_pnu: String,
     /// Links back from the successor.
     pub hop: usize,
-    /// `lineage:<grade>`, or `origin:<relation>:<grade>` past a split or other non-identity link.
+    /// `lineage:<grade>`, the weakest grade on the way.
     pub path: String,
 }
 
-/// Why walks stopped, counted (`merged`, `not_in_effect`, `too_long`, `cycle`).
+/// Why walks stopped, counted (`merged`, `not_identity`, `not_in_effect`, `too_long`, `cycle`).
 pub type Stopped = BTreeMap<&'static str, usize>;
 
 fn rank(grade: &str) -> anyhow::Result<usize> {
@@ -105,7 +107,7 @@ pub fn carry_candidates(links: &[Link]) -> anyhow::Result<(Vec<Candidate>, Stopp
     let mut stopped = Stopped::new();
     let mut candidates = Vec::new();
     for &successor in incoming.keys() {
-        let (mut pnu, mut weakest, mut crossed) = (successor, 0_usize, None::<&str>);
+        let (mut pnu, mut weakest) = (successor, 0_usize);
         let mut seen = BTreeSet::from([successor]);
         for hop in 1..=MAX_HOPS + 1 {
             let Some(preds) = incoming.get(pnu).filter(|preds| !preds.is_empty()) else {
@@ -118,8 +120,12 @@ pub fn carry_candidates(links: &[Link]) -> anyhow::Result<(Vec<Candidate>, Stopp
             let link = preds[0];
             let distinct: BTreeSet<&str> =
                 preds.iter().map(|p| p.predecessor_pnu.as_str()).collect();
-            if distinct.len() > 1 || link.relation == "merge" {
+            if distinct.len() > 1 {
                 *stopped.entry("merged").or_default() += 1;
+                break;
+            }
+            if !IDENTITY_RELATIONS.contains(&link.relation.as_str()) {
+                *stopped.entry("not_identity").or_default() += 1;
                 break;
             }
             if NOT_IN_EFFECT.contains(&link.grade.as_str()) {
@@ -131,19 +137,11 @@ pub fn carry_candidates(links: &[Link]) -> anyhow::Result<(Vec<Candidate>, Stopp
                 break;
             }
             weakest = weakest.max(rank(&link.grade)?);
-            if crossed.is_none() && !IDENTITY_RELATIONS.contains(&link.relation.as_str()) {
-                crossed = Some(link.relation.as_str());
-            }
-            let grade = GRADES[weakest];
-            let path = crossed.map_or_else(
-                || format!("lineage:{grade}"),
-                |relation| format!("origin:{relation}:{grade}"),
-            );
             candidates.push(Candidate {
                 successor_pnu: successor.to_owned(),
                 source_pnu: link.predecessor_pnu.clone(),
                 hop,
-                path,
+                path: format!("lineage:{}", GRADES[weakest]),
             });
             pnu = link.predecessor_pnu.as_str();
         }
@@ -257,18 +255,29 @@ mod tests {
     }
 
     #[test]
-    fn a_split_child_carries_the_original_parcels_value_labelled_as_such() -> anyhow::Result<()> {
+    fn a_split_is_never_crossed() -> anyhow::Result<()> {
         let links = [
             link(&pnu(OLD, 1), &pnu(NEW, 1), "split", "official"),
             link(&pnu(OLD, 1), &pnu(NEW, 2), "split", "official"),
         ];
+        let (candidates, stopped) = carry_candidates(&links)?;
+        assert!(candidates.is_empty());
+        assert_eq!(stopped["not_identity"], 2);
+        Ok(())
+    }
+
+    #[test]
+    fn a_walk_stops_at_a_split_behind_a_renumbering() -> anyhow::Result<()> {
+        let links = [
+            link(&pnu(OLD, 1), &pnu(MID, 1), "split", "official"),
+            renumber(&pnu(MID, 1), &pnu(NEW, 1)),
+        ];
         let (candidates, _) = carry_candidates(&links)?;
-        let result = attach(&BTreeMap::new(), &values(&[(pnu(OLD, 1), 7)]), &candidates);
-        let path = "origin:split:official".to_owned();
-        assert_eq!(
-            result,
-            BTreeMap::from([(pnu(NEW, 1), (7, path.clone())), (pnu(NEW, 2), (7, path))])
-        );
+        let sources: Vec<(&str, &str)> = candidates
+            .iter()
+            .map(|c| (c.source_pnu.as_str(), c.path.as_str()))
+            .collect();
+        assert_eq!(sources, [(pnu(MID, 1).as_str(), "lineage:code_derived")]);
         Ok(())
     }
 
@@ -281,11 +290,12 @@ mod tests {
         let (candidates, stopped) = carry_candidates(&links)?;
         assert!(candidates.is_empty());
         assert_eq!(stopped["merged"], 1);
-        let (_, stopped) =
+        let (candidates, stopped) =
             carry_candidates(&[link(&pnu(OLD, 1), &pnu(NEW, 1), "merge", "official")])?;
+        assert!(candidates.is_empty());
         assert_eq!(
-            stopped["merged"], 1,
-            "a merge with one known predecessor is still a merge"
+            stopped["not_identity"], 1,
+            "a merge with one known predecessor is still not crossed"
         );
         Ok(())
     }

@@ -80,8 +80,8 @@ pub(crate) struct ParcelByPnuDocument<'a> {
     land_rights: Vec<ParcelLandRightResponse>,
     land_right_total: u64,
     /// Sections that came from an older PNU through the parcel lineage, keyed by section name:
-    /// `lineage:<grade>` (the same land under an older number) or `origin:<relation>:<grade>`
-    /// (the original parcel's value across a split or re-lotting). Absent when every section is
+    /// `lineage:<grade>` (the same land under an older number; a split or merge carries nothing,
+    /// root ADR-0645 §5). Absent when every section is
     /// this PNU's own, so documents without a carried section stay byte-identical to before
     /// (root ADR-0113 §6).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -217,7 +217,7 @@ fn attached_via(
             "gold.parcel_panel column {COLUMN} names an unknown section {section}"
         );
         anyhow::ensure!(
-            path.starts_with("lineage:") || path.starts_with("origin:"),
+            path.starts_with("lineage:"),
             "gold.parcel_panel column {COLUMN} gives {section} an unknown path {path}"
         );
     }
@@ -451,6 +451,7 @@ mod tests {
         for bad in [
             "{\"owner\":\"lineage:official\"}",
             "{\"price\":\"polygon_overlap\"}",
+            "{\"price\":\"origin:split:official\"}",
         ] {
             let mut row = row();
             row.insert(

@@ -1,8 +1,9 @@
 //! The parcel lineage's carry walk over the `lineage` rows a placing stage loaded, in `DuckDB`.
 //!
-//! Which current parcels a retired source PNU's value may move to, nearest first, with the path its screen
-//! names (`lineage_carry`, root ADR-0113 §6), and the merge links (ADR-0113 §4). One walk for every
-//! producer that places rows on parcels: the 실거래 placement (W81c) and the auctions (공매, 경매).
+//! Which current parcels a retired source PNU's value may move to, nearest first, with the path its
+//! screen names (`lineage_carry`, root ADR-0113 §6), over the official 1:1 links only (root ADR-0645
+//! §5). One walk for every producer that places rows on parcels: the 실거래 placement (W81c) and the
+//! auctions (공매, 경매).
 
 use std::collections::BTreeSet;
 
@@ -14,7 +15,7 @@ use crate::lineage_steward_read::{steward_resolved, LineageRow};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 fn count(connection: &duckdb::Connection, sql: &str) -> anyhow::Result<u64> {
     let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
@@ -36,7 +37,6 @@ fn has_table(connection: &duckdb::Connection, name: &str) -> anyhow::Result<bool
 }
 
 const LINEAGE_SETUP_SQL: &str = "
-INSERT INTO merges SELECT predecessor_pnu, successor_pnu, grade FROM lineage WHERE relation = 'merge';
 CREATE OR REPLACE TEMP TABLE lineage_read AS
   SELECT DISTINCT * EXCLUDE (_rank, _ranked) FROM (
     SELECT *, @rank@ AS _rank,
@@ -61,7 +61,7 @@ SELECT DISTINCT coalesce(predecessor_pnu, ''), successor_pnu, coalesce(relation,
        coalesce(evidence_kind, ''), coalesce(evidence_ref, '')
 FROM lineage_read WHERE successor_pnu IN (SELECT pnu FROM reached)";
 
-/// `carry` (`successor_pnu`, `source_pnu`, `hop`, `path`) and `merges` from `lineage` for the PNUs of
+/// `carry` (`successor_pnu`, `source_pnu`, `hop`, `path`) from `lineage` for the PNUs of
 /// `carry_sources(pnu)` (the caller's retired sources, which it leaves when `lineage` is loaded);
 /// returns (sources, candidates found).
 ///
@@ -69,8 +69,7 @@ FROM lineage_read WHERE successor_pnu IN (SELECT pnu FROM reached)";
 /// (`parcel_lineage_section.rows_reaching`), resolved by the steward decisions in force.
 pub(crate) fn carry_tables(connection: &duckdb::Connection) -> anyhow::Result<(u64, u64)> {
     connection.execute_batch(
-        "CREATE OR REPLACE TABLE carry (successor_pnu VARCHAR, source_pnu VARCHAR, hop INTEGER, path VARCHAR);
-         CREATE OR REPLACE TABLE merges (predecessor_pnu VARCHAR, successor_pnu VARCHAR, grade VARCHAR);",
+        "CREATE OR REPLACE TABLE carry (successor_pnu VARCHAR, source_pnu VARCHAR, hop INTEGER, path VARCHAR);",
     )?;
     if !has_table(connection, "lineage")? {
         return Ok((0, 0));
