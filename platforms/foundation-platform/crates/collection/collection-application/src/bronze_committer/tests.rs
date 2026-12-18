@@ -396,6 +396,41 @@ async fn commit_already_exists_with_matching_row_is_idempotent_skip() -> TestRes
     Ok(())
 }
 
+/// A row this source already recorded at the key settles the page before any write: the body is
+/// never sent (a `CreateOnly` write sends it whole before R2 answers 412, coordinator 2026-12-18).
+/// The writer here holds no object, so a write would have gone through.
+#[tokio::test]
+async fn commit_with_a_recorded_row_sends_no_body() -> TestResult {
+    let checksum = "e".repeat(64);
+    let planned = sample_planned(b"{}".to_vec(), &checksum)?;
+    let key = planned.object_key.clone();
+    let mut conflicting_row = planned.record.clone();
+    conflicting_row.checksum_sha256 = "2".repeat(64);
+
+    let writer = RecordingWriter::default();
+    let uow = RecordingUow::with_existing_row(planned.record.clone());
+    let outcome = BronzeCommitter::new()
+        .commit(&writer, &uow, planned.clone())
+        .await
+        .map_err(|error| anyhow::anyhow!("recorded page failed: {error}"))?;
+    assert_eq!(outcome.object_key, key);
+    assert!(writer.writes().is_empty());
+    assert!(uow.recorded().is_empty());
+
+    let writer = RecordingWriter::default();
+    let uow = RecordingUow::with_existing_row(conflicting_row);
+    let error = BronzeCommitter::new()
+        .commit(&writer, &uow, planned)
+        .await
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("expected checksum conflict"))?;
+    assert!(
+        matches!(error, BronzeCommitError::ChecksumConflict { key: conflicted } if conflicted == key)
+    );
+    assert!(writer.writes().is_empty());
+    Ok(())
+}
+
 /// 412 + a recorded row with a DIFFERENT checksum => fail loud with `ChecksumConflict`
 /// (quarantine terminal): the key is occupied by different content; never silently overwrite.
 #[tokio::test]
