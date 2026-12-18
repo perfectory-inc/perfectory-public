@@ -149,4 +149,3 @@ crates/gongzzang-persistence → crates/{*-domain, shared-kernel, api-types} (po
 - **ISMS-P** 인증: Phase 3 후반 (매출 발생 후)
 - **SOC 2** Type II: B2B 진출 시 (Phase 4+)
 - **공공데이터 라이선스**: 각 데이터셋별 이용허락범위 자동 검증
-
