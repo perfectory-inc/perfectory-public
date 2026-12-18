@@ -459,8 +459,8 @@ locals {
       minimum_healthy_percent = 100
       maximum_percent         = 200
 
-      # In every zone: a zone that fails leaves it the other.
-      subnets = [for subnet in aws_subnet.private : subnet.id]
+      # In the NAT's and the databases' zone, as every one-copy service (main.tf egress_subnets).
+      subnets = local.egress_subnets
     }
     daemon = {
       command = ["dagster-daemon", "run", "-w", local.dagster.workspace]
