@@ -55,8 +55,8 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage.rs"
       ],
       "catalog": "lakekeeper"
     },
@@ -160,7 +160,7 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage.rs"
       ],
       "description": "짝짓기 레인이 짝짓기마다 변경 표의 시군구 view(투영)를 빌드 하나로 쓴다(루트 ADR-0635). 같은 투영은 같은 빌드라 다시 쓰지 않는다."
     },
@@ -208,10 +208,10 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules/evidence.rs"
       ],
-      "description": "날짜·이름 규칙이 못 정한 폐지 동은 개편 전후 두 필지 스냅숏에서 그 지번(본번-부번) 집합을 가장 많이 가진 새 동과, 겹침이 계약의 하한 이상일 때만 짝짓는다(ADR-0113 §5). AWS 짝짓기(lineage_stewardship)는 받아들인 판들로 이 단계를 돈다(`--jibun-evidence editions`, lineage_stewardship_lane.rs). 폴리곤은 근거가 아니다."
+      "description": "날짜·이름 규칙이 못 정한 폐지 동은 개편 전후 두 필지 스냅숏에서 그 지번(본번-부번) 집합을 가장 많이 가진 새 동과, 겹침이 계약의 하한 이상일 때만 짝짓는다(ADR-0113 §5). AWS 짝짓기(lineage_stewardship)는 받아들인 판들로 이 단계를 돈다(판 증거, legal_dong_pairing_load.rs). 폴리곤은 근거가 아니다."
     },
     {
       "from": "source-vworld-dataset",
@@ -234,8 +234,8 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules/pair_changes.rs"
       ],
       "description": "날짜를 읽을 수 있는 모든 해의 공식 짝이(바닥 날짜 없음, 루트 ADR-0645 §4(a)) 날짜·이름 규칙 다음, 지번 단계보다 먼저 정한다: 동 단위 행이 새 코드 하나를 가리키거나, 필지 행이 옛 동의 필지를 모두 새 동 하나로 옮길 때. 공식 짝과 지번 근거가 다르게 정하면 아무것도 쓰지 않고 멈춘다. 표가 행을 가질 때만 켜진다."
     },
@@ -245,7 +245,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules.rs"
       ],
       "description": "폐지 코드는 먼저 같은 날(또는 다음 날) 생성된 코드 중 같은 상위 단위 아래 시도를 뺀 이름이 같은 하나와 짝짓는다. 못 정한 것은 필지 번호 공식 이력, 지번 겹침 순으로 넘기고, 그래도 안 되면 스튜어드 목록으로 간다."
     },
@@ -256,7 +256,7 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage.rs"
       ],
       "description": "계보는 동·리 짝을 직접 계산하지 않고 변경표에서 읽는다(루트 ADR-0145 §2). 공식 원천의 짝(코드 표 규칙, 30527 동 행)만 읽고 지번 겹침·스튜어드 짝은 세기만 한다(루트 ADR-0645 §4). 변경표는 계보를 증거로 읽지 않는다."
     },
@@ -315,7 +315,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_items_load.rs"
       ],
       "description": "짝 맞추기가 정하지 못한 폐지 동의 스튜어드 목록(--review-handoff-output)을 load-lineage-review-items 가 스튜어드 DB 에 legal_dong 항목으로 바꿔 넣는다(루트 ADR-0263)."
@@ -327,7 +327,7 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_steward_fold.rs",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules.rs"
       ],
       "description": "서 있는 법정동 짝 승인을 export-legal-dong-steward-decisions 가 내보내고, 짝 맞추기가 표와 목록으로 다시 검사해 steward:<결정자> 행으로 쌓은 뒤 record-lineage-steward-folds 가 접힘을 기록한다(루트 ADR-0263)."
     },

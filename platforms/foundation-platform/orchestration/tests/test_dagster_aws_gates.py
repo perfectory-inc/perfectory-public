@@ -324,6 +324,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         (rules,) = acceptance_gates.gate("legal_dong_pairing_land_polygons")["implementation"]["evaluatedBy"]
         self.assertTrue(reports(REPOSITORY / rules, "legal_dong_pairing_land_polygons"))
         lane = command_source("run-lineage-stewardship").read_text(encoding="utf-8")
-        # The rules run as the command's child, whose relayed verdicts the command takes as its own.
-        self.assertRegex(lane, r"impl Rules \{[^}]*child\(command,")
+        # The rules run in the publisher's own pairing commands, the lane command's children, whose relayed
+        # verdicts the command takes as its own.
+        self.assertRegex(lane, r"fn publisher\([^)]*\)[^{]*\{[^}]*child\(command,")
         self.assertRegex(lane, r"fn child\([^)]*\)[^{]*\{[^}]*pipes::child_of_the_run\(")

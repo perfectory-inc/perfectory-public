@@ -18,7 +18,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use foundation_publisher_core::{acceptance_gates, lakehouse_data_commit::LakehouseDataCommitter};
+use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     legal_dong_code_change_stage::ChangeRow,
@@ -29,11 +29,11 @@ use foundation_publisher_silver::{
         Judgement, TableRow, ValidateInputs,
     },
     legal_dong_pairing_stage::{
-        at_head, export_changes, export_official_links, export_snapshot, read_edition_parcels,
-        stage_append, stage_unit, write_append, AppendUnit, PolygonCounts, APPENDED_FILE,
-        CHANGE_TABLE, HELD_FILE, HISTORY_TABLE, LINKS_FILE, PARCEL_TABLE, POLYGON_GATE,
-        PROJECTION_FILE, RECORDED_FILE, REVIEW_HANDOFF_FILE, SNAPSHOT_FILE, SNAPSHOT_TABLE,
-        STEWARD_FOLD_FILE, SUMMARY_FILE, VALIDATE_FILE,
+        at_head, export_changes, export_official_links, export_snapshot, polygon_bound,
+        read_edition_parcels, report_polygons, stage_append, stage_unit, write_append, AppendUnit,
+        PolygonCounts, APPENDED_FILE, CHANGE_TABLE, HELD_FILE, HISTORY_TABLE, LINKS_FILE,
+        PARCEL_TABLE, PROJECTION_FILE, RECORDED_FILE, REVIEW_HANDOFF_FILE, SNAPSHOT_FILE,
+        SNAPSHOT_TABLE, STEWARD_FOLD_FILE, SUMMARY_FILE, VALIDATE_FILE,
     },
     process_memory,
     vworld_parcel_editions::cadastral_sido,
@@ -127,9 +127,9 @@ fn judge(directory: &Path, parcel_head: i64) -> anyhow::Result<Judged> {
     let sido = shadow_sido();
     let stage = stage_in(directory)?;
     let parcels = at_head(&stage, contract(PARCEL_TABLE.as_str())?, parcel_head)?;
-    let bound = acceptance_gates::threshold(POLYGON_GATE, "non_polygon_share")?;
+    let bound = polygon_bound()?;
     let mut polygons = PolygonCounts::new();
-    let jibun = edition_evidence(&rows, &parcel_source, |edition, codes, lots| {
+    let read = edition_evidence(&rows, &parcel_source, |edition, codes, lots| {
         let codes = codes
             .iter()
             .filter(|code| sido.as_deref().is_none_or(|sido| code.starts_with(sido)))
@@ -145,7 +145,10 @@ fn judge(directory: &Path, parcel_head: i64) -> anyhow::Result<Judged> {
             &codes,
             lots,
         )
-    })?;
+    });
+    // The lane declares the gate's check, so every read reports its verdict, a refused one too.
+    report_polygons(&polygons, bound)?;
+    let jibun = read?;
     // Whole seconds, as the table records the instant.
     let now = DateTime::from_timestamp(Utc::now().timestamp(), 0).unwrap_or_else(Utc::now);
     let inputs = ValidateInputs {
