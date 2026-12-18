@@ -34,6 +34,7 @@ use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 const LANE_SAMPLE: u64 = 4_000;
 /// Keys the live hostname is asked for: the rest of the sample is held to the packs alone.
 const LIVE_SAMPLE: usize = 200;
+// acceptance-gates: not a bound, how many differing keys the report names.
 const MAX_DIFFERING: usize = 20;
 
 /// Runs the check.
