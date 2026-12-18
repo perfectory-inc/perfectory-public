@@ -10,7 +10,7 @@ import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 PROGRAM = PLATFORM / "orchestration" / "dagster" / "matching" / "train_masked_lots.py"
-CONTRACT = PLATFORM / "infra" / "lakehouse" / "contracts" / "rt-molit-real-transaction.contract.json"
+CONTRACT = PLATFORM / "datasets/sources/rt-molit/rt-molit-real-transaction.contract.json"
 spec = importlib.util.spec_from_file_location("train_masked_lots", PROGRAM)
 train = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(train)

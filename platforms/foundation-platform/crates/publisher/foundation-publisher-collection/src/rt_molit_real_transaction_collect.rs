@@ -52,9 +52,9 @@ use crate::rt_molit_real_transaction_export_ingest::{
     RtMolitExportIngestInput, RtMolitRefusal,
 };
 
-/// `infra/lakehouse/contracts/rt-molit-real-transaction.contract.json`, as compiled in.
+/// `datasets/sources/rt-molit/rt-molit-real-transaction.contract.json`, as compiled in.
 pub const CONTRACT_JSON: &str =
-    include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
+    include_str!("../../../../datasets/sources/rt-molit/rt-molit-real-transaction.contract.json");
 const STATE_SCHEMA: &str = "foundation-platform.rt_molit_real_transaction_state.v1";
 const MANIFEST_SCHEMA: &str = "foundation-platform.rt_molit_real_transaction_collect.v1";
 const KST_HOURS: i64 = 9;

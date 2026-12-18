@@ -11,7 +11,7 @@
       "status": "partial",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/rt-molit-real-transaction.contract.json"
+        "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json"
       ],
       "endpoint_catalog_group": "real_transaction_bulk",
       "unmapped_status": "collected_only"

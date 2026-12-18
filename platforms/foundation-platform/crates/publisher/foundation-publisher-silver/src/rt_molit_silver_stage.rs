@@ -42,7 +42,7 @@ pub const REJECTED_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_REAL_TRANSACTION_REJECTED.table_name;
 use crate::silver_load_plan::PLAN_SCHEMA;
 const SOURCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
+    include_str!("../../../../datasets/sources/rt-molit/rt-molit-real-transaction.contract.json");
 const LOTS_SQL: &str = include_str!("rt_molit_silver_stage/lots.sql");
 const COLUMNS_SQL: &str = include_str!("rt_molit_silver_stage/columns.sql");
 const NAMES_SQL: &str = include_str!("rt_molit_silver_stage/names.sql");

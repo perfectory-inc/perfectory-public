@@ -2559,8 +2559,8 @@
         "handover": "none",
         "state": "table",
         "platform_files": {
-          "SOURCE_CONTRACT": "infra/lakehouse/contracts/rt-molit-real-transaction.contract.json",
-          "API_CONTRACT": "infra/lakehouse/contracts/data-go-kr-rtms.contract.json"
+          "SOURCE_CONTRACT": "datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
+          "API_CONTRACT": "datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json"
         },
         "secrets": [],
         "environment": {},
@@ -2596,7 +2596,7 @@
       "data_go_kr_rtms_collect": {
         "role": "collect-data-go-kr-rtms",
         "command": "collect-data-go-kr-rtms",
-        "beat": "data-go-kr-rtms.contract.json#/beat",
+        "beat": "@datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json#/beat",
         "size": "medium",
         "handover": "none",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
