@@ -32,7 +32,7 @@ async fn pool() -> PgPool {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 #[allow(clippy::too_many_lines)]
 async fn bronze_ingest_round_trip_preserves_source_run_object_batch_and_schema_profile() {
     let pool = pool().await;
@@ -188,7 +188,7 @@ async fn bronze_ingest_round_trip_preserves_source_run_object_batch_and_schema_p
 // instead of a stale key (the bulk path uploads before this upsert). Otherwise the freshly
 // uploaded object is orphaned and the row references the original.
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn bronze_dedupe_conflict_adopts_latest_object_key_and_run() {
     let pool = pool().await;
     let repo = PgBronzeIngestRepository::new(pool.clone());
@@ -265,7 +265,7 @@ async fn bronze_dedupe_conflict_adopts_latest_object_key_and_run() {
 // onto the existing physical object row instead of creating a second catalog row pointing at the same
 // R2 object.
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn bronze_object_key_conflict_adopts_latest_identity_without_duplicate_row() {
     let pool = pool().await;
     let uow = PgBronzeIngestUnitOfWork::new(pool.clone());
@@ -362,7 +362,7 @@ async fn insert_month_candidate(
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn latest_complete_month_is_atomic_bounded_and_never_ordered_by_collection_time() {
     let pool = pool().await;
     let repo = PgBronzeIngestRepository::new(pool.clone());

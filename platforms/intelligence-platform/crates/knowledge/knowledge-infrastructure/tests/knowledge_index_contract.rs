@@ -21,7 +21,7 @@ async fn memory_index_satisfies_the_index_contract() {
 /// 이 테스트가 실패하면 형태소 분석이 없는 것이고, 그 상태로 고시 코퍼스를 넣으면
 /// 관은 뚫렸는데 물이 안 흐른다.
 #[tokio::test]
-#[ignore = "requires the Intelligence Postgres integration lane"]
+#[ignore = "live:postgres: requires the Intelligence Postgres integration lane"]
 async fn postgres_index_matches_a_noun_that_carries_a_josa() {
     let index = pg_index().await;
     let scope = TenantScope::new(SCAFFOLD_TENANT_ID, "product-josa");
@@ -67,7 +67,7 @@ async fn postgres_index_matches_a_noun_that_carries_a_josa() {
 }
 
 #[tokio::test]
-#[ignore = "requires the Intelligence Postgres integration lane"]
+#[ignore = "live:postgres: requires the Intelligence Postgres integration lane"]
 async fn postgres_index_satisfies_the_index_contract() {
     let index = pg_index().await;
     index
@@ -78,7 +78,7 @@ async fn postgres_index_satisfies_the_index_contract() {
 }
 
 #[tokio::test]
-#[ignore = "requires the Intelligence Postgres integration lane"]
+#[ignore = "live:postgres: requires the Intelligence Postgres integration lane"]
 async fn postgres_index_ranks_the_denser_chunk_first() {
     let index = pg_index().await;
     let scope = TenantScope::new(SCAFFOLD_TENANT_ID, "product-rank");
@@ -120,7 +120,7 @@ async fn postgres_index_ranks_the_denser_chunk_first() {
 ///
 /// 형태소 하나만 쓰면 `josa-heavy`가 이긴다. 셋을 합치면 `consensus`가 이긴다.
 #[tokio::test]
-#[ignore = "requires the Intelligence Postgres integration lane"]
+#[ignore = "live:postgres: requires the Intelligence Postgres integration lane"]
 async fn postgres_index_lets_consensus_across_signals_win() {
     let index = pg_index().await;
     let scope = TenantScope::new(SCAFFOLD_TENANT_ID, "product-fusion");
@@ -168,7 +168,7 @@ async fn postgres_index_lets_consensus_across_signals_win() {
 /// `short-notice`는 한 절뿐이라 밀려난다. 사용자는 "건폐율"을 물었는데 같은 고시의 다섯
 /// 조각만 보게 된다 — 순위는 조각 하나하나만 보지 결과 묶음 전체를 보지 않기 때문이다.
 #[tokio::test]
-#[ignore = "requires the Intelligence Postgres integration lane"]
+#[ignore = "live:postgres: requires the Intelligence Postgres integration lane"]
 async fn postgres_index_caps_how_much_one_source_can_fill() {
     let index = pg_index().await;
     let scope = TenantScope::new(SCAFFOLD_TENANT_ID, "product-diversity");
@@ -218,7 +218,7 @@ async fn postgres_index_caps_how_much_one_source_can_fill() {
 
 /// 매치된 조각의 앞뒤 문맥이 함께 온다. 청킹이 잘라 버린 전제와 단서를 되돌리는 자리다.
 #[tokio::test]
-#[ignore = "requires the Intelligence Postgres integration lane"]
+#[ignore = "live:postgres: requires the Intelligence Postgres integration lane"]
 async fn postgres_index_returns_neighbouring_context() {
     let index = pg_index().await;
     let scope = TenantScope::new(SCAFFOLD_TENANT_ID, "product-context");

@@ -24,7 +24,7 @@ static MIGRATOR: Migrator = sqlx::migrate!("../../../migrations");
 type TestResult = Result<(), Box<dyn Error>>;
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with role and database creation privileges"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with role and database creation privileges"]
 async fn api_role_assigns_atomically_without_staff_update_privilege() -> TestResult {
     let base_url = env::var("IDENTITY_ROLE_GRANT_TEST_DATABASE_URL")?;
     let suffix = Uuid::new_v4().simple().to_string();

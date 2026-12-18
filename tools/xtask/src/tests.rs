@@ -341,11 +341,7 @@ fn an_affected_selection_narrows_clippy_and_the_tests() {
             command
         })
         .collect();
-    let expected: Vec<Vec<String>> = verify_test_commands(foundation)
-        .into_iter()
-        .map(|command| names(&command))
-        .collect();
-    assert_eq!(full, expected);
+    assert_eq!(full, verify_test_commands(foundation));
 }
 
 /// A feature-gated package keeps its own default-features stage under a selection, so its
@@ -617,6 +613,13 @@ fn a_failure_log_keeps_every_failure_not_only_the_first() {
     );
 }
 
+/// The targets the tree gives a lane (`coverage::lane_targets`), refusing a tree with problems.
+fn targets_of(area: &Area, lane: &LiveLane) -> Vec<LaneTarget> {
+    let (targets, problems) = coverage::lane_targets(&repo_root(), area, lane.name);
+    assert!(problems.is_empty(), "{problems:#?}");
+    targets
+}
+
 /// A lane must run exactly the targets it declares — never a workspace sweep.
 ///
 /// `--workspace ... -- --ignored` is what used to drag R2/lakehouse
@@ -638,8 +641,10 @@ fn live_lane_runs_only_its_declared_targets_and_never_sweeps_the_workspace() {
     // test owns only the shape of the command.
     assert!(!lane.required_env.is_empty());
 
-    let commands = lane_commands(lane);
-    assert_eq!(commands.len(), lane.targets.len());
+    let targets = targets_of(area, lane);
+    let commands = lane_commands(lane, &targets);
+    assert!(!targets.is_empty(), "the r2 lane found no target");
+    assert_eq!(commands.len(), targets.len());
     for command in &commands {
         assert!(command.iter().any(|arg| arg == "--locked"));
         assert!(command.iter().any(|arg| arg == "--ignored"));
@@ -659,7 +664,7 @@ fn every_live_lane_runs_as_one_serial_cargo_test_process() {
     let mut checked = 0;
     for area in AREAS {
         for lane in area.live_lanes {
-            for command in lane_commands(lane) {
+            for command in lane_commands(lane, &targets_of(area, lane)) {
                 assert_eq!(
                     command[0], "test",
                     "{} lane {}: {command:?}",
@@ -704,8 +709,10 @@ fn feature_gated_lane_compiles_its_suite_and_never_filters_on_ignored() {
         .find(|lane| lane.name == "postgres")
         .expect("gongzzang must declare a postgres live lane");
 
-    let commands = lane_commands(lane);
-    assert_eq!(commands.len(), lane.targets.len());
+    let targets = targets_of(area, lane);
+    let commands = lane_commands(lane, &targets);
+    assert!(!targets.is_empty(), "the gongzzang lane found no target");
+    assert_eq!(commands.len(), targets.len());
     for command in &commands {
         assert!(
             command
@@ -729,7 +736,7 @@ fn feature_gated_lane_compiles_its_suite_and_never_filters_on_ignored() {
 fn ignore_gated_lane_keeps_ignored_and_enables_no_feature() {
     for area in AREAS.iter().filter(|area| area.slug != "gongzzang") {
         for lane in area.live_lanes {
-            for command in lane_commands(lane) {
+            for command in lane_commands(lane, &targets_of(area, lane)) {
                 assert!(
                     command.iter().any(|arg| arg == "--ignored"),
                     "{}/{} is #[ignore]-gated: {command:?}",
@@ -797,15 +804,15 @@ fn a_feature_gated_suite_is_excluded_from_the_backendless_default_run() {
     assert_eq!(
         verify_test_commands(gongzzang),
         vec![
-            vec![
+            names(&[
                 "test",
                 "--locked",
                 "--workspace",
                 "--all-features",
                 "--exclude",
                 "gongzzang-persistence"
-            ],
-            vec!["test", "--locked", "-p", "gongzzang-persistence"],
+            ]),
+            names(&["test", "--locked", "-p", "gongzzang-persistence"]),
         ],
         "stage one keeps --all-features off the live package; stage two runs \
              that package with its backend-free defaults"
@@ -815,7 +822,12 @@ fn a_feature_gated_suite_is_excluded_from_the_backendless_default_run() {
         let area = AREAS.iter().find(|area| area.slug == slug).unwrap();
         assert_eq!(
             verify_test_commands(area),
-            vec![vec!["test", "--locked", "--workspace", "--all-features"]],
+            vec![names(&[
+                "test",
+                "--locked",
+                "--workspace",
+                "--all-features"
+            ])],
             "{slug} gates with #[ignore], which --all-features cannot switch on"
         );
     }
@@ -921,9 +933,9 @@ fn executed_test_count_reads_what_libtest_actually_ran() {
 /// that silently stops matching. The lane's own report is what closes it.
 #[test]
 fn a_lane_target_that_executed_nothing_is_a_failure_not_a_pass() {
-    let target = LaneTarget::Test {
-        package: "gongzzang-persistence",
-        test: "user_integration",
+    let target = LaneTarget {
+        package: "gongzzang-persistence".to_owned(),
+        test: "user_integration".to_owned(),
     };
     let zero = "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
 

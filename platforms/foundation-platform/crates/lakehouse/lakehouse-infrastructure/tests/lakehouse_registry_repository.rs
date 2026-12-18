@@ -36,7 +36,7 @@ async fn lock_registry_tests(pool: &PgPool) -> Result<Transaction<'_, Postgres>,
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn registers_namespace_asset_and_active_version() -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;
     let _lock_tx = lock_registry_tests(&pool).await?;
@@ -116,7 +116,7 @@ async fn registers_namespace_asset_and_active_version() -> Result<(), Box<dyn st
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn records_gongzzang_media_object_set_artifact() -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;
     let _lock_tx = lock_registry_tests(&pool).await?;
@@ -190,7 +190,7 @@ async fn records_gongzzang_media_object_set_artifact() -> Result<(), Box<dyn std
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn artifact_retry_is_idempotent_and_checksum_conflict_fails_loud(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;

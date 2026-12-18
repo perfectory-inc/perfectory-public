@@ -16,7 +16,7 @@ const SMOKE_TABLE_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_SMOKE_TABLE";
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[tokio::test]
-#[ignore = "requires live Iceberg REST/R2 Data Catalog credentials; read-only snapshot lookup"]
+#[ignore = "live:lakehouse: requires live Iceberg REST/R2 Data Catalog credentials; read-only snapshot lookup"]
 async fn lakehouse_live_smoke_reads_current_snapshot_for_configured_table() -> TestResult {
     // Ignored by default: reaching this line means the lakehouse lane was asked
     // for, so a missing opt-in is a provisioning error rather than a reason to

@@ -47,7 +47,7 @@ impl TestDatabase {
 /// contract test into a no-op that still reports success — this helper used to
 /// swallow the connection error without printing anything at all.
 #[tokio::test]
-#[ignore = "requires a migrated Foundation PostgreSQL database"]
+#[ignore = "live:postgres: requires a migrated Foundation PostgreSQL database"]
 async fn runtime_manifest_cas_switches_one_complete_unit() {
     let database = TestDatabase::create("runtime_manifest_switch").await;
     let pool = database.pool.clone();
@@ -90,7 +90,7 @@ async fn runtime_manifest_cas_switches_one_complete_unit() {
 }
 
 #[tokio::test]
-#[ignore = "requires a migrated Foundation PostgreSQL database"]
+#[ignore = "live:postgres: requires a migrated Foundation PostgreSQL database"]
 async fn runtime_manifest_cas_rejects_stale_writer_without_switching_pointer() {
     let database = TestDatabase::create("runtime_manifest_stale").await;
     let pool = database.pool.clone();
@@ -131,7 +131,7 @@ async fn runtime_manifest_cas_rejects_stale_writer_without_switching_pointer() {
 /// Before this gate existed both of these promoted cleanly, and Martin then served zero features out
 /// of a unit the runtime manifest advertised as live.
 #[tokio::test]
-#[ignore = "requires a migrated Foundation PostgreSQL database"]
+#[ignore = "live:postgres: requires a migrated Foundation PostgreSQL database"]
 async fn a_dynamic_release_without_a_matching_succeeded_projection_load_cannot_be_promoted() {
     // Only one of the gate's conditions is still reachable by editing the load in place, and that is
     // the point of `20260731000002`. A load now names its unit by foreign key and its
@@ -224,7 +224,7 @@ async fn a_dynamic_release_without_a_matching_succeeded_projection_load_cannot_b
 /// canonical_iceberg_snapshot_id)` is a foreign key into `catalog.publication_revision`, so a load
 /// naming another unit's revision cannot be written at all — the gate never has to notice it.
 #[tokio::test]
-#[ignore = "requires a migrated Foundation PostgreSQL database"]
+#[ignore = "live:postgres: requires a migrated Foundation PostgreSQL database"]
 async fn a_load_cannot_be_written_for_another_units_revision() {
     let database = TestDatabase::create("runtime_manifest_foreign_revision").await;
     let pool = database.pool.clone();
@@ -477,7 +477,7 @@ impl Fixture {
 /// call into the Rust crate. This is what keeps the two statements from drifting: it reads the
 /// function body actually installed in the database, not a file, so it also proves the migration ran.
 #[tokio::test]
-#[ignore = "requires a migrated Foundation PostgreSQL database"]
+#[ignore = "live:postgres: requires a migrated Foundation PostgreSQL database"]
 async fn the_promotion_gate_and_the_domain_agree_on_the_release_object_root() {
     let database = TestDatabase::create("runtime_manifest_contract_root").await;
     let pool = database.pool.clone();
@@ -510,7 +510,7 @@ async fn the_promotion_gate_and_the_domain_agree_on_the_release_object_root() {
 /// inserted at all — a real blocker for the static promotion path, tracked separately. It is not this
 /// test's subject: reusing the active revision fails at the insert and never reaches the gate.
 #[tokio::test]
-#[ignore = "requires a migrated Foundation PostgreSQL database"]
+#[ignore = "live:postgres: requires a migrated Foundation PostgreSQL database"]
 async fn a_static_release_at_a_foreign_object_prefix_cannot_be_promoted() {
     let database = TestDatabase::create("runtime_manifest_foreign_prefix").await;
     let pool = database.pool.clone();
@@ -675,7 +675,7 @@ async fn a_static_release_at_a_foreign_object_prefix_cannot_be_promoted() {
 /// assertion order matters — the insert is the part that used to be impossible, so a failure there is
 /// a regression of the uniqueness key rather than of the gate.
 #[tokio::test]
-#[ignore = "requires a migrated Foundation PostgreSQL database"]
+#[ignore = "live:postgres: requires a migrated Foundation PostgreSQL database"]
 async fn a_static_release_can_replace_the_dynamic_release_of_the_same_revision() {
     let database = TestDatabase::create("runtime_manifest_static_replace").await;
     let pool = database.pool.clone();

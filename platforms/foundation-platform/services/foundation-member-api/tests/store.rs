@@ -102,7 +102,7 @@ async fn hold(
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
     run_in_disposable_database("member_reads", |pool| async move {
         MIGRATOR.run(&pool).await?;

@@ -370,7 +370,7 @@ write_oom_fixture 100 named
 expect_fail "a critical service whose oom_score_adj is not its class's"
 
 # The instance drop-ins (root ADR-0574 §8): unit_memory.py's unit tests,
-# inline so that no Python test file lives outside a declared suite (live-lane-completeness).
+# inline so that no Python test file lives outside a declared suite (xtask coverage).
 python3 -I - "$root/scripts/ci" <<'PY' || { echo "FAIL $name: unit_memory.py unit tests" >&2; exit 1; }
 from __future__ import annotations
 

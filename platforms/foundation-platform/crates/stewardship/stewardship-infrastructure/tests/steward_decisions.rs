@@ -87,7 +87,7 @@ fn decide(item_id: Uuid, etag: &str, decider: Uuid, key: &str, outcome: Outcome)
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_claimed_item_is_decided_once_and_a_retry_replays() -> TestResult {
     run_in_disposable_database("steward_decide", |pool| async move {
         migrate(&pool).await?;
@@ -173,7 +173,7 @@ async fn a_claimed_item_is_decided_once_and_a_retry_replays() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn stale_evidence_and_a_taken_predecessor_are_refused() -> TestResult {
     run_in_disposable_database("steward_refusals", |pool| async move {
         migrate(&pool).await?;
@@ -212,7 +212,7 @@ async fn stale_evidence_and_a_taken_predecessor_are_refused() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult {
     run_in_disposable_database("steward_four_eyes", |pool| async move {
         migrate(&pool).await?;
@@ -249,7 +249,7 @@ async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult 
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn decisions_cannot_be_rewritten_and_claims_expire() -> TestResult {
     run_in_disposable_database("steward_append_only", |pool| async move {
         migrate(&pool).await?;
@@ -304,7 +304,7 @@ fn handoff_text(at: &str, subjects: &[(u128, &str)]) -> String {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult {
     use stewardship_domain::handoff::parse_handoff;
 
@@ -372,7 +372,7 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestResult {
     run_in_disposable_database("steward_fold", |pool| async move {
         migrate(&pool).await?;
@@ -472,7 +472,7 @@ fn pair(
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pairing_run(
 ) -> TestResult {
     use stewardship_domain::handoff::parse_handoff;
@@ -583,7 +583,7 @@ fn place_reference_handoff() -> String {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn place_references_load_beside_the_other_kinds_and_take_only_notes() -> TestResult {
     use stewardship_domain::handoff::parse_handoff;
     use stewardship_domain::ItemKind;

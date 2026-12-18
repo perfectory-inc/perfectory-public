@@ -97,7 +97,7 @@ async fn pg_state() -> Arc<PostgresWorkflowState> {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[ignore = "requires the Intelligence Postgres integration lane"]
+#[ignore = "live:postgres: requires the Intelligence Postgres integration lane"]
 async fn postgres_adapter_passes_outbox_contract() {
     // Both Postgres tests intentionally truncate the same dedicated test
     // tables. Serialize them so the default parallel harness cannot erase a
@@ -126,7 +126,7 @@ async fn postgres_adapter_passes_outbox_contract() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[ignore = "requires the Intelligence Postgres integration lane"]
+#[ignore = "live:postgres: requires the Intelligence Postgres integration lane"]
 async fn postgres_adapter_audit_port_appends_event() {
     let _guard = postgres_test_mutex().lock().await;
 

@@ -22,7 +22,7 @@ async fn pool() -> PgPool {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn repository_reads_industrial_complex_ssot_subresources() {
     let pool = pool().await;
     let repo = PgCatalogRepository::new(pool.clone());

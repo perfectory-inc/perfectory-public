@@ -75,7 +75,7 @@ const FIXED_ROWS: &str = "
 /// A change to `audit.canon` or `audit.rows_sha256` that would make witnessed digests unverifiable
 /// fails here.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn the_hash_of_fixed_rows_is_fixed() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let row = sqlx::query(&format!(
@@ -112,7 +112,7 @@ async fn the_hash_of_fixed_rows_is_fixed() -> Result<(), sqlx::Error> {
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn an_operator_ledger_row_is_an_audit_row_in_the_same_transaction() -> Result<(), sqlx::Error>
 {
     let pool = pool().await?;
@@ -142,7 +142,7 @@ async fn an_operator_ledger_row_is_an_audit_row_in_the_same_transaction() -> Res
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_rolled_back_change_leaves_no_row() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -154,7 +154,7 @@ async fn a_rolled_back_change_leaves_no_row() -> Result<(), sqlx::Error> {
 
 /// No writer lock: a writer whose transaction is still open does not hold back another.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn an_open_writer_does_not_hold_back_another() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let mut open = pool.begin().await?;
@@ -203,7 +203,7 @@ async fn between(
 /// holds back only its own row: a row committed after that transaction began is in this range, and
 /// the open one arrives in the next range once it commits — never in one already made.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_long_transaction_holds_back_only_its_own_rows() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let start = snapshot(&pool).await?;
@@ -236,7 +236,7 @@ async fn a_long_transaction_holds_back_only_its_own_rows() -> Result<(), sqlx::E
 /// `txid` is the top-level transaction's id even inside a savepoint, so the row is covered when its
 /// transaction commits.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_row_written_in_a_savepoint_is_covered_with_its_transaction() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let start = snapshot(&pool).await?;
@@ -264,7 +264,7 @@ async fn a_row_written_in_a_savepoint_is_covered_with_its_transaction() -> Resul
 
 /// The range hash is the rows' hash over exactly the rows between the two snapshots.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn the_range_hash_is_the_hash_of_the_rows_between() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let start = snapshot(&pool).await?;
@@ -345,7 +345,7 @@ async fn digest_refused(
 /// number, a wrong count, a wrong own hash, a snapshot that sees transactions not yet ended, and a
 /// missing link to the digest before are each refused; the true next digest is accepted.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_digest_follows_the_one_before_and_matches_its_rows() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -364,7 +364,7 @@ async fn a_digest_follows_the_one_before_and_matches_its_rows() -> Result<(), sq
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn concurrent_changes_are_all_recorded_once() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let mut writers = Vec::new();
@@ -401,7 +401,7 @@ async fn concurrent_changes_are_all_recorded_once() -> Result<(), sqlx::Error> {
 
 /// The lock's READ COMMITTED rule is gone with the lock.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_repeatable_read_transaction_may_append() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -413,7 +413,7 @@ async fn a_repeatable_read_transaction_may_append() -> Result<(), sqlx::Error> {
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn the_record_is_never_rewritten_and_a_role_writes_only_its_own_sources(
 ) -> Result<(), sqlx::Error> {
     let pool = pool().await?;
@@ -466,7 +466,7 @@ async fn export_after(
 /// open at one export is in the next export from that cursor once it commits — never skipped
 /// because a later row was seen first — and an export from the newest cursor gives nothing again.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn an_export_cursor_misses_no_row_committed_late() -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;
     let store = catalog_infrastructure::PgAuditEventStore::new(pool.clone());

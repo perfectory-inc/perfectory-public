@@ -40,7 +40,7 @@ async fn fallback(pool: &PgPool) -> TestResult<(Option<Uuid>, Option<Uuid>)> {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lakehouse_bake_serves_a_new_revision_and_leaves_no_fallback() -> TestResult {
     run_in_disposable_database("tile_lakehouse_bake", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -136,7 +136,7 @@ async fn a_lakehouse_bake_serves_a_new_revision_and_leaves_no_fallback() -> Test
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lakehouse_bake_refuses_the_same_snapshot_a_stale_input_and_a_dynamic_input() -> TestResult
 {
     run_in_disposable_database("tile_lakehouse_bake_refusals", |pool| async move {
@@ -176,7 +176,7 @@ async fn a_lakehouse_bake_refuses_the_same_snapshot_a_stale_input_and_a_dynamic_
 /// contract changed (#1210), and the ledger refused it as "already served" twice. A recipe the
 /// input was not baked with is a new release of the same snapshot; the same recipe is not.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lakehouse_bake_rebakes_the_served_snapshot_only_under_a_new_recipe() -> TestResult {
     run_in_disposable_database("tile_lakehouse_bake_recipe", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -274,7 +274,7 @@ async fn a_lakehouse_bake_rebakes_the_served_snapshot_only_under_a_new_recipe() 
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn direct_sql_cannot_rebind_a_lakehouse_bake_to_another_source_or_change_its_inputs(
 ) -> TestResult {
     run_in_disposable_database("tile_lakehouse_bake_schema", |pool| async move {
@@ -360,7 +360,7 @@ fn silver_bake_command(
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> TestResult {
     run_in_disposable_database("tile_lakehouse_bake_silver", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -442,7 +442,7 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_silver_bake_without_its_record_or_over_the_inputs_source_is_refused() -> TestResult {
     run_in_disposable_database("tile_lakehouse_bake_silver_refusals", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -548,7 +548,7 @@ async fn a_silver_bake_without_its_record_or_over_the_inputs_source_is_refused()
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_parcels_bake_without_a_silver_snapshot_does_not_start() -> TestResult {
     run_in_disposable_database(
         "tile_lakehouse_bake_parcels_needs_silver",

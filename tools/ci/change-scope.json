@@ -772,25 +772,6 @@
         ]
       },
       {
-        "name": "live-lane-completeness-self-test",
-        "paths": [
-          "tools/xtask/**",
-          "scripts/catalog/**"
-        ]
-      },
-      {
-        "name": "live-lane-completeness",
-        "paths": [
-          "tools/xtask/**",
-          "platforms/**",
-          "products/**",
-          "consoles/**",
-          "tools/**",
-          "scripts/**",
-          ".github/workflows/**"
-        ]
-      },
-      {
         "name": "build-coupling-baseline-self-test",
         "paths": []
       },

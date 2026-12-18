@@ -98,7 +98,7 @@ const MAX_REPAIR_HAUSDORFF_DISTANCE_M: f64 = 0.000_001;
 const MAX_REPAIR_AREA_CHANGE_RATIO: f64 = 0.000_000_001;
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 #[allow(clippy::too_many_lines)]
 async fn a_publish_reprojects_into_one_load_and_stays_invisible_until_promotion() -> TestResult {
     let fixture = Fixture::create("complex_publish_once").await?;
@@ -223,7 +223,7 @@ async fn a_publish_reprojects_into_one_load_and_stays_invisible_until_promotion(
 /// never be reached through the command and an inert CHECK would look exactly like a working one.
 /// This inserts one directly, under the publisher capability, and requires the database to refuse.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_locally_minted_complex_id_is_refused_by_the_database() -> TestResult {
     let fixture = Fixture::create("complex_publish_v7").await?;
     let pool = fixture.pool().await?;
@@ -272,7 +272,7 @@ async fn a_locally_minted_complex_id_is_refused_by_the_database() -> TestResult 
 /// check would be indistinguishable from no check at all — the anchor is *resolved* from a key the
 /// export already carries, so a resolution that always found something would still look green.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_publish_naming_another_object_is_refused() -> TestResult {
     let fixture = Fixture::create("complex_publish_wrong_object").await?;
     let pool = fixture.pool().await?;
@@ -350,7 +350,7 @@ async fn a_publish_naming_another_object_is_refused() -> TestResult {
 /// The valid square beside it is the control: `geometry_repaired` has to be able to be false in the
 /// same load, or the column would be reporting the run rather than the row.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_self_touching_boundary_is_repaired_rather_than_dropped() -> TestResult {
     let fixture = Fixture::create("complex_publish_repair").await?;
     let pool = fixture.pool().await?;
@@ -427,7 +427,7 @@ async fn a_self_touching_boundary_is_repaired_rather_than_dropped() -> TestResul
 /// some unrelated reason; the second is the same command, the same file and the same database with
 /// one constraint dropped, so what changed is the only thing that can explain the difference.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_repair_that_changes_the_area_is_refused_by_the_tolerance() -> TestResult {
     let fixture = Fixture::create("complex_publish_bowtie").await?;
     let pool = fixture.pool().await?;
@@ -490,7 +490,7 @@ async fn a_repair_that_changes_the_area_is_refused_by_the_tolerance() -> TestRes
 /// of a polygon and a line. Relaxing the column type and publishing again shows the collection
 /// landing with both measurements reading zero.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_repair_that_is_not_polygonal_is_refused_by_the_column_type() -> TestResult {
     let fixture = Fixture::create("complex_publish_collection").await?;
     let pool = fixture.pool().await?;
@@ -558,7 +558,7 @@ async fn a_repair_that_is_not_polygonal_is_refused_by_the_column_type() -> TestR
 /// The accepted row sits **on** both bounds. Without it the refusals below would also hold for a
 /// constraint that refuses everything.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn the_repair_tolerances_are_where_the_migration_says_they_are() -> TestResult {
     let fixture = Fixture::create("complex_publish_tolerance").await?;
     let pool = fixture.pool().await?;
@@ -649,7 +649,7 @@ async fn the_repair_tolerances_are_where_the_migration_says_they_are() -> TestRe
 
 /// A re-publish is a second load, not an edit of the first.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn republishing_opens_a_second_load_and_leaves_the_first_untouched() -> TestResult {
     let fixture = Fixture::create("complex_publish_twice").await?;
     let pool = fixture.pool().await?;
@@ -689,7 +689,7 @@ async fn republishing_opens_a_second_load_and_leaves_the_first_untouched() -> Te
 
 /// The projection is append-only to everyone who is not holding the publisher capability.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_caller_without_the_publisher_capability_cannot_edit_a_published_row() -> TestResult {
     let fixture = Fixture::create("complex_publish_append_only").await?;
     let pool = fixture.pool().await?;

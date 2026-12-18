@@ -151,7 +151,7 @@ fn live_r2_smoke_enabled(value: Option<&str>) -> bool {
 }
 
 #[tokio::test]
-#[ignore = "requires Cloudflare R2 credentials and writes a temporary smoke object"]
+#[ignore = "live:r2: requires Cloudflare R2 credentials and writes a temporary smoke object"]
 async fn r2_smoke_round_trip_writes_reads_and_deletes_a_dedicated_object() -> TestResult {
     // Ignored by default, so reaching this line means a harness asked for the
     // R2 lane. Returning `Ok(())` here reported a pass for a smoke that never
@@ -182,7 +182,7 @@ async fn r2_smoke_round_trip_writes_reads_and_deletes_a_dedicated_object() -> Te
 }
 
 #[tokio::test]
-#[ignore = "requires Cloudflare R2 credentials and performs a read-only ListObjectsV2 call"]
+#[ignore = "live:r2: requires Cloudflare R2 credentials and performs a read-only ListObjectsV2 call"]
 async fn r2_inventory_lists_root_prefix_without_mutating_objects() -> TestResult {
     let opt_in = std::env::var(LIVE_R2_INVENTORY_ENV).unwrap_or_default();
     assert!(

@@ -8,7 +8,7 @@ use publication::{prepare_stage, promote};
 use sqlx::Executor;
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL with CREATE DATABASE; cargo xtask integration foundation"]
+#[ignore = "live:postgres: requires PostgreSQL with CREATE DATABASE; cargo xtask integration foundation"]
 async fn reference_date_migration_applies_after_the_complete_migration_chain(
 ) -> foundation_disposable_database::TestResult {
     foundation_disposable_database::run_in_disposable_database(
@@ -30,7 +30,7 @@ async fn reference_date_migration_applies_after_the_complete_migration_chain(
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL with CREATE DATABASE; cargo xtask integration foundation"]
+#[ignore = "live:postgres: requires PostgreSQL with CREATE DATABASE; cargo xtask integration foundation"]
 async fn projection_preserves_reference_dates_batches_and_legacy_rows(
 ) -> foundation_disposable_database::TestResult {
     foundation_disposable_database::run_in_disposable_database("unit_price", |pool| async move {

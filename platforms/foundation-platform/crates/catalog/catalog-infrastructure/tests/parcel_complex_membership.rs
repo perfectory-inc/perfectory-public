@@ -176,7 +176,7 @@ impl Fixture {
 /// refusal: the only difference the database can be reacting to is that one parcel would be in two
 /// complexes over one instant.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_parcel_belongs_to_at_most_one_complex_at_a_time() -> TestResult {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -236,7 +236,7 @@ async fn a_parcel_belongs_to_at_most_one_complex_at_a_time() -> TestResult {
 /// This is also the shape ADR-0020 §Decision 4 requires of every fact: the earlier membership is
 /// still there afterwards. Nothing was overwritten.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_parcel_can_change_complex_across_disjoint_intervals() -> TestResult {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -313,7 +313,7 @@ async fn a_parcel_can_change_complex_across_disjoint_intervals() -> TestResult {
 /// until ADR-0020, and a vocabulary that quietly still accepts it would leave the rule in prose
 /// only.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_membership_outside_the_vocabulary_is_refused() -> TestResult {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -366,7 +366,7 @@ async fn a_membership_outside_the_vocabulary_is_refused() -> TestResult {
 /// The same capability boundary `20260727000001` put on the other temporal fact tables. Asserted
 /// because a trigger function that exists but was never attached to this table is silent.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn membership_history_is_append_only() -> TestResult {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -417,7 +417,7 @@ async fn membership_history_is_append_only() -> TestResult {
 /// could name one revision and cite another's snapshot, and the lineage would read as evidence
 /// while pointing at two different things.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_membership_snapshot_must_match_its_revision() -> TestResult {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -479,7 +479,7 @@ async fn a_membership_snapshot_must_match_its_revision() -> TestResult {
 /// the database accepts. While the column was NOT NULL it was not, and most of the country is that
 /// row.
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_parcel_carries_no_complex_and_may_belong_to_none() -> TestResult {
     let pool = pool().await?;
 
@@ -554,7 +554,7 @@ fn migrations_up_to(last_version: i64) -> Migrator {
 /// source record invented for the occasion would each leave a row that a mere existence check
 /// accepts.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_pre_existing_parcel_is_backfilled_with_its_membership() -> TestResult {
     run_in_disposable_database("parcel_complex_backfill", |pool| async move {
         migrations_up_to(MEMBERSHIP_MIGRATION_VERSION - 1)
@@ -679,7 +679,7 @@ const CATALOG_COPY_DROP_MIGRATION_VERSION: i64 = 20_261_014_021_000;
 /// refusing would pass a migration that can never run, and one observed only passing would pass a
 /// gate that is not there.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_populated_catalog_copy_is_dropped_only_after_the_owner_approves() -> TestResult {
     run_in_disposable_database("catalog_copy_drop_gate", |pool| async move {
         migrations_up_to(CATALOG_COPY_DROP_MIGRATION_VERSION - 1)
@@ -764,7 +764,7 @@ async fn count(pool: &PgPool, relation: &str) -> TestResult<i64> {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_production_shaped_catalog_is_rekeyed_onto_the_derived_id() -> TestResult {
     run_in_disposable_database("complex_one_id", |pool| async move {
         migrations_up_to(ONE_ID_MIGRATION_VERSION - 1)
@@ -876,7 +876,7 @@ async fn a_production_shaped_catalog_is_rekeyed_onto_the_derived_id() -> TestRes
 /// A stored lakehouse id that is not the derivation stops the migration: choosing either value
 /// would hide that a producer derived differently.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lakehouse_id_that_is_not_the_derivation_stops_the_migration() -> TestResult {
     run_in_disposable_database("complex_one_id_refusal", |pool| async move {
         migrations_up_to(ONE_ID_MIGRATION_VERSION - 1)
@@ -904,7 +904,7 @@ const LAKEHOUSE_COLUMN_DROP_MIGRATION_VERSION: i64 = 20_261_016_090_000;
 /// an editorial child keyed on it) comes through the drop with every row, every id and the child
 /// intact, and without the column.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn dropping_the_lakehouse_column_keeps_every_complex_and_its_id() -> TestResult {
     run_in_disposable_database("complex_lakehouse_column_drop", |pool| async move {
         migrations_up_to(LAKEHOUSE_COLUMN_DROP_MIGRATION_VERSION - 1)

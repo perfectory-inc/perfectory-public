@@ -22,7 +22,7 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations")
 const GOLD_EVENT_TYPE: &str = "catalog.industrial_complex.gold_pointer.published.v1";
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn outbox_failure_rolls_back_pointer_source_files_and_event() -> TestResult {
     let suffix = Uuid::now_v7().simple().to_string();
     let label = format!("lakehouse_gold_atomicity_{}", &suffix[..12]);
@@ -52,7 +52,7 @@ async fn outbox_failure_rolls_back_pointer_source_files_and_event() -> TestResul
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn concurrent_publish_with_same_expectation_allows_exactly_one_winner() -> TestResult {
     let suffix = Uuid::now_v7().simple().to_string();
     let label = format!("lakehouse_gold_concurrency_{}", &suffix[..12]);

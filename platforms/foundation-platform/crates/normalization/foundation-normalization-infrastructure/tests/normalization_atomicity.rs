@@ -31,7 +31,7 @@ use support::{database_count_with_prefix, run_in_disposable_database, TestResult
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn panicking_atomicity_body_drops_fixture_and_trigger_database() -> TestResult {
     let suffix = Uuid::new_v4().simple().to_string();
     let label = format!("norm_panic_{}", &suffix[..12]);
@@ -58,7 +58,7 @@ async fn panicking_atomicity_body_drops_fixture_and_trigger_database() -> TestRe
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn review_update_failure_rolls_back_all_earlier_writes() -> TestResult {
     run_in_disposable_database("normalization_review_update", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -88,7 +88,7 @@ async fn review_update_failure_rolls_back_all_earlier_writes() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn review_does_not_publish_an_unapproved_outbox_event() -> TestResult {
     run_in_disposable_database("normalization_review_no_event", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -119,7 +119,7 @@ async fn review_does_not_publish_an_unapproved_outbox_event() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn apply_outbox_failure_rolls_back_all_earlier_writes() -> TestResult {
     run_in_disposable_database("normalization_apply_outbox", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -145,7 +145,7 @@ async fn apply_outbox_failure_rolls_back_all_earlier_writes() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn apply_ledger_insert_failure_rolls_back_catalog_and_normalization_state() -> TestResult {
     run_in_disposable_database("normalization_apply_ledger", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -167,7 +167,7 @@ async fn apply_ledger_insert_failure_rolls_back_catalog_and_normalization_state(
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn apply_status_update_failure_rolls_back_catalog_outbox_and_ledger() -> TestResult {
     run_in_disposable_database("normalization_apply_status", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -189,7 +189,7 @@ async fn apply_status_update_failure_rolls_back_catalog_outbox_and_ledger() -> T
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn rollback_outbox_failure_rolls_back_all_earlier_writes() -> TestResult {
     run_in_disposable_database("normalization_rollback_outbox", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -217,7 +217,7 @@ async fn rollback_outbox_failure_rolls_back_all_earlier_writes() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn rollback_ledger_insert_failure_rolls_back_catalog_and_normalization_state() -> TestResult {
     run_in_disposable_database("normalization_rollback_ledger", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -241,7 +241,7 @@ async fn rollback_ledger_insert_failure_rolls_back_catalog_and_normalization_sta
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn rollback_status_update_failure_rolls_back_catalog_outbox_and_ledger() -> TestResult {
     run_in_disposable_database("normalization_rollback_status", |pool| async move {
         MIGRATOR.run(&pool).await?;

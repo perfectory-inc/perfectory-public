@@ -67,7 +67,7 @@ impl EventBroadcaster for FailingBroadcaster {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn tick_publishes_pending_catalog_rows_and_marks_published_at() -> TestResult {
     let _guard = TEST_LOCK.lock().await;
     let pool = pool().await?;
@@ -109,7 +109,7 @@ async fn tick_publishes_pending_catalog_rows_and_marks_published_at() -> TestRes
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn tick_delivers_catalog_event_to_webhook_and_marks_published_at() -> TestResult {
     let _guard = TEST_LOCK.lock().await;
     let pool = pool().await?;
@@ -170,7 +170,7 @@ async fn tick_delivers_catalog_event_to_webhook_and_marks_published_at() -> Test
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn tick_increments_retry_count_when_broadcaster_fails() -> TestResult {
     let _guard = TEST_LOCK.lock().await;
     let pool = pool().await?;
@@ -214,7 +214,7 @@ async fn tick_increments_retry_count_when_broadcaster_fails() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn tick_persists_exhausted_catalog_event_to_quarantine() -> TestResult {
     let _guard = TEST_LOCK.lock().await;
     let pool = pool().await?;
@@ -272,7 +272,7 @@ async fn tick_persists_exhausted_catalog_event_to_quarantine() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn tick_skips_rows_that_already_hit_max_retries() -> TestResult {
     let _guard = TEST_LOCK.lock().await;
     let pool = pool().await?;

@@ -16,7 +16,7 @@ use super::*;
 /// The candidates are chosen one per axis of that disagreement, plus the length boundary on both
 /// sides of the limit.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_publication_unit_key_is_spelled_the_same_way_in_both_languages() -> TestResult {
     run_in_disposable_database("unit_key_spelling", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -106,7 +106,7 @@ fn admitted_values(constraint: &str, definition: &str) -> Vec<String> {
 /// thing that is genuinely this test's to know. That is what keeps registering a vocabulary down to
 /// one row, and what lets ADR-0019 require it of every new one.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> TestResult {
     run_in_disposable_database("database_vocabulary", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -188,7 +188,7 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
 /// offering the database every kind both with and without an outcome and asking which pairs it
 /// takes — which tests the constraint as installed rather than as parsed.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_command_answers_with_a_manifest_in_both_languages_or_in_neither() -> TestResult {
     run_in_disposable_database("manifest_outcome", |pool| async move {
         MIGRATOR.run(&pool).await?;

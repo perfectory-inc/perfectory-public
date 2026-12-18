@@ -52,7 +52,7 @@ const NEXT_VALID_FROM: &str = "2026-08-01T00:00:00Z";
 const TILES_URL_TEMPLATE: &str = "http://127.0.0.1:3112/admin/{z}/{x}/{y}";
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 #[allow(clippy::too_many_lines)]
 async fn a_publish_run_opens_one_load_and_closes_it_with_the_rows_it_wrote() -> TestResult {
     let fixture = Fixture::create("admin_publish_once").await?;
@@ -134,7 +134,7 @@ async fn a_publish_run_opens_one_load_and_closes_it_with_the_rows_it_wrote() -> 
 /// loads carry the same row count is what distinguishes the two shapes — a cumulative count would
 /// make the second one twice the first.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn republishing_a_revision_opens_a_second_load_that_counts_only_its_own_rows() -> TestResult {
     let fixture = Fixture::create("admin_publish_twice").await?;
     let pool = fixture.pool().await?;
@@ -185,7 +185,7 @@ async fn republishing_a_revision_opens_a_second_load_that_counts_only_its_own_ro
 /// The load is opened inside the same transaction as the geometry, so a rejection has to take the
 /// opened load with it. A `running` row surviving here would be an orphan no later run can close.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_publish_naming_an_unknown_revision_leaves_no_load_behind() -> TestResult {
     let fixture = Fixture::create("admin_publish_unknown").await?;
     let pool = fixture.pool().await?;
@@ -224,7 +224,7 @@ async fn a_publish_naming_an_unknown_revision_leaves_no_load_behind() -> TestRes
 /// the promotion is `DATABASE_URL` and its own inputs, and Martin only enters when the slice proof
 /// goes on to decode a tile.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_promotion_moves_the_pointer_to_the_load_its_release_names() -> TestResult {
     let fixture = Fixture::create("admin_promote_once").await?;
     let pool = fixture.pool().await?;
@@ -295,7 +295,7 @@ async fn a_promotion_moves_the_pointer_to_the_load_its_release_names() -> TestRe
 /// state the schema refuses ([ADR-0013](../../../../../docs/adr/0013-release-uniqueness-admits-both-source-kinds.md)).
 /// That is also the only way the `+ 1` branch is reachable at all.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_second_promotion_advances_the_serving_and_manifest_generations() -> TestResult {
     let fixture = Fixture::create("admin_promote_twice").await?;
     let pool = fixture.pool().await?;
@@ -333,7 +333,7 @@ async fn a_second_promotion_advances_the_serving_and_manifest_generations() -> T
 
 /// A promotion that expects a pointer other than the one in place must not move it.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn a_promotion_expecting_a_stale_pointer_is_refused() -> TestResult {
     let fixture = Fixture::create("admin_promote_stale").await?;
     let pool = fixture.pool().await?;
@@ -373,7 +373,7 @@ async fn a_promotion_expecting_a_stale_pointer_is_refused() -> TestResult {
 /// the serving view kept reading the first load's rows — the exact class of silent staleness the
 /// load ledger exists to prevent.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn reusing_a_release_id_for_a_different_load_is_refused() -> TestResult {
     let fixture = Fixture::create("admin_promote_reuse").await?;
     let pool = fixture.pool().await?;

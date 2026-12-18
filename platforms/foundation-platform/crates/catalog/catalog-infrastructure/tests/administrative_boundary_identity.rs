@@ -20,7 +20,7 @@ async fn pool() -> Result<PgPool, sqlx::Error> {
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn administrative_aliases_are_stable_and_merges_keep_their_predecessors(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;
@@ -206,7 +206,7 @@ async fn administrative_aliases_are_stable_and_merges_keep_their_predecessors(
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn administrative_geometry_projection_is_valid_and_append_only(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;

@@ -9,7 +9,7 @@ const DESTINATION: &str = "https://relocated.example.test/tiles";
 const ARTIFACT_SIZE: u64 = 321_987;
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing() -> TestResult {
     run_in_disposable_database("tile_readdress_publication", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -169,7 +169,7 @@ async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing()
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn readdress_refuses_wrong_input_unit_destination_and_changed_bytes() -> TestResult {
     run_in_disposable_database("tile_readdress_refusals", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -255,7 +255,7 @@ async fn readdress_refuses_wrong_input_unit_destination_and_changed_bytes() -> T
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() -> TestResult {
     run_in_disposable_database("tile_readdress_stale_revision", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -318,7 +318,7 @@ async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() ->
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn reactivating_the_same_release_cannot_replace_a_builds_captured_generation() -> TestResult {
     run_in_disposable_database("tile_readdress_reactivation", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -373,7 +373,7 @@ async fn reactivating_the_same_release_cannot_replace_a_builds_captured_generati
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_schema_preserves_bake_uniqueness_and_allows_multiple_readdress_destinations(
 ) -> TestResult {
     run_in_disposable_database("tile_readdress_uniqueness", |pool| async move {
@@ -398,7 +398,7 @@ async fn the_schema_preserves_bake_uniqueness_and_allows_multiple_readdress_dest
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_or_selection(
 ) -> TestResult {
     run_in_disposable_database("tile_readdress_schema_binding", |pool| async move {
@@ -501,7 +501,7 @@ async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_readdress_build_freezes_its_source_selection_and_destination_in_the_database(
 ) -> TestResult {
     run_in_disposable_database("tile_readdress_build_binding", |pool| async move {

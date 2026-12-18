@@ -131,7 +131,7 @@ G1의 특수한 경우이며 별도로 세는 이유는 판정 방법이 다르�
 **지표.** 어느 레인에서도 실행되지 않는 테스트 = **측정 필요** → 0
 
 **재측정.** [ADR-0011](../adr/0011-test-execution-set-completeness.md)의 실행 집합 수집기
-(`scripts/guard/live-lane-completeness.sh`)
+(`tools/xtask/src/coverage.rs`, `verify tooling` 이 CI 실행마다 부름)
 
 레인별 실행 수는 돌려야 나오는 수라 실행 로그가 소유한다. 전체가 0인지는 아직 재지 않았으므로
 **재지 않은 수를 목표에 적지 않기 위해 "측정 필요"로 남긴다.**

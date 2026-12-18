@@ -34,7 +34,7 @@ pub(crate) fn test_selections(
     else {
         return verify_test_commands(area)
             .into_iter()
-            .map(|command| (command.into_iter().map(str::to_owned).collect(), None))
+            .map(|command| (command, None))
             .collect();
     };
     let filterset = changed
@@ -47,7 +47,7 @@ pub(crate) fn test_selections(
     let packages = |gated_stage: bool| -> Vec<String> {
         affected
             .iter()
-            .filter(|package| gated.contains(&package.as_str()) == gated_stage)
+            .filter(|package| gated.contains(package) == gated_stage)
             .flat_map(|package| ["-p".to_owned(), package.clone()])
             .collect()
     };

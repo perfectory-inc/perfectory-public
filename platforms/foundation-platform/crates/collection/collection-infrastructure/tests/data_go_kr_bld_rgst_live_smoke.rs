@@ -12,7 +12,7 @@ const BJDONG_CD: &str = "10300";
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[tokio::test]
-#[ignore = "requires live data.go.kr service key; read-only building register lookup"]
+#[ignore = "live:data-go-kr: requires live data.go.kr service key; read-only building register lookup"]
 async fn data_go_kr_building_register_live_smoke_reads_json_envelope() -> TestResult {
     // Ignored by default: reaching this line means the data.go.kr lane was asked
     // for. The service-key check below was already fail-loud but unreachable,

@@ -11,7 +11,7 @@ use foundation_api::{METRICS_QUERIES, MIGRATOR};
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn every_metrics_query_runs_on_the_migrated_schema() -> TestResult {
     run_in_disposable_database("metrics_queries_schema", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -26,7 +26,7 @@ async fn every_metrics_query_runs_on_the_migrated_schema() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_incidents_column_is_refused() -> TestResult {
     run_in_disposable_database("metrics_queries_refuse", |pool| async move {
         MIGRATOR.run(&pool).await?;

@@ -43,7 +43,7 @@ sqlx migrate run --source migrations
 # Through the lane rather than a workspace sweep. `cargo test --workspace --features integration`
 # was a second, private definition of "the gongzzang integration suite": it re-ran every unit test
 # `gongzzang-ci.yml` had already run, and it re-ran the twenty DB targets without being tied to the
-# lane table, so `live-lane-completeness.sh` could prove a set this job did not execute (ADR-0010
+# lane, so the set xtask knew of was not the set this job executed (ADR-0010
 # 남은 부채 1, ADR-0011). The alias resolves `--manifest-path` against the caller's directory, so it
 # has to be invoked from the monorepo root — the same shape `cargo xtask live r2-lakehouse`
 # uses.

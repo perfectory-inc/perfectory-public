@@ -24,7 +24,7 @@ use support::{run_in_disposable_database, TestResult};
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn duplicate_submission_returns_existing_proposal() -> TestResult {
     run_in_disposable_database("normalization_proposal_idempotency", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -45,7 +45,7 @@ async fn duplicate_submission_returns_existing_proposal() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn building_register_floor_submission_persists_in_proposal_inbox() -> TestResult {
     run_in_disposable_database("normalization_floor_submission", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -106,7 +106,7 @@ async fn building_register_floor_submission_persists_in_proposal_inbox() -> Test
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn review_decisions_persist_exact_status_transitions_and_audit_rows() -> TestResult {
     run_in_disposable_database("normalization_review_transitions", |pool| async move {
         MIGRATOR.run(&pool).await?;

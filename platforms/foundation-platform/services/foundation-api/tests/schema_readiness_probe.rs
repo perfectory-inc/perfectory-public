@@ -14,7 +14,7 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_fully_migrated_database_is_ready() -> TestResult {
     run_in_disposable_database("schema_probe_ready", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -34,7 +34,7 @@ async fn a_fully_migrated_database_is_ready() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_database_missing_one_migration_is_behind() -> TestResult {
     run_in_disposable_database("schema_probe_behind", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -65,7 +65,7 @@ async fn a_database_missing_one_migration_is_behind() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_empty_database_is_behind_by_everything() -> TestResult {
     // The six-week incident in miniature: a database that exists and answers `SELECT 1`
     // but holds none of what this binary needs.

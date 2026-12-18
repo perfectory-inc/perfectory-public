@@ -24,7 +24,7 @@ use support::{database_count_with_prefix, run_in_disposable_database, TestResult
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn concurrent_first_apply_serializes_the_predecessor_chain() -> TestResult {
     let label = "normalization_unit_first_apply";
     run_in_disposable_database(label, |pool| async move {
@@ -89,7 +89,7 @@ async fn concurrent_first_apply_serializes_the_predecessor_chain() -> TestResult
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn active_override_follows_serialized_chain_not_transaction_start_time() -> TestResult {
     run_in_disposable_database("normalization_unit_chain_order", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -126,7 +126,7 @@ async fn active_override_follows_serialized_chain_not_transaction_start_time() -
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn writer_predecessor_selection_does_not_depend_on_timestamp_or_uuid_order() -> TestResult {
     run_in_disposable_database("normalization_unit_writer_chain", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -155,7 +155,7 @@ async fn writer_predecessor_selection_does_not_depend_on_timestamp_or_uuid_order
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn non_lifo_rollbacks_persist_actual_state_without_resurrection() -> TestResult {
     run_in_disposable_database("normalization_unit_non_lifo", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -199,7 +199,7 @@ async fn non_lifo_rollbacks_persist_actual_state_without_resurrection() -> TestR
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn middle_rollback_preserves_the_deepest_active_descendant() -> TestResult {
     run_in_disposable_database("normalization_unit_middle_rollback", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -231,7 +231,7 @@ async fn middle_rollback_preserves_the_deepest_active_descendant() -> TestResult
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn rollback_then_reapply_keeps_state_and_history_in_one_chain() -> TestResult {
     run_in_disposable_database("normalization_unit_reapply", |pool| async move {
         MIGRATOR.run(&pool).await?;

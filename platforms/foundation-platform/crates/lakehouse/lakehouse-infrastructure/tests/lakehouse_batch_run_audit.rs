@@ -165,7 +165,7 @@ const fn audit_command(
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn records_validated_spark_run_summary_for_lakehouse_audit(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;
@@ -223,7 +223,7 @@ async fn records_validated_spark_run_summary_for_lakehouse_audit(
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn loads_latest_promotion_candidate_from_validated_audit_rows(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;
@@ -276,7 +276,7 @@ async fn loads_latest_promotion_candidate_from_validated_audit_rows(
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn re_recording_an_older_batch_does_not_make_it_the_latest_candidate(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = pool().await?;

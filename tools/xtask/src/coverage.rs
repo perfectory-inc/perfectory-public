@@ -1,0 +1,450 @@
+//! What runs where, read from the tree itself (ADR-0011, SSOT item 26).
+//!
+//! A live test names its lane where it is written: `#[ignore = "live:<lane>: <why>"]` in a cargo
+//! test target (`<crate>/tests/<target>.rs` and its `tests/<target>/` modules), or a file-level
+//! `#![cfg(feature = "<f>")]` for an area whose lane is `LaneGating::Feature("<f>")`. The lane
+//! table in `main.rs` keeps only each lane's name, environment and gating, so no list of targets
+//! exists to fall behind the tests.
+//!
+//! [`check`] is what `scripts/guard/live-lane-completeness.sh` was, reading the `Area` table
+//! directly instead of parsing this crate's source: every live target belongs to one declared
+//! lane, every Python test file to one suite (or a workflow), every Cargo workspace to an area,
+//! and every test-shaped npm script to a workflow, an area suite or a local-only declaration.
+//! `verify tooling` runs it once per CI run (`repository_guard`).
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use crate::{Area, LaneGating, LiveLane, LOCAL_ONLY_SCRIPTS};
+
+/// One cargo test target, addressed as `-p <package> --test <test>`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct LaneTarget {
+    pub(crate) package: String,
+    pub(crate) test: String,
+}
+
+/// Where the checks look: every tree that holds an area, a crate, a script or a workflow input.
+const SCAN_ROOTS: &[&str] = &["platforms", "products", "consoles", "tools", "scripts"];
+/// Directories no source lives under.
+const PRUNED: &[&str] = &[
+    "target",
+    "node_modules",
+    ".git",
+    ".venv",
+    "__pycache__",
+    ".turbo",
+];
+const LIVE: &str = "live:";
+
+/// Every file under `dir`, pruned dirs skipped, sorted.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(next) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(&next) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let pruned = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| PRUNED.contains(&name));
+            if path.is_dir() {
+                if !pruned {
+                    todo.push(path);
+                }
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// `name` of a manifest's `[package]` table.
+fn package_name(manifest: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+        } else if in_package {
+            if let Some(value) = line.strip_prefix("name") {
+                let value = value.trim_start().strip_prefix('=')?.trim();
+                return Some(value.trim_matches('"').to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Each `#[ignore]` attribute of a source, as `Some(reason)` or `None` for a bare one. Only
+/// attributes at the start of a line count, so one quoted in a comment is not a gate.
+fn ignore_reasons(source: &str) -> Vec<Option<String>> {
+    source
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("#[ignore"))
+        .map(|line| {
+            let rest = line["#[ignore".len()..].trim_start();
+            rest.strip_prefix('=')
+                .and_then(|value| value.trim_start().strip_prefix('"'))
+                .and_then(|value| value.split('"').next())
+                .map(str::to_owned)
+        })
+        .collect()
+}
+
+/// The lane an ignore reason names: `live:<lane>: <why>` (or `live:<lane>` alone).
+fn named_lane(reason: &str) -> Option<&str> {
+    let rest = reason.strip_prefix(LIVE)?;
+    let lane = rest.split(':').next().unwrap_or("").trim();
+    (!lane.is_empty() && !lane.contains(char::is_whitespace)).then_some(lane)
+}
+
+fn feature_gate(source: &str) -> Option<&str> {
+    source.lines().find_map(|line| {
+        line.strip_prefix("#![cfg(feature = \"")
+            .and_then(|rest| rest.strip_suffix("\")]"))
+    })
+}
+
+/// Every live target of an area, by lane, and what keeps a target from one lane.
+pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarget)>, Vec<String>) {
+    let mut targets = Vec::new();
+    let mut problems = Vec::new();
+    let lane_named = |name: &str| area.live_lanes.iter().find(|lane| lane.name == name);
+    let known = || {
+        let names: Vec<&str> = area.live_lanes.iter().map(|lane| lane.name).collect();
+        if names.is_empty() {
+            "(none)".to_owned()
+        } else {
+            names.join(", ")
+        }
+    };
+    for file in files_under(&root.join(area.dir)) {
+        let Some(tests_dir) = file.parent() else {
+            continue;
+        };
+        let crate_dir = tests_dir.parent().unwrap_or(tests_dir);
+        let Some(test) = file.file_stem().and_then(|stem| stem.to_str()) else {
+            continue;
+        };
+        // `tests/common.rs` is a helper module (`mod common;`), not a target `--test` can name.
+        if tests_dir.file_name().and_then(|name| name.to_str()) != Some("tests")
+            || file.extension().and_then(|ext| ext.to_str()) != Some("rs")
+            || test == "common"
+        {
+            continue;
+        }
+        let Some(package) = std::fs::read_to_string(crate_dir.join("Cargo.toml"))
+            .ok()
+            .and_then(|manifest| package_name(&manifest))
+        else {
+            continue;
+        };
+        let Ok(main) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let at = relative(root, &file);
+        let target = LaneTarget {
+            package,
+            test: test.to_owned(),
+        };
+        if let Some(feature) = feature_gate(&main) {
+            match area
+                .live_lanes
+                .iter()
+                .find(|lane| matches!(lane.gating, LaneGating::Feature(gate) if gate == feature))
+            {
+                Some(lane) => targets.push((lane.name, target)),
+                None => problems.push(format!(
+                    "{at}: gated by feature \"{feature}\", but {} has no lane gated by that feature \
+                     (lanes: {})",
+                    area.slug,
+                    known()
+                )),
+            }
+            continue;
+        }
+        let mut reasons = ignore_reasons(&main);
+        for module in files_under(&tests_dir.join(test)) {
+            if let Ok(source) = std::fs::read_to_string(&module) {
+                reasons.extend(ignore_reasons(&source));
+            }
+        }
+        if reasons.is_empty() {
+            continue;
+        }
+        let mut lanes = BTreeSet::new();
+        for reason in &reasons {
+            match reason.as_deref().and_then(named_lane) {
+                Some(lane) => {
+                    lanes.insert(lane.to_owned());
+                }
+                None => problems.push(format!(
+                    "{at}: #[ignore{}] names no lane, so no lane would run it. Write \
+                     #[ignore = \"live:<lane>: <why>\"] with one of {}'s lanes: {}",
+                    reason
+                        .as_ref()
+                        .map(|r| format!(" = \"{r}\""))
+                        .unwrap_or_default(),
+                    area.slug,
+                    known()
+                )),
+            }
+        }
+        match lanes.len() {
+            0 => {}
+            1 => {
+                let name = lanes.pop_first().unwrap_or_default();
+                match lane_named(&name) {
+                    Some(LiveLane {
+                        name,
+                        gating: LaneGating::Ignored,
+                        ..
+                    }) => targets.push((*name, target)),
+                    Some(_) => problems.push(format!(
+                        "{at}: names lane '{name}', which is feature-gated: its tests are not \
+                         #[ignore] but compiled behind the feature"
+                    )),
+                    None => problems.push(format!(
+                        "{at}: names lane '{name}', which {} does not declare (lanes: {})",
+                        area.slug,
+                        known()
+                    )),
+                }
+            }
+            _ => problems.push(format!(
+                "{at}: its tests name lanes {lanes:?}; a target runs in one lane (`--test {test} -- \
+                 --ignored` selects all of it), so split it into one target per backend"
+            )),
+        }
+    }
+    targets.sort();
+    (targets, problems)
+}
+
+/// The targets of one lane.
+pub(crate) fn lane_targets(root: &Path, area: &Area, lane: &str) -> (Vec<LaneTarget>, Vec<String>) {
+    let (targets, problems) = discover(root, area);
+    let mine = targets
+        .into_iter()
+        .filter(|(name, _)| *name == lane)
+        .map(|(_, target)| target)
+        .collect();
+    (mine, problems)
+}
+
+/// Every problem of the tree, empty when each test runs somewhere.
+pub(crate) fn check(root: &Path, areas: &[Area], workflows: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    for area in areas {
+        problems.extend(discover(root, area).1);
+    }
+    let workflow_texts: Vec<String> = files_under(workflows)
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .collect();
+    let scanned: Vec<PathBuf> = SCAN_ROOTS
+        .iter()
+        .flat_map(|scan| files_under(&root.join(scan)))
+        .collect();
+    problems.extend(python_problems(root, areas, &scanned, &workflow_texts));
+    problems.extend(workspace_problems(root, areas, &scanned));
+    problems.extend(script_problems(root, areas, &scanned, &workflow_texts));
+    problems
+}
+
+/// A Python file with tests in it (found by content, not name) sits under exactly one area
+/// suite's `covers` root, or a workflow names it.
+fn python_problems(
+    root: &Path,
+    areas: &[Area],
+    files: &[PathBuf],
+    workflows: &[String],
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for file in files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|ext| ext == "py"))
+    {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        let has_tests = text.lines().map(str::trim_start).any(|line| {
+            line.starts_with("def test_")
+                || (line.starts_with("class ") && line.contains('(') && line.contains("TestCase"))
+        });
+        if !has_tests {
+            continue;
+        }
+        let at = relative(root, file);
+        let name = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if !(name.starts_with("test_") || name.ends_with("_test.py")) {
+            problems.push(format!(
+                "{at}: holds tests but is named outside test_*.py / *_test.py, so no runner discovers it"
+            ));
+            continue;
+        }
+        let owners = areas
+            .iter()
+            .flat_map(|area| {
+                area.python_tests.iter().flat_map(move |suite| {
+                    suite.covers.iter().map(move |covers| (area.dir, *covers))
+                })
+            })
+            .filter(|(dir, covers)| at.starts_with(&format!("{dir}/{covers}/")))
+            .count();
+        match owners {
+            1 => {}
+            0 if workflows.iter().any(|text| text.contains(&at)) => {}
+            0 => problems.push(format!(
+                "{at}: claimed by no area's python_tests covers root and named by no workflow"
+            )),
+            many => problems.push(format!(
+                "{at}: claimed by {many} covers roots; exactly one is required"
+            )),
+        }
+    }
+    problems
+}
+
+/// Every Cargo workspace is an area's directory, or `verify` never enters it.
+fn workspace_problems(root: &Path, areas: &[Area], files: &[PathBuf]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|file| file.file_name().is_some_and(|name| name == "Cargo.toml"))
+        .filter(|file| {
+            std::fs::read_to_string(file)
+                .is_ok_and(|text| text.lines().any(|line| line.trim() == "[workspace]"))
+        })
+        .filter_map(|file| {
+            let dir = relative(root, file.parent()?);
+            (!areas.iter().any(|area| area.dir == dir))
+                .then(|| format!("{dir}: a Cargo workspace no Area declares, so `cargo xtask verify` never enters it"))
+        })
+        .collect()
+}
+
+/// A test-shaped npm script (its name holds `test` or `probe`) is invoked by a workflow, owned by
+/// an area's `node_tests`, or declared local-only with its reason.
+fn script_problems(
+    root: &Path,
+    areas: &[Area],
+    files: &[PathBuf],
+    workflows: &[String],
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for file in files
+        .iter()
+        .filter(|file| file.file_name().is_some_and(|name| name == "package.json"))
+    {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        let manifest = relative(root, file);
+        for script in script_names(&text) {
+            if !(script.contains("test") || script.contains("probe")) {
+                continue;
+            }
+            let invoked = workflows.iter().any(|workflow| {
+                ["run ", "turbo ", "turbo run "]
+                    .iter()
+                    .any(|verb| invokes(workflow, &format!("{verb}{script}")))
+            });
+            let owned = areas.iter().any(|area| {
+                area.node_tests.iter().any(|suite| {
+                    format!("{}/{}/package.json", area.dir, suite.dir) == manifest
+                        && suite.scripts.contains(&script.as_str())
+                })
+            });
+            let local_only = LOCAL_ONLY_SCRIPTS
+                .iter()
+                .any(|entry| entry.manifest == manifest && entry.script == script);
+            if !(invoked || owned || local_only) {
+                problems.push(format!(
+                    "{manifest} script '{script}': no workflow invokes it, no area suite owns it and \
+                     it is not declared local-only"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// `text` holds `call` followed by no word character.
+fn invokes(text: &str, call: &str) -> bool {
+    text.match_indices(call).any(|(at, _)| {
+        !text[at + call.len()..]
+            .chars()
+            .next()
+            .is_some_and(|next| next.is_alphanumeric() || next == '_')
+    })
+}
+
+/// The keys of a `package.json`'s top-level `scripts` object.
+fn script_names(json: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let (mut depth, mut in_scripts, mut last_string) = (0usize, false, None::<String>);
+    let mut chars = json.chars().peekable();
+    while let Some(char) = chars.next() {
+        match char {
+            '"' => {
+                let mut string = String::new();
+                while let Some(next) = chars.next() {
+                    match next {
+                        '\\' => {
+                            if let Some(escaped) = chars.next() {
+                                string.push(escaped);
+                            }
+                        }
+                        '"' => break,
+                        other => string.push(other),
+                    }
+                }
+                last_string = Some(string);
+            }
+            ':' => {
+                if let Some(key) = last_string.take() {
+                    if depth == 2 && in_scripts {
+                        names.push(key);
+                    } else if depth == 1 && key == "scripts" {
+                        in_scripts = true;
+                    }
+                }
+            }
+            '{' | '[' => depth += 1,
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 1 {
+                    in_scripts = false;
+                }
+            }
+            ',' => {
+                last_string = None;
+                if depth == 1 {
+                    in_scripts = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+#[cfg(test)]
+#[path = "coverage_tests.rs"]
+mod tests;

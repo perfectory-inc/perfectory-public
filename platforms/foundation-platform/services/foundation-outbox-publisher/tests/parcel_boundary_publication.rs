@@ -27,7 +27,7 @@ const CONTENT_DIGEST_PREFIX: &[u8] = b"perfectory.parcel-projection-content.v1\0
 const ICEBERG_TABLE_UUID: &str = "2f7bf2d1-3e08-4d1a-936e-556d8ebfd055";
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn one_sealed_evidence_opens_one_complete_load() -> TestResult {
     let fixture = Fixture::create("parcel_publish_once").await?;
     let pool = fixture.pool().await?;
@@ -96,7 +96,7 @@ async fn one_sealed_evidence_opens_one_complete_load() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn republishing_one_evidence_reuses_revision_and_appends_a_fresh_load() -> TestResult {
     let fixture = Fixture::create("parcel_publish_twice").await?;
     let pool = fixture.pool().await?;
@@ -125,7 +125,7 @@ async fn republishing_one_evidence_reuses_revision_and_appends_a_fresh_load() ->
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn nonzero_rejected_rows_are_refused_before_a_load_is_opened() -> TestResult {
     let fixture = Fixture::create_with("parcel_publish_rejected", SeedMode::RejectedRows).await?;
     let pool = fixture.pool().await?;
@@ -138,7 +138,7 @@ async fn nonzero_rejected_rows_are_refused_before_a_load_is_opened() -> TestResu
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn incomplete_quality_report_is_not_treated_as_zero_defects() -> TestResult {
     let fixture =
         Fixture::create_with("parcel_publish_quality", SeedMode::IncompleteQuality).await?;
@@ -156,7 +156,7 @@ async fn incomplete_quality_report_is_not_treated_as_zero_defects() -> TestResul
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn same_count_with_changed_target_geometry_is_rolled_back() -> TestResult {
     let fixture = Fixture::create("parcel_publish_content_tamper").await?;
     let pool = fixture.pool().await?;
@@ -174,7 +174,7 @@ async fn same_count_with_changed_target_geometry_is_rolled_back() -> TestResult 
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn an_insert_failure_rolls_back_every_target_row_and_closes_the_load_failed() -> TestResult {
     let fixture = Fixture::create("parcel_publish_insert_failure").await?;
     let pool = fixture.pool().await?;
@@ -196,7 +196,7 @@ async fn an_insert_failure_rolls_back_every_target_row_and_closes_the_load_faile
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn an_existing_revision_with_administrative_lineage_is_refused() -> TestResult {
     let fixture = Fixture::create("parcel_publish_lineage").await?;
     let pool = fixture.pool().await?;
@@ -214,7 +214,7 @@ async fn an_existing_revision_with_administrative_lineage_is_refused() -> TestRe
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn two_evidence_rows_cannot_be_mixed_through_one_snapshot_revision() -> TestResult {
     let fixture = Fixture::create("parcel_publish_two_evidence").await?;
     let pool = fixture.pool().await?;

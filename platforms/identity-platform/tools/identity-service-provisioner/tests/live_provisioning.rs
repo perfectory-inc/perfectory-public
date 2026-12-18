@@ -9,7 +9,7 @@ use std::env;
 use uuid::Uuid;
 
 #[tokio::test]
-#[ignore = "requires a migrated disposable PostgreSQL database in IDENTITY_PROVISIONER_TEST_DATABASE_URL"]
+#[ignore = "live:postgres: requires a migrated disposable PostgreSQL database in IDENTITY_PROVISIONER_TEST_DATABASE_URL"]
 async fn provisioning_is_idempotent_exact_and_transactional(
 ) -> Result<(), Box<dyn std::error::Error>> {
     // Fail loud, like `role_grant_postgres` beside it. This used to return

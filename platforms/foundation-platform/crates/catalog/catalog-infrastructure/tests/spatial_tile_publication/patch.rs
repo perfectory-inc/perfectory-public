@@ -34,7 +34,7 @@ async fn served_source(pool: &PgPool) -> TestResult<catalog_domain::StaticPmtile
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_patch_publication_moves_the_static_url_to_its_archive_and_the_rows_stay_facts(
 ) -> TestResult {
     run_in_disposable_database("tile_patch_publication", |pool| async move {

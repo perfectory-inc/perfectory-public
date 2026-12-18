@@ -18,6 +18,7 @@ use std::process::{exit, Command};
 
 mod cargo_verify;
 mod ci;
+mod coverage;
 mod live;
 mod npm;
 mod process;
@@ -25,6 +26,7 @@ mod python_node;
 mod selection;
 
 use cargo_verify::*;
+use coverage::LaneTarget;
 use process::*;
 use python_node::*;
 use selection::*;
@@ -43,13 +45,9 @@ struct Area {
     python_tests: &'static [PythonTests],
     /// Node package suites owned by this area and run by the same verification SSOT.
     node_tests: &'static [NodeTests],
-    /// Live-resource lanes, each naming the exact targets that need that backend.
-    ///
-    /// This replaced an `Option<Integration>` whose `None` was an escape hatch:
-    /// three of four areas carried it, so their live suites ran nowhere while CI
-    /// stayed green. `scripts/guard/live-lane-completeness.sh` now proves every
-    /// backend-gated target belongs to a lane, so an empty list is a checkable
-    /// claim rather than an assumed one.
+    /// Live-resource lanes: each names a backend, the variables it needs and how its targets are
+    /// gated. The targets name their lane themselves (`coverage`), so an empty list is a checkable
+    /// claim: a target naming a lane the area lacks is refused.
     live_lanes: &'static [LiveLane],
 }
 
@@ -59,12 +57,11 @@ struct Area {
 /// which sweeps up every ignored test regardless of what it depends on. In the
 /// Postgres job that means the R2/lakehouse/public-API tests also run,
 /// find no such backend, take their "resource absent" branch, and are counted as
-/// passes. A lane fixes that by naming its targets instead of sweeping: a test is
+/// passes. A lane fixes that by running its own targets instead of sweeping: a test is
 /// only ever run by the lane that provisions what it needs.
 ///
-/// Targets are enumerated positively rather than excluded by name. An exclusion
-/// list silently widens when someone adds a test; a positive list plus a
-/// completeness guard turns that same omission into a failure.
+/// Each target names its lane where it is written (`#[ignore = "live:<lane>: <why>"]`, or the
+/// area's feature gate) and `coverage::discover` reads them, so no list of targets can miss one.
 struct LiveLane {
     /// Lane selector: `cargo xtask integration <area> <lane>`.
     name: &'static str,
@@ -74,8 +71,6 @@ struct LiveLane {
     /// How this lane's targets keep out of the default run — which decides the
     /// flags that select them back in.
     gating: LaneGating,
-    /// The exact test targets this lane owns.
-    targets: &'static [LaneTarget],
 }
 
 /// The two ways a target stays out of `cargo test`, which need OPPOSITE flags.
@@ -96,28 +91,6 @@ enum LaneGating {
     /// nothing inside is `#[ignore]`, so `--features <f>` selects it and
     /// `--ignored` would deselect everything. Used by gongzzang.
     Feature(&'static str),
-}
-
-/// A single cargo test target, addressed as `-p <package> --test <test>`.
-enum LaneTarget {
-    Test {
-        package: &'static str,
-        test: &'static str,
-    },
-}
-
-impl LaneTarget {
-    const fn package(&self) -> &'static str {
-        match self {
-            Self::Test { package, .. } => package,
-        }
-    }
-
-    const fn selection(&self) -> (&'static str, &'static str) {
-        match self {
-            Self::Test { test, .. } => ("--test", test),
-        }
-    }
 }
 
 /// A test-shaped npm script that no workflow invokes ON PURPOSE.
@@ -143,8 +116,8 @@ struct LocalOnlyScript {
 
 /// Scripts deliberately outside CI, with the resource that keeps them out.
 ///
-/// `scripts/guard/live-lane-completeness.sh` accepts a test-shaped script when a
-/// workflow invokes it OR it appears here. Anything else fails.
+/// `coverage::check` accepts a test-shaped script when a workflow invokes it, an area's
+/// `node_tests` owns it OR it appears here. Anything else fails.
 const LOCAL_ONLY_SCRIPTS: &[LocalOnlyScript] = &[LocalOnlyScript {
     manifest: "products/gongzzang/apps/web/package.json",
     script: "probe:naver",
@@ -161,8 +134,8 @@ const LOCAL_ONLY_SCRIPTS: &[LocalOnlyScript] = &[LocalOnlyScript {
 /// `Ignored` needs `-- --ignored`, `Feature(f)` needs `--features f` and must
 /// NOT pass `--ignored` (its tests are not ignored — the filter would select
 /// nothing and cargo would still exit 0).
-fn lane_commands(lane: &LiveLane) -> Vec<Vec<String>> {
-    lane.targets
+fn lane_commands(lane: &LiveLane, targets: &[LaneTarget]) -> Vec<Vec<String>> {
+    targets
         .iter()
         .map(|target| {
             let mut command = vec!["test".to_owned(), "--locked".to_owned()];
@@ -171,15 +144,9 @@ fn lane_commands(lane: &LiveLane) -> Vec<Vec<String>> {
                 command.push(feature.to_owned());
             }
             command.extend(
-                [
-                    "-p",
-                    target.package(),
-                    target.selection().0,
-                    target.selection().1,
-                    "--",
-                ]
-                .iter()
-                .map(|arg| (*arg).to_owned()),
+                ["-p", &target.package, "--test", &target.test, "--"]
+                    .iter()
+                    .map(|arg| (*arg).to_owned()),
             );
             if lane.gating == LaneGating::Ignored {
                 command.push("--ignored".to_owned());
@@ -192,20 +159,24 @@ fn lane_commands(lane: &LiveLane) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Packages a DB-less `verify` must not switch on, read straight off the lane
-/// table: exactly the packages some lane gates behind a cargo feature.
+/// Packages a DB-less `verify` must not switch on: exactly the packages whose targets a
+/// feature-gated lane owns (`coverage::discover`).
 ///
 /// `--all-features` would enable that feature, compiling a live suite into a run
 /// that has no backend to talk to. This used to be a `two_stage_test: bool` on
 /// the area — a second statement of the same fact, kept in agreement by hand.
 /// Derived, the two cannot disagree: adding a `Feature`-gated lane excludes its
 /// package automatically, and removing one stops excluding it.
-fn feature_gated_packages(area: &Area) -> Vec<&'static str> {
-    let mut packages: Vec<&'static str> = area
-        .live_lanes
-        .iter()
-        .filter(|lane| matches!(lane.gating, LaneGating::Feature(_)))
-        .flat_map(|lane| lane.targets.iter().map(LaneTarget::package))
+fn feature_gated_packages(area: &Area) -> Vec<String> {
+    let mut packages: Vec<String> = coverage::discover(&repo_root(), area)
+        .0
+        .into_iter()
+        .filter(|(lane, _)| {
+            area.live_lanes.iter().any(|declared| {
+                declared.name == *lane && matches!(declared.gating, LaneGating::Feature(_))
+            })
+        })
+        .map(|(_, target)| target.package)
         .collect();
     packages.sort_unstable();
     packages.dedup();
@@ -218,21 +189,18 @@ fn feature_gated_packages(area: &Area) -> Vec<&'static str> {
 /// is one: the workspace with `--all-features` minus those packages, then those
 /// packages on their default (backend-free) features, so their non-live tests
 /// still run.
-fn verify_test_commands(area: &Area) -> Vec<Vec<&'static str>> {
+fn verify_test_commands(area: &Area) -> Vec<Vec<String>> {
+    let owned = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
     let gated = feature_gated_packages(area);
-    if gated.is_empty() {
-        return vec![vec!["test", "--locked", "--workspace", "--all-features"]];
-    }
-    let mut stage_one = vec!["test", "--locked", "--workspace", "--all-features"];
+    let mut stage_one = owned(&["test", "--locked", "--workspace", "--all-features"]);
     for package in &gated {
-        stage_one.push("--exclude");
-        stage_one.push(package);
+        stage_one.extend(["--exclude".to_owned(), package.clone()]);
     }
     let mut commands = vec![stage_one];
     commands.extend(
         gated
             .iter()
-            .map(|package| vec!["test", "--locked", "-p", package]),
+            .map(|package| owned(&["test", "--locked", "-p", package])),
     );
     commands
 }
@@ -271,14 +239,12 @@ fn lane_target_verdict(
 ) -> Result<usize, String> {
     match executed_test_count(output) {
         0 => Err(format!(
-            "{area} lane '{lane}': `-p {} {} {}` executed 0 tests. cargo \
+            "{area} lane '{lane}': `-p {} --test {}` executed 0 tests. cargo \
              exits 0 when a filter matches nothing, so this would have been \
              recorded as a pass. Check the lane's gating — `#[ignore]` targets \
              need `-- --ignored`, `#![cfg(feature = \"…\")]` targets need \
              `--features …` and must not be filtered on `--ignored`.",
-            target.package(),
-            target.selection().0,
-            target.selection().1
+            target.package, target.test
         )),
         count => Ok(count),
     }
@@ -299,9 +265,8 @@ struct PythonTests {
     /// green — one of them asserting `assertIn(X)` and `assertNotIn(S)` with
     /// `S ⊂ X`, so it could never have passed had it ever run (ADR-0011).
     ///
-    /// `scripts/guard/live-lane-completeness.sh` proves every discovered
-    /// `test_*.py`/`*_test.py` under `platforms`/`products` sits beneath exactly
-    /// one of these roots. Zero means the file runs nowhere; more than one means
+    /// `coverage::check` proves every Python file holding tests sits beneath exactly
+    /// one of these roots (or a workflow names it). Zero means the file runs nowhere; more than one means
     /// ownership is ambiguous.
     covers: &'static [&'static str],
 }
@@ -338,83 +303,12 @@ const AREAS: &[Area] = &[
         node_tests: &[],
 
         // Gated by `#![cfg(feature = "integration")]` rather than `#[ignore]`.
-        // `verify` reads that gating back off this table to keep the package out
-        // of its `--all-features` run (`feature_gated_packages`), so the fact is
-        // stated once here instead of twice.
+        // `verify` keeps the packages of this lane's targets out of its `--all-features`
+        // run (`feature_gated_packages`), so the fact is stated once, in the tests.
         live_lanes: &[LiveLane {
             name: "postgres",
             required_env: &["DATABASE_URL"],
             gating: LaneGating::Feature("integration"),
-            targets: &[
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "admin_action_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "analysis_report_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "audit_log_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "bookmark_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "business_verification_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "error_map_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "featured_content_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "listing_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "listing_photo_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "listing_report_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "listing_review_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "notification_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "outbox_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "outbox_publisher_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "search_history_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "system_alert_integration",
-                },
-                LaneTarget::Test {
-                    package: "gongzzang-persistence",
-                    test: "user_integration",
-                },
-            ],
         }],
     },
     Area {
@@ -535,146 +429,10 @@ const AREAS: &[Area] = &[
         // and need a migrated + seeded Postgres: CI's postgres-integration job provides it.
         // The backends that the Postgres sweep used to run against nothing.
         live_lanes: &[
-            // Enumerated rather than "everything ignored minus the others": an
-            // exclusion list widens silently when a target is added, a positive
-            // list plus the completeness guard turns that omission into a failure.
-            // Still additive today — `integration` keeps its workspace sweep until
-            // that guard lands, because dropping the sweep first would make an
-            // unlisted target silently stop running.
             LiveLane {
                 name: "postgres",
                 required_env: &["DATABASE_URL"],
                 gating: LaneGating::Ignored,
-                targets: &[
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "administrative_boundary_identity",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "audit_digest_chain",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "audit_event_record",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "catalog_round_trip",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "catalog_ssot_reads",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "industrial_complex_search",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "industrial_complex_transaction_participant",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "operator_action_ledger",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "parcel_complex_membership",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "spatial_tile_publication",
-                    },
-                    LaneTarget::Test {
-                        package: "catalog-infrastructure",
-                        test: "vector_tile_runtime_manifest_promote",
-                    },
-                    LaneTarget::Test {
-                        package: "collection-infrastructure",
-                        test: "bronze_ingest_round_trip",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-api",
-                        test: "schema_readiness_probe",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-api",
-                        test: "metrics_queries_match_schema",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-member-api",
-                        test: "store",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-normalization-infrastructure",
-                        test: "active_override_reader",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-normalization-infrastructure",
-                        test: "building_register_unit_transactions",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-normalization-infrastructure",
-                        test: "industrial_complex_ledger_integrity",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-normalization-infrastructure",
-                        test: "normalization_application_roundtrip",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-normalization-infrastructure",
-                        test: "normalization_atomicity",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-normalization-infrastructure",
-                        test: "normalization_proposal_roundtrip",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox",
-                        test: "publish_roundtrip",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox-publisher",
-                        test: "administrative_boundary_publication",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox-publisher",
-                        test: "industrial_complex_boundary_publication",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox-publisher",
-                        test: "parcel_boundary_publication",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox-publisher",
-                        test: "parcel_publication_source_evidence",
-                    },
-                    LaneTarget::Test {
-                        package: "foundation-outbox-publisher",
-                        test: "unit_official_price_publication",
-                    },
-                    LaneTarget::Test {
-                        package: "lakehouse-infrastructure",
-                        test: "gold_publication_atomicity",
-                    },
-                    LaneTarget::Test {
-                        package: "lakehouse-infrastructure",
-                        test: "lakehouse_batch_run_audit",
-                    },
-                    LaneTarget::Test {
-                        package: "lakehouse-infrastructure",
-                        test: "lakehouse_registry_atomicity",
-                    },
-                    LaneTarget::Test {
-                        package: "lakehouse-infrastructure",
-                        test: "lakehouse_registry_repository",
-                    },
-                    LaneTarget::Test {
-                        package: "stewardship-infrastructure",
-                        test: "steward_decisions",
-                    },
-                ],
             },
             LiveLane {
                 name: "r2",
@@ -694,10 +452,6 @@ const AREAS: &[Area] = &[
                     "FOUNDATION_PLATFORM_R2_LIVE_WRITE_CONFIRM",
                 ],
                 gating: LaneGating::Ignored,
-                targets: &[LaneTarget::Test {
-                    package: "foundation-outbox",
-                    test: "r2_smoke_contract",
-                }],
             },
             LiveLane {
                 name: "lakehouse",
@@ -709,10 +463,6 @@ const AREAS: &[Area] = &[
                     "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN",
                 ],
                 gating: LaneGating::Ignored,
-                targets: &[LaneTarget::Test {
-                    package: "lakehouse-infrastructure",
-                    test: "lakehouse_live_smoke",
-                }],
             },
             // Diagnostic, not a gate. Every one of the 22 data.go.kr endpoints in
             // `public-source-endpoint-catalog.v1.json` — ten building-register and twelve
@@ -733,10 +483,6 @@ const AREAS: &[Area] = &[
                     "DATA_GO_KR_SERVICE_KEY",
                 ],
                 gating: LaneGating::Ignored,
-                targets: &[LaneTarget::Test {
-                    package: "collection-infrastructure",
-                    test: "data_go_kr_bld_rgst_live_smoke",
-                }],
             },
         ],
     },
@@ -764,16 +510,6 @@ const AREAS: &[Area] = &[
                 "IDENTITY_PROVISIONER_TEST_DATABASE_URL",
             ],
             gating: LaneGating::Ignored,
-            targets: &[
-                LaneTarget::Test {
-                    package: "authorization-infrastructure",
-                    test: "role_grant_postgres",
-                },
-                LaneTarget::Test {
-                    package: "identity-service-provisioner",
-                    test: "live_provisioning",
-                },
-            ],
         }],
     },
     Area {
@@ -822,29 +558,11 @@ const AREAS: &[Area] = &[
                 name: "redis",
                 required_env: &["INTELLIGENCE_REDIS_LIVE_TEST_URL"],
                 gating: LaneGating::Ignored,
-                targets: &[LaneTarget::Test {
-                    package: "intelligence-normalization-infrastructure",
-                    test: "redis_rate_limit_live",
-                }],
             },
             LiveLane {
                 name: "postgres",
                 required_env: &["INTELLIGENCE_TEST_DATABASE_URL"],
                 gating: LaneGating::Ignored,
-                targets: &[
-                    LaneTarget::Test {
-                        package: "knowledge-infrastructure",
-                        test: "knowledge_index_contract",
-                    },
-                    LaneTarget::Test {
-                        package: "knowledge-infrastructure",
-                        test: "knowledge_source_registry_contract",
-                    },
-                    LaneTarget::Test {
-                        package: "intelligence-normalization-infrastructure",
-                        test: "workflow_state_contract_suite",
-                    },
-                ],
             },
         ],
     },
@@ -1143,6 +861,9 @@ fn validate_local_only_scripts() {
 fn repository_guard(log: &mut FailureLog) {
     validate_local_only_scripts();
     let root = repo_root();
+    for problem in coverage::check(&root, AREAS, &root.join(".github/workflows")) {
+        log.record(format!("coverage: {problem}"));
+    }
     log.absorb(run_reporting(
         Command::new("bash")
             .current_dir(&root)
@@ -1188,18 +909,23 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
     let Some(selection) = selection_for(area, affected, log) else {
         return;
     };
-    let dir = repo_root().join(area.dir);
-    if lane
-        .targets
+    let root = repo_root();
+    let (targets, problems) = coverage::lane_targets(&root, area, lane.name);
+    if !problems.is_empty() {
+        problems.into_iter().for_each(|problem| log.record(problem));
+        return;
+    }
+    let dir = root.join(area.dir);
+    if targets
         .iter()
-        .any(|target| selection.verifies(target.package()))
+        .any(|target| selection.verifies(&target.package))
     {
         ensure_apt(area.apt_deps);
     }
     let mut lane_total = 0;
     let mut lane_targets = 0;
-    for (target, command) in lane.targets.iter().zip(lane_commands(lane)) {
-        if !selection.verifies(target.package()) {
+    for (target, command) in targets.iter().zip(lane_commands(lane, &targets)) {
+        if !selection.verifies(&target.package) {
             continue;
         }
         lane_targets += 1;
@@ -1219,7 +945,7 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
         "xtask: {} lane '{}' executed {lane_total} test(s) across {lane_targets} of {} target(s).",
         area.slug,
         lane.name,
-        lane.targets.len()
+        targets.len()
     );
 }
 

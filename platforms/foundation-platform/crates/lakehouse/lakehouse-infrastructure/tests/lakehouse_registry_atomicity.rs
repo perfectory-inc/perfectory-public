@@ -19,7 +19,7 @@ use support::{run_in_disposable_database, TestResult};
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn artifact_insert_failure_rolls_back_asset_version_and_artifact() -> TestResult {
     let suffix = Uuid::now_v7().simple().to_string();
     let label = format!("lakehouse_registry_atomicity_{}", &suffix[..12]);

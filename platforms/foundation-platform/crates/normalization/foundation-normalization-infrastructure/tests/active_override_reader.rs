@@ -23,7 +23,7 @@ use support::{run_in_disposable_database, TestResult};
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn latest_active_row_returns_exact_application_id_and_snapshot() -> TestResult {
     run_in_disposable_database("normalization_override_latest", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -51,7 +51,7 @@ async fn latest_active_row_returns_exact_application_id_and_snapshot() -> TestRe
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn rolled_back_latest_row_is_excluded_and_previous_row_becomes_active() -> TestResult {
     run_in_disposable_database("normalization_override_rollback", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -80,7 +80,7 @@ async fn rolled_back_latest_row_is_excluded_and_previous_row_becomes_active() ->
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn legacy_rollback_snapshot_shape_remains_readable() -> TestResult {
     run_in_disposable_database(
         "normalization_override_legacy_rollback",
@@ -121,7 +121,7 @@ async fn legacy_rollback_snapshot_shape_remains_readable() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn distinct_identities_return_exact_rows_in_identity_order() -> TestResult {
     run_in_disposable_database("normalization_override_identity_order", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -152,7 +152,7 @@ async fn distinct_identities_return_exact_rows_in_identity_order() -> TestResult
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn equal_applied_at_still_follows_the_predecessor_chain() -> TestResult {
     run_in_disposable_database("normalization_override_tie_break", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -180,7 +180,7 @@ async fn equal_applied_at_still_follows_the_predecessor_chain() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn cyclic_predecessor_chain_fails_loudly() -> TestResult {
     run_in_disposable_database("normalization_override_cycle", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -213,7 +213,7 @@ async fn cyclic_predecessor_chain_fails_loudly() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn branched_predecessor_chain_fails_loudly() -> TestResult {
     run_in_disposable_database("normalization_override_branch", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -246,7 +246,7 @@ async fn branched_predecessor_chain_fails_loudly() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn missing_active_override_envelope_fails_loudly() -> TestResult {
     run_in_disposable_database(
         "normalization_override_missing_envelope",
@@ -267,7 +267,7 @@ async fn missing_active_override_envelope_fails_loudly() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn malformed_explicit_lineage_predecessor_fails_loudly() -> TestResult {
     run_in_disposable_database("normalization_override_bad_lineage", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -293,7 +293,7 @@ async fn malformed_explicit_lineage_predecessor_fails_loudly() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn after_snapshot_proposal_mismatch_fails_loudly() -> TestResult {
     run_in_disposable_database(
         "normalization_override_proposal_mismatch",
@@ -314,7 +314,7 @@ async fn after_snapshot_proposal_mismatch_fails_loudly() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn targeted_writer_rejects_application_missing_snapshot_identity() -> TestResult {
     run_in_disposable_database(
         "normalization_override_missing_snapshot_identity",
@@ -357,7 +357,7 @@ async fn targeted_writer_rejects_application_missing_snapshot_identity() -> Test
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn malformed_rollback_relationship_fails_loudly() -> TestResult {
     run_in_disposable_database("normalization_override_bad_rollback", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -391,7 +391,7 @@ async fn malformed_rollback_relationship_fails_loudly() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn rollback_without_expected_version_fails_loudly() -> TestResult {
     run_in_disposable_database("normalization_override_null_version", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -425,7 +425,7 @@ async fn rollback_without_expected_version_fails_loudly() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn rollback_with_empty_active_override_fails_loudly() -> TestResult {
     run_in_disposable_database("normalization_override_empty_rollback", |pool| async move {
         MIGRATOR.run(&pool).await?;

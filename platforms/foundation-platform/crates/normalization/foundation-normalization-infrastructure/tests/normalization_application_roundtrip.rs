@@ -30,7 +30,7 @@ use support::{run_in_disposable_database, TestResult};
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn approved_building_register_unit_proposal_applies_to_ledger() -> TestResult {
     run_in_disposable_database("normalization_unit_apply", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -70,7 +70,7 @@ async fn approved_building_register_unit_proposal_applies_to_ledger() -> TestRes
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn approved_building_register_unit_application_rolls_back_with_compensating_row() -> TestResult
 {
     run_in_disposable_database("normalization_unit_rollback", |pool| async move {
@@ -141,7 +141,7 @@ async fn approved_building_register_unit_application_rolls_back_with_compensatin
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn approved_proposal_apply_and_rollback_are_atomic_db_roundtrip() -> TestResult {
     run_in_disposable_database("normalization_complex_roundtrip", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -199,7 +199,7 @@ async fn approved_proposal_apply_and_rollback_are_atomic_db_roundtrip() -> TestR
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn stale_target_version_rejects_apply_without_changing_transaction_state() -> TestResult {
     run_in_disposable_database("normalization_target_conflict", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -232,7 +232,7 @@ async fn stale_target_version_rejects_apply_without_changing_transaction_state()
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn duplicate_rollback_is_rejected_without_replaying_canonical_or_audit_writes() -> TestResult
 {
     run_in_disposable_database("normalization_duplicate_rollback", |pool| async move {
@@ -288,7 +288,7 @@ async fn duplicate_rollback_is_rejected_without_replaying_canonical_or_audit_wri
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn non_lifo_industrial_complex_rollback_rejects_later_disjoint_changes() -> TestResult {
     run_in_disposable_database("normalization_complex_non_lifo", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -343,7 +343,7 @@ async fn non_lifo_industrial_complex_rollback_rejects_later_disjoint_changes() -
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn non_lifo_industrial_complex_rollback_rejects_overlapping_later_changes() -> TestResult {
     run_in_disposable_database("normalization_complex_overlap", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -399,7 +399,7 @@ async fn non_lifo_industrial_complex_rollback_rejects_overlapping_later_changes(
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn industrial_complex_rollback_rejects_aba_overlapping_changes() -> TestResult {
     run_in_disposable_database("normalization_complex_aba", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -466,7 +466,7 @@ async fn industrial_complex_rollback_rejects_aba_overlapping_changes() -> TestRe
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn industrial_complex_rollbacks_unwind_the_active_stack_in_lifo_order() -> TestResult {
     run_in_disposable_database("normalization_complex_lifo", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -529,7 +529,7 @@ async fn industrial_complex_rollbacks_unwind_the_active_stack_in_lifo_order() ->
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn industrial_complex_rollback_rejects_external_change_after_partial_unwind() -> TestResult {
     run_in_disposable_database(
         "normalization_complex_external_after_unwind",

@@ -10,7 +10,7 @@ use super::*;
 /// though that observation is now stale: a retry does not get to re-observe, and the ledger answers
 /// before the compare-and-swap is ever evaluated.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_identical_retry_is_answered_from_the_ledger_and_writes_nothing() -> TestResult {
     run_in_disposable_database("tile_true_replay", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -80,7 +80,7 @@ async fn an_identical_retry_is_answered_from_the_ledger_and_writes_nothing() -> 
 /// refusal has to be its own error: the caller's fix is to mint a new key, which is a different action
 /// from "re-read state and retry" and from "resend the identical body".
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_idempotency_key_reused_for_a_different_request_is_refused() -> TestResult {
     run_in_disposable_database("tile_key_reuse", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -145,7 +145,7 @@ async fn an_idempotency_key_reused_for_a_different_request_is_refused() -> TestR
 /// the key still has to be re-minted — making it replay would mean storing the old encoding, not its
 /// name.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_key_recorded_under_another_fingerprint_version_is_named_as_such() -> TestResult {
     run_in_disposable_database("tile_fingerprint_version", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -201,7 +201,7 @@ async fn a_key_recorded_under_another_fingerprint_version_is_named_as_such() -> 
 /// 2500ms `statement_timeout`, arrives as an infrastructure failure, and is served as a 500 with the
 /// reason redacted — hiding the one action that resolves it.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_key_held_by_an_uncommitted_transaction_answers_contended() -> TestResult {
     run_in_disposable_database("tile_key_contended", |pool| async move {
         MIGRATOR.run(&pool).await?;

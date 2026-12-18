@@ -44,7 +44,7 @@ async fn pool() -> PgPool {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack — `cargo test -- --ignored` to run"]
+#[ignore = "live:postgres: requires local docker stack — `cargo test -- --ignored` to run"]
 async fn happy_path_uow_creates_complex_and_outbox_atomically() {
     let pool = pool().await;
 
@@ -94,7 +94,7 @@ async fn happy_path_uow_creates_complex_and_outbox_atomically() {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn rollback_path_official_code_conflict_leaves_no_partial_state() {
     let pool = pool().await;
 
@@ -155,7 +155,7 @@ async fn rollback_path_official_code_conflict_leaves_no_partial_state() {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn upsert_by_official_code_creates_then_updates_existing_complex() {
     let pool = pool().await;
 
@@ -236,7 +236,7 @@ async fn upsert_by_official_code_creates_then_updates_existing_complex() {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn upsert_by_official_code_allows_multiple_complexes_in_same_bjdong() {
     let pool = pool().await;
 
@@ -326,7 +326,7 @@ async fn upsert_by_official_code_allows_multiple_complexes_in_same_bjdong() {
 /// A complex whose source resolved no legal-dong code must survive a round trip as `None` rather
 /// than being rejected by the write path or read back as an invented value (root ADR-0040).
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn upsert_by_official_code_stores_a_complex_without_a_legal_dong_code() {
     let pool = pool().await;
 
@@ -401,7 +401,7 @@ async fn upsert_by_official_code_stores_a_complex_without_a_legal_dong_code() {
 /// trip is what pins it. The second half checks the other direction: a later snapshot that stops
 /// carrying a value must clear the canonical column rather than leave the old one standing.
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires local docker stack"]
 async fn upsert_by_official_code_round_trips_every_sourced_column() {
     let pool = pool().await;
 

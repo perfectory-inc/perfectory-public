@@ -69,7 +69,7 @@ const RUNTIME_MANIFEST_PUBLISHED_V2: &str = "catalog.vector_tile_runtime_manifes
 /// transaction that assembles the manifest, the database gate that switches the pointer, and the
 /// manifest read back from the committed ledger.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_first_activation_publishes_a_complete_dynamic_manifest() -> TestResult {
     run_in_disposable_database("tile_first_activation", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -212,7 +212,7 @@ async fn a_first_activation_publishes_a_complete_dynamic_manifest() -> TestResul
 /// snapshot, or layer set. If this test publishes those values, the transaction necessarily read
 /// them from the build row and copied the input release's immutable layers.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_validated_build_is_the_only_source_of_static_release_object_facts() -> TestResult {
     run_in_disposable_database("tile_static_build_promotion", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -370,7 +370,7 @@ async fn a_validated_build_is_the_only_source_of_static_release_object_facts() -
 /// published. Against a unit that has, it is as stale as a wrong release id, and both must lose
 /// without moving anything.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> TestResult {
     run_in_disposable_database("tile_stale_observation", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -458,7 +458,7 @@ async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> T
 /// `unit.serving_generation + 1` from every selected unit, which made per-unit invalidation
 /// meaningless — every publication invalidated every unit.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() -> TestResult {
     run_in_disposable_database("tile_carry_forward", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -564,7 +564,7 @@ async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() ->
 /// failure, because the two mean different things to a caller: it observed a state that is no longer
 /// current, and re-reading is the fix, not retrying the same command.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn two_edits_to_one_unit_from_one_observed_state_leave_exactly_one_winner() -> TestResult {
     run_in_disposable_database("tile_same_unit_race", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -656,7 +656,7 @@ async fn two_edits_to_one_unit_from_one_observed_state_leave_exactly_one_winner(
 /// pointer after the earlier one committed. Step 1 asks for exactly this rather than for a database
 /// serialization failure — the lock order is the thing under test, and neither selection is dropped.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn two_edits_to_different_units_both_commit_and_advance_the_global_generation_in_order(
 ) -> TestResult {
     run_in_disposable_database("tile_two_unit_interleave", |pool| async move {
@@ -798,7 +798,7 @@ async fn two_edits_to_different_units_both_commit_and_advance_the_global_generat
 /// The gate would refuse the assembled manifest as incomplete; the transaction names the unit
 /// instead, so the operator learns which one is missing rather than that a count did not match.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_unpublished_neighbour_refuses_the_activation_by_name() -> TestResult {
     run_in_disposable_database("tile_incomplete_manifest", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -837,7 +837,7 @@ async fn an_unpublished_neighbour_refuses_the_activation_by_name() -> TestResult
 
 /// An activation naming a unit nobody configured is refused rather than creating one.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_unknown_publication_unit_is_refused() -> TestResult {
     run_in_disposable_database("tile_unknown_unit", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -887,7 +887,7 @@ async fn an_unknown_publication_unit_is_refused() -> TestResult {
 /// before failing. All of it has to disappear together, which is the property the transaction exists
 /// for and the reason this test is worth having under an honest name.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn re_publishing_one_revision_after_observing_it_leaves_no_partial_state() -> TestResult {
     run_in_disposable_database("tile_republish_revision", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -958,7 +958,7 @@ async fn re_publishing_one_revision_after_observing_it_leaves_no_partial_state()
 /// This is what keeps v1 behaviour byte-identical while v2 rolls out — a deployment that refused the
 /// activation outright could not also keep an internal ledger of it.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn publication_capability_off_records_the_activation_without_the_public_event() -> TestResult
 {
     run_in_disposable_database("tile_capability_off", |pool| async move {
@@ -1014,7 +1014,7 @@ async fn publication_capability_off_records_the_activation_without_the_public_ev
 
 /// The default is fail-closed: a unit of work built without a stated capability publishes nothing.
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_default_unit_of_work_does_not_publish_the_v2_event() -> TestResult {
     run_in_disposable_database("tile_default_capability", |pool| async move {
         MIGRATOR.run(&pool).await?;

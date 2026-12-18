@@ -5,7 +5,7 @@ use super::readdress::assert_database_error;
 use super::*;
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_release_cannot_name_a_file_asset_that_does_not_exist() -> TestResult {
     run_in_disposable_database("tile_release_missing_asset", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -42,7 +42,7 @@ async fn a_release_cannot_name_a_file_asset_that_does_not_exist() -> TestResult 
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_file_asset_a_release_names_cannot_be_deleted() -> TestResult {
     run_in_disposable_database("tile_release_asset_delete", |pool| async move {
         MIGRATOR.run(&pool).await?;

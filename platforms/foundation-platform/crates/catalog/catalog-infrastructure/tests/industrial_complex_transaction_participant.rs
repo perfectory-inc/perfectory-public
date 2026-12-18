@@ -20,7 +20,7 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn caller_rollback_removes_apply_restore_and_exact_outbox_events() -> TestResult {
     run_in_disposable_database("catalog_participant_rollback", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -99,7 +99,7 @@ async fn caller_rollback_removes_apply_restore_and_exact_outbox_events() -> Test
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn existing_zero_area_survives_apply_and_restore() -> TestResult {
     run_in_disposable_database("catalog_participant_zero_area", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -148,7 +148,7 @@ async fn existing_zero_area_survives_apply_and_restore() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn version_conflict_keeps_row_locked_until_caller_rolls_back() -> TestResult {
     run_in_disposable_database("catalog_participant_lock", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -204,7 +204,7 @@ async fn version_conflict_keeps_row_locked_until_caller_rolls_back() -> TestResu
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn no_op_patch_is_rejected_without_version_or_outbox_change() -> TestResult {
     run_in_disposable_database("catalog_participant_no_op", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -241,7 +241,7 @@ async fn no_op_patch_is_rejected_without_version_or_outbox_change() -> TestResul
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn unchanged_patch_fields_are_omitted_from_the_canonical_event() -> TestResult {
     run_in_disposable_database("catalog_participant_effective_patch", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -275,7 +275,7 @@ async fn unchanged_patch_fields_are_omitted_from_the_canonical_event() -> TestRe
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn archived_target_returns_exact_catalog_error() -> TestResult {
     run_in_disposable_database("catalog_participant_archived", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -317,7 +317,7 @@ async fn archived_target_returns_exact_catalog_error() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 /// The id is derived from the code (root ADR-0250), so a source row for an archived complex's code
 /// is that same complex: the load refreshes the archived row in place and leaves it archived,
 /// instead of minting a second identity beside it or failing the whole batch.
@@ -385,7 +385,7 @@ async fn a_reloaded_archived_code_refreshes_the_archived_row() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn missing_target_returns_exact_catalog_error() -> TestResult {
     run_in_disposable_database("catalog_participant_missing", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -418,7 +418,7 @@ async fn missing_target_returns_exact_catalog_error() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_update_keeps_the_replaced_values_and_the_editor() -> TestResult {
     run_in_disposable_database("catalog_complex_edit_ledger", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -462,7 +462,7 @@ async fn an_update_keeps_the_replaced_values_and_the_editor() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_rejected_update_writes_no_edit() -> TestResult {
     run_in_disposable_database("catalog_complex_edit_stale", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -504,7 +504,7 @@ async fn a_rejected_update_writes_no_edit() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_edit_ledger_refuses_rewrite_and_unknown_kinds() -> TestResult {
     run_in_disposable_database("catalog_complex_edit_immutable", |pool| async move {
         MIGRATOR.run(&pool).await?;

@@ -26,7 +26,7 @@ fn live_redis_url() -> String {
 }
 
 #[tokio::test]
-#[ignore = "requires a live Redis/Valkey endpoint in INTELLIGENCE_REDIS_LIVE_TEST_URL"]
+#[ignore = "live:redis: requires a live Redis/Valkey endpoint in INTELLIGENCE_REDIS_LIVE_TEST_URL"]
 async fn redis_token_bucket_denies_after_capacity_is_exhausted() {
     let url = live_redis_url();
     let limiter = RedisRateLimiter::connect(RedisRateLimitConfig {
@@ -66,7 +66,7 @@ async fn redis_token_bucket_denies_after_capacity_is_exhausted() {
 }
 
 #[tokio::test]
-#[ignore = "requires a live Redis/Valkey endpoint in INTELLIGENCE_REDIS_LIVE_TEST_URL"]
+#[ignore = "live:redis: requires a live Redis/Valkey endpoint in INTELLIGENCE_REDIS_LIVE_TEST_URL"]
 async fn redis_token_bucket_concurrent_requests_do_not_overspend_capacity() {
     let url = live_redis_url();
     let limiter = RedisRateLimiter::connect(RedisRateLimitConfig {

@@ -21,7 +21,7 @@ use support::{run_in_disposable_database, TestResult};
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn rollback_rejects_a_corrupted_snapshot_handoff() -> TestResult {
     run_in_disposable_database("normalization_complex_corrupt_handoff", |pool| async move {
         MIGRATOR.run(&pool).await?;

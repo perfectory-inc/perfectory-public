@@ -51,7 +51,7 @@ async fn refused(
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_run_now_is_answered_once_and_nothing_else_of_it_changes() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -83,7 +83,7 @@ async fn a_run_now_is_answered_once_and_nothing_else_of_it_changes() -> Result<(
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn only_a_run_now_expires_and_only_a_pause_drops_what_is_pending() -> Result<(), sqlx::Error>
 {
     let pool = pool().await?;
@@ -133,7 +133,7 @@ async fn only_a_run_now_expires_and_only_a_pause_drops_what_is_pending() -> Resu
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn the_ledger_is_never_truncated() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -146,7 +146,7 @@ async fn the_ledger_is_never_truncated() -> Result<(), sqlx::Error> {
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_window_override_names_its_window_and_lasts_at_most_a_week() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let mut tx = pool.begin().await?;
@@ -342,7 +342,7 @@ fn release_approval(
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_cut_over_approval_and_a_full_bake_name_their_lanes_and_keep_them(
 ) -> Result<(), sqlx::Error> {
     // Root ADR-0433: the 2026-11-06 cut-over (lanes and a generation) and a lane's full bake are

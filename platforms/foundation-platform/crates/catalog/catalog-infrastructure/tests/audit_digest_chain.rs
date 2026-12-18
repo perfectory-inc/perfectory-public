@@ -49,7 +49,7 @@ fn bundle(digest_sha256_base64: &str, log_index: &str) -> String {
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_digest_is_kept_before_its_witness_and_the_witness_must_be_for_its_hash(
 ) -> Result<(), sqlx::Error> {
     let pool = pool().await?;
@@ -118,7 +118,7 @@ async fn a_digest_is_kept_before_its_witness_and_the_witness_must_be_for_its_has
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_row_is_in_one_digest_only() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let change = committed_pause(&pool).await?;
@@ -141,7 +141,7 @@ async fn a_row_is_in_one_digest_only() -> Result<(), sqlx::Error> {
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_row_rewritten_behind_the_triggers_is_found() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let change = committed_pause(&pool).await?;
@@ -190,7 +190,7 @@ const MOVE: &str =
     "audit.record_move('control/evidence/audit_move/synthetic.dump', sha256('synthetic'::bytea))";
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn a_move_waits_until_every_row_is_in_a_witnessed_digest() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     committed_pause(&pool).await?;
@@ -218,7 +218,7 @@ async fn a_move_waits_until_every_row_is_in_a_witnessed_digest() -> Result<(), s
 }
 
 #[tokio::test]
-#[ignore = "requires disposable Postgres with Foundation migrations"]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn after_a_move_the_chain_goes_on_and_the_next_digest_starts_from_nothing(
 ) -> Result<(), sqlx::Error> {
     let pool = pool().await?;

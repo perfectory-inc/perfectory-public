@@ -24,7 +24,7 @@ const PNU: &str = "9999900101100010001";
 const ICEBERG_TABLE_UUID: &str = "2f7bf2d1-3e08-4d1a-936e-556d8ebfd055";
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn evidence_insert_without_sealer_capability_is_rejected() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_capability").await?;
     let pool = fixture.pool().await?;
@@ -44,7 +44,7 @@ async fn evidence_insert_without_sealer_capability_is_rejected() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn mirror_run_insert_must_start_as_planned() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_planned_insert").await?;
     let pool = fixture.pool().await?;
@@ -72,7 +72,7 @@ async fn mirror_run_insert_must_start_as_planned() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn evidence_update_is_rejected_after_insert() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_update").await?;
     let pool = fixture.pool().await?;
@@ -100,7 +100,7 @@ async fn evidence_update_is_rejected_after_insert() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn evidence_delete_is_rejected_after_insert() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_delete").await?;
     let pool = fixture.pool().await?;
@@ -124,7 +124,7 @@ async fn evidence_delete_is_rejected_after_insert() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn one_mirror_run_cannot_receive_second_evidence() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_one_per_run").await?;
     let pool = fixture.pool().await?;
@@ -147,7 +147,7 @@ async fn one_mirror_run_cannot_receive_second_evidence() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn one_iceberg_snapshot_can_be_sealed_by_two_distinct_runs() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_snapshot_reuse").await?;
     let pool = fixture.pool().await?;
@@ -189,7 +189,7 @@ async fn one_iceberg_snapshot_can_be_sealed_by_two_distinct_runs() -> TestResult
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn terminal_mirror_run_tuple_is_immutable() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_terminal_run").await?;
     let pool = fixture.pool().await?;
@@ -215,7 +215,7 @@ async fn terminal_mirror_run_tuple_is_immutable() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn mirror_run_cannot_skip_from_planned_to_succeeded() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_run_transition").await?;
     let pool = fixture.pool().await?;
@@ -251,7 +251,7 @@ async fn mirror_run_cannot_skip_from_planned_to_succeeded() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn source_rows_of_a_sealed_run_are_immutable() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_source_rows").await?;
     let pool = fixture.pool().await?;
@@ -279,7 +279,7 @@ async fn source_rows_of_a_sealed_run_are_immutable() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn sealed_source_rows_cannot_be_removed_by_truncate() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_source_truncate").await?;
     let pool = fixture.pool().await?;
@@ -302,7 +302,7 @@ async fn sealed_source_rows_cannot_be_removed_by_truncate() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn evidence_rejects_a_run_whose_source_row_tuple_changed_before_sealing() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_source_tuple").await?;
     let pool = fixture.pool().await?;
@@ -330,7 +330,7 @@ async fn evidence_rejects_a_run_whose_source_row_tuple_changed_before_sealing() 
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn legacy_run_without_source_record_cannot_be_sealed() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_legacy_null_source").await?;
     let pool = fixture.pool().await?;
@@ -350,7 +350,7 @@ async fn legacy_run_without_source_record_cannot_be_sealed() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn publication_scope_migration_upgrades_a_terminal_run_and_restores_the_guard() -> TestResult
 {
     let fixture = Fixture::create("parcel_evidence_scope_upgrade").await?;
@@ -391,7 +391,7 @@ async fn publication_scope_migration_upgrades_a_terminal_run_and_restores_the_gu
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn empty_quality_report_cannot_be_sealed() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_empty_quality").await?;
     let pool = fixture.pool().await?;
@@ -484,7 +484,7 @@ fn adversarial_six_step_bypass_has_one_mechanical_rejection_per_step() {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn runtime_promote_rejects_parcel_load_without_sealed_evidence() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_runtime_gate").await?;
     let pool = fixture.pool().await?;
@@ -513,7 +513,7 @@ async fn runtime_promote_rejects_parcel_load_without_sealed_evidence() -> TestRe
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn parcel_load_cannot_mix_revision_and_source_evidence() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_load_mix").await?;
     let pool = fixture.pool().await?;
@@ -548,7 +548,7 @@ async fn parcel_load_cannot_mix_revision_and_source_evidence() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn terminal_load_cannot_receive_evidence_after_materialisation() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_late_load_binding").await?;
     let pool = fixture.pool().await?;
@@ -600,7 +600,7 @@ async fn terminal_load_cannot_receive_evidence_after_materialisation() -> TestRe
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn terminal_projection_load_tuple_is_immutable() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_terminal_load_tuple").await?;
     let pool = fixture.pool().await?;
@@ -653,19 +653,19 @@ async fn terminal_projection_load_tuple_is_immutable() -> TestResult {
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn parcel_publication_target_row_update_is_rejected() -> TestResult {
     assert_target_mutation_is_rejected(TargetMutation::Update).await
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn parcel_publication_target_row_delete_is_rejected() -> TestResult {
     assert_target_mutation_is_rejected(TargetMutation::Delete).await
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn parcel_publication_target_row_truncate_is_rejected() -> TestResult {
     assert_target_mutation_is_rejected(TargetMutation::Truncate).await
 }
@@ -764,7 +764,7 @@ async fn assert_target_mutation_is_rejected(operation: TargetMutation) -> TestRe
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
 async fn runtime_promote_accepts_parcel_load_bound_to_matching_evidence() -> TestResult {
     let fixture = Fixture::create("parcel_evidence_runtime_accept").await?;
     let pool = fixture.pool().await?;

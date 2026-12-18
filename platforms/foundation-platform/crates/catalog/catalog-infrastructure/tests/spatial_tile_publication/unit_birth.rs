@@ -49,7 +49,7 @@ fn birth_command(key: &str, release_id: Uuid) -> TestResult<RegisterLakehouseTil
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_any_other(
 ) -> TestResult {
     run_in_disposable_database("tile_unit_birth", |pool| async move {
@@ -141,7 +141,7 @@ async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_a
 }
 
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17 with permission to create disposable databases"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn born_from_admits_only_a_lakehouse_bake() -> TestResult {
     run_in_disposable_database("tile_unit_birth_gate", |pool| async move {
         MIGRATOR.run(&pool).await?;
