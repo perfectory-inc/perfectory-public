@@ -215,7 +215,7 @@ resource "aws_ecs_service" "code_server" {
     }
   }
   network_configuration {
-    subnets          = [for subnet in aws_subnet.private : subnet.id]
+    subnets          = local.egress_subnets
     security_groups  = [aws_security_group.tasks.id]
     assign_public_ip = false
   }
