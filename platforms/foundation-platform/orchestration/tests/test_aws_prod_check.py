@@ -286,6 +286,35 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                      {"forecast_rest_of_month_usd": 30.0, "month_end_usd": 30.0, "to": "2027-01-01"}])
         self.assertEqual([listing for listing, _ in ce.asked], ["get_cost_and_usage", "get_cost_forecast"])
 
+    def test_cost_with_days_prints_each_day_by_service_and_usage_type(self):
+        ce = Ce()
+
+        def day(start, groups):
+            return {"TimePeriod": {"Start": start}, "Groups": [
+                {"Keys": keys, "Metrics": {"UnblendedCost": {"Amount": amount, "Unit": "USD"}}} for keys, amount in groups]}
+
+        ce.pages["get_cost_and_usage"] = [
+            {"ResultsByTime": [{"Groups": []}]},
+            {"ResultsByTime": [{"Total": {"UnblendedCost": {"Amount": "8.0", "Unit": "USD"}}}]},
+            {"ResultsByTime": [day("2026-12-14", [(["ECS", "APN2-Fargate-vCPU-Hours:perCPU"], "3.5"), (["EC2", "APN2-BoxUsage:c6g.medium"], "0.04")])],
+             "NextPageToken": "n"},
+            {"ResultsByTime": [day("2026-12-15", [(["EC2", "APN2-BoxUsage:c6g.medium"], "1.0"), (["ECS", "APN2-Fargate-vCPU-Hours:perCPU"], "2")])]}]
+        ce.pages["get_cost_forecast"] = [{"Total": {"Amount": "1", "Unit": "USD"}}]
+        code, lines = run(["cost", '{"days": 2}'], clients={"ce": ce}, now=lambda: 1797411600.0)  # 2026-12-16T09:00Z
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[3:-1], [
+            {"day": "2026-12-14", "total_usd": 3.54},
+            {"day": "2026-12-14", "service": "ECS", "usage_type": "APN2-Fargate-vCPU-Hours:perCPU", "usd": 3.5},
+            {"day": "2026-12-15", "total_usd": 3.0},
+            {"day": "2026-12-15", "service": "ECS", "usage_type": "APN2-Fargate-vCPU-Hours:perCPU", "usd": 2.0},
+            {"day": "2026-12-15", "service": "EC2", "usage_type": "APN2-BoxUsage:c6g.medium", "usd": 1.0}])
+        daily = ce.asked[3][1]
+        self.assertEqual((daily["TimePeriod"], daily["Granularity"], daily["GroupBy"]), (
+            {"Start": "2026-12-14", "End": "2026-12-16"}, "DAILY",
+            [{"Type": "DIMENSION", "Key": "SERVICE"}, {"Type": "DIMENSION", "Key": "USAGE_TYPE"}]))
+        self.assertEqual(ce.asked[4][1]["NextPageToken"], "n")
+        self.assertNotEqual(run(["cost", '{"days": 40}'], clients={"ce": Ce()})[0], 0)
+
     def test_rightsizing_prints_the_enrollment_and_each_service_s_recommendation_across_pages(self):
         arn = "arn:aws:ecs:ap-northeast-2:111122223333:service/perfectory-platform/perfectory-platform-identity"
         recommendation = {"serviceArn": arn, "finding": "Underprovisioned", "findingReasonCodes": ["CPUUnderprovisioned"],

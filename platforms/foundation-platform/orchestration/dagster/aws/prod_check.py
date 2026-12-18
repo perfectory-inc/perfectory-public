@@ -18,7 +18,9 @@ artifact, where a worker reads them with gh.
 - cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
   service, largest first, then their total; this month to date; Cost Explorer's forecast for the rest of the month and
   the month's end it makes (to date + forecast). The days are UTC, today excluded (Cost Explorer's end is exclusive).
-  No arguments.
+  `days` (1-31, coordinator 2026-12-18: what a day's cost is): then each of the last `days` days, its total and each
+  service and usage type of it at DAILY_FLOOR_USD or more, largest first (the usage type names the resource: a Fargate
+  vCPU-hour on demand or Spot, an EC2 instance type, a NAT hour, a transfer out).
 - rightsizing: the account's Compute Optimizer enrollment, then Compute Optimizer's recommendation for every ECS service
   on Fargate in the Region (contract sizing; root ADR-0574's size source): its finding and reasons, its performance
   risk, its current task size and scaling, the utilization it read and each recommended size with its monthly saving.
@@ -197,44 +199,63 @@ def aws_describe(args, context):
             request["NextPageToken"] = answer["NextPageToken"]
 
 
+# The least a day's service and usage type is printed at: below it a line names cents.
+DAILY_FLOOR_USD = 0.1
+
+
 def cost(args, context):
-    """The account's unblended cost in USD: 30 days by service, the month to date, the month's forecast (module docstring)."""
+    """The account's unblended cost in USD: 30 days by service, the month to date, the month's forecast, and with `days`
+    each day by service and usage type (module docstring)."""
+    days = bounded(args, "days", 1, 31, 1) if "days" in args else 0
     ce = context.client("ce")
     today = datetime.datetime.fromtimestamp(context.now(), tz=datetime.timezone.utc).date()
     since = today - datetime.timedelta(days=30)
     month = today.replace(day=1)
     following = (month + datetime.timedelta(days=32)).replace(day=1)
 
-    def usage(start, group):
-        """{service or "total": USD} summed over Cost Explorer's monthly buckets of [start, today), every page."""
-        request = {"TimePeriod": {"Start": start.isoformat(), "End": today.isoformat()}, "Granularity": "MONTHLY",
+    def usage(start, group, granularity="MONTHLY", keys=("SERVICE",)):
+        """{(bucket start, *group keys) or (bucket start, "total"): USD} over Cost Explorer's buckets of [start, today),
+        every page."""
+        request = {"TimePeriod": {"Start": start.isoformat(), "End": today.isoformat()}, "Granularity": granularity,
                    "Metrics": ["UnblendedCost"]}
         if group:
-            request["GroupBy"] = [{"Type": "DIMENSION", "Key": "SERVICE"}]
+            request["GroupBy"] = [{"Type": "DIMENSION", "Key": key} for key in keys]
         sums = {}
         while True:
             answer = ce.get_cost_and_usage(**request)
             for bucket in answer["ResultsByTime"]:
-                cells = ([(item["Keys"][0], item["Metrics"]) for item in bucket.get("Groups", [])] if group
-                         else [("total", bucket["Total"])])
+                day = bucket.get("TimePeriod", {}).get("Start")
+                cells = ([(tuple(item["Keys"]), item["Metrics"]) for item in bucket.get("Groups", [])] if group
+                         else [(("total",), bucket["Total"])])
                 for key, metrics in cells:
-                    sums[key] = sums.get(key, 0.0) + float(metrics["UnblendedCost"]["Amount"])
+                    sums[(day, *key)] = sums.get((day, *key), 0.0) + float(metrics["UnblendedCost"]["Amount"])
             if not answer.get("NextPageToken"):
                 return sums
             request["NextPageToken"] = answer["NextPageToken"]
 
-    services = usage(since, group=True)
+    services = {}
+    for (_, service), usd in usage(since, group=True).items():
+        services[service] = services.get(service, 0.0) + usd
     for service, usd in sorted(services.items(), key=lambda item: -item[1]):
         yield {"service": service, "usd_30d": round(usd, 2)}
     yield {"total_30d_usd": round(sum(services.values()), 2), "from": since.isoformat(), "to": today.isoformat()}
     # On the 1st the month has no day before today: nothing to date.
-    to_date = usage(month, group=False).get("total", 0.0) if today > month else 0.0
+    to_date = sum(usage(month, group=False).values()) if today > month else 0.0
     yield {"month_to_date_usd": round(to_date, 2), "from": month.isoformat(), "to": today.isoformat()}
     forecast = ce.get_cost_forecast(TimePeriod={"Start": today.isoformat(), "End": following.isoformat()},
                                     Metric="UNBLENDED_COST", Granularity="MONTHLY")
     rest = float(forecast["Total"]["Amount"])
     yield {"forecast_rest_of_month_usd": round(rest, 2), "month_end_usd": round(to_date + rest, 2),
            "to": following.isoformat()}
+    if not days:
+        return
+    cells = usage(today - datetime.timedelta(days=days), group=True, granularity="DAILY", keys=("SERVICE", "USAGE_TYPE"))
+    for day in sorted({day for day, _, _ in cells}):
+        here = {(service, kind): usd for (at, service, kind), usd in cells.items() if at == day}
+        yield {"day": day, "total_usd": round(sum(here.values()), 2)}
+        for (service, kind), usd in sorted(here.items(), key=lambda item: -item[1]):
+            if usd >= DAILY_FLOOR_USD:
+                yield {"day": day, "service": service, "usage_type": kind, "usd": round(usd, 2)}
 
 
 def rightsizing(args, context):
@@ -805,7 +826,7 @@ def load_test(args, context):
 CHECKS = {
     "aws-describe": (aws_describe, ()),
     "rightsizing": (rightsizing, ()),
-    "cost": (cost, ()),
+    "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "sido", "reason", "approved")),
