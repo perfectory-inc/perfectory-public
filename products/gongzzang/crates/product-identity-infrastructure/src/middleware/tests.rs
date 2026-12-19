@@ -76,7 +76,7 @@ impl JtiDenylist for FakeDenylist {
         match self.mode {
             DenyMode::Allowed => Ok(false),
             DenyMode::Denied => Ok(true),
-            DenyMode::Error => Err(JtiError::Store("unavailable".to_owned())),
+            DenyMode::Error => Err(JtiError::Redis("unavailable".to_owned())),
         }
     }
 

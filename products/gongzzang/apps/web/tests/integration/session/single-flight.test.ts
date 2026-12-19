@@ -1,22 +1,16 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { __resetDbForTest, getDb } from "@/lib/session/db";
+import { __resetRedisForTest, getRedis } from "@/lib/session/redis";
 import { acquireLock, releaseLock, withLock } from "@/lib/session/single-flight";
-import { emptySessionTables } from "../db";
 
-describe("Single-flight Postgres mutex", () => {
+describe("Single-flight Redis mutex", () => {
   beforeEach(async () => {
-    await emptySessionTables();
+    // db 2 — isolated from store tests (db 1) for parallel vitest workers
+    await getRedis().select(2);
+    await getRedis().flushdb();
   });
 
-  afterAll(async () => {
-    await __resetDbForTest();
-  });
-
-  it("an expired lock is taken over", async () => {
-    await getDb().query(
-      "INSERT INTO single_flight_lock (key, token, expires_at) VALUES ('k-old', 'gone', now() - interval '1 second')",
-    );
-    expect(await acquireLock("k-old", 10)).not.toBeNull();
+  afterAll(() => {
+    __resetRedisForTest();
   });
 
   it("acquireLock succeeds on first call", async () => {

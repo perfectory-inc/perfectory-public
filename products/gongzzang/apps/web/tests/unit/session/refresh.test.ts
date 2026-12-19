@@ -6,15 +6,16 @@ const store = vi.hoisted(() => ({
   getSession: vi.fn(),
   deleteSession: vi.fn(),
   replaceSessionIfCurrent: vi.fn(),
-  denyToken: vi.fn(),
   REFRESH_TTL_SEC: 2_592_000,
 }));
 const refreshTokens = vi.hoisted(() => vi.fn());
 const revokeRefreshToken = vi.hoisted(() => vi.fn());
+const redisSet = vi.hoisted(() => vi.fn());
 const emitAuthEvent = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/session/store", () => store);
 vi.mock("@/lib/oidc", () => ({ refreshTokens, revokeRefreshToken }));
+vi.mock("@/lib/session/redis", () => ({ getRedis: () => ({ set: redisSet }) }));
 vi.mock("@/lib/auth/internal-event", () => ({ emitAuthEvent }));
 vi.mock("@/lib/session/single-flight", () => ({
   withLock: async (_key: string, _ttl: number, run: () => Promise<unknown>) => run(),
@@ -45,7 +46,7 @@ describe("fresh session", () => {
     refreshTokens.mockReset();
     revokeRefreshToken.mockReset();
     revokeRefreshToken.mockResolvedValue(undefined);
-    store.denyToken.mockReset();
+    redisSet.mockReset();
     emitAuthEvent.mockReset();
   });
 
@@ -79,7 +80,7 @@ describe("fresh session", () => {
       expect.objectContaining({ access_token: "at_new", jti: "jti_new" }),
       store.REFRESH_TTL_SEC,
     );
-    expect(store.denyToken).toHaveBeenCalledWith("jti_old", 1);
+    expect(redisSet).toHaveBeenCalledWith("jti:deny:jti_old", "1", "EX", 1);
     expect(revokeRefreshToken).not.toHaveBeenCalled();
   });
 
@@ -98,7 +99,7 @@ describe("fresh session", () => {
     });
 
     expect(await freshSession("sid_1", session(now() - 5))).toBeNull();
-    expect(store.denyToken).toHaveBeenCalledWith("jti_new", 300);
+    expect(redisSet).toHaveBeenCalledWith("jti:deny:jti_new", "1", "EX", 300);
     expect(revokeRefreshToken).toHaveBeenCalledWith(
       expect.objectContaining({ refresh_token: "rt_new" }),
     );

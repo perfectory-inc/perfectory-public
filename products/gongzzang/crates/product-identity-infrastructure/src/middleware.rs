@@ -114,7 +114,7 @@ pub struct AuthState {
     pub members: Arc<dyn MemberDirectory>,
     /// `JTI` denylist (`SP6-i`) — `None` 이면 검증 skip (fail-open).
     pub jti_denylist: Option<Arc<dyn crate::jti_denylist::JtiDenylist>>,
-    /// audit 2026-05-08: production 모드 여부. `true` 시 denylist DB error → fail-closed
+    /// audit 2026-05-08: production 모드 여부. `true` 시 denylist Redis error → fail-closed
     /// (Expired). `false` (dev) 시 fail-open — gracefulm degradation 으로 dev UX 보존.
     pub fail_closed_on_denylist_error: bool,
 }
@@ -155,10 +155,10 @@ pub async fn auth_layer(
     // SP6-i: JTI denylist (logout / refresh rotation / role change 시 즉시 무효).
     //
     // 정책 (audit 2026-05-08 — environment-aware):
-    // - production (`fail_closed_on_denylist_error = true`): DB error → 401 (fail-closed).
+    // - production (`fail_closed_on_denylist_error = true`): Redis error → 401 (fail-closed).
     //   logout 후 revoked token 의 5분 window 동안 재사용 risk 차단. cascade 장애 시
     //   사용자 401 — observability (Sentry) 가 즉시 alert.
-    // - dev (`false`): DB 장애 시 fail-open — graceful degradation 으로 dev UX 보존.
+    // - dev (`false`): Redis 장애 시 fail-open — graceful degradation 으로 dev UX 보존.
     //   mitigation: access_token TTL 5분 + JWT signature 검증 + audit_log warn.
     if let Some(dl) = &state.jti_denylist {
         match dl.is_denied(&claims.jti).await {

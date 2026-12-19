@@ -54,6 +54,9 @@ pub struct Settings {
     /// `production` also makes the server production.
     #[arg(long, env = "NODE_ENV")]
     pub node_env: Option<String>,
+    /// Redis for rate limits and the token denylist.
+    #[arg(long, env = "REDIS_URL", hide_env_values = true)]
+    pub redis_url: Option<String>,
     /// Sentry; unset or blank turns Sentry off.
     #[arg(long, env = "SENTRY_DSN", hide_env_values = true)]
     pub sentry_dsn: Option<String>,

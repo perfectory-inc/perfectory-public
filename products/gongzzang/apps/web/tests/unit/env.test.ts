@@ -10,8 +10,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "production-client";
     process.env.ZITADEL_AUDIENCE = "production-audience";
     process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
@@ -31,12 +30,12 @@ describe("env schema (SP6-i extension)", () => {
     delete process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL;
   });
 
-  it("parses ZITADEL_* and DATABASE_URL when set", async () => {
+  it("parses ZITADEL_* and REDIS_URL when set", async () => {
     process.env.ZITADEL_ISSUER = "http://localhost:8443";
     process.env.ZITADEL_CLIENT_ID = "demo-client";
     process.env.ZITADEL_AUDIENCE = "demo-client";
     process.env.ZITADEL_REDIRECT_URI = "http://localhost:3000/api/auth/callback";
-    process.env.DATABASE_URL = "postgres://gongzzang:local@localhost:15432/gongzzang";
+    process.env.REDIS_URL = "redis://localhost:6379";
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.GONGZZANG_API_URL = "http://localhost:8080";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
@@ -50,9 +49,7 @@ describe("env schema (SP6-i extension)", () => {
     setValidProductionEnv();
 
     const { env } = await import("@/lib/env");
-    expect(env.DATABASE_URL).toBe(
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require",
-    );
+    expect(env.REDIS_URL).toBe("rediss://redis.gongzzang.test:6379");
   });
 
   it("throws on missing NAVER_MAPS_CLIENT_ID", async () => {
@@ -60,7 +57,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "x";
     process.env.ZITADEL_AUDIENCE = "x";
     process.env.ZITADEL_REDIRECT_URI = "http://localhost:3000/api/auth/callback";
-    process.env.DATABASE_URL = "postgres://gongzzang:local@localhost:15432/gongzzang";
+    process.env.REDIS_URL = "redis://localhost:6379";
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.GONGZZANG_API_URL = "http://localhost:8080";
     delete process.env.NAVER_MAPS_CLIENT_ID;
@@ -73,7 +70,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "x";
     process.env.ZITADEL_AUDIENCE = "x";
     process.env.ZITADEL_REDIRECT_URI = "http://localhost:3000/api/auth/callback";
-    process.env.DATABASE_URL = "postgres://gongzzang:local@localhost:15432/gongzzang";
+    process.env.REDIS_URL = "redis://localhost:6379";
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.GONGZZANG_API_URL = "http://localhost:8080";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-maps-placeholder";
@@ -87,8 +84,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "production-client";
     process.env.ZITADEL_AUDIENCE = "production-audience";
     process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
     process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
@@ -111,8 +107,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "x";
     process.env.ZITADEL_AUDIENCE = "x";
     process.env.ZITADEL_REDIRECT_URI = "http://localhost:3000/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
@@ -124,8 +119,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "x";
     process.env.ZITADEL_AUDIENCE = "x";
     process.env.ZITADEL_REDIRECT_URI = "http://localhost:3000/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
 
     await expect(import("@/lib/env")).rejects.toThrow();
@@ -137,8 +131,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "production-client";
     process.env.ZITADEL_AUDIENCE = "production-audience";
     process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.SESSION_SECRET = "change-me-to-random-32-byte-base64-string-aaaaaaaaaa";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
@@ -162,8 +155,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "production-client";
     process.env.ZITADEL_AUDIENCE = "production-audience";
     process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
@@ -180,8 +172,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "production-client";
     process.env.ZITADEL_AUDIENCE = "production-audience";
     process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
@@ -212,8 +203,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "ci-placeholder";
     process.env.ZITADEL_AUDIENCE = "production-audience";
     process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
@@ -230,8 +220,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_CLIENT_ID = "production-client";
     process.env.ZITADEL_AUDIENCE = "ci-placeholder";
     process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "rediss://redis.gongzzang.test:6379";
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
@@ -278,17 +267,17 @@ describe("env schema (SP6-i extension)", () => {
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
 
-  it("throws on localhost DATABASE_URL in production", async () => {
+  it("throws on localhost REDIS_URL in production", async () => {
     setValidProductionEnv();
-    process.env.DATABASE_URL = "postgres://gongzzang@localhost:5432/gongzzang?sslmode=require";
+    process.env.REDIS_URL = "redis://localhost:6379";
 
-    await expect(import("@/lib/env")).rejects.toThrow(/DATABASE_URL/);
+    await expect(import("@/lib/env")).rejects.toThrow(/REDIS_URL/);
   });
 
-  it("throws on a DATABASE_URL without sslmode in production", async () => {
+  it("throws on non-TLS REDIS_URL in production", async () => {
     setValidProductionEnv();
-    process.env.DATABASE_URL = "postgres://gongzzang@db.gongzzang.test:5432/gongzzang";
+    process.env.REDIS_URL = "redis://redis.gongzzang.test:6379";
 
-    await expect(import("@/lib/env")).rejects.toThrow(/DATABASE_URL/);
+    await expect(import("@/lib/env")).rejects.toThrow(/REDIS_URL/);
   });
 });

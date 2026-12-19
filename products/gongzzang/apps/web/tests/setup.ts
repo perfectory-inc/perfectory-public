@@ -7,9 +7,8 @@ process.env.ZITADEL_ISSUER = "http://localhost:8443";
 process.env.ZITADEL_CLIENT_ID = "test-client";
 process.env.ZITADEL_AUDIENCE = "test-client";
 process.env.ZITADEL_REDIRECT_URI = "http://localhost:3000/api/auth/callback";
-// Respect an externally provided DATABASE_URL so the integration lane can target the CI service or a
-// local database (infrastructure/docker, host port 15432).
-process.env.DATABASE_URL =
-  process.env.DATABASE_URL ?? "postgres://gongzzang:changeme_local_only@localhost:15432/gongzzang";
+// Respect an externally provided REDIS_URL so the integration lane can target
+// a non-default port (e.g. Windows reserves 6379 in some configurations).
+process.env.REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:6379";
 process.env.SESSION_SECRET = "test-secret-placeholder-32-chars-x";
 process.env.NAVER_MAPS_CLIENT_ID = "test-naver-client";

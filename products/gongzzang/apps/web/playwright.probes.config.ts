@@ -35,9 +35,7 @@ export default defineConfig({
       ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID ?? "ci-placeholder",
       ZITADEL_AUDIENCE: process.env.ZITADEL_AUDIENCE ?? "ci-placeholder",
       ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI ?? runtime.zitadelRedirectUri,
-      DATABASE_URL:
-        process.env.DATABASE_URL ??
-        "postgres://gongzzang:changeme_local_only@localhost:15432/gongzzang",
+      REDIS_URL: process.env.REDIS_URL ?? "redis://localhost:6379",
       SESSION_SECRET: process.env.SESSION_SECRET ?? "ci-placeholder-secret-32-bytes-padding-ok",
     },
   },

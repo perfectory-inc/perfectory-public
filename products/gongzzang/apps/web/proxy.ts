@@ -289,7 +289,7 @@ function redirectToLogin(req: NextRequest, pathname: string): NextResponse {
  * Next.js 16 `proxy` — *모든 request* 의 auth gate + CSP nonce + rate limit.
  *
  * Next.js 16 부터 `middleware.ts` → `proxy.ts` 로 rename (deprecated).
- * runtime = `nodejs` (configurable 안 됨) — `node:crypto` / Postgres 직접 사용 가능.
+ * runtime = `nodejs` (configurable 안 됨) — `node:crypto` / Redis 직접 사용 가능.
  * 본 file 이 `apps/web/proxy.ts` + `proxy` 이름 export 일 때만 Next.js 가 자동 invoke.
  */
 export async function proxy(req: NextRequest) {
@@ -346,7 +346,7 @@ export async function proxy(req: NextRequest) {
   return nextWithSecurityHeaders(reqHeaders, cspHeader);
 }
 
-/** The read-only preview never reaches the session store or the rate limiter (both the database). */
+/** The read-only preview never reaches the session store or the rate limiter (both Redis). */
 function readOnlyPreviewProxy(req: NextRequest): NextResponse {
   const url = req.nextUrl;
   const nonce = randomBytes(16).toString("base64");

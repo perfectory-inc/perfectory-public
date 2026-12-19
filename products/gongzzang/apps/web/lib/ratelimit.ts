@@ -1,21 +1,24 @@
-import { getDb } from "./session/db";
+import { getRedis } from "./session/redis";
 
-// 미끄러지는 창을 고정 창 둘로 어림한다: 이번 창의 수 + 지난 창의 수 × 지난 창이 아직 겹치는 비율
-// (지난 창 요청은 고르게 퍼졌다고 본다). 창 경계에 몰아 보내도 한도의 두 배를 못 넘는다. gongzzang-api 의 한도와
-// 같은 표·같은 문장이고 키 앞머리만 다르다. 창 한 줄은 두 창 동안 살고 gongzzang-api 의 청소가 지운다.
-const RATE_SQL = `WITH w AS (
-    SELECT to_timestamp(floor(extract(epoch FROM now()) / $2) * $2) AS start,
-           extract(epoch FROM now()) / $2 - floor(extract(epoch FROM now()) / $2) AS elapsed
-  ), cur AS (
-    INSERT INTO rate_limit_window (key, window_start, hits, expires_at)
-    SELECT $1, w.start, 1, w.start + make_interval(secs => 2 * $2::double precision) FROM w
-    ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limit_window.hits + 1
-    RETURNING hits
-  )
-  SELECT (cur.hits + coalesce(prev.hits, 0) * (1 - w.elapsed))::double precision AS weighted
-  FROM cur CROSS JOIN w
-  LEFT JOIN rate_limit_window prev
-    ON prev.key = $1 AND prev.window_start = w.start - make_interval(secs => $2::double precision)`;
+// Sliding-window: ZSET 에 timestamp, ZREMRANGEBYSCORE 로 window 밖 제거 후 ZCARD 검사.
+// member 고유성: INCR counter (per-key sequence) — math.random() 은 Lua sandbox 에서
+// deterministic seed 로 동시 호출 시 같은 member 가 생성되어 ZADD update 가 되는 버그 수정.
+const RATE_LUA = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window_ms = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+redis.call("ZREMRANGEBYSCORE", key, 0, now - window_ms)
+local count = redis.call("ZCARD", key)
+if count >= limit then
+  return {0, 0}
+end
+local seq = redis.call("INCR", key .. ":seq")
+redis.call("EXPIRE", key .. ":seq", math.ceil(window_ms / 1000) + 60)
+redis.call("ZADD", key, now, now .. ":" .. seq)
+redis.call("PEXPIRE", key, window_ms)
+return {1, limit - count - 1}
+`;
 
 export interface RateResult {
   allowed: boolean;
@@ -27,13 +30,13 @@ export async function checkRate(
   limit: number,
   windowSec: number,
 ): Promise<RateResult> {
-  const { rows } = await getDb().query<{ weighted: number }>(RATE_SQL, [
-    `web:${key}`,
-    Math.max(1, windowSec),
-  ]);
-  const weighted = rows[0]?.weighted ?? Number.POSITIVE_INFINITY;
-  return {
-    allowed: weighted <= limit,
-    remaining: Math.max(0, Math.floor(limit - weighted)),
-  };
+  const r = (await getRedis().eval(
+    RATE_LUA,
+    1,
+    `rate:${key}`,
+    Date.now(),
+    windowSec * 1000,
+    limit,
+  )) as [number, number];
+  return { allowed: r[0] === 1, remaining: r[1] };
 }

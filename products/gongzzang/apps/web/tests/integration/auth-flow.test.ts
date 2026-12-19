@@ -5,8 +5,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as callbackGET } from "@/app/api/auth/callback/route";
 import { POST as loginPOST } from "@/app/api/auth/login/route";
 import { AUTH_STATE_COOKIE_NAME, SID_COOKIE_NAME, unsealAuthState } from "@/lib/session/cookie";
-import { __resetDbForTest } from "@/lib/session/db";
-import { emptySessionTables } from "./db";
+import { __resetRedisForTest, getRedis } from "@/lib/session/redis";
 
 vi.mock("next-intl/server", () => ({
   getTranslations: vi.fn(async () => (key: string) => key),
@@ -41,11 +40,13 @@ vi.stubGlobal(
 
 describe("auth flow integration", () => {
   beforeEach(async () => {
-    await emptySessionTables();
+    // db 0 — isolated from unit tests (db 1 store, db 2 single-flight)
+    await getRedis().select(0);
+    await getRedis().flushdb();
   });
 
-  afterAll(async () => {
-    await __resetDbForTest();
+  afterAll(() => {
+    __resetRedisForTest();
   });
 
   it("login → 302 → callback → session created", async () => {

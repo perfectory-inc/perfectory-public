@@ -1,15 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { __resetDbForTest, getDb } from "@/lib/session/db";
+import { __resetRedisForTest, getRedis } from "@/lib/session/redis";
 import {
   createSession,
   deleteSession,
-  denyToken,
   getSession,
   replaceSessionIfCurrent,
   type SessionData,
   takeSession,
 } from "@/lib/session/store";
-import { emptySessionTables, sessionTtlSec } from "../db";
 
 const sample: SessionData = {
   sub: "user-uuid-1",
@@ -21,16 +19,18 @@ const sample: SessionData = {
   exp: Math.floor(Date.now() / 1000) + 300,
 };
 
-describe("SessionStore (Postgres)", () => {
+describe("SessionStore (Redis)", () => {
   beforeEach(async () => {
-    await emptySessionTables();
+    // db 1 — isolated from single-flight tests (db 2) for parallel vitest workers
+    await getRedis().select(1);
+    await getRedis().flushdb();
   });
 
-  afterAll(async () => {
-    await __resetDbForTest();
+  afterAll(() => {
+    __resetRedisForTest();
   });
 
-  it("createSession returns 32-byte hex sid + persists the row", async () => {
+  it("createSession returns 32-byte hex sid + persists in Redis", async () => {
     const sid = await createSession(sample, 300);
     expect(sid).toMatch(/^[0-9a-f]{64}$/);
     const got = await getSession(sid);
@@ -59,7 +59,7 @@ describe("SessionStore (Postgres)", () => {
     const sid = await createSession(sample, 300);
     expect(await replaceSessionIfCurrent(sid, "jti-1", next, 900)).toBe(true);
     expect((await getSession(sid))?.jti).toBe("jti-2");
-    expect(await sessionTtlSec(sid)).toBeGreaterThan(300);
+    expect(await getRedis().ttl(`session:${sid}`)).toBeGreaterThan(300);
   });
 
   // 보안 감사 run-1 NV-19 (W125): refresh 가 발급자를 기다리는 동안 로그아웃이 세션을 가져갔다.
@@ -69,7 +69,7 @@ describe("SessionStore (Postgres)", () => {
     expect((await takeSession(sid))?.jti).toBe("jti-1"); // 로그아웃
     expect(await replaceSessionIfCurrent(sid, current?.jti ?? "", next, 900)).toBe(false);
     expect(await getSession(sid)).toBeNull();
-    expect(await sessionTtlSec(sid)).toBeNull();
+    expect(await getRedis().exists(`session:${sid}`)).toBe(0);
   });
 
   it("replaceSessionIfCurrent refuses a session another refresh already replaced", async () => {
@@ -86,37 +86,15 @@ describe("SessionStore (Postgres)", () => {
     expect(await takeSession(sid)).toBeNull();
   });
 
-  it("getSession returns null on a row that is not a session", async () => {
-    await getDb().query(
-      "INSERT INTO web_session (sid, data, expires_at) VALUES ('bad-sid', '\"not a session\"', now() + interval '5 minutes')",
-    );
-    expect(await getSession("bad-sid")).toBeNull();
+  it("getSession returns null on corrupted JSON", async () => {
+    await getRedis().set("session:bad-sid", "{not valid json", "EX", 300);
+    const got = await getSession("bad-sid");
+    expect(got).toBeNull();
   });
 
   it("getSession returns null on missing fields", async () => {
-    await getDb().query(
-      "INSERT INTO web_session (sid, data, expires_at) VALUES ('partial-sid', $1, now() + interval '5 minutes')",
-      [{ sub: "u1" }],
-    );
-    expect(await getSession("partial-sid")).toBeNull();
-  });
-
-  it("an expired session reads as absent and logout takes nothing", async () => {
-    await getDb().query(
-      "INSERT INTO web_session (sid, data, expires_at) VALUES ('old-sid', $1, now() - interval '1 second')",
-      [sample],
-    );
-    expect(await getSession("old-sid")).toBeNull();
-    expect(await replaceSessionIfCurrent("old-sid", "jti-1", sample, 300)).toBe(false);
-    expect(await takeSession("old-sid")).toBeNull();
-  });
-
-  it("denyToken keeps the later of two expiries", async () => {
-    await denyToken("jti-9", 600);
-    await denyToken("jti-9", 1);
-    const { rows } = await getDb().query<{ ttl: number }>(
-      "SELECT extract(epoch FROM expires_at - now())::float8 AS ttl FROM denied_token WHERE jti = 'jti-9'",
-    );
-    expect(rows[0]?.ttl).toBeGreaterThan(500);
+    await getRedis().set("session:partial-sid", JSON.stringify({ sub: "u1" }), "EX", 300);
+    const got = await getSession("partial-sid");
+    expect(got).toBeNull();
   });
 });

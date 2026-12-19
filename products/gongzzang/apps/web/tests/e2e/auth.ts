@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { BrowserContext } from "@playwright/test";
-import { Client } from "pg";
+import { Redis } from "ioredis";
 
 const SID_COOKIE_NAME = "sid";
 const SESSION_TTL_SEC = 60 * 60;
@@ -15,6 +15,7 @@ export async function plantAuthenticatedSession(
   options: E2eSessionOptions = {},
 ): Promise<string> {
   const sid = randomBytes(32).toString("hex");
+  const redis = new Redis(process.env.REDIS_URL || "redis://localhost:6379");
   const session = {
     sub: "playwright",
     jti: `jti-${sid}`,
@@ -25,20 +26,10 @@ export async function plantAuthenticatedSession(
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SEC,
   };
 
-  // The session row the app reads (lib/session/store.ts), in the database the app is given.
-  const db = new Client({
-    connectionString:
-      process.env.DATABASE_URL ??
-      "postgres://gongzzang:changeme_local_only@localhost:15432/gongzzang",
-  });
-  await db.connect();
   try {
-    await db.query(
-      "INSERT INTO web_session (sid, data, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))",
-      [sid, session, SESSION_TTL_SEC],
-    );
+    await redis.set(`session:${sid}`, JSON.stringify(session), "EX", SESSION_TTL_SEC);
   } finally {
-    await db.end();
+    redis.disconnect();
   }
 
   await context.addCookies([

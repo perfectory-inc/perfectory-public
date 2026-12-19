@@ -3,16 +3,19 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { takeSessionMock, denyTokenMock, revokeMock, discoverMock } = vi.hoisted(() => ({
+const { takeSessionMock, redisSetMock, revokeMock, discoverMock } = vi.hoisted(() => ({
   takeSessionMock: vi.fn(),
-  denyTokenMock: vi.fn(),
+  redisSetMock: vi.fn(),
   revokeMock: vi.fn(),
   discoverMock: vi.fn(),
 }));
 
 vi.mock("@/lib/session/store", () => ({
   takeSession: takeSessionMock,
-  denyToken: denyTokenMock,
+}));
+
+vi.mock("@/lib/session/redis", () => ({
+  getRedis: () => ({ set: redisSetMock }),
 }));
 
 vi.mock("@/lib/auth/internal-event", () => ({
@@ -75,7 +78,7 @@ describe("logout route", () => {
     const response = await POST(signedInRequest());
 
     expect(takeSessionMock).toHaveBeenCalledWith("sid_1");
-    expect(denyTokenMock).toHaveBeenCalledWith("jti_1", expect.any(Number));
+    expect(redisSetMock).toHaveBeenCalledWith("jti:deny:jti_1", "1", "EX", expect.any(Number));
     expect(response.status).toBe(302);
     expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
   });
