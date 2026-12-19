@@ -582,7 +582,7 @@
           "https://next.gongzzang.app",
           "http://localhost:3000"
         ],
-        "reason": "The browser apps that read the edge Workers of this contract (the tile, profile, map-edit and by-PNU gateways, the by-PNU previews too), the one list: each renderer writes it, comma-joined, as the Worker's variable its gateway block names in allowed_origins_binding, so the deploy sets it and nothing is kept by hand in the dashboard (no keep_vars: a variable the serving version has and the config lacks makes worker_autodeploy refuse the upload). The Gongzzang web on its launch and check addresses (identity-platform config/member-applications.v1.json redirect URIs) and on a developer's machine, which reads production's public data. Each origin is exactly its URL's origin: the Workers parse the variable strictly and answer 500 to every request when one field is not."
+        "reason": "The browser apps that read the edge Workers of this contract (the tile, profile, map-edit and by-PNU gateways, the by-PNU previews too), the one list: each renderer writes it, comma-joined, as the Worker's variable its gateway block names in allowed_origins_binding, so the deploy sets it and nothing is kept by hand in the dashboard (worker_autodeploy refuses keep_vars and drops a variable the config lacks). The Gongzzang web on its launch and check addresses (identity-platform config/member-applications.v1.json redirect URIs) and on a developer's machine, which reads production's public data. Each origin is exactly its URL's origin: the Workers parse the variable strictly and answer 500 to every request when one field is not."
       },
       "vector_tile_gateway": {
         "worker_name": "foundation-tile-gateway",

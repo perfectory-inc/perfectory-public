@@ -113,10 +113,10 @@ elif action == "versions view":
     print(json.dumps({"id": w[2], "annotations": {"workers/message": worker.get("messages", {}).get(w[2])},
                       "resources": {"bindings": worker["versions"][w[2]]}}))
 elif action == "versions upload":
-    # The latest upload's secrets and, under keep_vars alone, its variables; then the config's own variables.
+    # The latest upload's secrets, then the config's own variables.
     bindings = [b for b in worker["versions"][worker["latest"]]
                 if b["name"] not in os.environ.get("FIXTURE_DROP", "").split()
-                and (config.get("keep_vars") or b["type"] not in ("plain_text", "json"))]
+                and b["type"] not in ("plain_text", "json")]
     for key, value in (section.get("vars") or {}).items():
         bindings = [b for b in bindings if b["name"] != key] + [{"type": "plain_text", "name": key, "text": value}]
     version = str(uuid.uuid4())
@@ -260,6 +260,7 @@ class TheWorkersDeployFromCi(unittest.TestCase):
                 version = OLD.format(number * 10 + index)
                 cloud[name] = {"serving": version, "latest": version, "versions": {version: [
                     {"type": "plain_text", "name": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS", "text": "https://app.example.test"},
+                    {"type": "plain_text", "name": "A_HAND_SETTING", "text": "set in the dashboard"},
                     {"type": "secret_text", "name": "A_SECRET"},
                     {"type": "r2_bucket", "name": "BUCKET", "bucket_name": "b"}]}}
                 if entry["smoke"]["kind"] == "by-pnu":
@@ -640,6 +641,13 @@ class TheContract(unittest.TestCase):
                     with self.subTest(entry=entry["id"], file=path.name, target=target):
                         self.assertTrue(any(resolved == item or item in resolved.parents for item in inputs),
                                         f"{target} is not under {entry['inputs']}")
+
+
+class AWorkerConfig(unittest.TestCase):
+    def test_keep_vars_is_refused(self):
+        with self.assertRaises(autodeploy.Refused):
+            autodeploy._target("production", None, {"keep_vars": True, "vars": {}}, "w", "w.example.test")
+        self.assertEqual(autodeploy._target("production", None, {"vars": {"A": "b"}}, "w", "w.example.test").name, "w")
 
 
 if __name__ == "__main__":
