@@ -38,7 +38,7 @@ sentry = { workspace = true }
 subtle = "2"
 # Used by listing photo upload/download presigning.
 aws-sdk-s3 = { workspace = true }
-aws-smithy-types = "=1.9.1"
+aws-smithy-types = "=1.10.0"
 utoipa = { workspace = true }
 gongzzang-workspace-hack.workspace = true
 
