@@ -1141,6 +1141,16 @@ fn reconcile_media_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The second copy of the customers' listing photos, the lane customer_photo_copy.
+#[test]
+fn copy_customer_photos_command_is_explicit() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "copy-customer-photos"])?,
+        Command::CopyCustomerPhotos
+    );
+    Ok(())
+}
+
 /// The court auction list collector.
 #[test]
 fn courtauction_go_kr_collect_command_is_explicit() -> anyhow::Result<()> {

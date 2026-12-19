@@ -39,6 +39,8 @@ locals {
   load_results_bucket = "arn:aws:s3:::${local.contract.checks.load.results.bucket}"
   # The work store (infra/aws work.tf, contract collect.work_store): the runs' handoffs.
   work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"
+  # The customers' listing photos' copy (infra/aws customer-photos.tf, contract customer_photos).
+  customer_photo_copy = "arn:aws:s3:::${local.contract.customer_photos.copy_bucket}"
   # The workload boundary, the fixed layer's (infra/aws-ci-root), by the name it keeps.
   workload_boundary = "arn:aws:iam::${local.account}:policy${local.ci.path}${local.ci.boundary}"
 }

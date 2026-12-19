@@ -350,6 +350,29 @@ data "aws_iam_policy_document" "lane" {
       resources = [for prefix in statement.value : "${local.work_bucket}/${prefix}*"]
     }
   }
+  # The customer photo copy lane (contract customer_photos.lane): list the copy bucket (customer-photos.tf) and add to
+  # it, create-only, so it can neither overwrite nor delete a copy.
+  dynamic "statement" {
+    for_each = each.key == local.contract.customer_photos.lane ? [aws_s3_bucket.customer_photos.arn] : []
+    content {
+      sid       = "ListTheCustomerPhotoCopy"
+      actions   = ["s3:ListBucket"]
+      resources = [statement.value]
+    }
+  }
+  dynamic "statement" {
+    for_each = each.key == local.contract.customer_photos.lane ? [aws_s3_bucket.customer_photos.arn] : []
+    content {
+      sid       = "AddToTheCustomerPhotoCopy"
+      actions   = ["s3:PutObject"]
+      resources = ["${statement.value}/*"]
+      condition {
+        test     = "StringEquals"
+        variable = "s3:if-none-match"
+        values   = ["*"]
+      }
+    }
+  }
   # Its catalog client: its own client's parameters and the catalog's address, in one GetParameters, and the decryption
   # of its own client secret alone, through SSM (the parameters' key hands the run roles' decryption to their IAM,
   # infra/aws-lakekeeper/parameters.tf DelegateTheRunRoles).

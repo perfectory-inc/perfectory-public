@@ -1229,7 +1229,10 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     # reader to resolve.
     for name, relative in lane.get("platform_files", {}).items():
         env[f"{prefix}_{name}"] = str(PLATFORM_ROOT / relative)
-    env.update({f"{prefix}_{name}": value for name, value in lane["environment"].items()})
+    # A value starting with @ points into a platform file (`@<path>#<pointer>`), so a name the contract says once
+    # (the customer photo copy's bucket) is not written twice.
+    env.update({f"{prefix}_{name}": str(contract_value(value)) if value.startswith("@") else value
+                for name, value in lane["environment"].items()})
     env.update(keys)
     return env
 

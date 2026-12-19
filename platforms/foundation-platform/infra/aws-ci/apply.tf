@@ -54,6 +54,14 @@ data "aws_iam_policy_document" "apply_services" {
     resources = [local.work_bucket]
   }
 
+  # The customers' listing photos' copy (infra/aws customer-photos.tf), made and kept by its name: no bucket policy, no
+  # object, no delete.
+  statement {
+    sid       = "KeepTheCustomerPhotoCopy"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.customer_photo_copy]
+  }
+
   # The VPC's S3 gateway endpoint (infra/aws work.tf, W140): the only endpoint the stacks make, so the three calls by
   # name, not the endpoint services or their connections.
   statement {

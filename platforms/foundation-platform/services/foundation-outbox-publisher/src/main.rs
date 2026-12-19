@@ -113,6 +113,7 @@ mod lakehouse_registry_control;
 #[cfg(test)]
 mod test_crosswalk;
 use foundation_publisher_silver::land_use_silver_export;
+mod customer_photo_copy;
 #[cfg(test)]
 mod main_tests;
 mod media_reconcile;
@@ -275,6 +276,8 @@ enum Command {
     PlanSilverLoadObjects,
     #[command(name = "reconcile-media")]
     ReconcileMedia,
+    #[command(name = "copy-customer-photos")]
+    CopyCustomerPhotos,
     #[command(name = "merge-pmtiles-archives")]
     MergePmtilesArchives,
     #[command(name = "collect-industrial-complex-address-source")]
@@ -832,6 +835,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectJusoElectronicMap => Box::pin(juso_electronic_map_collect::run()),
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
+        Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
         Command::MergePmtilesArchives => Box::pin(async { merge_pmtiles_archives() }),
         Command::CollectIndustrialComplexAddressSource => {
             Box::pin(industrial_complex_address_source_collect::run())

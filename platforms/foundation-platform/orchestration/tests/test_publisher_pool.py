@@ -97,6 +97,8 @@ LANE_COMMANDS = {
     # database work.
     "sync-search-names": {},
     "reconcile-media": {},
+    # The customer photo copy lists and copies objects, R2 to S3: no database work.
+    "copy-customer-photos": {},
     # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
     "export-industrial-complex-gold-profiles": {},
     # A tile step: a prefix's bake and the merge read the active release, the release writes
