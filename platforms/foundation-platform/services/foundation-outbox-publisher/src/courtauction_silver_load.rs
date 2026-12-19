@@ -434,9 +434,9 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         .await
 }
 
-/// `infra/lakehouse/contracts/courtauction-go-kr.contract.json`, as compiled in: the collector's and the load's.
+/// `datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json`, as compiled in: the collector's and the load's.
 pub(crate) const CONTRACT_JSON: &str =
-    include_str!("../../../infra/lakehouse/contracts/courtauction-go-kr.contract.json");
+    include_str!("../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json");
 
 /// `PLANS` with the contract's sources and `silver_load` window and bound.
 fn plan_sources(source: &CourtAuctionSource) -> anyhow::Result<Vec<PlanSource>> {

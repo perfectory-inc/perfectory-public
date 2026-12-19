@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "endpoint_catalog_group": "court_auction",
       "unmapped_status": "collected_only"

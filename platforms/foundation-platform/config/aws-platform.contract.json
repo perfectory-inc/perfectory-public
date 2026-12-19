@@ -3060,7 +3060,7 @@
       "court_auction_collect": {
         "role": "collect-court-auction",
         "command": "collect-courtauction-go-kr",
-        "beat": "courtauction-go-kr.contract.json#/beat",
+        "beat": "@datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json#/beat",
         "size": "medium",
         "handover": "none",
         "state": "table",

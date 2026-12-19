@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -25,7 +25,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -38,7 +38,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -51,7 +51,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -64,7 +64,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -77,7 +77,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -90,7 +90,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -103,7 +103,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -116,7 +116,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -129,7 +129,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -142,7 +142,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -155,7 +155,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -168,7 +168,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -181,7 +181,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -194,7 +194,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -207,7 +207,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -220,7 +220,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -233,7 +233,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -246,7 +246,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -259,7 +259,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -272,7 +272,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -285,7 +285,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -298,7 +298,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -311,7 +311,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -324,7 +324,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -337,7 +337,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -350,7 +350,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -363,7 +363,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
     }
