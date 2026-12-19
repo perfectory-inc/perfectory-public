@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn parse_wrong_prefix_fails() {
-        let raw = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+        let raw = "lph_01HXY3NK0Z9F6S1B2C3D4E5F6G";
         let err = Id::<ListingMarker>::try_from_str(raw).unwrap_err();
         assert!(matches!(err, IdError::WrongPrefix { .. }));
     }
