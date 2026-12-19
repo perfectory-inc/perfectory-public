@@ -558,7 +558,13 @@ pub async fn import(
         .filter(|member| member.active)
         .map(|member| member.user_id)
         .collect();
+    let left = left_members(pool).await?;
     for member in members.iter().filter(|member| member.active) {
+        // A member who left is erased or being erased: nothing of them is written again, not even their Zitadel user.
+        if left.contains(&member.user_id) {
+            *report.skipped.entry("left".to_owned()).or_default() += 1;
+            continue;
+        }
         let Some(email) = member.email.as_deref() else {
             *report.skipped.entry("no_email".to_owned()).or_default() += 1;
             continue;
@@ -632,6 +638,18 @@ pub async fn import(
     Ok(report)
 }
 
+/// The old user ids of the members the import made who left since.
+async fn left_members(pool: &PgPool) -> sqlx::Result<BTreeSet<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT g.gongzzang_user_id FROM member.gongzzang_import g \
+         JOIN member.member_current c USING (member_id) WHERE c.left_at IS NOT NULL",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 /// Reads every member the import made back and compares it with the copy; how many matched. Fails on the first
 /// that does not, naming no value.
 async fn compare(
@@ -647,12 +665,16 @@ async fn compare(
     .await?
     .into_iter()
     .collect();
+    let left = left_members(pool).await?;
     let mut compared = 0;
     let mut conn = pool.acquire().await?;
     for member in members.iter().filter(|member| member.active) {
         let Some(&member_id) = made.get(&member.user_id) else {
             continue;
         };
+        if left.contains(&member.user_id) {
+            continue;
+        }
         let (_, _, contact) = current_contact(&mut conn, vault, member_id)
             .await?
             .with_context(|| format!("member {member_id} has no contact"))?;

@@ -17,9 +17,38 @@ use foundation_member_api::{
     vault::{phone_digits, Vault},
 };
 use serde_json::json;
+use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
 use uuid::Uuid;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+const GRANTS: &str = include_str!("../../../infra/aws/foundation-runtime-grants-aws.sql");
+
+/// A pool whose one session is the import role, holding the grants the platform gives it and no more, so the triggers
+/// that read `session_user` hold it as they do in production.
+async fn as_import_role(pool: &PgPool) -> anyhow::Result<PgPool> {
+    sqlx::raw_sql(
+        "DO $$ BEGIN CREATE ROLE foundation_member_import; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+    )
+    .execute(pool)
+    .await?;
+    for grant in GRANTS
+        .split(';')
+        .filter(|statement| statement.contains("TO foundation_member_import"))
+    {
+        sqlx::raw_sql(grant).execute(pool).await?;
+    }
+    Ok(PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                conn.execute("SET SESSION AUTHORIZATION foundation_member_import")
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_with((*pool.connect_options()).clone())
+        .await?)
+}
 
 /// Seals by flipping bytes behind the column and contact; a CI's HMAC is its bytes folded into 32.
 struct TestVault;
@@ -123,9 +152,7 @@ fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compared: u64
 async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
     run_in_disposable_database("member_import", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member_import', session_user, false)")
-            .execute(&pool)
-            .await?;
+        let importer = as_import_role(&pool).await?;
         sqlx::query("INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) VALUES ($1, 'marketing', '2099-01-01', '{}')")
             .bind(TERMS)
             .execute(&pool)
@@ -138,7 +165,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
             person(4, false, Some("left@example.com")),
         ];
 
-        let report = import::import(&pool, &vault, &directory, &ledger, &members, TERMS).await?;
+        let report = import::import(&importer, &vault, &directory, &ledger, &members, TERMS).await?;
         assert_eq!(report, counted(1, 0, 0, 0, 1));
         assert_eq!(*directory.0.lock().await, ["1"]);
         let (sub, kind, ci, consents): (String, String, i64, i64) = sqlx::query_as(
@@ -150,19 +177,19 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         .await?;
         assert_eq!((sub.as_str(), kind.as_str(), ci, consents), ("1", "person", 1, 1));
 
-        let report = import::import(&pool, &vault, &directory, &ledger, &members, TERMS).await?;
+        let report = import::import(&importer, &vault, &directory, &ledger, &members, TERMS).await?;
         assert_eq!(report, counted(0, 0, 1, 0, 1), "a second run finds them as they were");
 
         members[0].email = Some("moved@example.com".to_owned());
-        let report = import::import(&pool, &vault, &directory, &ledger, &members, TERMS).await?;
+        let report = import::import(&importer, &vault, &directory, &ledger, &members, TERMS).await?;
         assert_eq!(report, counted(0, 1, 0, 0, 1));
         let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM member.contact_version").fetch_one(&pool).await?;
         assert_eq!(versions, 2, "a changed e-mail is a new contact version");
 
         members[0].active = false;
-        let report = import::import(&pool, &vault, &directory, &ledger, &members, TERMS).await?;
+        let report = import::import(&importer, &vault, &directory, &ledger, &members, TERMS).await?;
         assert_eq!(report, counted(0, 0, 0, 1, 0));
-        let report = import::import(&pool, &vault, &directory, &ledger, &members, TERMS).await?;
+        let report = import::import(&importer, &vault, &directory, &ledger, &members, TERMS).await?;
         assert_eq!(report, counted(0, 0, 0, 0, 0), "a leaving is recorded once");
         let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member_current WHERE left_at IS NOT NULL")
             .fetch_one(&pool)
@@ -175,6 +202,61 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         .fetch_all(&pool)
         .await?;
         assert_eq!(events, ["create", "modify", "modify"]);
+
+        // Once they left, nothing of them is written again, though the copy holds them active and changed.
+        members[0].active = true;
+        members[0].email = Some("again@example.com".to_owned());
+        let report = import::import(&importer, &vault, &directory, &ledger, &members, TERMS).await?;
+        let mut skipped_left = counted(0, 0, 0, 0, 0);
+        skipped_left.skipped.insert("left".to_owned(), 1);
+        assert_eq!(report, skipped_left);
+        let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM member.contact_version").fetch_one(&pool).await?;
+        assert_eq!(versions, 2, "a member who left gets no new contact version");
+        let refused = sqlx::query(
+            "INSERT INTO member.consent (consent_id, member_id, terms_id, given, recorded_at) VALUES ($1, $2, $3, true, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(member_id)
+        .bind(TERMS)
+        .execute(&importer)
+        .await;
+        assert!(refused.is_err(), "the import role writes nothing of a member who left");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_old_user_is_bound_only_to_a_member_the_import_makes() -> TestResult {
+    run_in_disposable_database("member_import_bind", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let importer = as_import_role(&pool).await?;
+        // A member who signed up on the new service: a member and their first version.
+        let signed_up = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, 'sub-signed-up')",
+        )
+        .bind(signed_up)
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.member_version (member_id, version, kind) VALUES ($1, 1, 'person')",
+        )
+        .bind(signed_up)
+        .execute(&pool)
+        .await?;
+        let bound = sqlx::query(
+            "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id) VALUES ($1, $2)",
+        )
+        .bind(Uuid::from_u128(9))
+        .bind(signed_up)
+        .execute(&importer)
+        .await;
+        assert!(
+            bound.is_err(),
+            "a member who already is one is not tied to an old user"
+        );
         Ok(())
     })
     .await
