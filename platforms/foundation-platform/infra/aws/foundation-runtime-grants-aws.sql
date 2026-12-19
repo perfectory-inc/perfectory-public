@@ -58,7 +58,15 @@ GRANT EXECUTE ON FUNCTION
 -- The erasure run (config/privacy-retention.contract.json, kinds member_contact and member_activity) is the only role that
 -- deletes in the schema member: it reads who left and deletes a left member's contact, interests, notifications and their
 -- read marks, and brokerage memberships (the member API's `erase`). It reads those tables because a DELETE's WHERE does.
+-- The erasure ledger, not the database, says who left: a member a restore took back gets its leaving version again,
+-- with one audit event of source erasure (member.leave) in the same transaction.
 GRANT USAGE ON SCHEMA member TO foundation_member_erase;
-GRANT SELECT ON TABLE member.member, member.member_version TO foundation_member_erase;
+GRANT SELECT ON TABLE member.member TO foundation_member_erase;
+GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
     member.notification_read, member.brokerage_membership_version TO foundation_member_erase;
+GRANT USAGE ON SCHEMA audit TO foundation_member_erase;
+GRANT EXECUTE ON FUNCTION
+    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
+    TO foundation_member_erase;
