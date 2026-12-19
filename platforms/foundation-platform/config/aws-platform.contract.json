@@ -616,7 +616,7 @@
     "service": {"name": "perfectory-platform-identity", "log_group": "/perfectory-platform/identity", "size": {"cpu": 512, "memory": 1024}, "capacity_provider": "FARGATE", "scaling": {"min_tasks": 1, "max_tasks": 4, "cpu_target_percent": 60}, "api_port": 18082, "login_port": 3000, "login_path": "/ui/v2/login", "zitadel_port": 8080, "log_prefix": "identity"},
     "zitadel": {"database": "zitadel", "username": "zitadel", "org": "Perfectory", "owner_username": "owner", "machine_username": "terraform", "login_client_username": "login-client", "admin_token_expires": "2027-12-31T00:00:00Z", "login_token_expires": "2099-12-31T00:00:00Z", "project": "perfectory", "config_database": "zitadel_config", "config_username": "zitadel_config"},
     "database": {"name": "identity", "migrator": "identity_migrator", "api": "identity_api", "policy_worker": "identity_policy_worker", "provisioner": "identity_provisioner"},
-    "secrets": {"masterkey": "perfectory-platform/identity-masterkey", "database": "perfectory-platform/identity-database", "owner": "perfectory-platform/identity-owner", "tokens": "perfectory-platform/identity-tokens", "config": "perfectory-platform/identity-config", "results": "perfectory-platform/identity-zitadel", "load_clients": "perfectory-platform/identity-load-clients"},
+    "secrets": {"masterkey": "perfectory-platform/identity-masterkey", "database": "perfectory-platform/identity-database", "owner": "perfectory-platform/identity-owner", "tokens": "perfectory-platform/identity-tokens", "config": "perfectory-platform/identity-config", "results": "perfectory-platform/identity-zitadel", "load_clients": "perfectory-platform/identity-load-clients", "member_import": "perfectory-platform/identity-member-import"},
     "sidecar_images": {"cloudflared": "cloudflare/cloudflared:2026.10.7", "aws_cli": "public.ecr.aws/aws-cli/aws-cli:2.34.39", "opentofu": "ghcr.io/opentofu/opentofu:1.13.11"},
     "serving": true,
     "public_paths": ["/oauth/v2/", "/oidc/v1/", "/.well-known/", "/ui/login", "/ui/v2/login", "/assets/v1/", "/idps/"],
@@ -1802,6 +1802,11 @@
           "max_hours": 1,
           "hourly_usd": 0.21,
           "reason": "The old Gongzzang's database (prod-gongzzang-api-db, PostgreSQL 18.3, 1,000 GB allocated, in its account's private network), which no part of this platform may reach: the coordinator copied its snapshot under a key of its own (snapshot_key, alias gongzzang-member-export; the default aws/rds key cannot be shared) and shared both with this account (2026-12-18). The lane's role may restore that one snapshot, use that one key, and change and delete only the instances it restores (infra/aws/collect.tf). max_hours bounds a restored instance's life when its run could not delete it: three hours is the restore's wait, the read and room. hourly_usd: what the restored instance costs an hour (gp3 at the snapshot's 1,000 GB about 0.18 and the micro instance about 0.025, Seoul on-demand), which a person's launch adds to its task's price to bound the run (prod_check.whole_run_seconds). The lane's job is started by a person alone (started_by hand): a condition would ask again after each failed run, each restoring a database."
+        },
+        "handoff": {
+          "to": "member_import",
+          "database": "gongzzang_db",
+          "reason": "Once the command has reported the copy (names and counts only), the run hands the copy's members' database to the member import task (contract member_import, restored_database.hand_off): its address in that task's source secret, the import's state machine started and followed, the secret emptied however it ends, all before the copy is deleted."
         }
       },
       "listing_version_silver_load": {
@@ -3347,6 +3352,14 @@
     "tunnel_secret": "perfectory-platform/listing-api-tunnel", "member_access_secret": "perfectory-platform/listing-api-member-access", "member_access_secret_reason": "The listing service's Access service token to the member API's hostname (root ADR-0658 §6: who a caller is and which office they hold a place in), made with its policy by infra/identity-edge (listing-api-edge.tf), its client_id and client_secret written here as JSON for the listing task.",
     "hostname": "listing-api.perfectory.io",
     "reason": "Root ADR-0658 §9 slice 6: the domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (loopback; the code location's image, which carries its DuckDB build and extensions) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads one listing from the store as database.foundation.listing_username, and the list from its copy of silver.listing_version, which it reads as catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads), generated into the declaration's services (scripts/catalog/declared_definitions.py service_grants), its client injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf). Nothing comes in to the task: the tunnel is its one way in."
+  },
+  "member_import": {
+    "family": "perfectory-platform-member-import",
+    "container": "import",
+    "launcher": "perfectory-platform-member-import",
+    "task_role": "perfectory-platform-member-import",
+    "source_secret": "perfectory-platform/member-import-source",
+    "reason": "The old Gongzzang members' import (one-off: 옛 공짱 회원 이전 완료; config/gongzzang-member-import.contract.json), the task the lane gongzzang_member_import's run hands its restored copy to (infra/aws member-import.tf). The run writes the copy's address to source_secret, starts the state machine launcher with no input, waits, and empties the secret; the machine starts the task family with its command fixed (RunTask's caller could override the command or the role, so the run may not call it), as the erasure run's Zitadel task (privacy). The task runs Zitadel beside the member API's import-gongzzang, which makes each imported member's user with the import's machine user (identity.secrets.member_import: ORG_USER_MANAGER of the members' organization, nothing else), writes the store as the import's role (database.foundation.member_import_*) and seals with the member keys as task_role. About 0.02 USD a run beside the restore; everything here goes after the final run."
   },
   "privacy": {
     "erase": {

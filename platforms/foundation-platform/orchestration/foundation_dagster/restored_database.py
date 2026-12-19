@@ -151,6 +151,33 @@ def lease(rds, platform, job_id, run_id, lane, log, now=None, sleep=time.sleep, 
         delete(rds, name, log)
 
 
+def within(address, database):
+    """`address` naming `database` in place of its own."""
+    parts = urllib.parse.urlsplit(address)
+    return urllib.parse.urlunsplit(parts._replace(path="/" + urllib.parse.quote(database, safe="")))
+
+
+def hand_off(platform, lane, source, log, secrets_client, sfn, sleep=time.sleep):
+    """Hands the restored copy at `source` to the task the lane's `handoff` names (its contract entry: the member
+    import, infra/aws member-import.tf): writes the copy's `database` address to that task's source secret, starts its
+    state machine with no input and follows it, and empties the secret however it ends. Fails unless it succeeded."""
+    handoff = lane["handoff"]
+    task = platform[handoff["to"]]
+    launcher = f"arn:aws:states:{platform['region']}:{platform['account']['id']}:stateMachine:{task['launcher']}"
+    secrets_client.put_secret_value(SecretId=task["source_secret"], SecretString=within(source, handoff["database"]))
+    try:
+        execution = sfn.start_execution(stateMachineArn=launcher, input="{}")["executionArn"]
+        log(f"{task['launcher']}: started")
+        while (status := sfn.describe_execution(executionArn=execution))["status"] == "RUNNING":
+            sleep(POLL_SECONDS)
+        if status["status"] != "SUCCEEDED":
+            raise RuntimeError(f"{task['launcher']} ended {status['status']}: {status.get('error', '')}")
+        log(f"{task['launcher']}: succeeded")
+    finally:
+        # The copy is deleted when the run ends; its address goes from the secret before that.
+        secrets_client.put_secret_value(SecretId=task["source_secret"], SecretString="gone")
+
+
 def sweep_sensor(platform):
     """Deletes, every hour, each restored database whose expiry passed (sweep): one a run could not delete because its
     task was killed. It requests no run; the code servers' role may describe the instances and delete only the

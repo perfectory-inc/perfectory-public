@@ -34,10 +34,17 @@ class IdentityOnAws(unittest.TestCase):
             # W130c: Cloudflare Access's client apart, the one secret the Cloudflare apply reads (contract staff.access).
             "resources": ["${aws_secretsmanager_secret.identity_results.arn}", "${aws_secretsmanager_secret.access_client.arn}",
                           # Round 2 of the load test: the login flow's machine users' clients, apart again.
-                          "${aws_secretsmanager_secret.identity_load_clients.arn}"]}})
+                          "${aws_secretsmanager_secret.identity_load_clients.arn}",
+                          # The old Gongzzang members' import's machine user's token (member-import.tf), apart again.
+                          "${aws_secretsmanager_secret.identity_member_import.arn}"]}})
         writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
-        self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup"])
-        for written in ("identity_tokens", "identity_results", "access_client", "identity_load_clients"):
+        # The member import lane's run writes the restored copy's address, no identity secret (collect.tf HandTheCopyOn).
+        self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup",
+                                   "data.aws_iam_policy_document.lane"])
+        lane = json.dumps(body("data.aws_iam_policy_document.lane"))
+        self.assertIn("secret:${statement.value.source_secret}-*", lane)
+        self.assertNotIn("identity", lane)
+        for written in ("identity_tokens", "identity_results", "access_client", "identity_load_clients", "identity_member_import"):
             self.assertNotIn(f"aws_secretsmanager_secret_version.{written}", dict(blocks()))
 
     def test_access_signs_in_through_a_zitadel_project_that_refuses_anyone_without_its_role(self) -> None:
