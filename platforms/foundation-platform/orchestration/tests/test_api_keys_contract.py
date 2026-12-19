@@ -93,6 +93,9 @@ class TheSecretKeysWayIn(unittest.TestCase):
         self.assertIn('if try(local.api_ledger.keys[basename(name)].status, "") == "active"', edge)
         self.assertIn('if key.kind == "public" && key.status == "active"', edge)
         self.assertIn("requirement[local.api_ledger.security_scheme]", edge)
+        # An operation without its own security takes the document's, as OpenAPI reads it: never open by omission.
+        self.assertNotIn("try(operation.security, [])", edge)
+        self.assertEqual(edge.count("try(operation.security, try(document.security, []))"), 2)
 
 
 if __name__ == "__main__":

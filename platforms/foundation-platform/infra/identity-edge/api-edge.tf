@@ -10,15 +10,17 @@ locals {
   api_ledger = jsondecode(file("${path.module}/../../config/api-keys.contract.json"))
   # Every operation of every fronted document: its service's hostname, its path as an anchored pattern (a {parameter}
   # is one segment), its methods, and the scopes a method asks of a key (its security requirements under the
-  # ledger's scheme; a method without one is open to every caller, as before the ledger).
-  api_edge_routes = flatten([for service, document in local.api_edge.apis : [
-    for route, operations in jsondecode(file("${path.module}/../../${document}")).paths : {
+  # ledger's scheme, the document's own when the operation names none, as OpenAPI reads it; a method without one is
+  # open to every caller, as before the ledger).
+  api_edge_documents = { for service, document in local.api_edge.apis : service => jsondecode(file("${path.module}/../../${document}")) }
+  api_edge_routes = flatten([for service, document in local.api_edge_documents : [
+    for route, operations in document.paths : {
       origin  = local.platform[service].hostname
       pattern = "^${replace(route, "/\\{[^/}]+\\}/", "[^/]+")}$"
       methods = sort([for method in keys(operations) : upper(method) if contains(["get", "put", "post", "delete", "patch"], method)])
       scopes = { for method, operation in operations : upper(method) => distinct(flatten([
-        for requirement in try(operation.security, []) : try(requirement[local.api_ledger.security_scheme], [])
-      ])) if contains(["get", "put", "post", "delete", "patch"], method) && anytrue([for requirement in try(operation.security, []) : contains(keys(requirement), local.api_ledger.security_scheme)]) }
+        for requirement in try(operation.security, try(document.security, [])) : try(requirement[local.api_ledger.security_scheme], [])
+      ])) if contains(["get", "put", "post", "delete", "patch"], method) && anytrue([for requirement in try(operation.security, try(document.security, [])) : contains(keys(requirement), local.api_ledger.security_scheme)]) }
     }
   ]])
   # A secret key by its SHA-256 (infra/aws api-keys.tf puts one parameter a key, named by its ledger id), while the
