@@ -72,8 +72,8 @@ VERSIONS_COMMAND = "run-gold-versions"
 EDITION_COMMAND = "collect-vworld-parcel-edition"
 # The command that reports served_matches_gold beside the bake: the industrial-complex profile export's
 # (industrial_complex_gold_profile_export/verify.rs).
-PROFILE_COMMAND = collect_lane.PROFILE_COMMAND
 VERIFYING_COMMANDS = collect_lane.VERIFYING_COMMANDS
+PROFILE_COMMAND = VERIFYING_COMMANDS[1]
 
 
 def specs(key, command):
