@@ -95,6 +95,32 @@ struct SubjectClaims {
     sub: String,
 }
 
+/// A member's sign-in token: its subject and the platform project's roles granted to them.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub struct VerifiedMember {
+    /// The token's `sub`.
+    #[serde(rename = "sub")]
+    pub subject: String,
+    /// The keys of Zitadel's role claim (`{ role: { org id: domain } }`, asserted into the token by the
+    /// project, identity-platform config/member-applications.v1.json); none when the member holds no role.
+    #[serde(
+        rename = "urn:zitadel:iam:org:project:roles",
+        default,
+        deserialize_with = "role_keys"
+    )]
+    pub roles: std::collections::BTreeSet<String>,
+}
+
+// The claim's values (the orgs a role is granted in) are not read, only its keys.
+#[allow(clippy::zero_sized_map_values)]
+fn role_keys<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<std::collections::BTreeSet<String>, D::Error> {
+    let roles: std::collections::BTreeMap<String, serde::de::IgnoredAny> =
+        Deserialize::deserialize(deserializer)?;
+    Ok(roles.into_keys().collect())
+}
+
 impl IdentityTokenVerifier {
     /// A verifier of `issuer`'s tokens for `audience`; each request to the issuer may take
     /// `request_timeout`.
@@ -186,6 +212,21 @@ impl IdentityTokenVerifier {
             return Err(IdentityTokenVerificationError::Unauthorized);
         }
         Ok(claims.sub)
+    }
+
+    /// [`Self::verify_subject`] with the roles the member's token asserts.
+    ///
+    /// # Errors
+    /// As [`Self::verify_subject`].
+    pub async fn verify_member(
+        &self,
+        bearer: &str,
+    ) -> Result<VerifiedMember, IdentityTokenVerificationError> {
+        let member: VerifiedMember = self.claims(bearer, &["exp", "iss", "sub", "aud"]).await?;
+        if member.subject.trim().is_empty() {
+            return Err(IdentityTokenVerificationError::Unauthorized);
+        }
+        Ok(member)
     }
 
     async fn claims<C: serde::de::DeserializeOwned>(
@@ -338,4 +379,26 @@ fn same_origin(left: &Url, right: &Url) -> bool {
     left.scheme() == right.scheme()
         && left.host_str() == right.host_str()
         && left.port_or_known_default() == right.port_or_known_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VerifiedMember;
+
+    #[test]
+    fn a_member_holds_the_keys_of_the_role_claim_and_none_without_it() -> serde_json::Result<()> {
+        let with: VerifiedMember = serde_json::from_value(serde_json::json!({
+            "sub": "member",
+            "urn:zitadel:iam:org:project:roles": { "Operator": { "1": "d" }, "Broker": { "1": "d" } },
+        }))?;
+        assert_eq!(with.subject, "member");
+        assert_eq!(
+            with.roles.into_iter().collect::<Vec<_>>(),
+            ["Broker", "Operator"]
+        );
+        let without: VerifiedMember =
+            serde_json::from_value(serde_json::json!({ "sub": "member" }))?;
+        assert!(without.roles.is_empty());
+        Ok(())
+    }
 }

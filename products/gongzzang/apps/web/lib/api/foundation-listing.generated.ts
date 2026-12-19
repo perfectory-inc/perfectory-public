@@ -14,7 +14,8 @@ export interface paths {
         /** 게시된 매물, 필터가 남긴 것을 id 가 새것부터 쪽마다. */
         get: operations["listings"];
         put?: never;
-        post?: never;
+        /** 새 매물: 첫 판은 초안, 부른 회원이 소유자. */
+        post: operations["createListing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -47,8 +48,77 @@ export interface paths {
         };
         /** 게시된 매물 하나. */
         get: operations["listing"];
-        put?: never;
+        /** 매물을 고친 새 초안. */
+        put: operations["editListing"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings/{listing_id}:close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** close: 상태 closed 인 새 판. */
+        post: operations["closeListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings/{listing_id}:publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** publish: 상태 published 인 새 판. */
+        post: operations["publishListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings/{listing_id}:reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** reject: 상태 rejected 인 새 판. */
+        post: operations["rejectListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings/{listing_id}:submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** submit: 상태 in_review 인 새 판. */
+        post: operations["submitListing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -59,25 +129,9 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @enum {unknown} */
-        AssetType: "building" | "land" | "unit";
-        /** @enum {unknown} */
-        Direction: "north" | "northeast" | "east" | "southeast" | "south" | "southwest" | "west" | "northwest";
         Asset: {
             asset_type: components["schemas"]["AssetType"];
-            /** @description 대표 자산. */
-            is_primary: boolean;
-            /** @description 보이는 순서. */
-            order_number: number;
-            /**
-             * @description 시설 종류.
-             * @enum {unknown}
-             */
-            facility_type?: "manufacturing" | "warehouse" | "other" | null;
-            /** @description 자산이 놓인 필지의 PNU, 입력된 그대로. 장소 해석기(root ADR-0646)의 입력일 뿐 조인에는 쓰지 않는다. */
-            pnu?: string | null;
-            /** @description 자산이 놓인 장소의 id (root ADR-0646): 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 해석되기 전에는 null. */
-            place_id?: string | null;
+            building_options?: components["schemas"]["BuildingOptions"];
             /** @description 건축물대장 키. */
             building_register_key?: string | null;
             /**
@@ -85,89 +139,105 @@ export interface components {
              * @enum {unknown}
              */
             building_register_type?: "main" | "master" | null;
-            building_options?: components["schemas"]["BuildingOptions"];
+            /**
+             * @description 시설 종류.
+             * @enum {unknown}
+             */
+            facility_type?: "manufacturing" | "warehouse" | "other" | null;
+            /** @description 대표 자산. */
+            is_primary: boolean;
             land_options?: components["schemas"]["LandOptions"];
+            /** @description 보이는 순서. */
+            order_number: number;
+            /** @description 자산이 놓인 장소의 id (root ADR-0646): 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 해석되기 전에는 null. */
+            place_id?: string | null;
+            /** @description 자산이 놓인 필지의 PNU, 입력된 그대로. 장소 해석기(root ADR-0646)의 입력일 뿐 조인에는 쓰지 않는다. */
+            pnu?: string | null;
             unit_options?: components["schemas"]["UnitOptions"];
         };
-        HoistCrane: {
-            order_number?: number;
-            /**
-             * @description 호이스트인가 크레인인가.
-             * @enum {unknown}
-             */
-            lifting_type?: "hoist" | "crane";
-            /**
-             * @description 설치 방식.
-             * @enum {unknown}
-             */
-            installation_type?: "rail" | "bracket";
-            /**
-             * @description 조작 방식.
-             * @enum {unknown}
-             */
-            operation_type?: "two_point" | "six_point";
-            /**
-             * @description 구조.
-             * @enum {unknown}
-             */
-            structure_type?: "single" | "double";
-            /** @description 정격 하중 (톤). */
-            capacity_ton?: number;
-            /** @description 양정 (m). */
-            lifting_height_m?: number;
-        };
+        /** @enum {unknown} */
+        AssetType: "building" | "land" | "unit";
         /** @description 건물 자산의 설비. 모르면 비운다. */
         BuildingOptions: {
+            /** @description 진입로 폭 (m). */
+            access_road_width_m?: number;
+            /** @description 계약 전력 (kW). */
+            contract_power_kw?: number;
+            daily_power_usage_kwh?: number;
             /** @description 향. */
             directions?: components["schemas"]["Direction"][];
-            /** @description 업종 코드. */
-            industry_codes?: string[];
-            /** @description 창고 용도. */
-            warehouse_purposes?: ("general_storage" | "distribution_center" | "warehouse_type_store" | "warehouse_type_factory")[];
-            has_floor_height?: boolean;
-            /** @description 층고 (m). */
-            floor_height_m?: number;
+            dock_count?: number;
+            dock_height_m?: number;
             /** @description 출입문 높이 (m). */
             door_height_m?: number;
             /** @description 진입구 높이 (m). */
             entrance_height_m?: number;
-            has_floor_load?: boolean;
+            /** @description 층고 (m). */
+            floor_height_m?: number;
             /** @description 바닥 하중 (kg/㎡). */
             floor_load_kg_m2?: number;
-            has_elevator?: boolean;
-            has_hoist_crane?: boolean;
-            hoist_cranes?: components["schemas"]["HoistCrane"][];
-            has_dock?: boolean;
-            dock_count?: number;
-            dock_height_m?: number;
+            groundwater_usage_ton?: number;
             has_clean_room?: boolean;
+            has_dock?: boolean;
+            has_elevator?: boolean;
+            has_floor_height?: boolean;
+            has_floor_load?: boolean;
+            has_hoist_crane?: boolean;
             has_insulation_ventilation?: boolean;
-            insulation_ventilation_cooling?: ("insulation" | "heating_cooling" | "ventilation_system" | "sprinkler")[];
-            /** @description 계약 전력 (kW). */
-            contract_power_kw?: number;
-            daily_power_usage_kwh?: number;
-            power_expansion_possible?: boolean;
             has_parking?: boolean;
+            has_sewage_treatment?: boolean;
+            has_vehicle_access?: boolean;
+            has_water_supply?: boolean;
+            hoist_cranes?: components["schemas"]["HoistCrane"][];
+            industrial_water_usage_ton?: number;
+            /** @description 업종 코드. */
+            industry_codes?: string[];
+            insulation_ventilation_cooling?: ("insulation" | "heating_cooling" | "ventilation_system" | "sprinkler")[];
             parking_indoor?: number;
             parking_outdoor?: number;
-            has_vehicle_access?: boolean;
+            power_expansion_possible?: boolean;
+            sewage_treatment_capacity_ton?: number;
+            sewage_treatment_methods?: ("sewage_treatment_plant" | "septic_tank" | "public_sewer" | "self_treatment")[];
             /** @description 진입 가능한 차량. */
             vehicle_access_types?: ("one_ton_or_less" | "five_ton" | "eleven_ton" | "twenty_five_ton")[];
-            /** @description 진입로 폭 (m). */
-            access_road_width_m?: number;
-            has_water_supply?: boolean;
-            water_supply_usage_ton?: number;
-            industrial_water_usage_ton?: number;
-            groundwater_usage_ton?: number;
-            has_sewage_treatment?: boolean;
-            sewage_treatment_methods?: ("sewage_treatment_plant" | "septic_tank" | "public_sewer" | "self_treatment")[];
-            sewage_treatment_capacity_ton?: number;
+            /** @description 창고 용도. */
+            warehouse_purposes?: ("general_storage" | "distribution_center" | "warehouse_type_store" | "warehouse_type_factory")[];
             wastewater_treatment_facility?: boolean;
             wastewater_treatment_facility_capacity_ton?: number;
             wastewater_treatment_outsourced?: boolean;
             wastewater_treatment_outsourced_capacity_ton?: number;
             wastewater_treatment_self?: boolean;
             wastewater_treatment_self_capacity_ton?: number;
+            water_supply_usage_ton?: number;
+        };
+        /** @enum {unknown} */
+        Direction: "north" | "northeast" | "east" | "southeast" | "south" | "southwest" | "west" | "northwest";
+        HoistCrane: {
+            /** @description 정격 하중 (톤). */
+            capacity_ton?: number;
+            /**
+             * @description 설치 방식.
+             * @enum {unknown}
+             */
+            installation_type?: "rail" | "bracket";
+            /** @description 양정 (m). */
+            lifting_height_m?: number;
+            /**
+             * @description 호이스트인가 크레인인가.
+             * @enum {unknown}
+             */
+            lifting_type?: "hoist" | "crane";
+            /**
+             * @description 조작 방식.
+             * @enum {unknown}
+             */
+            operation_type?: "two_point" | "six_point";
+            order_number?: number;
+            /**
+             * @description 구조.
+             * @enum {unknown}
+             */
+            structure_type?: "single" | "double";
         };
         /** @description 토지 자산의 기반 시설. */
         LandOptions: {
@@ -178,158 +248,227 @@ export interface components {
             water_available?: boolean;
             water_connected?: boolean;
         };
-        /** @description 호실 자산(지식산업센터 등)의 설비. */
-        UnitOptions: {
-            is_knowledge_center?: boolean;
-            directions?: components["schemas"]["Direction"][];
-            industry_codes?: string[];
-            has_floor_height?: boolean;
-            floor_height_m?: number;
-            has_floor_load?: boolean;
-            floor_load_kg_m2?: number;
-            elevator_count?: number;
-            has_freight_elevator?: boolean;
-            has_parking?: boolean;
-            has_drive_in?: boolean;
-            /** @enum {unknown} */
-            drive_in_structure?: "ramp" | "lift";
-            /** @enum {unknown} */
-            drive_in_vehicle_type?: "ton_1" | "ton_5" | "ton_11" | "ton_25";
-            hoist_cranes?: components["schemas"]["HoistCrane"][];
-            contract_power_kw?: number;
-            /** @enum {unknown} */
-            power_rate_type?: "industrial" | "general";
-            power_expansion_possible?: boolean;
-        };
         /**
          * Listing
          * @description 매물 하나의 게시된 판.
          */
         Listing: {
+            /** @description 대표 자산의 종류. */
+            asset_type: components["schemas"]["AssetType"];
+            /** @description 이 매물에 든 자산 (건물·토지·호실), 대표 자산이 하나. */
+            assets: components["schemas"]["Asset"][];
+            /**
+             * Format: date
+             * @description 입주 가능한 날.
+             */
+            available_from?: string | null;
+            /** @description 사업자 회원에게만 보인다. */
+            business_member_only?: boolean;
+            /**
+             * @description 매물 분류.
+             * @enum {unknown}
+             */
+            category?: "factory" | "warehouse" | "land" | null;
+            /**
+             * @description 거래 종류: sale 은 매매가, lease 는 보증금과 월세.
+             * @enum {unknown}
+             */
+            deal_type: "sale" | "lease";
+            /** @description 보증금 (원). */
+            deposit_krw?: number;
+            /** @description 설명 (서식 있는 문서, ProseMirror JSON). */
+            description?: Record<string, never>;
             /**
              * Format: uuid
              * @description 매물 id (UUID v7).
              */
             listing_id: string;
             /**
-             * @description 이 판의 생애 단계 (root ADR-0658 §5). 공개 읽기는 published 나 closed 인 가장 새 판이 published 일 때 그 판을 낸다.
-             * @enum {unknown}
-             */
-            status: "draft" | "in_review" | "rejected" | "published" | "closed";
-            /** @description 판 번호. 바뀔 때마다 1 씩 는다. */
-            version: number;
-            /**
-             * Format: date-time
-             * @description 게시된 때.
-             */
-            published_at?: string | null;
-            /**
-             * Format: date-time
-             * @description 이 판이 생긴 때.
-             */
-            updated_at: string;
-            /** @description 대표 자산의 PNU (19자리). */
-            primary_pnu?: string | null;
-            /** @description 대표 자산의 장소 id (root ADR-0646). 해석되기 전에는 null. */
-            place_id?: string | null;
-            /**
-             * @description 매물 분류.
-             * @enum {unknown}
-             */
-            category?: "factory" | "warehouse" | "land" | null;
-            /** @description 대표 자산의 종류. */
-            asset_type: components["schemas"]["AssetType"];
-            /**
-             * @description 직거래인가 중개인가.
-             * @enum {unknown}
-             */
-            transaction_method: "direct" | "brokerage";
-            /**
              * @description 누가 올렸나.
              * @enum {unknown}
              */
             listing_source?: "member" | "admin" | "crm" | "import";
-            /**
-             * @description 거래 종류: sale 은 매매가, lease 는 보증금과 월세.
-             * @enum {unknown}
-             */
-            deal_type: "sale" | "lease";
-            /** @description 매매가 (원). */
-            sale_price_krw?: number;
-            /** @description 보증금 (원). */
-            deposit_krw?: number;
-            /** @description 월세 (원). */
-            monthly_rent_krw?: number;
-            /** @description 가격 협의 가능. */
-            price_negotiable?: boolean;
             /** @description 관리비 (원/월). */
             management_fee_krw?: number | null;
-            /**
-             * @description 지금 누가 쓰고 있나.
-             * @enum {unknown}
-             */
-            occupancy_status?: "owner_occupied" | "tenant_occupied" | "vacant" | null;
+            /** @description 월세 (원). */
+            monthly_rent_krw?: number;
+            /** @description 입주 시기 협의 가능. */
+            move_in_negotiable?: boolean;
             /**
              * @description 입주 시기의 종류.
              * @enum {unknown}
              */
             move_in_type?: "immediate" | "date_specified" | null;
             /**
+             * @description 지금 누가 쓰고 있나.
+             * @enum {unknown}
+             */
+            occupancy_status?: "owner_occupied" | "tenant_occupied" | "vacant" | null;
+            /** @description 사진 객체 키, 보이는 순서대로. */
+            photos?: string[];
+            /** @description 대표 자산의 장소 id (root ADR-0646). 해석되기 전에는 null. */
+            place_id?: string | null;
+            /** @description 가격 협의 가능. */
+            price_negotiable?: boolean;
+            /** @description 대표 자산의 PNU (19자리). */
+            primary_pnu?: string | null;
+            /**
+             * Format: date-time
+             * @description 게시된 때.
+             */
+            published_at?: string | null;
+            /** @description 실소유 확인됨. */
+            real_ownership_verified?: boolean;
+            /** @description 매매가 (원). */
+            sale_price_krw?: number;
+            /**
+             * @description 이 판의 생애 단계 (root ADR-0658 §5). 공개 읽기는 published 나 closed 인 가장 새 판이 published 일 때 그 판을 낸다.
+             * @enum {unknown}
+             */
+            status: "draft" | "in_review" | "rejected" | "published" | "closed";
+            /** @description 태그. */
+            tags?: string[];
+            /**
+             * @description 직거래인가 중개인가.
+             * @enum {unknown}
+             */
+            transaction_method: "direct" | "brokerage";
+            /**
+             * Format: date-time
+             * @description 이 판이 생긴 때.
+             */
+            updated_at: string;
+            /** @description 판 번호. 바뀔 때마다 1 씩 는다. */
+            version: number;
+        } & (unknown & unknown);
+        /** @description 지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나. */
+        ListingFeatureCollection: {
+            features: {
+                /** @description 장소가 아직 해석되지 않았거나 필지 경계가 없으면 null. */
+                geometry: null | {
+                    /** @description [경도, 위도] (EPSG:4326). */
+                    coordinates: number[];
+                    /** @constant */
+                    type: "Point";
+                };
+                /** Format: uuid */
+                id: string;
+                properties: components["schemas"]["Listing"];
+                /** @constant */
+                type: "Feature";
+            }[];
+            /**
+             * Format: uuid
+             * @description 다음 쪽의 after. 마지막 쪽이면 null.
+             */
+            next: string | null;
+            /** @description 필터와 상자가 남긴 게시된 매물의 수. */
+            numberMatched: number;
+            numberReturned: number;
+            /** @constant */
+            type: "FeatureCollection";
+        };
+        /**
+         * Listing
+         * @description 쓰기의 본문: 매물의 필드. listing_id·version·status·published_at·updated_at·place_id 는 서비스가 정한다.
+         */
+        ListingFields: {
+            /** @description 대표 자산의 종류. */
+            asset_type: components["schemas"]["AssetType"];
+            /** @description 이 매물에 든 자산 (건물·토지·호실), 대표 자산이 하나. */
+            assets: components["schemas"]["Asset"][];
+            /**
              * Format: date
              * @description 입주 가능한 날.
              */
             available_from?: string | null;
-            /** @description 입주 시기 협의 가능. */
-            move_in_negotiable?: boolean;
             /** @description 사업자 회원에게만 보인다. */
             business_member_only?: boolean;
-            /** @description 실소유 확인됨. */
-            real_ownership_verified?: boolean;
+            /**
+             * @description 매물 분류.
+             * @enum {unknown}
+             */
+            category?: "factory" | "warehouse" | "land" | null;
+            /**
+             * @description 거래 종류: sale 은 매매가, lease 는 보증금과 월세.
+             * @enum {unknown}
+             */
+            deal_type: "sale" | "lease";
+            /** @description 보증금 (원). */
+            deposit_krw?: number;
             /** @description 설명 (서식 있는 문서, ProseMirror JSON). */
             description?: Record<string, never>;
+            /**
+             * @description 누가 올렸나.
+             * @enum {unknown}
+             */
+            listing_source?: "member" | "admin" | "crm" | "import";
+            /** @description 관리비 (원/월). */
+            management_fee_krw?: number | null;
+            /** @description 월세 (원). */
+            monthly_rent_krw?: number;
+            /** @description 입주 시기 협의 가능. */
+            move_in_negotiable?: boolean;
+            /**
+             * @description 입주 시기의 종류.
+             * @enum {unknown}
+             */
+            move_in_type?: "immediate" | "date_specified" | null;
+            /**
+             * @description 지금 누가 쓰고 있나.
+             * @enum {unknown}
+             */
+            occupancy_status?: "owner_occupied" | "tenant_occupied" | "vacant" | null;
             /** @description 사진 객체 키, 보이는 순서대로. */
             photos?: string[];
+            /** @description 가격 협의 가능. */
+            price_negotiable?: boolean;
+            /** @description 대표 자산의 PNU (19자리). */
+            primary_pnu?: string | null;
+            /** @description 실소유 확인됨. */
+            real_ownership_verified?: boolean;
+            /** @description 매매가 (원). */
+            sale_price_krw?: number;
             /** @description 태그. */
             tags?: string[];
-            /** @description 이 매물에 든 자산 (건물·토지·호실), 대표 자산이 하나. */
-            assets: components["schemas"]["Asset"][];
+            /**
+             * @description 직거래인가 중개인가.
+             * @enum {unknown}
+             */
+            transaction_method: "direct" | "brokerage";
         } & (unknown & unknown);
         ListingPage: {
             listings: components["schemas"]["Listing"][];
+            /**
+             * Format: uuid
+             * @description 다음 쪽의 after. 마지막 쪽이면 null.
+             */
+            next: string | null;
             /** @description 필터가 남긴 게시된 매물의 수. */
             number_matched: number;
-            /**
-             * Format: uuid
-             * @description 다음 쪽의 after. 마지막 쪽이면 null.
-             */
-            next: string | null;
         };
-        /** @description 지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나. */
-        ListingFeatureCollection: {
-            /** @constant */
-            type: "FeatureCollection";
-            features: {
-                /** @constant */
-                type: "Feature";
-                /** Format: uuid */
-                id: string;
-                /** @description 장소가 아직 해석되지 않았거나 필지 경계가 없으면 null. */
-                geometry: null | {
-                    /** @constant */
-                    type: "Point";
-                    /** @description [경도, 위도] (EPSG:4326). */
-                    coordinates: number[];
-                };
-                properties: components["schemas"]["Listing"];
-            }[];
-            /** @description 필터와 상자가 남긴 게시된 매물의 수. */
-            numberMatched: number;
-            numberReturned: number;
-            /**
-             * Format: uuid
-             * @description 다음 쪽의 after. 마지막 쪽이면 null.
-             */
-            next: string | null;
+        /** @description 호실 자산(지식산업센터 등)의 설비. */
+        UnitOptions: {
+            contract_power_kw?: number;
+            directions?: components["schemas"]["Direction"][];
+            /** @enum {unknown} */
+            drive_in_structure?: "ramp" | "lift";
+            /** @enum {unknown} */
+            drive_in_vehicle_type?: "ton_1" | "ton_5" | "ton_11" | "ton_25";
+            elevator_count?: number;
+            floor_height_m?: number;
+            floor_load_kg_m2?: number;
+            has_drive_in?: boolean;
+            has_floor_height?: boolean;
+            has_floor_load?: boolean;
+            has_freight_elevator?: boolean;
+            has_parking?: boolean;
+            hoist_cranes?: components["schemas"]["HoistCrane"][];
+            industry_codes?: string[];
+            is_knowledge_center?: boolean;
+            power_expansion_possible?: boolean;
+            /** @enum {unknown} */
+            power_rate_type?: "industrial" | "general";
         };
     };
     responses: never;
@@ -366,8 +505,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListingPage"];
                     "application/geo+json": components["schemas"]["ListingFeatureCollection"];
+                    "application/json": components["schemas"]["ListingPage"];
                 };
             };
             /** @description limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말하거나, bbox·f 가 틀렸다. */
@@ -378,6 +517,61 @@ export interface operations {
                 content?: never;
             };
             /** @description 레이크하우스 사본을 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createListing: {
+        parameters: {
+            query?: {
+                /** @description 매물을 내는 사무소. 부른 회원이 그 소속이어야 한다. */
+                brokerage_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingFields"];
+            };
+        };
+        responses: {
+            /** @description 첫 판. ETag 가 그 판이다. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아니거나 그 사무소의 소속이 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -428,6 +622,443 @@ export interface operations {
             };
             /** @description 그런 매물이 없거나 게시되지 않았다. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editListing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 바꾸는 판의 ETag ("<판>"). */
+                "If-Match": string;
+            };
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingFields"];
+            };
+        };
+        responses: {
+            /** @description 새 판. ETag 가 그 판이다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 부른 이가 이 전이를 할 수 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없거나 부른 이의 매물이 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지금 상태에서는 이 전이가 없다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 의 판이 가장 새 판이 아니다. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 가 없다. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    closeListing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 바꾸는 판의 ETag ("<판>"). */
+                "If-Match": string;
+            };
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description 사유 (감사 기록에 남는다). */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 새 판. ETag 가 그 판이다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 부른 이가 이 전이를 할 수 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없거나 부른 이의 매물이 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지금 상태에서는 이 전이가 없다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 의 판이 가장 새 판이 아니다. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 가 없다. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    publishListing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 바꾸는 판의 ETag ("<판>"). */
+                "If-Match": string;
+            };
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description 사유 (감사 기록에 남는다). */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 새 판. ETag 가 그 판이다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 부른 이가 이 전이를 할 수 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없거나 부른 이의 매물이 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지금 상태에서는 이 전이가 없다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 의 판이 가장 새 판이 아니다. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 가 없다. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rejectListing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 바꾸는 판의 ETag ("<판>"). */
+                "If-Match": string;
+            };
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 사유 (감사 기록에 남는다). */
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 새 판. ETag 가 그 판이다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 부른 이가 이 전이를 할 수 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없거나 부른 이의 매물이 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지금 상태에서는 이 전이가 없다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 의 판이 가장 새 판이 아니다. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 가 없다. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    submitListing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 바꾸는 판의 ETag ("<판>"). */
+                "If-Match": string;
+            };
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description 사유 (감사 기록에 남는다). */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 새 판. ETag 가 그 판이다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 부른 이가 이 전이를 할 수 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없거나 부른 이의 매물이 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지금 상태에서는 이 전이가 없다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 의 판이 가장 새 판이 아니다. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match 가 없다. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

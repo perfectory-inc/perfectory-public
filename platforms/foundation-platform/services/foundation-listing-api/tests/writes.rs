@@ -1,0 +1,358 @@
+//! A listing's writes through the router on the migrated store (root ADR-0658 §5-§7, slice 4), with a stand-in token
+//! issuer and member service: a member creates a draft and owns it; a stranger sees none of it; a write names the
+//! version it changes; the owner submits, a reviewer publishes and only then the public reads it; a member of its
+//! office edits it while the published version stays shown; and every write is one audit event in its transaction.
+
+use std::sync::{Arc, OnceLock};
+
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Method, Request, StatusCode},
+    Router,
+};
+use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_identity_token::IdentityTokenVerifier;
+use foundation_listing_api::{
+    filter::Queryables,
+    router, schema,
+    write::{Lifecycle, Members, Writes},
+    AppState, Contract,
+};
+use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use tower::ServiceExt as _;
+use uuid::Uuid;
+use wiremock::{
+    matchers::{header as with_header, method, path},
+    Mock, MockServer, ResponseTemplate,
+};
+
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+const AUDIENCE: &str = "platform-project";
+const KID: &str = "listing-test-key";
+
+/// A signing key made when the tests run, so no private key sits in the repository (as foundation-api's tests).
+struct TestKey {
+    encoding: EncodingKey,
+    n: String,
+    e: String,
+}
+
+#[allow(clippy::expect_used, clippy::panic)]
+fn key() -> &'static TestKey {
+    use base64::Engine as _;
+    static KEY: OnceLock<TestKey> = OnceLock::new();
+    KEY.get_or_init(|| {
+        let pair = aws_lc_rs::rsa::KeyPair::generate(aws_lc_rs::rsa::KeySize::Rsa2048)
+            .expect("generate an RSA test key");
+        let der: aws_lc_rs::encoding::Pkcs8V1Der<'static> =
+            aws_lc_rs::encoding::AsDer::as_der(&pair).expect("encode the test key as PKCS#8");
+        let pem = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            base64::engine::general_purpose::STANDARD.encode(der.as_ref())
+        );
+        let encoding = EncodingKey::from_rsa_pem(pem.as_bytes()).expect("read the test key");
+        let jwk = jsonwebtoken::jwk::Jwk::from_encoding_key(&encoding, Algorithm::RS256)
+            .expect("test key JWK");
+        let jsonwebtoken::jwk::AlgorithmParameters::RSA(rsa) = jwk.algorithm else {
+            panic!("an RSA key gives RSA parameters");
+        };
+        TestKey {
+            encoding,
+            n: rsa.n,
+            e: rsa.e,
+        }
+    })
+}
+
+/// A sign-in token of `subject` holding `roles`.
+fn token(issuer: &str, subject: &str, roles: &[&str]) -> TestResult<String> {
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some(KID.to_owned());
+    let now = chrono::Utc::now().timestamp();
+    let roles: serde_json::Map<String, Value> = roles
+        .iter()
+        .map(|role| ((*role).to_owned(), json!({ "1": "example.test" })))
+        .collect();
+    Ok(encode(
+        &header,
+        &json!({ "sub": subject, "iss": issuer, "aud": AUDIENCE, "iat": now, "exp": now + 300,
+                 "urn:zitadel:iam:org:project:roles": roles }),
+        &key().encoding,
+    )?)
+}
+
+async fn issuer() -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/.well-known/openid-configuration"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "jwks_uri": format!("{}/keys", server.uri()) })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/keys"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "keys": [
+            { "kty": "RSA", "use": "sig", "kid": KID, "alg": "RS256", "n": key().n, "e": key().e }
+        ] })))
+        .mount(&server)
+        .await;
+    server
+}
+
+/// The member service: each token's member, and the office's members; every other ask is 404.
+async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> MockServer {
+    let server = MockServer::start().await;
+    for (token, member) in tokens {
+        Mock::given(method("GET"))
+            .and(path("/v1/members/me/id"))
+            .and(with_header(
+                "authorization",
+                format!("Bearer {token}").as_str(),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "member_id": member })))
+            .mount(&server)
+            .await;
+    }
+    for broker in brokers {
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/brokerages/{office}/members/{broker}")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "brokerage_id": office })),
+            )
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+fn fields() -> Value {
+    json!({
+        "primary_pnu": "9999910100100010000",
+        "asset_type": "land",
+        "transaction_method": "direct",
+        "deal_type": "sale",
+        "sale_price_krw": 1_000_000_000,
+        "assets": [{ "asset_type": "land", "is_primary": true, "order_number": 1, "pnu": "9999910100100010000" }]
+    })
+}
+
+/// One request: its status, its `ETag` and its body.
+async fn ask(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    if_match: Option<&str>,
+    body: Option<&Value>,
+) -> TestResult<(StatusCode, Option<String>, Value)> {
+    let mut request = Request::builder().method(method).uri(uri);
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    if let Some(tag) = if_match {
+        request = request.header(header::IF_MATCH, tag);
+    }
+    let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+    let response = app
+        .clone()
+        .oneshot(
+            request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body)?,
+        )
+        .await?;
+    let status = response.status();
+    let tag = response
+        .headers()
+        .get(header::ETAG)
+        .and_then(|tag| tag.to_str().ok())
+        .map(str::to_owned);
+    let bytes = to_bytes(response.into_body(), 1 << 20).await?;
+    Ok((
+        status,
+        tag,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    ))
+}
+
+fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Router> {
+    Ok(router(AppState {
+        pool,
+        copy: None,
+        queryables: Arc::new(Queryables::from_contract(&schema()?)?),
+        writes: Some(Arc::new(Writes {
+            contract: Contract::load()?,
+            lifecycle: Lifecycle::from_contract(&schema()?)?,
+            verifier: IdentityTokenVerifier::new(
+                issuer.uri(),
+                AUDIENCE,
+                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(5),
+            )
+            .map_err(|error| error.to_string())?,
+            members: Members::new(&members.uri(), None)?,
+        })),
+    }))
+}
+
+// One story, read top to bottom: each step stands on the one before.
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_write_is_audited(
+) -> TestResult<()> {
+    run_in_disposable_database("listing_writes", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        // The test's login writes the listing service's audit source here, as foundation_listing does on AWS
+        // (audit.source is append-only: a row is added, none rewritten).
+        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('listing', session_user, true)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (owner, stranger, broker, colleague, office) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let tokens = (
+            token(&issuer.uri(), "owner-sub", &[])?,
+            token(&issuer.uri(), "stranger-sub", &[])?,
+            token(&issuer.uri(), "broker-sub", &["Broker"])?,
+            token(&issuer.uri(), "reviewer-sub", &["Operator"])?,
+            token(&issuer.uri(), "colleague-sub", &["Broker"])?,
+        );
+        let members = members(
+            &[
+                (tokens.0.as_str(), owner),
+                (tokens.1.as_str(), stranger),
+                (tokens.2.as_str(), broker),
+                (tokens.4.as_str(), colleague),
+            ],
+            office,
+            &[broker, colleague],
+        )
+        .await;
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (owner_t, stranger_t, broker_t, reviewer_t, colleague_t) = (
+            Some(tokens.0.as_str()),
+            Some(tokens.1.as_str()),
+            Some(tokens.2.as_str()),
+            Some(tokens.3.as_str()),
+            Some(tokens.4.as_str()),
+        );
+
+        // No token, no write; a non-member reviewer lists nothing; an office the caller is no member of is refused.
+        assert_eq!(ask(&app, Method::POST, "/v1/listings", None, None, Some(&fields())).await?.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(&app, Method::POST, "/v1/listings", reviewer_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
+        let foreign = format!("/v1/listings?brokerage_id={office}");
+        assert_eq!(ask(&app, Method::POST, &foreign, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
+
+        // A broker drafts it, listed by their office, and owns it.
+        let (created, tag, draft) = ask(&app, Method::POST, &foreign, broker_t, None, Some(&fields())).await?;
+        assert_eq!((created, tag.as_deref()), (StatusCode::CREATED, Some("\"1\"")));
+        assert_eq!((draft["status"].as_str(), draft["version"].as_i64()), (Some("draft"), Some(1)));
+        let id = draft["listing_id"].as_str().ok_or("no id")?.to_owned();
+        let (held_by, held_office): (Option<Uuid>, Option<Uuid>) =
+            sqlx::query_as("SELECT owner_member_id, brokerage_id FROM listing.listing_current WHERE listing_id = $1::uuid")
+                .bind(&id)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!((held_by, held_office), (Some(broker), Some(office)));
+        let one = format!("/v1/listings/{id}");
+        assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::NOT_FOUND);
+
+        // The second listing: drafted by the owner alone, no office.
+        let (_, _, mine) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+        let mine = format!("/v1/listings/{}", mine["listing_id"].as_str().ok_or("no id")?);
+        // A stranger sees none of it; a write names its version, and only the newest.
+        assert_eq!(ask(&app, Method::PUT, &mine, stranger_t, Some("\"1\""), Some(&fields())).await?.0, StatusCode::NOT_FOUND);
+        assert_eq!(ask(&app, Method::PUT, &mine, owner_t, None, Some(&fields())).await?.0, StatusCode::PRECONDITION_REQUIRED);
+        let (stale, newest, _) = ask(&app, Method::PUT, &mine, owner_t, Some("\"9\""), Some(&fields())).await?;
+        assert_eq!((stale, newest.as_deref()), (StatusCode::PRECONDITION_FAILED, Some("\"1\"")));
+        let mut cheaper = fields();
+        cheaper["sale_price_krw"] = json!(900_000_000);
+        let (edited, tag, _) = ask(&app, Method::PUT, &mine, owner_t, Some("\"1\""), Some(&cheaper)).await?;
+        assert_eq!((edited, tag.as_deref()), (StatusCode::OK, Some("\"2\"")));
+        // A listing in draft is not reviewed; the owner submits it, and cannot publish it.
+        let submit = format!("{mine}:submit");
+        let publish = format!("{mine}:publish");
+        assert_eq!(ask(&app, Method::POST, &publish, reviewer_t, Some("\"2\""), None).await?.0, StatusCode::CONFLICT);
+        assert_eq!(ask(&app, Method::POST, &submit, owner_t, Some("\"2\""), None).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::POST, &publish, owner_t, Some("\"3\""), None).await?.0, StatusCode::FORBIDDEN);
+        assert_eq!(
+            ask(&app, Method::POST, &format!("{mine}:reject"), reviewer_t, Some("\"3\""), None).await?.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let (published, _, shown) = ask(&app, Method::POST, &publish, reviewer_t, Some("\"3\""), None).await?;
+        assert_eq!((published, shown["status"].as_str()), (StatusCode::OK, Some("published")));
+        let (public, _, read) = ask(&app, Method::GET, &mine, None, None, None).await?;
+        assert_eq!((public, read["sale_price_krw"].as_i64()), (StatusCode::OK, Some(900_000_000)));
+
+        // Another member of the office edits the office's listing; its published version stays shown until reviewed.
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), broker_t, Some("\"1\""), None).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?.0, StatusCode::OK);
+        let mut revised = fields();
+        revised["sale_price_krw"] = json!(800_000_000);
+        let (revision, tag, _) = ask(&app, Method::PUT, &one, colleague_t, Some("\"3\""), Some(&revised)).await?;
+        assert_eq!((revision, tag.as_deref()), (StatusCode::OK, Some("\"4\"")));
+        let (_, _, still) = ask(&app, Method::GET, &one, None, None, None).await?;
+        assert_eq!((still["version"].as_i64(), still["sale_price_krw"].as_i64()), (Some(3), Some(1_000_000_000)));
+
+        // Every write is one audit event of its action, actor and listing, and one outbox event.
+        let actions: Vec<(String, String)> =
+            sqlx::query_as("SELECT action, actor_subject FROM audit.event WHERE source = 'listing' ORDER BY seq")
+                .fetch_all(&pool)
+                .await?;
+        let expected = [
+            ("listing.create", "broker-sub"),
+            ("listing.create", "owner-sub"),
+            ("listing.edit", "owner-sub"),
+            ("listing.submit", "owner-sub"),
+            ("listing.publish", "reviewer-sub"),
+            ("listing.submit", "broker-sub"),
+            ("listing.publish", "reviewer-sub"),
+            ("listing.edit", "colleague-sub"),
+        ];
+        assert_eq!(
+            actions,
+            expected.map(|(action, actor)| (action.to_owned(), actor.to_owned())).to_vec()
+        );
+        let events: i64 = sqlx::query_scalar("SELECT count(*) FROM catalog.outbox_event WHERE type = $1")
+            .bind(foundation_listing_api::VERSION_APPENDED)
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(events, 8);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn without_its_audit_event_no_version_is_kept() -> TestResult<()> {
+    run_in_disposable_database("listing_write_unaudited", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        // This login may not write source listing: the audit event fails, and the version goes with it.
+        let issuer = issuer().await;
+        let owner = Uuid::now_v7();
+        let owner_t = token(&issuer.uri(), "owner-sub", &[])?;
+        let members = members(&[(owner_t.as_str(), owner)], Uuid::now_v7(), &[]).await;
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (status, _, _) = ask(
+            &app,
+            Method::POST,
+            "/v1/listings",
+            Some(&owner_t),
+            None,
+            Some(&fields()),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM listing.listing_version")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(versions, 0);
+        Ok(())
+    })
+    .await
+}

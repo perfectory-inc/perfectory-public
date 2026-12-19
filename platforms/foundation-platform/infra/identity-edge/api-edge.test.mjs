@@ -5,7 +5,8 @@ import { answer } from "./api-edge.mjs";
 const env = (allowed = true) => ({
   ROUTES: [
     { origin: "listing.example.test", pattern: "^/v1/listings$", methods: ["GET"] },
-    { origin: "listing.example.test", pattern: "^/v1/listings/[^/]+$", methods: ["GET"] },
+    { origin: "listing.example.test", pattern: "^/v1/listings/[^/]+$", methods: ["GET", "PUT"] },
+    { origin: "listing.example.test", pattern: "^/v1/listings/[^/]+:submit$", methods: ["POST"] },
     { origin: "member.example.test", pattern: "^/v1/members/me/interests$", methods: ["GET"] },
     { origin: "member.example.test", pattern: "^/v1/members/[^/]+/notifications$", methods: ["POST"] },
   ],
@@ -152,4 +153,22 @@ test("a member's token and a write's body reach the service, and an answer to a 
     { token: "Bearer service", type: "application/json", body: '{"kind":"listing_approved"}' },
   ]);
   assert.equal(kept.size, 0);
+});
+
+test("a transition reaches the operation that takes its method, with the version it changes", async () => {
+  asked.length = 0;
+  const submit = await answer(
+    new Request("https://api.example.test/v1/listings/abc:submit", {
+      method: "POST",
+      headers: { authorization: "Bearer member", "if-match": '"3"' },
+    }),
+    env(),
+    send,
+  );
+  assert.equal(submit.status, 200);
+  assert.equal(asked[0].url, "https://listing.example.test/v1/listings/abc:submit");
+  assert.equal(asked[0].headers.get("if-match"), '"3"');
+  const del = await answer(new Request("https://api.example.test/v1/listings/abc:submit", { method: "DELETE" }), env(), send);
+  assert.equal(del.status, 405);
+  assert.equal(del.headers.get("allow"), "GET, POST, PUT");
 });

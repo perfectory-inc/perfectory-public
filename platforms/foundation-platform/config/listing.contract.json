@@ -8,6 +8,19 @@
     "place_registry": "gold.place_id_registry",
     "place_boundaries": "gold.parcel_boundary",
     "place_attributes": "gold.place_filter_attribute",
+    "transitions": [
+      { "action": "create", "from": null, "to": "draft", "by": ["owner"] },
+      { "action": "edit", "from": "draft", "to": "draft", "by": ["owner", "broker"] },
+      { "action": "edit", "from": "rejected", "to": "draft", "by": ["owner", "broker"] },
+      { "action": "edit", "from": "published", "to": "draft", "by": ["owner", "broker"] },
+      { "action": "edit", "from": "closed", "to": "draft", "by": ["owner", "broker"] },
+      { "action": "submit", "from": "draft", "to": "in_review", "by": ["owner", "broker"] },
+      { "action": "publish", "from": "in_review", "to": "published", "by": ["reviewer"] },
+      { "action": "reject", "from": "in_review", "to": "rejected", "by": ["reviewer"] },
+      { "action": "close", "from": "published", "to": "closed", "by": ["owner", "broker", "reviewer"] }
+    ],
+    "reviewers": ["Operator", "Admin"],
+    "transitions_reason": "A listing's life (root ADR-0658 §5, §6): every write is one of these, appending one version of the status `to` when the listing's newest is `from` (null: no listing yet) and the caller is one of `by`. owner: the member the newest version names its owner; broker: a member of the office it names (the member service's membership answers); reviewer: a token holding one of `reviewers`, the platform project's role keys (identity-platform config/member-applications.v1.json). `create` makes its caller the owner, and names an office only when the caller is its member. The listing service's routes, its audit actions (listing.<action>, config/audit-events.contract.json) and its OpenAPI operations are these; a test holds them to the status enum and the role list.",
     "places_reason": "Where a listing is (root ADR-0658 slice 5): its place_id's current code in the place registry, and the centre of that parcel's boundary. The list's copy reads the registry at its head and the boundaries through their current table at theirs (root ADR-0656 §7) to answer bbox and f=geojson, and each place's current row of the place attributes table (root ADR-0655 E1) to judge the place queryables (the filter catalog's places section); the service's catalog principal is granted select on them (listing_api.reads)."
   },
   "title": "Listing",

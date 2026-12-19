@@ -10,6 +10,7 @@
 
 mod copy;
 pub mod filter;
+pub mod write;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
@@ -24,7 +25,7 @@ use axum::{
 use foundation_shared_kernel::settings::non_blank;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 /// The one definition of a listing's fields (root ADR-0658 §1).
@@ -78,16 +79,18 @@ const NEWEST: &str = concat!(
 pub const VERSION_APPENDED: &str = "listing.version.appended.v1";
 
 /// A listing's next version and its outbox event, in one statement: its columns from the document, the rest
-/// as `attributes`; the event carries the whole version to the lakehouse's history. Nothing is written
-/// unless the version is one past the listing's newest (the first is 1).
+/// as `attributes`, and who holds it (its owner and office, never published; the newest version's when not given);
+/// the event carries the whole version to the lakehouse's history. Nothing is written unless the version is one past the listing's newest (the first is 1).
 const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
     appended AS (
         INSERT INTO listing.listing_version
-            (listing_id, version, status, published_at, updated_at, primary_pnu, place_id, contract, attributes)
+            (listing_id, version, status, published_at, updated_at, primary_pnu, place_id, contract, attributes,
+             owner_member_id, brokerage_id)
         SELECT (l->>'listing_id')::uuid, (l->>'version')::integer, l->>'status',
             (l->>'published_at')::timestamptz, (l->>'updated_at')::timestamptz, l->>'primary_pnu',
-            l->>'place_id', $5, l - $2::text[]
-        FROM input
+            l->>'place_id', $5, l - $2::text[],
+            coalesce($6::uuid, newest.owner_member_id), coalesce($7::uuid, newest.brokerage_id)
+        FROM input LEFT JOIN listing.listing_current AS newest ON newest.listing_id = (l->>'listing_id')::uuid
         WHERE (l->>'version')::integer = 1 + coalesce(
             (SELECT max(version) FROM listing.listing_version WHERE listing_id = (l->>'listing_id')::uuid), 0)
         RETURNING listing_id, version, status, contract, recorded_at)
@@ -167,12 +170,51 @@ pub async fn newest(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Va
         .await?)
 }
 
-/// Appends `listing` as its listing's next version with its event, after the contract checks it.
+/// A listing's newest version with who holds it, read by a write.
+pub struct Held {
+    /// The version in the contract's shape.
+    pub document: Value,
+    /// The member who owns it.
+    pub owner: Option<Uuid>,
+    /// The office it is listed by.
+    pub brokerage: Option<Uuid>,
+}
+
+/// The newest version of `listing_id` with its owner and office, or `None`.
 ///
 /// # Errors
-/// The listing breaks the contract, its version is not one past its listing's newest, or the store
-/// refuses the write.
-pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyhow::Result<()> {
+/// The store cannot be read.
+pub async fn held(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Held>> {
+    let query = concat!(
+        "SELECT ",
+        shaped!(),
+        ", owner_member_id, brokerage_id FROM listing.listing_current WHERE listing_id = $1"
+    );
+    Ok(
+        sqlx::query_as::<_, (Value, Option<Uuid>, Option<Uuid>)>(query)
+            .bind(listing_id)
+            .fetch_optional(pool)
+            .await?
+            .map(|(document, owner, brokerage)| Held {
+                document,
+                owner,
+                brokerage,
+            }),
+    )
+}
+
+/// Appends `listing` in `connection` as its listing's next version with its event, held by `owner` and `brokerage`,
+/// after the contract checks it; `false` when its version is not one past its listing's newest.
+///
+/// # Errors
+/// The listing breaks the contract, or the store refuses the write.
+pub async fn append_in(
+    connection: &mut PgConnection,
+    contract: &Contract,
+    listing: &Value,
+    owner: Option<Uuid>,
+    brokerage: Option<Uuid>,
+) -> anyhow::Result<bool> {
     let violations = contract.violations(listing);
     if !violations.is_empty() {
         bail!("the listing breaks its contract: {}", violations.join("; "));
@@ -183,10 +225,21 @@ pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyh
         .bind(Uuid::now_v7())
         .bind(VERSION_APPENDED)
         .bind(&contract.id)
-        .execute(pool)
+        .bind(owner)
+        .bind(brokerage)
+        .execute(connection)
         .await?
         .rows_affected();
-    if written == 0 {
+    Ok(written > 0)
+}
+
+/// Appends `listing` as its listing's next version with its event, after the contract checks it.
+///
+/// # Errors
+/// The listing breaks the contract, its version is not one past its listing's newest, or the store
+/// refuses the write.
+pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyhow::Result<()> {
+    if !append_in(&mut *pool.acquire().await?, contract, listing, None, None).await? {
         bail!(
             "listing {} version {} is not one past its newest version",
             listing["listing_id"],
@@ -205,15 +258,21 @@ pub struct AppState {
     pub copy: Option<Arc<ListingCopy>>,
     /// What the list's filter may name (the contract's filters).
     pub queryables: Arc<filter::Queryables>,
+    /// What the writes need; `None` answers every write `503`.
+    pub writes: Option<Arc<write::Writes>>,
 }
 
 /// The routes.
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/v1/listings", get(listings))
+        .route("/v1/listings", get(listings).post(write::create))
         .route("/v1/listings/queryables", get(queryables))
-        .route("/v1/listings/{listing_id}", get(listing))
+        // POST is a transition, `{listing_id}:{action}` (write::act): one segment, as places:lookup.
+        .route(
+            "/v1/listings/{listing_id}",
+            get(listing).put(write::edit).post(write::act),
+        )
         .with_state(state)
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
         .layer(axum::middleware::from_fn(
@@ -385,6 +444,8 @@ pub fn openapi_document() -> anyhow::Result<Value> {
     };
     listing.remove("$schema");
     listing.remove("$id");
+    let lifecycle = write::Lifecycle::from_contract(&Value::Object(listing.clone()))?;
+    schemas.insert("ListingFields".to_owned(), write::fields_schema(&listing));
     schemas.insert("Listing".to_owned(), Value::Object(listing));
     page_schemas(&mut schemas);
     let mut document = json!({
@@ -466,8 +527,12 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                 }
             }
         },
-        "components": { "schemas": schemas }
+        "components": {
+            "schemas": schemas,
+            "securitySchemes": { "member": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." } }
+        }
     });
+    write::operations(&mut document, &lifecycle);
     publish(&mut document);
     Ok(document)
 }
@@ -524,6 +589,51 @@ pub struct ListingApiSettings {
     /// (`FOUNDATION_PLATFORM_LAKEHOUSE_*`); without one the list answers `503`.
     #[arg(long = "copy-dir", env = "FOUNDATION_PLATFORM_LISTING_API_COPY_DIR", value_parser = non_blank, default_value = "/tmp/listing-copy")]
     pub copy_dir: String,
+    /// The issuer of the members' sign-in tokens; with the audience and the member service, the service takes writes.
+    #[arg(long = "oidc-issuer", env = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value_parser = non_blank)]
+    pub oidc_issuer: Option<String>,
+    /// The audience of those tokens (the platform project).
+    #[arg(long = "oidc-audience", env = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", value_parser = non_blank)]
+    pub oidc_audience: Option<String>,
+    /// The member service's origin (`https://member-api.…`).
+    #[arg(long = "member-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value_parser = non_blank)]
+    pub member_api_url: Option<String>,
+    /// The Access service token's client id the member service's hostname admits this service by.
+    #[arg(long = "member-api-access-client-id", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", value_parser = non_blank)]
+    pub member_api_access_client_id: Option<String>,
+    /// That token's secret.
+    #[arg(long = "member-api-access-client-secret", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", value_parser = non_blank)]
+    pub member_api_access_client_secret: Option<String>,
+}
+
+impl ListingApiSettings {
+    /// What the writes need, or `None` when the service is not set to take them.
+    ///
+    /// # Errors
+    /// The contract declares no lifecycle, the issuer or the member service is no URL the service may call.
+    pub fn writes(&self) -> anyhow::Result<Option<write::Writes>> {
+        let (Some(issuer), Some(audience), Some(members)) =
+            (&self.oidc_issuer, &self.oidc_audience, &self.member_api_url)
+        else {
+            return Ok(None);
+        };
+        let access = self
+            .member_api_access_client_id
+            .clone()
+            .zip(self.member_api_access_client_secret.clone());
+        Ok(Some(write::Writes {
+            contract: Contract::load()?,
+            lifecycle: write::Lifecycle::from_contract(&schema()?)?,
+            verifier: foundation_identity_token::IdentityTokenVerifier::new(
+                issuer,
+                audience.as_str(),
+                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(5),
+            )
+            .map_err(|error| anyhow!("the sign-in token issuer {issuer}: {error}"))?,
+            members: write::Members::new(members, access)?,
+        }))
+    }
 }
 
 /// Serves until the process is stopped.
@@ -553,12 +663,17 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     tracing::info!(%address, "the listing API listens");
     // shortcut: no graceful shutdown (a stop drops reads in flight), until the service is deployed.
     let queryables = Arc::new(filter::Queryables::from_contract(&schema()?)?);
+    let writes = settings.writes()?.map(Arc::new);
+    if writes.is_none() {
+        tracing::warn!("no sign-in issuer or member service: every write is answered 503");
+    }
     axum::serve(
         listener,
         router(AppState {
             pool,
             copy,
             queryables,
+            writes,
         }),
     )
     .await?;

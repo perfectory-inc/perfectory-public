@@ -2,7 +2,8 @@
 # foundation-member-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
 # data API's (data-api-edge.tf). The member task (infra/aws member-api.tf) runs the connector.
 #
-# Access admits staff (the console's policy) and the API edge Worker (api-edge.tf, its service token): the public reach
+# Access admits staff (the console's policy), the API edge Worker (api-edge.tf, its service token) and the listing service
+# (listing-api-edge.tf, its own service token, server to server): the public reach
 # the hostname only through the Worker, which forwards a member's sign-in token and never keeps an answer to one. Every
 # route but GET /v1/brokerages/{id} still asks the service for a member's or a service's token.
 
@@ -45,6 +46,7 @@ resource "cloudflare_zero_trust_access_application" "member_api" {
   policies = [
     { id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 },
     { id = cloudflare_zero_trust_access_policy.api_edge.id, precedence = 2 },
+    { id = cloudflare_zero_trust_access_policy.listing_api_members.id, precedence = 3 },
   ]
 }
 

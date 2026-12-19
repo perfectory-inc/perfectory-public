@@ -1,0 +1,899 @@
+//! A listing's writes (root ADR-0658 §5, §6, §7; slice 4).
+//!
+//! Every write is one transition of the contract (`x-listing.transitions`): it appends the listing's next version of
+//! the transition's status, with its outbox event and one audit event of source `listing`, in one transaction. Who may
+//! make it is the transition's `by`: the listing's owner (the member the store names), a member of its office (the
+//! member service's membership answers), or a reviewer (a token holding one of the contract's `reviewers` roles). A
+//! write names the version it changes in `If-Match`; another version is `412`.
+
+// A refusal is the request's answer itself, made once per request: boxing it buys nothing.
+#![allow(clippy::result_large_err)]
+
+use std::collections::BTreeSet;
+
+use anyhow::{bail, Context};
+use axum::{
+    body::Bytes,
+    extract::{Path, Query, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use foundation_identity_token::{IdentityTokenVerificationError, IdentityTokenVerifier};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::{append_in, held, AppState, Contract, Held};
+
+/// The fields the service sets on every version; a write's body cannot set them.
+const SERVER_FIELDS: [&str; 6] = [
+    "listing_id",
+    "version",
+    "status",
+    "published_at",
+    "updated_at",
+    "place_id",
+];
+
+/// Who may make a transition.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(rename_all = "snake_case")]
+pub enum Party {
+    /// The member the listing names its owner.
+    Owner,
+    /// A member of the office the listing names.
+    Broker,
+    /// A token holding a reviewer role.
+    Reviewer,
+}
+
+/// One way a listing may change.
+#[derive(Debug, Deserialize)]
+pub struct Transition {
+    /// Its name: the route's and the audit event's (`listing.<action>`).
+    pub action: String,
+    /// The status of the listing's newest version it starts from; `None` for a new listing.
+    pub from: Option<String>,
+    /// The status of the version it appends.
+    pub to: String,
+    /// Who may make it.
+    pub by: Vec<Party>,
+}
+
+/// The contract's transitions and reviewer roles.
+#[derive(Debug)]
+pub struct Lifecycle {
+    /// Every transition.
+    pub transitions: Vec<Transition>,
+    /// The role keys a reviewer's token holds one of.
+    pub reviewers: BTreeSet<String>,
+}
+
+impl Lifecycle {
+    /// The lifecycle `x-listing` of `schema` declares.
+    ///
+    /// # Errors
+    /// It declares none, or a transition names a status the contract does not have.
+    pub fn from_contract(schema: &Value) -> anyhow::Result<Self> {
+        let declared = &schema["x-listing"];
+        let transitions: Vec<Transition> = serde_json::from_value(declared["transitions"].clone())
+            .context("config/listing.contract.json x-listing.transitions")?;
+        let reviewers: BTreeSet<String> = serde_json::from_value(declared["reviewers"].clone())
+            .context("config/listing.contract.json x-listing.reviewers")?;
+        let statuses: Vec<&str> = schema["properties"]["status"]["enum"]
+            .as_array()
+            .context("the contract's status has no enum")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        for transition in &transitions {
+            for status in transition.from.iter().chain([&transition.to]) {
+                if !statuses.contains(&status.as_str()) {
+                    bail!(
+                        "transition {} names the status {status}, which the contract has not",
+                        transition.action
+                    );
+                }
+            }
+        }
+        if !transitions
+            .iter()
+            .any(|t| t.action == "create" && t.from.is_none())
+        {
+            bail!("the contract declares no create transition");
+        }
+        Ok(Self {
+            transitions,
+            reviewers,
+        })
+    }
+
+    /// The transition `action` from `from`, or `None`.
+    #[must_use]
+    pub fn find(&self, action: &str, from: Option<&str>) -> Option<&Transition> {
+        self.transitions
+            .iter()
+            .find(|t| t.action == action && t.from.as_deref() == from)
+    }
+
+    /// Whether `action` is a transition of an existing listing (any `from`).
+    #[must_use]
+    pub fn acts(&self, action: &str) -> bool {
+        self.transitions
+            .iter()
+            .any(|t| t.action == action && t.from.is_some())
+    }
+}
+
+/// Why the member service gave no answer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemberError {
+    /// It refused the caller's token.
+    Unauthorized,
+    /// It could not be reached or failed.
+    Unavailable,
+}
+
+/// The member service, which alone reaches the schema member (root ADR-0664 §4).
+pub struct Members {
+    client: reqwest::Client,
+    origin: reqwest::Url,
+    /// The Access service token its hostname admits this service by (`client id`, `client secret`).
+    access: Option<(String, String)>,
+}
+
+impl Members {
+    /// The member service at `origin`.
+    ///
+    /// # Errors
+    /// `origin` is not a URL, or the client cannot be built.
+    pub fn new(origin: &str, access: Option<(String, String)>) -> anyhow::Result<Self> {
+        Ok(Self {
+            client: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(2))
+                .timeout(std::time::Duration::from_secs(5))
+                .build()?,
+            origin: reqwest::Url::parse(origin)
+                .with_context(|| format!("{origin} is not the member service's URL"))?,
+            access,
+        })
+    }
+
+    async fn get(
+        &self,
+        path: &str,
+        bearer: Option<&str>,
+    ) -> Result<reqwest::Response, MemberError> {
+        let url = self
+            .origin
+            .join(path)
+            .map_err(|_| MemberError::Unavailable)?;
+        let mut request = self.client.get(url);
+        if let Some((id, secret)) = &self.access {
+            request = request
+                .header("cf-access-client-id", id)
+                .header("cf-access-client-secret", secret);
+        }
+        if let Some(bearer) = bearer {
+            request = request.bearer_auth(bearer);
+        }
+        request.send().await.map_err(|error| {
+            tracing::error!(%error, "the member service did not answer");
+            MemberError::Unavailable
+        })
+    }
+
+    /// The member the sign-in token `bearer` names (`GET /v1/members/me/id`); `None` when its person is no member.
+    ///
+    /// # Errors
+    /// The member service refused the token, or did not answer.
+    pub async fn member_id(&self, bearer: &str) -> Result<Option<Uuid>, MemberError> {
+        #[derive(Deserialize)]
+        struct MemberRef {
+            member_id: Uuid,
+        }
+        let response = self.get("/v1/members/me/id", Some(bearer)).await?;
+        match response.status() {
+            reqwest::StatusCode::OK => response
+                .json::<MemberRef>()
+                .await
+                .map(|member| Some(member.member_id))
+                .map_err(|_| MemberError::Unavailable),
+            reqwest::StatusCode::NOT_FOUND => Ok(None),
+            reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
+            status => {
+                tracing::error!(%status, "the member service refused the member id");
+                Err(MemberError::Unavailable)
+            }
+        }
+    }
+
+    /// Whether `member` holds a place in the office `brokerage` now (`GET /v1/brokerages/{b}/members/{m}`).
+    ///
+    /// # Errors
+    /// The member service did not answer.
+    pub async fn holds(&self, brokerage: Uuid, member: Uuid) -> Result<bool, MemberError> {
+        let response = self
+            .get(
+                &format!("/v1/brokerages/{brokerage}/members/{member}"),
+                None,
+            )
+            .await?;
+        match response.status() {
+            reqwest::StatusCode::OK => Ok(true),
+            reqwest::StatusCode::NOT_FOUND => Ok(false),
+            status => {
+                tracing::error!(%status, "the member service refused a membership");
+                Err(MemberError::Unavailable)
+            }
+        }
+    }
+}
+
+/// What the writes need beyond the store: the contract, the lifecycle, the token verifier and the member service.
+pub struct Writes {
+    /// The contract that checks each version.
+    pub contract: Contract,
+    /// Its transitions.
+    pub lifecycle: Lifecycle,
+    /// Verifies a caller's sign-in token.
+    pub verifier: IdentityTokenVerifier,
+    /// Answers who the caller is a member as, and of which office.
+    pub members: Members,
+}
+
+/// A verified caller.
+struct Caller {
+    /// The token's subject: the audit event's actor.
+    subject: String,
+    /// The member the token's person is, when one.
+    member: Option<Uuid>,
+    /// The token holds a reviewer role.
+    reviewer: bool,
+}
+
+/// An answer that ends the write.
+type Refusal = Response;
+
+fn status(code: StatusCode, detail: &str) -> Refusal {
+    (code, Json(json!({ "detail": detail }))).into_response()
+}
+
+fn unavailable(error: MemberError) -> Refusal {
+    match error {
+        MemberError::Unauthorized => StatusCode::UNAUTHORIZED.into_response(),
+        MemberError::Unavailable => status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the member service did not answer",
+        ),
+    }
+}
+
+fn writes(state: &AppState) -> Result<&Writes, Refusal> {
+    state.writes.as_deref().ok_or_else(|| {
+        status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this service takes no writes",
+        )
+    })
+}
+
+/// The token of `Authorization: Bearer <token>`.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let (scheme, token) = headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
+}
+
+async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal> {
+    let token = bearer(headers).ok_or_else(|| StatusCode::UNAUTHORIZED.into_response())?;
+    let verified = writes
+        .verifier
+        .verify_member(token)
+        .await
+        .map_err(|error| match error {
+            IdentityTokenVerificationError::Unauthorized => {
+                StatusCode::UNAUTHORIZED.into_response()
+            }
+            IdentityTokenVerificationError::Infrastructure => {
+                tracing::error!("the identity provider's keys could not be read");
+                StatusCode::SERVICE_UNAVAILABLE.into_response()
+            }
+        })?;
+    let member = writes.members.member_id(token).await.map_err(unavailable)?;
+    Ok(Caller {
+        reviewer: !verified.roles.is_disjoint(&writes.lifecycle.reviewers),
+        subject: verified.subject,
+        member,
+    })
+}
+
+/// The parties `caller` is of a listing that names `owner` and `brokerage`.
+async fn parties(
+    writes: &Writes,
+    caller: &Caller,
+    owner: Option<Uuid>,
+    brokerage: Option<Uuid>,
+) -> Result<BTreeSet<Party>, Refusal> {
+    let mut parties = BTreeSet::new();
+    if caller.reviewer {
+        parties.insert(Party::Reviewer);
+    }
+    if let Some(member) = caller.member {
+        if owner == Some(member) {
+            parties.insert(Party::Owner);
+        } else if let Some(brokerage) = brokerage {
+            if writes
+                .members
+                .holds(brokerage, member)
+                .await
+                .map_err(unavailable)?
+            {
+                parties.insert(Party::Broker);
+            }
+        }
+    }
+    Ok(parties)
+}
+
+/// What a write's `If-Match` names.
+#[derive(Debug, Eq, PartialEq)]
+enum IfMatch {
+    /// No `If-Match`.
+    Absent,
+    /// A version, by its strong tag `"<version>"`.
+    Version(i64),
+    /// Anything else (a weak tag, `*`), which never matches a write.
+    Other,
+}
+
+fn if_match(headers: &HeaderMap) -> IfMatch {
+    let Some(value) = headers.get(header::IF_MATCH) else {
+        return IfMatch::Absent;
+    };
+    value
+        .to_str()
+        .ok()
+        .and_then(|value| value.trim().strip_prefix('"'))
+        .and_then(|tag| tag.strip_suffix('"'))
+        .and_then(|version| version.parse().ok())
+        .map_or(IfMatch::Other, IfMatch::Version)
+}
+
+/// The tag of `version`.
+fn etag(version: i64) -> HeaderValue {
+    HeaderValue::from_str(&format!("\"{version}\"")).unwrap_or(HeaderValue::from_static("\"\""))
+}
+
+/// A body's fields, the server's left out; `422` for a body that is no JSON object.
+fn fields(body: &[u8]) -> Result<serde_json::Map<String, Value>, Refusal> {
+    match serde_json::from_slice(body) {
+        Ok(Value::Object(mut fields)) => {
+            for field in SERVER_FIELDS {
+                fields.remove(field);
+            }
+            Ok(fields)
+        }
+        _ => Err(status(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "the body is a JSON object of the listing's fields",
+        )),
+    }
+}
+
+/// One audit event of source `listing` in `tx` (root ADR-0658 §7).
+#[allow(clippy::too_many_arguments)]
+async fn audit(
+    tx: &mut PgConnection,
+    action: &str,
+    actor: &str,
+    listing_id: Uuid,
+    before: Option<&Value>,
+    after: &Value,
+    reason: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let event_id = Uuid::now_v7();
+    let operation = if before.is_none() { "create" } else { "modify" };
+    sqlx::query(
+        "SELECT audit.append($1, now(), 'listing', $2, $3, $4, 'unlinked', NULL, $5, NULL, \
+         true, NULL, 'listing', $6, $7, $8, $9, NULL, NULL, 'succeeded', NULL, NULL)",
+    )
+    .bind(event_id)
+    .bind(event_id.to_string())
+    .bind(format!("listing.{action}"))
+    .bind(operation)
+    .bind(actor)
+    .bind(listing_id.to_string())
+    .bind(before)
+    .bind(after)
+    .bind(reason)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ())
+}
+
+/// What one write appends.
+struct Write<'a> {
+    action: &'a str,
+    actor: &'a str,
+    document: Value,
+    owner: Option<Uuid>,
+    brokerage: Option<Uuid>,
+    before: Option<Value>,
+    reason: Option<&'a str>,
+}
+
+/// Appends `write`'s version with its outbox and audit events in one transaction; `false` when another write took its
+/// version first.
+async fn commit(pool: &PgPool, contract: &Contract, write: &Write<'_>) -> anyhow::Result<bool> {
+    let mut tx = pool.begin().await?;
+    if !append_in(
+        &mut tx,
+        contract,
+        &write.document,
+        write.owner,
+        write.brokerage,
+    )
+    .await?
+    {
+        return Ok(false);
+    }
+    let after = json!({
+        "version": write.document["version"],
+        "status": write.document["status"],
+        "brokerage_id": write.brokerage,
+    });
+    let listing_id: Uuid = serde_json::from_value(write.document["listing_id"].clone())?;
+    audit(
+        &mut tx,
+        write.action,
+        write.actor,
+        listing_id,
+        write.before.as_ref(),
+        &after,
+        write.reason,
+    )
+    .await
+    .context("the write's audit event could not be written")?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// The answer to a write: the version, with its tag; `412` when its version was taken.
+async fn written(
+    state: &AppState,
+    writes: &Writes,
+    write: Write<'_>,
+    created: StatusCode,
+) -> Response {
+    let violations = writes.contract.violations(&write.document);
+    if !violations.is_empty() {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "detail": "the listing breaks its contract", "violations": violations })),
+        )
+            .into_response();
+    }
+    match commit(&state.pool, &writes.contract, &write).await {
+        Ok(true) => {
+            let version = write.document["version"].as_i64().unwrap_or_default();
+            let mut response = (created, Json(write.document)).into_response();
+            response.headers_mut().insert(header::ETAG, etag(version));
+            response
+        }
+        Ok(false) => status(
+            StatusCode::PRECONDITION_FAILED,
+            "another write changed the listing first",
+        ),
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "a listing write failed");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
+/// `POST /v1/listings`'s query.
+#[derive(Debug, Deserialize)]
+pub struct CreateParams {
+    /// The office the listing is listed by; the caller must be its member.
+    pub brokerage_id: Option<Uuid>,
+}
+
+/// `POST /v1/listings`: a new listing, its first version a draft, owned by the caller.
+pub async fn create(
+    State(state): State<AppState>,
+    Query(params): Query<CreateParams>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let writes = match writes(&state) {
+        Ok(writes) => writes,
+        Err(refusal) => return refusal,
+    };
+    let caller = match caller(writes, &headers).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal,
+    };
+    let Some(member) = caller.member else {
+        return status(StatusCode::FORBIDDEN, "only a member lists");
+    };
+    let Some(transition) = writes.lifecycle.find("create", None) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    if let Some(brokerage) = params.brokerage_id {
+        match writes.members.holds(brokerage, member).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return status(
+                    StatusCode::FORBIDDEN,
+                    "the caller is no member of the office",
+                )
+            }
+            Err(error) => return unavailable(error),
+        }
+    }
+    let mut document = match fields(&body) {
+        Ok(fields) => fields,
+        Err(refusal) => return refusal,
+    };
+    let listing_id = Uuid::now_v7();
+    document.insert("listing_id".to_owned(), json!(listing_id));
+    document.insert("version".to_owned(), json!(1));
+    document.insert("status".to_owned(), json!(transition.to));
+    document.insert("updated_at".to_owned(), json!(chrono::Utc::now()));
+    document.insert("published_at".to_owned(), Value::Null);
+    document.insert("place_id".to_owned(), Value::Null);
+    let mut response = written(
+        &state,
+        writes,
+        Write {
+            action: &transition.action,
+            actor: &caller.subject,
+            document: Value::Object(document),
+            owner: Some(member),
+            brokerage: params.brokerage_id,
+            before: None,
+            reason: None,
+        },
+        StatusCode::CREATED,
+    )
+    .await;
+    if response.status() == StatusCode::CREATED {
+        if let Ok(location) = HeaderValue::from_str(&format!("/v1/listings/{listing_id}")) {
+            response.headers_mut().insert(header::LOCATION, location);
+        }
+    }
+    response
+}
+
+/// `PUT /v1/listings/{listing_id}`: a new draft of the listing with the body's fields.
+pub async fn edit(
+    State(state): State<AppState>,
+    Path(listing_id): Path<Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let fields = match fields(&body) {
+        Ok(fields) => fields,
+        Err(refusal) => return refusal,
+    };
+    transition(&state, listing_id, "edit", &headers, Change::Fields(fields)).await
+}
+
+/// A transition's body: `reason`, which a rejection needs.
+#[derive(Debug, Default, Deserialize)]
+struct Reason {
+    reason: Option<String>,
+}
+
+/// `POST /v1/listings/{listing_id}:{action}`: the transition `action` (submit, publish, reject, close).
+pub async fn act(
+    State(state): State<AppState>,
+    Path(target): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some((listing_id, action)) = target
+        .split_once(':')
+        .and_then(|(id, action)| Some((Uuid::parse_str(id).ok()?, action)))
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(writes) = writes(&state) else {
+        return status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this service takes no writes",
+        );
+    };
+    if action == "edit" || !writes.lifecycle.acts(action) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let reason = if body.is_empty() {
+        Reason::default()
+    } else {
+        match serde_json::from_slice::<Reason>(&body) {
+            Ok(reason) => reason,
+            Err(_) => {
+                return status(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "the body is { \"reason\": \"…\" }",
+                )
+            }
+        }
+    };
+    let reason = reason.reason.filter(|reason| !reason.trim().is_empty());
+    if action == "reject" && reason.is_none() {
+        return status(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a rejection gives its reason",
+        );
+    }
+    transition(&state, listing_id, action, &headers, Change::Status(reason)).await
+}
+
+/// What a transition changes beyond the status: the fields (an edit) or nothing but its reason.
+enum Change {
+    Fields(serde_json::Map<String, Value>),
+    Status(Option<String>),
+}
+
+/// Makes the transition `action` of `listing_id`.
+///
+/// `404` when there is no such listing or the caller is none of its parties, `428` without `If-Match`, `412` when it
+/// names another version, `409` when its status allows no such transition, `403` when the caller is not one who may
+/// make it.
+async fn transition(
+    state: &AppState,
+    listing_id: Uuid,
+    action: &str,
+    headers: &HeaderMap,
+    change: Change,
+) -> Response {
+    let writes = match writes(state) {
+        Ok(writes) => writes,
+        Err(refusal) => return refusal,
+    };
+    let caller = match caller(writes, headers).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal,
+    };
+    let Held {
+        document: current,
+        owner,
+        brokerage,
+    } = match held(&state.pool, listing_id).await {
+        Ok(Some(held)) => held,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%listing_id, error = format!("{error:#}"), "a listing read failed");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    let parties = match parties(writes, &caller, owner, brokerage).await {
+        Ok(parties) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
+        Ok(parties) => parties,
+        Err(refusal) => return refusal,
+    };
+    let version = current["version"].as_i64().unwrap_or_default();
+    match if_match(headers) {
+        IfMatch::Absent => {
+            return status(
+                StatusCode::PRECONDITION_REQUIRED,
+                "a write names the version it changes in If-Match",
+            )
+        }
+        IfMatch::Version(named) if named == version => {}
+        IfMatch::Version(_) | IfMatch::Other => {
+            let mut refusal = status(
+                StatusCode::PRECONDITION_FAILED,
+                "the listing has a newer version",
+            );
+            refusal.headers_mut().insert(header::ETAG, etag(version));
+            return refusal;
+        }
+    }
+    let from = current["status"].as_str().unwrap_or_default();
+    let Some(transition) = writes.lifecycle.find(action, Some(from)) else {
+        return status(
+            StatusCode::CONFLICT,
+            &format!("a {from} listing has no {action}"),
+        );
+    };
+    if !transition.by.iter().any(|party| parties.contains(party)) {
+        return status(
+            StatusCode::FORBIDDEN,
+            &format!("the caller may not {action} this listing"),
+        );
+    }
+    let (mut document, reason) = match change {
+        Change::Fields(fields) => {
+            let mut document = fields;
+            // A place resolved for a code stays only while the code is the same (root ADR-0658 slice 3 resolves the rest).
+            let place = if document.get("primary_pnu") == current.get("primary_pnu") {
+                current["place_id"].clone()
+            } else {
+                Value::Null
+            };
+            document.insert("place_id".to_owned(), place);
+            (document, None)
+        }
+        Change::Status(reason) => match current.clone() {
+            Value::Object(document) => (document, reason),
+            _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        },
+    };
+    let now = json!(chrono::Utc::now());
+    document.insert("listing_id".to_owned(), json!(listing_id));
+    document.insert("version".to_owned(), json!(version + 1));
+    document.insert("status".to_owned(), json!(transition.to));
+    document.insert("updated_at".to_owned(), now.clone());
+    let published_at = if transition.to == "published" {
+        now
+    } else {
+        current["published_at"].clone()
+    };
+    document.insert("published_at".to_owned(), published_at);
+    written(
+        state,
+        writes,
+        Write {
+            action,
+            actor: &caller.subject,
+            document: Value::Object(document),
+            owner,
+            brokerage,
+            before: Some(json!({ "version": version, "status": from })),
+            reason: reason.as_deref(),
+        },
+        StatusCode::OK,
+    )
+    .await
+}
+
+/// A write's body: the listing's schema without the fields the service sets.
+#[must_use]
+pub fn fields_schema(listing: &serde_json::Map<String, Value>) -> Value {
+    let mut fields = listing.clone();
+    if let Some(Value::Object(properties)) = fields.get_mut("properties") {
+        for field in SERVER_FIELDS {
+            properties.remove(field);
+        }
+    }
+    if let Some(Value::Array(required)) = fields.get_mut("required") {
+        required.retain(|name| {
+            !name
+                .as_str()
+                .is_some_and(|name| SERVER_FIELDS.contains(&name))
+        });
+    }
+    fields.insert(
+        "description".to_owned(),
+        json!("쓰기의 본문: 매물의 필드. listing_id·version·status·published_at·updated_at·place_id 는 서비스가 정한다."),
+    );
+    Value::Object(fields)
+}
+
+/// The write operations of `document`: create and edit, and one `{listing_id}:{action}` per other transition.
+pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
+    let version = json!({ "name": "If-Match", "in": "header", "required": true, "description": "바꾸는 판의 ETag (\"<판>\").", "schema": { "type": "string" } });
+    let id = json!({ "name": "listing_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } });
+    let listing =
+        json!({ "application/json": { "schema": { "$ref": "#/components/schemas/Listing" } } });
+    let refused = |extra: Value| {
+        let mut answers = json!({
+            "401": { "description": "로그인 토큰이 없거나 맞지 않다." },
+            "422": { "description": "본문이 계약에 맞지 않다." },
+            "503": { "description": "토큰 발급자·회원 서비스·저장소가 답하지 않았다." }
+        });
+        if let (Value::Object(answers), Value::Object(extra)) = (&mut answers, extra) {
+            answers.extend(extra);
+        }
+        answers
+    };
+    let paths = &mut document["paths"];
+    paths["/v1/listings"]["post"] = json!({
+        "operationId": "createListing",
+        "summary": "새 매물: 첫 판은 초안, 부른 회원이 소유자.",
+        "security": [{ "member": [] }],
+        "parameters": [{ "name": "brokerage_id", "in": "query", "description": "매물을 내는 사무소. 부른 회원이 그 소속이어야 한다.", "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListingFields" } } } },
+        "responses": refused(json!({
+            "201": { "description": "첫 판. ETag 가 그 판이다.", "content": listing },
+            "403": { "description": "회원이 아니거나 그 사무소의 소속이 아니다." }
+        }))
+    });
+    let transition = |summary: &str, body: Value| {
+        let mut operation = json!({
+            "summary": summary,
+            "security": [{ "member": [] }],
+            "parameters": [id, version],
+            "responses": refused(json!({
+                "200": { "description": "새 판. ETag 가 그 판이다.", "content": listing },
+                "403": { "description": "부른 이가 이 전이를 할 수 없다." },
+                "404": { "description": "그런 매물이 없거나 부른 이의 매물이 아니다." },
+                "409": { "description": "지금 상태에서는 이 전이가 없다." },
+                "412": { "description": "If-Match 의 판이 가장 새 판이 아니다." },
+                "428": { "description": "If-Match 가 없다." }
+            }))
+        });
+        if !body.is_null() {
+            operation["requestBody"] = body;
+        }
+        operation
+    };
+    let mut edit = transition(
+        "매물을 고친 새 초안.",
+        json!({ "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListingFields" } } } }),
+    );
+    edit["operationId"] = json!("editListing");
+    paths["/v1/listings/{listing_id}"]["put"] = edit;
+    let mut actions: Vec<&str> = lifecycle
+        .transitions
+        .iter()
+        .filter(|t| t.from.is_some() && t.action != "edit")
+        .map(|t| t.action.as_str())
+        .collect();
+    actions.dedup();
+    for action in actions {
+        let to = lifecycle
+            .transitions
+            .iter()
+            .find(|t| t.action == action)
+            .map_or("", |t| t.to.as_str());
+        let reason = json!({ "required": action == "reject", "content": { "application/json": { "schema": {
+            "type": "object", "properties": { "reason": { "type": "string", "description": "사유 (감사 기록에 남는다)." } },
+            "required": if action == "reject" { json!(["reason"]) } else { json!([]) }
+        } } } });
+        let mut operation = transition(&format!("{action}: 상태 {to} 인 새 판."), reason);
+        operation["operationId"] = json!(format!("{action}Listing"));
+        paths[format!("/v1/listings/{{listing_id}}:{action}")]["post"] = operation;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{header, HeaderMap, HeaderValue};
+
+    use super::{if_match, IfMatch, Lifecycle, Party};
+
+    #[test]
+    fn the_contract_declares_every_transition_of_the_adr() -> anyhow::Result<()> {
+        let lifecycle = Lifecycle::from_contract(&crate::schema()?)?;
+        let create = lifecycle
+            .find("create", None)
+            .ok_or_else(|| anyhow::anyhow!("no create"))?;
+        assert_eq!(
+            (create.to.as_str(), create.by.as_slice()),
+            ("draft", [Party::Owner].as_slice())
+        );
+        let publish = lifecycle
+            .find("publish", Some("in_review"))
+            .ok_or_else(|| anyhow::anyhow!("no publish"))?;
+        assert_eq!(publish.by, [Party::Reviewer]);
+        assert!(lifecycle.find("publish", Some("draft")).is_none());
+        assert!(lifecycle.acts("close") && !lifecycle.acts("create"));
+        assert!(lifecycle.reviewers.contains("Operator"));
+        Ok(())
+    }
+
+    #[test]
+    fn if_match_names_a_version_by_its_strong_tag_alone() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(if_match(&headers), IfMatch::Absent);
+        for (value, named) in [
+            ("\"3\"", IfMatch::Version(3)),
+            ("W/\"3\"", IfMatch::Other),
+            ("3", IfMatch::Other),
+            ("*", IfMatch::Other),
+        ] {
+            headers.insert(header::IF_MATCH, HeaderValue::from_static(value));
+            assert_eq!(if_match(&headers), named, "{value}");
+        }
+    }
+}

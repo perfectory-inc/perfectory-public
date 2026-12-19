@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: README
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-19
 ---
 
 # foundation-listing-api
@@ -13,4 +13,5 @@ API 플랫폼 도메인 2(매물)의 서비스입니다(루트 ADR-0655, ADR-065
 - 계약 문서: [`docs/openapi/listing.v1.json`](../../docs/openapi/listing.v1.json) — `cargo run -p foundation-listing-api --bin export-listing-openapi -- docs/openapi/listing.v1.json`
 - 저장소: 플랫폼 RDS `foundation` 의 `listing` 스키마. 판은 덧붙이기만 하고(`listing.listing_version`), 현재 판은 `listing.listing_current` 입니다.
 - 목록 사본: `silver.listing_version` 의 머리에서 공개 규칙(`shown`, 하나 읽기와 같은 문장)으로 만든 DuckDB 표. 30초마다 머리를 묻고 움직였을 때만 다시 만든다. 카탈로그는 서비스 주체의 것(`FOUNDATION_PLATFORM_LAKEHOUSE_*`)이고, 없으면 목록은 `503` 입니다.
+- 쓰기(`src/write.rs`, ADR-0658 조각 4): `POST /v1/listings`(새 초안, 부른 회원이 소유자, `brokerage_id` 는 그 소속일 때만), `PUT /v1/listings/{id}`(고친 새 초안), `POST /v1/listings/{id}:{submit|publish|reject|close}`. 전이와 누가 하는지는 계약의 `x-listing.transitions`·`reviewers` 가 정본입니다. 쓰기마다 `If-Match: "<판>"` 가 가장 새 판이어야 하고(없으면 428, 다르면 412), 새 판·outbox 사건·감사 사건(출처 `listing`)을 한 트랜잭션에 씁니다. 로그인은 Zitadel 토큰(`..._OIDC_ISSUER`·`..._OIDC_AUDIENCE`), 회원 id·사무소 소속은 회원 서비스(`..._MEMBER_API_URL`, Access 서비스 토큰 `..._MEMBER_API_ACCESS_CLIENT_ID`·`_SECRET`)가 답합니다. 셋 중 하나라도 없으면 쓰기는 `503` 입니다.
 - 헬스: `/healthz`

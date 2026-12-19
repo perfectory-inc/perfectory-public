@@ -11,16 +11,21 @@
 // A member's own routes (the member API) carry their sign-in token: it and a write's body go to the service, and an
 // answer to a request that carries a token is never kept, so no one is served another person's page.
 
-const FORWARDED_HEADERS = ["accept", "if-none-match", "authorization", "content-type"];
+// if-match: a listing write names the version it changes (foundation-listing-api write.rs).
+const FORWARDED_HEADERS = ["accept", "if-none-match", "if-match", "authorization", "content-type"];
 
 /** The answer to `request`, asking a service's hostname with `send` (fetch), keeping GET bodies in `store` (a Cache)
  * through `later` (ctx.waitUntil). */
 export async function answer(request, env, send, store = null, later = () => {}) {
   const url = new URL(request.url);
-  const route = env.ROUTES.find((r) => new RegExp(r.pattern).test(url.pathname));
-  if (!route) return problem(404, "Not Found", "No API serves this path.");
-  if (!route.methods.includes(request.method)) {
-    return new Response(null, { status: 405, headers: { allow: route.methods.join(", ") } });
+  // A path may match more than one operation's pattern (/v1/listings/{id} and /v1/listings/{id}:submit): the one
+  // that takes the method answers.
+  const matching = env.ROUTES.filter((r) => new RegExp(r.pattern).test(url.pathname));
+  if (!matching.length) return problem(404, "Not Found", "No API serves this path.");
+  const route = matching.find((r) => r.methods.includes(request.method));
+  if (!route) {
+    const allow = [...new Set(matching.flatMap((r) => r.methods))].sort();
+    return new Response(null, { status: 405, headers: { allow: allow.join(", ") } });
   }
   const visitor = request.headers.get("cf-connecting-ip") ?? "unknown";
   const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitor });

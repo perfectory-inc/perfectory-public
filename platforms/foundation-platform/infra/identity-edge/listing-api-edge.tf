@@ -75,3 +75,34 @@ resource "aws_secretsmanager_secret_version" "listing_api_tunnel" {
   secret_string_wo         = data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api.token
   secret_string_wo_version = 1
 }
+
+# The listing service asks the member service, server to server, who a caller is and which office they hold a place in
+# (root ADR-0658 §6; foundation-listing-api write.rs Members): its own Access service token, which the member hostname
+# admits (member-api-edge.tf), and the token's pair in a secret the listing task reads (contract
+# listing_api.member_access_secret). This stack owns the secret and its value, write-only, as the tunnel's.
+resource "cloudflare_zero_trust_access_service_token" "listing_api_members" {
+  account_id = var.account_id
+  name       = "${local.listing_api.tunnel}-members"
+  duration   = "forever"
+}
+
+resource "cloudflare_zero_trust_access_policy" "listing_api_members" {
+  account_id = var.account_id
+  name       = "${local.listing_api.tunnel}-members"
+  decision   = "non_identity"
+  include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.listing_api_members.id } }]
+}
+
+resource "aws_secretsmanager_secret" "listing_api_member_access" {
+  name        = local.listing_api.member_access_secret
+  description = "The listing API's Access service token to the member API (${local.member_api.hostname}); written by infra/identity-edge only."
+}
+
+resource "aws_secretsmanager_secret_version" "listing_api_member_access" {
+  secret_id = aws_secretsmanager_secret.listing_api_member_access.id
+  secret_string_wo = jsonencode({
+    client_id     = cloudflare_zero_trust_access_service_token.listing_api_members.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.listing_api_members.client_secret
+  })
+  secret_string_wo_version = 1
+}

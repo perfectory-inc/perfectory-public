@@ -21,10 +21,19 @@ GRANT INSERT ON TABLE catalog.operator_action TO foundation_staff;
 GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
 GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
 
--- The listing service (root ADR-0658 §9, slice 6) connects as its own role: it reads a published listing from the
--- store and nothing else of the database. The write slice adds the version's INSERT and its outbox event's.
+-- The listing service (root ADR-0658 §9, slice 6) connects as its own role: it reads the listing store, and appends a
+-- version with its outbox event (root ADR-0658 §4, slice 4) and never rewrites one. Each write is one audit event of
+-- source listing (audit.source names this role its writer) in the write's own transaction (§7).
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
+GRANT INSERT ON TABLE listing.listing_version TO foundation_listing;
+GRANT USAGE ON SCHEMA catalog TO foundation_listing;
+GRANT INSERT ON TABLE catalog.outbox_event TO foundation_listing;
+GRANT USAGE ON SCHEMA audit TO foundation_listing;
+GRANT EXECUTE ON FUNCTION
+    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
+    TO foundation_listing;
 
 -- The member service (root ADR-0664 §4, slice 2) is the only role with any right on the schema member: it reads a member,
 -- an office and a membership, and an office's name and standing from the broker roster (config/member.contract.json

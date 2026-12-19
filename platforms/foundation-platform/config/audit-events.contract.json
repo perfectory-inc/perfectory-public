@@ -14,7 +14,8 @@
     { "source": "repo_settings", "writer_role": "foundation_audit_importer", "verifies_actor": true },
     { "source": "identity", "writer_role": "foundation_audit_importer", "verifies_actor": true },
     { "source": "aws", "writer_role": "foundation_audit_importer", "verifies_actor": true },
-    { "source": "member", "writer_role": "foundation_member", "verifies_actor": true }
+    { "source": "member", "writer_role": "foundation_member", "verifies_actor": true },
+    { "source": "listing", "writer_role": "foundation_listing", "verifies_actor": true }
   ],
   "operations": ["create", "modify", "remove", "execute", "access"],
   "actor_kinds": ["staff", "service", "system", "unlinked"],
@@ -41,6 +42,12 @@
     { "action": "member.create", "source": "member" },
     { "action": "member.consent", "source": "member" },
     { "action": "customer.read", "source": "member" },
+    { "action": "listing.create", "source": "listing" },
+    { "action": "listing.edit", "source": "listing" },
+    { "action": "listing.submit", "source": "listing" },
+    { "action": "listing.publish", "source": "listing" },
+    { "action": "listing.reject", "source": "listing" },
+    { "action": "listing.close", "source": "listing" },
     { "action": "deploy.succeeded", "source": "deploy" },
     { "action": "deploy.failed", "source": "deploy" },
     { "action": "deploy.refused", "source": "deploy" },

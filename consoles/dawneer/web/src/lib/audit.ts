@@ -60,6 +60,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   repo_settings: "저장소 설정",
   identity: "신원",
   member: "회원 읽기",
+  listing: "매물 쓰기",
 };
 
 export const RESULT_LABELS: Record<string, string> = {
