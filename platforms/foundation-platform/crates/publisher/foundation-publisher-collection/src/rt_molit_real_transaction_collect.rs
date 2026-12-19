@@ -104,8 +104,9 @@ pub struct SourceContract {
 }
 
 /// Which months a real-transaction collector owes and in what order (root ADR-0348 §4, ADR-0479):
-/// one plan for every channel, so the data.go.kr RTMS lane asks months as this export did.
-#[derive(Clone, Debug, Deserialize)]
+/// one plan for every channel, so the data.go.kr RTMS lane asks months as this export did (it reads
+/// this contract's, `Default` only until it does).
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct MonthPlan {
     pub refresh_tiers: Vec<Tier>,
     /// How many whole months before the current one every dataset fills first, month by month

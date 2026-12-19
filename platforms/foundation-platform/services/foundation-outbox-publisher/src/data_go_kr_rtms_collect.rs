@@ -73,7 +73,9 @@ const STATE_SCHEMA: &str = "foundation-platform.data_go_kr_rtms_state.v1";
 pub(crate) struct Kind {
     pub(crate) service: String,
     pub(crate) operation: String,
-    /// The first 계약 달 the provider holds (`YYYY-MM`, measured on the export; root ADR-0348).
+    /// The first 계약 달 the provider holds (`YYYY-MM`, root ADR-0348): the export contract's
+    /// dataset's, filled by [`source_contract`].
+    #[serde(skip)]
     pub(crate) first_month: String,
 }
 
@@ -92,7 +94,9 @@ pub(crate) struct SourceContract {
     pub(crate) request_timeout_seconds: u64,
     pub(crate) history_from_month: String,
     pub(crate) districts: Districts,
-    #[serde(flatten)]
+    /// The export contract's plan, filled by [`source_contract`]: the months a real transaction is
+    /// owed are the data's own, one plan for both channels.
+    #[serde(skip)]
     pub(crate) plan: MonthPlan,
     pub(crate) kinds: BTreeMap<String, Kind>,
 }
@@ -117,8 +121,21 @@ impl SourceContract {
 /// When the contract does not parse, names a bad month, tier order or page size, or its plan names
 /// a kind it does not have.
 pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
-    let contract: SourceContract = serde_json::from_str(CONTRACT_JSON)
+    let mut contract: SourceContract = serde_json::from_str(CONTRACT_JSON)
         .context("data-go-kr-rtms.contract.json is not valid")?;
+    let export =
+        foundation_publisher_collection::rt_molit_real_transaction_collect::source_contract()?;
+    for (name, kind) in &mut contract.kinds {
+        kind.first_month = export
+            .datasets
+            .get(name)
+            .with_context(|| {
+                format!("{name} is no dataset of rt-molit-real-transaction.contract.json")
+            })?
+            .first_month
+            .clone();
+    }
+    contract.plan = export.plan;
     contract.plan.check()?;
     month_index(&contract.history_from_month)
         .with_context(|| format!("history_from_month {:?}", contract.history_from_month))?;

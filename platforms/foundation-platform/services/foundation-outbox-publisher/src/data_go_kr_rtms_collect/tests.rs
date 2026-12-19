@@ -42,12 +42,15 @@ fn the_contract_reads_and_has_the_twelve_kinds_of_the_export() {
         export.datasets.keys().collect::<Vec<_>>(),
         "the same kinds as the export it replaces"
     );
-    for (name, kind) in &contract.kinds {
-        assert_eq!(
-            kind.first_month, export.datasets[name].first_month,
-            "{name}"
-        );
-    }
+    assert_eq!(
+        contract.kinds["real_transaction_land_trade"].first_month,
+        export.datasets["real_transaction_land_trade"].first_month,
+        "each kind's first month is the export's"
+    );
+    assert_eq!(
+        contract.plan.priority, export.plan.priority,
+        "the export's plan"
+    );
 }
 
 #[test]
