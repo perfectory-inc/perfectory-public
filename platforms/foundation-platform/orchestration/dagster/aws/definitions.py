@@ -1412,23 +1412,6 @@ def contract_definitions(job_id, lane, platform, declaration):
     return contract
 
 
-def approved_rebuilds_sensor(loads, versions, platform, job_list, declaration):
-    """The sensor of the owner's approved rebuilds (approved_rebuilds.py), None while no approval names a load's code
-    version now; `loads` is {job_id: (its tables, its job, subsets)}, `versions` {job_id: its assets' code versions}."""
-    approvals = approved_rebuilds.approved(platform, versions)
-    if not approvals:
-        return None
-    upstream = {job_id: set(collect_lane.producers(job_id, platform, job_list, declaration)) for job_id in loads}
-    plan = approved_rebuilds.keys(approvals, upstream, set(loads))
-    lanes = collect_lane.lanes_here(platform)
-    parts = sido_partitions.definition(platform)
-    partitions = {job_id: parts.get_partition_keys() for job_id in plan
-                  if sido_partitions.partitioned(job_id, lanes[job_id], job_list)}
-    return approved_rebuilds.definition(plan, upstream, partitions, {job_id: loads[job_id][1] for job_id in plan},
-                                        platform["dagster"]["automation"]["minimum_interval_seconds"],
-                                        instigators.rebuilds_status(platform))
-
-
 def read_assets(job_ids, job_list):
     """`source_read/<job>` of each lane whose source drops what ended, at the job's landed bound."""
     held = [entry for entry in collect_lane.all_jobs(job_list) if entry["id"] in job_ids]
@@ -1448,7 +1431,7 @@ def definitions():
     if cycle:
         raise ValueError(f"the lanes {' -> '.join(cycle)} each read the one before as an input: one of them reads that "
                          "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
-    assets, sensors, jobs, checks, schedules, loads, versions = [], [], [], [], [], {}, {}
+    assets, sensors, jobs, checks, schedules, loads = [], [], [], [], [], {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
             # A tile lane is the four assets of root ADR-0618 §2 (tile_lane.py), not one lane asset.
@@ -1478,7 +1461,6 @@ def definitions():
         if collect_lane.started_by_inputs(lane):
             keys = lane_keys(job_id, lane, declaration)
             loads[job_id] = (keys, job, subsets(lane, keys))
-            versions[job_id] = set(asset.code_versions_by_key.values())
         if "files" in lane:
             files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
             assets.append(files)
@@ -1487,7 +1469,7 @@ def definitions():
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
     if loads:
         sensors.append(release_sensor(loads, platform))
-        sensors.extend(filter(None, [approved_rebuilds_sensor(loads, versions, platform, job_list, declaration)]))
+        sensors.extend(approved_rebuilds.sensors(loads, assets, platform, job_list, declaration))
     if any(restored_database.spec(lane) for lane in lanes.values()):
         sensors.append(restored_database.sweep_sensor(platform))
     # Root ADR-0282 2026-12-11 addendum: the console's run-now requests start the lane jobs here (operator_requests.py).

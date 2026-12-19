@@ -10,6 +10,10 @@ import unittest
 from types import SimpleNamespace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_dagster_aws_collectors as collectors  # noqa: E402
+
+dagster = collectors.dagster
 try:
     import approved_rebuilds
 except ImportError:  # pragma: no cover - CI installs Dagster
@@ -77,6 +81,39 @@ class EachLaneOnce(unittest.TestCase):
         # d waits for both 시도 of c, and only the 시도 left is asked for.
         self.assertEqual(self.asked(Instance(self.done("a"), self.done("b"), self.done("c", "11")), partitions),
                          [("c_job", "c", "26")])
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class InTheCodeLocation(unittest.TestCase):
+    def test_the_approved_rebuilds_sensor_is_defined_only_while_an_approval_names_a_load_s_code_version(self):
+        # Coordinator 2026-12-19: the January run asks each approved load and each load below it once (approved_rebuilds).
+        module, collect_lane = collectors.load()
+        names = {sensor.name for sensor in module.defs.get_repository_def().sensor_defs}
+        self.assertNotIn(module.approved_rebuilds.SENSOR, names, "no approval, no sensor: the deployment's names stay")
+        job_id = "industrial_land_sale_notice_silver"
+        graph = module.defs.get_repository_def().asset_graph
+        version = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"])).code_version
+        real = collect_lane.contract
+
+        def approving():
+            platform = real()
+            for lane in collectors.switched(collect_lane, platform["collect"]["lanes"]).values():
+                lane.pop("paused", None)
+            platform["collect"]["step_retry"] = collectors.ONE_ATTEMPT
+            platform["dagster"]["automation"]["paused"] = False
+            platform["checks"]["code_changed"]["approved"] = {job_id: {"version": version, "approved": "owner 2027-01",
+                                                                         "max_cost_usd": 0.1}}
+            return platform
+
+        module, collect_lane = collectors.load(contract=approving)
+        ask = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR)
+        # It alone starts runs while the approvals are in: a lane's own sensor would run a load again on each input.
+        starting = {each.name: each.default_status.value for each in module.defs.get_repository_def().sensor_defs
+                    if each.targets or each.asset_selection is not None}
+        self.assertEqual({name for name, status in starting.items() if status == "RUNNING"}, {ask.name})
+        result = ask.evaluate_tick(dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(),
+                                                                definitions=module.defs))
+        self.assertEqual([request.job_name for request in result.run_requests], [module.lane_job_name(job_id)])
 
 
 if __name__ == "__main__":
