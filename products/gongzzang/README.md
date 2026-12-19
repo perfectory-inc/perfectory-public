@@ -20,7 +20,7 @@ gongzzang/
 ├── services/gongzzang-api    제품 HTTP API
 ├── crates/*-domain           제품 도메인
 ├── packages/                 웹 공유 패키지
-├── infrastructure/           로컬 Docker·엣지 정책 생성물
+├── infra/                    로컬 Docker·Zitadel·엣지 정책 생성물
 └── docs/                     아키텍처 계약(JSON)
 ```
 
@@ -39,7 +39,7 @@ Rust 도구 사슬은 모노레포 루트 `rust-toolchain.toml`(단일 핀, 값�
 pnpm install                  # JS 의존성 (Node·pnpm 버전: package.json engines ← tools/technology-versions.contract.json)
 cp .env.example .env          # 로컬 환경 변수 채우기
 
-# DB: PostgreSQL + PostGIS(로컬은 infrastructure/docker/docker-compose.yml). .env의 DATABASE_URL 기준으로 생성+마이그레이션(migrations/)
+# DB: PostgreSQL + PostGIS(로컬은 infra/docker/docker-compose.yml). .env의 DATABASE_URL 기준으로 생성+마이그레이션(migrations/)
 bash scripts/sqlx-migrate.sh
 
 cargo run -p gongzzang-api    # API 서버 — API_LISTEN_ADDR, 기본 0.0.0.0:8080

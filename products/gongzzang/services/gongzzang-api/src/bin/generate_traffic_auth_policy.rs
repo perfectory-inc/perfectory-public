@@ -81,14 +81,14 @@ fn run() -> Result<(), String> {
     // Phase 5: provider-neutral edge projection JSON.
     let edge_json = render_edge_projection_json(&registry)?;
     write_file(
-        &root.join("infrastructure/security/traffic-auth-edge-policy.generated.json"),
+        &root.join("infra/security/traffic-auth-edge-policy.generated.json"),
         &edge_json,
     )?;
 
     // Phase 6: AWS WAFv2 manifest JSON.
     let waf_json = render_aws_waf_manifest_json(&registry)?;
     write_file(
-        &root.join("infrastructure/security/aws-wafv2-edge-policy.generated.json"),
+        &root.join("infra/security/aws-wafv2-edge-policy.generated.json"),
         &waf_json,
     )?;
 
@@ -98,8 +98,8 @@ fn run() -> Result<(), String> {
         &[
             "apps/web/lib/api/api-proxy-client.generated.ts",
             "apps/web/lib/policies/traffic-auth-policy.generated.ts",
-            "infrastructure/security/aws-wafv2-edge-policy.generated.json",
-            "infrastructure/security/traffic-auth-edge-policy.generated.json",
+            "infra/security/aws-wafv2-edge-policy.generated.json",
+            "infra/security/traffic-auth-edge-policy.generated.json",
         ],
     )?;
 
@@ -761,7 +761,7 @@ fn render_aws_waf_manifest_json(registry: &Registry) -> Result<String, String> {
     let manifest = AwsWafManifest {
         generated: GENERATED_MARKER,
         schema_version: "gongzzang.aws_wafv2_edge_policy_manifest.v1",
-        source_projection: "infrastructure/security/traffic-auth-edge-policy.generated.json",
+        source_projection: "infra/security/traffic-auth-edge-policy.generated.json",
         source_registry: "docs/architecture/traffic-auth-policy-registry.v1.json",
         scope_options: vec!["CLOUDFRONT", "REGIONAL"],
         rate_based_rules,

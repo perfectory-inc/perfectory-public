@@ -57,55 +57,32 @@ V-World·data.go.kr Catalog 원천은 Foundation Platform 이 소유하고 공�
 
 ---
 
-## 4. 모노레포 구조 (확정)
+## 4. 모노레포 구조
 
 ```
 gongzzang/
-├── apps/                       TS / Next.js (UI만, 비즈니스 로직 0)
-│   ├── platform-web/           메인 사용자 사이트 + PWA
-│   └── admin-web/              관리자 대시보드
-│
-├── services/                   Rust 실행 가능 바이너리
-│   ├── api/                    HTTP API 서버 (Axum)
-│   ├── worker/                 배치/크론 (Tokio + advisory lock)
-│   └── data-pipeline/          ETL (공공 API → DB)
-│
-├── crates/                     Rust 라이브러리 (DDD)
-│   ├── domain/                 4 BC: core / market / regulation / insights / shared-kernel
-│   ├── data-clients/           외부 공공 API HTTP 클라이언트 + ACL
-│   ├── db/                     SQLx + PostGIS Repository
-│   ├── geo/                    좌표 변환 (Naver 호환)
-│   ├── auth/                   Zitadel JWT 검증, RBAC
-│   ├── cache/                  moka L1 + Valkey L2
-│   ├── observability/          tracing + OTel + Sentry
-│   ├── circuit-breaker/        외부 호출 표준
-│   ├── api-types/              utoipa OpenAPI 노출 타입
-│   ├── audit/                  immutable audit log
-│   └── embedding/              Phase 3+ (Gemini + pgvector)
-│
-├── packages/                   TS 라이브러리 (프론트 전용)
-│   ├── ui-web/                 shadcn/ui + Tailwind v4
-│   ├── api-client/             OpenAPI 자동 생성 SDK
-│   ├── shared/                 공용 훅, 유틸
-│   ├── map/                    네이버 지도 + Canvas 마커
-│   └── tsconfig/               공유 TS 설정
-│
-├── infrastructure/             로컬 Docker·엣지 정책 생성물
-├── tools/                      빌드 스크립트, 코드젠
-└── db/migration/               sqlx migrate / Flyway
+├── apps/web/                   TS / Next.js 사용자 사이트 (UI만, 비즈니스 로직 0)
+├── services/gongzzang-api/     Rust HTTP API 서버 (Axum)
+├── crates/                     Rust 라이브러리: <기능>-<층> (예: listing-domain), shared-kernel,
+│                               gongzzang-persistence, gongzzang-outbox, repo-guard 등
+├── packages/                   TS 라이브러리
+│   ├── api-types/              OpenAPI 생성 타입
+│   └── ui/                     디자인 토큰·기본 부품
+├── infra/                      로컬 Docker·Zitadel·엣지 정책 생성물
+├── migrations/                 sqlx migrate
+├── scripts/                    CI·sqlx·웹 미리보기 스크립트
+└── tests/                      부하 시험·마이그레이션 시험
 ```
 
-### 의존성 방향 (강제)
+### 의존성 방향
 
 ```
-apps/*          → packages/{ui-web, api-client, shared, map}
+apps/*          → packages/*
 services/*      → crates/*
-crates/*-domain → crates/shared-kernel 만 (다른 BC import 금지)
-crates/data-clients/* → crates/{circuit-breaker, observability, api-types}
-crates/gongzzang-persistence → crates/{*-domain, shared-kernel, api-types} (ports만)
+crates/*-domain → crates/shared-kernel 만 (다른 기능 import 금지)
 ```
 
-화살표 거꾸로 = CI 빌드 실패 (sub-project 5+에 dependency-cruiser/cargo-arch 도입).
+`crates/repo-guard` 가 `crates/<기능>-<층>` 이름과 묶음 폴더(`crates/domain`) 금지를 검사한다.
 
 ---
 
@@ -117,7 +94,7 @@ crates/gongzzang-persistence → crates/{*-domain, shared-kernel, api-types} (po
 | 공공 API raw | DB `raw_response JSONB` | Valkey 8 캐시 (Redis protocol) |
 | 비즈니스 규칙 | `crates/*-domain` Rust 코드 | 테스트, 문서 |
 | API 계약 | Rust + utoipa | `openapi.json` (자동), TS 타입 (자동) |
-| DB 스키마 | `db/migration/V*.sql` | Rust 타입 (sqlx 자동) |
+| DB 스키마 | `migrations/*.sql` | Rust 타입 (sqlx 자동) |
 | 도메인 용어 | 루트 `GLOSSARY.md` | 모든 코드/UI/문서 |
 
 ---

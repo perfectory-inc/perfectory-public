@@ -1,4 +1,4 @@
-"""The AI node boots only a kernel that has the installed NVIDIA driver's module (scripts/ops/ai-node-boot-kernel.sh).
+"""The AI node boots only a kernel that has the installed NVIDIA driver's module (infra/ai-node/files, intelligence).
 
 2026-12-09 (W133, measured read-only): unattended-upgrades had installed kernel 6.8.0-151 while the driver
 (595.71.05) and its prebuilt modules stayed back, and GRUB booted the newest kernel, so the next reboot would have
@@ -18,7 +18,7 @@ import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
-SCRIPT = PLATFORM / "scripts/ops/ai-node-boot-kernel.sh"
+SCRIPT = ROOT / "platforms/intelligence-platform/infra/ai-node/files/ai-node-boot-kernel.sh"
 NODE = json.loads((ROOT / "platforms/intelligence-platform/config/ai-node.contract.json").read_text(encoding="utf-8"))
 UUID = "00000000-0000-4000-8000-000000000000"
 SAVED = 'set default="${saved_entry}"'

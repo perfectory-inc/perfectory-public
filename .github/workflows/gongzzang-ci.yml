@@ -178,8 +178,8 @@ jobs:
             services/gongzzang-api/src/traffic_auth_policy.rs \
             apps/web/lib/api/api-proxy-client.generated.ts \
             apps/web/lib/policies/traffic-auth-policy.generated.ts \
-            infrastructure/security/traffic-auth-edge-policy.generated.json \
-            infrastructure/security/aws-wafv2-edge-policy.generated.json
+            infra/security/traffic-auth-edge-policy.generated.json \
+            infra/security/aws-wafv2-edge-policy.generated.json
       - name: Save pnpm store
         if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
