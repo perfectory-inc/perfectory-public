@@ -117,19 +117,10 @@ if ! sql_true "select 1 from pg_constraint where conrelid='listing'::regclass an
   exit 1
 fi
 
-for tbl in listing_review_queue; do
-  EXISTS=$(psql "$DATABASE_URL" -t -A -c "select 1 from information_schema.columns where table_schema='public' and table_name='$tbl' and column_name='version' and data_type='bigint' and is_nullable='NO';")
-  if [ "$EXISTS" != "1" ]; then
-    echo "FAIL: $tbl.version missing or wrong type/nullability (V003_02)" >&2
-    exit 1
-  fi
-
-  DEFAULT=$(psql "$DATABASE_URL" -t -A -c "select column_default from information_schema.columns where table_schema='public' and table_name='$tbl' and column_name='version';")
-  if [ "$DEFAULT" != "1" ]; then
-    echo "FAIL: $tbl.version default expected '1', got '$DEFAULT'" >&2
-    exit 1
-  fi
-done
+if ! sql_true "select 1 from information_schema.columns where table_schema='public' and table_name='listing_review_queue' and column_name='version' and data_type='bigint' and is_nullable='NO' and column_default='1';"; then
+  echo "FAIL: listing_review_queue.version missing or wrong type/nullability/default (V003_02)" >&2
+  exit 1
+fi
 
 if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::regclass and conname='featured_content_time_bound_chk';"; then
   echo "FAIL: featured_content_time_bound_chk missing (V003_03)" >&2
