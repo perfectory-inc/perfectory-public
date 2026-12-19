@@ -2,8 +2,8 @@
 compares, and the bands of the posterior are measured on the half it did not train on.
 
 Input: the directory `export-scoring-pairs` wrote for one 시도 (pairs.parquet: every masked deal and candidate the
-scoring compares, both sides' columns; masked.parquet; titles.parquet; sub_parcels.parquet) and the contract's
-`place_inference`. The comparisons (their levels' SQL) are the contract's: the training re-fits their m and u only, so
+scoring compares, both sides' columns; masked.parquet; titles.parquet; sub_parcels.parquet; place_inference.json, the
+contract's `place_inference` the pairs were made under). The comparisons (their levels' SQL) are the contract's: the training re-fits their m and u only, so
 the levels a model is trained on are the levels Rust scores with, and a change of levels is a contract change.
 
 Truths, never the evidence they label:
@@ -18,13 +18,20 @@ A band is measured when its two truths agree (their Wilson intervals overlap) or
 precision_bar at their Wilson low; its precision is then the truth's of the lower low, else it is unmeasured
 (`band_of`, root ADR-0662 addendum: one rule, every dataset).
 
-Run as the matching task's second container (orchestration/dagster/aws/matching.py starts it through Dagster Pipes,
-the contract's `place_inference` and the export directory in the session's extras), it reports one materialization
-whose metadata holds each dataset's model and bands: the contract change that copies them into place_inference is the
-weight change. Without Pipes, `python train_masked_lots.py <export dir> <contract.json> <out dir>`
-writes <out dir>/<dataset>.{model,buckets}.json, the shadow runs' form.
+The nation is trained a 시도 at a time, in two passes, each 시도 its own task (orchestration/dagster/aws/matching.py):
+- `fit`: Splink fits the 시도's m and u (`fit`); a dataset's national m and u are the 시도's, each weighted by what it
+  was fitted on (`combined`: a comparison's m by its labels, u by the random pairs the 시도's deals and candidates make,
+  so the national u is the chance of a level in a random pair of one 시도);
+- `measure`: the 시도's posterior under those national weights, and each band's right and judged per truth (`measure`).
+  A deal's posterior is normalised over its own candidates, all of one 시도, so the national bands are the 시도's counts
+  summed (`summed`), then `band_of`: the bands measured are the model shipped.
+Run as the matching task's second container (Dagster Pipes; the export directory, DuckDB's memory and, to measure,
+the national weights in the session's extras), it reports one materialization of the 시도's fits or counts. Without
+Pipes, `python train_masked_lots.py <export dir> <out dir>` runs both passes over one export and writes
+<out dir>/<dataset>.{model,buckets}.json, the shadow runs' form.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -105,11 +112,13 @@ def probabilities(linker, which):
                                    for level in c.comparison_levels] for c in linker._settings_obj.comparisons}
 
 
-def train(con, dataset, model, inference):
-    """Fits `dataset`'s model and measures its bands; returns (the Splink model, the measurement)."""
+def sides(con, dataset, model):
+    """`dataset`'s Splink sides over the export and its truths; returns (linker, pairs, candidates, truths, views):
+    `linker(names, fixed, right)` a Splink linker of the deals and `right` (pairs or candidates) on the comparisons
+    `names` with the m and u in `fixed`; `truths` each truth's table and the SQL that judges a candidate right by it;
+    `views` each m fit's label table, the comparisons it fits and the truth that labels them."""
     from splink import DuckDBAPI, Linker, SettingsCreator
 
-    started = time.time()
     comparisons = model["comparisons"]
     con.execute(f"CREATE OR REPLACE TEMP VIEW p AS SELECT * FROM export_pairs WHERE dataset_slug = '{dataset}'")
     # Splink's two sides: the deals, and each pair's candidate (one row per pair, so the blocking is the scoring's);
@@ -144,26 +153,6 @@ def train(con, dataset, model, inference):
 
     names = [c["output_column_name"] for c in comparisons]
     land_names = [name for name in names if name not in BUILDING]
-    u = linker(names, {}, candidates)
-    u.training.estimate_u_using_random_sampling(max_pairs=5e6, seed=1)
-    fixed = {"u_probability": probabilities(u, "u_probability"), "m_probability": {}}
-    source_l, source_r = f"deals_{dataset}", f"pairs_{dataset}"
-
-    def labels(name, truth):
-        """Label pairs: the train half's deals and the one single candidate of their truth's PNU."""
-        con.execute(f"""CREATE OR REPLACE TABLE {name} AS
-          SELECT '{source_l}' AS source_dataset_l, t.row_id AS unique_id_l, '{source_r}' AS source_dataset_r,
-                 r.unique_id AS unique_id_r, 1.0 AS clerical_match_score
-          FROM ({truth}) t JOIN sr r ON r.row_id = t.row_id AND r.lots = [t.pnu] WHERE {TRAIN.replace('row_id', 't.row_id')}""")
-        return con.execute(f"SELECT count(*) FROM {name}").fetchall()[0][0]
-
-    def fit(name, view_names, truth):
-        k = linker(view_names, fixed, pairs)
-        if labels(name, truth) == 0:
-            raise SystemExit(f"FAIL train: {dataset} has no {name} label")
-        k.training.estimate_m_from_pairwise_labels(name)
-        fixed["m_probability"].update({c: v for c, v in probabilities(k, "m_probability").items() if c in view_names})
-
     singles = "SELECT * FROM p WHERE len(lots) = 1"
     zone = fits(comparisons, "zone")
     land_fit = (f"abs(area_l - area_r) < 0.05 AND (jimok_l IS NULL OR jimok_l = jimok_r) AND (zone_l IS NULL OR {zone})")
@@ -176,8 +165,8 @@ def train(con, dataset, model, inference):
         year, floor = condition(comparisons, "byear", "exact"), condition(comparisons, "floor", "exact")
         con.execute(f"CREATE OR REPLACE TABLE truth AS SELECT row_id, min(lots[1]) AS pnu FROM ({singles}) "
                     f"WHERE {year} AND {floor} AND (zone_l IS NULL OR {zone}) {unique}")
-        fit("labels_register", land_names, "SELECT * FROM truth")
-        fit("labels_fit", building, "SELECT * FROM truth_fit")
+        views = [("labels_register", land_names, "SELECT * FROM truth"),
+                 ("labels_fit", building, "SELECT * FROM truth_fit")]
         con.execute("""CREATE OR REPLACE TABLE truth_site AS
           WITH site AS (SELECT pnu, list(DISTINCT sub_pnu) AS subs FROM export_sub_parcels WHERE sub_pnu IS NOT NULL GROUP BY pnu)
           SELECT t.row_id, t.pnu, list_distinct(list_append(coalesce(s.subs, []), t.pnu)) AS site
@@ -189,9 +178,75 @@ def train(con, dataset, model, inference):
                     f"WHERE {land_fit} {unique}")
         con.execute(f"CREATE OR REPLACE TABLE truth_sold AS SELECT row_id, min(lots[1]) AS pnu FROM ({singles}) "
                     f"WHERE {sold} {unique}")
-        fit("labels_sold", [name for name in names if name != "owner"], "SELECT * FROM truth_sold")
-        fit("labels_area", ["owner"], "SELECT * FROM truth_area")
+        views = [("labels_sold", [name for name in names if name != "owner"], "SELECT * FROM truth_sold"),
+                 ("labels_area", ["owner"], "SELECT * FROM truth_area")]
         truths = {"truth_sold": "list_contains(q.lots, t.pnu)", "truth_area": "list_contains(q.lots, t.pnu)"}
+    return linker, pairs, candidates, truths, views
+
+
+def fit(con, dataset, model):
+    """`dataset`'s m and u fitted on this export, each with the weight `combined` gives it: {"m", "u": {comparison:
+    [per level]}, "m_weight": {comparison: labels it was fitted on}, "u_weight": the random pairs u was drawn from}."""
+    started = time.time()
+    linker, pairs, candidates, _, views = sides(con, dataset, model)
+    names = [c["output_column_name"] for c in model["comparisons"]]
+    u = linker(names, {}, candidates)
+    u.training.estimate_u_using_random_sampling(max_pairs=5e6, seed=1)
+    fixed = {"u_probability": probabilities(u, "u_probability"), "m_probability": {}}
+    source_l, source_r = f"deals_{dataset}", f"pairs_{dataset}"
+    m_weight = {}
+    for name, view_names, truth in views:
+        # Label pairs: the train half's deals and the one single candidate of their truth's PNU.
+        con.execute(f"""CREATE OR REPLACE TABLE {name} AS
+          SELECT '{source_l}' AS source_dataset_l, t.row_id AS unique_id_l, '{source_r}' AS source_dataset_r,
+                 r.unique_id AS unique_id_r, 1.0 AS clerical_match_score
+          FROM ({truth}) t JOIN sr r ON r.row_id = t.row_id AND r.lots = [t.pnu] WHERE {TRAIN.replace('row_id', 't.row_id')}""")
+        labelled = con.execute(f"SELECT count(*) FROM {name}").fetchall()[0][0]
+        if labelled == 0:
+            # A 시도 with no label of a view fits none of its m: it weighs nothing in that view's national m.
+            m_weight.update(dict.fromkeys(view_names, 0))
+            continue
+        k = linker(view_names, fixed, pairs)
+        k.training.estimate_m_from_pairwise_labels(name)
+        fixed["m_probability"].update({c: v for c, v in probabilities(k, "m_probability").items() if c in view_names})
+        m_weight.update(dict.fromkeys(view_names, labelled))
+    deals, distinct = (con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0] for table in ("sl", "sc"))
+    return {"m": fixed["m_probability"], "u": fixed["u_probability"], "m_weight": m_weight,
+            "u_weight": deals * distinct, "seconds": round(time.time() - started)}
+
+
+def combined(fits):
+    """A dataset's national m and u from the 시도's `fits` (each fit's output): each level's probability weighted by
+    what its 시도 fitted it on; a level a 시도 never saw counts as 0 there, a level no 시도 fitted (the null level) stays
+    None. Returns the fixed probabilities `measure` and Splink take ({"m_probability", "u_probability"}); refused when
+    no 시도 fitted a comparison at all."""
+    def mix(which, weight):
+        out = {}
+        for name in sorted({name for each in fits for name in each[which]}):
+            total = sum(weight(each, name) for each in fits)
+            if total == 0:
+                raise ValueError(f"no 시도 has a label for the {which} of {name}")
+            levels = max(len(each[which].get(name) or []) for each in fits)
+            rows = [(each[which].get(name) or [None] * levels, weight(each, name)) for each in fits]
+            out[name] = [None if all(values[i] is None for values, _ in rows)
+                         else sum((values[i] or 0) * w for values, w in rows) / total for i in range(levels)]
+        return out
+
+    return {"m_probability": mix("m", lambda each, name: each["m_weight"].get(name, 0)),
+            "u_probability": mix("u", lambda each, name: each["u_weight"])}
+
+
+def digest(fixed):
+    """The weights' fingerprint: every 시도 measured under the same one, or their counts do not add."""
+    return hashlib.sha256(json.dumps(fixed, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def measure(con, dataset, model, fixed, inference):
+    """`dataset`'s posterior on this export under the weights `fixed`, and each band's (right, judged) per truth on
+    the half it was not trained on; returns (the Splink model of those weights, the counts `summed` adds)."""
+    started = time.time()
+    linker, pairs, _, truths, _ = sides(con, dataset, model)
+    names = [c["output_column_name"] for c in model["comparisons"]]
     final = linker(names, fixed, pairs)
 
     # The scoring's posterior over the pairs (ADR-0662 §1): p normalised per deal over its N candidates, a pair under
@@ -212,37 +267,73 @@ def train(con, dataset, model, inference):
       FROM r JOIN sr ON sr.unique_id = r.pair WHERE r.p >= 0.01""")
     predicted.drop_table_from_database_and_remove_from_cache()
 
-    bar = inference["precision_bar"]
     bands = []
     for low, high in BANDS:
         per_truth = [con.execute(f"""SELECT count(*) FILTER (WHERE {right}), count(*) FROM posterior q
                                      JOIN {truth} t USING (row_id) WHERE NOT q.train AND q.p >= {low} AND q.p < {high}""").fetchall()[0]
                      for truth, right in truths.items()]
-        precision, wilson_low = band_of(per_truth, bar)
         top = con.execute(f"SELECT count(*) FROM posterior WHERE NOT train AND rank = 1 AND p >= {low} AND p < {high}").fetchall()[0][0]
-        bands.append({"p_min": low, "p_max": min(high, 1.0), "truths": [list(pair) for pair in per_truth],
-                      "precision": precision, "precision_wilson_low": wilson_low, "top_deals": top})
+        bands.append({"truths": [list(pair) for pair in per_truth], "top_deals": top})
     deals_test = con.execute(f"SELECT count(*) FROM sl WHERE NOT ({TRAIN.replace('row_id', 'unique_id')})").fetchall()[0][0]
-    measured = {"dataset": dataset, "deals_test": deals_test, "bands": bands,
-                "linked_top_deals": sum(b["top_deals"] for b in bands if (b["precision_wilson_low"] or 0) >= bar),
-                "seconds": round(time.time() - started)}
-    return final.misc.save_model_to_json(), measured
+    counts = {"weights": digest(fixed), "deals_test": deals_test, "bands": bands,
+              "seconds": round(time.time() - started)}
+    return final.misc.save_model_to_json(), counts
 
 
-def run(export, inference, memory="12GB"):
-    """{dataset: (model, measurement)} for every dataset of the contract with pairs in the export."""
+def summed(dataset, counts, bar):
+    """The national measurement of `dataset` from each 시도's `counts` (measure's, all under one weights): each band's
+    truths added, then `band_of`; refused when the 시도 were measured under different weights."""
+    weights = {each["weights"] for each in counts}
+    if len(weights) != 1:
+        raise ValueError(f"{dataset} was measured under {len(weights)} weights, not one")
+    bands = []
+    for index, (low, high) in enumerate(BANDS):
+        per_truth = [tuple(map(sum, zip(*truth, strict=True)))
+                     for truth in zip(*(each["bands"][index]["truths"] for each in counts), strict=True)]
+        precision, wilson_low = band_of(per_truth, bar)
+        bands.append({"p_min": low, "p_max": min(high, 1.0), "truths": [list(pair) for pair in per_truth],
+                      "precision": precision, "precision_wilson_low": wilson_low,
+                      "top_deals": sum(each["bands"][index]["top_deals"] for each in counts)})
+    return {"dataset": dataset, "weights": weights.pop(), "deals_test": sum(each["deals_test"] for each in counts),
+            "bands": bands,
+            "linked_top_deals": sum(b["top_deals"] for b in bands if (b["precision_wilson_low"] or 0) >= bar)}
+
+
+def inference_of(export):
+    """The `place_inference` the export's pairs were made under."""
+    with open(os.path.join(export, "place_inference.json"), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def run(export, memory="12GB", weights=None):
+    """Every dataset of the export's place_inference with pairs in it: {dataset: its fit} without `weights`, else
+    {dataset: (its Splink model, its counts)} under `weights` ({dataset: the fixed probabilities `combined` gave})."""
     import duckdb
 
+    inference = inference_of(export)
     con = duckdb.connect()
     # The container's own disk: the export's volume is the export container's, read-only here (infra/aws matching.tf).
     temp = os.path.join(tempfile.gettempdir(), "train_masked_lots")
     con.execute(f"SET memory_limit='{memory}'; SET temp_directory='{temp}'; SET max_temp_directory_size='40GB'; "
                 "SET lambda_syntax='ENABLE_SINGLE_ARROW'")
     for name in ("pairs", "sub_parcels"):
-        con.execute(f"CREATE TABLE export_{name} AS SELECT * FROM read_parquet('{export}/{name}.parquet')")
+        # A view: each dataset's pairs are read from the file when its tables are made, never the whole export at once.
+        con.execute(f"CREATE VIEW export_{name} AS SELECT * FROM read_parquet('{export}/{name}.parquet')")
     present = {row[0] for row in con.execute("SELECT DISTINCT dataset_slug FROM export_pairs").fetchall()}
-    return {dataset: train(con, dataset, model, inference)
-            for dataset, model in inference["models"].items() if dataset in present}
+    models = {dataset: model for dataset, model in inference["models"].items() if dataset in present}
+    if weights is None:
+        return {dataset: fit(con, dataset, model) for dataset, model in models.items()}
+    # A dataset no 시도 fitted has no weights; one that has weights but no pairs here counts nothing in this 시도.
+    return {dataset: measure(con, dataset, model, weights[dataset], inference)
+            for dataset, model in models.items() if dataset in weights}
+
+
+def both_passes(export, memory="12GB"):
+    """{dataset: (model, measurement)} of one export, as one 시도 trained alone: its fit is the national weights."""
+    weights = {dataset: combined([each]) for dataset, each in run(export, memory).items()}
+    bar = inference_of(export)["precision_bar"]
+    return {dataset: (model, summed(dataset, [counts], bar))
+            for dataset, (model, counts) in run(export, memory, weights).items()}
 
 
 def pipes_main():
@@ -250,25 +341,24 @@ def pipes_main():
 
     with open_dagster_pipes() as pipes:
         extras = pipes.extras
-        results = run(extras["export"], extras["place_inference"], extras["memory"])
-        for dataset, (_, measured) in results.items():
-            pipes.log.info(f"train {dataset}: linked {measured['linked_top_deals']} of {measured['deals_test']} test deals")
+        results = run(extras["export"], extras["memory"], extras.get("weights"))
+        if extras.get("weights") is not None:
+            results = {dataset: {"model": model, "counts": counts} for dataset, (model, counts) in results.items()}
+        pipes.log.info(f"train: {len(results)} datasets")
         pipes.report_asset_materialization(metadata={
-            dataset: {"raw_value": {"model": model, "measured": measured}, "type": "json"}
-            for dataset, (model, measured) in results.items()})
+            dataset: {"raw_value": value, "type": "json"} for dataset, value in results.items()})
 
 
 def main(argv):
     if os.environ.get("DAGSTER_PIPES_CONTEXT"):
         pipes_main()
         return 0
-    if len(argv) != 4:
-        print("usage: train_masked_lots.py <export dir> <contract.json> <out dir>", file=sys.stderr)
+    if len(argv) != 3:
+        print("usage: train_masked_lots.py <export dir> <out dir>", file=sys.stderr)
         return 2
-    export, contract, out = argv[1:]
-    inference = json.load(open(contract, encoding="utf-8"))["place_inference"]
+    export, out = argv[1:]
     os.makedirs(out, exist_ok=True)
-    for dataset, (model, measured) in run(export, inference).items():
+    for dataset, (model, measured) in both_passes(export).items():
         tag = dataset.replace("real_transaction_", "")
         for kind, value in (("model", model), ("buckets", measured)):
             with open(os.path.join(out, f"{tag}.{kind}.json"), "w", encoding="utf-8") as handle:

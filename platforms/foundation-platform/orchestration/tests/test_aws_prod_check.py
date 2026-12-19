@@ -496,6 +496,64 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertNotRegex(text.lower(), r"mutation|subscription")
         self.assertEqual(prod_check.LAUNCH_MUTATION.lower().count("mutation"), 1)
 
+    def train(self, args, going=(), answer=None, approved=True):
+        sent = []
+        platform = json.loads(json.dumps(CONTRACT))
+        if approved:
+            platform["checks"]["launch"]["training"] = {"max_cost_usd": 9, "approved": "owner: the January training"}
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload)
+            if payload["query"] == prod_check.RUNS_QUERY:
+                return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(going)}}}).encode())
+            field = next(field for field, text in prod_check.TRAINING_MUTATIONS.values() if text == payload["query"])
+            return Answer(json.dumps({"data": {field: answer or {"__typename": "LaunchBackfillSuccess",
+                                                                 "backfillId": "abcdefgh"}}}).encode())
+
+        code, lines = run(["launch-training", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, platform=platform)
+        return code, lines, sent, platform
+
+    def test_launch_training_backfills_the_three_assets_every_sido_with_the_matching_runs_tags(self):
+        code, lines, sent, platform = self.train({"reason": "January national training"})
+        self.assertEqual(code, 0)
+        runs, launch = sent
+        self.assertEqual(runs["variables"]["filter"]["tags"],
+                         [{"key": prod_check.collect_lane.KIND_TAG, "value": prod_check.matching.KIND}])
+        self.assertEqual(launch["query"], prod_check.TRAINING_MUTATIONS["launch"][1])
+        params = launch["variables"]["params"]
+        self.assertEqual(params["assetSelection"], [{"path": path} for path in prod_check.matching.ASSETS])
+        self.assertTrue(params["allPartitions"])
+        tags = {tag["key"]: tag["value"] for tag in params["tags"]}
+        self.assertLessEqual(prod_check.matching.run_tags(platform).items(), tags.items())
+        self.assertEqual(tags["perfectory-platform/operator-reason"], "January national training")
+        self.assertEqual(tags["dagster/max_retries"], "1")
+        self.assertEqual(tags["dagster/max_runtime"], str(platform["matching"]["run_max_seconds"]))
+        self.assertEqual(lines[0]["backfill"], "abcdefgh")
+
+    def test_launch_training_retries_a_backfills_failed_partitions(self):
+        code, lines, sent, _ = self.train({"reason": "경기 again", "retry": "abcdefgh"})
+        self.assertEqual(code, 0)
+        retry = sent[-1]
+        self.assertEqual(retry["query"], prod_check.TRAINING_MUTATIONS["retry"][1])
+        self.assertEqual((retry["variables"]["params"]["parentRunId"], retry["variables"]["params"]["strategy"]),
+                         ("abcdefgh", "FROM_FAILURE"))
+        self.assertEqual(lines[0]["retry_of"], "abcdefgh")
+        for bad in ("ABCDEFGH", "abc", 7):
+            self.assertEqual(self.train({"reason": "x", "retry": bad})[0], prod_check.REFUSED, bad)
+
+    def test_launch_training_refuses_without_an_approval_beside_a_training_run_and_a_failed_launch(self):
+        mutations = {text for _, text in prod_check.TRAINING_MUTATIONS.values()}
+        code, _, sent, _ = self.train({"reason": "x"}, approved=False)
+        self.assertEqual((code, sent), (prod_check.REFUSED, []))
+        code, _, sent, _ = self.train({"reason": "x"}, going=[{"runId": "r1", "status": "STARTED"}])
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertFalse(mutations & {payload["query"] for payload in sent})
+        code, _, _, _ = self.train({"reason": "x"}, answer={"__typename": "PythonError", "message": "boom"})
+        self.assertNotIn(code, (0, prod_check.REFUSED))
+        for _, text in prod_check.TRAINING_MUTATIONS.values():
+            self.assertEqual(len(re.findall(r"\bmutation\b", text)), 1)
+
     def test_launch_run_asks_a_bake_to_verify_the_sido_it_names(self):
         # The launch check (thread 6, 2026-12-19): the run's tag the bake lane reads as VERIFY_SIDO.
         _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28"})

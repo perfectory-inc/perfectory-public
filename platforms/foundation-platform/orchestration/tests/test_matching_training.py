@@ -1,5 +1,6 @@
 """The masked-lot training program (root ADR-0662 §5, orchestration/dagster/matching/train_masked_lots.py): the band
-arithmetic, and one training over a synthetic export (PNU 99999…, never real data) where Splink is installed."""
+arithmetic, the 시도's fits combined into national weights and their counts added, and both passes over a synthetic
+export (PNU 99999…, never real data) where Splink is installed."""
 
 import importlib.util
 import json
@@ -46,6 +47,40 @@ class Bands(unittest.TestCase):
         self.assertEqual(train.band_of([(99, 100), (0, 0)], 0.99), (None, None))
 
 
+class TheNationFromItsSido(unittest.TestCase):
+    def fit(self, m, u, labels, pairs):
+        return {"m": {"area": [None, *m]}, "u": {"area": [None, *u]}, "m_weight": {"area": labels}, "u_weight": pairs}
+
+    def test_each_level_is_the_sido_weighted_by_what_each_fitted_it_on(self):
+        nation = train.combined([self.fit([0.9, 0.1], [0.01, 0.99], 300, 1000), self.fit([0.6, 0.4], [0.03, 0.97], 100, 3000)])
+        self.assertEqual(nation["m_probability"]["area"][0], None, "the null level stays unfitted")
+        self.assertAlmostEqual(nation["m_probability"]["area"][1], (0.9 * 300 + 0.6 * 100) / 400)
+        self.assertAlmostEqual(nation["u_probability"]["area"][1], (0.01 * 1000 + 0.03 * 3000) / 4000)
+
+    def test_a_sido_without_labels_weighs_nothing_and_a_level_it_never_saw_counts_zero(self):
+        empty = {"m": {}, "u": {"area": [None, 0.5, 0.5]}, "m_weight": {"area": 0}, "u_weight": 10}
+        unseen = self.fit([None, 1.0], [0.2, 0.8], 100, 10)
+        nation = train.combined([self.fit([0.8, 0.2], [0.2, 0.8], 100, 10), empty, unseen])
+        self.assertAlmostEqual(nation["m_probability"]["area"][1], 0.4)
+        self.assertAlmostEqual(nation["m_probability"]["area"][2], 0.6)
+
+    def test_no_label_anywhere_is_refused(self):
+        with self.assertRaises(ValueError):
+            train.combined([self.fit([0.8, 0.2], [0.2, 0.8], 0, 10)])
+
+    def test_the_bands_add_the_sidos_truths_under_one_weights_and_refuse_two(self):
+        def counts(weights, right):
+            bands = [{"truths": [[right, 100], [right, 100]], "top_deals": 7} for _ in train.BANDS]
+            return {"weights": weights, "deals_test": 50, "bands": bands}
+
+        measured = train.summed("d", [counts("w", 100), counts("w", 99)], 0.99)
+        self.assertEqual(measured["bands"][0]["truths"], [[199, 200], [199, 200]])
+        self.assertEqual(measured["bands"][0]["precision"], 0.995)
+        self.assertEqual((measured["deals_test"], measured["bands"][0]["top_deals"]), (100, 14))
+        with self.assertRaises(ValueError):
+            train.summed("d", [counts("w", 100), counts("v", 100)], 0.99)
+
+
 def synthetic_export(directory, deals=400):
     """Each deal's block: its parcel (area, zone, sale, building as the deal says) and two others."""
     import duckdb
@@ -83,6 +118,8 @@ def synthetic_export(directory, deals=400):
         years_r::INTEGER[] AS years_r, floors_r::DOUBLE[] AS floors_r, floor_sum_r
         FROM read_json('{path.as_posix()}')) TO '{directory}/pairs.parquet' (FORMAT parquet)""")
     con.execute(f"COPY (SELECT '' AS pnu, '' AS sub_pnu WHERE false) TO '{directory}/sub_parcels.parquet' (FORMAT parquet)")
+    inference = json.loads(CONTRACT.read_text(encoding="utf-8"))["place_inference"]
+    (pathlib.Path(directory) / "place_inference.json").write_text(json.dumps(inference, ensure_ascii=False), encoding="utf-8")
 
 
 @unittest.skipUnless(TRAINS, "Splink and DuckDB are the matching image's, not this runner's")
@@ -91,7 +128,7 @@ class Training(unittest.TestCase):
         inference = json.loads(CONTRACT.read_text(encoding="utf-8"))["place_inference"]
         with tempfile.TemporaryDirectory() as directory:
             synthetic_export(directory)
-            results = train.run(pathlib.Path(directory).as_posix(), inference, memory="2GB")
+            results = train.both_passes(pathlib.Path(directory).as_posix(), memory="2GB")
         self.assertEqual(set(results), {"real_transaction_industrial_trade", "real_transaction_land_trade"})
         for dataset, (model, measured) in results.items():
             self.assertEqual({c["output_column_name"] for c in model["comparisons"]},

@@ -44,7 +44,7 @@ from its lane in the contract (collect.lanes); collect_lane.py runs it:
   reports it (W109f);
 - each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py,
   root ADR-0632);
-- the masked-lot models are trained only when their job is launched, each run approved on its own (matching.py,
+- the masked-lot models are trained only when prod-check launch-training backfills them, a 시도 at a time (matching.py,
   root ADR-0662 §5);
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
   files as the dynamic partitions of `collect/<job>/files`; on_missing() starts a run of each new one, which records

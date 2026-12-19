@@ -42,6 +42,14 @@ artifact, where a worker reads them with gh.
   carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
   lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
   lane (owner 2026-12-17), no other write.
+- launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
+  backfill of the masked-lot training's three assets, every 시도 (matching.py: each 시도's fit, then each 시도's bands
+  under the national weights, then the nation's models), with `reason`; or, with `retry` (a backfill's id), that
+  backfill's failed partitions again and what waits on them (FROM_FAILURE), every 시도 done kept. Only an approved
+  training (checks.launch.training: its cost and approval) is launched, never beside a training run queued or going.
+  Each run carries the matching role and size (matching.run_tags), the reason, LAUNCHED_BY, one retry (a Spot reclaim)
+  and one 시도 run's most time (`dagster/max_runtime`, matching.run_max_seconds). Its mutations
+  (TRAINING_MUTATIONS) are those two alone.
 - instigators (coordinator 2026-12-18): Dagster's schedules and sensors that can start a run, by their nature, not by a
   list of names: every schedule, and every sensor with a target (a job or an asset selection: the automation sensors).
   A sensor with none (the alarms, an observer, a sweep) starts no run and is never touched. `action` list (the
@@ -108,6 +116,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import code_change  # noqa: E402
 import collect_lane  # noqa: E402
 import january_preview  # noqa: E402
+import matching  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -677,6 +686,62 @@ def launch_run(args, context):
     yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags, "config": config}
 
 
+# launch-training's two mutations, each with the field it answers in: a backfill of the training's assets, and a
+# backfill's failed partitions again.
+TRAINING_MUTATIONS = {
+    "launch": ("launchPartitionBackfill", """mutation Train($params: LaunchBackfillParams!) {
+  launchPartitionBackfill(backfillParams: $params) {
+    __typename
+    ... on LaunchBackfillSuccess { backfillId }
+    ... on PartitionSetNotFoundError { message }
+    ... on PartitionKeysNotFoundError { message }
+    ... on UnauthorizedError { message }
+    ... on PythonError { message }
+  }
+}"""),
+    "retry": ("reexecutePartitionBackfill", """mutation Retry($params: ReexecutionParams!) {
+  reexecutePartitionBackfill(reexecutionParams: $params) {
+    __typename
+    ... on LaunchBackfillSuccess { backfillId }
+    ... on UnauthorizedError { message }
+    ... on PythonError { message }
+  }
+}"""),
+}
+# A Dagster backfill's id (dagster._core.execution.backfill make_new_backfill_id: eight lowercase letters).
+BACKFILL_ID = re.compile(r"^[a-z]{8}$")
+
+
+def launch_training(args, context):
+    if "training" not in context.contract["checks"]["launch"]:
+        raise Refused("no training is approved (contract checks.launch.training: its cost and approval)")
+    reason = args.get("reason")
+    if not isinstance(reason, str) or not LITERAL.match(reason) or not reason.strip():
+        raise Refused("reason is why the training is launched, one line of 1-200 characters")
+    retry = args.get("retry")
+    if retry is not None and (not isinstance(retry, str) or not BACKFILL_ID.match(retry)):
+        raise Refused("retry is the id of the training's backfill whose failed partitions run again")
+    url = webserver(context)
+    going = runs_of(context, {"tags": [{"key": collect_lane.KIND_TAG, "value": matching.KIND}], "statuses": GOING}, 1, url)
+    if going:
+        raise Refused(f"a training run is already {going[0]['status']} ({going[0]['runId']})")
+    tags = {**matching.run_tags(context.contract), OPERATOR_REASON_TAG: reason.strip(),
+            LAUNCHED_BY["key"]: LAUNCHED_BY["value"], "dagster/max_runtime": str(context.contract["matching"]["run_max_seconds"]),
+            "dagster/max_retries": "1"}
+    listed = [{"key": key, "value": value} for key, value in sorted(tags.items())]
+    if retry is None:
+        field, text = TRAINING_MUTATIONS["launch"]
+        params = {"assetSelection": [{"path": path} for path in matching.ASSETS], "allPartitions": True,
+                  "tags": listed, "title": "masked-lot training", "description": reason.strip()}
+    else:
+        field, text = TRAINING_MUTATIONS["retry"]
+        params = {"parentRunId": retry, "strategy": "FROM_FAILURE", "extraTags": listed}
+    answer = graphql(context, text, {"params": params}, url).get(field) or {}
+    if answer.get("__typename") != "LaunchBackfillSuccess":
+        raise Unfinished(f"Dagster did not start the training: {answer.get('__typename')} {answer.get('message')}")
+    yield {"backfill": answer["backfillId"], "retry_of": retry, "tags": tags}
+
+
 INSTIGATORS_QUERY = """query Instigators {
   repositoriesOrError {
     __typename
@@ -1075,6 +1140,7 @@ CHECKS = {
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "sido", "reason", "approved", "verify_sido")),
+    "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action",)),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),

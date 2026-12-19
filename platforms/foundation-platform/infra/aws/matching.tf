@@ -1,6 +1,7 @@
-# The masked-lot models' training (root ADR-0662 §5). The AWS code location's matching asset
-# (orchestration/dagster/aws/matching.py) runs only when its job is launched, as a small run of that location with the
-# matching role; the run starts one task of the task definition below through Dagster Pipes and waits for it. Two
+# The masked-lot models' training (root ADR-0662 §5). The AWS code location's matching assets
+# (orchestration/dagster/aws/matching.py) run only when prod-check launch-training launches them, a 시도 at a time, each
+# as a small run of that location with the matching role; the run starts one task of the task definition below through
+# Dagster Pipes and waits for it. Two
 # containers share the task's own volume: `export` (the code location's image) writes one 시도's scoring pairs with the
 # publisher's export-scoring-pairs, as the matching principal (a reader of every declared table, infra/aws-lakekeeper
 # identity.tf), whose client the execution role alone injects; `train` (the release's matching image,
@@ -99,7 +100,7 @@ resource "aws_ecs_task_definition" "matching" {
       # The task's volume belongs to root (audit-ledger.tf's fetch).
       user    = "0"
       command = ["foundation-outbox-publisher", "export-scoring-pairs"]
-      # The 시도 comes with the run (matching.py training_task).
+      # The 시도 and the deal cap come with the run (matching.py training_task).
       environment = [
         { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
         { name = "FOUNDATION_PLATFORM_SCORING_PAIRS_OUTPUT", value = "/work/export" },
