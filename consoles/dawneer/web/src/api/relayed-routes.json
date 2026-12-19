@@ -85,6 +85,26 @@
 			"method": "GET",
 			"api": "data-catalog",
 			"path": "audit/import-status"
+		},
+		{
+			"method": "GET",
+			"api": "listing",
+			"path": "review/listings"
+		},
+		{
+			"method": "GET",
+			"api": "listing",
+			"path": "review/listings/00000000-0000-5000-8000-000000000001"
+		},
+		{
+			"method": "POST",
+			"api": "listing",
+			"path": "listings/00000000-0000-5000-8000-000000000001:publish"
+		},
+		{
+			"method": "POST",
+			"api": "listing",
+			"path": "listings/00000000-0000-5000-8000-000000000001:reject"
 		}
 	]
 }

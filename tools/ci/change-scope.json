@@ -11,6 +11,7 @@
         "rust-toolchain.toml",
         "platforms/foundation-platform/docs/openapi/catalog.v1.json",
         "platforms/foundation-platform/docs/openapi/data-catalog.v1.json",
+        "platforms/foundation-platform/docs/openapi/listing.v1.json",
         "platforms/foundation-platform/config/audit-events.contract.json",
         "tools/biome/**"
       ]

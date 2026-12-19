@@ -35,6 +35,10 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	auditEvents: (c) => c.auditEvents(new URLSearchParams()),
 	auditImportStatus: (c) => c.auditImportStatus(),
 	exportAudit: (c) => c.exportAudit(new URLSearchParams()),
+	reviewListings: (c) => c.reviewListings(),
+	reviewListing: (c) => c.reviewListing(ID),
+	publishListing: (c) => c.publishListing(ID, 1),
+	rejectListing: (c) => c.rejectListing(ID, 1, "x"),
 };
 
 describe("relayed routes", () => {

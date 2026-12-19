@@ -18,6 +18,7 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use serde::Deserialize;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
+use url::Url;
 
 use crate::config::Config;
 use crate::oidc::{self, Provider};
@@ -83,6 +84,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/session", get(session))
         .route("/api/foundation/{*path}", any(relay_route))
         .route("/api/data-catalog/{*path}", any(data_catalog_route))
+        .route("/api/listing/{*path}", any(listing_route))
         .fallback_service(web)
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
@@ -355,7 +357,8 @@ async fn relay_route(
         headers,
         body,
     };
-    relay(&state, request, "catalog/v1", relay::allowed).await
+    let origin = state.config.foundation_base.clone();
+    relay(&state, request, &origin, "catalog/v1", relay::allowed).await
 }
 
 /// The staff data catalog (root ADR-0119): the same relay, to Foundation's data catalog API.
@@ -374,13 +377,35 @@ async fn data_catalog_route(
         headers,
         body,
     };
+    let origin = state.config.foundation_base.clone();
     relay(
         &state,
         request,
+        &origin,
         "data-catalog/v1",
         relay::data_catalog_allowed,
     )
     .await
+}
+
+/// Listing review (root ADR-0658 §5): the same relay, to the listing API through the API edge.
+async fn listing_route(
+    State(state): State<Arc<AppState>>,
+    Path(path): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let request = Relayed {
+        path,
+        method,
+        uri,
+        headers,
+        body,
+    };
+    let origin = state.config.listing_base.clone();
+    relay(&state, request, &origin, "v1", relay::listing_allowed).await
 }
 
 /// A browser request to relay.
@@ -392,10 +417,11 @@ struct Relayed {
     body: Bytes,
 }
 
-/// Relays an allow-listed request to `<foundation>/<base>/<path>` with the session's token.
+/// Relays an allow-listed request to `<origin>/<base>/<path>` with the session's token.
 async fn relay(
     state: &Arc<AppState>,
     request: Relayed,
+    origin: &Url,
     base: &str,
     allowed: fn(&Method, &str) -> bool,
 ) -> Response {
@@ -422,7 +448,7 @@ async fn relay(
     let Some(token) = access_token(&state, &id, &session).await else {
         return plain(StatusCode::UNAUTHORIZED, "session expired; sign in again");
     };
-    let Ok(mut target) = state.config.foundation_base.join(&format!("{base}/{path}")) else {
+    let Ok(mut target) = origin.join(&format!("{base}/{path}")) else {
         return plain(StatusCode::BAD_REQUEST, "malformed path");
     };
     target.set_query(uri.query());
@@ -431,7 +457,8 @@ async fn relay(
         .request(method, target)
         .bearer_auth(token)
         .body(body.to_vec());
-    for name in [header::CONTENT_TYPE.as_str(), "idempotency-key"] {
+    // If-Match carries the listing version a transition applies to (412 when it moved).
+    for name in [header::CONTENT_TYPE.as_str(), "idempotency-key", "if-match"] {
         if let Some(value) = headers.get(name) {
             request = request.header(name, value.clone());
         }

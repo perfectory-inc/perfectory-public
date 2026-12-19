@@ -6,6 +6,8 @@ import { MENU, movedTo, resolveRoute } from "./lib/routes";
 import { AuditPage } from "./pages/AuditPage";
 import { ComplexesPage } from "./pages/ComplexesPage";
 import { FlowPage } from "./pages/FlowPage";
+import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
+import { ListingReviewListPage } from "./pages/ListingReviewListPage";
 import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
 import { TilesPage } from "./pages/TilesPage";
@@ -89,6 +91,10 @@ export function App() {
           <TilesPage client={client} />
         ) : page.page === "complexes" ? (
           <ComplexesPage client={client} />
+        ) : page.page === "listing-review-list" ? (
+          <ListingReviewListPage client={client} />
+        ) : page.page === "listing-review-item" ? (
+          <ListingReviewItemPage key={page.listingId} client={client} listingId={page.listingId} />
         ) : page.page === "audit" ? (
           <AuditPage
             key={`${page.actor}/${page.objectType}/${page.objectId}`}

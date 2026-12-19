@@ -34,7 +34,16 @@ describe("routes", () => {
   });
 
   it("has one menu for the flow and none for the moved pages", () => {
-    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/tiles", "#/complexes", "#/audit"]);
+    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/tiles", "#/complexes", "#/listings", "#/audit"]);
+  });
+
+  it("opens the listing review queue and one listing", () => {
+    expect(resolveRoute("/listings")).toEqual({ page: "listing-review-list" });
+    expect(resolveRoute("/listings/00000000-0000-7000-8000-000000000001")).toEqual({
+      page: "listing-review-item",
+      listingId: "00000000-0000-7000-8000-000000000001",
+    });
+    expect(resolveRoute("/listings/not-an-id")).toEqual({ page: "review-list" });
   });
 
   it("still finds the other screens", () => {
