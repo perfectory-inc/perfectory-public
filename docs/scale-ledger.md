@@ -115,7 +115,7 @@ last_reviewed: 2026-12-20
 | S49 | 레인 검사가 파티션별이 아니다 | 파티션별 검사 | 한 릴리스에서 둘째 시도가 멈출 때 | 0 | `platforms/foundation-platform/orchestration/foundation_dagster/sido_partitions.py` |
 | S50 | 일부 적재는 표마다 한 번 커밋하는 길에 아직 없다 | 모두 그 길로 | 각 적재를 고칠 때 | 0 | `tools/semgrep/rules/one-commit-per-table-per-pass.yml` |
 | S51 | 공고 수집은 글자·OCR 추출을 하지 않는다 | 인텔리전스 노드의 문서 추출 | 문서 추출을 켤 때 | AI 노드 안 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs` |
-| S52 | 이벤트 버스 없이 아웃박스 릴레이가 Dagster 자산 하나 | 관리형 이벤트 버스(EventBridge·MSK) | 이벤트 소비자가 생길 때 | 미정 | `platforms/foundation-platform/contracts/events/event-fabric-registry.v1.example.json` |
+| S52 | 이벤트 버스 없이 아웃박스 릴레이가 Dagster 자산 하나 | 관리형 이벤트 버스(EventBridge·MSK) | 이벤트 소비자가 생길 때 | 미정 | `platforms/foundation-platform/orchestration/foundation_dagster/outbox.py` |
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구, 고아 파일 정리는 손으로 | 정기 고아 정리, 긴 창 | R2 에서 고아 정리를 한 번 검증한 뒤 | R2 바이트 | `platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json`, `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |
 
 ### 백업과 복구
