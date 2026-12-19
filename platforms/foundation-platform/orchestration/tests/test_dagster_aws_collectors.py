@@ -250,13 +250,17 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             for lane in switched(collect_lane, platform["collect"]["lanes"]).values():
                 lane.pop("paused", None)
             platform["collect"]["step_retry"] = ONE_ATTEMPT
+            platform["dagster"]["automation"]["paused"] = False
             platform["checks"]["code_changed"]["approved"] = {job_id: {"version": version, "approved": "owner 2027-01",
                                                                          "max_cost_usd": 0.1}}
             return platform
 
         module, collect_lane = load(contract=approving)
         ask = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR)
-        self.assertEqual(ask.default_status, dagster.DefaultSensorStatus.RUNNING)
+        # It alone starts runs while the approvals are in: a lane's own sensor would run a load again on each input.
+        starting = {each.name: each.default_status.value for each in module.defs.get_repository_def().sensor_defs
+                    if each.targets or each.asset_selection is not None}
+        self.assertEqual({name for name, status in starting.items() if status == "RUNNING"}, {ask.name})
         result = ask.evaluate_tick(dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(),
                                                                 definitions=module.defs))
         self.assertEqual([request.job_name for request in result.run_requests], [module.lane_job_name(job_id)])

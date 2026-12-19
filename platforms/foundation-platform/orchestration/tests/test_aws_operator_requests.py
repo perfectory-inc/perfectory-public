@@ -20,7 +20,7 @@ if dagster is not None:
 NOW = datetime.datetime(2026, 12, 11, 9, 0, tzinfo=datetime.UTC)
 LATER = NOW + datetime.timedelta(minutes=5)
 EARLIER = NOW - datetime.timedelta(minutes=1)
-PLATFORM = {"dagster": {"automation": {"paused": False}}}
+PLATFORM = {"dagster": {"automation": {"paused": False}}, "checks": {"code_changed": {}}}
 
 
 def jobs(*names, partitions_def=None):

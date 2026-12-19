@@ -41,7 +41,8 @@ class EachLaneOnce(unittest.TestCase):
 
     def asked(self, instance, partitions=None):
         return [(request.job_name, request.run_key.split("@")[0], request.partition_key) for request in
-                self.rebuilds.requests(instance, self.plan, UPSTREAM, partitions or {}, JOBS)]
+                self.rebuilds.requests(self.rebuilds.owed(instance, self.plan, partitions or {}), self.plan, UPSTREAM,
+                                       JOBS)]
 
     def done(self, lane, partition=None):
         tags = {self.rebuilds.PLAN_TAG: self.plan[lane]}

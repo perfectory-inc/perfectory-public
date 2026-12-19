@@ -1425,7 +1425,8 @@ def approved_rebuilds_sensor(loads, versions, platform, job_list, declaration):
     partitions = {job_id: parts.get_partition_keys() for job_id in plan
                   if sido_partitions.partitioned(job_id, lanes[job_id], job_list)}
     return approved_rebuilds.definition(plan, upstream, partitions, {job_id: loads[job_id][1] for job_id in plan},
-                                        platform["dagster"]["automation"]["minimum_interval_seconds"])
+                                        platform["dagster"]["automation"]["minimum_interval_seconds"],
+                                        instigators.rebuilds_status(platform))
 
 
 def read_assets(job_ids, job_list):

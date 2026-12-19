@@ -16,14 +16,15 @@ now (january_preview.plan, the plan the preview prices):
 - the run is the lane job's, with its run tags (role, size, the approval's time ceiling: collect_lane.run_tags), as the
   console's requests run (operator_requests.py).
 
-The sensor starts RUNNING when the approval's release defines it, the lanes' automation sensors staying stopped (the
-December pause, instigators) until the plan has ended: started together, a load would also run on each input change.
+While approvals are in the contract, this sensor alone starts runs (instigators.default_status: every other one
+starts STOPPED), so January is one commit lowering the pause and adding the approvals, and one clearing them once the
+plan has ended (its skip reason says so), which gives the lanes back their own sensors.
 """
 
 import hashlib
 import json
 
-from dagster import DagsterRunStatus, DefaultSensorStatus, RunRequest, RunsFilter, SkipReason, sensor
+from dagster import DagsterRunStatus, RunRequest, RunsFilter, SkipReason, sensor
 
 import january_preview
 
@@ -64,10 +65,9 @@ def owed(instance, plan, partitions):
             for lane, key in plan.items()}
 
 
-def requests(instance, plan, upstream, partitions, jobs):
-    """The run requests of this tick: each lane of `plan` ({lane: run key}) not ended whose plan inputs all have;
-    `jobs` {lane: its job's name}."""
-    left = owed(instance, plan, partitions)
+def requests(left, plan, upstream, jobs):
+    """The run requests of this tick: what is `left` (owed) of each lane of `plan` ({lane: run key}) whose plan inputs
+    have nothing left; `jobs` {lane: its job's name}."""
     asked = []
     for lane, key in sorted(plan.items()):
         if any(left[source] for source in upstream.get(lane, ()) if source in plan):
@@ -78,12 +78,18 @@ def requests(instance, plan, upstream, partitions, jobs):
     return asked
 
 
-def definition(plan, upstream, partitions, jobs, interval):
-    """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys}, `jobs` {lane: its lane job}."""
-    @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=DefaultSensorStatus.RUNNING,
+def definition(plan, upstream, partitions, jobs, interval, status):
+    """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys}, `jobs` {lane: its lane job},
+    `status` its default (instigators.rebuilds_status)."""
+    @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=status,
             minimum_interval_seconds=interval,
             description="Asks once for each approved lane and each load below one, after the lanes of the plan it reads.")
     def ask(context):
-        asked = requests(context.instance, plan, upstream, partitions, {lane: job.name for lane, job in jobs.items()})
-        return asked or SkipReason("no lane of the plan is ready to ask for: each has ended or waits for one above it")
+        left = owed(context.instance, plan, partitions)
+        asked = requests(left, plan, upstream, {lane: job.name for lane, job in jobs.items()})
+        if asked:
+            return asked
+        if not any(left.values()):
+            return SkipReason("the plan has ended: clear checks.code_changed.approved to give the lanes their sensors back")
+        return SkipReason("no lane of the plan is ready to ask for: each waits for a run of one above it")
     return ask
