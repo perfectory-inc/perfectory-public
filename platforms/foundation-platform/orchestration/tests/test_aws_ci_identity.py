@@ -57,6 +57,7 @@ ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read
 # The IAM service of each provider type family, longest prefix first. A type no prefix covers fails the test
 # below: map it here and grant its service to the roles in infra/aws-ci.
 SERVICES = {
+    "aws_api_gateway_": "apigateway",
     "aws_apigatewayv2_": "apigateway",
     "aws_appautoscaling_": "application-autoscaling",
     "aws_autoscaling_": "autoscaling",
@@ -1445,9 +1446,13 @@ class TheEdgeRoles(unittest.TestCase):
         mail = statements["KeepTheMailDomain"]
         self.assertEqual(mail["resources"], ["arn:aws:ses:${local.region}:${local.account}:identity/${local.contract.identity.smtp.domain}"])
         self.assertTrue(all(action.startswith("ses:") and "*" not in action and "Send" not in action for action in mail["actions"]))
+        # The key ledger's hashes the API edge checks a secret key against: read by path, never written.
+        hashes = statements["ReadTheKeyHashes"]
+        self.assertEqual(hashes["actions"], ["ssm:GetParametersByPath"])
+        self.assertIn("api-keys.contract.json", hashes["resources"][0])
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
                                            "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets",
-                                           "ReadTheAccessClient", "KeepTheMailDomain"})
+                                           "ReadTheAccessClient", "KeepTheMailDomain", "ReadTheKeyHashes"})
 
     def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
         """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the

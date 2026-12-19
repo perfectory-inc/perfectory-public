@@ -93,6 +93,13 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.access.client_secret}-*"]
   }
+  # The API edge holds a secret key to its SHA-256 (infra/identity-edge api-edge.tf): infra/aws api-keys.tf puts one
+  # parameter a key under the key ledger's path (config/api-keys.contract.json ssm_path), a hash, never a value.
+  statement {
+    sid       = "ReadTheKeyHashes"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["arn:aws:ssm:${local.region}:${local.account}:parameter${trimsuffix(jsondecode(file("${path.module}/../../config/api-keys.contract.json")).ssm_path, "/")}"]
+  }
   # The identity provider's mail domain (contract identity.smtp, W130c): infra/identity-edge keeps the SES domain identity
   # beside the DNS records that verify it (Easy DKIM, custom MAIL FROM), this one identity only.
   statement {

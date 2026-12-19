@@ -1,0 +1,23 @@
+{
+  "schema_version": "foundation-platform.api_keys.v1",
+  "decision": "ADR-0655",
+  "$comment": "The API platform's one key ledger (root ADR-0655 decision 6: one key system, two ways in; coordinator 2026-12-19). Every key of every customer is a line here, issued, given a tier or revoked here and nowhere else. A secret key (a server: a CRM, a partner, an AI) is an API Gateway REST key with its tier's usage plan (infra/aws api-keys.tf: AWS makes the value, which is in no file or log; the stack puts each key's SHA-256 under ssm_path). A public key (a browser on our own domains) is its value here, bound to its origins: it is not a secret, as a map API's browser key. The API edge Worker (infra/identity-edge api-edge.tf) is the one place a key is checked: it takes a secret key by its hash, a public key by its value and origin, and holds an operation to the scopes its OpenAPI document asks under security_scheme. AWS says an API Gateway key is for usage plans, not for authentication: the Worker's hash check is the authentication, and API Gateway adds each tier's rate and monthly quota. A key is never deleted: status revoked disables it (its API Gateway key stays, disabled) and drops it from the Worker. Rotating a key is a new line, then the old one's status revoked. An operation without security_scheme in its document is as open as before this ledger.",
+  "security_scheme": "apiKey",
+  "header": "x-api-key",
+  "ssm_path": "/perfectory-platform/api-keys/",
+  "scopes": {
+    "public:read": "The public data domain's reads (root ADR-0655 domain 1).",
+    "listings:read": "The listing domain's reads beyond the published listings (root ADR-0655 domain 2).",
+    "listings:write": "The listing domain's writes, as the key's brokerage (root ADR-0655 domain 2).",
+    "customers:read": "The contacts of the customers who consented to the key's recipient (root ADR-0664 §6): only a key with a recipient holds it."
+  },
+  "tiers": {
+    "partner": {
+      "rate_per_second": 10,
+      "burst": 20,
+      "quota_per_month": 1000000,
+      "reason": "A contracted partner's server (the only outside customers, owner 2026-12-16): ten requests a second sustained, a page of a list each tenth of a second, and a million a month (3.50 USD at API Gateway's REST price)."
+    }
+  },
+  "keys": {}
+}

@@ -264,10 +264,12 @@ data "aws_iam_policy_document" "apply_serving" {
   # IAM's policy validation does not know that action yet (INVALID_ACTION for apigateway:TagResource and
   # UntagResource, plan 2026-12-15 16:23Z), so the grant is the service's wildcard on the same resources: the HTTP verbs
   # already give every write on them, and the wildcard adds the tag actions the runtime asks for.
+  # The secret keys' REST API, its keys and usage plans (infra/aws api-keys.tf, root ADR-0655 decision 6).
   statement {
-    sid       = "ManageTheHttpApis"
-    actions   = ["apigateway:*"]
-    resources = ["arn:aws:apigateway:${local.contract.region}::/apis", "arn:aws:apigateway:${local.contract.region}::/apis/*", "arn:aws:apigateway:${local.contract.region}::/tags/*"]
+    sid     = "ManageTheHttpApis"
+    actions = ["apigateway:*"]
+    resources = [for path in ["/apis", "/apis/*", "/tags/*", "/restapis", "/restapis/*", "/apikeys", "/apikeys/*", "/usageplans", "/usageplans/*"] :
+    "arn:aws:apigateway:${local.contract.region}::${path}"]
     condition {
       test     = "StringEquals"
       variable = "aws:RequestedRegion"
