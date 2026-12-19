@@ -127,6 +127,9 @@ locals {
   gongzzang_token_file = "/tmp/foundation-workload-token"
   # The parcel-by-PNU edge the API reads parcel detail from: the connection contract's host, written nowhere else.
   gongzzang_catalog_edge = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).parcel_by_pnu_gateway.public_hostname
+  # How long audit_log keeps a month: the privacy retention contract's kind whose stores name it, written nowhere else.
+  gongzzang_retention_kinds = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).kinds
+  gongzzang_audit_keep_days = one([for kind in local.gongzzang_retention_kinds : kind.days if contains(kind.stores, "gongzzang.audit_log")])
 }
 
 resource "aws_ecs_task_definition" "gongzzang" {
@@ -160,6 +163,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL", value = "https://${local.gongzzang_catalog_edge}" },
         { name = "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE", value = local.gongzzang_token_file },
         { name = "LISTING_PHOTO_R2_BUCKET", value = local.gongzzang.listing_photo_bucket },
+        { name = "AUDIT_LOG_KEEP_DAYS", value = tostring(local.gongzzang_audit_keep_days) },
       ]
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:api::" },

@@ -43,6 +43,11 @@ pub enum StartupError {
     },
     #[error("production startup config invalid: {reason}")]
     ProductionConfig { reason: String },
+    #[error("keep audit_log's months: {source}")]
+    AuditMonths {
+        #[source]
+        source: Box<sqlx::Error>,
+    },
 }
 
 /// `value` trimmed, or the error naming setting `name` when it is missing or blank.
@@ -316,6 +321,22 @@ pub fn build_internal_auth_secret(is_production: bool) -> Result<Arc<str>, Start
         "dev-random-{}",
         ulid::Ulid::new()
     )))
+}
+
+/// The days `audit_log` keeps a month (`AUDIT_LOG_KEEP_DAYS`). Production must name them: without them no month
+/// past retention would ever leave.
+///
+/// # Errors
+///
+/// Returns a startup error in production when the setting is absent.
+pub fn build_audit_log_keep_days(is_production: bool) -> Result<Option<i32>, StartupError> {
+    let days = Settings::from_env().audit_log_keep_days;
+    if days.is_none() && is_production {
+        return Err(production_config_error(
+            "AUDIT_LOG_KEEP_DAYS 미설정 — 보존 기간이 지난 접속 기록을 버리지 못해요",
+        ));
+    }
+    Ok(days)
 }
 
 /// The member API client, and who answers which member a sign-in token is: the member API, or the
