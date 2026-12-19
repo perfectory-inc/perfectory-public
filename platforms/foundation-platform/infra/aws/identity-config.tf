@@ -38,6 +38,7 @@ locals {
     { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
     { name = "TF_VAR_access", value = jsonencode(local.contract.staff.access) },
     { name = "TF_VAR_smtp", value = jsonencode(local.contract.identity.smtp) },
+    { name = "TF_VAR_load_test", value = jsonencode(local.contract.identity.load_test) },
   ]
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.
   identity_smtp_secret   = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.identity.smtp.secret}"
@@ -102,6 +103,37 @@ resource "aws_secretsmanager_secret_policy" "access_client" {
   block_public_policy = true
 }
 
+# The load test's machine users' clients and the token endpoint (contract identity.load_test): the config task writes
+# them, the load task's role alone reads them (check.tf ReadTheLoadClients); the slot refuses every other reader.
+resource "aws_secretsmanager_secret" "identity_load_clients" {
+  name        = local.identity.secrets.load_clients
+  description = "The load test's synthetic Zitadel machine users' clients (token_url, clients), written by the identity config task."
+}
+
+data "aws_iam_policy_document" "identity_load_clients" {
+  statement {
+    sid       = "OnlyTheLoadRoleReads"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.contract.checks.load.task_role}"]
+    }
+  }
+}
+
+resource "aws_secretsmanager_secret_policy" "identity_load_clients" {
+  secret_arn          = aws_secretsmanager_secret.identity_load_clients.arn
+  policy              = data.aws_iam_policy_document.identity_load_clients.json
+  block_public_policy = true
+}
+
 resource "aws_security_group" "identity" {
   name        = "${local.project}-identity"
   description = "The identity task: no inbound; out to the Cloudflare tunnel edge"
@@ -158,7 +190,7 @@ data "aws_iam_policy_document" "identity_config" {
   statement {
     sid       = "StoreTheResults"
     actions   = ["secretsmanager:PutSecretValue"]
-    resources = [aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.access_client.arn]
+    resources = [aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.access_client.arn, aws_secretsmanager_secret.identity_load_clients.arn]
   }
 }
 
@@ -211,7 +243,8 @@ resource "aws_ecs_task_definition" "identity_config" {
         "export PG_CONN_STR=\"postgres://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME?sslmode=require\";",
         "tofu init -input=false -no-color -lockfile=readonly;",
         "tofu apply -input=false -no-color -auto-approve;",
-        "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json",
+        "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json;",
+        "tofu output -json load_clients > /results/load.json",
       ])]
       environment = local.identity_config_inputs
       secrets = [
@@ -232,16 +265,18 @@ resource "aws_ecs_task_definition" "identity_config" {
       essential  = true
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
-        "set -eu; test -s /results/results.json; test -s /results/access.json;",
+        "set -eu; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json;",
         "grep -Eq '\"owner_subject\": *\"[0-9]{6,32}\"' /results/results.json || { echo 'identity config: the results name no owner subject (a Zitadel user id); stored nothing'; exit 1; };",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$RESULTS_SECRET\" --secret-string file:///results/results.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$ACCESS_SECRET\" --secret-string file:///results/access.json --query VersionId --output text > /dev/null;",
-        "rm -f /results/results.json /results/access.json; echo 'identity config: stored the results and the Access client'",
+        "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$LOAD_SECRET\" --secret-string file:///results/load.json --query VersionId --output text > /dev/null;",
+        "rm -f /results/results.json /results/access.json /results/load.json; echo 'identity config: stored the results, the Access client and the load clients'",
       ])]
       environment = [
         { name = "REGION", value = local.contract.region },
         { name = "RESULTS_SECRET", value = aws_secretsmanager_secret.identity_results.arn },
         { name = "ACCESS_SECRET", value = aws_secretsmanager_secret.access_client.arn },
+        { name = "LOAD_SECRET", value = aws_secretsmanager_secret.identity_load_clients.arn },
       ]
       dependsOn        = [{ containerName = "apply", condition = "SUCCESS" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]

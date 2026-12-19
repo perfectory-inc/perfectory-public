@@ -81,16 +81,16 @@ resource "cloudflare_zone_setting" "photo_transformation_sources" {
 resource "cloudflare_ruleset" "photo_widths" {
   zone_id     = data.cloudflare_zone.front.zone_id
   name        = "photo transformation widths"
-  description = "Only the contract's photo widths and formats pass /cdn-cgi/image/ (root ADR-0634)."
+  description = "Only the contract's photo widths and formats pass /cdn-cgi/image/ (root ADR-0634); the load test's login skip while it runs."
   kind        = "zone"
   phase       = "http_request_firewall_custom"
-  rules = [{
+  rules = concat(local.identity_load_test_rules, [{
     ref         = "photo_widths"
     description = "A transformation that is not one of parcel_media.display's option prefixes on a photo host (root ADR-0634)."
     expression  = local.photo_width_rule
     action      = "block"
     enabled     = true
-  }]
+  }])
 }
 
 output "photo_option_prefixes" {

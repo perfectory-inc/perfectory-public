@@ -129,6 +129,11 @@ variable "smtp_password" {
   ephemeral   = true
 }
 
+variable "load_test" {
+  description = "The contract's identity.load_test (aws-platform.contract.json), as JSON: the load test's organization and its number of machine users."
+  type        = string
+}
+
 variable "principal_kind_action" {
   description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
   type        = string
@@ -409,6 +414,35 @@ output "results" {
     # A member app's client, likewise: an id only, a public client has no secret.
     { for name, app in zitadel_application_oidc.member : "${name}_client_id" => app.client_id },
   )
+}
+
+# The load test's login flow (contract identity.load_test): fixed synthetic machine users in an organization of their
+# own, each with a client secret for the token endpoint's client credentials grant (Zitadel's benchmark
+# machine_client_credentials_login), and no grant, membership or role anywhere: a token of theirs opens nothing.
+locals {
+  load_test = jsondecode(var.load_test)
+}
+
+resource "zitadel_org" "load_test" {
+  name = local.load_test.org
+}
+
+resource "zitadel_machine_user" "load_test" {
+  count             = local.load_test.clients
+  org_id            = zitadel_org.load_test.id
+  user_name         = "load-test-${count.index}"
+  name              = "LoadTest${count.index}"
+  access_token_type = "ACCESS_TOKEN_TYPE_JWT"
+  with_secret       = true
+}
+
+# Written to the load clients' secret alone (infra/aws identity-config.tf), which only the load task's role reads.
+output "load_clients" {
+  sensitive = true
+  value = {
+    token_url = "https://${var.issuer_host}/oauth/v2/token"
+    clients   = [for user in zitadel_machine_user.load_test : { client_id = user.client_id, client_secret = user.client_secret }]
+  }
 }
 
 # The instance's mail (contract identity.smtp, W130c, coordinator 2026-12-10): Amazon SES's SMTP interface, on 587 with

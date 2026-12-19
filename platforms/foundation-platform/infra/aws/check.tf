@@ -205,11 +205,13 @@ resource "aws_ecs_task_definition" "check" {
 # The load test (root ADR-0649; contract checks.load, config/load-test.contract.json): its own task family, the check
 # task's image and entry point with a task role that may only put its run's files into the results bucket, out to
 # HTTPS alone from a public address in the public subnets (network.egress.exceptions), so the production loads' NAT
-# carries none of it.
+# carries none of it; a scenario whose egress is nat (the login's, small answers) goes out through the NAT's fixed
+# address instead, which the issuer's rate limit can exempt (aws-platform identity.rate_limit_reason).
 locals {
   load           = local.contract.checks.load
   load_scenarios = jsondecode(file("${path.module}/../../config/load-test.contract.json")).scenarios
   load_instances = { for name, scenario in local.load_scenarios : name => scenario.instances }
+  load_via_nat   = sort([for name, scenario in local.load_scenarios : name if lookup(scenario, "egress", "public") == "nat"])
 }
 
 # What a load test leaves beside its log lines (checks.load.results): kept expire_days, then gone. No bucket policy (the
@@ -276,6 +278,11 @@ data "aws_iam_policy_document" "load" {
     sid       = "ReadTheWorkersLoadTokens"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [for name in values(local.load.load_tokens) : aws_secretsmanager_secret.source[name].arn]
+  }
+  statement {
+    sid       = "ReadTheLoadClients"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.identity_load_clients.arn]
   }
   statement {
     sid       = "ReadTheChecksCatalogClient"
@@ -452,9 +459,9 @@ resource "aws_sfn_state_machine" "check" {
                 CapacityProviderStrategy = [for each in local.contract.ecs.long_run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
                 NetworkConfiguration = {
                   AwsvpcConfiguration = {
-                    Subnets        = [for subnet in aws_subnet.public : subnet.id]
+                    Subnets        = "{% $parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)} ? ${jsonencode(local.egress_subnets)} : ${jsonencode([for subnet in aws_subnet.public : subnet.id])} %}"
                     SecurityGroups = [aws_security_group.load.id]
-                    AssignPublicIp = "ENABLED"
+                    AssignPublicIp = "{% $parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)} ? 'DISABLED' : 'ENABLED' %}"
                   }
                 }
                 Overrides = {

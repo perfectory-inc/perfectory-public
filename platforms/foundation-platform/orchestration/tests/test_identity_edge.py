@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import time
 import unittest
 
 import aws_stack
@@ -136,6 +137,37 @@ class TheIdentityProvidersMailDomain(unittest.TestCase):
         self.assertNotIn("_dmarc", mail.split("locals {", 1)[1])
         smtp = json.loads(CONTRACT.read_text(encoding="utf-8"))["identity"]["smtp"]
         self.assertEqual((smtp["port"], smtp["sender_address"].split("@")[1]), (587, smtp["domain"]))
+
+class TheLoadTestSkipsTheLoginLimitForItsRunAlone(unittest.TestCase):
+    """Coordinator 2026-12-19 (round 2, slice B): the login flow's requests leave from the NAT's fixed address, which
+    the zone's custom rules let skip the rate limiting phase on the issuer's host, only while the contract's switch
+    is set and only until its time (contract identity.rate_limit_reason)."""
+
+    def test_the_switch_is_off_or_ends_within_hours(self) -> None:
+        # A switch left on fails every push once its time has passed, until the commit that sets it back to null.
+        until = json.loads(CONTRACT.read_text(encoding="utf-8"))["identity"]["rate_limit"]["load_test_exempt_until_unix"]
+        if until is not None:
+            left = until - time.time()
+            self.assertGreater(left, 0, "the load test's run is over: set identity.rate_limit.load_test_exempt_until_unix back to null")
+            self.assertLessEqual(left, 12 * 3600, "a run's exemption ends within 12 hours")
+
+    def test_the_rule_skips_the_rate_limit_phase_for_the_way_out_on_the_issuer_until_its_time(self) -> None:
+        cdn = PLATFORM / "infra" / "cdn"
+        rule = (cdn / "identity-load-test.tf").read_text(encoding="utf-8")
+        self.assertIn('expression        = "(http.host eq \\"${local.issuer_host}\\" and ip.src eq ${local.platform.network.egress.address} and http.request.timestamp.sec lt ${until})"', rule)
+        self.assertIn('action            = "skip"', rule)
+        self.assertIn('action_parameters = { phases = ["http_ratelimit"] }', rule)
+        self.assertIn("for until in(local.load_exempt_until == null ? [] : [local.load_exempt_until])", rule)
+        # The zone's one custom rules entry point carries it before the photo rule.
+        ruleset = body("cloudflare_ruleset.photo_widths", cdn)
+        self.assertEqual(ruleset["phase"], "http_request_firewall_custom")
+        self.assertTrue(ruleset["rules"].startswith("${concat(local.identity_load_test_rules, ["), ruleset["rules"])
+        # The issuer's zone is the zone the rule is in, and the address is the NAT's.
+        issuer = json.loads((PLATFORM.parent / "identity-platform" / "config" / "identity-runtime-endpoints.contract.json").read_text(encoding="utf-8"))
+        front = json.loads((PLATFORM / "config" / "cdn-front-door.contract.json").read_text(encoding="utf-8"))
+        self.assertTrue(issuer["public_issuer"]["host"].endswith("." + front["zone"]))
+        self.assertIn("output \"nat_public_ip\"", (PLATFORM / "infra" / "aws" / "nat.tf").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1229,6 +1229,21 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
                          {"CATALOG_URI": CLIENT["catalog_uri"], "CATALOG_WAREHOUSE": "wh", "CATALOG_TOKEN": "tok-123"})
         self.assertNotIn("tok-123", json.dumps(lines))
 
+    def test_the_login_flow_gets_the_load_clients_alone_and_stops_without_them(self):
+        # Round 2, slice B: the identity config task's slot (identity.secrets.load_clients) goes to k6's environment.
+        slot = CONTRACT["identity"]["secrets"]["load_clients"]
+        clients = json.dumps({"token_url": "https://issuer.invalid/oauth/v2/token", "clients": [{"client_id": "c1", "client_secret": "synthetic-secret-1"}]})
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "identity_steps"}'], k6=fake, clients={"secretsmanager": Secrets({slot: clients})})
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(self.k6_env["IDENTITY_LOAD"], clients)
+        self.assertNotIn("synthetic-secret-1", json.dumps(lines))
+        for held in ({}, {slot: json.dumps({"token_url": "x", "clients": []})}):
+            fake, ran = self.k6()
+            code, lines = run(["load-test", '{"scenario": "identity_steps"}'], k6=fake, clients={"secretsmanager": Secrets(held)})
+            self.assertEqual((code, ran), (prod_check.FAILED, []), held)
+            self.assertIn("load clients", lines[-1]["unfinished"])
+
     def test_a_run_name_is_the_launcher_s_execution_name(self):
         for run_name in ("x", "prod-check-", "prod-check-1 x", "prod-check-1\nx", 5):
             fake, ran = self.k6()
@@ -1359,8 +1374,14 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         self.assertNotIn("ToleratedFailurePercentage", definition)
         self.assertIn("TaskDefinition           = aws_ecs_task_definition.load.arn", definition)
         self.assertIn("SecurityGroups = [aws_security_group.load.id]", definition)
-        self.assertIn('AssignPublicIp = "ENABLED"', definition)
-        self.assertIn("Subnets        = [for subnet in aws_subnet.public : subnet.id]", definition)
+        # In the public subnets with an address of its own, but a scenario whose egress is nat (the login's): in the
+        # NAT's private subnet, out from the address the issuer's rate limit exempts (contract identity.rate_limit_reason).
+        via_nat = "$parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)}"
+        self.assertIn(f'Subnets        = "{{% {via_nat} ? ${{jsonencode(local.egress_subnets)}} : ${{jsonencode([for subnet in aws_subnet.public : subnet.id])}} %}}"', definition)
+        self.assertIn(f"AssignPublicIp = \"{{% {via_nat} ? 'DISABLED' : 'ENABLED' %}}\"", definition)
+        scenarios = json.loads((STACK.parents[1] / "config" / "load-test.contract.json").read_text(encoding="utf-8"))["scenarios"]
+        self.assertEqual([name for name, scenario in scenarios.items() if scenario.get("egress", "public") != "public"], ["identity_steps"])
+        self.assertEqual({scenario.get("egress", "public") for scenario in scenarios.values()}, {"public", "nat"})
         task = body("aws_ecs_task_definition.load", STACK)
         # Its role only puts its run's files under the results prefix.
         self.assertEqual(task["task_role_arn"], "${aws_iam_role.load.arn}")

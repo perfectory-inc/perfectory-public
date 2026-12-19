@@ -32,10 +32,12 @@ class IdentityOnAws(unittest.TestCase):
         self.assertEqual(statements("data.aws_iam_policy_document.identity_config"), {"StoreTheResults": {
             "sid": "StoreTheResults", "actions": ["secretsmanager:PutSecretValue"],
             # W130c: Cloudflare Access's client apart, the one secret the Cloudflare apply reads (contract staff.access).
-            "resources": ["${aws_secretsmanager_secret.identity_results.arn}", "${aws_secretsmanager_secret.access_client.arn}"]}})
+            "resources": ["${aws_secretsmanager_secret.identity_results.arn}", "${aws_secretsmanager_secret.access_client.arn}",
+                          # Round 2 of the load test: the login flow's machine users' clients, apart again.
+                          "${aws_secretsmanager_secret.identity_load_clients.arn}"]}})
         writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
         self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup"])
-        for written in ("identity_tokens", "identity_results", "access_client"):
+        for written in ("identity_tokens", "identity_results", "access_client", "identity_load_clients"):
             self.assertNotIn(f"aws_secretsmanager_secret_version.{written}", dict(blocks()))
 
     def test_access_signs_in_through_a_zitadel_project_that_refuses_anyone_without_its_role(self) -> None:
@@ -74,6 +76,42 @@ class IdentityOnAws(unittest.TestCase):
         store = body("aws_ecs_task_definition.identity_config")["container_definitions"]
         self.assertIn("tofu output -json access > /results/access.json", store)
         self.assertIn('--secret-id \\"$ACCESS_SECRET\\"', store)
+
+    def test_the_load_test_s_machine_users_open_nothing_and_only_the_load_role_reads_their_clients(self) -> None:
+        # Coordinator 2026-12-19 (round 2, slice B): fixed synthetic users in an organization of their own, declared
+        # here because the management API stays off the edge; the permission separation holds on both sides.
+        zitadel = aws_stack.STACK.parent / "identity-zitadel"
+        users = body("zitadel_machine_user.load_test", zitadel)
+        self.assertEqual((users["org_id"], users["with_secret"], users["count"]),
+                         ("${zitadel_org.load_test.id}", True, "${local.load_test.clients}"))
+        self.assertEqual(body("zitadel_org.load_test", zitadel)["name"], "${local.load_test.org}")
+        # No grant, membership or role names them: a token of theirs opens no project and no organization.
+        for address, value in aws_stack.blocks(zitadel):
+            if address.startswith(("zitadel_user_grant.", "zitadel_org_member.", "zitadel_project_member.", "zitadel_instance_member.")):
+                self.assertNotIn("load_test", json.dumps(value), address)
+        # Nothing but the load clients' output reads them.
+        self.assertFalse([address for address, value in aws_stack.blocks(zitadel) if "zitadel_machine_user.load_test" in json.dumps(value)])
+        self.assertEqual((zitadel / "main.tf").read_text(encoding="utf-8").count("zitadel_machine_user.load_test"), 1)
+        load = aws_stack.contract()["identity"]["load_test"]
+        self.assertNotEqual(load["org"], aws_stack.contract()["identity"]["zitadel"]["org"])
+        self.assertIn({"name": "TF_VAR_load_test", "value": "${jsonencode(local.contract.identity.load_test)}"}, body("local.identity_config_inputs"))
+        # The slot: the config task writes it, the load task's role alone reads it, and that role reads no other
+        # identity secret.
+        self.assertEqual(body("aws_secretsmanager_secret.identity_load_clients")["name"], "${local.identity.secrets.load_clients}")
+        only = statements("data.aws_iam_policy_document.identity_load_clients")["OnlyTheLoadRoleReads"]
+        self.assertEqual((only["effect"], only["actions"], only["resources"]), ("Deny", ["secretsmanager:GetSecretValue"], ["*"]))
+        self.assertEqual(only["condition"], [{"test": "ArnNotEquals", "variable": "aws:PrincipalArn", "values": [
+            "arn:aws:iam::${local.contract.account.id}:role/${local.contract.checks.load.task_role}"]}])
+        self.assertTrue(body("aws_secretsmanager_secret_policy.identity_load_clients")["block_public_policy"])
+        self.assertEqual(body("aws_iam_role.load")["name"], "${local.contract.checks.load.task_role}")
+        self.assertNotIn("path", body("aws_iam_role.load"))
+        load_reads = statements("data.aws_iam_policy_document.load")
+        self.assertEqual(load_reads["ReadTheLoadClients"]["resources"], ["${aws_secretsmanager_secret.identity_load_clients.arn}"])
+        self.assertFalse([sid for sid, statement in load_reads.items() if sid != "ReadTheLoadClients"
+                          and any("identity" in resource for resource in statement.get("resources", []))])
+        store = body("aws_ecs_task_definition.identity_config")["container_definitions"]
+        self.assertIn("tofu output -json load_clients > /results/load.json", store)
+        self.assertIn('--secret-id \\"$LOAD_SECRET\\"', store)
 
     def test_the_config_state_passphrase_is_written_once(self) -> None:
         # A new passphrase cannot read the state the old one encrypted.

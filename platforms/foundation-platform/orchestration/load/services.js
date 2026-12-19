@@ -7,8 +7,10 @@
 //
 // The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) runs it as read-paths.js, with
 // LOAD_TOKENS (the API edge's token: the edge does not count the run) and, for the catalog flow, CATALOG_URI,
-// CATALOG_WAREHOUSE and CATALOG_TOKEN (the checks' reader principal). handleSummary writes the metrics, whether the SLO
+// CATALOG_WAREHOUSE and CATALOG_TOKEN (the checks' reader principal) and, for the login flow, IDENTITY_LOAD (the load
+// test's machine users' clients and the token endpoint, aws-platform identity.load_test). handleSummary writes the metrics, whether the SLO
 // held and each stage's window (UTC), which the runner prints, so the service's CPU over each window can be read.
+import encoding from "k6/encoding";
 import exec from "k6/execution";
 import http from "k6/http";
 import { Counter, Rate, Trend } from "k6/metrics";
@@ -32,6 +34,7 @@ const apiHeaders = { Accept: "application/json" };
 const apiToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").api_edge;
 if (apiToken) apiHeaders[connections.visitor_rate_limit.load_token_header] = apiToken;
 const catalogHeaders = { Accept: "application/json", Authorization: "Bearer " + __ENV.CATALOG_TOKEN };
+const identity = JSON.parse(__ENV.IDENTITY_LOAD || "null");
 
 const stageEnds = endsOf(scenario);
 const stepOk = new Rate("step_ok");
@@ -57,7 +60,7 @@ for (const [stage] of stageEnds.entries()) {
 }
 
 const shape = Object.assign({}, scenario, { exec: scenario.flow });
-for (const own of ["round", "instances", "flow", "budget_requests"]) delete shape[own];
+for (const own of ["round", "instances", "flow", "budget_requests", "egress"]) delete shape[own];
 
 export const options = {
   scenarios: { [SCENARIO]: shape },
@@ -91,8 +94,8 @@ function pick(list, count) {
 }
 
 // A request of this flow's kind (or a setup read, kind setup), its body kept only when the look reads it.
-function request(url, headers, what, read, setup) {
-  return ["GET", url, null, {
+function request(url, headers, what, read, setup, method = "GET", body = null) {
+  return [method, url, body, {
     headers,
     tags: { kind: setup ? "setup" : kind, name: what },
     responseType: read ? "text" : "none",
@@ -150,6 +153,7 @@ export function setup() {
     }
     if (data.tables.length === 0) throw new Error("the warehouse has no table");
   }
+  if (scenario.flow === "identity_login" && !(identity && identity.clients.length > 0)) throw new Error("IDENTITY_LOAD holds no client");
   data.started_ms = Date.now();
   return data;
 }
@@ -189,6 +193,17 @@ export function data_read(data) {
 export function catalog_read(data) {
   begin();
   step(flow.steps.load, pick(data.tables, flow.tables_per_look).map((url) => request(url, catalogHeaders, "load table")));
+}
+
+export function identity_login() {
+  begin();
+  // A virtual user keeps one client, as the benchmark gives each its own machine user. RFC 6749 2.3.1: each part
+  // form-encoded before the Basic pair.
+  const client = identity.clients[exec.vu.idInTest % identity.clients.length];
+  const basic = encoding.b64encode(encodeURIComponent(client.client_id) + ":" + encodeURIComponent(client.client_secret));
+  const headers = { Accept: "application/json", Authorization: "Basic " + basic, "Content-Type": "application/x-www-form-urlencoded" };
+  const body = "grant_type=client_credentials&scope=" + encodeURIComponent(flow.scope);
+  step(flow.steps.token, [request(identity.token_url, headers, "token", false, false, "POST", body)]);
 }
 
 export function handleSummary(data) {

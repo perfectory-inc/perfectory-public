@@ -84,7 +84,8 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
     instance: the services, the one-off tasks (pre-deploy.sh, probe.sh) and so the runs, which take the daemon's network
     (dagster.yaml use_current_ecs_task_config) and give it to their Pipes tasks (collect_lane.child_task_kwargs). A
     lane or check that must keep its own address is an exception the contract names (network.egress.exceptions): the load
-    test's instances alone (root ADR-0649), which the launcher starts in the public subnets with their own group."""
+    test's instances alone (root ADR-0649), which the launcher starts in the public subnets with their own group, but for
+    a scenario whose egress is nat (the login's), which it starts in the NAT's private subnet."""
 
     STACKS = (STACK, PLATFORM / "infra" / "aws-lakekeeper")
 
@@ -96,7 +97,8 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
             for path in sorted(directory.glob("*.tf")):
                 text = path.read_text(encoding="utf-8")
                 expected = 1 if path == STACK / "check.tf" else 0
-                self.assertEqual(text.count('AssignPublicIp = "ENABLED"'), expected, path.name)
+                self.assertEqual(text.count("? 'DISABLED' : 'ENABLED' %}"), expected, path.name)
+                self.assertEqual(text.count('AssignPublicIp = "ENABLED"'), 0, path.name)
                 self.assertEqual(text.count("aws_subnet.public : subnet.id"), expected, path.name)
         for directory in self.STACKS:
             for path in sorted(directory.glob("*.tf")):

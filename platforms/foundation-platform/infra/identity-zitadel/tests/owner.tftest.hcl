@@ -30,6 +30,7 @@ variables {
   principal_kind_action = file("../../../identity-platform/infra/zitadel/actions/principal-kind.js")
   access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
   smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
+  load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
   smtp_user             = "synthetic"
   smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
 }
@@ -53,6 +54,10 @@ run "the_owner_is_found_at_the_org_domain" {
   assert {
     condition     = terraform_data.smtp_test != null
     error_message = "one test mail goes to the owner when the mail settings change"
+  }
+  assert {
+    condition     = length(zitadel_machine_user.load_test) == jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test.clients && alltrue([for user in zitadel_machine_user.load_test : user.with_secret])
+    error_message = "the load test's machine users are the contract's number, each with a client secret"
   }
   assert {
     condition     = local.owner_ids == tolist(["999999999999999999"])

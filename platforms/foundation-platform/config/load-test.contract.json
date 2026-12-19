@@ -170,6 +170,19 @@
         "load": "table loads"
       },
       "reason": "Round 2: the Lakekeeper catalog as a lane reads it (Iceberg REST loadTable, no credential delegation), inside the VPC with the checks' reader principal (checks.catalog_principal; the runner mints its token as the check task does and the load role reads that client, infra/aws check.tf). Setup reads the catalog's config, its namespaces and the tables of up to setup_namespaces of them (2 + setup_namespaces requests); a look loads tables_per_look of those tables at random. A bound of tables_per_look; the mean is the bound."
+    },
+    "identity_login": {
+      "script": "services.js",
+      "service": "identity",
+      "kind": "identity",
+      "scope": "openid",
+      "setup_requests": 0,
+      "max_requests_per_iteration": 1,
+      "mean_requests_per_iteration": 1,
+      "steps": {
+        "token": "token grants"
+      },
+      "reason": "Round 2: the login, as Zitadel's own benchmark machine_client_credentials_login asks it (zitadel load-test, k6): one token request a look, POST /oauth/v2/token with a synthetic machine user's client credentials (grant_type client_credentials, scope), through the public issuer and its tunnel as every caller reaches it. The users, their clients and the endpoint come from aws-platform identity.secrets.load_clients, which the runner reads and hands to k6 alone; a look takes the virtual user's client. The issuer's login rate limit does not count the run while identity.rate_limit.load_test_exempt_until_unix is set (aws-platform identity.rate_limit_reason). No setup request."
     }
   },
   "slo": {
@@ -221,6 +234,14 @@
         "script": "services.js",
         "p95_ms": 500,
         "p99_ms": 1500,
+        "expected_statuses": [
+          200
+        ]
+      },
+      "identity": {
+        "script": "services.js",
+        "p95_ms": 1000,
+        "p99_ms": 2500,
         "expected_statuses": [
           200
         ]
@@ -640,9 +661,71 @@
           "duration": "60s"
         }
       ]
+    },
+    "identity_steps": {
+      "round": 2,
+      "instances": 1,
+      "flow": "identity_login",
+      "budget_requests": 30000,
+      "egress": "nat",
+      "executor": "ramping-arrival-rate",
+      "startRate": 5,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 100,
+      "maxVUs": 800,
+      "stages": [
+        {
+          "target": 5,
+          "duration": "10s"
+        },
+        {
+          "target": 5,
+          "duration": "60s"
+        },
+        {
+          "target": 10,
+          "duration": "10s"
+        },
+        {
+          "target": 10,
+          "duration": "60s"
+        },
+        {
+          "target": 20,
+          "duration": "10s"
+        },
+        {
+          "target": 20,
+          "duration": "60s"
+        },
+        {
+          "target": 40,
+          "duration": "10s"
+        },
+        {
+          "target": 40,
+          "duration": "60s"
+        },
+        {
+          "target": 80,
+          "duration": "10s"
+        },
+        {
+          "target": 80,
+          "duration": "60s"
+        },
+        {
+          "target": 160,
+          "duration": "10s"
+        },
+        {
+          "target": 160,
+          "duration": "60s"
+        }
+      ]
     }
   },
-  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold (root ADR-0651, W142b) is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read.",
+  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold (root ADR-0651, W142b) is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read. identity_steps is the login's step ramp (slice B), as the other services'; its egress nat sends it out through the NAT instance's fixed address (aws-platform network.egress.address) instead of a public address of its own, so the issuer's login rate limit can exempt that address for the run (aws-platform identity.rate_limit_reason): a token grant's answer is about 1 KB, some 30 MB over the ramp, nothing beside the NAT's baseline.",
   "cost": {
     "cap_usd": 10,
     "request_budget": 1900000,

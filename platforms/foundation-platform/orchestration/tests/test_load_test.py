@@ -120,6 +120,16 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         for name in ("vector_tile_gateway", "parcel_by_pnu_gateway", "building_by_pnu_gateway"):
             self.assertIn(f"connections.{name}", SCRIPT, name)
 
+    def test_the_login_flow_is_one_token_grant_through_the_nat_with_the_load_clients(self):
+        login = LOAD["flows"]["identity_login"]
+        self.assertEqual((login["max_requests_per_iteration"], login["mean_requests_per_iteration"], login["setup_requests"]), (1, 1, 0))
+        self.assertEqual((login["script"], LOAD["slo"]["kinds"][login["kind"]]["script"]), ("services.js", "services.js"))
+        self.assertEqual(LOAD["scenarios"]["identity_steps"]["egress"], "nat")
+        self.assertIn("identity.token_url", SCRIPTS["services.js"])
+        self.assertIn("grant_type=client_credentials", SCRIPTS["services.js"])
+        self.assertIn('"egress"]) delete shape[own]', SCRIPTS["services.js"])
+        self.assertIn("load_clients", PLATFORM_CONTRACT["identity"]["secrets"])
+
     def test_round_two_s_flows_count_their_own_bounds_and_ask_the_contracts_services(self):
         listing, data, catalog = (LOAD["flows"][name] for name in ("listing_read", "data_read", "catalog_read"))
         self.assertEqual(1 + listing["details_per_list"], listing["max_requests_per_iteration"])

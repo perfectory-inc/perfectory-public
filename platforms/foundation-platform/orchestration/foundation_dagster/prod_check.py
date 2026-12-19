@@ -1203,6 +1203,19 @@ def load_tokens(platform, context):
     return tokens
 
 
+def identity_clients(platform, context):
+    """The login flow's machine users' clients and the token endpoint, as the identity config task wrote them
+    (contract identity.load_test, secret identity.secrets.load_clients), for k6's environment alone."""
+    try:
+        value = context.client("secretsmanager").get_secret_value(SecretId=platform["identity"]["secrets"]["load_clients"])["SecretString"]
+    except Exception as error:  # noqa: BLE001 - no clients yet: the identity config task has not run since they were declared
+        raise Unfinished(f"the load clients are not written yet ({type(error).__name__}; infra/aws identity-config.tf)") from None
+    clients = json.loads(value)
+    if not clients.get("clients"):
+        raise Unfinished("the load clients' secret holds no client")
+    return value
+
+
 def load_test(args, context):
     load = json.loads(LOAD_CONTRACT.read_text(encoding="utf-8"))
     platform = context.contract
@@ -1233,6 +1246,8 @@ def load_test(args, context):
         # The catalog flow reads as the check task's reader principal (catalog_token); the token goes to k6 alone.
         uri, warehouse, token = catalog_token(context)
         environment |= {"CATALOG_URI": uri, "CATALOG_WAREHOUSE": warehouse, "CATALOG_TOKEN": token}
+    if load["scenarios"][name]["flow"] == "identity_login":
+        environment["IDENTITY_LOAD"] = identity_clients(platform, context)
     with tempfile.TemporaryDirectory() as directory:
         summary = pathlib.Path(directory) / "summary.json"
         # Every sample as k6 takes it (its csv output, gzipped by the file's name), so an instance stopped part way
