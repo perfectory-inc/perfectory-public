@@ -112,8 +112,8 @@ run "a_provider_is_made_once_its_client_is_put" {
     error_message = "a provider is made once both halves of its client are put, and no other"
   }
   assert {
-    condition     = zitadel_org_idp_google.member["google"].auto_linking == "AUTO_LINKING_OPTION_EMAIL" && zitadel_org_idp_google.member["google"].is_auto_creation
-    error_message = "Google links an account by its verified address and makes a user on the first sign-in"
+    condition     = zitadel_org_idp_google.member["google"].auto_linking == "AUTO_LINKING_OPTION_UNSPECIFIED" && zitadel_org_idp_google.member["google"].is_auto_creation
+    error_message = "Google makes a user on the first sign-in and links no account by its address"
   }
   assert {
     condition     = zitadel_login_policy.members.allow_register && zitadel_login_policy.members.allow_external_idp && !zitadel_login_policy.staff.allow_register && !zitadel_login_policy.staff.allow_external_idp

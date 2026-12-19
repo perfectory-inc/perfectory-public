@@ -17,8 +17,8 @@
       "kind": "google",
       "name": "Google",
       "scopes": ["openid", "profile", "email"],
-      "auto_linking": "AUTO_LINKING_OPTION_EMAIL",
-      "auto_linking_reason": "Google reports the address as verified: a member who signs in with Google whose address an account already holds is asked to link the two."
+      "auto_linking": "AUTO_LINKING_OPTION_UNSPECIFIED",
+      "auto_linking_reason": "Off even though Google verifies its address: self-registration is open, so an e-mail account someone made in a victim's name before verifying it would gain the victim's Google login once linked (pre-account takeover). Turn it on only after checking that Zitadel links to an account whose address is verified. The same person's accounts are joined by the identity-verification (CI) path."
     },
     {
       "key": "kakao",
