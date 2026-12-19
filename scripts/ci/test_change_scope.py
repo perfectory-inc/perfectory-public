@@ -69,6 +69,7 @@ class Fixture:
             "scripts/ci/apt-install.sh": "",
             "scripts/ci/example-setup.sh": "",
             "docs/guide.md": "",
+            "tools/areas.contract.json": json.dumps({"areas": [{"dir": "platforms/example"}]}),
             "platforms/other/src/lib.rs": "",
             ".github/workflows/guard.yml": ON_BLOCK + "jobs:\n  guard:\n    runs-on: ubuntu-24.04\n",
         }
@@ -133,6 +134,12 @@ class GlobTest(unittest.TestCase):
 
 
 class DecideTest(unittest.TestCase):
+    def test_an_area_no_workflow_watches_or_owns_is_refused(self) -> None:
+        fixture = Fixture(self)
+        self.assertEqual(fixture.errors(), [])
+        fixture.files["tools/areas.contract.json"] = json.dumps({"areas": [{"dir": "platforms/example"}, {"dir": "platforms/other"}]})
+        self.assertEqual(fixture.errors(), ["no workflow watches or owns area platforms/other/**"])
+
     def test_a_declared_crate_read_must_name_a_file_or_directory(self) -> None:
         fixture = Fixture(self)
         fixture.contract["crates"]["reads"] = {"$comment": "why", "kernel": ["platforms/example/src"]}
