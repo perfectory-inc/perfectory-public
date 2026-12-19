@@ -496,8 +496,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertNotRegex(text.lower(), r"mutation|subscription")
         self.assertEqual(prod_check.LAUNCH_MUTATION.lower().count("mutation"), 1)
 
-    def train(self, args, going=(), answer=None, approved=True):
+    def train(self, args, going=(), answer=None, approved=True, open_=(), parent=None):
         sent = []
+        training = [{"path": path} for path in prod_check.matching.ASSETS]
         platform = json.loads(json.dumps(CONTRACT))
         if approved:
             platform["checks"]["launch"]["training"] = {"max_cost_usd": 9, "approved": "owner: the January training"}
@@ -507,6 +508,13 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             sent.append(payload)
             if payload["query"] == prod_check.RUNS_QUERY:
                 return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(going)}}}).encode())
+            if payload["query"] == prod_check.TRAINING_QUERIES["open"][1]:
+                return Answer(json.dumps({"data": {"partitionBackfillsOrError": {
+                    "__typename": "PartitionBackfills", "results": list(open_)}}}).encode())
+            if payload["query"] == prod_check.TRAINING_QUERIES["one"][1]:
+                return Answer(json.dumps({"data": {"partitionBackfillOrError": parent or {
+                    "__typename": "PartitionBackfill", "id": payload["variables"]["id"], "status": "COMPLETED_FAILED",
+                    "assetSelection": training}}}).encode())
             field = next(field for field, text in prod_check.TRAINING_MUTATIONS.values() if text == payload["query"])
             return Answer(json.dumps({"data": {field: answer or {"__typename": "LaunchBackfillSuccess",
                                                                  "backfillId": "abcdefgh"}}}).encode())
@@ -517,7 +525,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_launch_training_backfills_the_three_assets_every_sido_with_the_matching_runs_tags(self):
         code, lines, sent, platform = self.train({"reason": "January national training"})
         self.assertEqual(code, 0)
-        runs, launch = sent
+        runs, _, launch = sent
         self.assertEqual(runs["variables"]["filter"]["tags"],
                          [{"key": prod_check.collect_lane.KIND_TAG, "value": prod_check.matching.KIND}])
         self.assertEqual(launch["query"], prod_check.TRAINING_MUTATIONS["launch"][1])
@@ -541,6 +549,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(lines[0]["retry_of"], "abcdefgh")
         for bad in ("ABCDEFGH", "abc", 7):
             self.assertEqual(self.train({"reason": "x", "retry": bad})[0], prod_check.REFUSED, bad)
+        # Another backfill, or none, takes no training role and size: refused before any mutation.
+        mutations = {text for _, text in prod_check.TRAINING_MUTATIONS.values()}
+        for parent in ({"__typename": "PartitionBackfill", "id": "abcdefgh", "status": "COMPLETED_FAILED",
+                        "assetSelection": [{"path": ["collect", "other"]}]},
+                       {"__typename": "BackfillNotFoundError", "message": "no"}):
+            code, _, sent, _ = self.train({"reason": "x", "retry": "abcdefgh"}, parent=parent)
+            self.assertEqual(code, prod_check.REFUSED, parent)
+            self.assertFalse(mutations & {payload["query"] for payload in sent})
 
     def test_launch_training_refuses_without_an_approval_beside_a_training_run_and_a_failed_launch(self):
         mutations = {text for _, text in prod_check.TRAINING_MUTATIONS.values()}
@@ -549,6 +565,16 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _, sent, _ = self.train({"reason": "x"}, going=[{"runId": "r1", "status": "STARTED"}])
         self.assertEqual(code, prod_check.REFUSED)
         self.assertFalse(mutations & {payload["query"] for payload in sent})
+        # A training backfill still requested (its runs maybe not launched yet) is going too; another is not.
+        requested = {"id": "qwertyui", "status": "REQUESTED",
+                     "assetSelection": [{"path": path} for path in prod_check.matching.ASSETS]}
+        code, _, sent, _ = self.train({"reason": "x"}, open_=[requested])
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertFalse(mutations & {payload["query"] for payload in sent})
+        self.assertEqual(self.train({"reason": "x"}, open_=[{**requested, "assetSelection": [{"path": ["other"]}]}])[0], 0)
+        self.assertEqual(sent[1]["variables"], {"filters": {"statuses": prod_check.OPEN_BACKFILL}})
+        for text in (text for _, text in prod_check.TRAINING_QUERIES.values()):
+            self.assertNotRegex(text.lower(), r"mutation|subscription")
         code, _, _, _ = self.train({"reason": "x"}, answer={"__typename": "PythonError", "message": "boom"})
         self.assertNotIn(code, (0, prod_check.REFUSED))
         for _, text in prod_check.TRAINING_MUTATIONS.values():

@@ -46,7 +46,8 @@ artifact, where a worker reads them with gh.
   backfill of the masked-lot training's three assets, every 시도 (matching.py: each 시도's fit, then each 시도's bands
   under the national weights, then the nation's models), with `reason`; or, with `retry` (a backfill's id), that
   backfill's failed partitions again and what waits on them (FROM_FAILURE), every 시도 done kept. Only an approved
-  training (checks.launch.training: its cost and approval) is launched, never beside a training run queued or going.
+  training (checks.launch.training: its cost and approval) is launched, never beside a training run queued or going
+  or a training backfill not done (TRAINING_QUERIES), and `retry` names only a backfill of the training's assets.
   Each run carries the matching role and size (matching.run_tags), the reason, LAUNCHED_BY, one retry (a Spot reclaim)
   and one 시도 run's most time (`dagster/max_runtime`, matching.run_max_seconds). Its mutations
   (TRAINING_MUTATIONS) are those two alone.
@@ -708,8 +709,41 @@ TRAINING_MUTATIONS = {
   }
 }"""),
 }
+# launch-training's two queries: the backfills not yet done (a requested one has maybe no run yet), and one backfill.
+TRAINING_QUERIES = {
+    "open": ("partitionBackfillsOrError", """query Open($filters: BulkActionsFilter) {
+  partitionBackfillsOrError(filters: $filters, limit: 100) {
+    __typename
+    ... on PartitionBackfills { results { id status assetSelection { path } } }
+    ... on PythonError { message }
+  }
+}"""),
+    "one": ("partitionBackfillOrError", """query One($id: String!) {
+  partitionBackfillOrError(backfillId: $id) {
+    __typename
+    ... on PartitionBackfill { id status assetSelection { path } }
+    ... on BackfillNotFoundError { message }
+    ... on PythonError { message }
+  }
+}"""),
+}
+# A backfill not done: Dagster still launches its runs, or cancels or fails them.
+OPEN_BACKFILL = ["REQUESTED", "CANCELING", "FAILING"]
 # A Dagster backfill's id (dagster._core.execution.backfill make_new_backfill_id: eight lowercase letters).
 BACKFILL_ID = re.compile(r"^[a-z]{8}$")
+
+
+def training_query(context, name, variables, url):
+    field, text = TRAINING_QUERIES[name]
+    answer = graphql(context, text, variables, url).get(field) or {}
+    if answer.get("__typename") == "PythonError" or not answer:
+        raise Unfinished(f"Dagster did not answer {field}: {answer.get('message')}")
+    return answer
+
+
+def is_training(backfill):
+    """Whether `backfill` selects the training's assets and nothing else."""
+    return sorted(each["path"] for each in backfill.get("assetSelection") or []) == sorted(matching.ASSETS)
 
 
 def launch_training(args, context):
@@ -725,6 +759,15 @@ def launch_training(args, context):
     going = runs_of(context, {"tags": [{"key": collect_lane.KIND_TAG, "value": matching.KIND}], "statuses": GOING}, 1, url)
     if going:
         raise Refused(f"a training run is already {going[0]['status']} ({going[0]['runId']})")
+    open_ = [each for each in training_query(context, "open", {"filters": {"statuses": OPEN_BACKFILL}}, url)["results"]
+             if is_training(each)]
+    if open_:
+        raise Refused(f"the training backfill {open_[0]['id']} is still {open_[0]['status']}")
+    if retry is not None:
+        # Its runs take the training's role and size: only a backfill of the training's assets is retried here.
+        parent = training_query(context, "one", {"id": retry}, url)
+        if parent.get("__typename") != "PartitionBackfill" or not is_training(parent):
+            raise Refused(f"{retry} is not a backfill of the training's assets ({parent.get('__typename')})")
     tags = {**matching.run_tags(context.contract), OPERATOR_REASON_TAG: reason.strip(),
             LAUNCHED_BY["key"]: LAUNCHED_BY["value"], "dagster/max_runtime": str(context.contract["matching"]["run_max_seconds"]),
             "dagster/max_retries": "1"}

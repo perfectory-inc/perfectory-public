@@ -110,27 +110,27 @@ def run_task(context, sido, platform, weights=None):
                       extras=extras(platform, weights), pipes_container_name=platform["matching"]["train_container"])
 
 
-def newest(instance, asset_key, codes):
+def newest(context, asset_key, codes):
     """{시도: the metadata of asset `asset_key`'s newest materialization of it}; refused when a 시도 has none."""
-    from dagster import Failure
-
     import sido_partitions
 
     found, missing = {}, []
     for code in codes:
-        event = sido_partitions.latest(instance, asset_key, code)
+        event = sido_partitions.latest(context.instance, asset_key, code)
         if event is None:
             missing.append(code)
         else:
             found[code] = {name: value.value for name, value in event.asset_materialization.metadata.items()}
     if missing:
-        raise Failure(f"{asset_key.to_user_string()} has no materialization of 시도 {', '.join(missing)}: run those first")
+        # Running again changes nothing until those 시도 run: not retried.
+        raise collect_lane.deterministic_failure(
+            context, f"{asset_key.to_user_string()} has no materialization of 시도 {', '.join(missing)}: run those first")
     return found
 
 
-def national(instance, codes, train):
+def national(context, codes, train):
     """Each dataset's national weights from every 시도's newest fit (`train`: train_masked_lots)."""
-    fits = newest(instance, fits_key(), codes).values()
+    fits = newest(context, fits_key(), codes).values()
     datasets = sorted({dataset for fit in fits for dataset in fit})
     return {dataset: train.combined([fit[dataset] for fit in fits if dataset in fit]) for dataset in datasets}
 
@@ -148,7 +148,7 @@ def trainer():
 
 
 def definitions(platform=None, task=run_task, train=None):
-    from dagster import AllPartitionMapping, AssetDep, Definitions, Failure, MaterializeResult, MetadataValue, asset
+    from dagster import AllPartitionMapping, AssetDep, Definitions, MaterializeResult, MetadataValue, asset
 
     import sido_partitions
 
@@ -168,24 +168,24 @@ def definitions(platform=None, task=run_task, train=None):
            description="Each masked-lot dataset's band counts on the partition's 시도 under the national weights, "
                        "combined from every 시도's newest fit. Launched by hand only.")
     def masked_lot_bands(context):
-        weights = national(context.instance, codes, train)
+        weights = national(context, codes, train)
         yield from task(context, context.partition_key, platform, weights).get_results()
 
     @asset(key=models_key(), group_name=KIND, deps=[AssetDep(bands_key())],
            description="Each masked-lot dataset's Splink model and its measured bands: every 시도's band counts "
                        "added, all under the weights of the newest fits. Launched by hand only.")
     def masked_lot_models(context):
-        weights = {dataset: train.digest(fixed) for dataset, fixed in national(context.instance, codes, train).items()}
-        measured = newest(context.instance, bands_key(), codes)
+        weights = {dataset: train.digest(fixed) for dataset, fixed in national(context, codes, train).items()}
+        measured = newest(context, bands_key(), codes)
         metadata = {}
         for dataset, digest in weights.items():
             taken = [each[dataset] for each in measured.values() if dataset in each]
             if not taken:
-                raise Failure(f"{dataset} has weights but no 시도 measured it")
+                raise collect_lane.deterministic_failure(context, f"{dataset} has weights but no 시도 measured it")
             stale = sorted(code for code, each in measured.items()
                            if dataset in each and each[dataset]["counts"]["weights"] != digest)
             if stale:
-                raise Failure(f"{dataset} was measured in 시도 {', '.join(stale)} under weights older than the newest "
+                raise collect_lane.deterministic_failure(context, f"{dataset} was measured in 시도 {', '.join(stale)} under weights older than the newest "
                               "fits: run those 시도's bands again")
             metadata[dataset] = MetadataValue.json({"model": taken[0]["model"], "measured": train.summed(
                 dataset, [each["counts"] for each in taken], bar)})
