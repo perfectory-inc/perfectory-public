@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lotTarget, type NameHit, nameTarget, placeTarget } from "@/lib/search/data-api";
 
-// Synthetic values only (public repository): PNU range 99999, coordinates in [127.123, 127.124) x [36.123, 36.124).
+// Synthetic values only (public repository): the reserved PNU and coordinate namespaces.
 const PNU = "9999910100100010000";
 const COMPLEX_ID = "5f0c8a9e-1b2c-5d3e-8f4a-0b1c2d3e4f50";
 const hit = (over: Partial<NameHit>): NameHit => ({
