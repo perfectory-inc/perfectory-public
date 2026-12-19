@@ -53,7 +53,7 @@ did not materialize (every collector's freshness, definitions.freshness_policy),
 
 from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 SERVED_CURRENT = "served_current"
 BASE_PINS_HELD = "base_pins_held"

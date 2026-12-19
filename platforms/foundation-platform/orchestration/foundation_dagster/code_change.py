@@ -11,7 +11,7 @@ the owner's January list (prod_check code-changed-lanes).
 
 Dagster-free: the default CI runner's tests (test_aws_*) import it."""
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 REBUILD_ENV = collect_lane.env_name("REBUILD_CODE_VERSION")
 NOT_REBUILT = "not_rebuilt"

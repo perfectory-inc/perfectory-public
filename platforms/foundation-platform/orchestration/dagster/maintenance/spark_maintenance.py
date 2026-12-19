@@ -1,6 +1,6 @@
 """Iceberg's own maintenance procedures on tables of the Lakekeeper catalog (root ADR-0632): the maintenance Spark
 task's program, started by the AWS code location's maintenance assets through Dagster Pipes
-(orchestration/dagster/aws/maintenance.py), against the catalog `lk`.
+(orchestration/foundation_dagster/maintenance.py), against the catalog `lk`.
 
 The run's plan comes as the Pipes session's extras: the tables, the steps in the contract's order and each step's
 values. The catalog's client comes from the task's environment, which the task's execution role fills from the

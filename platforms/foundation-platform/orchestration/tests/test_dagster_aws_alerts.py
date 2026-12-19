@@ -1,7 +1,7 @@
 """An incident of a lane, an asset that went stale and a failed check reach the alarm topic as names and ids only (root
 ADR-0616 §6), one per lane per incident and one line when it is over (W134, coordinator 2026-12-10).
 
-orchestration/dagster/aws/alerts.py against a real Dagster instance (in memory): jobs and assets that fail and succeed
+orchestration/foundation_dagster/alerts.py against a real Dagster instance (in memory): jobs and assets that fail and succeed
 under a lane's tag, freshness state changes, a check that fails, a load left behind its inputs (Dagster's clock frozen
 at the hours that matter) and a sensor whose stored state a hand set. The topic is stood in for; what would be published
 is read back. The message is AWS Chatbot's custom notification and carries no error text: the runs' failures here say
@@ -13,11 +13,10 @@ import importlib.util
 import json
 import os
 import pathlib
-import sys
 import unittest
 from unittest import mock
 
-AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
+AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
 
 try:
     import dagster  # noqa: F401
@@ -41,7 +40,6 @@ class Topic:
 class AlarmsCarryNamesOnly(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        sys.path.insert(0, str(AWS))
         spec = importlib.util.spec_from_file_location("aws_alerts", AWS / "alerts.py")
         cls.alerts = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.alerts)

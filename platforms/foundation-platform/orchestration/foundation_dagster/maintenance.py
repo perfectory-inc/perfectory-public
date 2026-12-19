@@ -17,7 +17,7 @@
 
 import json
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 MAINTENANCE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-maintenance.contract.json"
 ENGINE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-engine.contract.json"
@@ -167,7 +167,7 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark, materi
     (`materialized_by`): the table's own, or the slices of a lane cut into slices, whose keys are not its tables'."""
     from dagster import (AssetSpec, AutomationCondition, AutomationConditionSensorDefinition, Definitions, Failure, multi_asset)
 
-    import instigators
+    from foundation_dagster import instigators
 
     platform = platform or collect_lane.contract()
     maintenance = maintenance or contract()

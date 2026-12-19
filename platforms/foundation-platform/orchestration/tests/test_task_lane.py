@@ -1,4 +1,4 @@
-"""The files of a lane that run in an ECS task of their own (orchestration/dagster/aws/task_lane.py; root ADR-0170,
+"""The files of a lane that run in an ECS task of their own (orchestration/foundation_dagster/task_lane.py; root ADR-0170,
 2026-12-03 W123h note), and the one architecture exception they carry.
 
 Every AWS task and run is Graviton (root ADR-0619 section 7): the release builds the AWS images for linux/arm64 only
@@ -22,10 +22,9 @@ import zlib
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 
-import collect_lane  # noqa: E402
-import task_lane  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import task_lane  # noqa: E402
 import aws_stack  # noqa: E402
 
 CONTRACT = collect_lane.contract()
@@ -55,7 +54,7 @@ class OnlyTheNamedLaneLeavesGraviton(unittest.TestCase):
                     self.assertEqual(value, '"ARM64"')
 
     def test_the_runs_and_the_vendor_function_are_arm64(self):
-        launcher = (DAGSTER / "aws" / "dagster.yaml").read_text(encoding="utf-8")
+        launcher = (DAGSTER / "dagster.yaml").read_text(encoding="utf-8")
         self.assertRegex(launcher, r"cpuArchitecture: ARM64")
         self.assertIn('architectures    = ["arm64"]', (PLATFORM / "infra" / "aws" / "collect.tf").read_text(encoding="utf-8"))
 

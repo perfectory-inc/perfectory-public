@@ -26,10 +26,10 @@ import json
 
 from dagster import DagsterRunStatus, RunRequest, RunsFilter, SkipReason, sensor
 
-import collect_lane
-import instigators
-import january_preview
-import sido_partitions
+from foundation_dagster import collect_lane
+from foundation_dagster import instigators
+from foundation_dagster import january_preview
+from foundation_dagster import sido_partitions
 
 SENSOR = "approved_rebuilds"
 PLAN_TAG = "perfectory-platform/approved-rebuild"

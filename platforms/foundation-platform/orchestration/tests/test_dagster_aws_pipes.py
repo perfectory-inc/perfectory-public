@@ -21,7 +21,7 @@ try:
 except ImportError:  # pragma: no cover - CI installs it
     dagster = None
 
-AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
+AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
 
 
 def collectors():
@@ -234,7 +234,7 @@ class UnderPipes(unittest.TestCase):
         from dagster._core.execution.retries import auto_reexecution_should_retry_run
         from dagster._core.test_utils import instance_for_test
 
-        settings = yaml.safe_load((AWS / "dagster.yaml").read_text(encoding="utf-8"))["run_retries"]
+        settings = yaml.safe_load((AWS.parent / "dagster" / "dagster.yaml").read_text(encoding="utf-8"))["run_retries"]
         self.assertTrue(settings["enabled"] and settings["retry_on_asset_or_op_failure"])
         _, collect_lane = collectors().load()
         platform = collect_lane.contract()

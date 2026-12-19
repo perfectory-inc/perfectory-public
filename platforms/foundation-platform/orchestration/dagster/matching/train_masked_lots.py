@@ -18,7 +18,7 @@ A band is measured when its two truths agree (their Wilson intervals overlap) or
 precision_bar at their Wilson low; its precision is then the truth's of the lower low, else it is unmeasured
 (`band_of`, root ADR-0662 addendum: one rule, every dataset).
 
-The nation is trained a 시도 at a time, in two passes, each 시도 its own task (orchestration/dagster/aws/matching.py):
+The nation is trained a 시도 at a time, in two passes, each 시도 its own task (orchestration/foundation_dagster/matching.py):
 - `fit`: Splink fits the 시도's m and u (`fit`); a dataset's national m and u are the 시도's, each weighted by what it
   was fitted on (`combined`: a comparison's m by its labels, u by the random pairs the 시도's deals and candidates make,
   so the national u is the chance of a level in a random pair of one 시도);

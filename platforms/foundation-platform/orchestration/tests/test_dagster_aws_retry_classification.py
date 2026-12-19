@@ -18,9 +18,8 @@ except ImportError:  # pragma: no cover - the CI image has it
     dagster = None
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-AWS = PLATFORM / "orchestration" / "dagster" / "aws"
+AWS = PLATFORM / "orchestration" / "foundation_dagster"
 sys.path.insert(0, str(PLATFORM / "orchestration" / "tests"))
-sys.path.insert(0, str(AWS))
 
 
 class EveryFailureSaysWhetherARetryHelps(unittest.TestCase):

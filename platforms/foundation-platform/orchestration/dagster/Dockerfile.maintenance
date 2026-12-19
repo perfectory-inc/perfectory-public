@@ -1,5 +1,5 @@
 # The maintenance Spark task (root ADR-0632): the AWS code location's maintenance assets start it as one ECS task per run
-# through Dagster Pipes (orchestration/dagster/aws/maintenance.py). The stock Spark image of the version contract
+# through Dagster Pipes (orchestration/foundation_dagster/maintenance.py). The stock Spark image of the version contract
 # (tools/technology-versions.contract.json, the data host's Spark), Iceberg's own Spark runtime and AWS bundle from Maven
 # Central at the version lakehouse-maintenance.contract.json aws.iceberg_version names (BuildKit checks each jar against
 # its digest before the layer exists), Dagster Pipes' external half, and the procedure script. No Dagster and no code

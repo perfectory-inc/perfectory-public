@@ -3,7 +3,7 @@
 //!
 //! A lane's code version is its asset's Dagster code version (the digest of the texts the lane
 //! derives rows with). While the lane's tables have not settled under it, Dagster gives each run of
-//! the lane that version as [`REBUILD_ENV`] (`orchestration/dagster/aws/code_change.py`). The
+//! the lane that version as [`REBUILD_ENV`] (`orchestration/foundation_dagster/code_change.py`). The
 //! contract every command keeps, through the one decision of this module that fits it:
 //!
 //! - [`owed`]: a load of inputs it records (Bronze objects) owes, besides what is new, each input

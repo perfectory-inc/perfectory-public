@@ -2,7 +2,7 @@
 # Manager secret: a standard parameter is free where a secret is 0.40 USD a month, and none of these rotates (Cognito
 # keeps a client's secret for the client's life). Per principal, its client id (String) and secret (SecureString); the
 # catalog's address once for all (String). ECS injects a parameter whole (it has no JSON key, as a secret has), and a
-# lane reads its six in one GetParameters (orchestration/dagster/aws/collect_lane.py catalog_client). The names are
+# lane reads its six in one GetParameters (orchestration/foundation_dagster/collect_lane.py catalog_client). The names are
 # /<catalog>/principal/<principal>/<field> and /<catalog>/catalog/<field>; the platform stack (infra/aws collect.tf,
 # maintenance.tf) and the lane code name them the same way.
 #

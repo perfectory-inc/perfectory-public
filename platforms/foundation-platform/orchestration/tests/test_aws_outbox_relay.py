@@ -1,5 +1,5 @@
 """The catalog outbox is delivered on AWS by an asset downstream of the collectors (root ADR-0636;
-orchestration/dagster/aws/outbox.py, infra/aws/outbox.tf).
+orchestration/foundation_dagster/outbox.py, infra/aws/outbox.tf).
 
 What failing this prevents (root ADR-0001): the AWS lanes' Bronze writes add orphan_candidate.displaced rows to RDS's
 catalog.outbox_event, and on 2026-12-02 nothing there delivered them; and a relay that writes objects beside the tile
@@ -12,7 +12,6 @@ import json
 import os
 import pathlib
 import stat
-import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -23,12 +22,10 @@ except ImportError:  # pragma: no cover - CI installs it
     dagster = None
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
-AWS = PLATFORM / "orchestration" / "dagster" / "aws"
-sys.path.insert(0, str(AWS))
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+AWS = PLATFORM / "orchestration" / "foundation_dagster"
 import aws_stack  # noqa: E402
-import collect_lane  # noqa: E402
-import outbox  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import outbox  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 COLLECTORS = [["collect", "synthetic_collector_a"], ["collect", "synthetic_collector_b"]]

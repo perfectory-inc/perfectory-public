@@ -13,7 +13,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from collect_lane import RunFailed
+from foundation_dagster.collect_lane import RunFailed
 
 SUBJECT = re.compile(r"^[0-9]+$")
 # The event Zitadel writes on the user when a password check succeeds (the Login V2 sign-in's password step).

@@ -32,7 +32,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs",
-        "platforms/foundation-platform/orchestration/dagster/aws/alerts.py"
+        "platforms/foundation-platform/orchestration/foundation_dagster/alerts.py"
       ],
       "surface_kind": "alert"
     }

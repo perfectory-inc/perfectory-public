@@ -76,7 +76,7 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/tile_assets.rs",
-        "platforms/foundation-platform/orchestration/dagster/aws/tile_lane.py"
+        "platforms/foundation-platform/orchestration/foundation_dagster/tile_lane.py"
       ],
       "description": "AWS 타일 레인 parcel_tile_bake(루트 ADR-0618 §2 의 자산 넷)가 접두(시도)마다 머리의 그 시도를 읽어 굽고, 시도마다 머리의 상태(행 수·digest 합)를 입력 버전으로 본다(§10). 레인이 멈춰 있는 동안(다각형 편집 접기 전환 전)은 아무도 읽지 않는다."
     }

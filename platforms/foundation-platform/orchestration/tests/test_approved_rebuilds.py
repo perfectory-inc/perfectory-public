@@ -1,21 +1,17 @@
-"""The owner's approved rebuilds (orchestration/dagster/aws/approved_rebuilds.py, coordinator 2026-12-19): each lane of
+"""The owner's approved rebuilds (orchestration/foundation_dagster/approved_rebuilds.py, coordinator 2026-12-19): each lane of
 the plan is asked for once, after the lanes of the plan it reads, so the runs are the lanes (and a lane cut into 시도,
 its 시도)."""
 
 from __future__ import annotations
 
-import pathlib
-import sys
 import unittest
 from types import SimpleNamespace
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"))
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_dagster_aws_collectors as collectors  # noqa: E402
 
 dagster = collectors.dagster
 try:
-    import approved_rebuilds
+    from foundation_dagster import approved_rebuilds
 except ImportError:  # pragma: no cover - CI installs Dagster
     approved_rebuilds = None
 

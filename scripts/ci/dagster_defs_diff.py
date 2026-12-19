@@ -12,8 +12,10 @@ overhaul, coordinator 2026-12-18): any difference fails it, so a moved file that
 sensor or a schedule, or moves a lane's code version, is caught before it lands (`DEFS_SAME=1` in the verify script).
 """
 
+import importlib
 import json
 import sys
+import tomllib
 
 # Of each kind, the field naming a definition and the fields whose change is shown.
 KINDS = {
@@ -30,9 +32,11 @@ SHOWN = 30
 
 
 def listing(dagster_dir):
-    """{code_versions, default_status} of the location in `dagster_dir` (dg.toml's code location, aws.definitions)."""
+    """{code_versions, default_status} of the location in `dagster_dir`: dg.toml's code location module."""
+    with open(f"{dagster_dir}/dg.toml", "rb") as file:
+        target = tomllib.load(file)["project"]["code_location_target_module"]
     sys.path.insert(0, dagster_dir)
-    from aws.definitions import defs
+    defs = importlib.import_module(target).defs
 
     repository = defs.get_repository_def()
     graph = repository.asset_graph

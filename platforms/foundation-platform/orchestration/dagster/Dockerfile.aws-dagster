@@ -19,8 +19,8 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
     && mkdir -p /opt/dagster/home \
     && chown dagster:dagster /opt/dagster/home
 
-COPY orchestration/dagster/aws/dagster.yaml /opt/dagster/home/dagster.yaml
-COPY orchestration/dagster/aws/workspace.yaml /opt/dagster/workspace.yaml
+COPY orchestration/dagster/dagster.yaml /opt/dagster/home/dagster.yaml
+COPY orchestration/dagster/workspace.yaml /opt/dagster/workspace.yaml
 
 USER dagster
 WORKDIR /opt/dagster

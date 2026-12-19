@@ -1,4 +1,4 @@
-"""Each lane's code version from the Rust it runs (root ADR-0653, orchestration/dagster/aws/code_versions.py)."""
+"""Each lane's code version from the Rust it runs (root ADR-0653, orchestration/foundation_dagster/code_versions.py)."""
 
 import json
 import pathlib
@@ -9,10 +9,9 @@ import textwrap
 import unittest
 from unittest import mock
 
-AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
-sys.path.insert(0, str(AWS))
+AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
 
-import code_versions  # noqa: E402
+from foundation_dagster import code_versions  # noqa: E402
 
 PLATFORM = code_versions.PLATFORM_ROOT
 LANES = code_versions.lanes(PLATFORM)
@@ -94,7 +93,7 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         self.assertNotEqual(self.version(shared="platform/shared", table={"column": "legal_dong_code"}), base)
 
     def test_moving_a_lane_s_own_file_moves_no_version(self):
-        import job_code_version
+        from foundation_dagster import job_code_version
 
         def version(folder, column="pnu"):
             with tempfile.TemporaryDirectory() as directory:
@@ -109,7 +108,7 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
     def test_a_part_of_a_merged_contract_counts_as_the_file_it_was(self):
         # Merging each dataset's contracts into one file (the layout overhaul's step 3): the old file kept whole under
         # its own name, a pointer to it gives the old file's version, its row-neutral fields found by that name.
-        import job_code_version
+        from foundation_dagster import job_code_version
 
         old = {"column": "pnu", "gate": 3}
         rebuild = json.dumps({"code_version": {"row_neutral": {"fields": {"rules.json": {"gate": ""}}}}})
@@ -264,8 +263,7 @@ class TheImageBakesTheVersions(unittest.TestCase):
         # collect_lane.contract() gives it, with its job's started_by, its command's env_prefix and its generated R2
         # prefixes (SSOT 35). 2026-12-18: the prefixes moved out of the contract and no lane of the code location loaded
         # after the deploy, which no check before it saw.
-        sys.path.insert(0, str(AWS))
-        import collect_lane
+        from foundation_dagster import collect_lane
 
         baked = {code_versions.spec_key(lane) for lane in LANES.values()}
         for name, lane in collect_lane.contract()["collect"]["lanes"].items():
@@ -273,7 +271,7 @@ class TheImageBakesTheVersions(unittest.TestCase):
 
     def test_the_dockerfile_bakes_it_where_code_versions_reads_it(self):
         dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
-        self.assertIn("code_versions.py --write /code-versions.json", dockerfile)
+        self.assertIn("-m foundation_dagster.code_versions --write /code-versions.json", dockerfile)
         # The baking stage copies only what the versions read, so a change elsewhere reuses the image: every file a
         # lane's version reads is under one of its sources.
         stage = dockerfile.split(" AS code-versions", 1)[1].split("\nFROM ", 1)[0]

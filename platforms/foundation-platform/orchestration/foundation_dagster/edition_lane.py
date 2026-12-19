@@ -24,8 +24,8 @@ from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter
 
 from dagster._core.definitions.data_version import CODE_VERSION_TAG
 
-import collect_lane
-import instigators
+from foundation_dagster import collect_lane
+from foundation_dagster import instigators
 
 EDITIONS, EXPORTS = "editions", "exports"
 # The metadata an export's materialization records: the rows it converted (None: a handoff was already there), its

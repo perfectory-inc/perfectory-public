@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - CI installs it
     dagster = None
 
-AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
+AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -66,9 +66,7 @@ def load(contract=None, step_retry=ONE_ATTEMPT):
     """aws/definitions.py loaded afresh; `contract` the AWS
     contract (by default the real one with every lane's pause cleared), and `step_retry` its lanes' one step retry
     (collect.step_retry; by default one attempt, so a failing run here waits no minutes)."""
-    sys.path.insert(0, str(AWS))
-    sys.path.insert(0, str(AWS.parent))
-    import collect_lane
+    from foundation_dagster import collect_lane
 
     real = collect_lane.contract
 
@@ -275,8 +273,7 @@ class Committed:
 def ran(word, state_read=None, state_written=None, committed=(), snapshot="7"):
     """What collect_lane.collect returns for a run whose command reported `word` and committed `committed` (tables)
     at `snapshot`, and no other Pipes message the step yields."""
-    sys.path.insert(0, str(AWS))
-    import collect_lane
+    from foundation_dagster import collect_lane
 
     return {"outcome": word, "state_read": state_read, "state_written": state_written, "seconds": 1.0,
             "report": collect_lane.Report(outcome=word, record=Committed(committed, snapshot) if committed else None)}
@@ -834,8 +831,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
 
     def test_every_rule_of_every_switched_table_is_a_blocking_check(self):
         module, collect_lane = load()
-        sys.path.insert(0, str(AWS.parent))
-        import contract_rules
+        from foundation_dagster import contract_rules
 
         rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
         declaration = collect_lane.lakekeeper_declaration()
@@ -855,8 +851,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         """`verdict(table)`: (passed, severity, findings) of each rule of the table, as contract_checks reports every
         rule of each table it judges."""
         module, collect_lane = load()
-        sys.path.insert(0, str(AWS.parent))
-        import contract_rules
+        from foundation_dagster import contract_rules
 
         rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
         region = collect_lane.region_rule_here(collect_lane.lakekeeper_declaration())
@@ -1322,18 +1317,18 @@ INSTANCE_ENVIRONMENT = {name: "synthetic" for name in (
 
 
 def aws_concurrency():
-    """The `concurrency` section of aws/dagster.yaml, as Dagster loads it (2026-11-23: a section the host's Dagster
+    """The `concurrency` section of dagster/dagster.yaml, as Dagster loads it (2026-11-23: a section the host's Dagster
     refused restarted its daemon in a loop; a test that reads the file as text would not have seen it)."""
     from dagster._core.instance.config import dagster_instance_config
 
     with mock.patch.dict(os.environ, INSTANCE_ENVIRONMENT):
-        config, _ = dagster_instance_config(str(AWS), config_filename="dagster.yaml")
+        config, _ = dagster_instance_config(str(AWS.parent / "dagster"), config_filename="dagster.yaml")
     return config["concurrency"]
 
 
 def dequeued(in_progress, queued, seen=True):
     """The labels of the queued runs Dagster's own dequeue (QueuedRunCoordinatorDaemon._get_runs_to_dequeue) starts,
-    under aws/dagster.yaml's concurrency, with the runs `in_progress` started. A run is (label, lane, how): how is
+    under dagster/dagster.yaml's concurrency, with the runs `in_progress` started. A run is (label, lane, how): how is
     "sensor" (the implicit asset job on the lane's assets, as the automation sensor, a backfill or the asset graph
     starts it), "files" (that job on the lane's files, as their automation starts it) or "job" (the lane's job, the
     attended start). `seen`: Dagster has seen a run of every lane before, so

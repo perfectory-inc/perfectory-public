@@ -22,7 +22,7 @@ from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, Asset
 from pydantic import Field
 from dagster._core.storage.tags import PARTITION_NAME_TAG
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 # The command whose builds commit a 시도 at a time, and the blocking check that each 시도 a build found is a partition.
 VERSIONS_COMMAND = "run-gold-versions"

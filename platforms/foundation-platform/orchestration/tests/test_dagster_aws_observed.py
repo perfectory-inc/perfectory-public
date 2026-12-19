@@ -1,4 +1,4 @@
-"""Observed sources (orchestration/dagster/aws/observed.py, W135, coordinator 2026-12-09).
+"""Observed sources (orchestration/foundation_dagster/observed.py, W135, coordinator 2026-12-09).
 
 A store outside the catalog that a load reads is an asset `observed/<name>` whose data version its sensor records when
 the store's head moved; the map-edit ledger lane depends on the gateway's store and starts on that change, never on a
@@ -19,7 +19,6 @@ except ImportError:  # pragma: no cover - the CI image has it
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "tests"))
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 
 CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 ENTRY = CONTRACT["collect"]["observed_sources"]["map_edit_store"]
@@ -40,7 +39,7 @@ class Secrets:
 class TheStoreIsObservedByItsHead(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import observed
+        from foundation_dagster import observed
 
         cls.observed = observed
 

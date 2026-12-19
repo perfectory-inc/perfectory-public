@@ -1,5 +1,5 @@
 """A serving run that left the service behind its Gold is judged by one check every lane carries
-(orchestration/dagster/aws/findings.py, W134, coordinator 2026-12-10).
+(orchestration/foundation_dagster/findings.py, W134, coordinator 2026-12-10).
 
 In process with Dagster 1.13 (skipped where Dagster is not installed): an asset carrying the check reports, run after
 run, the `findings` its command would put in its outcome's summary; what the check judged is read back.
@@ -15,10 +15,9 @@ Snapshots here are made up.
 
 import importlib.util
 import pathlib
-import sys
 import unittest
 
-AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
+AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
 
 try:
     import dagster
@@ -30,7 +29,6 @@ except ImportError:  # pragma: no cover - the default runner has no Dagster
 class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        sys.path.insert(0, str(AWS))
         spec = importlib.util.spec_from_file_location("aws_findings", AWS / "findings.py")
         cls.findings = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.findings)

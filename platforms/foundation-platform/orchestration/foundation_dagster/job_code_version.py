@@ -21,7 +21,7 @@ import os
 import pathlib
 import tomllib
 
-PLATFORM = pathlib.Path(__file__).resolve().parents[3]
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 # The files of the tree a lane file may import (beside it) and the contracts it reads.
 FOLLOWED = (".sh", ".py", ".json", ".jsonc", ".sql", ".toml", ".yml", ".yaml", ".mjs", ".js", ".ts", ".service")
 # Not followed: generated or vendored trees, and what no run reads.

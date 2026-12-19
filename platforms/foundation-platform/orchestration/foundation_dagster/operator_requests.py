@@ -24,7 +24,7 @@ import os
 
 from dagster import RunRequest, SensorEvaluationContext, SkipReason, sensor
 
-import instigators
+from foundation_dagster import instigators
 
 SENSOR = "operator_run_now"
 REQUEST_TAG = "foundation/operator_request"

@@ -121,7 +121,7 @@ resource "aws_db_subnet_group" "platform" {
   subnet_ids = [for subnet in aws_subnet.private : subnet.id]
 }
 
-# max_connections is set (root ADR-0630 §5), so the run queue's limit (orchestration/dagster/aws/dagster.yaml) and the
+# max_connections is set (root ADR-0630 §5), so the run queue's limit (orchestration/dagster/dagster.yaml) and the
 # connections alarm below are numbers of the contract's, not of RDS's memory formula. Static: it takes effect when
 # the instance restarts, which a change of its class does.
 resource "aws_db_parameter_group" "platform" {

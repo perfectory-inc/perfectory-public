@@ -23,7 +23,7 @@ failed partitions); every 시도 done stays done, its result in its materializat
 
 import json
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 RT_CONTRACT = collect_lane.PLATFORM_ROOT / "datasets/sources/rt-molit/rt-molit-real-transaction.contract.json"
 KIND = "matching"
@@ -112,7 +112,7 @@ def run_task(context, sido, platform, weights=None):
 
 def newest(context, asset_key, codes):
     """{시도: the metadata of asset `asset_key`'s newest materialization of it}; refused when a 시도 has none."""
-    import sido_partitions
+    from foundation_dagster import sido_partitions
 
     found, missing = {}, []
     for code in codes:
@@ -150,7 +150,7 @@ def trainer():
 def definitions(platform=None, task=run_task, train=None):
     from dagster import AllPartitionMapping, AssetDep, Definitions, MaterializeResult, MetadataValue, asset
 
-    import sido_partitions
+    from foundation_dagster import sido_partitions
 
     platform = platform or collect_lane.contract()
     train = train or trainer()

@@ -5,14 +5,12 @@ import base64
 import io
 import json
 import pathlib
-import sys
 import unittest
 from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import catalog_tokens  # noqa: E402
-import collect_lane  # noqa: E402
+from foundation_dagster import catalog_tokens  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 
 URI, CLIENT, SECRET, SCOPE = "https://issuer.invalid/oauth2/token", "lane-client", "not-a-secret", "lakekeeper-prod/catalog"
 KEY = f"{URI}\n{CLIENT}\n{SCOPE}"

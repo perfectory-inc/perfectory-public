@@ -18,7 +18,7 @@ from dagster import (AssetKey, AssetObservation, DataVersion, DefaultSensorStatu
                      observable_source_asset, sensor)
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 # The gateway's answer, at most (a head is one small object).
 READ_TIMEOUT_SECONDS = 20

@@ -1,6 +1,6 @@
 //! One-off, run again at will before launch (root ADR-0664 §7; one-off: 옛 공짱 회원 이전 완료): the
 //! old Gongzzang's member tables, from the copy of its database restored for this run alone
-//! (`collect.lanes.gongzzang_member_import.restored_database`, orchestration/dagster/aws/restored_database.py),
+//! (`collect.lanes.gongzzang_member_import.restored_database`, orchestration/foundation_dagster/restored_database.py),
 //! whose address the run gives as `<env prefix>_SOURCE_DATABASE_URL`.
 //!
 //! This first part reads no row. The old service is not this repository's, so its schema is learnt

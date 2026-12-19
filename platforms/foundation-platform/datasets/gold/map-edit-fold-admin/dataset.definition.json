@@ -49,7 +49,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/orchestration/dagster/aws/alerts.py"
+        "platforms/foundation-platform/orchestration/foundation_dagster/alerts.py"
       ],
       "surface_kind": "alert"
     },
@@ -128,7 +128,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/orchestration/dagster/aws/alerts.py",
+        "platforms/foundation-platform/orchestration/foundation_dagster/alerts.py",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
       ],
       "description": "새로 stale 이 된 편집 수가 접기 레인의 요약 검사 newly_stale 이고, 실패하면 공용 검사 경보가 알린다."
@@ -172,7 +172,7 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/tile_assets.rs",
-        "platforms/foundation-platform/orchestration/dagster/aws/tile_lane.py"
+        "platforms/foundation-platform/orchestration/foundation_dagster/tile_lane.py"
       ],
       "description": "AWS 타일 레인 admin_tile_bake 가 머리의 현재 행 전체를 한 접두(all)로 굽고, 머리의 내용 지문을 입력 버전으로 본다(루트 ADR-0618 덧붙임 6)."
     },
