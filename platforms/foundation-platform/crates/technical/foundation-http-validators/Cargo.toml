@@ -1,0 +1,22 @@
+[package]
+name = "foundation-http-validators"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The public APIs' conditional GET (RFC 9110 validators): the edge keeps a body and asks again with its ETag.
+[dependencies]
+axum = { workspace = true }
+sha2 = { workspace = true }
+foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+anyhow = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tower = { workspace = true }

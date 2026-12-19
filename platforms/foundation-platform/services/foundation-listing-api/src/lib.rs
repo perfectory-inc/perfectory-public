@@ -215,6 +215,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/listings/queryables", get(queryables))
         .route("/v1/listings/{listing_id}", get(listing))
         .with_state(state)
+        // The edge keeps each body and asks again with its tag (foundation_http_validators).
+        .layer(axum::middleware::from_fn(
+            foundation_http_validators::validate,
+        ))
 }
 
 /// The most listings one page holds, and how many a page holds unasked.

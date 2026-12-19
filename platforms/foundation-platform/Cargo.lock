@@ -2673,6 +2673,7 @@ dependencies = [
  "axum",
  "clap",
  "duckdb",
+ "foundation-http-validators",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "meilisearch-sdk",
@@ -2698,6 +2699,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "foundation-http-validators"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "foundation-workspace-hack",
+ "sha2 0.10.9",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "foundation-identity-token"
 version = "0.1.0"
 dependencies = [
@@ -2716,6 +2729,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "foundation-http-validators",
  "foundation-publisher-core",
  "foundation-publisher-silver",
  "foundation-shared-kernel",
@@ -3199,6 +3213,7 @@ dependencies = [
  "stable_deref_trait",
  "syn 2.0.119",
  "syn 3.0.5",
+ "sync_wrapper",
  "thiserror 2.0.20",
  "time",
  "time-macros",

@@ -2,11 +2,17 @@
 // infra/identity-edge api-edge.tf: ROUTES, the route table built from the services' OpenAPI documents
 // ({ origin, pattern, methods }); ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
 // service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance. No path is written here.
+//
+// Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
+// with its ETag every time: the service answers 304 with no body while it is unchanged
+// (crates/technical/foundation-http-validators), so AWS sends headers instead of the page, and a new publish is a new
+// tag at the next request. Nothing is purged and nothing stale is served.
 
 const FORWARDED_HEADERS = ["accept", "if-none-match"];
 
-/** The answer to `request`, asking a service's hostname with `send` (fetch). */
-export async function answer(request, env, send) {
+/** The answer to `request`, asking a service's hostname with `send` (fetch), keeping GET bodies in `store` (a Cache)
+ * through `later` (ctx.waitUntil). */
+export async function answer(request, env, send, store = null, later = () => {}) {
   const url = new URL(request.url);
   const route = env.ROUTES.find((r) => new RegExp(r.pattern).test(url.pathname));
   if (!route) return problem(404, "Not Found", "No API serves this path.");
@@ -25,13 +31,20 @@ export async function answer(request, env, send) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const upstream = await send(
-    new Request(`https://${route.origin}${url.pathname}${url.search}`, {
-      method: request.method,
-      headers,
-      redirect: "manual",
-    }),
-  );
+  const target = `https://${route.origin}${url.pathname}${url.search}`;
+  const kept = request.method === "GET" && store ? await store.match(target) : undefined;
+  if (kept?.headers.get("etag")) headers.set("if-none-match", kept.headers.get("etag"));
+  const upstream = await send(new Request(target, { method: request.method, headers, redirect: "manual" }));
+  if (upstream.status === 304 && kept) return conditional(request, kept);
+  if (upstream.status === 200 && request.method === "GET" && store && upstream.headers.get("etag")) {
+    const response = new Response(upstream.body, upstream);
+    response.headers.delete("set-cookie");
+    // Kept a day; every use asks the service again first, so the day only bounds the cache's size.
+    const copy = new Response(response.clone().body, response);
+    copy.headers.set("cache-control", "max-age=86400");
+    later(store.put(target, copy));
+    return conditional(request, response);
+  }
   const response = new Response(upstream.body, upstream);
   if (upstream.status >= 300 && upstream.status < 400) {
     // Access refusing the token redirects to its login page on another host: never handed to the caller.
@@ -44,6 +57,17 @@ export async function answer(request, env, send) {
   return response;
 }
 
+/** `response`, or a bodiless 304 when the caller already holds its tag. */
+function conditional(request, response) {
+  const tag = response.headers.get("etag");
+  const held = (request.headers.get("if-none-match") ?? "").split(",").map((one) => one.trim().replace(/^W\//, ""));
+  const fresh = new Response(response.body, response);
+  fresh.headers.set("cache-control", "no-cache");
+  fresh.headers.delete("set-cookie");
+  if (tag && held.includes(tag.replace(/^W\//, ""))) return new Response(null, { status: 304, headers: fresh.headers });
+  return fresh;
+}
+
 function problem(status, title, detail) {
   return Response.json({ type: "about:blank", title, status, detail }, {
     status,
@@ -52,5 +76,5 @@ function problem(status, title, detail) {
 }
 
 export default {
-  fetch: (request, env) => answer(request, env, fetch),
+  fetch: (request, env, ctx) => answer(request, env, fetch, caches.default, (promise) => ctx.waitUntil(promise)),
 };
