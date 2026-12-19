@@ -63,6 +63,18 @@ function parseSession(data: unknown): SessionData | null {
   return data as SessionData;
 }
 
+/** 그 사람(sub)의 세션을 전부 지우고, 살아 있던 것을 돌려준다(탈퇴: 다른 기기의 세션도 끝낸다). */
+export async function takeMemberSessions(sub: string): Promise<SessionData[]> {
+  const { rows } = await getDb().query(
+    "DELETE FROM web_session WHERE data->>'sub' = $1 RETURNING data, expires_at > now() AS live",
+    [sub],
+  );
+  return rows.flatMap((row) => {
+    const session = row.live ? parseSession(row.data) : null;
+    return session ? [session] : [];
+  });
+}
+
 export async function deleteSession(sid: string): Promise<void> {
   await getDb().query("DELETE FROM web_session WHERE sid = $1", [sid]);
 }
