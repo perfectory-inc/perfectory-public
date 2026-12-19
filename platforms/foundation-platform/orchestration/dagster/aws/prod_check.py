@@ -442,21 +442,35 @@ def run_usd(size, hours, price):
     return round(hours * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
 
 
-def lane_price(context, lane_id, assets, url):
+def lane_price(context, lane_id, assets, url, partitions=1):
     """A lane's national run priced from the longest of its recent successful runs (PRICED_RUNS) at its size class, and
-    at the size its runs' peak memory needs (`fits`)."""
+    at the size its runs' peak memory needs (`fits`). A lane cut into `partitions` 시도 runs once a 시도: one run is its
+    longest national run (no partition tag) over the 시도, else its median run of one 시도 (`per_sido` says which)."""
     price, classes = context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"]
     size_name = context.contract["collect"]["lanes"][lane_id]["size"]
     runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
-    spans = [run["endTime"] - run["startTime"] for run in runs if run.get("endTime") and run.get("startTime") is not None]
-    hours = max(spans) / 3600 if spans else None
+    spans = {}
+    for run in runs:
+        if run.get("endTime") and run.get("startTime") is not None:
+            sido = any(tag["key"] == PARTITION_TAG for tag in run.get("tags") or [])
+            spans.setdefault(sido, []).append((run["endTime"] - run["startTime"]) / 3600)
+    basis = {}
+    if partitions == 1:
+        hours = max(spans[False] + spans.get(True, [])) if spans else None
+    elif spans.get(False):
+        hours, basis = max(spans[False]) / partitions, {"per_sido": f"national run / {partitions}"}
+    elif spans.get(True):
+        hours = sorted(spans[True])[len(spans[True]) // 2]
+        basis = {"per_sido": f"median of {len(spans[True])} 시도 runs"}
+    else:
+        hours = None
     peak = peak_rss_mib(context, [asset.split("/") for asset in assets], url)
     fits = fitting_size(classes, peak)
     return {"longest_run_hours": None if hours is None else round(hours, 2), "cpu": classes[size_name]["cpu"],
             "memory": classes[size_name]["memory"],
             "usd_estimate": None if hours is None else run_usd(classes[size_name], hours, price), "size": size_name,
             "peak_rss_mib": peak, "fits": fits,
-            "usd_at_fits": None if hours is None or fits is None else run_usd(classes[fits], hours, price)}
+            "usd_at_fits": None if hours is None or fits is None else run_usd(classes[fits], hours, price), **basis}
 
 
 def estimate(rows, lanes, price, classes):
@@ -514,7 +528,7 @@ def code_changed_lanes(args, context):
         versions = sorted({version for _, version in nodes_of if version})
         assets = sorted({"/".join(path) for path, _ in nodes_of})
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": versions[0] if versions else None,
-                         **lane_price(context, lane_id, assets, url)}
+                         **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
     upstream = january_preview.lane_graph(nodes, lanes)
     # What starts a lane is its job's definition (collect_lane.contract fills it in; the contract does not state it).
     loads = {lane_id for lane_id, lane in collect_lane.contract()["collect"]["lanes"].items()
@@ -524,7 +538,7 @@ def code_changed_lanes(args, context):
         assets = sorted(assets_of.get(lane_id, ()))
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": None,
                          "downstream_of": sorted(upstream.get(lane_id, set()) & (below | set(changed))),
-                         **lane_price(context, lane_id, assets, url)}
+                         **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
     estimate(rows, lanes, context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"])
     # A lane's runs take turns (one run of a lane at a time: its op's pool), so its 시도 add up on the chain.
     steps, hours = january_preview.plan(set(changed), upstream, loads, {

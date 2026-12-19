@@ -25,7 +25,9 @@ import re
 import signal
 import sys
 import threading
+import types
 import unittest
+from unittest import mock
 
 import aws_stack
 from aws_stack import body, statements
@@ -738,6 +740,26 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             # The setting as one literal, or as the file's PREFIX const and `{PREFIX}_SIDO`.
             self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)
                                 for text in sources), lane)
+
+    def test_a_lane_cut_into_sido_is_priced_a_run_of_one_sido(self):
+        # The approved plan runs such a lane once a 시도: a national run over the 시도, else the median 시도 run.
+        lane = next(name for name, entry in sorted(CONTRACT["collect"]["lanes"].items()) if "size" in entry)
+        context = types.SimpleNamespace(contract=CONTRACT)
+
+        def run(hours, sido=None):
+            return {"startTime": 0.0, "endTime": hours * 3600,
+                    "tags": [{"key": prod_check.PARTITION_TAG, "value": sido}] if sido else []}
+
+        def price(runs, partitions):
+            with mock.patch.object(prod_check, "runs_of", return_value=runs), \
+                    mock.patch.object(prod_check, "peak_rss_mib", return_value=None):
+                row = prod_check.lane_price(context, lane, [], "u", partitions)
+            return row["longest_run_hours"], row.get("per_sido")
+
+        self.assertEqual(price([run(17.0), run(3.0, "41")], 17), (1.0, "national run / 17"))
+        self.assertEqual(price([run(1.0, "11"), run(3.0, "41"), run(2.0, "26")], 17), (2.0, "median of 3 시도 runs"))
+        self.assertEqual(price([run(17.0), run(3.0, "41")], 1), (17.0, None))
+        self.assertEqual(price([], 17), (None, None))
 
     def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
         # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.

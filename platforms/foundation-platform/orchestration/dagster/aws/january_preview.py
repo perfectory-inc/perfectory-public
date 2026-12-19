@@ -116,7 +116,8 @@ def render(priced, head):
         guess = " 추정" if row.get("estimated_from") else ""
         total = None if row["usd_estimate"] is None else row["usd_estimate"] * step["runs"]
         lines.append(f"| {step['step']} | {row['lane']} | {why} | {step['runs']} | "
-                     f"{'?' if row['longest_run_hours'] is None else row['longest_run_hours']}h{guess} | "
+                     f"{'?' if row['longest_run_hours'] is None else row['longest_run_hours']}h{guess}"
+                     f"{' (' + row['per_sido'] + ')' if row.get('per_sido') else ''} | "
                      f"{row['size']} → {row.get('fits') or '?'} | {usd(row['usd_estimate'])}{guess} | "
                      f"{usd(row.get('usd_at_fits'))} | {usd(total)}{guess} |")
     estimated = sorted(f"{row['lane']} ({row['estimated_from']})" for row in lanes if row.get("estimated_from"))
