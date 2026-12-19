@@ -203,6 +203,7 @@ fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Ro
 // One story, read top to bottom: each step stands on the one before.
 #[allow(clippy::too_many_lines)]
 #[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_write_is_audited(
 ) -> TestResult<()> {
     run_in_disposable_database("listing_writes", |pool| async move {
@@ -329,6 +330,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
 }
 
 #[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn without_its_audit_event_no_version_is_kept() -> TestResult<()> {
     run_in_disposable_database("listing_write_unaudited", |pool| async move {
         MIGRATOR.run(&pool).await?;

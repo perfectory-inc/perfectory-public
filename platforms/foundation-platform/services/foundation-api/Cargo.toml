@@ -50,7 +50,7 @@ stewardship-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
-aws-lc-rs = "1"
+aws-lc-rs = { workspace = true }
 foundation-disposable-database = { workspace = true }
 jsonwebtoken = { workspace = true }
 sha2 = { workspace = true }

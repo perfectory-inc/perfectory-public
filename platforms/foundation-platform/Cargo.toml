@@ -76,6 +76,7 @@ foundation-identity-token = { path = "crates/technical/foundation-identity-token
 foundation-http-validators = { path = "crates/technical/foundation-http-validators" }
 anyhow = "1"
 apache-avro = "0.21.0"
+aws-lc-rs = "1"
 base64 = "0.22"
 # 비동기·웹
 async-trait = "0.1"
