@@ -95,3 +95,21 @@ resource "aws_cloudwatch_metric_alarm" "database" {
   comparison_operator = each.value.operator
   alarm_actions       = [data.aws_sns_topic.alarms.arn]
 }
+
+# The platform's list of what only a person raises (platform contract alarms.database.load), on the catalog's database.
+resource "aws_cloudwatch_metric_alarm" "database_load" {
+  for_each            = local.platform.alarms.database.load
+  alarm_name          = "${local.name}-database-${each.key}"
+  alarm_description   = "${local.env.title}: the catalog database ${each.value.why}: ${each.value.then}."
+  namespace           = "AWS/RDS"
+  metric_name         = each.value.metric
+  dimensions          = { DBInstanceIdentifier = aws_db_instance.catalog.identifier }
+  statistic           = each.value.statistic
+  period              = each.value.period_seconds
+  evaluation_periods  = each.value.periods
+  datapoints_to_alarm = each.value.periods
+  threshold           = each.value.threshold
+  comparison_operator = each.value.operator
+  treat_missing_data  = each.value.missing
+  alarm_actions       = [data.aws_sns_topic.alarms.arn]
+}

@@ -435,7 +435,65 @@
       "connections_percent": 80,
       "freeable_memory_floor_mb": 256,
       "window_minutes": 5,
-      "reason": "root ADR-0630 §4-§5: the run queue's limit and the database's class rest on measured connections and memory, so the database alarms when either no longer holds: connections above connections_percent of database.max_connections, or freeable memory below freeable_memory_floor_mb, for window_minutes one-minute periods running. The catalog's own database alarms at the same two numbers (config/lakekeeper-prod.contract.json alarms). On 2026-11-27..12-02 the micro had 61 MiB freeable and 229 MiB swapped, and nothing alarmed."
+      "reason": "root ADR-0630 §4-§5: the run queue's limit and the database's class rest on measured connections and memory, so the database alarms when either no longer holds: connections above connections_percent of database.max_connections, or freeable memory below freeable_memory_floor_mb, for window_minutes one-minute periods running. The catalog's own database alarms at the same two numbers (config/lakekeeper-prod.contract.json alarms). On 2026-11-27..12-02 the micro had 61 MiB freeable and 229 MiB swapped, and nothing alarmed.",
+      "load": {
+        "storage-low": {
+          "metric": "FreeStorageSpace",
+          "statistic": "Minimum",
+          "period_seconds": 300,
+          "periods": 1,
+          "operator": "LessThanThreshold",
+          "threshold": 1073741824,
+          "missing": "missing",
+          "why": "has less than 1 GiB free and its disk did not grow",
+          "then": "raise max_allocated_storage_gb"
+        },
+        "cpu": {
+          "metric": "CPUUtilization",
+          "statistic": "Average",
+          "period_seconds": 900,
+          "periods": 1,
+          "operator": "GreaterThanThreshold",
+          "threshold": 70,
+          "missing": "missing",
+          "why": "CPU averaged above 70% for 15 minutes",
+          "then": "raise the class one step"
+        },
+        "cpu-credits-charged": {
+          "metric": "CPUSurplusCreditsCharged",
+          "statistic": "Sum",
+          "period_seconds": 86400,
+          "periods": 3,
+          "operator": "GreaterThanThreshold",
+          "threshold": 0,
+          "missing": "notBreaching",
+          "why": "paid for surplus CPU credits three days running: its class's baseline is short",
+          "then": "a class with a higher baseline"
+        },
+        "read-latency": {
+          "metric": "ReadLatency",
+          "statistic": "Average",
+          "period_seconds": 900,
+          "periods": 1,
+          "operator": "GreaterThanThreshold",
+          "threshold": 0.02,
+          "missing": "missing",
+          "why": "read latency averaged above 20 ms for 15 minutes",
+          "then": "check the storage's IOPS, then the class"
+        },
+        "write-latency": {
+          "metric": "WriteLatency",
+          "statistic": "Average",
+          "period_seconds": 900,
+          "periods": 1,
+          "operator": "GreaterThanThreshold",
+          "threshold": 0.02,
+          "missing": "missing",
+          "why": "write latency averaged above 20 ms for 15 minutes",
+          "then": "check the storage's IOPS, then the class"
+        }
+      },
+      "load_reason": "RDS grows its disk by itself (max_allocated_storage) and nothing else: CPU, memory and connections are raised by hand (a class change, thread 2 memo 2026-12-19 section 2). Each signal of `load` alarms on both databases, the platform's (infra/aws dagster.tf) and the catalog's (infra/aws-lakekeeper alarms.tf), from this one list: AWS/RDS metric, statistic over period_seconds for periods running, against threshold (latency in seconds, storage in bytes), `then` what to do. storage-low sits below the 10% at which RDS grows the disk, so it fires only when the disk could not grow (at its ceiling, or in the six hours between two growths). A t4g instance runs unlimited by default, so a short baseline shows as surplus credits charged rather than as throttling (12-16: 0.16 credits a day). CloudWatch's own metrics, 0.10 USD an alarm a month: 4 new on the platform, 5 on the catalog, 0.90 USD a month."
     },
     "not_running": {
       "window_minutes": 10,
