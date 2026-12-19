@@ -472,7 +472,7 @@ async fn listing(State(state): State<AppState>, Path(listing_id): Path<Uuid>) ->
     }
 }
 
-/// The listing API's `OpenAPI` 3.1 document (`docs/openapi/listing.v1.json`).
+/// The listing API's `OpenAPI` 3.1 document (`generated/openapi/listing.v1.json`).
 ///
 /// Its `Listing` schema is the contract with its `x-` keys and notes left out and its `$defs` lifted into the
 /// components: `OpenAPI` 3.1 schemas are JSON Schema 2020-12.

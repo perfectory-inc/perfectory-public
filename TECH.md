@@ -37,5 +37,5 @@
   TypeScript 는 `biome`. 저장소 고유 규칙은 `tools/semgrep/rules/` 다.
 - 주석은 코드가 보여 주지 못하는 "왜"만 쓴다. 결정 번호(`ADR-NNNN`)를 새로 달지 않는다.
 - 값 객체(`Pnu`, `BusinessNumber` 등)는 만들 때 검증하고, 검증되지 않은 문자열로 영역 경계를 넘기지 않는다.
-- 서비스의 HTTP 계약은 코드에서 생성한다(utoipa → `docs/openapi/*.json` → TypeScript 타입). 손으로 맞추지 않는다.
+- 서비스의 HTTP 계약은 코드에서 생성한다(utoipa → `generated/openapi/*.json` → TypeScript 타입). 손으로 맞추지 않는다.
 - 시험 자료는 합성 값만 쓴다. 실제 PNU·주소·개인정보는 넣지 않는다.

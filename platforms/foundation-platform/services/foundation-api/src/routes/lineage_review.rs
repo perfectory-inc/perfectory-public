@@ -74,7 +74,7 @@ const PAGE_LIMIT_DEFAULT: u32 = 50;
 pub(super) struct LineageReviewApiDoc;
 
 /// Returns the deterministic `OpenAPI` model of the steward API; the staff console generates its
-/// types from the committed copy (`docs/openapi/lineage-review.v1.json`).
+/// types from the committed copy (`generated/openapi/lineage-review.v1.json`).
 #[must_use]
 pub fn lineage_review_openapi_document() -> utoipa::openapi::OpenApi {
     LineageReviewApiDoc::openapi()

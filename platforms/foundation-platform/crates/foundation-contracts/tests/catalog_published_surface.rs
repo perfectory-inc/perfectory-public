@@ -1,6 +1,6 @@
 //! Regression coverage for the versioned Catalog surface consumed across repositories.
 
-const CATALOG_OPENAPI: &str = include_str!("../../../docs/openapi/catalog.v1.json");
+const CATALOG_OPENAPI: &str = include_str!("../../../generated/openapi/catalog.v1.json");
 
 #[test]
 fn published_catalog_contract_contains_the_live_cross_repo_surface() {

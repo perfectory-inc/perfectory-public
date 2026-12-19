@@ -197,7 +197,7 @@ jobs:
           fi
           [ "$selected" -eq 0 ] || exit "$selected"
           cargo run --locked --quiet -p foundation-api --bin export-catalog-openapi -- /tmp/catalog.v1.json
-          cmp docs/openapi/catalog.v1.json /tmp/catalog.v1.json
+          cmp generated/openapi/catalog.v1.json /tmp/catalog.v1.json
 
       # Single verification SSOT: xtask owns fmt+clippy+test with the
       # one flag policy. Runs from the repo root (this job defaults to the area).

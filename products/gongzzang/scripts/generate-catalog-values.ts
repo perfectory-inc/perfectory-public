@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 export const CATALOG_OPENAPI = resolve(
   here,
-  "../../../platforms/foundation-platform/docs/openapi/catalog.v1.json",
+  "../../../platforms/foundation-platform/generated/openapi/catalog.v1.json",
 );
 export const OUTPUT = resolve(here, "../apps/web/lib/complexes/catalog-values.generated.ts");
 

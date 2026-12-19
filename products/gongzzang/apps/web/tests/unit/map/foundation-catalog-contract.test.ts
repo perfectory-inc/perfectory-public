@@ -10,7 +10,7 @@ const webRoot = resolve(__dirname, "../../..");
 // exactly what it produces.
 const snapshot = resolve(
   webRoot,
-  "../../../../platforms/foundation-platform/docs/openapi/catalog.v1.json",
+  "../../../../platforms/foundation-platform/generated/openapi/catalog.v1.json",
 );
 const generated = resolve(webRoot, "lib/api/foundation-catalog.generated.ts");
 const normalize = (text: string) => text.replaceAll("\r\n", "\n").trim();

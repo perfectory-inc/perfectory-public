@@ -4,14 +4,14 @@
     "dawneer-ci.yml": {
       "paths": [
         "consoles/dawneer/**",
-        "platforms/foundation-platform/docs/openapi/lineage-review.v1.json",
+        "platforms/foundation-platform/generated/openapi/lineage-review.v1.json",
         "tools/xtask/**",
         "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml",
-        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
-        "platforms/foundation-platform/docs/openapi/data-catalog.v1.json",
-        "platforms/foundation-platform/docs/openapi/listing.v1.json",
+        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/data-catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/listing.v1.json",
         "platforms/foundation-platform/config/audit-events.contract.json",
         "tools/biome/**"
       ]
@@ -23,7 +23,7 @@
         "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml",
-        "platforms/identity-platform/docs/openapi/identity.v1.json",
+        "platforms/identity-platform/generated/openapi/identity.v1.json",
         "platforms/identity-platform/config/workload-principal-policy.v1.json",
         "platforms/foundation-platform/config/land-categories.contract.json"
       ]
@@ -54,7 +54,7 @@
         "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
         ".github/workflows/gongzzang-*.yml",
         "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
-        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
         "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
@@ -85,7 +85,7 @@
         "products/gongzzang/.markdownlint.json",
         "products/gongzzang/.markdownlint-cli2.jsonc",
         "products/gongzzang/.markdownlintignore",
-        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
         "platforms/foundation-platform/config/r2-connections.contract.json",
         "platforms/foundation-platform/config/cdn-front-door.contract.json",
         "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
@@ -111,7 +111,7 @@
         ".github/workflows/gongzzang-*.yml",
         "tools/xtask/**",
         "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
-        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
         "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
@@ -129,7 +129,7 @@
         "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
         ".github/workflows/gongzzang-*.yml",
         "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
-        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
         "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
@@ -248,7 +248,7 @@
         "scripts/catalog/declared_definitions.py",
         "scripts/catalog/definition.v1.schema.json",
         "scripts/ci/aws-role.py",
-        "platforms/identity-platform/docs/openapi/identity.v1.json"
+        "platforms/identity-platform/generated/openapi/identity.v1.json"
       ]
     }
   },

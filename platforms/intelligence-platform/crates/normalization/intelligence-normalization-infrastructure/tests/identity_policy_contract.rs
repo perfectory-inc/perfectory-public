@@ -23,7 +23,7 @@ fn repo_file(relative: &str) -> Value {
 }
 
 fn identity_openapi() -> Value {
-    repo_file("platforms/identity-platform/docs/openapi/identity.v1.json")
+    repo_file("platforms/identity-platform/generated/openapi/identity.v1.json")
 }
 
 fn names(value: &Value) -> BTreeSet<String> {

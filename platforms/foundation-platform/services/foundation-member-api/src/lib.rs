@@ -917,7 +917,7 @@ fn body(schema: &str) -> Value {
     })
 }
 
-/// The member API's `OpenAPI` 3.1 document (`docs/openapi/member.v1.json`): the contract's
+/// The member API's `OpenAPI` 3.1 document (`generated/openapi/member.v1.json`): the contract's
 /// resources with their `x-` keys and notes left out.
 ///
 /// # Errors

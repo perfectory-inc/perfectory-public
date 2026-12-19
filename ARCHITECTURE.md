@@ -14,7 +14,7 @@ consoles/dawneer/                 직원 콘솔: 파이프라인·데이터·승
 scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
 ```
 
-영역 사이에는 공개 HTTP 계약(각 영역 `docs/openapi/*.json`, 서비스가 utoipa 로 낸다)과 이벤트(outbox)만 있다.
+영역 사이에는 공개 HTTP 계약(각 영역 `generated/openapi/*.json`, 서비스가 utoipa 로 낸다)과 이벤트(outbox)만 있다.
 다른 영역의 DB 를 읽거나 Cargo path 로 의존하는 길은 없다.
 
 ## 데이터의 길 (Foundation)
@@ -59,6 +59,6 @@ scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
 | `services/<이름>` | 실행 파일 하나(HTTP 서버, CLI, Worker) |
 | `migrations/` | 영역 DB 마이그레이션(`YYYYMMDDHHMMSS_<이름>.sql`, `.claude/skills/add-migration`) |
 | `config/` · `contracts/` · `datasets/` · `jobs/` | 사람이 고치는 계약. 생성물의 정본(데이터는 datasets/, 작업은 jobs/) |
-| `docs/openapi/` · `docs/catalog/*.json` | 공개 계약과 카탈로그(생성물이거나 계약) |
+| `generated/` · `docs/catalog/*.json` | 생성물(OpenAPI·ODCS)과 카탈로그 |
 
 기술 선택과 고정한 판은 [TECH.md](./TECH.md) 와 [docs/technology-stack.md](./docs/technology-stack.md) 에 있다.

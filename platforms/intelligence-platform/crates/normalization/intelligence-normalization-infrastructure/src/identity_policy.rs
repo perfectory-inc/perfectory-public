@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::foundation_platform::parse_secure_base_url;
 
-/// Identity's published policy-decision path (`docs/openapi/identity.v1.json`).
+/// Identity's published policy-decision path (`generated/openapi/identity.v1.json`).
 pub const POLICY_DECISION_PATH: &str = "/identity/v1/policy/decisions";
 const MAX_TRANSPORT_ATTEMPTS: usize = 2;
 

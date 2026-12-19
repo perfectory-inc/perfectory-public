@@ -101,7 +101,7 @@ jobs:
       - name: Regenerate OpenAPI contract
         run: cargo run --locked --quiet -p identity-api --bin export-openapi -- /tmp/identity.v1.json
       - name: Verify deterministic contract
-        run: diff -u docs/openapi/identity.v1.json /tmp/identity.v1.json
+        run: diff -u generated/openapi/identity.v1.json /tmp/identity.v1.json
       - name: Install cargo-deny
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci install-cargo-deny

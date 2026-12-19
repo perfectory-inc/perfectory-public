@@ -154,7 +154,7 @@
         "regions": "region children",
         "place": "place and its PNU"
       },
-      "reason": "Round 2: the data API's reads (docs/openapi/data.v1.json) through the API edge with the load test's token. Setup reads the top regions and the children of up to setup_parents of them (1 + setup_parents requests): the names and centres a look types and asks, drawn from what is served. A look searches a child region's name near its centre (search_limit a kind), lists that child's own children, opens a place a hit names and, when that place has a parcel code, looks the code up (places:lookup answers 303 or 301, not followed). A bound of 4; the mean is the bound."
+      "reason": "Round 2: the data API's reads (generated/openapi/data.v1.json) through the API edge with the load test's token. Setup reads the top regions and the children of up to setup_parents of them (1 + setup_parents requests): the names and centres a look types and asks, drawn from what is served. A look searches a child region's name near its centre (search_limit a kind), lists that child's own children, opens a place a hit names and, when that place has a parcel code, looks the code up (places:lookup answers 303 or 301, not followed). A bound of 4; the mean is the bound."
     },
     "catalog_read": {
       "script": "services.js",

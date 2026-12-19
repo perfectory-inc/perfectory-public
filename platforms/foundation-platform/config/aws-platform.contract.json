@@ -3453,9 +3453,9 @@
     "load_token_binding": "LOAD_TOKEN",
     "compatibility_date": "2026-04-26",
     "apis": {
-      "listing_api": "docs/openapi/listing.v1.json",
-      "data_api": "docs/openapi/data.v1.json",
-      "member_api": "docs/openapi/member.v1.json"
+      "listing_api": "generated/openapi/listing.v1.json",
+      "data_api": "generated/openapi/data.v1.json",
+      "member_api": "generated/openapi/member.v1.json"
     },
     "rate_limit": {
       "namespace_id": "1005",

@@ -218,7 +218,7 @@ def main() -> None:
         assert render_check("--check").returncode == 1
         print("REJECTED stale API example: exit=1 (stale pipeline map artifact)")
     # The published API schema and the registry migrate together.
-    schemas = load_json(ROOT / FOUNDATION / "docs/openapi/pipeline-graph.v1.json")["components"]["schemas"]
+    schemas = load_json(ROOT / FOUNDATION / "contracts/openapi/pipeline-graph.v1.json")["components"]["schemas"]
     assert baseline["schema_version"] in schemas["PipelineGraphResponse"]["properties"]["schema_version"]["enum"]
     assert {n["type"] for n in baseline["nodes"]} == set(schemas["PipelineGraphNode"]["properties"]["type"]["enum"])
     for node in baseline["nodes"]:

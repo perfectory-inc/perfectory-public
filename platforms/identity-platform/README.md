@@ -44,7 +44,7 @@ bash scripts/compose-smoke.sh -- start-all
 
 ## API
 
-- OpenAPI 스펙: [docs/openapi/identity.v1.json](./docs/openapi/identity.v1.json)
+- OpenAPI 스펙: [generated/openapi/identity.v1.json](./generated/openapi/identity.v1.json)
 - 모든 경로는 `/identity/v1/...` 네임스페이스를 사용한다.
 - 헬스체크: `/healthz` (liveness) · `/readyz` (readiness)
 

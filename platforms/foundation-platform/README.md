@@ -70,4 +70,4 @@ bash scripts/verify/cargo-verify.sh platforms/foundation-platform
 ## 문서 라우팅
 
 - [AGENTS.md](./AGENTS.md) — AI 에이전트 규칙 (영역 경계·Bronze 설계 정본·Cargo 빌드 정본)
-- [docs/openapi/](./docs/openapi/) — 공개 계약(파일 목록은 그 디렉터리)
+- [generated/openapi/](./generated/openapi/) — 공개 계약(파일 목록은 그 디렉터리)

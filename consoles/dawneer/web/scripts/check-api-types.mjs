@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import openapiTS, { astToString } from "openapi-typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const docs = resolve(here, "../../../../platforms/foundation-platform/docs/openapi");
+const docs = resolve(here, "../../../../platforms/foundation-platform/generated/openapi");
 // Each committed type file and the OpenAPI document it must equal.
 const pairs = [
   ["lineage-review.v1.json", "foundation.d.ts"],

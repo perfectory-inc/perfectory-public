@@ -149,7 +149,7 @@ mod tests {
     use std::path::Path;
 
     const IDENTITY_OPENAPI: &str =
-        "../../../../platforms/identity-platform/docs/openapi/identity.v1.json";
+        "../../../../platforms/identity-platform/generated/openapi/identity.v1.json";
 
     fn schema(name: &str) -> Result<serde_json::Value, Box<dyn Error>> {
         let raw =

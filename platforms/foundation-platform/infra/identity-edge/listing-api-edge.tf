@@ -10,7 +10,7 @@ locals {
   listing_api_origin = "http://127.0.0.1:${local.listing_api.service.api_port}"
   # The routes are the OpenAPI document's (one definition, generated from the service): each path's
   # first segment after /v1/. Every other path is 404.
-  listing_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../docs/openapi/listing.v1.json")).paths) : regex("^/v1/([a-z]+)", path)[0]])
+  listing_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../generated/openapi/listing.v1.json")).paths) : regex("^/v1/([a-z]+)", path)[0]])
   listing_api_path   = "^/v1/(${join("|", local.listing_api_routes)})([/:].*)?$"
 }
 

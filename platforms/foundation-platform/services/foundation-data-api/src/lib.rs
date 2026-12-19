@@ -202,7 +202,7 @@ pub fn router(state: AppState) -> Router {
         ))
 }
 
-/// The `OpenAPI` document of the routes (`docs/openapi/data.v1.json`).
+/// The `OpenAPI` document of the routes (`generated/openapi/data.v1.json`).
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Perfectory data API", version = "1"),
