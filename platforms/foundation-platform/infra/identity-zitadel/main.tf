@@ -227,19 +227,37 @@ resource "zitadel_machine_user" "principal" {
   access_token_type = "ACCESS_TOKEN_TYPE_JWT"
 }
 
+# A console's access token carries the staff member's platform roles: the listing API reads its reviewers (Operator,
+# Admin) from that claim (config/listing.contract.json x-listing.reviewers).
 resource "zitadel_application_oidc" "console" {
-  for_each                  = local.consoles
-  org_id                    = local.org_id
-  project_id                = zitadel_project.platform.id
-  name                      = each.key
-  redirect_uris             = each.value.redirect_uris
-  post_logout_redirect_uris = each.value.post_logout_redirect_uris
-  response_types            = ["OIDC_RESPONSE_TYPE_CODE"]
-  grant_types               = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"]
-  app_type                  = "OIDC_APP_TYPE_WEB"
-  auth_method_type          = "OIDC_AUTH_METHOD_TYPE_BASIC"
-  access_token_type         = "OIDC_TOKEN_TYPE_JWT"
-  dev_mode                  = false
+  for_each                    = local.consoles
+  org_id                      = local.org_id
+  project_id                  = zitadel_project.platform.id
+  name                        = each.key
+  redirect_uris               = each.value.redirect_uris
+  post_logout_redirect_uris   = each.value.post_logout_redirect_uris
+  response_types              = ["OIDC_RESPONSE_TYPE_CODE"]
+  grant_types                 = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"]
+  app_type                    = "OIDC_APP_TYPE_WEB"
+  auth_method_type            = "OIDC_AUTH_METHOD_TYPE_BASIC"
+  access_token_type           = "OIDC_TOKEN_TYPE_JWT"
+  access_token_role_assertion = true
+  dev_mode                    = false
+}
+
+# The owner holds the platform's Admin role, so the first reviewer exists without a hand step; other staff are given
+# Operator by a grant in Zitadel, as Access's are.
+resource "zitadel_user_grant" "platform_owner" {
+  org_id     = local.org_id
+  project_id = zitadel_project.platform.id
+  user_id    = one(local.owner_ids)
+  role_keys  = [zitadel_project_role.member["Admin"].role_key]
+  lifecycle {
+    precondition {
+      condition     = length(local.owner_ids) == 1
+      error_message = local.owner_found
+    }
+  }
 }
 
 # A member app is a public client: the browser's code flow with PKCE, no secret. Roles and the user's profile ride in the
