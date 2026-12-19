@@ -1040,7 +1040,7 @@ pub struct MemberApiSettings {
     #[arg(long = "listen", env = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value_parser = non_blank, default_value = "127.0.0.1:8080")]
     pub listen: String,
     /// The `foundation` database, whose `member` schema is the store.
-    #[arg(long = "database-url", env = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value_parser = non_blank)]
+    #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
     /// The identity provider that signs members' tokens.
     #[arg(long = "oidc-issuer", env = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value_parser = non_blank)]
