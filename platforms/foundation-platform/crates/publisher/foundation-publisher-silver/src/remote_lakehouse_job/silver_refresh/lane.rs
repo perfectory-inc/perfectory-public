@@ -20,19 +20,19 @@ use super::land::{Completeness, LandRule};
 const HAND_FILES: &[(&str, &str)] = &[
     (
         "hub-building-register-title-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-title-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/building-register-titles/hub-building-register-title-source-objects.json"),
     ),
     (
         "hub-building-register-unit-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-unit-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/building-register-units/hub-building-register-unit-source-objects.json"),
     ),
     (
         "hub-building-register-unit-area-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-unit-area-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/building-register-unit-areas/hub-building-register-unit-area-source-objects.json"),
     ),
     (
         "hub-building-register-floor-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-floor-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/building-register-floor/hub-building-register-floor-source-objects.json"),
     ),
     (
         "hub-building-register-apartment-price-source-objects.json",
@@ -108,15 +108,15 @@ const HAND_FILES: &[(&str, &str)] = &[
     ),
     (
         "vworld-land-characteristic-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-characteristic-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/land-characteristic/vworld-land-characteristic-source-objects.json"),
     ),
     (
         "vworld-land-forest-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-forest-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/land-forest-ledger/vworld-land-forest-source-objects.json"),
     ),
     (
         "vworld-land-individual-price-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-individual-price-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/land-individual-price/vworld-land-individual-price-source-objects.json"),
     ),
     (
         "vworld-land-ownership-source-objects.json",
@@ -124,15 +124,15 @@ const HAND_FILES: &[(&str, &str)] = &[
     ),
     (
         "vworld-land-right-registration-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-right-registration-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/land-right-registration/vworld-land-right-registration-source-objects.json"),
     ),
     (
         "vworld-land-transfer-history-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-transfer-history-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/land-transfer-history/vworld-land-transfer-history-source-objects.json"),
     ),
     (
         "vworld-land-use-plan-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-use-plan-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/land-use-plan/vworld-land-use-plan-source-objects.json"),
     ),
     (
         "vworld-land-use-zone-area-source-objects.json",
@@ -140,7 +140,7 @@ const HAND_FILES: &[(&str, &str)] = &[
     ),
     (
         "vworld-land-use-zone-code-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-use-zone-code-source-objects.json"),
+        include_str!("../../../../../../datasets/silver/land-use-zone-code/vworld-land-use-zone-code-source-objects.json"),
     ),
     (
         "vworld-real-estate-broker-office-source-objects.json",

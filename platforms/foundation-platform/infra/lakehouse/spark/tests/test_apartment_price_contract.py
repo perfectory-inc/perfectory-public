@@ -11,7 +11,7 @@ from platform_contracts import load_lakehouse_contract, spark_sql_type
 
 class ApartmentPriceContractTest(unittest.TestCase):
     def test_measured_layout_and_consumed_positions(self):
-        path = SPARK.parent / "contracts/hub-building-register-apartment-price-source-objects.json"
+        path = SPARK.parents[2] / "datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json"
         self.assertTrue(path.is_file(), "the HUB layout contract is missing")
         c = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(c["schema_version"], 1)
@@ -32,7 +32,7 @@ class ApartmentPriceContractTest(unittest.TestCase):
 
     def test_the_release_is_the_ledgers_not_the_contracts(self):
         # Root ADR-0169 §2: the contract keeps rules; which month loads is the Bronze ledger's.
-        c = json.loads((SPARK.parent / "contracts/hub-building-register-apartment-price-source-objects.json").read_text(encoding="utf-8"))
+        c = json.loads((SPARK.parents[2] / "datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json").read_text(encoding="utf-8"))
         for hand_picked in ("selected_vintage", "objects", "granularity_counts"):
             self.assertNotIn(hand_picked, c)
         lane = c["silver_refresh"]
