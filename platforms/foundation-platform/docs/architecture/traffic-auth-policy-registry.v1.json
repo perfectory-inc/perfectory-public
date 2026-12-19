@@ -66,50 +66,6 @@
       "future_transport_auth": "mTLS or signed service token at edge/app frontdoor"
     },
     {
-      "id": "foundation_platform.consumer.gongzzang_lakehouse_registry_writes",
-      "consumer": "gongzzang",
-      "provider": "foundation-platform",
-      "allowed_surfaces": [
-        "POST /internal/lakehouse/artifacts"
-      ],
-      "allowed_service_surfaces": [
-        {
-          "method": "POST",
-          "path": "/internal/lakehouse/artifacts"
-        }
-      ],
-      "enforcement": {
-        "middleware": "service_identity::enforce_catalog_read_service_identity",
-        "default_decision": "deny",
-        "workload_identity_token_file_env": "FOUNDATION_PLATFORM_GONGZZANG_WORKLOAD_IDENTITY_TOKEN_FILE",
-        "required_env": "FOUNDATION_PLATFORM_GONGZZANG_SERVICE_TOKEN",
-        "required_headers": [
-          {
-            "name": "x-gongzzang-service-auth-policy-id",
-            "value": "gongzzang_worker_to_foundation_api"
-          },
-          {
-            "name": "x-gongzzang-service-auth-source",
-            "value": "gongzzang-worker"
-          },
-          {
-            "name": "x-gongzzang-service-auth-target",
-            "value": "foundation-api"
-          },
-          {
-            "name": "x-gongzzang-allowed-call-id",
-            "value": "gongzzang_pipeline_to_foundation_platform_lakehouse_registry"
-          },
-          {
-            "name": "x-gongzzang-service-auth-scope",
-            "value": "lakehouse:write"
-          }
-        ]
-      },
-      "required_boundary": "no direct foundation-platform database access from gongzzang",
-      "future_transport_auth": "mTLS or signed service token at edge/app frontdoor"
-    },
-    {
       "id": "foundation_platform.consumer.intelligence_normalization_proposal_writes",
       "consumer": "intelligence-platform",
       "provider": "foundation-platform",

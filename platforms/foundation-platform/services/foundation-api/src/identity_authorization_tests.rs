@@ -938,7 +938,7 @@ fn protected_request(
         .body(Body::from("{}"))
 }
 
-fn service_route_cases() -> [ServiceRouteCase; 3] {
+fn service_route_cases() -> [ServiceRouteCase; 2] {
     // The parcel and building catalog reads were retired (root ADR-0109, ADR-0194 §3), so no
     // PNU-scoped read is left; `complex_notices` is the representative catalog read. Several tests
     // use `service_route_cases()[0]` as that representative, so it must stay a live route.
@@ -955,14 +955,6 @@ fn service_route_cases() -> [ServiceRouteCase; 3] {
             resource: "foundation.catalog",
             action: "read",
             resource_id: Some("018f7c6a-0000-7000-8000-000000000001"),
-        },
-        ServiceRouteCase {
-            name: "lakehouse_artifact",
-            method: Method::POST,
-            uri: "/internal/lakehouse/artifacts",
-            resource: "foundation.lakehouse",
-            action: "write",
-            resource_id: None,
         },
         ServiceRouteCase {
             name: "normalization_proposal",

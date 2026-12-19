@@ -18,13 +18,9 @@ use foundation_normalization_application::{
     RollbackNormalizationApplication, SubmitNormalizationProposal,
 };
 use foundation_normalization_infrastructure::PgNormalizationUnitOfWork;
-use lakehouse_application::ports::{
-    IndustrialComplexGoldPointerReader, LakehouseRegistryUnitOfWork,
-};
-use lakehouse_application::{RecordLakehouseBatchRun, RegisterLakehouseObjectArtifact};
-use lakehouse_infrastructure::{
-    PgIndustrialComplexGoldPointerReader, PgLakehouseBatchRunAudit, PgLakehouseRegistryUnitOfWork,
-};
+use lakehouse_application::ports::IndustrialComplexGoldPointerReader;
+use lakehouse_application::RecordLakehouseBatchRun;
+use lakehouse_infrastructure::{PgIndustrialComplexGoldPointerReader, PgLakehouseBatchRunAudit};
 use metrics_exporter_prometheus::{
     Matcher, PrometheusBuilder, PrometheusHandle, PrometheusRecorder,
 };
@@ -343,7 +339,6 @@ pub struct AppState {
     pub archive_complex: ArchiveIndustrialComplex,
     pub append_map_edit: AppendMapEdit,
     pub record_lakehouse_batch_run: RecordLakehouseBatchRun,
-    pub register_lakehouse_object_artifact: RegisterLakehouseObjectArtifact,
     pub submit_normalization_proposal: SubmitNormalizationProposal,
     pub review_normalization_proposal: ReviewNormalizationProposal,
     pub apply_normalization_proposal: ApplyNormalizationProposal,
@@ -676,23 +671,6 @@ impl AppState {
         .with_audit_event_store(Arc::new(MemoryAuditStore::default())))
     }
 
-    #[cfg(test)]
-    pub fn bootstrap_for_test_with_lakehouse_uow_and_identity_authorization(
-        lakehouse_uow: Arc<dyn LakehouseRegistryUnitOfWork>,
-        identity_authorization: Arc<dyn IdentityAuthorization>,
-    ) -> anyhow::Result<Self> {
-        let pool = sqlx::PgPool::connect_lazy(&test_database_url())?;
-        let normalization_uow = Arc::new(PgNormalizationUnitOfWork::new(pool.clone()));
-        Ok(Self::from_pool_with_units_of_work(
-            pool,
-            DatabaseBudgetConfig::default().max_connections,
-            normalization_uow,
-            lakehouse_uow,
-            identity_authorization,
-        )
-        .with_audit_event_store(Arc::new(MemoryAuditStore::default())))
-    }
-
     async fn bootstrap_with_config(config: AppConfig) -> anyhow::Result<Self> {
         let statement_timeout = format!("{}ms", config.database.statement_timeout_ms);
         let pool = PgPoolOptions::new()
@@ -838,23 +816,6 @@ impl AppState {
         normalization_uow: Arc<dyn NormalizationUnitOfWork>,
         identity_authorization: Arc<dyn IdentityAuthorization>,
     ) -> Self {
-        let lakehouse_uow = Arc::new(PgLakehouseRegistryUnitOfWork::new(pool.clone()));
-        Self::from_pool_with_units_of_work(
-            pool,
-            database_max_connections,
-            normalization_uow,
-            lakehouse_uow,
-            identity_authorization,
-        )
-    }
-
-    fn from_pool_with_units_of_work(
-        pool: sqlx::PgPool,
-        database_max_connections: u32,
-        normalization_uow: Arc<dyn NormalizationUnitOfWork>,
-        lakehouse_uow: Arc<dyn LakehouseRegistryUnitOfWork>,
-        identity_authorization: Arc<dyn IdentityAuthorization>,
-    ) -> Self {
         // Catalog mutations and matching outbox writes share one transaction boundary.
         let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
         // Fail closed like publication below: without a configured store an edit is refused,
@@ -872,8 +833,6 @@ impl AppState {
         let archive_complex = ArchiveIndustrialComplex::new(catalog_uow);
         let lakehouse_batch_audit = Arc::new(PgLakehouseBatchRunAudit::new(pool.clone()));
         let record_lakehouse_batch_run = RecordLakehouseBatchRun::new(lakehouse_batch_audit);
-        let register_lakehouse_object_artifact =
-            RegisterLakehouseObjectArtifact::new(lakehouse_uow);
         let submit_normalization_proposal =
             SubmitNormalizationProposal::new(normalization_uow.clone());
         let review_normalization_proposal =
@@ -904,7 +863,6 @@ impl AppState {
             archive_complex,
             append_map_edit,
             record_lakehouse_batch_run,
-            register_lakehouse_object_artifact,
             submit_normalization_proposal,
             review_normalization_proposal,
             apply_normalization_proposal,

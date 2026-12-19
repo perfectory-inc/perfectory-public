@@ -16,11 +16,6 @@ use axum::http::{header, HeaderValue, Method, Request, StatusCode};
 use axum::middleware;
 use axum::routing::get;
 use axum::Router;
-use lakehouse_application::ports::LakehouseRegistryUnitOfWork;
-use lakehouse_application::{
-    RegisterLakehouseObjectArtifactCommand, RegisterLakehouseObjectArtifactReceipt,
-};
-use lakehouse_domain::LakehouseError;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,26 +23,6 @@ use tokio::sync::Mutex;
 use tower::ServiceExt;
 
 struct ServiceIdentityAuthorization;
-
-#[derive(Default)]
-struct RecordingLakehouseRegistryUnitOfWork {
-    commands: Mutex<Vec<RegisterLakehouseObjectArtifactCommand>>,
-}
-
-#[async_trait]
-impl LakehouseRegistryUnitOfWork for RecordingLakehouseRegistryUnitOfWork {
-    async fn register_object_artifact(
-        &self,
-        command: RegisterLakehouseObjectArtifactCommand,
-    ) -> Result<RegisterLakehouseObjectArtifactReceipt, LakehouseError> {
-        self.commands.lock().await.push(command.clone());
-        Ok(RegisterLakehouseObjectArtifactReceipt {
-            artifact_id: "artifact-1".to_owned(),
-            qualified_name: command.qualified_name,
-            object_key: command.object_key,
-        })
-    }
-}
 
 #[async_trait]
 impl IdentityAuthorization for ServiceIdentityAuthorization {

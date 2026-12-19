@@ -94,10 +94,6 @@ fn canonical_route_label_bounds_dynamic_metric_cardinality() {
         "/catalog/v1/parcels/by-pnu/{pnu}"
     );
     assert_eq!(
-        super::canonical_route_label("/internal/lakehouse/artifacts"),
-        "/internal/lakehouse/artifacts"
-    );
-    assert_eq!(
         super::canonical_route_label("/internal/normalization/proposals"),
         "/internal/normalization/proposals"
     );

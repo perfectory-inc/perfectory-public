@@ -39,7 +39,6 @@ mod api_error;
 pub mod catalog;
 mod catalog_openapi;
 mod data_catalog;
-mod lakehouse_registry;
 mod lineage_review;
 mod normalization;
 pub mod pipeline_graph;
@@ -113,7 +112,6 @@ fn application_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .merge(parcel_catalog_routes())
         .merge(lakehouse_catalog_routes(state))
         .merge(map_catalog_routes(state))
-        .merge(internal_routes(state))
         .merge(normalization::routes(state))
         .merge(real_estate_broker::routes(state))
         .merge(lineage_review::routes(state))
@@ -252,18 +250,6 @@ fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         )
 }
 
-fn internal_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
-    Router::new().route(
-        "/internal/lakehouse/artifacts",
-        protected_route(
-            post(lakehouse_registry::register_object_artifact),
-            state,
-            SERVICE_LAKEHOUSE_WRITE,
-            None,
-        ),
-    )
-}
-
 #[derive(Clone)]
 struct TrafficMiddlewareState {
     app_state: Arc<AppState>,
@@ -296,11 +282,6 @@ const STAFF_SPATIAL_MAP_EDIT: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.spatial",
     action: "map_edit",
-};
-const SERVICE_LAKEHOUSE_WRITE: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Service,
-    resource: "foundation.lakehouse",
-    action: "write",
 };
 /// Reading the data catalog (root ADR-0117, ADR-0119).
 const STAFF_METADATA_READ: IdentityRoutePolicy = IdentityRoutePolicy {
@@ -346,12 +327,11 @@ const SERVICE_REAL_ESTATE_BROKER_VERIFY: IdentityRoutePolicy = IdentityRoutePoli
 /// `config/identity-route-policies.contract.json` (checked by `routes::tests::route_policies`), and
 /// Identity checks its staff role matrix and workload policy against that file (root ADR-0214).
 #[cfg(test)]
-const ROUTE_POLICIES: [IdentityRoutePolicy; 12] = [
+const ROUTE_POLICIES: [IdentityRoutePolicy; 11] = [
     STAFF_CATALOG_WRITE,
     SERVICE_CATALOG_READ,
     STAFF_LAKEHOUSE_BATCH_AUDIT,
     STAFF_SPATIAL_MAP_EDIT,
-    SERVICE_LAKEHOUSE_WRITE,
     STAFF_METADATA_READ,
     STAFF_LINEAGE_REVIEW,
     STAFF_LINEAGE_ADJUDICATE,
