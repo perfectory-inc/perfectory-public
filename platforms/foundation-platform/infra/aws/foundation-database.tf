@@ -214,6 +214,31 @@ resource "aws_secretsmanager_secret_version" "foundation_member_erase" {
   secret_string_wo_version = 1
 }
 
+# The listing side of erasure (contract database.foundation.listing_eraser_*): closes a leaving owner's listings and
+# deletes a closed listing's versions once its period ends, nothing else (foundation-runtime-grants-aws.sql).
+resource "aws_secretsmanager_secret" "foundation_listing_eraser" {
+  name        = local.foundation.listing_eraser_secret
+  description = "The foundation database's listing erasure role (closes a leaving owner's listings, purges closed ones)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_listing_eraser" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_listing_eraser" {
+  secret_id = aws_secretsmanager_secret.foundation_listing_eraser.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.listing_eraser_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_listing_eraser.random_password
+  })
+  secret_string_wo_version = 1
+}
+
 # The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*, root
 # ADR-0282 2026-12-11 addendum): SELECT on catalog.operator_action alone. Only the code servers' execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_operator_requests" {
@@ -278,6 +303,7 @@ locals {
       aws_secretsmanager_secret.foundation_listing.arn,
       aws_secretsmanager_secret.foundation_member.arn,
       aws_secretsmanager_secret.foundation_member_erase.arn,
+      aws_secretsmanager_secret.foundation_listing_eraser.arn,
       aws_secretsmanager_secret.identity_database.arn,
       aws_secretsmanager_secret.identity_config.arn,
       aws_secretsmanager_secret.staff_session.arn,
@@ -367,6 +393,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "LISTING_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" },
       { name = "MEMBER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member.arn}:password::" },
       { name = "MEMBER_ERASE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member_erase.arn}:password::" },
+      { name = "LISTING_ERASER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing_eraser.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
       ], [
@@ -387,6 +414,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.foundation_listing,
     aws_secretsmanager_secret_version.foundation_member,
     aws_secretsmanager_secret_version.foundation_member_erase,
+    aws_secretsmanager_secret_version.foundation_listing_eraser,
     aws_secretsmanager_secret_version.identity_database,
     aws_secretsmanager_secret_version.identity_config,
     aws_secretsmanager_secret_version.staff_session,
@@ -479,6 +507,7 @@ resource "terraform_data" "database_bootstrap" {
     listing_password   = aws_secretsmanager_secret_version.foundation_listing.secret_string_wo_version
     member_password    = aws_secretsmanager_secret_version.foundation_member.secret_string_wo_version
     erase_password     = aws_secretsmanager_secret_version.foundation_member_erase.secret_string_wo_version
+    eraser_password    = aws_secretsmanager_secret_version.foundation_listing_eraser.secret_string_wo_version
     identity_password  = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
     config_password    = aws_secretsmanager_secret_version.identity_config.secret_string_wo_version
     session_password   = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version

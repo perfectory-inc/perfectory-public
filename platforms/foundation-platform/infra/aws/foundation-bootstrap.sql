@@ -18,6 +18,7 @@
 \getenv listing_password LISTING_PASSWORD
 \getenv member_password MEMBER_PASSWORD
 \getenv member_erase_password MEMBER_ERASE_PASSWORD
+\getenv listing_eraser_password LISTING_ERASER_PASSWORD
 
 SELECT format('CREATE DATABASE %I', :'db_name')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
@@ -78,6 +79,12 @@ SELECT 'CREATE ROLE foundation_member_erase'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member_erase') \gexec
 ALTER ROLE foundation_member_erase WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'member_erase_password';
 
+-- The listing side of erasure (contract database.foundation.listing_eraser_username): closes a leaving owner's listings
+-- and purges closed ones (foundation-runtime-grants-aws.sql), no membership of any other role.
+SELECT 'CREATE ROLE foundation_listing_eraser'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing_eraser') \gexec
+ALTER ROLE foundation_listing_eraser WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'listing_eraser_password';
+
 -- The staff console's session login (contract staff.session_username, W130): it owns only its sessions' table below,
 -- as on the data host (infra/compose/bootstrap-foundation.sql), so the console never migrates.
 SELECT 'CREATE ROLE dawneer_session'
@@ -99,6 +106,7 @@ GRANT CONNECT ON DATABASE :"db_name" TO foundation_operator_requests;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_member;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_member_erase;
+GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing_eraser;
 GRANT CONNECT ON DATABASE :"db_name" TO dawneer_session;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO foundation_migrator;

@@ -92,15 +92,20 @@ class TheStores(unittest.TestCase):
 
     def test_delete_user_deletes_members_counts_missing_ones_and_refuses_staff_and_machines(self):
         asked = []
-        users = {"1": {"human": {}}, "4": {"machine": {}}, "5": {"human": {}}, "3": {"human": {}}}
+        users = {"1": {"human": {}}, "4": {"machine": {}}, "5": {"human": {}}, "6": {"human": {}}, "7": {"human": {}},
+                 "3": {"human": {}}}
 
         def urlopen(request, timeout):
             path = request.full_url.removeprefix("http://localhost:8080")
             asked.append((request.get_method(), path, request.headers["Host"]))
             subject = path.rsplit("/", 1)[-1]
             if request.get_method() == "POST":
-                subject = json.loads(request.data)["queries"][0]["userIdQuery"]["userId"]
-                return io.BytesIO(json.dumps({"result": [{"roleKeys": ["Operator"]}] if subject == "5" else []}).encode())
+                body = json.loads(request.data)
+                if path.endswith("/memberships/_search"):
+                    subject = path.split("/")[-3]
+                    return io.BytesIO(json.dumps({"result": [{"iam": {}}] if subject in {"6", "7"} else []}).encode())
+                subject = body["queries"][0]["userIdQuery"]["userId"]
+                return io.BytesIO(json.dumps({"result": [{}] if subject == "5" else []}).encode())
             if subject == "2":
                 raise urllib.error.HTTPError(request.full_url, 404, "gone", {}, io.BytesIO())
             if subject == "3" and request.get_method() == "DELETE":
@@ -108,8 +113,8 @@ class TheStores(unittest.TestCase):
             return io.BytesIO(json.dumps({"user": users[subject]} if request.get_method() == "GET" else {}).encode())
 
         self.assertEqual(privacy.delete_subjects("http://localhost:8080", "id.example", "t", ["1", "2"], urlopen), (1, 1))
-        self.assertEqual(asked[2], ("DELETE", "/v2/users/1", "id.example"))
-        for refused in (["4"], ["5"], ["3"], ["../users"]):
+        self.assertEqual(asked[3], ("DELETE", "/v2/users/1", "id.example"))
+        for refused in (["4"], ["5"], ["6"], ["7"], ["3"], ["../users"]):
             asked.clear()
             with self.assertRaises(RuntimeError):
                 privacy.delete_subjects("http://localhost:8080", "id.example", "t", refused, urlopen)
