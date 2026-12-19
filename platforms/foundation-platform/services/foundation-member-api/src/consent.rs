@@ -29,7 +29,8 @@ pub const TERMS_CONTRACT: &str = include_str!("../../../config/member-consent-te
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Terms {
-    terms_id: String,
+    #[serde(rename = "terms_id")]
+    id: String,
     kind: String,
     effective_from: String,
     recipients: Vec<Recipient>,
@@ -42,7 +43,8 @@ struct Terms {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipient {
-    recipient_id: String,
+    #[serde(rename = "recipient_id")]
+    id: String,
     #[serde(rename = "name")]
     _name: String,
     #[serde(rename = "purpose")]
@@ -78,7 +80,7 @@ pub fn terms(contract: &str) -> anyhow::Result<Vec<Value>> {
     for version in versions {
         let terms: Terms = serde_json::from_value(version.clone())
             .context("a consent terms version is not in the shape of ConsentTerms")?;
-        let id = &terms.terms_id;
+        let id = &terms.id;
         ensure!(is_id(id), "consent terms {id:?} is not an id");
         ensure!(
             seen.insert(id.clone()),
@@ -98,14 +100,14 @@ pub fn terms(contract: &str) -> anyhow::Result<Vec<Value>> {
         let mut recipients = HashSet::new();
         for recipient in &terms.recipients {
             ensure!(
-                is_id(&recipient.recipient_id),
+                is_id(&recipient.id),
                 "consent terms {id}: recipient {:?} is not an id",
-                recipient.recipient_id
+                recipient.id
             );
             ensure!(
-                recipients.insert(&recipient.recipient_id),
+                recipients.insert(&recipient.id),
                 "consent terms {id} lists recipient {} twice",
-                recipient.recipient_id
+                recipient.id
             );
         }
         match terms.kind.as_str() {
