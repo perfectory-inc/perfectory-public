@@ -141,7 +141,7 @@
     },
     {
       "id": "api_proxy.privileged_write",
-      "description": "Per-user mutation budget for role-gated broker/operator API proxy routes.",
+      "description": "Per-user mutation budget for listing write API proxy routes.",
       "key_prefix": "api-proxy:privileged-write",
       "key_strategy": "session_sub",
       "limit": 60,
@@ -155,22 +155,7 @@
       "description": "Admin console page gate.",
       "path_kind": "prefix",
       "path": "/admin",
-      "required_roles": ["Admin", "Broker", "Operator"]
-    },
-    {
-      "id": "gongzzang.page.listing_create",
-      "description": "Listing creation page gate.",
-      "path_kind": "exact",
-      "path_source": "ROUTES.listings.new",
-      "required_roles": ["Broker"]
-    },
-    {
-      "id": "gongzzang.page.listing_edit",
-      "description": "Listing edit page gate.",
-      "path_kind": "prefix_suffix",
-      "prefix_source": "ROUTES.listings.index",
-      "suffix": "/edit",
-      "required_roles": ["Broker"]
+      "required_roles": ["Admin", "Operator"]
     }
   ],
   "api_proxy_route_policies": [
@@ -179,8 +164,7 @@
       "target_path_kind": "exact",
       "target_path": "listings",
       "methods": ["POST"],
-      "exposure_class": "privileged",
-      "required_roles": ["Broker"],
+      "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -196,8 +180,7 @@
       "target_path_kind": "template",
       "target_path": "listings/:id",
       "methods": ["PATCH"],
-      "exposure_class": "privileged",
-      "required_roles": ["Broker"],
+      "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -205,8 +188,7 @@
       "target_path_kind": "template",
       "target_path": "listings/:id/submit-for-review",
       "methods": ["POST"],
-      "exposure_class": "privileged",
-      "required_roles": ["Broker"],
+      "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -214,8 +196,7 @@
       "target_path_kind": "template",
       "target_path": "listings/:id/revise",
       "methods": ["POST"],
-      "exposure_class": "privileged",
-      "required_roles": ["Broker"],
+      "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -231,8 +212,7 @@
       "target_path_kind": "template",
       "target_path": "listings/:id/photos",
       "methods": ["POST"],
-      "exposure_class": "privileged",
-      "required_roles": ["Broker"],
+      "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -248,8 +228,7 @@
       "target_path_kind": "template",
       "target_path": "listings/:listing_id/photos/:photo_id",
       "methods": ["DELETE"],
-      "exposure_class": "privileged",
-      "required_roles": ["Broker"],
+      "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -257,8 +236,7 @@
       "target_path_kind": "template",
       "target_path": "listings/:listing_id/photos/:photo_id/confirm",
       "methods": ["POST"],
-      "exposure_class": "privileged",
-      "required_roles": ["Broker"],
+      "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -342,9 +320,8 @@
       "path": "/listings",
       "methods": ["POST"],
       "router_group": "protected",
-      "exposure_class": "privileged",
+      "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
-      "required_roles": ["Broker"],
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -361,9 +338,8 @@
       "path": "/listings/:id",
       "methods": ["PATCH"],
       "router_group": "protected",
-      "exposure_class": "privileged",
+      "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
-      "required_roles": ["Broker"],
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -371,9 +347,8 @@
       "path": "/listings/:id/submit-for-review",
       "methods": ["POST"],
       "router_group": "protected",
-      "exposure_class": "privileged",
+      "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
-      "required_roles": ["Broker"],
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -381,9 +356,8 @@
       "path": "/listings/:id/revise",
       "methods": ["POST"],
       "router_group": "protected",
-      "exposure_class": "privileged",
+      "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
-      "required_roles": ["Broker"],
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -391,9 +365,8 @@
       "path": "/listings/:id/photos",
       "methods": ["POST"],
       "router_group": "protected",
-      "exposure_class": "privileged",
+      "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
-      "required_roles": ["Broker"],
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -410,9 +383,8 @@
       "path": "/listings/:listing_id/photos/:photo_id",
       "methods": ["DELETE"],
       "router_group": "protected",
-      "exposure_class": "privileged",
+      "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
-      "required_roles": ["Broker"],
       "rate_profile": "api_proxy.privileged_write"
     },
     {
@@ -420,9 +392,8 @@
       "path": "/listings/:listing_id/photos/:photo_id/confirm",
       "methods": ["POST"],
       "router_group": "protected",
-      "exposure_class": "privileged",
+      "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
-      "required_roles": ["Broker"],
       "rate_profile": "api_proxy.privileged_write"
     },
     {

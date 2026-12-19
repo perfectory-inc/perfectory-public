@@ -8,12 +8,10 @@ use chrono::{DateTime, Utc};
 use listing_domain::entity::Listing;
 use listing_photo_domain::entity::ListingPhoto;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
-use product_identity_infrastructure::role_guard::require_role;
 use serde::{Deserialize, Serialize};
 use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, ListingPhotoMarker};
 use shared_kernel::media::{content_addressed_key, Sha256Hex, LISTING_PHOTO_MEDIA_PREFIX};
 use shared_kernel::member::MemberId;
-use shared_kernel::member::UserRole;
 
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
@@ -21,6 +19,7 @@ use crate::photo_upload::{
     PhotoDownloadUrlError, PhotoDownloadUrlRequest, PhotoObjectVerifyError,
     PhotoObjectVerifyRequest, PhotoUploadUrlError, PhotoUploadUrlRequest, UploadHeader,
 };
+use crate::routes::members::require_brokerage;
 
 use super::mutation::load_listing_for_actor;
 use super::state::ListingsState;
@@ -72,7 +71,7 @@ pub struct ConfirmPhotoUploadResponse {
     pub uploaded_at: DateTime<Utc>,
 }
 
-/// `POST /listings/:id/photos` — pre-signed URL 발급 (Broker + 소유자 전용).
+/// `POST /listings/:id/photos` — pre-signed URL 발급 (중개사무소 소속 + 소유자 전용).
 #[allow(clippy::too_many_lines)]
 #[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn request_photo_upload(
@@ -81,14 +80,7 @@ pub async fn request_photo_upload(
     Path(id): Path<String>,
     Json(body): Json<RequestPhotoUploadRequest>,
 ) -> Result<(StatusCode, Json<RequestPhotoUploadResponse>), ProblemResponse> {
-    require_role(&auth, UserRole::Broker).map_err(|_| {
-        problem(
-            "forbidden",
-            "broker 권한이 필요해요",
-            StatusCode::FORBIDDEN,
-            None,
-        )
-    })?;
+    require_brokerage(&state.members, &auth).await?;
 
     let listing = load_listing_for_actor(&state, &auth, &id).await?;
     // A sold or expired listing is frozen (NV-12); the confirmation is the edit that sends a public
@@ -335,14 +327,7 @@ pub async fn confirm_photo_upload(
     Extension(auth): Extension<AuthenticatedUser>,
     Path((listing_id, photo_id)): Path<(String, String)>,
 ) -> Result<Json<ConfirmPhotoUploadResponse>, ProblemResponse> {
-    require_role(&auth, UserRole::Broker).map_err(|_| {
-        problem(
-            "forbidden",
-            "broker 권한이 필요해요",
-            StatusCode::FORBIDDEN,
-            None,
-        )
-    })?;
+    require_brokerage(&state.members, &auth).await?;
 
     let mut listing = load_listing_for_actor(&state, &auth, &listing_id).await?;
     let pid = Id::<ListingPhotoMarker>::from_str(&photo_id).map_err(|e| {
@@ -503,14 +488,7 @@ pub async fn delete_photo(
     Extension(auth): Extension<AuthenticatedUser>,
     Path((listing_id, photo_id)): Path<(String, String)>,
 ) -> Result<StatusCode, ProblemResponse> {
-    require_role(&auth, UserRole::Broker).map_err(|_| {
-        problem(
-            "forbidden",
-            "broker 권한이 필요해요",
-            StatusCode::FORBIDDEN,
-            None,
-        )
-    })?;
+    require_brokerage(&state.members, &auth).await?;
 
     // 매물 ownership 검증 (사진 단독 ownership 컬럼은 없음 — listing 으로 추적).
     let mut listing = load_listing_for_actor(&state, &auth, &listing_id).await?;

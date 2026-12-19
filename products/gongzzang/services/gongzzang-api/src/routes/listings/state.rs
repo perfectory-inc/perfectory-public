@@ -7,6 +7,7 @@ use parcel_lookup::ParcelInfoLookup;
 use crate::photo_upload::{
     ListingPhotoDownloadUrlIssuer, ListingPhotoObjectVerifier, ListingPhotoUploadUrlIssuer,
 };
+use crate::routes::members::Members;
 
 /// 핸들러 공유 상태.
 #[derive(Clone)]
@@ -24,4 +25,6 @@ pub struct ListingsState {
     pub photo_download_issuer: Arc<dyn ListingPhotoDownloadUrlIssuer>,
     /// Listing photo binary object verifier.
     pub photo_object_verifier: Arc<dyn ListingPhotoObjectVerifier>,
+    /// 회원 서비스 — 중개사무소 소속을 물어요.
+    pub members: Members,
 }

@@ -1,10 +1,9 @@
 {
   "schema_version": "identity-platform.member_applications.v1",
-  "description": "The OIDC web applications members (not staff) sign in through, each a public client with PKCE in the platform project: no client secret, roles asserted into the ID and access tokens. Each product reads its role keys from `urn:zitadel:iam:org:project:roles`; a role is granted per user (staff in Zitadel, a broker by its membership). The list lives here and only here.",
+  "description": "The OIDC web applications members (not staff) sign in through, each a public client with PKCE in the platform project: no client secret, roles asserted into the ID and access tokens. Each product reads its role keys from `urn:zitadel:iam:org:project:roles`; a role is granted per staff user in Zitadel; a broker is no role but a member holding an office in the member service. The list lives here and only here.",
   "roles": [
     { "key": "Admin", "display": "Gongzzang admin" },
-    { "key": "Operator", "display": "Gongzzang operator" },
-    { "key": "Broker", "display": "Licensed real estate broker" }
+    { "key": "Operator", "display": "Gongzzang operator" }
   ],
   "applications": [
     {

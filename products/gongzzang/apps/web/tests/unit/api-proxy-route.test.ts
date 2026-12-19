@@ -205,31 +205,8 @@ describe("api proxy route", () => {
     expect(apiMock).not.toHaveBeenCalled();
   });
 
-  it("rejects privileged proxy paths for non-privileged roles", async () => {
+  it("passes a listing write of a member with no role on — the API answers whether they hold an office", async () => {
     getSessionMock.mockResolvedValueOnce(session("Buyer"));
-
-    const response = await POST(
-      new NextRequest("http://localhost:3000/api/proxy/listings", {
-        method: "POST",
-        headers: { cookie: "sid=sid_1" },
-      }),
-      {
-        params: Promise.resolve({
-          path: ["listings"],
-        }),
-      },
-    );
-
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({
-      type: "https://gongzzang.com/errors/proxy/insufficient-role",
-      status: 403,
-    });
-    expect(apiMock).not.toHaveBeenCalled();
-  });
-
-  it("allows privileged proxy paths for broker role", async () => {
-    getSessionMock.mockResolvedValueOnce(session("Broker"));
     apiMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ id: "lst_1" }), {
         status: 201,

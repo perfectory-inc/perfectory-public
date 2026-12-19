@@ -7,7 +7,6 @@ use chrono::{DateTime, Utc};
 use listing_domain::entity::Listing;
 use listing_domain::repository::ListingParcelDenormalize;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
-use product_identity_infrastructure::role_guard::require_role;
 use serde::{Deserialize, Serialize};
 use shared_kernel::area::AreaM2;
 use shared_kernel::contact_visibility::ContactVisibility;
@@ -16,13 +15,13 @@ use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
 use shared_kernel::member::MemberId;
-use shared_kernel::member::UserRole;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
 
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
+use crate::routes::members::require_brokerage;
 
 use super::super::state::ListingsState;
 
@@ -60,7 +59,7 @@ pub struct CreateListingResponse {
     pub version: i64,
 }
 
-/// `POST /listings` — 매물 등록 (Broker 전용).
+/// `POST /listings` — 매물 등록 (중개사무소 소속 전용).
 ///
 /// 도메인 invariant 검증 → `Listing::try_new_draft` → `repo.save(&listing, ctx)`.
 /// `actor_id == owner_id` (인증 사용자 = 소유자). `MutationContext::new_user_action`
@@ -72,14 +71,7 @@ pub async fn create_listing(
     Extension(auth): Extension<AuthenticatedUser>,
     Json(body): Json<CreateListingRequest>,
 ) -> Result<(StatusCode, Json<CreateListingResponse>), ProblemResponse> {
-    require_role(&auth, UserRole::Broker).map_err(|_| {
-        problem(
-            "forbidden",
-            "broker 권한이 필요해요",
-            StatusCode::FORBIDDEN,
-            None,
-        )
-    })?;
+    require_brokerage(&state.members, &auth).await?;
 
     let listing = build_draft_from_request(&body, auth.member_id, Utc::now())?;
     let ctx = http_user_action(&auth, "create_listing");

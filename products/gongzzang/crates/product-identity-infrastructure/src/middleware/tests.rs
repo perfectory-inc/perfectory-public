@@ -251,10 +251,13 @@ async fn dev_members_give_one_sub_one_id() {
 fn roles_are_the_project_role_keys_of_the_token() {
     let claims: Claims = serde_json::from_value(serde_json::json!({
         "sub": "s", "jti": "j", "exp": 1, "iss": "i", "aud": "a",
-        "urn:zitadel:iam:org:project:roles": { "Broker": { "1": "d" }, "SomeoneElses": { "1": "d" } }
+        "urn:zitadel:iam:org:project:roles": { "Operator": { "1": "d" }, "SomeoneElses": { "1": "d" } }
     }))
     .expect("claims");
-    assert_eq!(claims.roles, vec![shared_kernel::member::UserRole::Broker]);
+    assert_eq!(
+        claims.roles,
+        vec![shared_kernel::member::UserRole::Operator]
+    );
     let none: Claims = serde_json::from_value(serde_json::json!({
         "sub": "s", "jti": "j", "exp": 1, "iss": "i", "aud": "a"
     }))

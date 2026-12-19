@@ -1,8 +1,8 @@
 /**
- * SP6-iv: `/listings/new` — broker 매물 등록 페이지.
+ * `/listings/new` — 매물 등록 페이지.
  *
- * `proxy.ts` 가 진입 시 `Broker` (또는 `Admin`) 역할 강제. middleware 통과 후
- * 본 페이지가 폼만 렌더 — 실 검증은 server-side 도메인.
+ * `proxy.ts` 는 로그인만 묻는다. 중개사무소 소속은 회원 서비스가 답하고, 쓰기 API 가
+ * 소속 없는 회원을 거절한다(토큰 역할이 아니다). 이 페이지는 폼만 그린다.
  */
 
 import { getTranslations } from "next-intl/server";

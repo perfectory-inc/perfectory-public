@@ -53,6 +53,7 @@ async fn async_main() -> Result<(), StartupError> {
     let photo_download_issuer = build_photo_download_issuer(is_production)?;
     let photo_object_verifier = startup::build_photo_object_verifier(is_production)?;
 
+    let (members, member_directory) = startup::build_members(dev_mode)?;
     let listings_state = routes::listings::ListingsState {
         listing_repo,
         photo_repo,
@@ -60,10 +61,10 @@ async fn async_main() -> Result<(), StartupError> {
         photo_upload_issuer,
         photo_download_issuer,
         photo_object_verifier,
+        members: members.clone(),
     };
 
     let verifier = build_verifier(dev_mode, is_production)?;
-    let (members, member_directory) = startup::build_members(dev_mode)?;
     let redis_pool_shared = build_redis_pool_shared(is_production)?;
     let backend_rate_limiter: Arc<dyn backend_rate_limit::BackendRateLimiter> =
         if let Some(redis_pool) = &redis_pool_shared {
