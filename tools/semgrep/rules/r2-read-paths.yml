@@ -53,11 +53,14 @@ rules:
       # The check runner's load test (orchestration/foundation_dagster/prod_check.py, root ADR-0649 PR B) reads no R2 and no
       # object at all: it puts its own run's files (k6's summary, samples and report, the browser's) into the platform's
       # AWS S3 load results bucket, under runs/ only, its task role's one grant.
+      # The erasure run (orchestration/foundation_dagster/privacy.py) reads no R2 either: it lists the erasure ledger in the
+      # platform's AWS S3 audit bucket and puts a result under its results/ prefix only, its run role's one grant.
       exclude:
         - /platforms/foundation-platform/infra/aws-lakekeeper/probes/
         - /platforms/foundation-platform/orchestration/foundation_dagster/collect_lane.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/audit.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/prod_check.py
+        - /platforms/foundation-platform/orchestration/foundation_dagster/privacy.py
     pattern-either:
       - pattern: boto3.client("s3", ...)
       - pattern: boto3.resource("s3", ...)

@@ -68,7 +68,7 @@ def overdue(requests, results, erased, now, days):
 
 def erase_members(members, url, run=subprocess.run):
     """The member API's `erase` as the erasure role: {member_id: its line}."""
-    env = {**os.environ, "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL": url}
+    env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url}
     done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", *members],
                env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:

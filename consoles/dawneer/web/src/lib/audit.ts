@@ -61,6 +61,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   identity: "신원",
   member: "회원 읽기",
   listing: "매물 쓰기",
+  erasure: "탈퇴 삭제",
 };
 
 export const RESULT_LABELS: Record<string, string> = {
