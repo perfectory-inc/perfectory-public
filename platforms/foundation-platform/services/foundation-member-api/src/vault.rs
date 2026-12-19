@@ -15,6 +15,8 @@ pub trait Vault: Send + Sync {
     async fn open(&self, column: &str, contact_id: Uuid, sealed: &[u8]) -> anyhow::Result<String>;
     /// What `phone` is found by: the same for every way of writing the same digits.
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>>;
+    /// What an identity verification's CI is kept as: its HMAC, 32 bytes, never the CI.
+    async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>>;
 }
 
 /// The digits of `phone`, how it is compared.
@@ -93,6 +95,20 @@ impl Vault for KmsVault {
             .send()
             .await
             .context("KMS did not make a phone's lookup value")?;
+        Ok(mac.mac().context("KMS made no MAC")?.as_ref().to_vec())
+    }
+
+    async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
+        // Under the lookup key, apart from every phone: a phone's message is digits alone.
+        let mac = self
+            .client
+            .generate_mac()
+            .key_id(&self.lookup_key)
+            .mac_algorithm(MacAlgorithmSpec::HmacSha256)
+            .message(Blob::new(format!("ci:{ci}").into_bytes()))
+            .send()
+            .await
+            .context("KMS did not make a CI's HMAC")?;
         Ok(mac.mac().context("KMS made no MAC")?.as_ref().to_vec())
     }
 }
