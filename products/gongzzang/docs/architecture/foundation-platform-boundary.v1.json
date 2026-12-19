@@ -109,11 +109,6 @@
       "classification": "product_domain"
     },
     {
-      "path": "crates/search-history-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
       "path": "crates/analysis-report-domain",
       "owner": "gongzzang",
       "classification": "product_domain"
@@ -125,11 +120,6 @@
     },
     {
       "path": "crates/audit-log-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/business-verification-domain",
       "owner": "gongzzang",
       "classification": "product_domain"
     },

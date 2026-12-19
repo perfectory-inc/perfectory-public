@@ -91,16 +91,6 @@ impl MapFromSqlx for admin_action_domain::repository::RepoError {
     }
 }
 
-// `Business Verification Queue` domain `RepoError` — has `Conflict` variant
-impl MapFromSqlx for business_verification_domain::repository::RepoError {
-    fn conflict() -> Self {
-        Self::Conflict
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
 // `Listing Review Queue` domain `RepoError` — has `Conflict` variant
 impl MapFromSqlx for listing_review_domain::repository::RepoError {
     fn conflict() -> Self {
@@ -135,16 +125,6 @@ impl MapFromSqlx for featured_content_domain::repository::RepoError {
 impl MapFromSqlx for system_alert_domain::repository::RepoError {
     fn conflict() -> Self {
         Self::Database("unexpected conflict in system_alert".to_owned())
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
-// `SearchHistory` domain `RepoError` — no `Conflict` variant (insert-only)
-impl MapFromSqlx for search_history_domain::repository::RepoError {
-    fn conflict() -> Self {
-        Self::Database("unexpected conflict in search_history".to_owned())
     }
     fn database(msg: String) -> Self {
         Self::Database(msg)

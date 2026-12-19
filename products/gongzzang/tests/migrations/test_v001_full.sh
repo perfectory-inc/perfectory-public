@@ -32,13 +32,10 @@ EXPECTED_TABLES=(
   listing_photo
   listing_photo_content_address
   listing_view_event
-  search_history
   analysis_report
   audit_log
   outbox_event
   admin_action
-  business_verification_queue
-  business_verification_status_history
   listing_review_queue
   listing_report
   listing_report_status_history
@@ -65,6 +62,10 @@ FORBIDDEN_TABLES=(
   bookmark_external
   notification
   external_account
+  # Old gongzzang tables that held business numbers, documents and search terms beside a person (none read them).
+  business_verification_queue
+  business_verification_status_history
+  search_history
   api_health_check
   parcel_external_data
   pipeline_run
