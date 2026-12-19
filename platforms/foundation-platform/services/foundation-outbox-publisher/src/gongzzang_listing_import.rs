@@ -11,9 +11,10 @@
 //! version. Its result is the run's outcome (`changed` when it wrote a version, else `unchanged`) with the
 //! counts as its summary; a listing the store serves otherwise than it was written fails the run.
 //!
-//! Its photos are the old site's public files (the declaration's `photos`): each is fetched and stored once in the
-//! shared content-addressed media store (`media_store::store_bytes`), and the listing names the stored
-//! key in its place. A photo the old site no longer serves, or that is no image, is left out and counted.
+//! Its photos are the old site's public files (the declaration's `photos`): each is fetched and stored once, as
+//! received, at the customers' listing photo key of its bytes (the naming contract's form the declaration names,
+//! private, never the edge-served store), and the listing names the stored key in its place. A photo the old site
+//! no longer serves, or that is no image a screen reads, is left out and counted.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -23,18 +24,16 @@ use chrono::DateTime;
 use foundation_listing_api::{append, newest, published, Contract};
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::code_change;
-use foundation_shared_kernel::{
-    content_addressed_key, settings, MediaFormat, ObjectKeyPrefix, Sha256Hex,
-};
+use foundation_shared_kernel::{settings, MediaFormat, ObjectKey, Sha256Hex};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::bronze_object_storage::live_write_bronze_object_storage_from_env;
-use crate::industrial_complex_notice_collect::media_prefix;
-use crate::media_store::{store_bytes, Stored, StoredMedia};
+use crate::media_store::put_once;
 
 const IMPORT: &str = include_str!("../../../config/gongzzang-listing-import.contract.json");
+const NAMING: &str = include_str!("../../../config/naming.contract.json");
 
 /// What the import reads of its declaration.
 #[derive(Debug, Deserialize)]
@@ -59,7 +58,7 @@ struct Import {
 #[derive(Debug, Deserialize)]
 struct Photos {
     base_url: String,
-    object_prefix_from: String,
+    key_form_from: String,
     max_file_bytes: u64,
 }
 
@@ -77,25 +76,67 @@ impl Photos {
         );
         Ok(format!("{}{key}", self.base_url))
     }
+
+    /// The key form a photo is stored at: the naming contract's string `key_form_from` (`<file>#<pointer>`) names.
+    fn key_form(&self) -> anyhow::Result<String> {
+        let (file, pointer) = self
+            .key_form_from
+            .split_once('#')
+            .context("photos.key_form_from is <file>#<pointer>")?;
+        ensure!(
+            file == "naming.contract.json",
+            "photos.key_form_from names {file}; the key forms are naming.contract.json's"
+        );
+        let naming: Value = serde_json::from_str(NAMING).context(
+            "config/naming.contract.json does not parse (run declared_definitions.py generate)",
+        )?;
+        let form = naming
+            .pointer(pointer)
+            .and_then(Value::as_str)
+            .with_context(|| format!("naming.contract.json has no string at {pointer}"))?;
+        ensure!(
+            form.contains("{sha256}") && form.contains("{extension}"),
+            "the photo key form {form} names no {{sha256}} and {{extension}}"
+        );
+        Ok(form.to_owned())
+    }
 }
 
-/// The media store's key of a stored photo.
-fn stored_key(prefix: &ObjectKeyPrefix, media: &StoredMedia) -> anyhow::Result<String> {
-    let format = MediaFormat::from_extension(&media.media_format)
-        .with_context(|| format!("the store named no format for {}", media.media_format))?;
-    let hash = Sha256Hex::parse(&media.sha256).context("the store named no sha256")?;
-    Ok(content_addressed_key(prefix, &hash, format)
-        .context("the stored photo has no valid key")?
-        .as_str()
-        .to_owned())
+/// The key of a photo's bytes in `form`.
+fn photo_key(form: &str, hash: &Sha256Hex, format: MediaFormat) -> anyhow::Result<ObjectKey> {
+    ObjectKey::parse(
+        &form
+            .replace("{sha256}", hash.as_str())
+            .replace("{extension}", format.extension()),
+    )
+    .context("the photo key is not a valid object key")
 }
 
-/// `listing`'s old photo keys replaced, in order, by the media store's keys of the same files; a photo the old site
+/// Stores `bytes` once, as received, at its key in `form`; `None` when over the cap or no image a screen reads.
+async fn store_photo(
+    bytes: &[u8],
+    form: &str,
+    storage: &dyn ObjectStorageService,
+    max_file_bytes: u64,
+) -> anyhow::Result<Option<String>> {
+    let Some(format) = MediaFormat::sniff(bytes).filter(|f| f.is_image() && f.is_served()) else {
+        return Ok(None);
+    };
+    if bytes.len() as u64 > max_file_bytes {
+        return Ok(None);
+    }
+    let hash = Sha256Hex::of(bytes);
+    let key = photo_key(form, &hash, format)?;
+    put_once(storage, &key, bytes.to_vec(), format, &hash).await?;
+    Ok(Some(key.as_str().to_owned()))
+}
+
+/// `listing`'s old photo keys replaced, in order, by the stored keys of the same files; a photo the old site
 /// no longer serves (4xx), over the cap or no image is left out and counted in `missing`.
 async fn carry_photos(
     http: &reqwest::Client,
     photos: &Photos,
-    prefix: &ObjectKeyPrefix,
+    form: &str,
     storage: &dyn ObjectStorageService,
     listing: &mut Value,
     missing: &mut u64,
@@ -121,11 +162,9 @@ async fn carry_photos(
             .bytes()
             .await
             .with_context(|| format!("GET {url} broke off"))?;
-        match store_bytes(&bytes, prefix, storage, photos.max_file_bytes).await? {
-            Stored::New(media) | Stored::Deduplicated(media) => {
-                keys.push(stored_key(prefix, &media)?)
-            }
-            Stored::Oversize | Stored::UnknownFormat | Stored::Gone => *missing += 1,
+        match store_photo(&bytes, form, storage, photos.max_file_bytes).await? {
+            Some(stored) => keys.push(stored),
+            None => *missing += 1,
         }
     }
     listing["photos"] = json!(keys);
@@ -299,8 +338,8 @@ pub async fn run() -> anyhow::Result<()> {
         .context("failed to build the listing import's HTTP client")?;
     let storage = live_write_bronze_object_storage_from_env()
         .await
-        .context("failed to configure the media store for the listing import")?;
-    let prefix = media_prefix(&import.photos.object_prefix_from)?;
+        .context("failed to configure the photo store for the listing import")?;
+    let form = import.photos.key_form()?;
     let markers = get(
         &http,
         &format!("{}{}", import.base_url, import.markers_path),
@@ -332,7 +371,7 @@ pub async fn run() -> anyhow::Result<()> {
             carry_photos(
                 &http,
                 &import.photos,
-                &prefix,
+                &form,
                 storage.as_ref(),
                 &mut listing,
                 &mut photos_missing,
@@ -477,19 +516,12 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_photo_is_named_by_its_content_key() -> anyhow::Result<()> {
-        let prefix = media_prefix(&Import::declared()?.photos.object_prefix_from)?;
-        let hash = "ab".repeat(32);
-        let media = StoredMedia {
-            sha256: hash.clone(),
-            media_format: "jpg".to_owned(),
-            size_bytes: 1,
-            longest_px: None,
-            source: None,
-        };
+    fn a_stored_photo_is_a_private_listing_photo_named_by_its_content() -> anyhow::Result<()> {
+        let form = Import::declared()?.photos.key_form()?;
+        let hash = Sha256Hex::parse(&"ab".repeat(32))?;
         assert_eq!(
-            stored_key(&prefix, &media)?,
-            format!("{}/display/sha256/{hash}.jpg", prefix.as_str())
+            photo_key(&form, &hash, MediaFormat::Jpeg)?.as_str(),
+            format!("media/listing-photo/sha256/{}.jpg", hash.as_str())
         );
         Ok(())
     }

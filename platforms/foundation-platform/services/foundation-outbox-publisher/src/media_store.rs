@@ -467,7 +467,7 @@ async fn store_served(
 }
 
 /// Writes `body` once at its content key; `false` when the key was already there (the same bytes).
-async fn put_once(
+pub(crate) async fn put_once(
     storage: &dyn ObjectStorageService,
     key: &ObjectKey,
     body: Vec<u8>,
