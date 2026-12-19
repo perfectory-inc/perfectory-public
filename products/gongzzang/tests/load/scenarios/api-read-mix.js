@@ -46,7 +46,7 @@ function weightedRequest(baseUrl, selector) {
     return;
   }
 
-  // The parcel detail read left gongzzang-api (root ADR-0194); the browser reads the R2 edge.
+  // The parcel detail read left gongzzang-api; the browser reads the R2 edge.
   safeGet(
     `${baseUrl}/listings/${encodeURIComponent(listingId)}`,
     baseTags("listing", "detail"),

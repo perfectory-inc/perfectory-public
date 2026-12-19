@@ -6,10 +6,10 @@
 //! store the export wrote to are then the same store by construction, rather than two enums that
 //! agree until one of them is edited.
 //!
-//! The `r2` driver is the lakehouse connection (root ADR-0039): profile artifacts live beside the
+//! The `r2` driver is the lakehouse connection: profile artifacts live beside the
 //! other Gold artifacts a consumer fetches, under `gold/`. Which bucket a run actually reached is
 //! reported by `bucket`, because a shared cargo target once ran a stale binary and the summary's
-//! bucket label was the only clue (root ADR-0039 decision 5).
+//! bucket label was the only clue.
 
 use std::path::{Path, PathBuf};
 
@@ -112,7 +112,7 @@ impl ProfileObjectStore {
     /// Writes one profile object create-only, reusing an existing object only when the bytes match.
     ///
     /// Returns whether the object was newly created. A key that this repository would not itself
-    /// have produced is refused before any write (root ADR-0039 decision 4): the lakehouse bucket
+    /// have produced is refused before any write: the lakehouse bucket
     /// also holds the Bronze collection originals and the Iceberg tables.
     ///
     /// # Errors
@@ -163,7 +163,7 @@ impl ProfileObjectStore {
 }
 
 impl ProfileObjectStore {
-    /// The current industrial-complex index's bytes, or `None` before the first one (root ADR-0456).
+    /// The current industrial-complex index's bytes, or `None` before the first one.
     ///
     /// Presence is a HEAD's answer, not the checksum metadata: `read_object_sha256` is also `None` for an
     /// index another tool wrote without it, as the 2026-11-28 move wrote `current.json`. Read as "no
@@ -340,7 +340,7 @@ mod tests {
         Ok(())
     }
 
-    /// Root ADR-0456: each generation stays in the history, create-only, and only the index is
+    /// Each generation stays in the history, create-only, and only the index is
     /// replaced. A re-run of a generation with its bytes reuses it; other bytes never replace a
     /// generation's history but take the next generation not yet taken.
     #[tokio::test]

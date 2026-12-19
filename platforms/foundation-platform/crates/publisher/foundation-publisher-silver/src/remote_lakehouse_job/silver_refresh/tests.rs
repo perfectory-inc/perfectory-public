@@ -42,7 +42,7 @@ fn unit_roles() -> BTreeMap<String, String> {
     roles(&[("basis", BASIS), ("title", TITLE), ("unit", UNIT)])
 }
 
-// ---- release selection (root ADR-0169 §2) --------------------------------------------------
+// ---- release selection --------------------------------------------------
 
 #[test]
 fn the_newest_month_holding_every_role_is_the_release() -> anyhow::Result<()> {
@@ -208,7 +208,7 @@ fn two_objects_with_the_same_or_no_update_date_are_refused() -> anyhow::Result<(
 
 #[test]
 fn every_object_of_an_object_lane_is_a_release_in_publication_order() -> anyhow::Result<()> {
-    // 월별 에너지 (root ADR-0396): each object is one usage month; a later ledger month may carry an
+    // 월별 에너지: each object is one usage month; a later ledger month may carry an
     // earlier usage month again, with no provider update date to tell them apart.
     const ENERGY: &str = "hubgokr__building_energy_monthly_electricity";
     let energy = roles(&[("source", ENERGY)]);
@@ -337,7 +337,7 @@ fn the_run_identity_names_the_lane_month_and_exact_bytes() -> anyhow::Result<()>
 
 // ---- lanes and their contracts ------------------------------------------------------------
 
-/// Root ADR-0599: every lane loads through `DuckDB` inside the publisher, so a lane the path
+/// Every lane loads through `DuckDB` inside the publisher, so a lane the path
 /// cannot take (a partition it does not split by, a gate a whole append is not judged by) is a
 /// contract error here, not a failed run.
 #[test]
@@ -388,7 +388,7 @@ fn the_lanes_are_the_silver_refresh_lanes_of_the_aws_contract() -> anyhow::Resul
         .filter(|lane| lane["command"] == "run-silver-refresh")
         .filter_map(|lane| lane["environment"]["LANE"].as_str());
     let scheduled: BTreeSet<&str> = on_aws.collect();
-    // A hand lane is its own instance; the HUB family lanes run in one (root ADR-0551).
+    // A hand lane is its own instance; the HUB family lanes run in one.
     let known: BTreeSet<&str> = Lane::all()
         .into_iter()
         .filter(|lane| !matches!(lane, Lane::Family(_)))
@@ -426,8 +426,8 @@ fn the_lane_contracts_say_how_each_lane_runs() -> anyhow::Result<()> {
     assert_eq!(units.roles, unit_roles());
     let price = Lane::named("building-register-apartment-price").contract()?;
     assert!(!price.kind.loads_as_one_run());
-    // Root ADR-0317 §5.3: the prices compare by unit and reference date into their table, which has
-    // the versions shape under the entity's name (root ADR-0626 rule 7).
+    // The prices compare by unit and reference date into their table, which has
+    // the versions shape under the entity's name.
     assert_eq!(price.table, "silver.building_register_apartment_price");
     assert!(price
         .compare_content
@@ -468,7 +468,7 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
                     serde_json::json!({"write_mode": "overwrite", "input_file_batch_size": 0});
             }),
         ),
-        // the Spark block the lanes carried before their load left Spark (root ADR-0599)
+        // the Spark block the lanes carried before their load left Spark
         (
             Lane::named("building-register-titles"),
             Box::new(|v| {
@@ -527,8 +527,8 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
 
 /// Every lane compares its release with the table and appends only what changed: no lane appends or
 /// overwrites a release whole, and no reason excuses one. `silver.land_forest_ledger` rewrote 39.9M
-/// rows a week for about 5K changes (root ADR-0311), and the prices appended a whole national file
-/// of about 202M rows each month until 2026-12 (root ADR-0317, W121g).
+/// rows a week for about 5K changes, and the prices appended a whole national file
+/// of about 202M rows each month until 2026-12.
 #[test]
 fn every_lane_compares_and_no_lane_writes_its_release_whole() -> anyhow::Result<()> {
     for lane in Lane::all() {
@@ -565,7 +565,7 @@ fn every_lane_compares_and_no_lane_writes_its_release_whole() -> anyhow::Result<
     Ok(())
 }
 
-// ---- unchanged or changed (root ADR-0169 §3–4) --------------------------------------------
+// ---- unchanged or changed --------------------------------------------
 
 fn title_release(day: &str) -> anyhow::Result<Release> {
     release::select(&roles(&[("title", TITLE)]), &[object(TITLE, day, None)?])
@@ -853,7 +853,7 @@ fn the_unit_export_reads_exactly_the_release_the_ledger_picked() -> anyhow::Resu
     Ok(())
 }
 
-/// Root ADR-0635 2026-12-10 addendum: the floors are one run of the floor and title ZIPs the ledger
+/// The floors are one run of the floor and title ZIPs the ledger
 /// picked, exported without the host's ledger read or history witness and compared like the units.
 #[test]
 fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Result<()> {
@@ -893,7 +893,7 @@ fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Res
     Ok(())
 }
 
-/// Root ADR-0391 addendum: the unit areas load part by part, the way ADR-0357's part lanes do, so
+/// The unit areas load part by part, the way ADR-0357's part lanes do, so
 /// no step of theirs is the 7,246s one-run load of 2026-10-20.
 #[test]
 fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {

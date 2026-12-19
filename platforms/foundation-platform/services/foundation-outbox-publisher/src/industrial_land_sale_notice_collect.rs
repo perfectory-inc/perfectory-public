@@ -1,23 +1,21 @@
-//! 산업용지 분양·처분·공급 공고와 그 첨부, Bronze 와 공용 미디어 저장소로 (root ADR-0603).
+//! 산업용지 분양·처분·공급 공고와 그 첨부, Bronze 와 공용 미디어 저장소로.
 //!
-//! One command, one source per run (`..._SOURCE` = `ilis`, `kicox` or `lh`; one job each): the
-//! ILIS sale-notice registry, the KICOX sale board, LH land notices. A run reads the source's list
-//! newest first, page by page, and asks every listed notice the lakehouse does not record as read
-//! with the same list fingerprint (`read_from`: the last read of each notice; the fingerprint is the
-//! hash of the list fields the source contract names, so a notice the provider changed in its list
-//! is read again), every one of them: nothing caps a run's count or time, and a run that settles
-//! nothing for `stall_minutes` stops and fails (root ADR-0603, 2026-11-23 revision). It stops walking the
-//! list at the first page that owes nothing once the reads cover the count the provider states,
-//! so a run after the first fill asks one list page. Each detail is kept as served; each attachment
-//! still in use is downloaded to disk as it arrives and stored once from there, whatever its format
-//! and size, in the shared content-addressed media store
-//! (`industrial_complex_notice_collect::store_attachment`, root ADR-0298, ADR-0484 §2),
-//! and annotated in the line's `attachments`. Each read is one group of the one Bronze line writer
-//! (`bronze_line_objects`, root ADR-0616 §3-1), whose gzip JSON Lines objects close every
-//! `close_after_seconds` under a content-qualified key (root ADR-0152), so a stopped run loses at
-//! most what it read since.
-//! The Silver load (the contract's `silver_files` entry, root ADR-0654) turns the lines into the read
-//! record and the attachment index. Nothing inside a notice or a file is read here (root ADR-0484 §1).
+//! One command, one source per run (`..._SOURCE` = `ilis`, `kicox` or `lh`; one job each): the ILIS
+//! sale-notice registry, the KICOX sale board, LH land notices. A run reads the source's list newest
+//! first, page by page, and asks every listed notice the lakehouse does not record as read with the
+//! same list fingerprint (`read_from`: the last read of each notice; the fingerprint is the hash of
+//! the list fields the source contract names, so a notice the provider changed in its list is read
+//! again), every one of them: nothing caps a run's count or time, and a run that settles nothing for
+//! `stall_minutes` stops and fails. It stops walking the list at the first page that owes nothing
+//! once the reads cover the count the provider states, so a run after the first fill asks one list
+//! page. Each detail is kept as served; each attachment still in use is downloaded to disk as it
+//! arrives and stored once from there, whatever its format and size, in the shared content-addressed
+//! media store (`industrial_complex_notice_collect::store_attachment`), and annotated in the line's
+//! `attachments`. Each read is one group of the one Bronze line writer (`bronze_line_objects`),
+//! whose gzip JSON Lines objects close every `close_after_seconds` under a content-qualified key, so
+//! a stopped run loses at most what it read since. The Silver load (the contract's `silver_files`
+//! entry) turns the lines into the read record and the attachment index. Nothing inside a notice or
+//! a file is read here.
 
 mod factoryon;
 mod ilis;
@@ -154,8 +152,8 @@ impl LaneContract {
     }
 
     /// How long a run may settle nothing (no list page answered, no notice read to an end) before
-    /// it stops and fails: the one bound on a run besides its unit's time limit (root ADR-0603,
-    /// 2026-11-23 revision).
+    /// it stops and fails: the one bound on a run besides its unit's time limit
+    /// (2026-11-23 revision).
     pub(crate) fn stall(&self) -> anyhow::Result<Duration> {
         ensure!(self.stall_minutes > 0, "stall_minutes must be above 0");
         Ok(Duration::from_mins(self.stall_minutes))
@@ -316,7 +314,7 @@ pub(crate) struct Detail {
 
 /// The provider refused the collector or answered a page that is not the one asked for (a 4xx,
 /// 429 or a block page; Factory-on's client answers so): the run commits what it read, asks
-/// nothing more and fails, so it is seen (root ADR-0603 §8).
+/// nothing more and fails, so it is seen.
 #[derive(Debug)]
 pub(crate) struct Blocked(pub(crate) String);
 
@@ -502,7 +500,7 @@ pub(crate) fn walk_done(asked_notices: usize, total: Option<u64>) -> bool {
 /// holds no snapshot yet. A failure fails the run: it never asks blind. On the Lakekeeper catalog a
 /// table with no snapshot is `None`: the lane's table is its state, and its load's first commit (the
 /// switch's rebuild from Bronze) comes before the collector asks anything, or it would ask its
-/// source's whole history again (root ADR-0616 §7: never from empty state; coordinator 2026-11-28).
+/// source's whole history again (never from empty state; coordinator 2026-11-28).
 async fn last_reads_from_lakehouse(
     contract: &LaneContract,
     source: Source,
@@ -515,9 +513,8 @@ async fn last_reads_from_lakehouse(
         contract.read_from,
         SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT.table_name
     );
-    // The last reads are a DuckDB read on either catalog (root ADR-0622 open question 1, closed
-    // 2026-12-16): on Lakekeeper through the lane's client and the credential the catalog vends (root
-    // ADR-0624 P2, P7), no hand-written scan.
+    // The last reads are a DuckDB read on either catalog (closed 2026-12-16): on Lakekeeper through
+    // the lane's client and the credential the catalog vends (P7), no hand-written scan.
     let settings = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
         .context("failed to configure the Iceberg catalog")?;
     // A table with no snapshot is a first run on the host's catalog, and the lane's state still
@@ -596,7 +593,7 @@ pub(crate) fn last_read_rows(
     Ok(rows)
 }
 
-/// What a run needs to ask: the source's client and its adaptive rate (root ADR-0629).
+/// What a run needs to ask: the source's client and its adaptive rate.
 ///
 /// One request at a time, the next when the last is answered (the owner's 2026-11-23 revision of
 /// root ADR-0603); a timeout or a lost connection slows the source down, a block never speeds it up.
@@ -605,7 +602,7 @@ pub(crate) struct Asker {
     pub(crate) rate: ProviderRate,
 }
 
-/// The slow-down a failed request names: none for a block (it stops the run, root ADR-0603 §8).
+/// The slow-down a failed request names: none for a block (it stops the run).
 fn slow_down_of(error: &anyhow::Error) -> Option<SlowDown> {
     if is_blocked(error) {
         return None;
@@ -807,8 +804,7 @@ pub(crate) fn plan(
 }
 
 /// The id of a detail batch object: `<dataset with dashes>-<batch>`; its key adds the batch's hash.
-/// When a run collected it is its ledger row's `collected_at`, never a part of the key (root
-/// ADR-0626 rule 5).
+/// When a run collected it is its ledger row's `collected_at`, never a part of the key.
 pub(crate) fn batch_file_id(dataset_slug: &str, batch: u32) -> String {
     format!("{}-{batch:03}", dataset_slug.replace('_', "-"))
 }
@@ -905,7 +901,7 @@ fn media_of(live: &Live) -> Option<MediaStore<'_>> {
     })
 }
 
-/// Collects the owed notices of one source and their attachments (root ADR-0603). The last stdout
+/// Collects the owed notices of one source and their attachments. The last stdout
 /// lines are `industrial-land-sale-notice-summary-json {json}` and `foundation-job-outcome
 /// changed|unchanged`.
 ///
@@ -1154,16 +1150,18 @@ contract.read_from,
     println!("industrial-land-sale-notice-summary-json {summary}");
     if let Some(reason) = blocked {
         // A rule ended the run: a retry would only meet the block again (provider_outcome::Stopped).
-        return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
-            "{} refused the collector ({reason}): stopped at once, nothing more asked (root ADR-0603 §8)",
-            common.provider
-        ))
-        .into());
+        return Err(
+            foundation_publisher_core::provider_outcome::Stopped(format!(
+                "{} refused the collector ({reason}): stopped at once, nothing more asked",
+                common.provider
+            ))
+            .into(),
+        );
     }
     if stop == Some(Stop::Stalled) {
         bail!(
             "{} settled nothing for {} minutes: stopped, what was read is committed, the next run \
-             continues (root ADR-0603)",
+             continues",
             common.provider,
             contract.stall_minutes
         );
@@ -1185,7 +1183,7 @@ contract.read_from,
 
 /// `step` bounded by what is left of the stall window since `settled_at`: it answers `Err` when the
 /// window closes first. Each request is bounded by its client; a notice whose requests together
-/// outlast the window is the run stalling (root ADR-0603, 2026-11-23 revision).
+/// outlast the window is the run stalling.
 fn within_stall<F: std::future::IntoFuture>(
     settled_at: Instant,
     stall: Duration,
@@ -1210,7 +1208,7 @@ fn refused(error: &anyhow::Error) -> bool {
 }
 
 /// Commits one list page's answer as served, under its content-qualified name: the same answer
-/// again is the same object (root ADR-0152), so only a page the provider changed is a new one.
+/// again is the same object, so only a page the provider changed is a new one.
 async fn persist_list(
     contract: &LaneContract,
     source: Source,

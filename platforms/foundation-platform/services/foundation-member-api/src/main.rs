@@ -1,4 +1,4 @@
-//! `foundation-member-api`: the members-and-customers domain's server (root ADR-0655 domain 3, ADR-0664).
+//! `foundation-member-api`: the members-and-customers domain's server (root ADR-0655 domain 3).
 
 use clap::Parser as _;
 

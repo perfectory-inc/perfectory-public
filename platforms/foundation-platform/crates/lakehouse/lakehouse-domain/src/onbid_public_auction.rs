@@ -1,7 +1,7 @@
-//! 차세대 온비드 public auction (KAMCO, data.go.kr), keyed to the provider's own PNU (root ADR-0280).
+//! 차세대 온비드 public auction (KAMCO, data.go.kr), keyed to the provider's own PNU.
 //!
 //! Both tables append: a load adds the rows of keys whose content changed and, for the item list,
-//! one removal marker per item condition that left a complete pass (root ADR-0275). Values only:
+//! one removal marker per item condition that left a complete pass. Values only:
 //! codes stay codes, and their meanings live in `data-go-kr-onbid.contract.json`.
 
 use crate::lakehouse::{
@@ -63,9 +63,9 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_COLUMNS: &[LakehouseColumn] = &[
     column("source_line_number", "int", true),
     column("source_snapshot_id", "string", true),
     column("ingested_at_utc", "timestamp", true),
-    // `removed` on a removal marker (root ADR-0275); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     column("row_state", "string", false),
-    // Root ADR-0340 §6: every other list field, named by the provider's own field
+    // Every other list field, named by the provider's own field
     // (`data-go-kr-onbid.fields.json` maps each); the code names (`*_nm`) are the provider's words.
     column("pbctsn", "string", false),
     column("prpt_div_nm", "string", false),
@@ -93,7 +93,7 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_COLUMNS: &[LakehouseColumn] = &[
     column("subt_bid_psbl_yn", "string", false),
     column("evc_rsby_trgt_cont", "string", false),
     column("fee_rate", "double", false),
-    // Root ADR-0482 §2: the step that placed the item (`legal_dong_code`, `legal_dong_code_superseded`,
+    // The step that placed the item (`legal_dong_code`, `legal_dong_code_superseded`,
     // `legal_dong_code_served_edition` on the provider's ltnoPnu; `jibun_address`, `road_address` on
     // the address its item name gives when the provider gives no code), or why none did.
     column("pnu_basis", "string", false),
@@ -135,7 +135,7 @@ pub const SILVER_ONBID_REAL_ESTATE_ITEM: LakehouseTableContract = LakehouseTable
 
 const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO_COLUMNS: &[LakehouseColumn] = &[
     // Key: one media file of one item condition, by the hash of its bytes — its content-addressed
-    // R2 object name (root ADR-0298). This table is the reference index from an item to the blobs
+    // R2 object name. This table is the reference index from an item to the blobs
     // the collector stored; the blobs themselves are identified by hash alone.
     column("cltr_mng_no", "string", true),
     column("pbct_cdtn_no", "long", true),
@@ -148,7 +148,7 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO_COLUMNS: &[LakehouseColumn] = &[
     // The order the provider lists it in, as given; its title when the provider gives one.
     column("sequence", "int", false),
     column("title", "string", false),
-    // Sniffed from the bytes at download (root ADR-0298): jpg, png, gif or pdf.
+    // Sniffed from the bytes at download: jpg, png, gif or pdf.
     column("media_format", "string", true),
     column("size_bytes", "long", true),
     column("source_record_id", "string", true),
@@ -157,7 +157,7 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO_COLUMNS: &[LakehouseColumn] = &[
     column("ingested_at_utc", "timestamp", true),
 ];
 
-/// Each photo and appraisal attachment of an item, by its content hash (root ADR-0296 §3, ADR-0298).
+/// Each photo and appraisal attachment of an item, by its content hash.
 ///
 /// "어느 물건이 어떤 사진 해시를 갖는가" — the reference, lineage and audit index for the
 /// content-addressed media the collector mirrored, so the by-PNU gold can join photos to an item.
@@ -168,7 +168,7 @@ pub const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO: LakehouseTableContract = Lakehous
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     // One item's one media file is one (item, hash): the media belong to the item, not to a round
-    // (root ADR-0339, measured 2026-10-29: every item's rounds held the same files), so
+    // (measured 2026-10-29: every item's rounds held the same files), so
     // `pbct_cdtn_no` only names the round whose detail answered. The newest run that recorded it
     // wins, and within a run the later line (two rounds of one item fetched in one run before root
     // ADR-0339); a re-seen photo keeps one row. "처음 본 시각" is the earliest ingested_at_utc.
@@ -223,7 +223,7 @@ const SILVER_ONBID_ITEM_BID_RESULT_COLUMNS: &[LakehouseColumn] = &[
     column("source_line_number", "int", true),
     column("source_snapshot_id", "string", true),
     column("ingested_at_utc", "timestamp", true),
-    // Root ADR-0340 §6: every other result field, by the provider's own name. Rows loaded before
+    // Every other result field, by the provider's own name. Rows loaded before
     // these columns keep them null (a result is asked once; the Bronze answer keeps the values).
     column("pbct_stat_nm", "string", false),
     column("prpt_div_nm", "string", false),
@@ -423,7 +423,7 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL_COLUMNS: &[LakehouseColumn] = &[
     column("ingested_at_utc", "timestamp", true),
 ];
 
-/// Each item's detail (물건상세 getRlstDtlInf2, 15157247), once per item (root ADR-0339), as it changes: notices, the 공매재산명세서, tenancy, occupancy, rights, areas, corrections and appraisals; private persons' names are dropped (root ADR-0340 §5).
+/// Each item's detail (물건상세 getRlstDtlInf2, 15157247), once per item, as it changes: notices, the 공매재산명세서, tenancy, occupancy, rights, areas, corrections and appraisals; private persons' names are dropped.
 pub const SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.onbid_real_estate_item_detail"),
     layer: LakehouseLayer::Silver,

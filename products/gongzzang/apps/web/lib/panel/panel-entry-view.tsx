@@ -57,7 +57,7 @@ export function PanelEntryView({
     enabled: Boolean(def && viewDef),
   });
 
-  // Root ADR-0255: click to rendered data, per lane. A panel that opened on cached data measured
+  // Click to rendered data, per lane. A panel that opened on cached data measured
   // the cache, not the lane, so it is not reported.
   const cachedAtMount = useRef(query.data !== undefined);
   useEffect(() => {

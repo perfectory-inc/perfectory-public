@@ -1,5 +1,5 @@
 //! The decode-equivalence gate a lakehouse bake passes before it replaces a release that was not
-//! itself baked from the lakehouse (root ADR-0133 §4 as amended by ADR-0135, ADR-0112 §9).
+//! itself baked from the lakehouse (root ADR-0133 §4 as amended by ADR-0135).
 //!
 //! The first lakehouse bake of a unit swaps oven as well as data: the active archive came from
 //! PostGIS through `martin-cp`, the new one from GDAL and tippecanoe. The maxzoom id gate proves the
@@ -7,13 +7,13 @@
 //! same tiles. So sample tiles are decoded from both archives and compared:
 //!
 //! - (a) every feature id in the active tile is in the new tile — except, for a unit baked from a
-//!   new edition (`edition_change`, ADR-0251), an id the new edition holds nowhere: it left the
+//!   new edition (`edition_change`), an id the new edition holds nowhere: it left the
 //!   edition, counted as `left` or, when its whole dong is gone, `left_renumbered`, each bounded;
 //!   and, for any unit, an id the new tileset still serves (the maxzoom id gate's set) whose part
 //!   inside the active tile is at most `tiny_max_area_tile_units` (`missing_inside.tiny`) or nothing
 //!   inside the tile's own square (`missing_inside.buffer`): a sliver one oven keeps and the other
-//!   drops, symmetric with (b) (ADR-0135 addendum 2026-12-10);
-//! - (b) an id only the new tile has is classified (ADR-0135 §2), and only these features' geometry
+//!   drops, symmetric with (b);
+//! - (b) an id only the new tile has is classified, and only these features' geometry
 //!   is decoded: `buffer` (outside the tile's own `0..extent` square — a neighbour tippecanoe keeps
 //!   in the tile buffer), `tiny` (the area of its part inside the tile is at most
 //!   `tiny_max_area_tile_units`: geometry the old oven's `ST_AsMVTGeom` drops), `addition` (the
@@ -30,7 +30,7 @@
 //! the id gate walks the new archive, so no coordinates live in the repository.
 //!
 //! (a) and (c) are exact. Every category is counted per zoom and per region, with examples, whether
-//! or not the bake may promote (ADR-0135 §3).
+//! or not the bake may promote.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
@@ -61,18 +61,18 @@ pub struct SampleContract {
     pub random_seed: u64,
     pub corner_inset_percent: u32,
     pub example_ids: usize,
-    /// ADR-0135 §2: the largest area, in square tile units, of an inside extra counted as tiny.
+    /// The largest area, in square tile units, of an inside extra counted as tiny.
     pub tiny_max_area_tile_units: f64,
-    /// ADR-0135 §2: the largest share of the sampled active ids that additions may reach.
+    /// The largest share of the sampled active ids that additions may reach.
     pub additions_max_ratio: f64,
     #[serde(default)]
     pub region_id_prefix_chars: BTreeMap<String, usize>,
-    /// ADR-0251: the units baked from a cadastral edition, whose departures are classified.
+    /// The units baked from a cadastral edition, whose departures are classified.
     #[serde(default)]
     pub edition_change: BTreeMap<String, EditionChange>,
 }
 
-/// ADR-0251: how a unit baked from a new edition tells departures and renumbered dongs apart.
+/// How a unit baked from a new edition tells departures and renumbered dongs apart.
 #[derive(Debug, Default, Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditionChange {
@@ -172,7 +172,7 @@ pub struct SampleCollector {
     seen: u64,
     pub reservoir: Vec<u64>,
     pub regions: BTreeMap<String, Extent>,
-    /// ADR-0251: the dongs the new archive's ids fall in, for a unit baked from an edition.
+    /// The dongs the new archive's ids fall in, for a unit baked from an edition.
     pub edition: Option<(EditionChange, BTreeSet<String>)>,
     current: Option<(u64, u32, u32)>,
 }
@@ -495,7 +495,7 @@ pub fn geometry_points(packed: &[u8]) -> anyhow::Result<Vec<(i64, i64)>> {
 }
 
 /// The area, in square tile units, of the part of a polygon's rings inside the tile's
-/// `0..extent` square (ADR-0135 §2: tiny is decided by area, not span — a long thin sliver has a
+/// `0..extent` square (tiny is decided by area, not span — a long thin sliver has a
 /// large span and almost no area). Each ring is clipped to the square (Sutherland–Hodgman, exact
 /// for a convex clip) and the signed areas are summed, so holes subtract.
 pub fn area_inside(rings: &[Vec<(i64, i64)>], extent: i64) -> f64 {
@@ -603,18 +603,18 @@ impl Breakdown {
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct ExtraInside {
     /// Its part inside the tile has an area of at most `tiny_max_area_tile_units`: the old oven's
-    /// `ST_AsMVTGeom` drops such geometry. Allowed (ADR-0135 §2).
+    /// `ST_AsMVTGeom` drops such geometry. Allowed.
     pub tiny: Breakdown,
     /// The active archive's maxzoom tile at the feature's position does not have the id either: the
     /// active release does not carry the feature at all. Allowed up to `additions_max_ratio` of the
-    /// sampled active ids (ADR-0135 §2).
+    /// sampled active ids.
     pub addition: Breakdown,
-    /// Neither. Must be none (ADR-0135 §2).
+    /// Neither. Must be none.
     pub unexplained: Breakdown,
 }
 
 /// The active ids a new tile lacks while the new tileset still serves them, by how much of the
-/// active tile they held (ADR-0135 addendum 2026-12-10, symmetric with [`ExtraInside`]).
+/// active tile they held (symmetric with [`ExtraInside`]).
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct MissingInside {
     /// Its part inside the active tile has an area of at most `tiny_max_area_tile_units`. Allowed.
@@ -623,7 +623,7 @@ pub struct MissingInside {
     pub buffer: Breakdown,
 }
 
-/// ADR-0251: the active ids the new edition no longer holds, and the additions in renumbered dongs.
+/// The active ids the new edition no longer holds, and the additions in renumbered dongs.
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct EditionTally {
     /// Gone from a dong the new edition still holds: split, merged or closed.
@@ -689,7 +689,7 @@ impl Equivalence {
         }
     }
 
-    /// ADR-0251: each edition class within its bound (true for a unit with none).
+    /// Each edition class within its bound (true for a unit with none).
     fn edition_within_bounds(&self) -> bool {
         self.edition.as_ref().is_none_or(|edition| {
             self.share(edition.left.count) <= edition.bounds.left_max_ratio
@@ -699,7 +699,7 @@ impl Equivalence {
         })
     }
 
-    /// ADR-0135 §1–2: nothing missing, nothing changed, nothing unexplained, and additions no more
+    /// Nothing missing, nothing changed, nothing unexplained, and additions no more
     /// than their contract share. Buffer and tiny extras are allowed and only counted.
     pub fn passed(&self) -> bool {
         self.missing.count == 0
@@ -766,7 +766,7 @@ impl Equivalence {
     }
 }
 
-/// ADR-0251: what the comparison knows about the new edition.
+/// What the comparison knows about the new edition.
 #[derive(Debug, Clone, Copy)]
 pub struct EditionCompare<'a> {
     pub dong_prefix_chars: usize,
@@ -879,7 +879,7 @@ pub fn compare_tile(
     let mut passed = true;
     for (id, before) in &active {
         let Some(after) = new.get(id) else {
-            // ADR-0251: an id the new edition holds nowhere left it; one it still holds is missing.
+            // An id the new edition holds nowhere left it; one it still holds is missing.
             match compare
                 .edition
                 .filter(|edition| !edition.served.contains(id))
@@ -894,7 +894,7 @@ pub fn compare_tile(
                     class.add(at(id), zoom, compare.region(id), limit);
                 }
                 None => {
-                    // ADR-0135 addendum 2026-12-10: still served, and only a sliver of this tile.
+                    // Still served, and only a sliver of this tile.
                     let in_buffer =
                         clipped_bounds(&geometry_points(&before.geometry)?, active_extent)
                             .is_none();
@@ -949,7 +949,7 @@ pub fn compare_tile(
             continue;
         };
         let region = compare.region(id);
-        // ADR-0135 §2: tiny by area inside the tile, then addition, else unexplained.
+        // Tiny by area inside the tile, then addition, else unexplained.
         let kind = if area_inside(&geometry_rings(&view.geometry)?, extent)
             <= compare.tiny_max_area_tile_units
         {
@@ -965,7 +965,7 @@ pub fn compare_tile(
                 .edition
                 .is_some_and(|edition| held.iter().any(|active_id| !edition.dong_held(active_id)))
             {
-                // ADR-0251: where the active release held a dong the new edition renumbered.
+                // Where the active release held a dong the new edition renumbered.
                 &mut outcome
                     .edition
                     .get_or_insert_with(EditionTally::default)
@@ -1060,7 +1060,7 @@ pub fn first_release_gate<A: Read + Seek + Send, B: Read + Seek + Send>(
 ) -> anyhow::Result<Equivalence> {
     let active = open_seekable(active).context("the active archive")?;
     let new = open_seekable(new).context("the new archive")?;
-    // Root ADR-0492: a release cut deeper than the one it replaces is compared at the zooms both
+    // A release cut deeper than the one it replaces is compared at the zooms both
     // carry. Its own maxzoom is the id gate's, which reads every tile of it.
     let collected_at = max_zoom;
     let max_zoom = max_zoom.min(active.get_header().max_zoom);

@@ -1,4 +1,4 @@
-# Shared by deploy.sh and teardown.sh (root ADR-0249). Sourced, not run.
+# Shared by deploy.sh and teardown.sh. Sourced, not run.
 # shellcheck shell=bash
 
 WORKER=gongzzang-web-preview
@@ -52,7 +52,7 @@ preview_origin() {
   printf 'https://%s.%s.workers.dev' "$WORKER" "$subdomain"
 }
 
-# The name visitors open: the Seoul front door's web_preview door (root ADR-0461), CloudFront in
+# The name visitors open: the Seoul front door's web_preview door, CloudFront in
 # front of the workers.dev origin above. Read from the contract, never copied.
 front_door_origin() {
   node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).doors.web_preview;

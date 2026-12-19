@@ -78,7 +78,7 @@ describe("court auction edge", () => {
     expect(todayKst(new Date("2099-01-04T15:30:00Z"))).toBe("2099-01-05");
   });
 
-  it("reads a document with 매각결과 and counts them with the items ahead (root ADR-0454)", async () => {
+  it("reads a document with 매각결과 and counts them with the items ahead", async () => {
     const result = {
       court_office_code: "B",
       case_no: "9999타경00003",

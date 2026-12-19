@@ -1,15 +1,15 @@
-//! Which Bronze objects a Silver load still owes, decided from the Bronze ledger (root ADR-0280,
-//! amended 2026-11-28 by root ADR-0626 §4: it was decided from R2 alone).
+//! Which Bronze objects a Silver load still owes, decided from the Bronze ledger
+//! (amended 2026-11-28 by root ADR-0626 §4: it was decided from R2 alone).
 //!
 //! The record of what a table has loaded is the table itself: every `append_batch_once` commit
 //! lists its Bronze objects in the snapshot summary (`foundation.ingest-batch-objects`), and the
 //! catalog answers them without Spark (`load_ingested_batch_objects`, as the Silver refresh lanes
-//! ask, root ADR-0169 §3). What exists to load is the ledger's objects of each source
+//! ask). What exists to load is the ledger's objects of each source
 //! ([`crate::bronze_ledger_objects`]): each with when its run collected it, which the plan hands
-//! the load as the object's snapshot (never parsed from the key, root ADR-0626 rule 5), and when it
+//! the load as the object's snapshot (never parsed from the key), and when it
 //! landed. So a load needs no queue beside them: it takes the sources' objects, takes away what the
 //! table records under the object's key or a key the object had before (an in-place re-key keeps
-//! the object's row and bytes, root ADR-0626 §8 N2), and fetches the rest into a directory of its
+//! the object's row and bytes), and fetches the rest into a directory of its
 //! own run, which the load reads and the script removes.
 //!
 //! Two bounds. The horizon is how far back a table's record can be believed: an expired snapshot
@@ -126,7 +126,7 @@ pub(crate) fn select(
     selection
 }
 
-/// What a re-derivation owes (root ADR-0120, 2026-12-10 addendum): what `new` owes (`select`'s
+/// What a re-derivation owes: what `new` owes (`select`'s
 /// answer without its bound: the objects no commit records at all), and the newest upload of each
 /// provider file ([`LedgerObject::file`]) that no commit records under the lane's code version
 /// `version`, oldest first, at most `max_objects` of them.
@@ -355,7 +355,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
     } else {
         horizon_days
     };
-    // The lane's code version while no run of it succeeded under it (root ADR-0120, 2026-12-10
+    // The lane's code version while no run of it succeeded under it (2026-12-10
     // addendum; Dagster gives it, code_change.environment).
     let derivation = code_change::rebuild()?;
     let new = |bound| {
@@ -388,7 +388,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         std::fs::write(&path, &bytes)
             .with_context(|| format!("failed to write {}", path.display()))?;
         // What the ledger knows of it: when its run collected it (the object's snapshot) and when it
-        // landed (the edition of a source whose key names no run, root ADR-0348 §5).
+        // landed (the edition of a source whose key names no run).
         let object = listed
             .iter()
             .find(|object| &object.key == key)
@@ -481,7 +481,7 @@ mod tests {
         }
     }
 
-    /// A re-derivation (root ADR-0120, 2026-12-10 addendum; the 실거래 address key, W121g) reads the
+    /// A re-derivation (the 실거래 address key, W121g) reads the
     /// newest upload of each provider file once under the lane's code version, however old, beside
     /// what is new: a plain record does not count, an older upload loaded before is superseded, and
     /// the version's own record ends it. A new object is owed once, its file's older new upload first.
@@ -533,7 +533,7 @@ mod tests {
         assert!(plain.owed.is_empty(), "{:?}", plain.owed);
     }
 
-    /// 2026-11-28 (root ADR-0626 §8 N2): the Bronze epoch re-keyed 4,384 objects in place. A copy
+    /// 2026-11-28: the Bronze epoch re-keyed 4,384 objects in place. A copy
     /// restarts R2's modification time and the table recorded the old key, so a plan from R2 would
     /// have loaded every one of them again. The ledger keeps the row's landing and its former keys.
     #[test]

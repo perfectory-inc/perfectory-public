@@ -1,7 +1,7 @@
 //! Reads a ZIP's member list from its end records and central directory alone (APPNOTE 4.3.12,
 //! 4.3.14–4.3.16, 4.5.3), so an object of several gigabytes is measured with a few kilobytes.
 //!
-//! No ZIP crate reads this, on purpose (root ADR-0169, rechecked 2026-12-03 against each crate's
+//! No ZIP crate reads this, on purpose (rechecked 2026-12-03 against each crate's
 //! source at its latest release). `zip` 9.0.5 keeps the directory in a map keyed by the name, so a
 //! ZIP that repeats a name loses entries, and it hides whether a name came from an Info-ZIP Unicode
 //! Path field. `rc-zip` 5.4.1 decodes every name with one guessed code page (UTF-8, CP437 or

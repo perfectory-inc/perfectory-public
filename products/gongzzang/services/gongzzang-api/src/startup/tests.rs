@@ -110,7 +110,7 @@ fn non_production_allows_missing_foundation_parcel_edge_base_url() {
 
 #[test]
 fn production_accepts_foundation_parcel_edge_base_url_without_a_token() {
-    // The R2 edge is a public CDN (root ADR-0109): a base URL alone is enough,
+    // The R2 edge is a public CDN: a base URL alone is enough,
     // no workload identity token is configured for it.
     let result =
         build_parcel_lookup_from_edge_base_url(true, Some("https://catalog.example".to_owned()));

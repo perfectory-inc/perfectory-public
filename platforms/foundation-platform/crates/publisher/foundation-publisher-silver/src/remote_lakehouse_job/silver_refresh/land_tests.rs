@@ -321,7 +321,7 @@ fn pairs_in_force(rows: &[[String; 5]]) -> anyhow::Result<Vec<PairInForce>> {
 #[test]
 fn a_harvest_under_merged_codes_is_a_release_when_the_recorded_pairs_carry_it() -> anyhow::Result<()>
 {
-    // Root ADR-0372. 2026-11-03: VWorld's 토지소유정보 harvest of 2026-10-25 still filed 광주 and
+    // 2026-11-03: VWorld's 토지소유정보 harvest of 2026-10-25 still filed 광주 and
     // 전남 under 29 and 46, ended by the 2026-07-01 merger into 12, so the lane skipped it every
     // day and served the 2025-08-31 harvest. The code change table records 29 -> 12 and 46 -> 12.
     let measured = [
@@ -342,7 +342,7 @@ fn a_harvest_under_merged_codes_is_a_release_when_the_recorded_pairs_carry_it() 
     assert_eq!(regions(&release), ["97", "98", "99"]);
     assert!(release.skipped_incomplete.is_empty());
     let held = |codes: &[&'static str]| codes.iter().copied().collect::<BTreeSet<&str>>();
-    // A pair a supersession withdrew carries nothing (root ADR-0329); a steward's pair stays.
+    // A pair a supersession withdrew carries nothing; a steward's pair stays.
     let withdrawn = merger()?.with_pairs(&pairs_in_force(&[
         pair_row("pair", "98", "96", "20990601", "derived"),
         pair_row("supersession", "98", "96", "20990601", "derived"),
@@ -376,7 +376,7 @@ fn a_harvest_under_merged_codes_is_a_release_when_the_recorded_pairs_carry_it() 
 
 #[test]
 fn a_sido_filed_again_under_its_new_code_is_read_from_the_later_filing() -> anyhow::Result<()> {
-    // Root ADR-0372, 2026-12-10 addendum. VWorld filed its 토지소유정보 harvest of 2026-10-25 under
+    // VWorld filed its 토지소유정보 harvest of 2026-10-25 under
     // the ended 29 and 46 (updated 10-27), and on 11-18 again under 12. The vintage held 12 under its
     // own code and carried onto, so every run from 12-04 skipped it and served the 2025-08-31 one.
     let pairs = [
@@ -682,7 +682,7 @@ fn every_land_contract_is_a_land_lane_of_its_export() -> anyhow::Result<()> {
         );
         assert!(contract.roles.is_empty());
         // Its own prefix under its source: the two broker lanes share one source, and one prefix
-        // has one writer (root ADR-0635 2026-12-10 addendum).
+        // has one writer.
         assert!(
             rule.handoff_prefix == format!("work/{}", rule.source)
                 || rule
@@ -1073,7 +1073,7 @@ fn every_land_lane_on_aws_runs_by_edition() -> anyhow::Result<()> {
     Ok(())
 }
 
-// ---- a lane that appends a release's changes (root ADR-0275) --------------------------------
+// ---- a lane that appends a release's changes --------------------------------
 
 #[test]
 fn the_land_lanes_never_compare_their_key_or_load_columns() -> anyhow::Result<()> {
@@ -1187,7 +1187,7 @@ fn a_geometry_tolerance_is_measured_bounded_and_over_the_tables_geometry() -> an
 
 #[test]
 fn a_sido_lane_compares_by_the_pnus_sido_and_a_national_lane_in_one_piece() -> anyhow::Result<()> {
-    // ADR-0318: a 시도 lane's buckets are the PNU's 시도, its first two digits.
+    // A 시도 lane's buckets are the PNU's 시도, its first two digits.
     for lane in Lane::all() {
         let contract = lane.contract()?;
         let Some(rule) = &contract.land else {
@@ -1203,9 +1203,9 @@ fn a_sido_lane_compares_by_the_pnus_sido_and_a_national_lane_in_one_piece() -> a
                 2
             }
             Completeness::National => 0,
-            // The layer code, `D032`: each layer is compared and committed alone (root ADR-0362).
+            // The layer code, `D032`: each layer is compared and committed alone.
             // A one-file national lane keyed by the 시군구 that registered the row compares its 시도,
-            // the code's first two digits (the 부동산중개업 lanes, root ADR-0511 §4).
+            // the code's first two digits (the 부동산중개업 lanes).
             Completeness::Listed => match latest.key.first() {
                 Some(&"layer_code") => 4,
                 Some(&"sigungu_code") => 2,
@@ -1224,7 +1224,7 @@ fn a_sido_lane_compares_by_the_pnus_sido_and_a_national_lane_in_one_piece() -> a
 
 #[test]
 fn no_compare_bucket_starts_too_late_for_the_unit_to_finish() {
-    // ADR-0318: the deadline is counted against the run's own limit.
+    // The deadline is counted against the run's own limit.
     const _: () = assert!(super::LAST_BUCKET_START_MINUTES + 30 <= super::UNIT_TIME_LIMIT_MINUTES);
 }
 

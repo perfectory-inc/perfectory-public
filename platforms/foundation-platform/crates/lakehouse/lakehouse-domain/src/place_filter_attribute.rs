@@ -1,12 +1,11 @@
-//! The filter attributes of each current place with a parcel, one row a parcel (root ADR-0655 E1,
-//! ADR-0658).
+//! The filter attributes of each current place with a parcel, one row a parcel.
 //!
 //! `gold.place_filter_attribute` holds what the place list, its count and the parcel tiles filter
 //! on: the columns the filter catalog's `places` section names (`config/filter-catalog.contract.json`,
 //! each property's `x-filter.column`; a test holds the two equal), with the parcel's place id. A
 //! build reads the parcel profile, the building profile and the 실거래 Gold at their heads, and the
 //! shared Gold versions driver appends the parcels whose digest moved and a removal marker for one
-//! that left. Born as a table of appended row versions under its own name (root ADR-0626 rule 7):
+//! that left. Born as a table of appended row versions under its own name:
 //! nothing is replaced. Its name is singular, the noun of one row (rule 7), where ADR-0655 spells it
 //! `place_filter_attributes`.
 use crate::lakehouse::{
@@ -24,7 +23,7 @@ const fn column(name: &'static str, logical_type: &'static str, required: bool) 
 
 const PLACE_FILTER_ATTRIBUTE_COLUMNS: &[LakehouseColumn] = &[
     column("pnu", "string", true),
-    // The parcel's place (`place_id_join`, root ADR-0646): a parcel the bridge places nowhere has no
+    // The parcel's place (`place_id_join`): a parcel the bridge places nowhere has no
     // row.
     column("place_id", "string", true),
     column("jimok", "string", false),
@@ -33,7 +32,7 @@ const PLACE_FILTER_ATTRIBUTE_COLUMNS: &[LakehouseColumn] = &[
     column("price", "long", false),
     column("last_trade_ym", "string", false),
     column("has_building", "boolean", true),
-    // The resolver's columns beside the id (`place_id_join::fill_place_units`, ADR-0646 §6.3).
+    // The resolver's columns beside the id (`place_id_join::fill_place_units`).
     column("place_unit", "string", false),
     column("place_code_until", "string", false),
     column("row_digest", "string", true),
@@ -41,7 +40,7 @@ const PLACE_FILTER_ATTRIBUTE_COLUMNS: &[LakehouseColumn] = &[
     column("published_at_utc", "string", true),
 ];
 
-/// The filter attributes of the current places (root ADR-0655 E1).
+/// The filter attributes of the current places.
 ///
 /// Keyed by the PNU as every table the shared driver cuts by 시도 (its key ranges and partition are
 /// the PNU's); a row carries its place id, and a parcel the bridge places nowhere has none.
@@ -73,7 +72,7 @@ mod tests {
 
     use super::*;
 
-    /// The filter catalog is the one list of the table's attributes (root ADR-0655 decision 4): its
+    /// The filter catalog is the one list of the table's attributes: its
     /// `places` properties name their columns, and the table holds those and only those beside the
     /// place, the resolver's columns, the digest and the stamps.
     #[test]

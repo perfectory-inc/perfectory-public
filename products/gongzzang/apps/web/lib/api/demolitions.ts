@@ -4,8 +4,8 @@ import { PnuSchema } from "./building-edge";
 import { ParcelDemolitionsByPnuSchema as Generated } from "./demolitions.generated";
 
 // A parcel's demolished and lost buildings are their own by-PNU document on the parcel edge
-// (`parcel-demolitions` lane, root ADR-0399), from the 건축인허가 철거멸실관리대장: each report in the
-// provider's words (data.go.kr 15044683). The document's shape is the schema registry's (ADR-0336).
+// (`parcel-demolitions` lane), from the 건축인허가 철거멸실관리대장: each report in the
+// provider's words (data.go.kr 15044683). The document's shape is the schema registry's.
 export const DemolitionsDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type Demolitions = z.infer<typeof DemolitionsDocumentSchema>["demolitions"] & {

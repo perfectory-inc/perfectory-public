@@ -25,7 +25,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "타일 런타임 매니페스트",
-      "description": "지도가 먼저 읽는 활성 v2 런타임 매니페스트다. 타일 레인의 release 가 돌 때마다 승격 뒤 활성 행을 타일 버킷의 gold/vector-tiles/runtime-manifest.json(과 불변 사본)으로 쓰고, 타일 엣지가 https://tiles.perfectory.io/runtime-manifest 로 낸다(루트 ADR-0254, ADR-0636 §3 2026-12-16 덧붙임).",
+      "description": "지도가 먼저 읽는 활성 v2 런타임 매니페스트다. 타일 레인의 release 가 돌 때마다 승격 뒤 활성 행을 타일 버킷의 gold/vector-tiles/runtime-manifest.json(과 불변 사본)으로 쓰고, 타일 엣지가 https://tiles.perfectory.io/runtime-manifest 로 낸다.",
       "evidence_refs": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs",
         "platforms/foundation-platform/services/foundation-tile-gateway/src/index.ts"

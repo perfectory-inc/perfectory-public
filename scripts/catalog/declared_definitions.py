@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One declared definition per dataset group; every listed artifact is generated from them (root ADR-0415).
+"""One declared definition per dataset group; every listed artifact is generated from them.
 
 A definition file (a dataset folder's `platforms/foundation-platform/datasets/<layer>/<name>/dataset.definition.json`,
 or `platforms/foundation-platform/platform/definitions/<group>.definition.json` for a group that is not a dataset; schema
@@ -10,12 +10,12 @@ memory entries. `platform.definition.json` holds what no group owns: each artifa
 settings, and the order the artifacts listed their items in before the flip (`order`): those keep
 their places and every later item follows sorted by id, so adding one never edits that file.
 
-The generated artifacts (GENERATED) are not committed (root ADR-0418): `generate` writes them into the
+The generated artifacts (GENERATED) are not committed: `generate` writes them into the
 tree where every reader has always found them. CI runs it after every checkout, the local hooks after
 every checkout and merge, and the host's admission computes them from the canonical commit with the
 control checkout's own renderers (`--renderers-root`). `check` holds that they generate and that git
 tracks none of them; `show` gives an artifact at any commit, for the readers of history. `split` is
-the bootstrap that made the definitions from the committed artifacts (root ADR-0415).
+the bootstrap that made the definitions from the committed artifacts.
 
 Standard library only, as every guard here: definition files are JSON, the YAML 1.2 subset.
 """
@@ -55,12 +55,12 @@ DATASETS = "platforms/foundation-platform/datasets"
 DATASET_FILE = "dataset.definition.json"
 LANE_INDEX = "platforms/foundation-platform/config/by-pnu-lane-index.v1.json"
 NAMING = "platforms/foundation-platform/config/naming.contract.json"
-# What the Lakekeeper catalog holds (root ADR-0624 §2, ADR-0626 §9): the tables of the components that have
+# What the Lakekeeper catalog holds: the tables of the components that have
 # switched, each lane's grants on them and the Bronze sources whose ledger rows move with those lanes.
 LAKEKEEPER = "platforms/foundation-platform/config/lakekeeper-declaration.v1.json"
 LAKEKEEPER_SCHEMA = "foundation-platform.lakekeeper_declaration.v1"
 AWS = "platforms/foundation-platform/config/aws-platform.contract.json"
-# The Seoul front door's doors (root ADR-0461): the origin hostname a gateway is asked on behind CloudFront, and the
+# The Seoul front door's doors: the origin hostname a gateway is asked on behind CloudFront, and the
 # web preview's public name.
 CDN = "platforms/foundation-platform/config/cdn-front-door.contract.json"
 # The platform's public hostnames as the Gongzzang app, its preview and its tests read them (SSOT item 7): each
@@ -68,17 +68,17 @@ CDN = "platforms/foundation-platform/config/cdn-front-door.contract.json"
 # writes a hostname.
 PLATFORM_HOSTS = "products/gongzzang/apps/web/lib/platform-hosts.json"
 # The listing filters Gongzzang's web draws (SSOT item 4, root ADR-0658 slice 5): the listing contract's properties
-# that carry x-listing.filter, then the filter catalog's place attributes (root ADR-0655 decision 4), the same ones the
+# that carry x-listing.filter, then the filter catalog's place attributes, the same ones the
 # platform's list takes in a CQL2 filter (/v1/listings/queryables).
 LISTING = "platforms/foundation-platform/config/listing.contract.json"
 FILTER_CATALOG = "platforms/foundation-platform/config/filter-catalog.contract.json"
 LISTING_FILTERS = "products/gongzzang/apps/web/lib/listings/listing-filters.json"
-# The lakehouse tables each job's run may touch (root ADR-0624 A1, W109g): both ends of its edges that are tables.
+# The lakehouse tables each job's run may touch: both ends of its edges that are tables.
 # The run carries its list (an AWS lane's environment, a host unit's 50-lakehouse-tables.conf drop-in), and the
 # publisher refuses any other table at its table loads and DuckDB relations (lakehouse-infrastructure AllowedTables).
 JOB_TABLES = "platforms/foundation-platform/orchestration/job-tables.v1.json"
 JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
-# HUB family files (root ADR-0551): each entry is a Silver refresh lane whose definition is derived
+# HUB family files: each entry is a Silver refresh lane whose definition is derived
 # here, as its table and source contracts are in Rust (lakehouse-domain `hub_lane_family`).
 FAMILY_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts"
 FAMILY_GLOB = "hub-lane-family-*.v1.json"
@@ -94,7 +94,7 @@ FAMILY_LANE = "hub-lane-family"
 # Every slot: the artifact, the path of the item collection in it, its shape (a list of objects
 # keyed by `key`, or an object keyed by name) and the definition section that holds its items.
 SLOTS = {
-    # Every job is an AWS lane's (root ADR-0623 note 2026-12-02; SSOT 19, 2026-12-16: the host's list was deleted with
+    # Every job is an AWS lane's (SSOT 19, 2026-12-16: the host's list was deleted with
     # the host).
     "aws_jobs": (JOBS, ("aws_jobs",), "list", "id", "aws_jobs"),
     "nodes": (GRAPH, ("nodes",), "list", "id", "assets"),
@@ -104,14 +104,14 @@ SLOTS = {
 }
 SECTIONS = {slot[4]: name for name, slot in SLOTS.items()}
 # Sections no artifact holds: their one reader reads the definitions themselves. `asset_checks`: the
-# Dagster code location attaches each to its asset (orchestration/deploy/asset_checks.py, root ADR-0333 §8).
+# Dagster code location attaches each to its asset (orchestration/deploy/asset_checks.py).
 READ_IN_PLACE = ("asset_checks",)
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
 DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, LISTING_FILTERS, COLLECT_PREFIXES)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
-# is the one home of every kind of data name (root ADR-0626 §1).
+# is the one home of every kind of data name.
 PLATFORM_ARTIFACTS = (NAMING, MEMORY)
 
 
@@ -127,7 +127,7 @@ def kebab(name):
     return name.replace("_", "-")
 
 
-# A table node's name is its data contract's (root ADR-0123, SSOT item 6): the node id is the table name in kebab
+# A table node's name is its data contract's (SSOT item 6): the node id is the table name in kebab
 # case, and the table name and its runtime binding are filled from the Rust contract artifact, never written.
 TABLE_TYPES = ("silver_table", "gold_table", "intelligence_table")
 TABLE_FIELDS = ("table_name", "runtime_bindings")
@@ -205,7 +205,7 @@ def items_of(documents, name):
 
 
 def groups_of(documents):
-    """Group name per item, from what the items already say (ADR-0415 §2: the bootstrap grouping).
+    """Group name per item, from what the items already say (the bootstrap grouping).
 
     A by-PNU lane's group holds its lane line, its serving node, its Gold node and its published
     schema. A job joins the group of the first node it writes that has one, else its own. A node is
@@ -351,7 +351,7 @@ DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
 def naming_registry(naming):
-    """G1 (root ADR-0626 §7): the naming registry holds one key per provider and one provider per domain.
+    """G1: the naming registry holds one key per provider and one provider per domain.
 
     A provider id is a fixed key in the identifier grammar, at most `provider_id_max_length` characters
     and without `__` (it is the left half of a source id). Prevents what root ADR-0032 recorded:
@@ -362,7 +362,7 @@ def naming_registry(naming):
     for provider, entry in naming["providers"].items():
         if not grammar.fullmatch(provider) or "__" in provider or len(provider) > longest:
             raise DefinitionError(f"{NAMING}: provider id {provider!r} is outside the identifier grammar "
-                                  f"{grammar.pattern}, longer than {longest}, or holds `__` (root ADR-0626 rule 1)")
+                                  f"{grammar.pattern}, longer than {longest}, or holds `__`")
         if not entry.get("domains") or not entry.get("display_name") or not entry.get("title_ko"):
             raise DefinitionError(f"{NAMING}: provider {provider} states its domains, display_name and title_ko")
         for domain in entry["domains"]:
@@ -380,12 +380,12 @@ def naming_registry(naming):
     for bucket, entry in naming["buckets"].items():
         suffix = f"-{entry['purpose']}-{entry['environment']}"
         if entry["environment"] not in ("prod", "dev") or not bucket.endswith(suffix) or not bucket[: -len(suffix)]:
-            raise DefinitionError(f"{NAMING}: bucket {bucket} is not <owner>-<purpose>-<prod|dev> (root ADR-0626 rule 9)")
+            raise DefinitionError(f"{NAMING}: bucket {bucket} is not <owner>-<purpose>-<prod|dev>")
     live = set()
     for area, entry in naming["areas"].items():
         prefix = entry["prefix"]
         if entry["bucket"] not in naming["buckets"] or not prefix.endswith("/") or prefix.count("/") > 2:
-            raise DefinitionError(f"{NAMING}: area {area}: a declared bucket and a top-level prefix (root ADR-0626 rule 5)")
+            raise DefinitionError(f"{NAMING}: area {area}: a declared bucket and a top-level prefix")
         if entry["status"] == "live":
             if prefix.count("/") != 1:
                 raise DefinitionError(f"{NAMING}: live area {area} is not a zone of the top level: {prefix}")
@@ -393,18 +393,18 @@ def naming_registry(naming):
     for old, new in naming["renames"]["sources"].items():
         if old == new or old.partition("__")[0] != new.partition("__")[0] or new in naming["renames"]["sources"]:
             raise DefinitionError(f"{NAMING}: renames.sources {old} -> {new}: a renamed source keeps its provider "
-                                  "(option K, root ADR-0626 §3) and is renamed once, to an id not renamed again")
+                                  "(option K) and is renamed once, to an id not renamed again")
     return owner
 
 
 def live_area(naming, key):
-    """The live area `key` lies in, or None (root ADR-0626 rule 5)."""
+    """The live area `key` lies in, or None."""
     return next((area for area, entry in naming["areas"].items()
                  if entry["status"] == "live" and key.startswith(entry["prefix"])), None)
 
 
 # Where a runtime or its configuration spells a data bucket (SSOT item 40): each name must be one NAMING declares,
-# so a renamed or retired bucket fails here instead of at the first request (root ADR-0626 rule 9).
+# so a renamed or retired bucket fails here instead of at the first request.
 BUCKET_SPELLINGS = (
     ("platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs",
      r'Self::\w+ => "([a-z0-9-]+-(?:prod|dev))"'),
@@ -435,7 +435,7 @@ def bucket_spellings(root):
 def naming_problems(root, documents):
     """G1 against the committed catalogs: every Bronze source id is `<provider>__<dataset>` of a declared
     provider whose domains name the endpoint's provider label, and every pipeline-graph table name is in
-    a declared namespace or still on the rename work list (root ADR-0626 §1, §7)."""
+    a declared namespace or still on the rename work list."""
     naming = documents[NAMING]
     grammar = re.compile(naming["identifier"]["pattern"])
     owner = naming_registry(naming)
@@ -449,15 +449,15 @@ def naming_problems(root, documents):
         if slug in naming["renames"]["sources"]:
             problems.append(f"{ENDPOINTS}: {endpoint['endpoint_slug']}: source id {slug} was renamed to "
                             f"{naming['renames']['sources'][slug]} by the Bronze epoch and is never declared again "
-                            "(root ADR-0626 §4)")
+                            "")
         provider, sep, dataset = slug.partition("__")
         if not sep or provider not in naming["providers"] or not grammar.fullmatch(dataset):
             problems.append(f"{ENDPOINTS}: {endpoint['endpoint_slug']}: source id {slug} is not "
-                            f"<declared provider>__<dataset> ({NAMING}, root ADR-0626 rule 2)")
+                            f"<declared provider>__<dataset> ({NAMING})")
         elif owner.get(endpoint["provider"]) != provider:
             problems.append(f"{ENDPOINTS}: {endpoint['endpoint_slug']}: provider label {endpoint['provider']} is not a "
                             f"domain of {provider} in {NAMING}")
-    # Every prefix a consumer writes or serves lies in a live area (root ADR-0626 §1: checked against the
+    # Every prefix a consumer writes or serves lies in a live area (checked against the
     # one home). Prevents what round 2 found: the registry expected media/ while the writers wrote
     # onbid/media/, so allows_object_key_for_asset refused the real keys.
     r2 = documents[R2]
@@ -476,12 +476,12 @@ def naming_problems(root, documents):
             consumers[f"aws-platform.contract.json collect.lanes.{lane}.write_prefixes[{index}]"] = prefix
     for where, key in consumers.items():
         if live_area(naming, key) is None:
-            problems.append(f"{where}: {key} lies in no live area of {NAMING} (root ADR-0626 rule 5)")
+            problems.append(f"{where}: {key} lies in no live area of {NAMING}")
     for path, bucket in bucket_spellings(root):
         if bucket is None:
             problems.append(f"{path}: spells no bucket any more; update BUCKET_SPELLINGS in {pathlib.Path(__file__).name}")
         elif bucket not in naming["buckets"]:
-            problems.append(f"{path}: bucket {bucket} is not one of {NAMING} buckets (root ADR-0626 rule 9)")
+            problems.append(f"{path}: bucket {bucket} is not one of {NAMING} buckets")
     for old, new in naming["renames"]["sources"].items():
         if new not in declared:
             problems.append(f"{NAMING}: renames.sources {old} -> {new}: {new} is not a source id of {ENDPOINTS}")
@@ -490,12 +490,12 @@ def naming_problems(root, documents):
         table = node.get("table_name")
         if table and table not in pending and table.split(".", 1)[0] not in naming["namespaces"]:
             problems.append(f"{GRAPH}: {node['id']}: table {table} is outside the namespaces {naming['namespaces']} "
-                            "and not on the rename work list (root ADR-0626 rule 6)")
+                            "and not on the rename work list")
     return problems
 
 
 def own_checks(group, definition):
-    """A group checks only its own assets, once per check name each (root ADR-0415 §1: one definition
+    """A group checks only its own assets, once per check name each (one definition
     owns one fact). A check on another group's node, or the same check twice, is refused."""
     assets = {node["id"] for node in definition.get("assets", [])}
     seen = set()
@@ -537,7 +537,7 @@ def lane_index(documents):
         lanes.append({
             "lane": lane,
             # Where the lane's gateway block is: the host lanes' own key, a kind's host, or a lane line
-            # that holds its own block (unit-price, root ADR-0190).
+            # that holds its own block (unit-price).
             "gateway_block": (f"{lane}_by_pnu_gateway" if lane in ("parcel", "building")
                               else line["host"] if "host" in line else f"by_pnu_lanes.{lane}"),
             "kind": line.get("kind"),
@@ -548,7 +548,7 @@ def lane_index(documents):
             "bake_jobs": [{"id": job["id"]} for job in writers(set(serving))],
             "rebuild_jobs": [{"id": job["id"]} for job in writers(set(gold))],
         })
-    # The map's tile layers, the other half of what users see (root ADR-0522): each `tiles` surface's
+    # The map's tile layers, the other half of what users see: each `tiles` surface's
     # publication unit (its key in the runtime manifest) and the table whose snapshot a release names.
     tile_units = [{
         "unit": node["publication_unit"]["key"],
@@ -557,15 +557,15 @@ def lane_index(documents):
         "bake_jobs": [{"id": job["id"]} for job in writers({node["id"]})],
     } for node in graph["nodes"] if node.get("surface_kind") == "tiles"]
     return {"schema_version": LANE_INDEX_SCHEMA,
-            "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
+            "generated_by": "scripts/catalog/declared_definitions.py; never edited, never committed",
             "lanes": lanes,
             "tile_units": tile_units}
 
 
-# What an AWS-only job states (root ADR-0623 note 2026-12-02): no field of a host unit, its schedule or its caps; a
+# What an AWS-only job states: no field of a host unit, its schedule or its caps; a
 # job that commits nothing (a read-only check) reads the start of each edge it carries and writes no end of one. Its
 # commits (at_end runs on demand, as_it_goes on Fargate Spot: collect_lane.run_tags) and disk_max (its DuckDB stage's
-# disk, root ADR-0622) are its lane's run's, not a host unit's (SSOT 19: every lane's job is an AWS-only one).
+# disk) are its lane's run's, not a host unit's (SSOT 19: every lane's job is an AWS-only one).
 AWS_JOB_FIELDS = ("id", "dagster_group", "description", "pipeline_graph_edges", "commits", "expected_outcome", "started_by",
                   "disk_max")
 AWS_JOB_COMMITS = ("nothing", "at_end", "as_it_goes")
@@ -600,7 +600,7 @@ def carried_edges(job, edges):
 
 
 def aws_jobs_checked(root, documents, aws):
-    """Refuses an AWS-only job that is not one (root ADR-0623 note 2026-12-02): a field of the host's, an edge the
+    """Refuses an AWS-only job that is not one: a field of the host's, an edge the
     graph lacks, or no lane of its own; and a lane with no job (SSOT 19: every lane's job is in a definition's
     aws_jobs, the host's list was deleted with the host)."""
     edges = {edge["id"] for edge in documents[GRAPH]["edges"]}
@@ -656,27 +656,27 @@ def writes_tables(job, edges, tables):
             and any(e["to"] in tables and e["relation"] == "feeds" for e in carried_edges(job, edges)))
 
 
-# The node id suffix of a current table in the declaration (root ADR-0656); the table name is the artifact's.
+# The node id suffix of a current table in the declaration; the table name is the artifact's.
 CURRENT_SUFFIX = "#current"
 CONTRACT_ARTIFACT = ROOT / "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 
 
 def current_tables(tables):
-    """{table: its current table} of `tables`, as the Rust contract artifact names them (root ADR-0656)."""
+    """{table: its current table} of `tables`, as the Rust contract artifact names them."""
     contracts = read_json(CONTRACT_ARTIFACT)["contracts"]
     return {table: contracts[table]["current_table"] for table in tables
             if table in contracts and contracts[table].get("current_table")}
 
 
 def lakekeeper_declaration(documents, aws):
-    """What the Lakekeeper catalog holds, from the graph (root ADR-0624 §2, ADR-0626 §9): never a hand list.
+    """What the Lakekeeper catalog holds, from the graph: never a hand list.
 
     - tables: the table nodes whose definition says `catalog: lakekeeper` (their component has switched);
     - lanes: per AWS lane (config/aws-platform.contract.json collect.lanes, its job's id), `select` on every
       such table one of its job's edges starts from, `write` on every such table its edges feed when the job
       is a table writer (dagster_group silver or gold): `write` names the table's load, one lane a table; and
       `pin` on every such table it bakes into a by-PNU lane's serving nodes (`lane_index`) when it commits: a bake
-      pins the snapshot it serves with a tag (root ADR-0146 §2, ADR-0338), a tag is a table commit, and the
+      pins the snapshot it serves with a tag, a tag is a table commit, and the
       reconciler grants a pin as Lakekeeper's `write` (2026-12-10, W129: six bakes holding select alone were
       refused 403 on their pin); a lane with neither holds no client;
     - services: per always-on service that reads the catalog, `select` on the tables its contracts name
@@ -684,7 +684,7 @@ def lakekeeper_declaration(documents, aws):
     - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
       prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
       their ledger rows, ADR-0626 §4, whether or not their collector holds a grant), whose host ledger rows move
-      to the AWS ledger with it (root ADR-0616 A1b, A4); and per lane that states `state: ledger` (what it has
+      to the AWS ledger with it; and per lane that states `state: ledger` (what it has
       done is the Bronze ledger) and runs (not paused), its
       write and read prefixes' sources, with or without a grant: it decides what Bronze holds from those rows, so
       they move in the release that turns its host writer off (the export refuses a source whose host writer still
@@ -724,7 +724,7 @@ def lakekeeper_declaration(documents, aws):
             prefixes += lane.get("read_prefixes") or []
         ledger[job["id"]] = sorted({prefix.removeprefix("bronze/source=").rstrip("/")
                                     for prefix in prefixes if prefix.startswith("bronze/source=")})
-    # A versioned table's current table (root ADR-0656) is written by the commit that appends the table, in the same
+    # A versioned table's current table is written by the commit that appends the table, in the same
     # lane, and read by every lane that reads the table (its current rows, wherever it stands at the reader's pin): the
     # contract artifact names it, and it is held and granted with its table, never listed by hand.
     current_of = current_tables(held.values())
@@ -739,7 +739,7 @@ def lakekeeper_declaration(documents, aws):
         raise DefinitionError(f"{unwritten}: a table of the Lakekeeper catalog that no AWS lane writes; its load "
                               "moves with it (a lane in config/aws-platform.contract.json)")
     return {"schema_version": LAKEKEEPER_SCHEMA,
-            "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
+            "generated_by": "scripts/catalog/declared_definitions.py; never edited, never committed",
             "tables": sorted(held.values()),
             "lanes": lanes,
             "services": service_grants(aws, set(held.values()), current_of),
@@ -749,9 +749,9 @@ def lakekeeper_declaration(documents, aws):
 def service_grants(aws, held, current_of, platform_root=None):
     """{principal: {"select": [table]}} of the platform's always-on services that read the catalog: every block of
     config/aws-platform.contract.json with a `catalog_principal` and `reads` (the domain-1 data API data_api, root
-    ADR-0655 decision 3, ADR-0657 §3; the domain-2 listing API listing_api, root ADR-0658 §9). A service's tables are
+    ADR-0655 decision 3, ADR-0657 §3; the domain-2 listing API listing_api). A service's tables are
     the values its contracts name (`reads`: {contract file: [dotted field path]}), so the grant follows the code's own
-    declaration and is never a hand list; a versioned table's current table (root ADR-0656) comes with it. Select only:
+    declaration and is never a hand list; a versioned table's current table comes with it. Select only:
     no service writes a table. Refuses a table the catalog does not hold (the service could not read it) and a field
     its contract lacks."""
     platform_root = platform_root or ROOT / "platforms" / "foundation-platform"
@@ -780,7 +780,7 @@ def service_grants(aws, held, current_of, platform_root=None):
 
 def job_tables(documents):
     """Per job, the lakehouse tables its running edges name (both ends that are tables, `carried_edges`): the one list
-    its run may touch (root ADR-0624 A1). A read only its code named (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code
+    its run may touch. A read only its code named (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code
     change table, the land lanes' 시도 list) becomes an edge, or the run that makes it fails."""
     graph, jobs = documents[GRAPH], all_jobs(documents)
     tables = {node["id"]: node["table_name"] for node in graph["nodes"] if node.get("table_name")}
@@ -790,7 +790,7 @@ def job_tables(documents):
         return (edge["from"],) if reads_only(job) else (edge["from"], edge["to"])
 
     # A job that writes a versioned table also writes its current table, and a job that reads one reads its current
-    # table (root ADR-0656): the commit keeps both, and a reader reads the current rows there.
+    # table: the commit keeps both, and a reader reads the current rows there.
     current_of = current_tables(tables.values())
 
     def touched(job):
@@ -800,7 +800,7 @@ def job_tables(documents):
         return sorted(named | {current_of[table] for table in named if table in current_of})
 
     return {"schema_version": JOB_TABLES_SCHEMA,
-            "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
+            "generated_by": "scripts/catalog/declared_definitions.py; never edited, never committed",
             "jobs": {job["id"]: touched(job) for job in jobs}}
 
 
@@ -877,7 +877,7 @@ def platform_hosts(documents, front_door, aws):
     stands before, `web_preview`, the preview's door, and `serving`, whether the data API's task runs,
     and `vector_tile_runtime_manifest`, the URL of the runtime manifest the tile gateway serves. A gateway is a top-level block of the connection contract
     or `by_pnu_lanes.<lane>`, named as cdn-front-door.contract.json names them; `api_edge` is the API platform's edge
-    Worker (the platform contract's api_edge, root ADR-0655 decision 6)."""
+    Worker (the platform contract's api_edge)."""
     r2 = documents[R2]
     public = {name: block["public_hostname"] for name, block in r2.items()
               if isinstance(block, dict) and isinstance(block.get("public_hostname"), str)}
@@ -938,15 +938,15 @@ def read_definitions(directory):
     for group, definition in family_definitions(root / FAMILY_CONTRACTS).items():
         if group in definitions:
             raise DefinitionError(f"{group}{SUFFIX}: a HUB family lane's definition is derived from its family "
-                                  "file entry (root ADR-0551); remove the file")
+                                  "file entry; remove the file")
         definitions[group] = definition
     return platform, with_table_names(definitions, table_ids(root))
 
 
 
-# The tables the 시군구 crosswalk reads besides the change table (root ADR-0635, sigungu_crosswalk.rs CrosswalkPins): its
+# The tables the 시군구 crosswalk reads besides the change table (sigungu_crosswalk.rs CrosswalkPins): its
 # declared table, whose newest build it composes through, and the code snapshots, whose newest a current build was made
-# from. Every export that composes PNUs through it reads them, so each is an edge of its job (root ADR-0624 A1).
+# from. Every export that composes PNUs through it reads them, so each is an edge of its job.
 CROSSWALK_INPUTS = ("silver-sigungu-crosswalk", "silver-legal-dong-code")
 CROSSWALK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
 
@@ -960,7 +960,7 @@ def crosswalk_reads(target, status):
         "status": status,
         "via": [CROSSWALK_VIA],
         "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at "
-                       "its head (root ADR-0635).",
+                       "its head.",
     }, {
         "from": "silver-legal-dong-code",
         "to": target,
@@ -968,11 +968,11 @@ def crosswalk_reads(target, status):
         "status": status,
         "via": [CROSSWALK_VIA],
         "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from "
-                       "it (root ADR-0635).",
+                       "it.",
     }]
 
 def family_definitions(contracts):
-    """group -> the definitions the HUB family files make (root ADR-0551).
+    """group -> the definitions the HUB family files make.
 
     Each lane is a group of its own: its Silver table (asset) and the edge from the building HUB source
     (dependency). The family is one more group, `silver-refresh-hub-lane-family`: the one Silver
@@ -1005,7 +1005,7 @@ def family_definitions(contracts):
                     "status": "contract_only",
                     "owner": "foundation-platform",
                     "evidence_refs": [f"{FAMILY_CONTRACTS}/{path.name}", family["decision"]],
-                    # B2 of the Basin move (root ADR-0635 addendum, W121e): the family's tables and its run on AWS.
+                    # B2 of the Basin move: the family's tables and its run on AWS.
                     "catalog": CATALOG_LAKEKEEPER,
                 }],
                 "dependencies": [{
@@ -1023,7 +1023,7 @@ def family_definitions(contracts):
                                     f"(루트 ADR-0551 계열 레인, {path.name})."),
                     "pnu_resolution": shared["pnu_resolution"],
                 }, {
-                    # A read only its code named until W109f (root ADR-0624 A1): the export composes each PNU through
+                    # A read only its code named until W109f: the export composes each PNU through
                     # the 시군구 crosswalk of the code change table (sigungu_crosswalk.rs).
                     "from": "silver-legal-dong-code-change",
                     "to": f"silver-{lane}",
@@ -1033,7 +1033,7 @@ def family_definitions(contracts):
                     "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
                     "description": ("The export composes each PNU through the 시군구 crosswalk of "
                                     "silver.legal_dong_code_change, proven against its history since the "
-                                    "build (root ADR-0635)."),
+                                    "build."),
                 }, *crosswalk_reads(f"silver-{lane}", "partial")],
             }
     if not edges:
@@ -1050,7 +1050,7 @@ def family_definitions(contracts):
             "description": (
                 f"Silver refresh of the {len(estimates)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
                 f"{', '.join(files)}), one run for all, as the AWS lane of the same id (config/aws-platform.contract.json "
-                "collect.lanes, handover none; root ADR-0635 addendum B2): for each lane in name order pick the newest "
+                "collect.lanes, handover none): for each lane in name order pick the newest "
                 "complete hub.go.kr release in the Bronze ledger and, unless its table already records it or a newer one "
                 "(seconds, nothing written), export it, compare it, in the publisher's DuckDB, with the table's current "
                 "rows and append to main only the changed rows and a removal marker per row it no longer holds (root "
@@ -1160,7 +1160,7 @@ def check(root):
     """Problems; none when the definitions generate, git tracks no generated artifact, and the tree's
     copies (when present) are what the definitions generate now."""
     files = artifacts(root)
-    problems = [f"{path}: generated from {DEFINITIONS} (root ADR-0418); remove it from git: git rm --cached {path}"
+    problems = [f"{path}: generated from {DEFINITIONS}; remove it from git: git rm --cached {path}"
                 for path in tracked(root, GENERATED)]
     problems += naming_problems(root, {path: json.loads(text) for path, text in files.items() if path in (NAMING, GRAPH, R2)})
     for path in definition_files(root).values():

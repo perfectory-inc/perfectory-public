@@ -1,9 +1,9 @@
-"""The CI identity of the AWS platform account (root ADR-0627, infra/aws-ci and its fixed layer infra/aws-ci-root,
+"""The CI identity of the AWS platform account (infra/aws-ci and its fixed layer infra/aws-ci-root,
 root ADR-0640) against the stacks it applies.
 
 infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names, as the parser reads them (aws_stack.py):
 
-- the fixed layer (root ADR-0640): every CI role and the IAM pipeline role carry the ceiling, which refuses every
+- the fixed layer: every CI role and the IAM pipeline role carry the ceiling, which refuses every
   change to the fixed layer, a role without one of the two boundaries, IAM outside the CI's names and the managed
   names, a user, a key, a trust change, the organization and the state bucket's settings; the IAM pipeline role
   writes only the CI's roles (each with the ceiling) and policies and infra/aws-ci's state, and infra/aws-ci makes
@@ -14,13 +14,13 @@ infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names,
   its own environment, each one tools/github/environments.json lets only main deploy to;
 - the plan role reads and changes nothing, and no call it may make returns a workload's data but the two a refresh
   needs, each a value its state holds too: the state objects and the stacks' SSM parameters, under the managed
-  names (root ADR-0627's 2026-12-04 note);
+  names;
 - the SSM calls are the parameters' reads and writes alone (no shell: SendCommand, StartSession), and the keys
   the apply role makes carry the project's tag, are kept only while they do and are used only by their own
   policy: no IAM statement grants a key's cryptography; this stack's own key is never the apply role's;
 - every type a ci stack declares has its service in the plan role's reads and, for a resource, in the apply
-  role's writes, so a new kind of resource cannot reach main before the role can apply it (root ADR-0627 §5:
-  the class the 2026-11-24 drift cases named, code needing what its definition does not grant);
+  role's writes, so a new kind of resource cannot reach main before the role can apply it
+  (the class the 2026-11-24 drift cases named, code needing what its definition does not grant);
 - every role a ci stack makes is named within the contract's managed names, the only ones the apply role may
   create or change, carries the workload boundary, and is assumed only by an AWS service (a trust that lets an
   account or a person in shows in review as this test failing); the apply role writes only the ci stacks'
@@ -30,7 +30,7 @@ infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names,
 - the workflows assume the contract's roles: the plan role in aws-plan.yml's plan job on a worker branch, the apply
   role in aws-apply.yml's jobs, one per stack CI applies (and one that plans the CI identity), each in the
   contract's environment, its own concurrency group, and a timeout below the apply role's session;
-- the Lakekeeper canary (root ADR-0633): its job plans prod with the apply role, and only when prod changes reads its
+- the Lakekeeper canary: its job plans prod with the apply role, and only when prod changes reads its
   one secret with the canary role, which main's environment alone may assume and which reads that slot and nothing
   else, while the slot lets no one else read it; prod applies after the canary.
 """
@@ -220,7 +220,7 @@ def service_of(type_: str) -> str | None:
 
 
 def ceiling() -> dict[str, dict]:
-    """The ceiling's statements, by sid (infra/aws-ci-root boundaries.tf, root ADR-0640)."""
+    """The ceiling's statements, by sid (infra/aws-ci-root boundaries.tf)."""
     return statements("data.aws_iam_policy_document.ceiling", ROOT_STACK)
 
 
@@ -257,7 +257,7 @@ def arns(expression: str | list, stack_dir: pathlib.Path) -> list[str]:
 
 
 class TheFixedLayer(unittest.TestCase):
-    """Root ADR-0640: what CI can grant itself is the ceiling, which only the SSO profile changes; who may assume a CI
+    """what CI can grant itself is the ceiling, which only the SSO profile changes; who may assume a CI
     role is the fixed layer's too, and infra/aws-ci holds only what the roles may do."""
 
     CI_ROLES = {"plan", "apply", "cloudflare", "alarm", "canary", "audit", "check"}
@@ -280,7 +280,7 @@ class TheFixedLayer(unittest.TestCase):
 
     def test_infra_aws_ci_holds_only_what_the_roles_may_do(self) -> None:
         # So the IAM pipeline role, which writes those policies alone, applies all of it; a role (who may assume it),
-        # a key, a secret or anything with a resource policy is the fixed layer's (root ADR-0640 D2, the 2026-12-05 review).
+        # a key, a secret or anything with a resource policy is the fixed layer's (the 2026-12-05 review).
         self.assertLessEqual(set(aws_stack.stack(CI_STACK)["resource"]), {"aws_iam_policy", "aws_iam_role_policy", "aws_iam_role_policy_attachment"})
         names = {f"${{local.ci.{role}.role}}" for role in ("plan", "apply", "audit", "check")} | {f"${{local.{role}.role}}" for role in ("cloudflare", "alarm", "canary")}
         for address, block in aws_stack.blocks(CI_STACK):
@@ -430,7 +430,7 @@ class TheFixedLayer(unittest.TestCase):
 
 
 class TheIamPipelineRole(unittest.TestCase):
-    """Root ADR-0640: the role that applies infra/aws-ci writes the CI roles' policies under the ceiling and that stack's state."""
+    """the role that applies infra/aws-ci writes the CI roles' policies under the ceiling and that stack's state."""
 
     def test_it_writes_only_the_ci_roles_policies_and_that_stack_s_state(self) -> None:
         iam = iam_statements()
@@ -517,15 +517,15 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
         self.assertEqual(resolve(body("local.subject", ROOT_STACK), ROOT_STACK), subject())
 
     def test_the_plan_role_trusts_the_self_check_in_main_s_apply_environment(self) -> None:
-        # After an apply of infra/aws-ci, a job of main's apply environment plans every stack as the plan role (root
-        # ADR-0640 D4). Never the IAM pipeline's environment: its job runs no third-party provider, and the plans of every
-        # stack do (the 2026-12-05 review of the second pull request).
+        # After an apply of infra/aws-ci, a job of main's apply environment plans every stack as the plan role. Never the
+        # IAM pipeline's environment: its job runs no third-party provider, and the plans of every stack do (the
+        # 2026-12-05 review of the second pull request).
         values = self.trust("data.aws_iam_policy_document.plan_trust")
         self.assertEqual(values, [f"{subject()}:environment:{ci()['environment']}"])
         self.assertNotIn(f"{subject()}:environment:{ci()['iam']['environment']}", values)
 
     def test_a_worker_branch_runs_the_plan_with_the_plan_role_by_its_own_branches_only(self) -> None:
-        # Root ADR-0661: main takes direct pushes and no pull request runs, so a worker branch's push is the plan.
+        # Main takes direct pushes and no pull request runs, so a worker branch's push is the plan.
         patterns = self.subjects("data.aws_iam_policy_document.plan_trust")["StringLike"]
         self.assertEqual(patterns, [f"{subject()}:ref:refs/heads/w/*"])
         [pattern] = patterns
@@ -549,7 +549,7 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
             self.assertEqual(settings["deployment_branch_policy"], {"protected_branches": False, "custom_branch_policies": True}, name)
             self.assertEqual(environment["branch_policies"], [{"name": "main", "type": "branch"}], name)
             self.assertFalse(settings["can_admins_bypass"], name)
-            # No reviewer and no wait: the merge queue is the approval (root ADR-0627 §2).
+            # No reviewer and no wait: the merge queue is the approval.
             self.assertEqual((settings["reviewers"], settings["wait_timer"]), ([], 0), name)
 
     def test_the_roles_sit_under_their_paths_and_their_sessions_are_the_contract_s(self) -> None:
@@ -594,7 +594,7 @@ class TheReadsUnderReadOnlyAccess(unittest.TestCase):
         # The two data calls a refresh makes, each returning what the states hold: the state objects, and an SSM
         # parameter's value, which the provider reads decrypted (6.72.0 internal/service/ssm/parameter.go), under the
         # managed names only. Its decryption is the parameters' key's to grant through SSM, so kms:Decrypt stays
-        # out of every statement (root ADR-0627's 2026-12-04 note).
+        # out of every statement.
         objects, parameters = floor["OnlyTheStatesObjects"], floor["OnlyTheStacksParameters"]
         self.assertEqual((objects["effect"], objects["actions"], objects["not_resources"]),
                          ("Deny", "${local.read_only.objects}", ["${local.state_bucket}/*"]))
@@ -631,7 +631,7 @@ class TheReadsUnderReadOnlyAccess(unittest.TestCase):
 # in an instance or a task (SendCommand, StartSession) or a document that runs one.
 SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParameters", "ssm:GetParameter",
              "ssm:ListTagsForResource", "ssm:PutParameter", "ssm:RemoveTagsFromResource",
-             # The AI node's registration and association (root ADR-0643, TheAiNode): reads, and the apply role's writes.
+             # The AI node's registration and association (TheAiNode): reads, and the apply role's writes.
              "ssm:DescribeActivations", "ssm:DescribeAssociation", "ssm:DescribeDocument",
              # A refresh of that document reads its content and sharing too (the plan role).
              "ssm:DescribeDocumentPermission", "ssm:GetDocument",
@@ -642,7 +642,7 @@ KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:Ge
                     "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
 # What a key's one role may do with it when it calls KMS itself, by the key's usage: a signing key's (sigstore
 # pkg/signature/kms/aws v1.10.8 client.go, root ADR-0642: the audit witness), a contact's sealing key and a phone's
-# HMAC key (root ADR-0664 §4: the member service).
+# HMAC key (the member service).
 DIRECT_USE = {
     "SIGN_VERIFY": {"kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"},
     "ENCRYPT_DECRYPT": {"kms:Encrypt", "kms:Decrypt"},
@@ -693,7 +693,7 @@ class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
 
 
 class TheAiNode(unittest.TestCase):
-    """Root ADR-0643: the AI node's role and its one document are the fixed layer's; CI may only register the node and
+    """the AI node's role and its one document are the fixed layer's; CI may only register the node and
     associate that document with a commit of main, never run a command or open a session on it."""
 
     def test_the_role_is_the_hybrid_service_role_outside_every_name_ci_may_write(self) -> None:
@@ -1069,7 +1069,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertEqual((settings["effect"], settings["resources"]), ("Deny", ["${local.state_bucket}"]))
         for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
             self.assertIn(call, settings["actions"])
-        # Bucket settings only on the stacks' own buckets by their names (root ADR-0642: the audit bucket; root ADR-0649:
+        # Bucket settings only on the stacks' own buckets by their names (the audit bucket; root ADR-0649:
         # the load test's results; W140: the work store), never a wildcard that would reach the state bucket's (which the
         # ceiling refuses besides).
         settings_statements = [statement for statement in apply.values() if statement.get("effect", "Allow") == "Allow"
@@ -1218,7 +1218,7 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
                 self.assertIn("!cancelled()", jobs[name]["if"], name)
 
     def test_every_stack_runs_after_the_ci_s_own_permissions_whatever_their_result(self) -> None:
-        # Root ADR-0640 D3: the CI's permissions first, so a stack that needs a new grant gets it in the same run; the
+        # The CI's permissions first, so a stack that needs a new grant gets it in the same run; the
         # order only, so a failed apply of them skips nothing.
         jobs = workflow("aws-apply.yml")["jobs"]
         for job_id, job in jobs.items():
@@ -1240,7 +1240,7 @@ def iam_role_arn() -> str:
 
 
 class TheCiPipelineJobs(unittest.TestCase):
-    """Root ADR-0640: the jobs of the IAM pipeline's environment run infra/aws-ci and the fixed layer's plan alone (no
+    """the jobs of the IAM pipeline's environment run infra/aws-ci and the fixed layer's plan alone (no
     other stack's third-party providers hold a token that role trusts); the self-check runs in main's apply environment
     as the plan role, and its failure rolls the CI's permissions back in a fresh job."""
 
@@ -1266,7 +1266,7 @@ class TheCiPipelineJobs(unittest.TestCase):
                 self.assertTrue(any(command in call for command in wanted), f"{job_id}: {call}")
             for command in wanted:
                 self.assertIn(command, self.runs(job), job_id)
-            # Nothing but this commit's own scripts (the declared artifacts, root ADR-0418) and those stacks: no other
+            # Nothing but this commit's own scripts (the declared artifacts) and those stacks: no other
             # stack's providers or modules.
             others = [step.get("uses") for step in job["steps"] if step.get("uses") and not str(step["uses"]).startswith(("actions/checkout@", CONFIGURE))]
             self.assertEqual(others, [], job_id)
@@ -1325,7 +1325,7 @@ class TheCiPipelineJobs(unittest.TestCase):
 
 
 class TheLakekeeperCanary(unittest.TestCase):
-    """Root ADR-0633: the dev rig's canary as a job of main's environment, with one role for its one secret."""
+    """the dev rig's canary as a job of main's environment, with one role for its one secret."""
 
     def test_the_canary_job_plans_prod_then_reads_its_secret_only_when_prod_changes(self) -> None:
         job = workflow("aws-apply.yml")["jobs"]["lakekeeper-canary"]
@@ -1367,7 +1367,7 @@ class TheLakekeeperCanary(unittest.TestCase):
         [statement] = body("data.aws_iam_policy_document.canary", CI_STACK)["statement"]
         self.assertEqual((statement["actions"], statement["resources"]),
                          (["secretsmanager:GetSecretValue"], ["${local.canary.secret_arn}"]))
-        # The slot is the fixed layer's (root ADR-0640 D2).
+        # The slot is the fixed layer's.
         self.assertEqual(body("aws_secretsmanager_secret.canary_r2", ROOT_STACK)["name"], "${local.ci.canary.secret}")
         self.assertNotIn("aws_secretsmanager_secret", aws_stack.stack(CI_STACK)["resource"])
 
@@ -1480,7 +1480,7 @@ class TheEdgeRoles(unittest.TestCase):
         key = body("aws_kms_key.edge_state", ROOT_STACK)
         self.assertTrue(key["enable_key_rotation"])
         # AWS's default statement only (the account's IAM decides): the front door's IAM user that re-keyed the states
-        # has no statement since the apply moved to CI (root ADR-0637).
+        # has no statement since the apply moved to CI.
         self.assertEqual(key["policy"], "${data.aws_iam_policy_document.edge_state_key.json}")
         policy = body("data.aws_iam_policy_document.edge_state_key", ROOT_STACK)
         [root] = policy["statement"]

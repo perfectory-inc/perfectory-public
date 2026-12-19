@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test of the daily repository drift and Renovate pulse check (root ADR-0570)."""
+"""Self-test of the daily repository drift and Renovate pulse check."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ class SettingsTest(unittest.TestCase):
 
     def test_issues_turned_on_is_drift(self) -> None:
         # 2026-10-22..11-18 the other way: has_issues false while repository-settings.json said true.
-        # Issues stay off since 2026-11-21 (root ADR-0554 5); either difference is drift.
+        # Issues stay off since 2026-11-21; either difference is drift.
         found = settings_drift(declared("repository-settings.json"), {**self.readable(), "has_issues": True})
         self.assertEqual(len(found), 1)
         self.assertIn("has_issues", found[0])
@@ -76,8 +76,8 @@ class RulesetTest(unittest.TestCase):
         self.assertEqual(ruleset_drift(policies(), summaries(rulesets), rulesets), [])
 
     def test_a_merge_queue_put_back_by_hand_is_drift(self) -> None:
-        # 2026-12-16 the live main rules changed by hand and the file did not follow; root ADR-0661 keeps the
-        # file the source, so a rule added on GitHub alone is drift.
+        # 2026-12-16 the live main rules changed by hand and the file did not follow; the file stays
+        # the source, so a rule added on GitHub alone is drift.
         rulesets = [live(policy) for policy in policies()]
         rulesets[0]["rules"].append({"type": "merge_queue", "parameters": {"grouping_strategy": "ALLGREEN"}})
         self.assertEqual(

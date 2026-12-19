@@ -1,4 +1,4 @@
-//! Disposable-Postgres proof of the hourly audit digest (root ADR-0569 §4, ADR-0584 §2): the next
+//! Disposable-Postgres proof of the hourly audit digest: the next
 //! digest is kept before its witness and covers the new rows, a witness must be for its digest's
 //! hash, a row is in one digest only, a row rewritten behind the triggers is found, and the chain goes
 //! on across a database move as a new epoch.

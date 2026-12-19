@@ -19,7 +19,7 @@ fn detail(item: serde_json::Value) -> serde_json::Value {
     json!({"body": {"items": {"item": item}}})
 }
 
-/// The contract's media fields (root ADR-0340 §4).
+/// The contract's media fields.
 fn fields() -> crate::data_go_kr_onbid_collect::MediaFields {
     crate::data_go_kr_onbid_collect::source_contract()
         .map(|contract| contract.media.fields)
@@ -137,15 +137,15 @@ fn no_media_fields_yields_nothing() {
     }
 }
 
-/// A provider attachment URL of the shape the 물건상세 photo list carries (synthetic numbers): the
-/// shape of every `potoUrlList[].urlAdr` in the 175 item-detail Bronze objects (2026-11-11, root
-/// ADR-0486). The first version of this test wrote the web screen's `dnldImgFile.do` instead, so the
-/// rule it held matched no URL the API gives and no original was ever asked for (2026-11-06..11).
+/// A provider attachment URL of the shape the 물건상세 photo list carries (synthetic numbers): the shape
+/// of every `potoUrlList[].urlAdr` in the 175 item-detail Bronze objects. The first version of this
+/// test wrote the web screen's `dnldImgFile.do` instead, so the rule it held matched no URL the API
+/// gives and no original was ever asked for (2026-11-06..11).
 const THUMBNAIL: &str = "https://www.onbid.co.kr/op/cm/syc/filemng/filemngprcs/FileMngPrcsController/dnldFile.do?atchFileLstNo=99999&atchSn=2&hashCrpsNo=99999&downloadImageKind=THNL_NM";
 
 #[test]
 fn a_thumbnail_url_becomes_its_original_and_any_other_url_has_none() {
-    // 2026-11-06: the stored photos were the provider's 178x134 thumbnails (root ADR-0424).
+    // 2026-11-06: the stored photos were the provider's 178x134 thumbnails.
     let media_fields = fields();
     let rule = &media_fields.originals[PHOTO_FIELD];
     assert_eq!(
@@ -194,7 +194,7 @@ fn an_original_lands_beside_its_thumbnail_unless_it_is_the_same_file() {
         item["potoUrlListOriginal"],
         json!([{"sequence": 0, "sha256": "b".repeat(64), "media_format": "jpg", "size_bytes": 1000}])
     );
-    // The thumbnails keep their own entries, both kept (append-only, root ADR-0298).
+    // The thumbnails keep their own entries, both kept (append-only).
     assert_eq!(item["potoUrlList"][0]["sha256"], json!("a".repeat(64)));
     assert_eq!(item["potoUrlList"][1]["sha256"], json!("c".repeat(64)));
 }
@@ -613,8 +613,8 @@ fn jpeg(width: u32, height: u32) -> Vec<u8> {
     out
 }
 
-// Root ADR-0427 §4: the provider changed the original rule and answers with the thumbnail's size.
-// Root ADR-0634: the run stores what it received and makes no display sizes.
+// The provider changed the original rule and answers with the thumbnail's size.
+// The run stores what it received and makes no display sizes.
 #[tokio::test]
 async fn a_thumbnail_sized_original_is_counted_and_no_rendition_is_written() -> anyhow::Result<()> {
     use super::{mirror_detail_lines, MirrorSettings};
@@ -767,7 +767,7 @@ async fn one_run(
 
 type ResponseTemplateBytes = (&'static str, Vec<u8>);
 
-// Incident 2026-11-11 (root ADR-0503): 공매 photos uploaded as BMP are served as the BMP itself at
+// Incident 2026-11-11: 공매 photos uploaded as BMP are served as the BMP itself at
 // both the thumbnail and the original URL (75 of the 84 originals the rule "missed"), and were
 // dropped as an unknown format, so they never showed.
 #[tokio::test]
@@ -821,7 +821,7 @@ async fn a_bitmap_photo_is_kept_as_received_and_shown_through_its_png_master() -
     Ok(())
 }
 
-// Incident 2026-11-11 (root ADR-0503): 4 of the 84 "rule misses" were photos the provider has no file
+// Incident 2026-11-11: 4 of the 84 "rule misses" were photos the provider has no file
 // for: an HTML page at the thumbnail URL and at the original's. No rule reaches those.
 #[tokio::test]
 async fn an_original_missing_with_its_thumbnail_is_the_providers_gap_not_the_rules(

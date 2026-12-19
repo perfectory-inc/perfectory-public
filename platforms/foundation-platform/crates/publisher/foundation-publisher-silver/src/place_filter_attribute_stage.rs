@@ -1,4 +1,4 @@
-//! The places' filter attributes, `gold.place_filter_attribute`, in `DuckDB` (root ADR-0655 E1).
+//! The places' filter attributes, `gold.place_filter_attribute`, in `DuckDB`.
 //!
 //! One row per served PNU the place-id bridge places (`place_id_join`), with the columns the filter
 //! catalog names (`lakehouse_domain::GOLD_PLACE_FILTER_ATTRIBUTE`, held equal to the catalog by its
@@ -133,7 +133,7 @@ fn jimok_sql(name: &str) -> anyhow::Result<String> {
 /// Whether a deal of a 실거래 document (`deal`, a struct of its `place_identity_grade` and
 /// `place_tier`) is confirmed on its parcel: its address placed it, or the scoring linked it.
 ///
-/// A masked lot is scored (root ADR-0662, [`SCORED_GRADE`]); it is [`LINKED`] only when its
+/// A masked lot is scored ([`SCORED_GRADE`]); it is [`LINKED`] only when its
 /// probability band's measured accuracy (Wilson low end) reaches the 실거래 contract's
 /// `precision_bar`, so the bar is already in the tier and this reads no number.
 #[must_use]

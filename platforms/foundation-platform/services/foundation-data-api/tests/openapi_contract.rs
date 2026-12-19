@@ -1,6 +1,6 @@
 //! The committed data API `OpenAPI` document is exactly what the code generates.
 //!
-//! The SDK and the documentation site are generated from this file (root ADR-0655 decision 7), so a
+//! The SDK and the documentation site are generated from this file, so a
 //! route or schema change that is not re-exported fails here. Read at run time (cargo runs a test
 //! from its package directory), so it costs no compile-time read. Regenerate with
 //! `cargo run -p foundation-data-api --bin export-data-openapi -- docs/openapi/data.v1.json` from the

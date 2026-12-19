@@ -1,4 +1,4 @@
-// The API platform's public edge (root ADR-0655 decision 6; contract api_edge). Its bindings, all from
+// The API platform's public edge (contract api_edge). Its bindings, all from
 // infra/identity-edge api-edge.tf: ROUTES, the route table built from the services' OpenAPI documents
 // ({ origin, pattern, methods }); ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
 // service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance. No path is written here.

@@ -1,7 +1,7 @@
 //! What a run hands to people and to the hub exports: the steward decisions it folds in, the
 //! steward list the steward database loads, and the crosswalk projection
 //! (`legal_dong_code_change_pairs.fold_steward_decisions`, `review_handoff`,
-//! `projection_document`; root ADR-0143 §5, ADR-0263, ADR-0268).
+//! `projection_document`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -76,7 +76,7 @@ fn is_steward_id(text: &str) -> bool {
 }
 
 /// Steward rows for approvals of items on the current steward list; anything else is refused with
-/// the reason a person reads (root ADR-0268).
+/// the reason a person reads.
 ///
 /// # Errors
 /// The refusal, worded as the Python wrote it.
@@ -128,7 +128,7 @@ pub fn steward_rows(
         };
         if status != "steward" {
             return Err(format!(
-                "{old} is {status} ({jibun}); the data decides it, not a steward (ADR-0144 §4)"
+                "{old} is {status} ({jibun}); the data decides it, not a steward"
             ));
         }
         if table_codes.is_some_and(|codes| !codes.contains(new))

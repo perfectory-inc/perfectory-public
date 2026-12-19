@@ -7,7 +7,7 @@
 //! Each line also declares how it was resolved (`resolution_tier`). Two of the tiers are exact,
 //! one is a heuristic, and one says no rule produced an administrative code at all, so "which city
 //! is this complex in?" and "how do we know?" have to be answerable from the same artifact — the
-//! export summary carries the per-tier counts forward (root ADR-0034, ADR-0035).
+//! export summary carries the per-tier counts forward.
 
 use std::{collections::BTreeMap, fs, path::Path};
 
@@ -25,7 +25,7 @@ use serde::Deserialize;
 /// The code and its granularity are the only optional fields, and they are optional together: a
 /// line either states both or states neither. `Option` here means "the key is absent or `null`",
 /// which is not the same as a key whose value is `""` — that reaches
-/// `IndustrialComplexAddress::try_new` and is refused there (root ADR-0035).
+/// `IndustrialComplexAddress::try_new` and is refused there.
 #[derive(Debug, Deserialize)]
 struct RawAddressResolution {
     official_complex_code: String,
@@ -331,7 +331,7 @@ mod tests {
     }
 
     /// Region is optional now, and this is the shape that says so: the words and their provenance,
-    /// no administrative code, and a tier that admits no rule produced one (root ADR-0035).
+    /// no administrative code, and a tier that admits no rule produced one.
     #[test]
     fn reads_a_resolution_that_has_no_administrative_code() -> anyhow::Result<()> {
         let resolution = parse_address_book(VALID_CODELESS_LINE)?;

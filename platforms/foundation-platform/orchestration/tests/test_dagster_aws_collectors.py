@@ -1,5 +1,5 @@
 """The AWS code location makes one asset and one automation sensor per lane, starts a lane only at its beat and
-never while it runs, and reports what a run did as Dagster's own events (root ADR-0616 §6, ADR-0623 §1 and §4;
+never while it runs, and reports what a run did as Dagster's own events (ADR-0623 §1 and §4;
 foundation_dagster/lanes.py).
 
 In process with Dagster 1.13 (skipped where Dagster is not installed), collect_lane.collect replaced:
@@ -8,13 +8,13 @@ In process with Dagster 1.13 (skipped where Dagster is not installed), collect_l
 - a run whose command ran materializes the asset, at a new data version (the run's id) when it wrote something
   and at the asset's previous one when not; a lane not ready before its command fails `ready` and materializes
   nothing, one whose command said so materializes at the previous version; a failed run records `collected` failed
-  and fails (root ADR-0616 §6, 2026-12-02 addendum);
+  and fails;
 - a source that drops what ended has `source_read/<job>` with a FreshnessPolicy at its landed bound, and the run
   materializes it when it read the source to the end;
-- every lane has one start condition: a new or missing asset starts on its first evaluation with no hand start (W109f), a collector then once per beat's tick and a load once per change of its inputs' data version, never on a materialization at the same version (ADR-0623 §1-2, 2026-12-02 addendum);
-- a lane the contract pauses has no asset, no sensor and no read check (root ADR-0626 §8 N2);
+- every lane has one start condition: a new or missing asset starts on its first evaluation with no hand start (W109f), a collector then once per beat's tick and a load once per change of its inputs' data version, never on a materialization at the same version;
+- a lane the contract pauses has no asset, no sensor and no read check;
 - under Dagster's PipesSubprocessClient: test_dagster_aws_pipes.py;
-- one run of a lane at a time, however it was started, and every lane at once (root ADR-0630 §3-§4): each lane's
+- one run of a lane at a time, however it was started, and every lane at once: each lane's
   op is in its own pool, the AWS instance config gives a pool one slot and the queue no tag limit, and Dagster's own
   dequeue holds a lane's second run (its sensor's, its job's, the asset graph's) while another lane's run starts;
   the queue's limit is the contract's formula and every lane fits under it.
@@ -110,7 +110,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
 
     def test_a_load_lane_s_assets_are_its_tables_and_it_starts_on_its_collectors(self):
         # W109e: the sale notice load is eager() on the three collectors here, and materializes the two tables it
-        # writes (root ADR-0626 §1: iceberg/<namespace>/<table>); its assets' group is silver.
+        # writes (iceberg/<namespace>/<table>); its assets' group is silver.
         module, collect_lane = load()
         graph = module.defs.get_repository_def().asset_graph
         for table in ("industrial_land_sale_notice_fetch_attempt", "industrial_land_sale_notice_attachment"):
@@ -144,7 +144,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertIn("iceberg/silver/industrial_complex", {key.to_user_string() for key in gold.parent_keys})
 
     def test_a_lane_cut_into_slices_asks_for_the_slices_whose_own_input_changed(self):
-        # Coordinator 2026-12-10 (root ADR-0646): the place link lane is one asset a source of the method list; each
+        # Coordinator 2026-12-10: the place link lane is one asset a source of the method list; each
         # depends on its own source table and the shared bridge and registry, not on another source's table, and a
         # run of some slices names them to the command and materializes the ones it placed.
         module, collect_lane = load()
@@ -171,8 +171,8 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
     def test_a_load_starts_when_its_own_logic_changes_and_a_lane_carries_its_files_version(self):
         # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules re-pairs, as the host
         # did on the rules' digest. A load's condition holds Dagster's code_version_changed() until its sensor asks
-        # (definitions.CODE_CHANGED), and every lane's assets carry its version: the Rust it runs (root ADR-0653,
-        # code_versions) with the release files it is given (platform_files and their imports).
+        # (definitions.CODE_CHANGED), and every lane's assets carry its version: the Rust it runs
+        # (code_versions) with the release files it is given (platform_files and their imports).
         module, collect_lane = load()
 
         def operands(condition):
@@ -202,7 +202,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
                     self.assertEqual(graph.get(key).code_version, expected)
 
     def test_each_sensor_and_each_lane_job_carry_its_lane_s_run_tags_and_its_op_its_lane_s_pool(self):
-        # Root ADR-0630 §3: a person starts a lane by its job, which carries what the sensor's runs carry; the
+        # A person starts a lane by its job, which carries what the sensor's runs carry; the
         # lane's op is in the lane's pool, so every run of the lane is.
         module, collect_lane = load()
         platform = collect_lane.contract()
@@ -225,7 +225,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
                               if node.definition.name == job_id}, {collect_lane.pool(job_id, lane)}, job_id)
 
     def test_each_sensor_is_evaluated_at_the_contract_s_interval_not_dagster_s_thirty_seconds(self):
-        # Root ADR-0630 §2: at 30 s the 15 lanes' sensors ticked 25 times a minute, 52 SQL statements each, the
+        # At 30 s the 15 lanes' sensors ticked 25 times a minute, 52 SQL statements each, the
         # daemon at 79 % of its 0.25 vCPU and the database's CPU past its baseline (2026-12-02).
         module, collect_lane = load()
         interval = collect_lane.contract()["dagster"]["automation"]["minimum_interval_seconds"]
@@ -261,7 +261,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
 
 class Committed:
     """A Pipes session whose command committed snapshot `snapshot` of each of `tables` (the publisher's
-    commit_line::report): the tables' data versions (root ADR-0663 §2)."""
+    commit_line::report): the tables' data versions."""
 
     def __init__(self, tables, snapshot):
         self.tables, self.snapshot = tables, snapshot
@@ -840,8 +840,8 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         graph = module.defs.get_repository_def().asset_graph
         declared = {(key.asset_key.to_user_string(), key.name): graph.get_check_spec(key).blocking
                     for key in graph.asset_check_keys if key.name.startswith(contract_rules.PREFIX)}
-        # The region rule joins once the 법정동 code tables it reads are on the catalog (the root switch, ADR-0635).
-        # A current table (<table>__current, root ADR-0656) has no data contract: its parent's rules are judged.
+        # The region rule joins once the 법정동 code tables it reads are on the catalog (the root switch).
+        # A current table (<table>__current) has no data contract: its parent's rules are judged.
         region = collect_lane.region_rule_here(declaration)
         wanted = {(module.table_key(table).to_user_string(), check): True
                   for grants in declaration["lanes"].values() for table in grants.get("write", []) if table in rules
@@ -974,7 +974,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(files.backfill_policy, dagster.BackfillPolicy.single_run())
         self.assertEqual(files.specs_by_key[key].automation_condition.get_label(), "on_missing")
         self.assertEqual({dep.asset_key for dep in files.specs_by_key[key].deps}, {dagster.AssetKey(["collect", self.JOB])})
-        # The lane's pool (root ADR-0630 §3): the plan run and a files run of the lane never run at once.
+        # The lane's pool: the plan run and a files run of the lane never run at once.
         self.assertEqual(files.node_def.pool, collect_lane.pool(self.JOB, lane))
         repository = module.defs.get_repository_def()
         sensor = next(sensor for sensor in repository.sensor_defs if sensor.name == f"{self.JOB}_files_automation")
@@ -1383,7 +1383,7 @@ def dequeued(in_progress, queued, seen=True):
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class OneRunOfALaneAtATime(unittest.TestCase):
-    """Root ADR-0630 §3-§4. 2026-12-01/02: a hand-started Onbid catch-up redid the scheduled run, and a hand-started
+    """2026-12-01/02: a hand-started Onbid catch-up redid the scheduled run, and a hand-started
     RTMS task ran beside the lane's first run, because the in-progress guard was the sensor's condition only."""
 
     RTMS, ONBID, COURT = "data_go_kr_rtms_collect", "onbid_public_auction_collect", "court_auction_collect"
@@ -1402,7 +1402,7 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         self.assertEqual(dequeued([("rtms by its job", self.RTMS, "job")], [("rtms beat", self.RTMS, "sensor")]), [])
 
     def test_a_login_holds_every_lane_that_signs_in_with_it_and_a_service_key_holds_none(self):
-        # Root ADR-0630, 2026-12-05 note: data.go.kr limits each API on its own (root ADR-0629, addendum g) and Onbid
+        # data.go.kr limits each API on its own (addendum g) and Onbid
         # and RTMS ask none in common, so they run at once; the V-World login is one session of an account, so its
         # lanes take turns. Which key is a login is read from its slot's fields (collect.source_secret_fields).
         _, collect_lane = load()
@@ -1443,7 +1443,7 @@ class OneRunOfALaneAtATime(unittest.TestCase):
                                       seen=False)), 2)
 
     def run_costs(self):
-        """What each run holds of the database at worst (root ADR-0630 §4-§5, 2026-12-03 note): a lane's run, its
+        """What each run holds of the database at worst: a lane's run, its
         worker's connections and its command's ledger pool as the contract declares it (sequential by default, a
         concurrent lane its width plus one up to concurrent_max, none for a ledgerless lane); the maintenance's."""
         _, collect_lane = load()

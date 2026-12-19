@@ -13,13 +13,13 @@ export function browserDataOrigins() {
   return {
     // ADR 0036 / foundation-platform ADR 0004: the manifest's host; tile URLs follow the manifest.
     tiles: resolveVectorTileAllowedOrigins(),
-    // The admin edit overlay (root ADR-0112) is read alongside the tiles.
+    // The admin edit overlay is read alongside the tiles.
     mapEdits: new URL(env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL).origin,
-    // The panels' by-PNU edges, each its own lane (root ADR-0190).
+    // The panels' by-PNU edges, each its own lane.
     parcels: new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).origin,
     buildings: new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).origin,
     unitPrices: new URL(env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL).origin,
-    // The listing list (root ADR-0658), from the API platform's edge.
+    // The listing list, from the API platform's edge.
     platformApi: new URL(env.NEXT_PUBLIC_PLATFORM_API_BASE_URL).origin,
   };
 }

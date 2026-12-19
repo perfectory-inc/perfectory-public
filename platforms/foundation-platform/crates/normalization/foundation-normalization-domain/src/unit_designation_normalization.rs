@@ -1,15 +1,15 @@
-//! Conservative normalized unit designation (ADR-0107 §1–2).
+//! Conservative normalized unit designation.
 //!
 //! The golden vectors (`tests/fixtures/unit_name_normalization_vectors.csv`)
 //! were harvested from the dbt macro `foundation_normalized_unit_name` this
-//! function was the twin of; the macro left with the dbt project (root
-//! ADR-0588), and the vectors still freeze that behavior, quirks included, so
-//! a change to the normal form fails loudly.
+//! function was the twin of; the macro left with the dbt project, and the
+//! vectors still freeze that behavior, quirks included, so a change to the
+//! normal form fails loudly.
 
 /// Applies the conservative normal form (the golden vectors' form):
 /// 공백·괄호주석·동접두·앞`제`·뒤`호`·층접두 제거, 지층/지하층→`B`,
 /// 한글 음역 6종 영문화, 구분자(`·.,`) 제거, 숫자런별 선행 0 제거.
-/// 붙임표는 보존한다 — `6-2`와 `62`는 다른 호다 (ADR-0106 §3).
+/// 붙임표는 보존한다 — `6-2`와 `62`는 다른 호다.
 #[must_use]
 pub fn normalized_unit_designation(unit_name: &str, dong_name: &str) -> Option<String> {
     let mut s = upper_without_spaces(unit_name);
@@ -154,7 +154,7 @@ mod tests {
         Some((fields.next()?, fields.next()?, fields.next()?))
     }
 
-    /// 골든 벡터 시험 (ADR-0107 §2): dbt 매크로를 실행해 채취한 정답을
+    /// 골든 벡터 시험: dbt 매크로를 실행해 채취한 정답을
     /// 이 함수가 전량 재현해야 한다(매크로는 루트 ADR-0588 로 지웠다).
     #[test]
     fn every_golden_vector_matches_the_normal_form() {

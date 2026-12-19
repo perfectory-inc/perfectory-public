@@ -4,13 +4,13 @@ import { complexPanelEntry } from "@/lib/complexes/panel-target";
 import { g1Codec } from "@/lib/panel/codec";
 
 /**
- * The id a list row opens the panel with: the complex's one UUIDv5 id (root ADR-0250). Anything
+ * The id a list row opens the panel with: the complex's one UUIDv5 id. Anything
  * else — such as a retired `now_v7()` id from an old link — must not become a click that 404s.
  */
 
 /** As a Gold snapshot mints it and as the `complex` tile publishes it: UUIDv5. */
 const LAKEHOUSE_ID = "024905cb-8a9f-54ef-ac7d-ca30d796a6b9";
-/** A retired `Uuid::now_v7()` id of the same complex (root ADR-0250). */
+/** A retired `Uuid::now_v7()` id of the same complex. */
 const CATALOG_ID = "01a0136d-1b7c-7d61-9acc-fb2d2f64a146";
 
 /** Rows are built through the schema, so a test cannot assert a shape the API layer cannot make. */

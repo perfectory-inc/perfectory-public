@@ -50,7 +50,7 @@ fn normalizes_building_register_floor_rows_into_silver_shape() -> TestResult {
     let row = &rows[0];
     // Spelled out here rather than built, so this file pins the shape at least once instead of
     // comparing the production rule against itself: the natural key (pk, 층구분, 층번호) and its
-    // first occurrence, not the file and line (root ADR-0331).
+    // first occurrence, not the file and line.
     assert_eq!(
         row.floor_row_id,
         "building-register-floor:nk1:9d06674013d160716ae3aa4c86a12959"

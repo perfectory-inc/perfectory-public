@@ -22,7 +22,7 @@ export const KIND_LABEL: Record<S["LineageReviewKind"], string> = {
   place_reference: "못 놓인 원천 행",
 };
 
-// The resolver's `pnu_unresolved_reason` codes (root ADR-0288 §4); an unknown code reads as itself.
+// The resolver's `pnu_unresolved_reason` codes; an unknown code reads as itself.
 const PLACE_REFERENCE_REASON_LABEL: Record<string, string> = {
   jibun_masked: "지번 가림 (원천이 가림)",
   no_address: "주소 없음",

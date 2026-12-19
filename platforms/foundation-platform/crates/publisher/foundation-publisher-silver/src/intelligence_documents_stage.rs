@@ -1,11 +1,11 @@
-//! The lakehouse half of the intelligence document jobs (root ADR-0477), computed by `DuckDB`
-//! inside the publisher (root ADR-0559): what is owed, the rows a run wrote, and the rows the
+//! The lakehouse half of the intelligence document jobs, computed by `DuckDB`
+//! inside the publisher: what is owed, the rows a run wrote, and the rows the
 //! panel fold reads.
 //!
 //! The extraction itself runs in the intelligence image on local files and never touches the
-//! lakehouse. Owed is computed from the tables, never from a stored queue (root ADR-0352): a hash
+//! lakehouse. Owed is computed from the tables, never from a stored queue: a hash
 //! of the attachment index with no text outcome of this extractor version, or whose current one
-//! is a memory kill with attempts left (root ADR-0593), newest notice first, up to the contract's
+//! is a memory kill with attempts left, newest notice first, up to the contract's
 //! per-run limit; for facts, a hash whose current text outcome is of a later run than its current
 //! fact outcome, or has none. It was `intelligence_documents.py` on Spark; the files it writes
 //! are the same files.
@@ -25,7 +25,7 @@ use crate::{
     duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
 };
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -159,7 +159,7 @@ fn texts(value: &Value, path: &[&str]) -> anyhow::Result<Vec<String>> {
         .collect()
 }
 
-/// Where the shared content-addressed store keeps a file (root ADR-0298).
+/// Where the shared content-addressed store keeps a file.
 ///
 /// # Errors
 /// `sha256` is not a SHA-256 hex digest or `media_format` not a plain word.
@@ -281,7 +281,7 @@ pub fn plan_text(
          SELECT sha256, media_format, max(notice_sequence) AS notice_sequence, max(size_bytes) AS size_bytes
          FROM ({attachments_now}) GROUP BY sha256, media_format;
          CREATE OR REPLACE TEMP TABLE id_current AS {current_outcomes};
-         -- A memory kill says nothing about the document, only about the cap (root ADR-0593).
+         -- A memory kill says nothing about the document, only about the cap.
          CREATE OR REPLACE TEMP TABLE id_memory_kills AS
          SELECT o.sha256, a.attempts FROM id_current o
          JOIN (SELECT sha256, count(*) AS attempts FROM id_outcomes GROUP BY sha256) a USING (sha256)
@@ -534,8 +534,8 @@ pub const FOLD_ROWS_FILE: &str = "fold-rows.jsonl";
 /// whose newest panel fact is of a later run than the run that folded it (or that no run folded):
 /// a fold covers what changed and leaves nothing behind (2026-11-21: 32 complexes had facts of
 /// runs whose fold was skipped, and no row at all). Every complex with `all`, or when the table
-/// holds rows folded under another gate or fact version (the declared full refold, root ADR-0477
-/// §3). Each fact is joined to its attachment, its notice and the page it was read on.
+/// holds rows folded under another gate or fact version (the declared full refold). Each fact is
+/// joined to its attachment, its notice and the page it was read on.
 ///
 /// `gate_json` is the admitted `(fact_kind, method, page_method)` list as the fold writes it.
 ///

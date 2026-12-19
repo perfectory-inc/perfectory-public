@@ -15,11 +15,11 @@ const MONTH_SLOT: &str = "{YYYYMM}";
 #[derive(Clone, Deserialize, Eq, PartialEq)]
 pub(super) enum RowKey {
     /// The lowercase hex SHA-256 of the row's text: the row is its own identity, so a changed row
-    /// is a new key and the old one a removal (root ADR-0397).
+    /// is a new key and the old one a removal.
     #[serde(rename = "sha256_of_row")]
     Sha256OfRow,
     /// These consumed columns' trimmed values joined by `|`, in order: a key the provider spells
-    /// across columns (월별 에너지: 사용 월 and 지번, root ADR-0396). The first column is what
+    /// across columns (월별 에너지: 사용 월 and 지번). The first column is what
     /// the compare buckets by.
     #[serde(rename = "joined_columns")]
     JoinedColumns(Vec<String>),
@@ -51,7 +51,7 @@ impl PnuInputs {
 /// How a file without the PNU inputs reaches its parcel: by a building-register key the named
 /// register also carries beside its `pnu`. The export stores the key verbatim and composes no PNU;
 /// the consumer joins the register's current rows at read, so a re-composed or code-changed title
-/// PNU is followed instead of frozen at load (root ADR-0404).
+/// PNU is followed instead of frozen at load.
 #[derive(Clone, Deserialize)]
 pub(super) struct ParcelLink {
     pub(super) column: String,
@@ -59,8 +59,8 @@ pub(super) struct ParcelLink {
     register_column: String,
 }
 
-/// The file layout of one hub national register (root ADR-0092). Which ZIP to read is not here:
-/// the Silver refresh picks it from the Bronze ledger and passes it in (root ADR-0169 §2).
+/// The file layout of one hub national register. Which ZIP to read is not here:
+/// the Silver refresh picks it from the Bronze ledger and passes it in.
 #[derive(Clone, Deserialize)]
 pub struct Layout {
     #[serde(skip)]
@@ -75,17 +75,17 @@ pub struct Layout {
     pub(super) columns: BTreeMap<String, Column>,
     #[serde(default)]
     pub(super) row_key: Option<RowKey>,
-    /// A second parcel a row names (부속지번's other 지번, root ADR-0395): each Silver column here is
+    /// A second parcel a row names (부속지번's other 지번): each Silver column here is
     /// composed like `pnu`, from its own consumed columns.
     #[serde(default)]
     pub(super) extra_pnus: BTreeMap<String, PnuInputs>,
     #[serde(default)]
     pub(super) parcel_link: Option<ParcelLink>,
     /// Some values hold a line break: a row cut short is joined with the lines that complete it
-    /// (root ADR-0551 §4; 건축인허가 전유공용면적 2026-10, 10 rows each cut in two).
+    /// (건축인허가 전유공용면적 2026-10, 10 rows each cut in two).
     #[serde(default)]
     pub(super) joins_broken_lines: bool,
-    /// Whether the Silver table has a `pnu` column: a linked layout's table must not (root ADR-0404).
+    /// Whether the Silver table has a `pnu` column: a linked layout's table must not.
     #[serde(skip)]
     table_has_pnu: bool,
     pub(super) handoff_suffix: String,
@@ -99,8 +99,8 @@ impl Layout {
         table: &lakehouse_domain::LakehouseTableContract,
     ) -> anyhow::Result<Self> {
         let mut layout: Self = serde_json::from_str(source)?;
-        // A removal marker's column is written by the release compare, never by the source (root
-        // ADR-0318); the export leaves it out and the load reads it as null.
+        // A removal marker's column is written by the release compare, never by the source; the
+        // export leaves it out and the load reads it as null.
         let removal = table
             .current_row_latest()
             .and_then(|latest| latest.removal_column);
@@ -214,7 +214,7 @@ impl Layout {
 
     /// Whether `name` is this layout's ZIP member: `inner_file` exactly, or with its one
     /// `{YYYYMM}` standing for six digits (월별 에너지 names each file by its usage month,
-    /// `eais_elcty_202606.txt`, root ADR-0396).
+    /// `eais_elcty_202606.txt`).
     pub(super) fn accepts_member(&self, name: &str) -> bool {
         match self.inner_file.split_once(MONTH_SLOT) {
             None => name == self.inner_file,

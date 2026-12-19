@@ -278,7 +278,7 @@ expect_fail "a continued container start with no --memory on any of its lines"
 write_host_script_fixture 'RUN_CMD --rm busybox:1 true' exempt
 expect_pass "a script the contract lists as uncapped, with why"
 
-# Every systemd unit's memory lines are its systemd_units entry's (root ADR-0455).
+# Every systemd unit's memory lines are its systemd_units entry's.
 write_unit_fixture() {
   local job_entry="$1" extra_entry="${2:-}" render="${3:-render}"
   write_contract 6g
@@ -295,7 +295,7 @@ import unit_memory
 path = root / "tools/host-memory-budget.contract.json"
 contract = json.loads(path.read_text())
 job = json.loads(job_entry)
-# A job's unit also names the disk its DuckDB stage holds (root ADR-0622); null leaves it out.
+# A job's unit also names the disk its DuckDB stage holds; null leaves it out.
 job.setdefault("disk_max", "1G")
 job.setdefault("disk_measured", "fixture")
 job = {key: value for key, value in job.items() if value is not None}
@@ -322,7 +322,7 @@ if ! grep -qx 'MemoryHigh=921M' "$fixture/unit-memory/fixture-job.service" \
   exit 1
 fi
 grep -qx 'Environment=FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES=1073741824' "$fixture/unit-memory/fixture-job.service" || {
-  echo "FAIL $name: the rendered job unit lacks its declared disk (root ADR-0622)" >&2
+  echo "FAIL $name: the rendered job unit lacks its declared disk" >&2
   exit 1
 }
 install_section="$(sed -n '/^\[Install\]/,$p' "$fixture/unit-memory/fixture-job.service")"
@@ -344,7 +344,7 @@ expect_pass "a decided bound closer than 1.5 x, with why"
 write_unit_fixture '{"class": "batch", "memory_max": "5G", "measured_peak": "300M", "measured": "fixture"}'
 expect_fail "a unit cap that alone, beside the standing services and host_reserved, would take the host"
 
-# A host service states oom_score_adj exactly when compose_oom names it (root ADR-0455 §6).
+# A host service states oom_score_adj exactly when compose_oom names it.
 write_oom_fixture() {
   local adj="$1" named="$2"
   write_contract 6g
@@ -369,7 +369,7 @@ expect_fail "a service that states an oom_score_adj compose_oom does not name"
 write_oom_fixture 100 named
 expect_fail "a critical service whose oom_score_adj is not its class's"
 
-# The instance drop-ins (root ADR-0574 §8): unit_memory.py's unit tests,
+# The instance drop-ins: unit_memory.py's unit tests,
 # inline so that no Python test file lives outside a declared suite (xtask coverage).
 python3 -I - "$root/scripts/ci" <<'PY' || { echo "FAIL $name: unit_memory.py unit tests" >&2; exit 1; }
 from __future__ import annotations
@@ -440,7 +440,7 @@ class AnInstanceGetsItsDropIn(unittest.TestCase):
                             for problem in unit_memory.problems(self.root, larger)))
 
     def test_an_instance_that_declares_less_disk_than_its_template_gets_its_own(self):
-        # root ADR-0622: the template holds the widest disk; an instance at its memory with less disk
+        # the template holds the widest disk; an instance at its memory with less disk
         # carries its own disk_max in its drop-in.
         narrow = copy.deepcopy(self.contract)
         narrow["systemd_units"]["unit_files"][TEMPLATE]["disk_max"] = "17G"

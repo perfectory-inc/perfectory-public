@@ -1,9 +1,8 @@
-//! The parcel kinds whose document is a register's records on the parcel, in `DuckDB` (root
-//! ADR-0564 §6).
+//! The parcel kinds whose document is a register's records on the parcel, in `DuckDB`.
 //!
 //! Each [`RecordKind`] carries the rules of the Spark job it replaced when its lane was taken over:
-//! [`REGISTER_MASTERS`] those of `building_register_master_silver_to_gold.py` (root ADR-0450) and
-//! [`DEMOLITIONS`] those of `building_demolition_silver_to_gold.py` (root ADR-0399). A PNU's document is `{"records": [...]}`:
+//! [`REGISTER_MASTERS`] those of `building_register_master_silver_to_gold.py` and
+//! [`DEMOLITIONS`] those of `building_demolition_silver_to_gold.py`. A PNU's document is `{"records": [...]}`:
 //! the parcel's distinct current rows, newest first by the latest of three dates (YYYYMMDD sorts as
 //! text; a row without a date sorts last; the fields, then the key, make the order total), at most
 //! the kind's bound, each field with its spaces trimmed and an empty one null; the total column
@@ -26,7 +25,7 @@ use crate::kind_versions_stage::{
 };
 use crate::place_id_join::BRIDGE_SOURCE;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -57,7 +56,7 @@ pub struct RecordKind {
     pub total_column: &'static str,
 }
 
-/// The 총괄표제부 (root ADR-0450; measured 2026-11-09: at most 70 sites on one PNU, 99% one).
+/// The 총괄표제부 (measured 2026-11-09: at most 70 sites on one PNU, 99% one).
 pub const REGISTER_MASTERS: RecordKind = RecordKind {
     rules_version: "parcel-register-masters-duckdb-v1",
     source: "silver.building_register_master",
@@ -81,7 +80,7 @@ pub const REGISTER_MASTERS: RecordKind = RecordKind {
     total_column: "register_master_total",
 };
 
-/// The 철거·멸실 reports (root ADR-0399; measured 2026-10: 425,040 parcels, at most 194 on one).
+/// The 철거·멸실 reports (measured 2026-10: 425,040 parcels, at most 194 on one).
 pub const DEMOLITIONS: RecordKind = RecordKind {
     rules_version: "parcel-demolitions-duckdb-v1",
     source: "silver.building_permit_demolition_loss",

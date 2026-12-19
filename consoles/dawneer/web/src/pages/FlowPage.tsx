@@ -1,6 +1,6 @@
-// 데이터 흐름 (root ADR-0188): one screen for where the data is and which AWS lane makes it. It
+// 데이터 흐름: one screen for where the data is and which AWS lane makes it. It
 // replaces the 운영 현황 and 데이터 카탈로그 menus; a lane's runs, logs and checks are Dagster's own
-// screen (root ADR-0609 §1), never copied here.
+// screen, never copied here.
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 

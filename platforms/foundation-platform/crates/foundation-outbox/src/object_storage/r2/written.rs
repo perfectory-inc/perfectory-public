@@ -1,7 +1,7 @@
 //! The bytes this process landed in R2: the body of every write R2 accepted (a whole-object put, a
 //! conditional put, a multipart part). A refused write (`412` of a create-only put, an error) adds
 //! nothing, and a server-side copy has no body. The publisher prints the sum when it exits, so the host
-//! and AWS copies of one collector report the same measure (W101c overlap, root ADR-0616 §7).
+//! and AWS copies of one collector report the same measure (W101c overlap).
 //!
 //! Every R2 request goes through the one client of `R2ObjectStorage`, which carries this interceptor.
 //! Parts of a multipart upload count when R2 accepts them, also when the upload is not completed.

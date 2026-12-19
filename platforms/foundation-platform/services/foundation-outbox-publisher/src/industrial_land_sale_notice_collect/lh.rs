@@ -1,9 +1,9 @@
 //! LH 토지 공고 through data.go.kr (`B552555`): the notice list of kind `01` (토지) over the whole
 //! history window, newest first; per notice its detail (`dsAhflInfo` lists the attachments) and its
-//! supply list (per 필지: 용도·소재지·지번·면적·예정가격), kept together as one read (root ADR-0603
-//! §1). The shapes follow LH's usage guides (공고문 조회 2026-07, 상세정보 2026-02, 공급정보 2026-02);
-//! no answer has been seen: the owner's usage application for the three services comes first, and
-//! until then the gateway refuses and the run ends with [`Refused`] before writing anything.
+//! supply list (per 필지: 용도·소재지·지번·면적·예정가격), kept together as one read. The shapes follow LH's usage
+//! guides (공고문 조회 2026-07, 상세정보 2026-02, 공급정보 2026-02); no answer has been seen: the owner's usage
+//! application for the three services comes first, and until then the gateway refuses and the run
+//! ends with [`Refused`] before writing anything.
 
 use std::time::Duration;
 

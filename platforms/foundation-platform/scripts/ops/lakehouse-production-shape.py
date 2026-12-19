@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture the production lakehouse's table shapes into the committed shape ledger (root ADR-0259).
+"""Capture the production lakehouse's table shapes into the committed shape ledger.
 
 Read-only: the REST catalog for every table of every namespace a contract names, and each table's
 manifests for the column sets its live data files hold, read by the release's publisher with the
@@ -8,7 +8,7 @@ statements a day). Writes, per table, whether its current snapshot holds rows, i
 every other set of columns a live data file was written with. No row value leaves the catalog, so the
 ledger is safe for the public repository.
 
-Runs on the data host, where the host publishes the ledger (root ADR-0476): the publisher is the
+Runs on the data host, where the host publishes the ledger: the publisher is the
 admitted one of the current release (scripts/ops/admitted-writer-runtime.sh), and the unit's
 environment holds the catalog's read-only token and the lakehouse read-only key pair
 (config/runtime-secrets.contract.json, foundation-shape-ledger-check.service).

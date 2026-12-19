@@ -1,10 +1,9 @@
-//! Pins the Gold snapshot a published by-PNU manifest reflects (root ADR-0146 §2).
+//! Pins the Gold snapshot a published by-PNU manifest reflects.
 //!
-//! The next change set is computed against `reflected_gold_iceberg_snapshot_id` (root ADR-0141
-//! §3). When Iceberg snapshot expiry removes that snapshot, the change set is unknown and the
-//! lane can only be re-based (a full bake, or the verified re-base of ADR-0146 §1). So every
-//! publish tags the snapshot its manifest reflects, and Iceberg's expiry keeps every snapshot a
-//! live tag names.
+//! The next change set is computed against `reflected_gold_iceberg_snapshot_id`. When Iceberg
+//! snapshot expiry removes that snapshot, the change set is unknown and the lane can only be
+//! re-based (a full bake, or the verified re-base of ADR-0146 §1). So every publish tags the
+//! snapshot its manifest reflects, and Iceberg's expiry keeps every snapshot a live tag names.
 //!
 //! - The tag is named after the publish that made it:
 //!   `served-{unit}-{published_at}-{snapshot}-{publish_id}`. The publish id is a fresh UUID v7, so
@@ -19,8 +18,8 @@
 //! - Creating a tag is an Iceberg table commit, so the catalog token must be allowed to write
 //!   the catalog; a token that may only read is refused naming that permission.
 //! - A bake pins the snapshot it reads the same way, `baking-{unit}-{snapshot}`, before every
-//!   shard reads it, and the lane's next publish releases those pins (root ADR-0338): a long
-//!   generation finishes at its pin (root ADR-0310) however old that snapshot is.
+//!   shard reads it, and the lane's next publish releases those pins: a long
+//!   generation finishes at its pin however old that snapshot is.
 //! - The production pins are tags in the Iceberg catalog. A local rehearsal store keeps the same
 //!   tags in a file beside its objects, so a rehearsal never touches the catalog.
 
@@ -252,17 +251,17 @@ pub async fn release_older(
     released
 }
 
-/// The prefix of the pins a running bake of `lane` makes (root ADR-0338); a publish of the lane
+/// The prefix of the pins a running bake of `lane` makes; a publish of the lane
 /// releases them all.
 pub fn bake_tag_prefix(lane: ByPnuLane) -> String {
     format!("baking-{}-", lane.unit())
 }
 
-/// Pins `snapshot` of `table`, the Gold snapshot a bake of `lane` reads, before it is read (root
-/// ADR-0338). A generation can take longer than the expiry window, and the window counts from the
-/// snapshot's commit, not from the bake's start: a snapshot committed 29 days before the bake began
-/// had one day left. Every shard pins again (the same name on the same snapshot is a re-run), so a
-/// pin released by a publish in between is made again before the next read. Returns the tag.
+/// Pins `snapshot` of `table`, the Gold snapshot a bake of `lane` reads, before it is read. A
+/// generation can take longer than the expiry window, and the window counts from the snapshot's
+/// commit, not from the bake's start: a snapshot committed 29 days before the bake began had one
+/// day left. Every shard pins again (the same name on the same snapshot is a re-run), so a pin
+/// released by a publish in between is made again before the next read. Returns the tag.
 ///
 /// # Errors
 /// Refuses a snapshot id that is not a number and any refusal of [`SnapshotPins::create`]; an
@@ -281,7 +280,7 @@ pub async fn pin_bake(
     Ok(tag)
 }
 
-/// Releases every bake pin of `lane` on `table` once a publish of the lane is live (root ADR-0338):
+/// Releases every bake pin of `lane` on `table` once a publish of the lane is live:
 /// the generation it pinned is then served, and its snapshot carries a `served-` pin, or it was left
 /// unserved and is never resumed. Returns the released tags; one that cannot be released stays
 /// until the next publish.
@@ -314,7 +313,7 @@ pub async fn release_bake_pins(
 
 /// The Gold snapshot a bake shard reads: the one the bake pinned (`…_EXPECTED_GOLD_ICEBERG_SNAPSHOT_ID`)
 /// wherever the table is now, or the current one when the bake names none. A long bake finishes
-/// at its pin instead of stopping when Gold moves (root ADR-0310); an expired pin is refused with
+/// at its pin instead of stopping when Gold moves; an expired pin is refused with
 /// the catalog's "no longer holds snapshot", which the bake script reads.
 ///
 /// # Errors
@@ -463,7 +462,7 @@ mod tests {
         Ok(())
     }
 
-    /// Root ADR-0338: a bake pins the snapshot it reads under the lane's bake prefix, every shard
+    /// A bake pins the snapshot it reads under the lane's bake prefix, every shard
     /// again, and a publish of the lane releases every bake pin and nothing else.
     #[tokio::test]
     async fn a_bake_pin_lasts_until_the_lanes_next_publish() -> anyhow::Result<()> {

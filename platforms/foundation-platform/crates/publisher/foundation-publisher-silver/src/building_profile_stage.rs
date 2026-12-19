@@ -1,5 +1,5 @@
 //! The building panel's Gold, once the host Spark job `building_panel_silver_to_gold.py` (deleted
-//! 2026-12-17) (root ADR-0100, ADR-0646 PR 4a).
+//! 2026-12-17).
 //!
 //! The shared Gold versions driver builds it as the building profile, `gold.building_profile`
 //! (owner 2026-12-10: the profile, not the panel).
@@ -18,7 +18,7 @@
 //! rows, newest first. Catalog ids are the catalog domain's `UUIDv8` (`building_unit_placement`).
 //!
 //! Every register row is read under the served code (`unit_price_stage::register`: the shared
-//! renumbering), so a register that gives a merged 시도's code (12, root ADR-0646 §1) is served under
+//! renumbering), so a register that gives a merged 시도's code (12) is served under
 //! the code its parcel is served by, and every PNU a document carries (`parcel_id`, `unit_pnu`) is that
 //! one. The Silver rows are the contracts' current rows. What the Spark job refuses is refused: a PNU
 //! off the grammar, a repeated register key, floor row id or area row id, an area or floor area not
@@ -253,7 +253,7 @@ const UNIT_OBJECT: &str = "{'dong_name': dong_name, 'ho_name': ho_name, 'id': id
   'building_link_evidence': building_link_evidence::JSON, 'unit_pnu': unit_pnu}";
 
 /// The loaded 시도's documents, one row per PNU, inserted into `built` with their `row_digest` of the
-/// content alone (root ADR-0099).
+/// content alone.
 const DOCUMENT_SQL: &str = "\
 INSERT INTO built \
 WITH histories AS ( \

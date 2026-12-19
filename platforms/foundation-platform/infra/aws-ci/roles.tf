@@ -1,4 +1,4 @@
-# What the CI's roles may do (root ADR-0627 §2, ADR-0640): the roles themselves, their trust and their boundary (the
+# What the CI's roles may do: the roles themselves, their trust and their boundary (the
 # ceiling) are the fixed layer's (infra/aws-ci-root roles.tf); this stack holds their policies, which the IAM pipeline
 # role applies, by each role's name.
 
@@ -37,7 +37,7 @@ resource "aws_iam_policy" "ci" {
   for_each    = local.ci_policies
   name        = "${trim(local.ci.path, "/")}-${each.key}"
   path        = local.ci.path
-  description = "The CI roles' ${each.value.purpose} (root ADR-0627)."
+  description = "The CI roles' ${each.value.purpose}."
   policy      = each.value.document
 }
 

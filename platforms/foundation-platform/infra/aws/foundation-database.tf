@@ -1,4 +1,4 @@
-# The Bronze ledger's place on RDS (root ADR-0616 A1b, coordinator 2026-11-26): a database `foundation` on
+# The Bronze ledger's place on RDS: a database `foundation` on
 # the Dagster instance with the data host's schema, made by the same sqlx migrations (foundation-migrate,
 # from the release's arm64 runtime image), empty until a collector moves in (A2). Its migrator and its
 # runtime role have their own secrets, written write-only like Dagster's. The one-off tasks that make and
@@ -89,7 +89,7 @@ resource "aws_secretsmanager_secret_version" "foundation_runtime" {
   secret_string_wo_version = 1
 }
 
-# The publisher role (root ADR-0618 2026-12-09 addendum 2, W135): the runtime role's rights and, alone, the
+# The publisher role: the runtime role's rights and, alone, the
 # publication revisions' INSERT (foundation-runtime-grants-aws.sql). The tile lanes and the ledger import connect as it.
 resource "aws_secretsmanager_secret" "foundation_publisher" {
   name        = local.foundation.publisher_secret
@@ -114,7 +114,7 @@ resource "aws_secretsmanager_secret_version" "foundation_publisher" {
   secret_string_wo_version = 1
 }
 
-# The AWS staff task's foundation-api (contract database.foundation.staff_*, root ADR-0282 2026-12-11 addendum): the
+# The AWS staff task's foundation-api (contract database.foundation.staff_*): the
 # runtime role's rights and alone the operator ledger's INSERT. Only the staff task's execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_staff" {
   name        = local.foundation.staff_secret
@@ -139,7 +139,7 @@ resource "aws_secretsmanager_secret_version" "foundation_staff" {
   secret_string_wo_version = 1
 }
 
-# The listing service's role (contract database.foundation.listing_*, root ADR-0658 §9): the listing schema's reads
+# The listing service's role (contract database.foundation.listing_*): the listing schema's reads
 # alone (foundation-runtime-grants-aws.sql). Only the listing task's execution role injects it (listing-api.tf).
 resource "aws_secretsmanager_secret" "foundation_listing" {
   name        = local.foundation.listing_secret
@@ -164,7 +164,7 @@ resource "aws_secretsmanager_secret_version" "foundation_listing" {
   secret_string_wo_version = 1
 }
 
-# The member service's role (contract database.foundation.member_*, root ADR-0664 §4): the only role on the schema member
+# The member service's role (contract database.foundation.member_*): the only role on the schema member
 # (foundation-runtime-grants-aws.sql). Only the member task's execution role injects it (member-api.tf).
 resource "aws_secretsmanager_secret" "foundation_member" {
   name        = local.foundation.member_secret
@@ -189,8 +189,8 @@ resource "aws_secretsmanager_secret_version" "foundation_member" {
   secret_string_wo_version = 1
 }
 
-# The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*, root
-# ADR-0282 2026-12-11 addendum): SELECT on catalog.operator_action alone. Only the code servers' execution role injects it.
+# The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*): SELECT
+# on catalog.operator_action alone. Only the code servers' execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_operator_requests" {
   name        = local.foundation.operator_requests_secret
   description = "The foundation database's reader of the console's run-now requests (catalog.operator_action only)."
@@ -214,7 +214,7 @@ resource "aws_secretsmanager_secret_version" "foundation_operator_requests" {
   secret_string_wo_version = 1
 }
 
-# The one-off tasks (root ADR-0616 §2-4, coordinator 2026-11-26): two, each a task of its own outside the
+# The one-off tasks: two, each a task of its own outside the
 # service, started by the rollout before the service moves, never by Dagster.
 #
 # - bootstrap (master): the databases' roles, their passwords, the foundation database and its schemas.
@@ -227,7 +227,7 @@ resource "aws_secretsmanager_secret_version" "foundation_operator_requests" {
 #   roles). It runs when its definition changes, which a new runtime image does. Every step is idempotent.
 #
 # psql comes from the version contract's postgres image, mirrored by digest into the release package on GHCR
-# (scripts/deploy/aws-images-build.py), never from Docker Hub (root ADR-0619 §7). Passwords reach psql as
+# (scripts/deploy/aws-images-build.py), never from Docker Hub. Passwords reach psql as
 # environment variables it reads with \getenv, never on its command line.
 locals {
   postgres_image = "${local.contract.images.repository}@${local.versions.container_images["postgres:17-alpine"]}"

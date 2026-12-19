@@ -1,9 +1,9 @@
 //! Canonical Bronze `source_slug` generator (the single SSOT producer).
 //!
-//! `source_slug = providerid + "__" + dataset_slug` (FP-ADR-0014 D1/D3, root ADR-0626 rule 2).
+//! `source_slug = providerid + "__" + dataset_slug` (FP-ADR-0014 D1/D3).
 //!
-//! - The `providerid` is a fixed key of the naming registry (root ADR-0626 §3,
-//!   `config/naming.contract.json`, generated from `platform/definitions/platform.definition.json`). It is
+//! - The `providerid` is a fixed key of the naming registry
+//!   (`config/naming.contract.json`, generated from `platform/definitions/platform.definition.json`). It is
 //!   never derived from a host name at run time: the catalog-native provider label (e.g.
 //!   `data.go.kr`) is one of the key's `domains`, an attribute. [`provider_id`] looks it up.
 //! - `dataset_slug` is the canonical *semantic* dataset identity in `snake_case` (e.g.
@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use thiserror::Error;
 
-/// The naming registry (root ADR-0626 §1): generated, never committed (root ADR-0418).
+/// The naming registry: generated, never committed.
 const NAMING_CONTRACT: &str = include_str!("../../../../config/naming.contract.json");
 
 /// Validation error returned by the canonical Collection source-slug rules.
@@ -46,7 +46,7 @@ pub enum SourceSlugError {
 /// One provider of the naming registry: its fixed id and the domain labels that name it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct Provider {
-    /// The fixed registry key, the left half of every source id (root ADR-0626 rule 1).
+    /// The fixed registry key, the left half of every source id.
     #[serde(skip)]
     pub id: String,
     /// The catalog-native provider labels (domains) of this provider, attributes of the key.
@@ -98,8 +98,8 @@ pub fn providers() -> &'static [Provider] {
         .map_or(&[], |parsed| parsed.providers.as_slice())
 }
 
-/// The source ids the Bronze epoch renamed, old id -> new id (root ADR-0626 §4,
-/// `naming.renames.sources`); empty when the registry cannot be read.
+/// The source ids the Bronze epoch renamed, old id -> new id
+/// (`naming.renames.sources`); empty when the registry cannot be read.
 ///
 /// The Bronze objects, ledger rows and source rows of a renamed source carry the new id. Silver and
 /// Gold rows written before the epoch keep the old id and old key strings until their component's
@@ -180,7 +180,7 @@ fn is_canonical_dataset_slug(dataset_slug: &str) -> bool {
 /// Returns `true` iff `slug` is exactly `"{providerid}__{dataset_slug}"` where `providerid` is a
 /// key of the naming registry and `dataset_slug` matches `^[a-z0-9][a-z0-9_]*$`.
 ///
-/// This is the canonical Bronze `source_slug` shape (ADR 0014). It is the backstop the Bronze write
+/// This is the canonical Bronze `source_slug` shape. It is the backstop the Bronze write
 /// boundary uses so a non-canonical slug (old hyphenated names, single-underscore variants, unknown
 /// providers, uppercase) can never be written, regardless of which producer assembled it.
 #[must_use]
@@ -323,7 +323,7 @@ mod tests {
         assert_eq!(provider_id(""), None);
     }
 
-    /// The owner kept today's values as fixed keys (root ADR-0626 rule 1, option K, 2026-11-28): a
+    /// The owner kept today's values as fixed keys (option K, 2026-11-28): a
     /// key once written never changes, so the set is frozen here and a change must edit this test.
     #[test]
     fn the_registry_holds_the_owners_eleven_fixed_provider_ids() {
@@ -367,7 +367,7 @@ mod tests {
     }
 
     /// A renamed source keeps its provider and is canonical on both sides, and an id is renamed
-    /// once (root ADR-0626 §4; G1 holds the endpoint catalog to the same list).
+    /// once (G1 holds the endpoint catalog to the same list).
     #[test]
     fn every_renamed_source_keeps_its_provider_and_names_one_new_id() {
         let renamed = renamed_source_slugs();

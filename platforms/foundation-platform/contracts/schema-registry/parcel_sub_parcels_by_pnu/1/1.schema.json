@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_sub_parcels_by_pnu",
-  "description": "The buildings a parcel shares with other parcels, as the 건축물대장 부속지번 registers them (root ADR-0395, ADR-0399), read from both ends: registers whose 대지 is this parcel with the other parcels they also stand on, and registers on another 대지 whose building also stands here. Each entry names the register and the other parcel (PNU and the provider's 지번), at most 100 of each; the totals count all.",
+  "description": "The buildings a parcel shares with other parcels, as the 건축물대장 부속지번 registers them, read from both ends: registers whose 대지 is this parcel with the other parcels they also stand on, and registers on another 대지 whose building also stands here. Each entry names the register and the other parcel (PNU and the provider's 지번), at most 100 of each; the totals count all.",
   "type": "object",
   "properties": {
     "schema_version": {

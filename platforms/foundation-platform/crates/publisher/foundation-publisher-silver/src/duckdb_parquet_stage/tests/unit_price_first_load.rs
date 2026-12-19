@@ -1,12 +1,12 @@
-//! The unit prices' first composition into the versions table on the Lakekeeper catalog (root ADR-0317
-//! 2026-12-10 addendum): the lane appends each vintage's composition, so its first is a first append
-//! into an empty table partitioned by vintage: a real Iceberg table of its contract, made by
-//! `catalog_partitioned` on the library's `MemoryCatalogBuilder` over local files.
+//! The unit prices' first composition into the versions table on the Lakekeeper catalog: the lane
+//! appends each vintage's composition, so its first is a first append into an empty table partitioned
+//! by vintage: a real Iceberg table of its contract, made by `catalog_partitioned` on the library's
+//! `MemoryCatalogBuilder` over local files.
 
 use super::*;
 
-/// A vintage's unit price composition is the first append into the empty table (root ADR-0389; the
-/// lane `silver_unit_official_price_versions_build`, root ADR-0317 2026-12-10 addendum): one file of
+/// A vintage's unit price composition is the first append into the empty table (the
+/// lane `silver_unit_official_price_versions_build`): one file of
 /// the vintage's partition, every row new.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_unit_price_composition_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {

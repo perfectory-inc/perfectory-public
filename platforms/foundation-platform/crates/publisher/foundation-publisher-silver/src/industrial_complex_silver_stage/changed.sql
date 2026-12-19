@@ -1,5 +1,5 @@
 -- The complexes whose row is new or whose content differs from the table's current row (root
--- ADR-0311: append only the changed keys). The same comparison as the file data part's JSON lines
+-- Append only the changed keys). The same comparison as the file data part's JSON lines
 -- entries (`data_go_kr_file_data_stage::changed`): `IS NOT DISTINCT FROM` on the key and every content
 -- column. Parameters: {current} (the current-rows query of the table, rendered from its contract, or
 -- a query of no rows), {matches} (one `c.x IS NOT DISTINCT FROM r.x` per compared column, joined by

@@ -1,4 +1,4 @@
-//! What became of the rows a load read, per 시도: every append says it (root ADR-0609, 2026-12-16
+//! What became of the rows a load read, per 시도: every append says it (2026-12-16
 //! addendum 3; owner rule: no hand numbers, no exceptions).
 //!
 //! A load counts, per group, the rows (or, for a lane that aggregates, the keys) it read, the rows it

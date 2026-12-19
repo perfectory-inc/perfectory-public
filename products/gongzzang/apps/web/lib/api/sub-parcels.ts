@@ -4,9 +4,9 @@ import { PnuSchema } from "./building-edge";
 import { ParcelSubParcelsByPnuSchema as Generated } from "./sub-parcels.generated";
 
 // The buildings a parcel shares with other parcels are their own by-PNU document on the parcel edge
-// (`parcel-sub-parcels` lane, root ADR-0399), from the 건축물대장 부속지번 read from both ends: the
+// (`parcel-sub-parcels` lane), from the 건축물대장 부속지번 read from both ends: the
 // other parcels a register on this 대지 also stands on, and the registers on another 대지 that also
-// stand here. The document's shape is the schema registry's (root ADR-0336).
+// stand here. The document's shape is the schema registry's.
 export const SubParcelsDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type SubParcels = z.infer<typeof SubParcelsDocumentSchema>["sub_parcels"];
@@ -32,7 +32,7 @@ export async function fetchSubParcels(
 
 /**
  * The other parcel's 지번 as the panel names it: the provider's `시군구-법정동-대지구분-번-지` read as
- * `[산 ]번[-지]` (대지구분 1 is 산, as the 건축물대장 writes it; FP-ADR-0023), or the text as it came.
+ * `[산 ]번[-지]` (대지구분 1 is 산, as the 건축물대장 writes it), or the text as it came.
  */
 export function jibunLabel(jibun: string | null | undefined): string | null {
   if (!jibun) return null;

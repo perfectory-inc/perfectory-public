@@ -1,4 +1,4 @@
-# The IAM pipeline role (root ADR-0640; contract ci.iam): aws-apply's ci job assumes it in GitHub environment
+# The IAM pipeline role (contract ci.iam): aws-apply's ci job assumes it in GitHub environment
 # aws-ci-iam, which only main may enter, with no reviewer (the merge queue is the approval), and applies
 # infra/aws-ci with it. It writes the CI roles' policies under ci.path, each role only while it carries the ceiling,
 # and that stack's state, and tells the alarm topic when its job fails; nothing else (the ceiling lets no other role
@@ -29,7 +29,7 @@ data "aws_iam_policy_document" "iam_trust" {
 resource "aws_iam_role" "iam" {
   name                 = local.ci.iam.role
   path                 = local.ci.root.path
-  description          = "Assumed by main's environment ${local.ci.iam.environment} of ${local.repository.full_name}: applies the CI roles' policies (infra/aws-ci) under the ceiling (root ADR-0640)."
+  description          = "Assumed by main's environment ${local.ci.iam.environment} of ${local.repository.full_name}: applies the CI roles' policies (infra/aws-ci) under the ceiling."
   assume_role_policy   = data.aws_iam_policy_document.iam_trust.json
   max_session_duration = local.ci.iam.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
@@ -161,7 +161,7 @@ data "aws_iam_policy_document" "iam" {
 resource "aws_iam_policy" "iam" {
   name        = local.ci.iam.role
   path        = local.ci.root.path
-  description = "What the IAM pipeline role may do: the CI roles' policies under the ceiling, and their state (root ADR-0640)."
+  description = "What the IAM pipeline role may do: the CI roles' policies under the ceiling, and their state."
   policy      = data.aws_iam_policy_document.iam.json
 }
 

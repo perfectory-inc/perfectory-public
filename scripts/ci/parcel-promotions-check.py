@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Judges the parcel source contract against production's promotions ledger (root ADR-0490 §5).
+"""Judges the parcel source contract against production's promotions ledger.
 
   parcel-promotions-check.py [--root DIR]
 
@@ -7,7 +7,7 @@ On the host every reader lays the host promotions ledger over the source contrac
 does not continue the contract stops all of them (vworld_parcel_editions.validate): the served map, the
 by-PNU lanes and the parcel readers would refuse to start on the first deploy of such a contract. The
 readiness job copies that ledger to the ledger bucket (scripts/ops/parcel-promotions-publish.py, the
-way the shape ledger check publishes production's table shapes, root ADR-0476). This reads the head
+way the shape ledger check publishes production's table shapes). This reads the head
 parcel-editions/latest.json and the ledger it names from the bucket's public read domain (no key: the
 ledger holds edition names, instants and the controller's or a staff id, which a reviewed copy into the
 contract would carry too), checks the ledger's SHA-256 against the head, and loads this tree's contract

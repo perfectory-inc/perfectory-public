@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 # The platform's one JWT verifier (tools/token-verification.contract.json): foundation-api's staff and
-# service tokens and the member API's sign-in tokens (root ADR-0664 §8).
+# service tokens and the member API's sign-in tokens.
 [dependencies]
 chrono = { workspace = true }
 jsonwebtoken = { workspace = true }

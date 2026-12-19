@@ -1,4 +1,4 @@
-//! perfectory monorepo verification SSOT (ADR-0004).
+//! perfectory monorepo verification SSOT.
 //!
 //! ONE definition of "how each area is verified", called by BOTH the local harness
 //! (`scripts/verify/cargo-verify.sh`, inside Docker) and CI (`.github/workflows/
@@ -7,9 +7,9 @@
 //!
 //! Usage (from the repository root):
 //!   cargo xtask verify <area|all>   # area slugs: tools/areas.contract.json, plus `tooling`
-//!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches (ADR-0269)
+//!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
-//!   cargo xtask npm <command>   # npm overrides, lockfiles and advisory patches (ADR-0158; src/npm.rs)
+//!   cargo xtask npm <command>   # npm overrides, lockfiles and advisory patches (src/npm.rs)
 //!   cargo xtask ci <command>    # CI steps: install-cargo-deny, osv-gate, postgres-production-shape (src/ci.rs)
 
 use std::path::{Path, PathBuf};
@@ -262,7 +262,7 @@ struct PythonTests {
     /// the second statement there is nothing to check the first against, and that
     /// silence is where four Python files (26 tests) sat unrun while CI stayed
     /// green — one of them asserting `assertIn(X)` and `assertNotIn(S)` with
-    /// `S ⊂ X`, so it could never have passed had it ever run (ADR-0011).
+    /// `S ⊂ X`, so it could never have passed had it ever run.
     ///
     /// `coverage::check` proves every Python file holding tests sits beneath exactly
     /// one of these roots (or a workflow names it). Zero means the file runs nowhere; more than one means
@@ -317,8 +317,8 @@ const AREAS: &[Area] = &[
         // Keep the native headers here (rather than relying on a developer image)
         // so CI and the Docker verification harness share the same reproducible
         // prerequisite contract. The vendored librdkafka and its transports
-        // (libssl, libsasl2, libcurl, zlib) left with the Kafka broadcaster (root ADR-0636).
-        // libclang-dev: the court auction browser sessions (wreq, root ADR-0289 §1)
+        // (libssl, libsasl2, libcurl, zlib) left with the Kafka broadcaster.
+        // libclang-dev: the court auction browser sessions (wreq)
         // generate BoringSSL bindings with bindgen.
         apt_deps: &["cmake", "libclang-dev", "python3", "python3-pytest"],
         python_tests: &[
@@ -514,11 +514,11 @@ const AREAS: &[Area] = &[
     Area {
         slug: "intelligence",
         dir: "platforms/intelligence-platform",
-        // No native -dev headers since the event backbone left (root ADR-0589): rdkafka-sys was the
+        // No native -dev headers since the event backbone left: rdkafka-sys was the
         // only crate that built C from source. python3 runs the jobs' tests below.
         apt_deps: &["python3"],
         python_tests: &[
-            // The document text job (root ADR-0477): its own logic, stdlib only; the tools it
+            // The document text job: its own logic, stdlib only; the tools it
             // drives are measured in its image.
             PythonTests {
                 dir: "jobs/document_text",
@@ -534,7 +534,7 @@ const AREAS: &[Area] = &[
                 ],
                 covers: &["jobs/document_text/tests"],
             },
-            // The model runtime's weight fetcher and evaluation (root ADR-0478): standard library only.
+            // The model runtime's weight fetcher and evaluation: standard library only.
             PythonTests {
                 dir: ".",
                 python_path: None,
@@ -570,13 +570,13 @@ const AREAS: &[Area] = &[
     // tests ran nowhere — among them the tests proving that a lane which selects
     // zero tests is a failure, and that the libtest summary parser reads what
     // actually ran. The mechanism guaranteeing every other suite runs was the one
-    // suite nothing guaranteed (ADR-0011).
+    // suite nothing guaranteed.
     //
     // ADR-0010 already found the neighbouring half of this: an xtask change
     // retriggered no area CI, fixed by `scripts/guard/xtask-path-coverage.sh`.
     // That made the workflows *rerun* on an xtask change; it did not make any of
     // them *test* xtask. A path filter is not coverage.
-    // The staff console (root ADR-0114, ADR-0116): a pure-Rust BFF with no backend-gated tests —
+    // The staff console: a pure-Rust BFF with no backend-gated tests —
     // its sign-in suite brings its own fake issuer and fake Foundation — and the screens, whose API
     // types must equal the committed Foundation OpenAPI document (`api:check`).
     Area {
@@ -606,11 +606,11 @@ fn main() {
     let rust_setup = std::env::var("PERFECTORY_RUST_SETUP").ok();
     if ci_rust_setup_missing(github_actions.as_deref(), rust_setup.as_deref()) {
         fail_usage(
-            "this GitHub Actions job did not run `bash scripts/ci/rust-setup.sh` first; every CI              job that runs cargo goes through that one setup (root ADR-0155)",
+            "this GitHub Actions job did not run `bash scripts/ci/rust-setup.sh` first; every CI              job that runs cargo goes through that one setup",
         );
     }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    // A pull request verifies only the crates its change reaches (root ADR-0269).
+    // A pull request verifies only the crates its change reaches.
     let affected = args.iter().any(|arg| arg == "--affected");
     args.retain(|arg| arg != "--affected");
     match args.first().map(String::as_str) {
@@ -629,7 +629,7 @@ fn main() {
                 )
             });
             // The repository guard runs once per CI run, in `required/repository` (`verify tooling`),
-            // and with `verify all`; never once per area (root ADR-0313: it ran six times per merge
+            // and with `verify all`; never once per area (it ran six times per merge
             // group and took 9.3 of rust-quality's 10.7 minutes on a pull request that selected no crate).
             let target = args.get(1).map(String::as_str);
             if part != VerifyPart::Suites && matches!(target, Some("all" | "tooling" | "tools/xtask")) {
@@ -733,13 +733,13 @@ fn container_image(root: &Path, key: &str) -> String {
         })
 }
 
-/// Canonical verification for one area — the single policy (ADR-0004).
-/// Which half of `verify` to run (root ADR-0199).
+/// Canonical verification for one area — the single policy.
+/// Which half of `verify` to run.
 ///
 /// Run whole, the Python/Node suites share the machine with cargo. On a 4-vCPU CI runner that is
 /// the CPU cargo needs: measured, the suites beside cargo stretched the test build from 143 to
 /// 209 s and the verify step stayed at about 12 minutes. CI therefore runs the two halves as two
-/// jobs on two runners; locally `verify <area>` still runs everything as one command (ADR-0004).
+/// jobs on two runners; locally `verify <area>` still runs everything as one command.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum VerifyPart {
     Whole,
@@ -774,7 +774,7 @@ fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
     let Some(selection) = selection_for(area, affected, log) else {
         return;
     };
-    // The native headers are for the crates; a selection of none needs none (root ADR-0313: an
+    // The native headers are for the crates; a selection of none needs none (an
     // `apt-get` before the selection took 4m07s on a documentation-only pull request, #870).
     if part == VerifyPart::Whole || !selection.is_empty() {
         ensure_apt(area.apt_deps);
@@ -786,10 +786,10 @@ fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
     }
 
     // The Python and Node suites build nothing cargo builds and read nothing it writes, so they run
-    // on their own thread beside fmt, clippy and the Rust tests rather than after them (root
-    // ADR-0199). Measured on Foundation CI (2026-10-12): cargo took about 7 minutes and the suites
-    // behind it 6.5 more, one after the other. Each suite still prints its output as one block and
-    // every failure from either side is in the one log the run is judged by.
+    // on their own thread beside fmt, clippy and the Rust tests rather than after them. Measured on
+    // Foundation CI (2026-10-12): cargo took about 7 minutes and the suites behind it 6.5 more, one
+    // after the other. Each suite still prints its output as one block and every failure from
+    // either side is in the one log the run is judged by.
     run_beside(
         log,
         &format!("{} python/node verification", area.slug),

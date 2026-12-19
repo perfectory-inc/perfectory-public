@@ -1,4 +1,4 @@
-//! Pack heads warmed after a publish (root ADR-0154, 2026-12-15 addendum, W139d).
+//! Pack heads warmed after a publish.
 //!
 //! A pack's first read in a colo takes its head from R2: on the 2026-12-11 cold load test the
 //! panel's first PNU of a dong spent ~0.7 s there, and the cold scenario asks only for dongs nobody

@@ -41,7 +41,7 @@ pub fn check_migration_version_prefixes(
     for file_name in &file_names {
         let version = migration_version(file_name).ok_or_else(|| {
             format!(
-                "migration filename must match YYYYMMDDHHMMSS_<snake_case>.sql (ADR-0001 §7): migrations/{file_name}"
+                "migration filename must match YYYYMMDDHHMMSS_<snake_case>.sql: migrations/{file_name}"
             )
         })?;
         versions

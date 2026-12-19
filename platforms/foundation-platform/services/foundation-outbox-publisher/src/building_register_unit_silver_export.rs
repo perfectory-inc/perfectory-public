@@ -168,7 +168,7 @@ fn export_handoff_via(
             line_number,
         )
         .with_context(|| format!("failed to parse building-register unit line {line_number}"))?;
-        // The release-wide rank from the pre-pass (root ADR-0347); the file is verified unchanged.
+        // The release-wide rank from the pre-pass; the file is verified unchanged.
         record.key_occurrence = Some(
             *inputs
                 .occurrences

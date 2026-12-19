@@ -61,8 +61,8 @@ pub struct BuildingRegisterUnitAreaSourceRow {
     pub register_kind_name_raw: String,
     /// Raw 대장종류명 (`전유부` / `표제부`).
     pub register_type_name_raw: String,
-    /// Standard 19-digit PNU (대지구분 1/2); `None` for block parcels (ADR 0023) and for rows
-    /// whose 시군구 is a declared hub placeholder (ADR-0142).
+    /// Standard 19-digit PNU (대지구분 1/2); `None` for block parcels and for rows
+    /// whose 시군구 is a declared hub placeholder.
     pub pnu: Option<String>,
     /// Whether the raw 시군구 code is a declared hub placeholder, which composes no PNU.
     pub sigungu_is_placeholder: bool,
@@ -103,7 +103,7 @@ pub struct BuildingRegisterUnitAreaSourceRow {
     pub source_line_number: Option<u64>,
     /// Occurrence among the release's rows that share this row's identity, when the caller
     /// ranked a release larger than one batch ([`unit_area_key_rank`]); `None` ranks within the
-    /// batch (root ADR-0331).
+    /// batch.
     pub key_occurrence: Option<u32>,
 }
 
@@ -124,7 +124,7 @@ pub struct BuildingRegisterUnitAreaSilverRowsInput<'a> {
 /// Silver `silver.building_register_unit_area` row prepared from one source row.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct BuildingRegisterUnitAreaSilverRow {
-    /// Stable Silver row id: the row's natural key, not its file position (root ADR-0331).
+    /// Stable Silver row id: the row's natural key, not its file position.
     pub area_row_id: String,
     /// Provider unit management primary key — join key to `silver.building_register_unit`.
     pub mgm_bldrgst_pk: String,
@@ -132,7 +132,7 @@ pub struct BuildingRegisterUnitAreaSilverRow {
     pub register_kind_name_raw: String,
     /// Raw 대장종류명 (`전유부` / `표제부`) — diagnostic for PK-join misses.
     pub register_type_name_raw: String,
-    /// Standard 19-digit PNU (대지구분 1/2); null for block parcels (ADR 0023).
+    /// Standard 19-digit PNU (대지구분 1/2); null for block parcels.
     pub pnu: Option<String>,
     /// Register-internal parcel key (hub-native composition; **not** a PNU).
     pub register_parcel_key: String,
@@ -211,7 +211,7 @@ pub fn parse_building_register_unit_area_source_row_from_hub_bulk_text_line(
 
 /// Parses one hub.go.kr 전유공용면적 TXT line with 시군구 crosswalk normalization.
 ///
-/// The crosswalk (`current_code → superseded_code`, ADR-0103) is applied
+/// The crosswalk (`current_code → superseded_code`) is applied
 /// before the standard PNU is composed. Codes absent from the crosswalk pass
 /// through unchanged; the hub-native `register_parcel_key` keeps the raw codes.
 ///
@@ -332,8 +332,7 @@ pub fn normalize_building_register_unit_area_silver_rows(
 }
 
 /// The provider's 전유공용면적 rows have no row key: a unit's floor holds one row per use and
-/// area. These columns identify the row; the rest only order rows that share them (root
-/// ADR-0331).
+/// area. These columns identify the row; the rest only order rows that share them.
 const fn unit_area_identity(record: &BuildingRegisterUnitAreaSourceRow) -> [&str; 5] {
     [
         record.mgm_bldrgst_pk.as_str(),
@@ -700,7 +699,7 @@ mod tests {
         assert_eq!(record.mgm_bldrgst_pk, "SYNTHETIC-AREA-PK-0001");
         assert_eq!(record.register_kind_name_raw, "집합");
         assert_eq!(record.register_type_name_raw, "전유부");
-        // 허브 대지구분 0(대지) → 표준 1; 내부 키는 허브 조립 유지 (ADR 0023).
+        // 허브 대지구분 0(대지) → 표준 1; 내부 키는 허브 조립 유지.
         assert_eq!(record.pnu.as_deref(), Some("9999900301101710000"));
         assert_eq!(record.register_parcel_key, "9999900301001710000");
         assert_eq!(record.dong_name_raw, "SYNTHETIC-BUILDING");
@@ -752,7 +751,7 @@ mod tests {
 
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
-        // The natural key, not the file and line (root ADR-0331): SHA-256 of
+        // The natural key, not the file and line: SHA-256 of
         // `pk␟전유공용구분␟주부속구분명␟층구분␟층번호␟occurrence`, first 128 bits.
         assert_eq!(
             row.area_row_id,
@@ -928,8 +927,8 @@ mod tests {
             .columns
             .iter()
             .map(|column| column.name)
-            // the removal column is the release compare's, never a source row's (root ADR-0318);
-            // the part is the writer's, never the row's (root ADR-0391 addendum)
+            // the removal column is the release compare's, never a source row's;
+            // the part is the writer's, never the row's
             .filter(|name| !matches!(*name, "row_state" | "source_part_id"))
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(

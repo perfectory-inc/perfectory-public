@@ -10,7 +10,7 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
 /*
  * ListingCard uses the Gongzzang cream-card surface for scannable listing results: the platform's listing (root
- * ADR-0658) as its first photo (the shared media store, sized at the edge, root ADR-0634), kind, deal, price,
+ * ADR-0658) as its first photo (the shared media store, sized at the edge), kind, deal, price,
  * description and tags. A click opens the listing's panel.
  */
 /** A card fills the list column: the whole width on a phone, about 400px beside the map. */

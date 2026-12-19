@@ -31,7 +31,7 @@ impl R2ObjectStorage {
     ///
     /// Returns `PublishError` when the provider rejects the read or omits the `ETag`, or the body
     /// breaks on every attempt. A body that breaks after its headers is asked for again with a new
-    /// request (root ADR-0102), so the bytes and the `ETag` always come from one answer.
+    /// request, so the bytes and the `ETag` always come from one answer.
     pub async fn get_object_bytes_and_e_tag(
         &self,
         key: &str,

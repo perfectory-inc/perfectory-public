@@ -1,4 +1,4 @@
-//! One table's rows in a pass of a Bronze-object Silver load (root ADR-0631).
+//! One table's rows in a pass of a Bronze-object Silver load.
 //!
 //! A pass loads the objects one plan fetched and commits once per table. Its objects are still
 //! compared one after another, oldest first, each with what a commit per object would have shown
@@ -21,7 +21,7 @@ use crate::duckdb_parquet_stage::{
     create_contract_table, table_at, with_contract_columns, DuckDbParquetStage, STAGED_FILE_BYTES,
 };
 
-/// `contract`'s rows at its snapshot `head` as a writer compares with them (root ADR-0656 §7).
+/// `contract`'s rows at its snapshot `head` as a writer compares with them.
 ///
 /// A pass or a release compare reads its current table's where it keeps one, never the rule over
 /// its history; the table's own otherwise. A pinned relation (`duckdb_parquet_stage::table_at`).

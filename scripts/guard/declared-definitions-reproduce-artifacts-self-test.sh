@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves `declared_definitions.py check` (run by verify_change.py generated, root ADR-0418) holds what it claims: the real
+# Proves `declared_definitions.py check` (run by verify_change.py generated) holds what it claims: the real
 # definitions pass; a generated artifact committed to git, a hand edit of one in the tree, an edge
 # that writes its own id (it is `<from>-to-<to>`), an id two definitions both hold, an order entry
 # no definition holds, an asset check on another group's asset, and a gateway binding a bucket the
@@ -16,7 +16,7 @@ inputs=(
   "scripts/catalog/render-pipeline-map.py"
   "scripts/catalog/pipeline_graph.py"
   "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
-  # The naming registry's consumers G1 holds to its areas (root ADR-0626 §1).
+  # The naming registry's consumers G1 holds to its areas.
   "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
   "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
   "platforms/foundation-platform/config/aws-platform.contract.json"
@@ -66,7 +66,7 @@ fixture() {
   done
   mkdir -p "$root/$platform_definitions"
   cp "$platform_definitions"/*.json "$root/$platform_definitions/"
-  # The HUB family files hold definitions of their own (root ADR-0551), and every source contract's silver_refresh
+  # The HUB family files hold definitions of their own, and every source contract's silver_refresh
   # block gives its Silver refresh lane's prefixes (SSOT 35).
   mkdir -p "$root/platforms/foundation-platform/infra/lakehouse/contracts"
   cp platforms/foundation-platform/infra/lakehouse/contracts/*.json "$root/platforms/foundation-platform/infra/lakehouse/contracts/"

@@ -1,10 +1,10 @@
-//! What a `--affected` run verifies: the Python/Node suites and the crates a change reaches
-//! (root ADR-0269). Moved out of `main.rs` unchanged.
+//! What a `--affected` run verifies: the Python/Node suites and the crates a change
+//! reaches. Moved out of `main.rs` unchanged.
 
 use super::*;
 
 /// Which Python test modules and Node packages a `--affected` run verifies, as
-/// `scripts/ci/change_scope.py suites` answers (root ADR-0269). Paths are from the repository root.
+/// `scripts/ci/change_scope.py suites` answers. Paths are from the repository root.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SuiteSelection {
     All,
@@ -54,7 +54,7 @@ pub(crate) fn repo_path(area: &Area, parts: &[&str]) -> String {
 }
 
 /// The Python and Node suites, narrowed with `--affected` to the test modules and packages the
-/// change scope says a pull request reaches (root ADR-0269): a module that changed or imports,
+/// change scope says a pull request reaches: a module that changed or imports,
 /// or names, what changed. A selector that cannot answer is a failure.
 pub(crate) fn verify_suites(area: &Area, dir: &Path, affected: bool, log: &mut FailureLog) {
     let has_suites = !area.python_tests.is_empty() || !area.node_tests.is_empty();
@@ -147,7 +147,7 @@ pub(crate) fn run_beside(
     }
 }
 
-/// The crates `--affected` verifies, as `scripts/ci/change_scope.py crates` answers (root ADR-0269).
+/// The crates `--affected` verifies, as `scripts/ci/change_scope.py crates` answers.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Selection {
     /// Every crate: no `--affected`, not a pull request, or a run-all input changed.
@@ -202,7 +202,7 @@ pub(crate) fn parse_selection(stdout: &str) -> Result<Selection, String> {
     Ok(selection)
 }
 
-/// Asks the one change scope (root ADR-0202) which of the area's crates a pull request reaches.
+/// Asks the one change scope which of the area's crates a pull request reaches.
 /// The comparison comes from `CHANGE_SCOPE_EVENT`, `CHANGE_SCOPE_BASE` and `CHANGE_SCOPE_HEAD`.
 pub(crate) fn crate_selection(area: &Area) -> Result<Selection, String> {
     let mut command = Command::new("python3");

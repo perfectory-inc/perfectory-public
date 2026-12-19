@@ -1,6 +1,6 @@
 //! Listed files a run does not download: those the provider gives only through its RAON download
-//! agent (root ADR-0170), and those past the run's cap of new bytes (root ADR-0606, amending
-//! ADR-0172: no budget that refuses, but a run ends inside its unit's limit).
+//! agent, and those past the run's cap of new bytes (amending
+//! No budget that refuses, but a run ends inside its unit's limit).
 //!
 //! A run that excludes RAON selection archives (`SelectionArchive`, over about 500 MB) still says
 //! which of them Bronze lacks. The V-World sweep lane hands exactly those to its RAON task
@@ -17,11 +17,11 @@ use super::{
     VWorldDatasetFileIngestItemEvidence, VWorldDatasetFileJob,
 };
 
-/// File status of a listed RAON selection archive Bronze does not hold (root ADR-0170).
+/// File status of a listed RAON selection archive Bronze does not hold.
 pub(super) const DEFERRED_SELECTION_ARCHIVE_STATUS: &str = "deferred_selection_archive";
 
 /// File status of a listed file Bronze does not hold that waits for the next run: this run took
-/// its cap of new bytes (root ADR-0606).
+/// its cap of new bytes.
 pub(super) const DEFERRED_RUN_CAP_STATUS: &str = "deferred_run_cap";
 
 /// The files Bronze lacks that this run fetches, up to its cap of listed bytes (`size_kib` × 1024),

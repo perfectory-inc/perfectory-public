@@ -1,7 +1,7 @@
 // test code: panics are failures
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Identity mode (root ADR-0216): Identity alone decides who the caller is and what it may do.
+//! Identity mode: Identity alone decides who the caller is and what it may do.
 
 use std::sync::{Arc, Mutex};
 

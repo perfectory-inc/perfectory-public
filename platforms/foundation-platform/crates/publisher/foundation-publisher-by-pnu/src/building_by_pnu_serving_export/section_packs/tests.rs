@@ -64,7 +64,7 @@ impl Drop for Lane {
     }
 }
 
-/// The place of a test PNU (root ADR-0646 §6.3).
+/// The place of a test PNU.
 ///
 /// One synthetic place a PNU, named by its last 12 digits.
 fn place_of(pnu: &str) -> String {
@@ -528,7 +528,7 @@ async fn serve_capabilities(gateway: &MockServer, versions: &[u32]) {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "unit": LANE.unit(),
             "manifest_schema_versions": versions,
-            // The deployed Worker reads every major the registry lists (root ADR-0336).
+            // The deployed Worker reads every major the registry lists.
             "document_schemas": crate::schema_registry::document_schemas(LANE.name())
                 .unwrap_or_default(),
         })))
@@ -798,7 +798,7 @@ fn write_worker_golden(
     assert_golden("documents.json", &body)
 }
 
-/// A dong is one pack whatever its size (root ADR-0233): a base bake no longer cuts a dong into
+/// A dong is one pack whatever its size: a base bake no longer cuts a dong into
 /// parts, so a dong past what the gateway once read whole is still one pack, named by no parts
 /// index, published as an unparted block, read by head and range for every PNU, and a patch over
 /// it writes that one pack.
@@ -870,7 +870,7 @@ async fn a_large_dong_is_one_pack_read_by_head_and_range() -> anyhow::Result<()>
     Ok(())
 }
 
-/// The 2026-10-28 stop (root ADR-0325): one building document past what one request may copy
+/// The 2026-10-28 stop: one building document past what one request may copy
 /// refused the whole lane's bake six times and nothing was published. Now that document is baked
 /// as pages that join back into it, a document no cut fits is withheld and named in the summary,
 /// and the lane publishes an answer for every Gold row.
@@ -1013,7 +1013,7 @@ async fn the_live_sample_is_seeded_and_shared_by_both_gates() -> anyhow::Result<
     );
 
     // A refused verdict opens the publish only through a contract waiver pinned to that very
-    // evidence file (root ADR-0162), and a waiver never accepts a content mismatch.
+    // evidence file, and a waiver never accepts a content mismatch.
     let waiver = section_pack_policy()?
         .cutover_gate
         .latency_waivers
@@ -1074,7 +1074,7 @@ async fn the_live_sample_is_seeded_and_shared_by_both_gates() -> anyhow::Result<
     let load = unavailable.load.as_mut().context("no load phase")?;
     load.failures.insert("http-503".to_owned(), 10);
     assert!(!unavailable.verdict()?, "a load phase's 503s passed");
-    // ADR-0459/0460: client timeouts the Worker answered pass; a non-success invocation fails, and
+    // Client timeouts the Worker answered pass; a non-success invocation fails, and
     // so does analytics covering under `analytics_min_coverage` of the reads.
     let (n, lost) = (passing.sample_size, passing.sample_size / 50);
     for (recorded, cut, passes) in [(n, 0, true), (n, lost, false), (n * 4 / 5, 0, false)] {
@@ -1195,8 +1195,8 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
         object(&changed, NEXT_SNAPSHOT)?
     );
     assert!(matches!(lane.answer(PNU_B).await?, Resolved::Tombstone));
-    // The hourly monitor reads what the patch wrote though its gate sample has none of it (root
-    // ADR-0448): the patch's document, never its tombstone.
+    // The hourly monitor reads what the patch wrote though its gate sample has none of it: the
+    // patch's document, never its tombstone.
     for sample in [vec![], vec![key_of(PNU_B)]] {
         let chosen = served_sample(&lane.store, sample, 2, &Target::Served).await?;
         assert_eq!(chosen, [key_of(PNU_A)]);
@@ -1381,7 +1381,7 @@ async fn the_monitor_holds_the_live_hostname_to_the_lane() -> anyhow::Result<()>
             lane.cut_over(&rows).await?;
             assert!(lane.live().await?.section_packs.is_some());
         }
-        // Objects are read by PNU, packs by their pack keys (root ADR-0646 §6.3).
+        // Objects are read by PNU, packs by their pack keys.
         let pnus = if phase == "packs" {
             pnus.iter().map(|pnu| key_of(pnu)).collect()
         } else {

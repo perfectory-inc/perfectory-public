@@ -1,5 +1,5 @@
 """Only the credential vendor reads the minting token, a lane's run reaches only its own lane, and a source key is
-read only by the lanes that name it (ADR-0623 §2, contract collect.source_secrets).
+read only by the lanes that name it (contract collect.source_secrets).
 
 infra/aws/collect.tf as the parser reads the stack (aws_stack.py), and the contract's lanes: only the vendor's
 blocks name the token and its slot refuses every other reader; neither a lane's run role nor Dagster's roles can
@@ -32,7 +32,7 @@ MEDIA = tuple(sorted(form.split("sha256/")[0] for form in json.loads(
 
 def handoff_prefixes():
     """{Silver table: its load's handoff prefix} from the source contracts that declare one (the export writes each
-    object's converted handoff there and the load reads it where it is, root ADR-0599)."""
+    object's converted handoff there and the load reads it where it is)."""
     found = {}
     for path in sorted([*(PLATFORM / "infra" / "lakehouse" / "contracts").glob("*-source-objects.json"),
                         *(PLATFORM / "datasets").rglob("*-source-objects.json")]):
@@ -159,15 +159,15 @@ def serving_root(gateway: str) -> str:
 
 
 def complex_index_prefix() -> str:
-    """The folder of the industrial-complex index and its history (root ADR-0456), as a write prefix."""
+    """The folder of the industrial-complex index and its history, as a write prefix."""
     contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
     return contract["industrial_complex_documents"]["index_history_dir"] + "/"
 
 
 def bake_prefixes(lane: str) -> set[str]:
-    """What a by-PNU bake lane writes. A kind lane: its host's object root's folder, then its kind (root ADR-0193 §4),
+    """What a by-PNU bake lane writes. A kind lane: its host's object root's folder, then its kind,
     which holds its by-pnu and packs folders. A lane with a gateway block of its own (the parcel and building lanes,
-    the unit price line, root ADR-0190): its object root and its packs root, not their shared folder, which holds the
+    the unit price line): its object root and its packs root, not their shared folder, which holds the
     kind lanes too (W129)."""
     contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
     line = contract.get("by_pnu_lanes", {}).get(lane) or contract[f"{lane}_by_pnu_gateway"]
@@ -218,8 +218,8 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
             owned = ({handoffs[table] for table in declaration["lanes"].get(name, {}).get("write", []) if table in handoffs}
                      if lane["command"] == "run-silver-refresh" else set())
-            # A by-PNU bake writes its kind's serving objects only (W129): the host's roots with the kind inserted
-            # (root ADR-0193 §4), `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
+            # A by-PNU bake writes its kind's serving objects only (W129): the host's roots with the kind
+            # inserted, `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
             reads = set()
             if lane["command"] == "run-by-pnu-bake":
                 owned |= bake_prefixes(lane["environment"]["LANE"])
@@ -267,7 +267,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                 self.assertEqual(sorted(p for p in lane["write_prefixes"] if p.startswith("media/")), list(MEDIA))
                 continue
             if name == "court_auction_silver":
-                # Its load (root ADR-0635 §2) only reads what the collector wrote.
+                # Its load only reads what the collector wrote.
                 self.assertEqual(lane["write_prefixes"], [])
                 self.assertTrue(all(scope.startswith("bronze/source=courtauctiongokr__") for scope in scopes))
                 continue

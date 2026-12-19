@@ -11,7 +11,7 @@ use tokio::process::Command;
 use super::{Image, PREFIX};
 use crate::boundary_static_release_publish::ensure_tool_success;
 
-/// Where GDAL and tippecanoe run (W135, root ADR-0618 §4). `container` (unset too) is the host's:
+/// Where GDAL and tippecanoe run. `container` (unset too) is the host's:
 /// `docker run` of the contract's pinned images under their memory caps (`run_args`). `installed` is
 /// the AWS tiles task (Fargate runs no Docker): its image is built on the same pinned GDAL image and
 /// the same tippecanoe source commit and holds both on its PATH; the task's memory is the cap. The

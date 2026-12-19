@@ -2,12 +2,11 @@
 """Every compile-time file read a container image compiles must be inside that image.
 
 Prevents: 2026-10-29. #939 made `foundation-publisher-core` compile in
-`contracts/schema-registry/registry.json` (`include_str!`, root ADR-0336), and
+`contracts/schema-registry/registry.json` (`include_str!`), and
 `services/foundation-outbox-publisher/Dockerfile.lakehouse-control` never copied `contracts/`.
 Every release build on main failed from then on, the host deployed nothing for about 11 hours and
 about 25 merged pull requests (security fixes among them) never reached production. Pull-request CI
-compiled the crate from the checkout, where the file exists, so nothing failed before main
-(root ADR-0345).
+compiled the crate from the checkout, where the file exists, so nothing failed before main.
 
 build-coupling-baseline.sh counts these reads; this is the same inventory, followed into the images.
 For every tracked Dockerfile that runs `cargo build` or `cargo chef cook`:
@@ -66,7 +65,7 @@ CARGO_RUN = re.compile(r"\bcargo\s+(?:\+\S+\s+)?build\b([^&;|]*)")
 
 def git_files(root: Path) -> list[str]:
     out = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True).stdout
-    # A generated artifact is a file of every checkout and build context without being tracked (root ADR-0418).
+    # A generated artifact is a file of every checkout and build context without being tracked.
     return [path for path in out.decode("utf-8").split("\0") if path] + list(declared_definitions.GENERATED)
 
 

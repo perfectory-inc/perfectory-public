@@ -24,8 +24,7 @@ pub const SILVER_INDUSTRIAL_COMPLEXES: LakehouseTableContract = LakehouseTableCo
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: Some("valid_to_utc IS NULL"),
     // Every load appends a whole version and leaves the earlier ones (append-only); a re-load of
-    // the same source snapshot is a newer version of the same row, not a second complex
-    // (root ADR-0267).
+    // the same source snapshot is a newer version of the same row, not a second complex.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["official_complex_code"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
@@ -37,8 +36,7 @@ pub const SILVER_INDUSTRIAL_COMPLEXES: LakehouseTableContract = LakehouseTableCo
     // without one, and this table is loaded, re-read, and superseded one monthly snapshot at a
     // time — `source_snapshot_id` is required, single-valued per load, and already the predicate
     // the Iceberg read-back filters on. The `bucket(32, complex_id)` fan-out went with it: 1,442
-    // rows per snapshot is 45 rows a bucket, which is file overhead rather than pruning
-    // (root ADR-0035).
+    // rows per snapshot is 45 rows a bucket, which is file overhead rather than pruning.
     partition_spec: &["source_snapshot_id"],
     sort_order: &["complex_name_normalized", "official_complex_code"],
     write_distribution: LakehouseWriteDistribution::Hash,
@@ -80,7 +78,7 @@ pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = Lakehou
     // partition and every partition already held one file. Databricks puts the threshold for
     // partitioning at a terabyte and calls a partition under a gigabyte over-partitioned; this
     // table is four orders of magnitude below the first number. The sort order below carries what
-    // pruning there is to carry (root ADR-0066).
+    // pruning there is to carry.
     partition_spec: &[],
     sort_order: &["complex_id", "boundary_kind", "valid_from_utc"],
     write_distribution: LakehouseWriteDistribution::Hash,
@@ -114,9 +112,9 @@ pub const SILVER_PARCEL_BOUNDARIES: LakehouseTableContract = LakehouseTableContr
         read: LakehouseEditionRead::Pinned,
     },
     columns: SILVER_PARCEL_BOUNDARIES_COLUMNS,
-    // One partition per edition, range ordered by PNU (root ADR-0316). Root ADR-0063 removed the
+    // One partition per edition, range ordered by PNU. Root ADR-0063 removed the
     // `pnu` bucket and ADR-0066 sigungu, whose 257 partitions capped files at 29 MB. But the
-    // table holds every edition side by side, each current by the predicate (ADR-0148), and
+    // table holds every edition side by side, each current by the predicate, and
     // every reader takes the served one: on 2026-10-28 two editions (79.7M rows, 14.93 GB) sat
     // in 29 files that each spanned the whole country and, under the 16-character bound
     // truncation, both editions, so a read of one edition opened all 137 splits. An edition is
@@ -144,7 +142,7 @@ pub const SILVER_PARCEL_BOUNDARIES: LakehouseTableContract = LakehouseTableContr
     },
 };
 
-/// Canonical Silver table for per-parcel land-use plan designations (root ADR-0083).
+/// Canonical Silver table for per-parcel land-use plan designations.
 ///
 /// One row is one (필지, 용도지역지구, 저촉여부) designation from the D155 attribute CSV.
 /// 접함(3) rows are preserved here and excluded only by the zoning projection — the source
@@ -155,11 +153,11 @@ pub const SILVER_LAND_USE_PLAN: LakehouseTableContract = LakehouseTableContract 
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A release appends only the rows of its changed keys and a removal marker per vanished key
-    // (root ADR-0275, ADR-0318); a parcel's designations are every row of its newest release.
+    // A release appends only the rows of its changed keys and a removal marker per vanished
+    // key; a parcel's designations are every row of its newest release.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["pnu"],
-        // Then the commit instant: a vintage loaded again outranks its earlier load (ADR-0328).
+        // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: true,
@@ -183,18 +181,18 @@ pub const SILVER_LAND_USE_PLAN: LakehouseTableContract = LakehouseTableContract 
     },
 };
 
-/// Canonical Silver table for per-parcel official land price assessments (root ADR-0085).
+/// Canonical Silver table for per-parcel official land price assessments.
 pub const SILVER_LAND_INDIVIDUAL_PRICE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.land_individual_price"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A release appends only the rows of its changed keys and a removal marker per vanished key
-    // (root ADR-0275, ADR-0311); a key's version is every row of its newest release.
+    // A release appends only the rows of its changed keys and a removal marker per vanished
+    // key; a key's version is every row of its newest release.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["pnu"],
-        // Then the commit instant: a vintage loaded again outranks its earlier load (ADR-0328).
+        // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: true,
@@ -215,7 +213,7 @@ pub const SILVER_LAND_INDIVIDUAL_PRICE: LakehouseTableContract = LakehouseTableC
     },
 };
 
-/// Canonical Silver table for the LMIS land-use zone code tree (root ADR-0083).
+/// Canonical Silver table for the LMIS land-use zone code tree.
 ///
 /// 1,270 rows measured 2026-09-05. `parent_ucode` edges are what the zoning projection walks
 /// to reach the anchor set — the mapping is the tree, not a hand-written list.
@@ -225,9 +223,9 @@ pub const SILVER_LAND_USE_ZONE_CODES: LakehouseTableContract = LakehouseTableCon
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A release appends only its changed codes and a removal marker per vanished code (root
-    // ADR-0275, ADR-0318). Its source_snapshot_id is the file's name and checksum, not a date, so
-    // the load that wrote a row orders the versions; one load is one ingest instant.
+    // A release appends only its changed codes and a removal marker per vanished code. Its
+    // source_snapshot_id is the file's name and checksum, not a date, so the load that
+    // wrote a row orders the versions; one load is one ingest instant.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["ucode"],
         newest_first: &["ingested_at_utc"],
@@ -254,10 +252,9 @@ pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTab
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     // Like the units: a monthly release appends only the floors of its changed registers and a
-    // removal marker per vanished register (root ADR-0275, ADR-0318); a register's version is every
-    // floor row of its newest release, the provider month (`valid_from_utc`), then the commit
-    // instant. It kept a whole national edition per run until its move to the AWS lane (root
-    // ADR-0635 2026-12-10 addendum, ADR-0286).
+    // removal marker per vanished register; a register's version is every floor row of its
+    // newest release, the provider month (`valid_from_utc`), then the commit instant. It kept
+    // a whole national edition per run until its move to the AWS lane.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["mgm_bldrgst_pk"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
@@ -282,22 +279,21 @@ pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTab
 
 /// Quality gate shared by the hub-register Silver tables keyed by `register_parcel_key`.
 ///
-/// A load is refused when the PNU NULL share among ordinary-land rows (대지구분 `0`, which always
-/// has a standard PNU) exceeds the ceiling, or rises more than the increase bound above the
-/// table's current snapshot; the Spark loader reads both numbers from here
-/// (`pnu_null_share_guard.py`). The 2026-09-27 title snapshot lost all of 시도 12 and jumped from
-/// one in a million to 0.116. The rise alone would ratchet onto that snapshot while it is current,
-/// so the ceiling holds on its own. The corrected title reload, with the hub placeholder codes
-/// composing NULL, measures 967 of 7,939,750 (1.2e-4), four times under 0.0005; the smallest
-/// 12xxx 시군구 alone is about 0.2% of the title table's ordinary-land rows, four times over it
-/// (ADR-0142).
+/// A load is refused when the PNU NULL share among ordinary-land rows (대지구분 `0`, which always has
+/// a standard PNU) exceeds the ceiling, or rises more than the increase bound above the table's
+/// current snapshot; the Spark loader reads both numbers from here (`pnu_null_share_guard.py`).
+/// The 2026-09-27 title snapshot lost all of 시도 12 and jumped from one in a million to 0.116. The
+/// rise alone would ratchet onto that snapshot while it is current, so the ceiling holds on its
+/// own. The corrected title reload, with the hub placeholder codes composing NULL, measures 967 of
+/// 7,939,750 (1.2e-4), four times under 0.0005; the smallest 12xxx 시군구 alone is about 0.2% of the
+/// title table's ordinary-land rows, four times over it.
 pub const ORDINARY_LAND_PNU_NULL_SHARE_GATE: &str =
     "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001";
 
 /// Canonical Silver table for official building-register title (표제부) rows.
 ///
 /// One row per building (동), main and annex alike: the annex rows are real buildings with
-/// their own register PKs. This is the table `catalog.building` projects from (root ADR-0073);
+/// their own register PKs. This is the table `catalog.building` projects from;
 /// the units and areas tables join it on the provider's shared `mgm_bldrgst_pk`.
 pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.building_register_title"),
@@ -306,9 +302,9 @@ pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTab
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     // A monthly release appends only the rows of its changed registers and a removal marker per
-    // vanished register (root ADR-0275, ADR-0318); a register's version is every row of its newest
+    // vanished register; a register's version is every row of its newest
     // release: the provider month (`valid_from_utc`), then the commit instant. The run identity's
-    // digest would order two loads of one month by their bytes, not their time (ADR-0328).
+    // digest would order two loads of one month by their bytes, not their time.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["mgm_bldrgst_pk"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
@@ -317,7 +313,7 @@ pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTab
     }),
     columns: SILVER_BUILDING_REGISTER_TITLES_COLUMNS,
     // No partitions: 8,051,204 rows is a fraction of the unpartitioned units table, and the
-    // sort order alone gives the file-level min/max a PNU-range read skips on (root ADR-0066).
+    // sort order alone gives the file-level min/max a PNU-range read skips on.
     partition_spec: &[],
     sort_order: &["pnu", "mgm_bldrgst_pk"],
     write_distribution: LakehouseWriteDistribution::Hash,
@@ -343,9 +339,9 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     // A monthly release appends only the rows of its changed registers and a removal marker per
-    // vanished register (root ADR-0275, ADR-0318); a register's version is every row of its newest
+    // vanished register; a register's version is every row of its newest
     // release: the provider month (`valid_from_utc`), then the commit instant. The run identity's
-    // digest would order two loads of one month by their bytes, not their time (ADR-0328).
+    // digest would order two loads of one month by their bytes, not their time.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["mgm_bldrgst_pk"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
@@ -356,8 +352,7 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
     // No partitions. 1.17 GB fits in three target files, and bucketing on `pnu` fought the
     // sort order below: the bucket scatters neighbouring PNUs across 256 hash buckets while
     // the sort gathers them, so a PNU-range read had to open every bucket. Without it the
-    // sort order alone gives file-level min/max that a range read can skip on
-    // (root ADR-0066).
+    // sort order alone gives file-level min/max that a range read can skip on.
     partition_spec: &[],
     sort_order: &[
         "pnu",
@@ -394,9 +389,9 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     // A monthly release appends only the rows of its changed registers and a removal marker per
-    // vanished register (root ADR-0275, ADR-0318); a register's version is every row of its newest
+    // vanished register; a register's version is every row of its newest
     // release: the provider month (`valid_from_utc`), then the commit instant. The run identity's
-    // digest would order two loads of one month by their bytes, not their time (ADR-0328).
+    // digest would order two loads of one month by their bytes, not their time.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["mgm_bldrgst_pk"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
@@ -416,9 +411,9 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
         "row_checksum_sha256_valid",
         ORDINARY_LAND_PNU_NULL_SHARE_GATE,
     ],
-    // A release loads part by part, one handoff part one load identity (root ADR-0391 addendum,
-    // ADR-0357): a run that ends resumes at the next part. Until 2026-10 one load was one run
-    // (113,813,264 rows, one `source_snapshot_id`), whose Spark step alone took 7,246s on 2026-10-20.
+    // A release loads part by part, one handoff part one load identity: a run that ends resumes at
+    // the next part. Until 2026-10 one load was one run (113,813,264 rows, one `source_snapshot_id`),
+    // whose Spark step alone took 7,246s on 2026-10-20.
     load: LakehouseLoadUnit::Object {
         column: "source_part_id",
         object_prefix: None,
@@ -463,12 +458,12 @@ pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract 
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["complex_id"]),
-        // Root ADR-0626 rule 7: its versions table since B5 of the Basin move (W129).
+        // Its versions table since B5 of the Basin move (W129).
         twin: Some("gold.industrial_complex_profile"),
     },
     columns: GOLD_COMPLEX_CATALOG_COLUMNS,
-    // Follows the canonical table it projects: the snapshot the rows were published from
-    // (root ADR-0035).
+    // Follows the canonical table it projects: the snapshot the rows were published
+    // from.
     partition_spec: &["source_snapshot_id"],
     sort_order: &["name", "complex_id"],
     write_distribution: LakehouseWriteDistribution::Hash,

@@ -197,7 +197,7 @@ async fn writes_valid_source_side_rows() -> Result<(), CatalogError> {
         Some("9999900101")
     );
     // A complex whose source resolved no legal-dong code reaches the write path unchanged rather
-    // than being rejected or filled in (root ADR-0040).
+    // than being rejected or filled in.
     assert_eq!(commands[1].primary_bjdong_code, None);
     Ok(())
 }

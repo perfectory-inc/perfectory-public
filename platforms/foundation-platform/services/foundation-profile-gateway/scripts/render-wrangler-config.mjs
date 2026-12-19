@@ -18,7 +18,7 @@ export function render(contract, frontDoor = { doors: {} }) {
   // The deploy attaches exactly the domains this config names and drops the rest (Wrangler's
   // custom-domain publish replaces the Worker's set), so a hostname attached by hand in the
   // dashboard, as profiles.gongzzang.app was, leaves at the first deploy with routes (W123i).
-  // Behind the Seoul front door (root ADR-0461) the Worker answers the door's origin hostname, and
+  // Behind the Seoul front door the Worker answers the door's origin hostname, and
   // the public hostname is CloudFront's CNAME, not this Worker's custom domain.
   const door = Object.values(frontDoor.doors ?? {}).find((entry) => entry.gateway === "profile_gateway");
   if (door !== undefined && (!["cloudflare", "cloudfront"].includes(door.answered_by) ||

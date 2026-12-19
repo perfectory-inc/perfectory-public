@@ -94,7 +94,7 @@ struct RawManifestEntry {
     object_key: String,
 }
 
-/// The settings of a V-World cadastral Silver handoff shard export (root ADR-0410 R1).
+/// The settings of a V-World cadastral Silver handoff shard export.
 #[derive(clap::Args, Clone, Debug)]
 pub struct ShardExportSettings {
     #[arg(long = "vworld-cadastral-silver-handoff-manifest-start-index", env = "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SILVER_HANDOFF_MANIFEST_START_INDEX", value_parser = non_blank)]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every field the Onbid APIs return is either carried to the screen or says why not (root ADR-0340).
+"""Every field the Onbid APIs return is either carried to the screen or says why not.
 
 Prevents: an Onbid field we already receive silently stopping short of the screen. On 2026-10-25 the
 bid results (낙찰가·입찰자 수) had been collected and loaded into Silver for six days and were served
@@ -13,7 +13,7 @@ could tell, because no file said which provider field went where.
   field of another API that carries the same value (`same_as`);
 - a claim follows the chain: shown needs served, served needs stored, stored needs collected;
 - `silver` names a column of the lakehouse contract, `gold` a path of the public-auction subject's
-  current revision in the schema registry (root ADR-0336), `web` a path the registry's `web`
+  current revision in the schema registry, `web` a path the registry's `web`
   consumer pact reads and whose leaf the panel uses; a collected API is in the source contract;
 - the other way: every content column of an Onbid Silver table and every path of the served document
   is claimed by a field or declared `derived`, so the inventory cannot fall behind a new column;
@@ -54,7 +54,7 @@ ENVELOPE = {"header.resultCode", "header.resultMsg", "body.totalCount", "body.nu
 
 def registry_view() -> tuple[list[str], set[str]]:
     """(every path of the subject's current revision, the paths the web consumer reads), from the
-    schema registry (root ADR-0336) through its own reader."""
+    schema registry through its own reader."""
 
     import importlib.util  # noqa: PLC0415
 
@@ -203,7 +203,7 @@ def main(argv: list[str]) -> int:
         print(f"  {failure}", file=sys.stderr)
     if failures:
         print("FAIL onbid-field-coverage: data-go-kr-onbid.fields.json and the contracts disagree. Carry the "
-              "field to where the inventory says, or say in `reason` why it stops (root ADR-0340).", file=sys.stderr)
+              "field to where the inventory says, or say in `reason` why it stops.", file=sys.stderr)
         return 1
     fields = [f for spec in inventory["apis"].values() for f in spec["fields"]]
     print(f"OK onbid-field-coverage: {len(fields)} fields, {sum(bool(f.get('web')) for f in fields)} shown")

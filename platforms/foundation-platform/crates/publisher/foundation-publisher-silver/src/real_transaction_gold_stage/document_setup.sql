@@ -2,7 +2,7 @@
 -- and its region statistics (document.sql reads them, one 시군구 at a time). The rules and the JSON
 -- text are document.sql's.
 -- Comparables: one row per deal (the lowest PNU it is placed on, a linked one before a listed
--- candidate's, if any), newest first; a candidate's comparable names no PNU (root ADR-0662).
+-- candidate's, if any), newest first; a candidate's comparable names no PNU.
 CREATE OR REPLACE TEMP TABLE rt_comparables AS
 WITH by_deal AS (
   SELECT * FROM placed

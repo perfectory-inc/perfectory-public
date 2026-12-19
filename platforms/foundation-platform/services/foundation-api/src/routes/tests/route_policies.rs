@@ -1,4 +1,4 @@
-//! The route policy contract is exactly the policies the routes ask Identity for (root ADR-0214).
+//! The route policy contract is exactly the policies the routes ask Identity for.
 
 use super::super::{IdentityRoutePolicy, ROUTE_POLICIES};
 use crate::identity_authorization::RequiredPrincipalKind;

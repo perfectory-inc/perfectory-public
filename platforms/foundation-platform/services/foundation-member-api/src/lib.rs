@@ -1,9 +1,9 @@
-//! The members-and-customers domain of the API platform (root ADR-0655 domain 3, ADR-0664).
+//! The members-and-customers domain of the API platform (root ADR-0655 domain 3).
 //!
 //! `config/member.contract.json` declares the resources; the `OpenAPI` document publishes them. The
 //! store is the `member` schema of the platform's `foundation` database, which only this service's
-//! role reaches (root ADR-0664 §4). A broker office copies nothing from the national roster: each
-//! read joins the roster's current row of the office's key (root ADR-0550), whose tables the contract
+//! role reaches. A broker office copies nothing from the national roster: each
+//! read joins the roster's current row of the office's key, whose tables the contract
 //! names (`x-member.roster`).
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
@@ -34,14 +34,14 @@ pub use consent::{publish_terms, terms, Consented, NewConsent, TERMS_CONTRACT};
 pub use inbox::{NewNotification, Notified, UNREAD_COUNT_CAP};
 use vault::{phone_digits, Vault};
 
-/// The one definition of the domain's resources (root ADR-0664 §2).
+/// The one definition of the domain's resources.
 pub const CONTRACT: &str = include_str!("../../../config/member.contract.json");
 
 /// The contract's `Contact` properties, the columns of `member.contact_version` a contact is read
 /// from. The contract test holds the two equal: the only resource with personal values.
 pub const CONTACT_COLUMNS: [&str; 5] = ["contact_id", "member_id", "name", "email", "phone"];
 
-/// The contact columns that hold a person's values, sealed by the vault (root ADR-0664 §4).
+/// The contact columns that hold a person's values, sealed by the vault.
 pub const SEALED_COLUMNS: [&str; 3] = ["name", "email", "phone"];
 
 /// The contract.
@@ -168,7 +168,7 @@ impl Queries {
     }
 
     /// The member who signs in as `zitadel_sub`, or `None`: no such member, or they left. The answer
-    /// holds their contact, so it is audited in the read's own transaction (root ADR-0664 §5): one
+    /// holds their contact, so it is audited in the read's own transaction: one
     /// `member.read` event, actor and object the member, or no answer.
     ///
     /// # Errors
@@ -187,7 +187,7 @@ impl Queries {
         Ok(member)
     }
 
-    /// The contacts the recipient `recipient_id` may see (root ADR-0664 §6): none unless the current third-party
+    /// The contacts the recipient `recipient_id` may see: none unless the current third-party
     /// terms version lists it. A non-empty answer is audited as one `customer.read` event, actor the recipient,
     /// naming every member it holds, in the read's own transaction.
     ///
@@ -470,7 +470,7 @@ impl Queries {
     }
 
     /// `member_id`'s current place in `brokerage_id`, or `None` when they hold none: the answer a
-    /// listing write asks before a broker writes an office's listing (root ADR-0658 §6).
+    /// listing write asks before a broker writes an office's listing.
     ///
     /// # Errors
     /// The store cannot be read.
@@ -592,7 +592,7 @@ impl Claim {
 pub enum PersonalReadError {
     /// The store could not be read or written.
     Store(sqlx::Error),
-    /// The read's audit event could not be written, so nothing is answered (root ADR-0664 §5).
+    /// The read's audit event could not be written, so nothing is answered.
     Audit(sqlx::Error),
     /// The vault could not seal or open a contact's values.
     Vault(anyhow::Error),
@@ -769,7 +769,7 @@ fn personal(
     }
 }
 
-/// `GET /v1/members/me`: the member the sign-in token names (root ADR-0664 §8).
+/// `GET /v1/members/me`: the member the sign-in token names.
 async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
     match subject(&state, &headers).await {
         Ok(subject) => personal(
@@ -911,7 +911,7 @@ fn body(schema: &str) -> Value {
 }
 
 /// The member API's `OpenAPI` 3.1 document (`docs/openapi/member.v1.json`): the contract's
-/// resources with their `x-` keys and notes left out (root ADR-0664 §2).
+/// resources with their `x-` keys and notes left out.
 ///
 /// # Errors
 /// The contract is not JSON or has no `$defs`.

@@ -42,7 +42,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag; a change bound here would report a source that published nothing."
       }
     }
   ],
@@ -77,7 +77,7 @@
       "id": "gold-place-land-panel",
       "type": "gold_table",
       "title": "place_id 의 토지(판을 쌓는 표)",
-      "description": "루트 ADR-0646 §3: place_id 마다 그 장소에 놓인 토지 원천의 문서를 원천별 한 줄로 모은다. 문서 칸은 오늘 gold.parcel_panel 이 그 원천으로 내는 칸과 같고(토지특성은 characteristics_json), 원천의 PNU 는 문서 안의 내용(source_pnu)일 뿐이다. 연결 표로만 읽고 PNU 칸이 없는 관계로만 잇는다(구조 가드). 아직 어떤 서빙도 읽지 않는 그림자다.",
+      "description": "place_id 마다 그 장소에 놓인 토지 원천의 문서를 원천별 한 줄로 모은다. 문서 칸은 오늘 gold.parcel_panel 이 그 원천으로 내는 칸과 같고(토지특성은 characteristics_json), 원천의 PNU 는 문서 안의 내용(source_pnu)일 뿐이다. 연결 표로만 읽고 PNU 칸이 없는 관계로만 잇는다(구조 가드). 아직 어떤 서빙도 읽지 않는 그림자다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -306,7 +306,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
       ],
-      "description": "3단계: 실거래 행마다 gold.parcel_real_transaction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_real_transaction 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+      "description": "3단계: 실거래 행마다 gold.parcel_real_transaction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_real_transaction 가 갖고, by-PNU 팩이 (원천, 행 열쇠)로 place_id 를 붙인다."
     },
     {
       "from": "silver-court-auction-item",
@@ -326,7 +326,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
       ],
-      "description": "3단계: 법원경매 물건 행마다 gold.parcel_court_auction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_court_auction 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+      "description": "3단계: 법원경매 물건 행마다 gold.parcel_court_auction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_court_auction 가 갖고, by-PNU 팩이 (원천, 행 열쇠)로 place_id 를 붙인다."
     },
     {
       "from": "silver-onbid-real-estate-item",
@@ -346,7 +346,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
       ],
-      "description": "3단계: 공매 물건 행마다 gold.parcel_public_auction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_public_auction 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+      "description": "3단계: 공매 물건 행마다 gold.parcel_public_auction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_public_auction 가 갖고, by-PNU 팩이 (원천, 행 열쇠)로 place_id 를 붙인다."
     },
     {
       "from": "silver-building-permit-basis-outline",
@@ -366,7 +366,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
       ],
-      "description": "3단계: 건축인허가 기본개요 행마다 gold.parcel_building_permit 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_building_permit 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+      "description": "3단계: 건축인허가 기본개요 행마다 gold.parcel_building_permit 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_building_permit 가 갖고, by-PNU 팩이 (원천, 행 열쇠)로 place_id 를 붙인다."
     },
     {
       "from": "silver-housing-permit-basis-outline",
@@ -386,7 +386,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
       ],
-      "description": "3단계: 주택인허가 기본개요 행마다 gold.parcel_building_permit 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_building_permit 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+      "description": "3단계: 주택인허가 기본개요 행마다 gold.parcel_building_permit 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_building_permit 가 갖고, by-PNU 팩이 (원천, 행 열쇠)로 place_id 를 붙인다."
     },
     {
       "from": "gold-place-building-panel",
@@ -396,7 +396,7 @@
       "via": [
         "ADR-0646"
       ],
-      "description": "건물 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(루트 ADR-0646 §6.3, PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
+      "description": "건물 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
     },
     {
       "from": "gold-place-land-panel",
@@ -406,7 +406,7 @@
       "via": [
         "ADR-0646"
       ],
-      "description": "토지특성 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(루트 ADR-0646 §6.3, PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
+      "description": "토지특성 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
     }
   ]
 }

@@ -73,7 +73,7 @@ pub(super) const SILVER_MAP_EDIT_LEDGER_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // Root ADR-0621 §3: the source state the edit is pinned to, written once when it is first
+    // The source state the edit is pinned to, written once when it is first
     // ledgered: the release it was saved over, the Silver snapshot that release was built from, and
     // the target's geometry checksum there (null when the source lacked the id). An edit whose
     // `base_source_snapshot_id` is null could not be pinned, and is stale.
@@ -94,7 +94,7 @@ pub(super) const SILVER_MAP_EDIT_LEDGER_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Append-only lakehouse ledger of admin polygon edits (root ADR-0112 §7).
+/// Append-only lakehouse ledger of admin polygon edits.
 pub const SILVER_MAP_EDIT_LEDGER: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.map_edit_ledger"),
     layer: LakehouseLayer::Silver,
@@ -124,12 +124,12 @@ pub const SILVER_MAP_EDIT_LEDGER: LakehouseTableContract = LakehouseTableContrac
 /// The tables born empty, read as empty while they hold no snapshot.
 ///
 /// Their lane appends only events (a commit refuses an empty append), so the first commit is the
-/// first event and a table that holds no snapshot holds no event yet, which is how Iceberg reads
-/// it. A build reads one as empty then and pins it from its first commit; any
-/// other input that holds no snapshot is one whose load has not run, and the build waits for it
-/// (root ADR-0635). The map-edit ledger: the store held no edit when the fold moved to AWS (W135,
-/// its first ledger run on 2026-12-10 found nothing pending in either unit). The listing history: its
-/// lane appends the store's versions, and the store may hold none (root ADR-0658 §1).
+/// first event and a table that holds no snapshot holds no event yet, which is how Iceberg reads it.
+/// A build reads one as empty then and pins it from its first commit; any other input that holds no
+/// snapshot is one whose load has not run, and the build waits for it. The map-edit ledger: the store
+/// held no edit when the fold moved to AWS (W135, its first ledger run on 2026-12-10 found nothing
+/// pending in either unit). The listing history: its lane appends the store's versions, and the store
+/// may hold none.
 pub const BORN_EMPTY_TABLES: [&str; 2] = [
     SILVER_MAP_EDIT_LEDGER.table_name.as_str(),
     crate::SILVER_LISTING_VERSION.table_name.as_str(),
@@ -183,7 +183,7 @@ pub(super) const GOLD_MAP_EDIT_STALE_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// The staff edits a served-Gold build does not apply (root ADR-0621 §4·§5).
+/// The staff edits a served-Gold build does not apply.
 ///
 /// The source changed under them. A row is appended each time an edit's outcome changes, so the
 /// current list is, per unit and feature, the newest edit whose newest row is `stale`. Customers
@@ -265,7 +265,7 @@ pub(super) const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS: &[LakehouseCol
     },
 ];
 
-/// Gold projection of industrial complex boundaries as they are tiled: current official Silver boundaries with every ledgered admin edit applied (root ADR-0112 §7·§9).
+/// Gold projection of industrial complex boundaries as they are tiled: current official Silver boundaries with every ledgered admin edit applied.
 pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
     LakehouseTableContract {
         table_name: crate::TableName::new("gold.industrial_complex_boundary_served"),
@@ -275,7 +275,7 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
         current_row_predicate: None,
         row_versions: LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(&["complex_id"]),
-            // Root ADR-0626 rule 7: its versions table since it moved to AWS (root ADR-0618 addendum 6).
+            // Its versions table since it moved to AWS.
             twin: Some("gold.industrial_complex_boundary"),
         },
         columns: GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS,
@@ -356,7 +356,7 @@ pub(super) const SILVER_ADMINISTRATIVE_BOUNDARIES_COLUMNS: &[LakehouseColumn] = 
 ];
 
 /// Canonical Silver `GeoParquet` table for legal-dong administrative boundaries, one
-/// append-only snapshot per collected source (root ADR-0112).
+/// append-only snapshot per collected source.
 pub const SILVER_ADMINISTRATIVE_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.administrative_boundary"),
     layer: LakehouseLayer::Silver,
@@ -453,7 +453,7 @@ pub(super) const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn]
 ];
 
 /// The administrative boundaries exactly as they are tiled: the newest Silver snapshot with every
-/// ledgered `admin` edit applied (root ADR-0112 §7·§9).
+/// ledgered `admin` edit applied.
 pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.administrative_boundary_served"),
     layer: LakehouseLayer::Gold,
@@ -462,7 +462,7 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["administrative_unit_id"]),
-        // Root ADR-0626 rule 7: its versions table since it moved to AWS (root ADR-0618 addendum 4).
+        // Its versions table since it moved to AWS.
         twin: Some("gold.administrative_boundary"),
     },
     columns: GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS,
@@ -529,7 +529,7 @@ pub(super) const GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// The parcel boundaries exactly as they are tiled: one Silver `source_snapshot_id` with every
-/// ledgered `parcels` edit applied, built on the Spark executors (root ADR-0133 §2).
+/// ledgered `parcels` edit applied, built on the Spark executors.
 pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.parcel_boundary_served"),
     layer: LakehouseLayer::Gold,
@@ -538,12 +538,12 @@ pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableCo
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        // Root ADR-0626 rule 7: its versions table since it moved to AWS (root ADR-0618 addendum 3).
+        // Its versions table since it moved to AWS.
         twin: Some("gold.parcel_boundary"),
     },
     columns: GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS,
     // No partitions, for the reason silver.parcel_boundary has none: every reader takes the
-    // whole snapshot (root ADR-0066).
+    // whole snapshot.
     partition_spec: &[],
     sort_order: &["pnu"],
     write_distribution: LakehouseWriteDistribution::Hash,

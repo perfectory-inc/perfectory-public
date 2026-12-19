@@ -1,19 +1,19 @@
 //! Where an auction's rows are served, in `DuckDB`.
 //!
 //! The twin of `onbid_public_auction_silver_to_gold.placed`, `parcels_named` and
-//! `place_identity_resolver.served_form_candidates`, which the 공매 and the 경매 Gold both place by
-//! (root ADR-0287 §7, ADR-0292, ADR-0482 §1).
+//! `place_identity_resolver.served_form_candidates`, which the 공매 and the 경매 Gold both place
+//! by.
 //!
 //! A row comes with `source_pnu`, the PNU it is located by on this build (the load's resolved PNU,
 //! else the source's own, carried to the current legal-dong code: [`LOCATED_PNU`]). It is served
 //!
 //! - under that PNU when the served parcel edition holds it (`attached_via` null);
 //! - else under every current successor the parcel lineage carries it to over the official 1:1 links
-//!   (`lineage_carry_stage`, the path in `attached_via`; a split or merge carries nothing, root
-//!   ADR-0645 §5), or under the served parcel an earlier form of its code names when the served
-//!   edition predates the code change (`code_served_edition`);
+//! (`lineage_carry_stage`, the path in `attached_via`; a split or merge carries nothing), or
+//! under the served parcel an earlier form of its code names when the served edition predates
+//! the code change (`code_served_edition`);
 //! - else under itself, flagged `lineage_missing`: kept in the placement's counts, never served
-//!   ([`SERVABLE_SQL`]), since no document of the host lane answers that PNU (root ADR-0292).
+//!   ([`SERVABLE_SQL`]), since no document of the host lane answers that PNU.
 //!
 //! The rows are an auction's (tens of thousands of rounds): they are placed once for the nation and
 //! the result is split by 시도 with the kind's other spools. The served parcels are read from the
@@ -22,7 +22,7 @@
 use anyhow::ensure;
 use duckdb::Connection;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a

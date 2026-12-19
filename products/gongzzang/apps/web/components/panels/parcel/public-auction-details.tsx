@@ -10,7 +10,7 @@ import {
 } from "@/lib/api/public-auction";
 import { formatPriceKrw } from "@/lib/listings/format";
 
-// What a buyer reads about a round beyond its card (root ADR-0340 §8): the item's detail, the
+// What a buyer reads about a round beyond its card: the item's detail, the
 // 공매재산명세서 and rights, the bid conditions and every round's schedule, earlier rounds' results,
 // appraisals, maps and the announcement. Every label is the provider's own item name (data.go.kr
 // 활용가이드 항목명, `panels.parcel.publicAuction.fields`), every coded value the name the provider
@@ -296,7 +296,7 @@ const ANNOUNCEMENT = [
   "rltn_pbanc_mng_no",
   "rltn_pbanc_nm",
 ] as const;
-// The item's media beyond its photos (root ADR-0340 §4): images open in place, the rest link.
+// The item's media beyond its photos: images open in place, the rest link.
 const IMAGE_FORMATS = new Set(["jpg", "png", "gif"]);
 
 /** The bid conditions, the item, its rights, appraisals, history and announcement of one round. */

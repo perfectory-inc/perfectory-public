@@ -1,4 +1,4 @@
-//! The gate of a lane whose rows another lane's documents place (root ADR-0190, ADR-0333): the unit
+//! The gate of a lane whose rows another lane's documents place: the unit
 //! price lane serves a unit under the PNU the building lane's document carries it, so it bakes a Gold
 //! snapshot only once the building lane serves a building Gold built from the same snapshots of the
 //! inputs that place a unit (the rebuild contract's `pins_from`). Both pins are the ones each AWS
@@ -170,7 +170,7 @@ mod tests {
         }
     }
 
-    /// The unit price lane follows the building lane by the two registers (root ADR-0190).
+    /// The unit price lane follows the building lane by the two registers.
     #[test]
     fn the_unit_price_lane_follows_the_building_lane_by_its_registers() -> anyhow::Result<()> {
         let lane = ByPnuLane::named("unit-price")?.context("the unit price lane")?;

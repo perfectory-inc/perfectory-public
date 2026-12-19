@@ -7,7 +7,7 @@
       "id": "silver-unit-official-price",
       "type": "silver_table",
       "title": "세대별 기준일 공시가격",
-      "description": "세대(전유부)마다 기준일별 공시가격을 판(vintage)의 버전으로 쌓는다. 판마다 공동주택가격과 전유부를 그 판의 모습으로 조합해 바뀐 (관리번호, 기준일) 키의 행과 사라진 키의 삭제 표시만 더하며, 어느 판이든 그 판 이하의 버전에서 키마다 가장 새 행으로 다시 만든다(루트 ADR-0101, ADR-0317 2026-12-10 덧붙임). 건물 패널과 세대 가격 패널은 계약의 현재 행을 읽는다.",
+      "description": "세대(전유부)마다 기준일별 공시가격을 판(vintage)의 버전으로 쌓는다. 판마다 공동주택가격과 전유부를 그 판의 모습으로 조합해 바뀐 (관리번호, 기준일) 키의 행과 사라진 키의 삭제 표시만 더하며, 어느 판이든 그 판 이하의 버전에서 키마다 가장 새 행으로 다시 만든다. 건물 패널과 세대 가격 패널은 계약의 현재 행을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -22,7 +22,7 @@
       "id": "silver-unit-official-price-versions",
       "type": "silver_table",
       "title": "세대별 기준일 공시가격 판 버전",
-      "description": "Basin 의 세대 가격 판 버전 표. 옛 일회성 이행이 Spark 조합의 묶음에서 채웠고, 표가 Lakekeeper 로 옮겨 silver.unit_official_price 가 이 모양을 그 이름으로 가진 뒤로는 쓰는 잡도 읽는 소비자도 없다. Basin 을 끌 때 함께 사라진다(루트 ADR-0317 2026-12-10 덧붙임, ADR-0635 덧붙임).",
+      "description": "Basin 의 세대 가격 판 버전 표. 옛 일회성 이행이 Spark 조합의 묶음에서 채웠고, 표가 Lakekeeper 로 옮겨 silver.unit_official_price 가 이 모양을 그 이름으로 가진 뒤로는 쓰는 잡도 읽는 소비자도 없다. Basin 을 끌 때 함께 사라진다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -41,7 +41,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
       ],
-      "description": "판마다 발행기 안의 DuckDB 가 두 HUB 표를 그 판의 모습으로 조합하고, 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다(루트 ADR-0317 2026-12-10 덧붙임)."
+      "description": "판마다 발행기 안의 DuckDB 가 두 HUB 표를 그 판의 모습으로 조합하고, 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다."
     },
     {
       "from": "silver-building-register-exclusive-unit",
@@ -52,7 +52,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
       ],
-      "description": "판마다 발행기 안의 DuckDB 가 두 HUB 표를 그 판의 모습으로 조합하고, 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다(루트 ADR-0317 2026-12-10 덧붙임)."
+      "description": "판마다 발행기 안의 DuckDB 가 두 HUB 표를 그 판의 모습으로 조합하고, 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다."
     }
   ],
   "aws_jobs": [
@@ -60,7 +60,7 @@
       "id": "silver_unit_official_price_versions_build",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The unit prices composed by DuckDB inside the publisher (root ADR-0317 §6 and its 2026-12-10 addendum, ADR-0564 §6; run-gold-versions with BUILD build-unit-official-price-versions; unit_official_price_stage). For each vintage the price table records that this table does not, oldest first, it composes the nation's unit prices as the two HUB tables stood at that vintage and compares them into silver.unit_official_price: only the (unit, reference date) keys whose row changed and a removal marker per vanished key (append_release, root ADR-0599). It replaced the Spark join (unit_official_price.py, in gold_panel_rebuild) and the one-time migration (unit_price_versions_migration). A vintage whose exclusive units have not arrived waits.",
+      "description": "The unit prices composed by DuckDB inside the publisher (root ADR-0317 §6 and its 2026-12-10 addendum, ADR-0564 §6; run-gold-versions with BUILD build-unit-official-price-versions; unit_official_price_stage). For each vintage the price table records that this table does not, oldest first, it composes the nation's unit prices as the two HUB tables stood at that vintage and compares them into silver.unit_official_price: only the (unit, reference date) keys whose row changed and a removal marker per vanished key (append_release). It replaced the Spark join (unit_official_price.py, in gold_panel_rebuild) and the one-time migration (unit_price_versions_migration). A vintage whose exclusive units have not arrived waits.",
       "pipeline_graph_edges": [
         "silver-building-register-apartment-price-to-silver-unit-official-price",
         "silver-building-register-exclusive-unit-to-silver-unit-official-price"

@@ -1,4 +1,4 @@
-//! The tables a run may touch (root ADR-0624 A1, W109f): its job's pipeline-graph edges, generated into the run's
+//! The tables a run may touch: its job's pipeline-graph edges, generated into the run's
 //! environment as one comma list, and enforced where every table load of this client passes (`load_table_response`).
 //!
 //! A load's code read tables its job's edges did not name (the parcel placement read the 법정동 code tables, the
@@ -72,7 +72,7 @@ impl AllowedTables {
         match &self.0 {
             Some(allowed) if !allowed.contains(table) => Err(LakehouseError::InvalidContract(format!(
                 "{table} is not a table this run's job names in the pipeline graph ({ALLOWED_TABLES_ENV}); \
-                 add the edge to the job's definition (root ADR-0624 A1)"
+                 add the edge to the job's definition"
             ))),
             _ => Ok(()),
         }

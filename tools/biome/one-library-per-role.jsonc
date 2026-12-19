@@ -3,7 +3,7 @@
 //
 // Prevents: a second library entering beside the one already chosen for that role, which is how a
 // codebase ends up with two spellings of `debounce`, two error-boundary implementations, and a
-// bundle carrying both; and (root ADR-0188) a second graph-layout library entering a screen, so the
+// bundle carrying both; and a second graph-layout library entering a screen, so the
 // same graph is drawn differently from screen to screen.
 //
 // This bans importing the alternatives; it cannot require that a hand-written `debounce` be
@@ -39,7 +39,7 @@
               },
               {
                 "group": ["dagre", "dagre/**", "@dagrejs/dagre", "@dagrejs/dagre/**", "reactflow", "reactflow/**"],
-                "message": "A graph is @xyflow/react laid out by elkjs (docs/technology-stack.md §1.1, root ADR-0188)."
+                "message": "A graph is @xyflow/react laid out by elkjs (docs/technology-stack.md §1.1)."
               }
             ]
           }

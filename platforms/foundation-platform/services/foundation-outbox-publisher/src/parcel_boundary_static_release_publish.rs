@@ -1,7 +1,7 @@
 //! Publishes the active parcel boundary source as one immutable static release.
 //!
 //! The orchestration itself is [`crate::boundary_static_release_publish`], which every boundary
-//! unit's static publication shares (ADR-0053, ADR-0110). What is here is what is parcels about it:
+//! unit's static publication shares. What is here is what is parcels about it:
 //! the publication-unit key, the operator environment-variable prefix, the success label, and the
 //! `serving_postgis` view whose extent a bake must cover. That view stores geometry in EPSG:5179, so
 //! the shared build-condition query reprojects it to WGS84 before comparing it with the TileJSON

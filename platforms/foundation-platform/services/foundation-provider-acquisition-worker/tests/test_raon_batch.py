@@ -104,7 +104,7 @@ PLAN_HANDOFF = Path(__file__).parent / "fixtures/provider-acquisition-plan.v2.js
 
 
 def test_the_rust_plan_is_the_batch_selection_and_lands_content_addressed(tmp_path: Path) -> None:
-    # Root ADR-0170: plan-provider-acquisition-jobs writes this file (its Rust test compares its
+    # plan-provider-acquisition-jobs writes this file (its Rust test compares its
     # output to it); the batch reads it unchanged and hands the importer every identity it needs.
     jobs = load_selection(PLAN_HANDOFF)
     assert [job.provider_file_id for job in jobs] == ["20991231DS99991-9001"]

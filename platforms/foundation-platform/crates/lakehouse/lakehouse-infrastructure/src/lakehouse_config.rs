@@ -2,7 +2,7 @@
 //!
 //! The application layer depends on Iceberg REST catalog concepts. This module is the infra
 //! boundary: the catalog's settings, declared as clap arguments the environment gives
-//! (`foundation_shared_kernel::settings`, root ADR-0410 R1). A command flattens the parts it uses
+//! (`foundation_shared_kernel::settings`). A command flattens the parts it uses
 //! ([`CatalogLocation`] once, and the token or client it reaches the catalog with).
 
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ const PROVIDER_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_
 const CATALOG_URI_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI;
 const WAREHOUSE_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE;
 const TOKEN_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_WRITER_TOKEN;
-/// The read-only catalog token (`foundation-platform-lakehouse-catalog-reader-prod`, root ADR-0247).
+/// The read-only catalog token (`foundation-platform-lakehouse-catalog-reader-prod`).
 const READER_TOKEN_ENV: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_READER_TOKEN;
 
@@ -95,7 +95,7 @@ pub struct CatalogWriterToken {
     pub writer_token: Option<String>,
 }
 
-/// The catalog's read-only token (root ADR-0247).
+/// The catalog's read-only token.
 #[derive(clap::Args, Clone, Default, Eq, PartialEq)]
 pub struct CatalogReaderToken {
     /// The token.
@@ -168,7 +168,7 @@ impl LakehouseCatalogConfig {
     }
 
     /// The catalog with the read-only token, for a reader that must never hold a write credential
-    /// (the operations map, root ADR-0247). The writer token is not a fallback.
+    /// (the operations map). The writer token is not a fallback.
     ///
     /// # Errors
     /// Returns `LakehouseCatalogConfigError::Settings` naming a setting that is missing or unusable.
@@ -224,13 +224,13 @@ const CLIENT_TOKEN_URI_ENV: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI;
 const CLIENT_SCOPE_ENV: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_SCOPE;
-/// The lane's machine identity at the Lakekeeper catalog (root ADR-0624 §2).
+/// The lane's machine identity at the Lakekeeper catalog.
 ///
 /// It is an `OAuth2` client of the client-credentials flow, whose secret only that lane's role reads.
 /// A run that holds one is in
 /// Lakekeeper mode: the catalog is opened through iceberg-catalog-rest with it, table files are read
 /// and written with the credentials the catalog vends on load, and no catalog token or static R2 key
-/// may stand beside it (ADR-0624 P6, P7).
+/// may stand beside it (P7).
 #[derive(Clone, Eq, PartialEq)]
 pub struct LakehouseCatalogClient {
     /// The `OAuth2` client id (an identifier, not a secret).
@@ -243,7 +243,7 @@ pub struct LakehouseCatalogClient {
     pub scope: String,
 }
 
-/// The lane's catalog client settings (root ADR-0624 §2): all four or none.
+/// The lane's catalog client settings: all four or none.
 #[derive(clap::Args, Clone, Default, Eq, PartialEq)]
 pub struct CatalogClientSettings {
     /// The `OAuth2` client id.

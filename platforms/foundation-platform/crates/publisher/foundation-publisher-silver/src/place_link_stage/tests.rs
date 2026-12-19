@@ -204,7 +204,7 @@ fn unresolved(reason: &str) -> (Option<String>, Option<String>, Option<String>) 
 }
 
 /// A period a lineage link carried names the link's method, and the row it places takes that
-/// method and its kind: an inferred link's row is marked inferred (root ADR-0646 §2.4, §4).
+/// method and its kind: an inferred link's row is marked inferred.
 #[test]
 fn a_row_placed_by_a_carried_period_takes_the_links_method_and_kind() -> anyhow::Result<()> {
     let connection = connection()?;
@@ -323,7 +323,7 @@ fn a_link_line_names_the_source_its_own_code_its_date_and_the_rules() -> anyhow:
             },
         )?;
     assert_eq!(source, "building_register_title");
-    // The hub's own code, as it is: no crosswalk rewrote it (root ADR-0646 §1.6).
+    // The hub's own code, as it is: no crosswalk rewrote it.
     assert_eq!(pnu, "9999910200100080000");
     assert_eq!(date, "2099-09-01");
     assert_eq!((kind.as_str(), version), ("official", 1));
@@ -373,7 +373,7 @@ fn the_panel_holds_each_ids_titles_and_reads_no_pnu() -> anyhow::Result<()> {
         |row| row.get(0),
     )?;
     assert_eq!(unplaced, 0);
-    // A join on a PNU does not bind: no step-3 relation has one (root ADR-0646 §3.1).
+    // A join on a PNU does not bind: no step-3 relation has one.
     assert!(connection
         .execute_batch(
             "SELECT * FROM place_links l JOIN source_documents t ON l.source_pnu = t.pnu"

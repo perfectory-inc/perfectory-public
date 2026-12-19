@@ -1,4 +1,4 @@
--- A 매각공고 object's rows (courtauction_go_kr.notice_rows_of, root ADR-0575 §6): one notice row per
+-- A 매각공고 object's rows (courtauction_go_kr.notice_rows_of): one notice row per
 -- listed notice (its list row, the last list line naming it winning, with the case count of the
 -- last detail line after that one), and one edition per notice of its lists (`sale`, `correction`,
 -- `cancellation`), the last detail line naming the notice winning (an empty list included). Only
@@ -6,7 +6,7 @@
 -- the object (the caller checks `ca_notice_detail_lines`).
 -- Parameters: {object_path}, {maximum_line_bytes}, {list_operation}, {detail_operation},
 -- {detail_request_object}, {object_key}, {snapshot_id}, {ingested_at_epoch_seconds}.
--- The file is read here, not through lines.sql (root ADR-0616 §3-1): a notice answers up to 130 KiB a
+-- The file is read here, not through lines.sql: a notice answers up to 130 KiB a
 -- line, and its body is parsed once by json_transform into only what the rows below read (the notice
 -- list, the case count and the three lists, each a list of JSON values), so no statement holds a whole
 -- body. Kept: read lines whose body is an object with an object `data` (`ca_data`); a body is an

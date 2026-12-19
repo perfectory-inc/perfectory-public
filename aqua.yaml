@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/aquaproj/aqua/main/json-schema/aqua-yaml.json
-# The CLI tools CI, the guards and a laptop run, each pinned to one release (root ADR-0197, its 2026-12-18
+# The CLI tools CI, the guards and a laptop run, each pinned to one release (its 2026-12-18
 # aqua addendum). aqua downloads, verifies against aqua-checksums.json and caches them; scripts reach them only
 # through scripts/ci/aqua.py (`exec -- <tool>`), which bootstraps the pinned aqua itself. Bump a tool: change its
 # version here, then `python3 scripts/ci/aqua.py update-checksum --prune` and commit both files.

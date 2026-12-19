@@ -75,7 +75,7 @@ function staticManifest(patch: number | null) {
 }
 
 describe("Foundation vector source refresh", () => {
-  // Root ADR-0650: a patch keeps the release and its serving generation and moves the immutable URL.
+  // A patch keeps the release and its serving generation and moves the immutable URL.
   it("retargets a static unit when the manifest selects a new patch over the same release", () => {
     const tiles: string[] = [];
     const source = { setTiles: (next: string[]) => tiles.splice(0, tiles.length, ...next) };

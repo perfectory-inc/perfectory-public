@@ -1,4 +1,4 @@
-//! The staged rows are the rows the Spark job built (root ADR-0559 §3).
+//! The staged rows are the rows the Spark job built.
 //!
 //! `fixtures/` holds synthetic objects (the court `B999999`, 2099 dates) with the cases the job's
 //! own tests held and the values a site answer may hold (a failed read, a body that is not JSON or
@@ -388,7 +388,7 @@ fn a_plan_names_its_table_and_an_object_two_plans_name_is_loaded_once() -> anyho
     let objects = planned_objects(&dirs, &source)?;
     assert_eq!(objects.len(), 1);
     assert_eq!(objects[0].role, Role::DividendNotices);
-    // The run is the ledger's collected_at the plan carries, never a part of the key (ADR-0626 G5).
+    // The run is the ledger's collected_at the plan carries, never a part of the key.
     assert_eq!(objects[0].source_snapshot_id, "20990102T030405Z");
     // An object of another source does not load into the plan's table.
     std::fs::write(
@@ -452,9 +452,9 @@ fn the_contract_names_the_tables_the_roles_write() -> anyhow::Result<()> {
         contract["dividend_notices"]["objects_from"],
         Role::DividendNotices.tables()[1].0
     );
-    // The 감정평가서 index is one the media reconcile reads; the 매각물건명세서 PDFs, which name
-    // people, are public in the one media store under document/ (the owner, 2026-11-28, root
-    // ADR-0626 §6-3), which the reconcile does not list.
+    // The 감정평가서 index is one the media reconcile reads; the 매각물건명세서 PDFs, which name people,
+    // are public in the one media store under document/ (the owner, 2026-11-28), which the
+    // reconcile does not list.
     let onbid: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
     ))?;
@@ -1016,10 +1016,10 @@ fn search_read_now_and_before(
 
 #[test]
 fn a_search_reads_its_fixture_as_the_sql_before_its_typed_read() -> anyhow::Result<()> {
-    // 2026-11-25 a search reads its file itself and 2026-11-26 each 물건 in its declared shape (root
-    // ADR-0616 §3-1); the other roles read their file through lines.sql, and their Spark fixtures
-    // are their oracle. The fixture's 물건 hold the legal-dong code fields or not: the code check
-    // fires on some rows and not on others.
+    // 2026-11-25 a search reads its file itself and 2026-11-26 each 물건 in its declared shape; the
+    // other roles read their file through lines.sql, and their Spark fixtures are their oracle.
+    // The fixture's 물건 hold the legal-dong code fields or not: the code check fires on some rows
+    // and not on others.
     let directory = tempfile::tempdir()?;
     let source = CourtAuctionSource::compiled()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
@@ -1127,8 +1127,8 @@ fn a_search_of_edge_answers_reads_as_the_sql_before_its_typed_read() -> anyhow::
 #[test]
 fn an_object_larger_than_the_stage_holds_for_its_role_is_refused_with_the_reason(
 ) -> anyhow::Result<()> {
-    // The read refuses before it starts rather than running out of memory part way (root ADR-0616
-    // §3-1): here the role's measured figure is so large that any object is above the limit.
+    // The read refuses before it starts rather than running out of memory part way: here the
+    // role's measured figure is so large that any object is above the limit.
     let role = Role::CaseDetail;
     let directory = tempfile::tempdir()?;
     let mut source = CourtAuctionSource::compiled()?;
@@ -1203,7 +1203,7 @@ fn only_a_line_that_is_not_json_is_called_one() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Root ADR-0631: a pass commits each table once, in an order that keeps every role's own: a role's
+/// A pass commits each table once, in an order that keeps every role's own: a role's
 /// read record, whose records decide the next plan, lands after the tables it records the object for.
 #[test]
 fn the_commit_order_names_each_table_once_and_keeps_every_roles_order() -> anyhow::Result<()> {

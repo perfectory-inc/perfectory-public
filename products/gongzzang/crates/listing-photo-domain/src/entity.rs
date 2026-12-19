@@ -38,8 +38,8 @@ pub struct ListingPhoto {
     pub listing_id: Id<ListingMarker>,
     /// `R2` 객체 키 (예: `'media/listing-photo/listings/lst_01HXY/photos/p1.jpg'`).
     pub r2_key: String,
-    /// 원본 바이트의 sha256 — 있으면 `r2_key` 는 내용주소 키이고 표시 사다리가 그 해시 옆에 있어요
-    /// (root ADR-0427). 옛 id 키 사진은 백필이 대응을 적기 전까지 `None`.
+    /// 원본 바이트의 sha256 — 있으면 `r2_key` 는 내용주소 키이고 표시 사다리가 그 해시 옆에
+    /// 있어요. 옛 id 키 사진은 백필이 대응을 적기 전까지 `None`.
     pub content_sha256: Option<Sha256Hex>,
     /// 캡션 (≤200자, 선택).
     pub caption: Option<String>,

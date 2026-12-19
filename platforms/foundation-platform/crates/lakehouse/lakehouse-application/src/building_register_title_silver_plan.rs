@@ -1,4 +1,4 @@
-//! 표제부 (building-register title) Bronze-to-Silver normalization plan (root ADR-0073).
+//! 표제부 (building-register title) Bronze-to-Silver normalization plan.
 //!
 //! One row per building (동), main and annex alike. The 표제부 is the building's own card:
 //! use, structure, floor counts, total floor area, and the approval date — the facts
@@ -8,7 +8,7 @@
 //! Field indexes were measured off the real July 2026 national snapshot (77 pipe fields,
 //! 8,051,204 rows), and the two area candidates were disambiguated by property, not guessed:
 //! an 11-floor tower shows field 28 = 12,877 = floors x field 26 (footprint), so field 28 is
-//! the total floor area (root ADR-0073).
+//! the total floor area.
 
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::{
@@ -56,7 +56,7 @@ pub struct BuildingRegisterTitleSourceRow {
     pub source_record_id: String,
     /// Provider building management primary key.
     pub mgm_bldrgst_pk: String,
-    /// Standard 19-digit PNU (대지구분 1/2); `None` for block parcels (ADR 0023).
+    /// Standard 19-digit PNU (대지구분 1/2); `None` for block parcels.
     pub pnu: Option<String>,
     /// Register-internal parcel key (hub-native composition; not a PNU).
     pub register_parcel_key: String,
@@ -123,7 +123,7 @@ pub struct BuildingRegisterTitleSilverRow {
     pub title_row_id: String,
     /// Provider building management primary key.
     pub mgm_bldrgst_pk: String,
-    /// Standard 19-digit PNU; null for block parcels (ADR 0023).
+    /// Standard 19-digit PNU; null for block parcels.
     pub pnu: Option<String>,
     /// Register-internal parcel key.
     pub register_parcel_key: String,
@@ -215,7 +215,7 @@ pub fn parse_building_register_title_source_row_from_hub_bulk_text_line(
 
 /// Parses one hub.go.kr 표제부 TXT line with 시군구 crosswalk normalization.
 ///
-/// The crosswalk (`current_code → superseded_code`, ADR-0103) is applied
+/// The crosswalk (`current_code → superseded_code`) is applied
 /// before the standard PNU is composed. Codes absent from the crosswalk pass
 /// through unchanged; the hub-native `register_parcel_key` keeps the raw codes.
 ///

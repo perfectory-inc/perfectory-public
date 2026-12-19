@@ -126,7 +126,7 @@ pub async fn work_store_credentials(
 
 impl R2ObjectStorage {
     /// The work store's client: the same adapter, on AWS S3 in `settings.region` with the default credential chain
-    /// (which renews a task role's credentials itself), held to the environment's key namespace (root ADR-0177).
+    /// (which renews a task role's credentials itself), held to the environment's key namespace.
     ///
     /// # Errors
     ///

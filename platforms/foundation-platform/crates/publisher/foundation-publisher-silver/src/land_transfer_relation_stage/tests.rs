@@ -3,7 +3,7 @@
 use super::*;
 use crate::duckdb_parquet_stage::{contract_table, create_contract_table};
 
-/// The lane code version the builds run under (root ADR-0653).
+/// The lane code version the builds run under.
 const CODE: &str = "0123456789abcdef0123";
 
 /// A history row: PNU, sequence, reason code, reason, the release it came in, its row state.

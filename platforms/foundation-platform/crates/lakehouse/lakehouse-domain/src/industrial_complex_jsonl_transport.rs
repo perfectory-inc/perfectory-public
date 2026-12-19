@@ -48,7 +48,7 @@ pub const INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES: &[&str] = &[
 /// Wire values allowed in the `silver.industrial_complex` `development_stage` column.
 ///
 /// One per site-formation word the source has been measured to state, named after what that word
-/// says (root ADR-0121): `조성완료` `site_completed`, `조성중` `site_in_progress`, `준비중` `preparing`,
+/// says: `조성완료` `site_completed`, `조성중` `site_in_progress`, `준비중` `preparing`,
 /// `보상중` `compensating`. No value stands for a word nobody has seen. `crates/lakehouse/
 /// lakehouse-application/tests/industrial_complex_bronze_raw_rows.rs` pins this list to
 /// `catalog_domain::IndustrialComplexDevelopmentStage`, which owns the domain.

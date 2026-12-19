@@ -1,5 +1,5 @@
 //! The archive gate: a PMTiles header that matches the layer, and maxzoom tiles that carry exactly
-//! the served feature ids but the sub-pixel ones (ADR-0262).
+//! the served feature ids but the sub-pixel ones.
 
 use std::path::Path;
 
@@ -18,7 +18,7 @@ pub struct ServedLayer {
     pub feature_id_property: String,
     pub tile_min_zoom: u8,
     pub tile_max_zoom: u8,
-    /// The deepest zoom the map draws this layer at, overzooming the maxzoom tiles (ADR-0262).
+    /// The deepest zoom the map draws this layer at, overzooming the maxzoom tiles.
     pub render_max_zoom: u8,
     pub properties: Vec<String>,
 }
@@ -117,7 +117,7 @@ pub fn gate_archive(
     if !classified.unexplained.is_empty() {
         let named: Vec<&String> = classified.unexplained.iter().take(NAMED_IDS).collect();
         bail!(
-            "maxzoom tiles miss {} of the {} served ids: {} sub-pixel at render_max_zoom {} (allowed, ADR-0262) and {} that are not; not sub-pixel {named:?}",
+            "maxzoom tiles miss {} of the {} served ids: {} sub-pixel at render_max_zoom {} (allowed) and {} that are not; not sub-pixel {named:?}",
             missing.len(),
             ids.len(),
             classified.subpixel.len(),
@@ -159,7 +159,7 @@ pub fn tile_bytes_gate(
     Ok(largest)
 }
 
-/// The served ids the maxzoom tiles miss, by whether their own geometry explains it (ADR-0262).
+/// The served ids the maxzoom tiles miss, by whether their own geometry explains it.
 #[derive(Debug, Default)]
 pub struct Missing {
     /// Sub-pixel at the layer's render_max_zoom: nothing the map could draw. Allowed, listed.
@@ -176,7 +176,7 @@ pub struct IdGate {
 }
 
 /// Reads the handoff again for the rows whose id hash is in `missing` and classifies each by its
-/// geometry (ADR-0262).
+/// geometry.
 pub(super) fn classify_missing(
     summary: &ServedSummary,
     handoff: &Path,

@@ -1,6 +1,6 @@
 //! The crosswalk the export tests compose through: a build of `silver.sigungu_crosswalk` that
-//! reproduces the baseline fixture's pairs, read by the same code path and checks as a real one
-//! (root ADR-0143 §5, ADR-0145, ADR-0635). The exports themselves refuse to run without a real build.
+//! reproduces the baseline fixture's pairs, read by the same code path and checks as a real one.
+//! The exports themselves refuse to run without a real build.
 
 use foundation_publisher_silver::sigungu_crosswalk::{
     baseline_fixture_json, hub_sigungu_crosswalk_from_rows,

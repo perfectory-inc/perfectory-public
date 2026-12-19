@@ -1,4 +1,4 @@
--- What the one place-identity resolver reads once a run (root ADR-0288 §1), as DuckDB tables: the code
+-- What the one place-identity resolver reads once a run, as DuckDB tables: the code
 -- crosswalk of the legal-dong code pairs in force, the earlier forms of each code a pair touches, and
 -- the address readings of the newest 법정동 snapshot. It was `place_identity_resolver.crosswalk_of`,
 -- `served_forms` and `address_pnu.sido_prefixes` / `legal_dong_index` (Python over collected rows).

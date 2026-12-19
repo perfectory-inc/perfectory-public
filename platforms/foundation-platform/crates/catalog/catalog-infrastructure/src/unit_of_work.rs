@@ -117,7 +117,7 @@ impl PgCatalogUnitOfWork {
     }
 
     /// Registers a unit whose first release is a lakehouse bake, with that release and a complete
-    /// runtime manifest, in one transaction (root ADR-0374).
+    /// runtime manifest, in one transaction.
     ///
     /// # Errors
     ///
@@ -234,7 +234,7 @@ impl CatalogUnitOfWork for PgCatalogUnitOfWork {
         ensure_expected_version(&before, expected_version)?;
         let updated = update_industrial_complex(&mut tx, id, &mutate).await?;
 
-        // The row keeps only the new values; the ledger keeps what they replaced (ADR-0023).
+        // The row keeps only the new values; the ledger keeps what they replaced.
         sqlx::query(
             "INSERT INTO catalog.catalog_edit (
                  id, command_type, target_kind, target_id, expected_version,

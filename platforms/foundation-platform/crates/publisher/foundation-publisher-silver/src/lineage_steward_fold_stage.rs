@@ -1,6 +1,6 @@
-//! Stages standing steward decisions as `silver.parcel_lineage` rows (root ADR-0115 §9).
+//! Stages standing steward decisions as `silver.parcel_lineage` rows.
 //!
-//! Step 2 of the fold, in `DuckDB` inside the publisher (root ADR-0559, ADR-0560): it was the
+//! Step 2 of the fold, in `DuckDB` inside the publisher: it was the
 //! Spark job `lineage_steward_fold_to_silver.py`, the first transform to leave Spark with its
 //! commit. `export-lineage-steward-fold` wrote the decisions as lineage rows
 //! (`stewardship_domain::fold::lineage_row` decides their shape); this checks the file, computes
@@ -19,7 +19,7 @@ use stewardship_domain::fold::{FoldHandoff, StewardEvidence, FOLD_HANDOFF_SCHEMA
 
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a

@@ -1,4 +1,4 @@
-//! Consent (root ADR-0664 §6): the terms versions `config/member-consent-terms.contract.json` publishes, each kept as
+//! Consent: the terms versions `config/member-consent-terms.contract.json` publishes, each kept as
 //! published, and the ledger of each member's consent to or withdrawal from one version, only ever added to. No
 //! answer here holds a person's values; a change of consent is audited as `member.consent`.
 
@@ -22,7 +22,7 @@ use crate::{
     AppState, Queries,
 };
 
-/// The published terms versions (root ADR-0664 §6).
+/// The published terms versions.
 pub const TERMS_CONTRACT: &str = include_str!("../../../config/member-consent-terms.contract.json");
 
 /// A terms version, in the shape of the member contract's `ConsentTerms`.

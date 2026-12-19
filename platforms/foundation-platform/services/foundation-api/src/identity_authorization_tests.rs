@@ -939,7 +939,7 @@ fn protected_request(
 }
 
 fn service_route_cases() -> [ServiceRouteCase; 2] {
-    // The parcel and building catalog reads were retired (root ADR-0109, ADR-0194 §3), so no
+    // The parcel and building catalog reads were retired, so no
     // PNU-scoped read is left; `complex_notices` is the representative catalog read. Several tests
     // use `service_route_cases()[0]` as that representative, so it must stay a live route.
     [

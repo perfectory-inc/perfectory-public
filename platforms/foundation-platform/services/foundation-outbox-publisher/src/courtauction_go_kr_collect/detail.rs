@@ -1,16 +1,16 @@
-//! 법원경매 물건상세, the run's second half (root ADR-0290 §7, ADR-0352, ADR-0384).
+//! 법원경매 물건상세, the run's second half.
 //!
 //! After a list pass that was not cut short, the same run asks the 물건상세 of the properties due,
-//! on the same session pool and tally as the lists (root ADR-0289): the contract's `goods_detail`
-//! pace, a block renews the session and asks again, the operator's window and the run's deadline
-//! end it. Which properties is computed each run, never stored
-//! (root ADR-0352): this run's in-progress list rows against the last read the lakehouse records
-//! (`silver.court_auction_item_detail`), never-read first, then what the contract's recrawl rule
-//! says is due, soonest sale date first, at most the contract's per-run limit.
+//! on the same session pool and tally as the lists: the contract's `goods_detail` pace, a block
+//! renews the session and asks again, the operator's window and the run's deadline end it. Which
+//! properties is computed each run, never stored: this run's in-progress list rows against the
+//! last read the lakehouse records (`silver.court_auction_item_detail`), never-read first, then
+//! what the contract's recrawl rule says is due, soonest sale date first, at most the contract's
+//! per-run limit.
 //!
 //! The response carries the case's photos as base64 (`csPicLst[].picFile`, 99.5% of its bytes).
 //! Each is decoded and stored once in the shared content-addressed media store
-//! (`media_store::store_bytes`, root ADR-0298); the Bronze line keeps the response with the value
+//! (`media_store::store_bytes`); the Bronze line keeps the response with the value
 //! replaced by `sha256:<hex>`, so the line and the store together give the response back. Each
 //! stored photo's display ladder is made apart from the run, by the hourly ladder backlog
 //! once the night's Bronze has landed.
@@ -41,11 +41,11 @@ pub(crate) struct PhotoFields {
     pub(crate) file_field: String,
     pub(crate) object_prefix_from: String,
     pub(crate) max_file_bytes: u64,
-    /// How many of one answer's photos are stored at once (root ADR-0540 §2).
+    /// How many of one answer's photos are stored at once.
     pub(crate) store_concurrency: usize,
 }
 
-/// The contract's `item_detail` (root ADR-0384).
+/// The contract's `item_detail`.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct ItemDetail {
     pub(crate) dataset_slug: String,
@@ -184,7 +184,7 @@ pub(crate) fn wanted_from_lines(
 
 /// The properties this run asks, in order: never read first, then the due ones, each soonest sale
 /// date first (an undated one last), then by key; at most `limit`. The same inputs always give the
-/// same list (root ADR-0352 §1).
+/// same list.
 pub(crate) fn frontier(
     wanted: Vec<Wanted>,
     last: &HashMap<Key, LastRead>,
@@ -271,7 +271,7 @@ pub(crate) async fn last_reads_from_lakehouse(
 }
 
 /// The prefix the photos are stored under: the value the contract points at (one store, its
-/// writer's contract is its one record, root ADR-0296 §2).
+/// writer's contract is its one record).
 pub(crate) fn photo_prefix(detail: &ItemDetail) -> anyhow::Result<ObjectKeyPrefix> {
     photo_prefix_of(&detail.photos.object_prefix_from)
 }
@@ -316,7 +316,7 @@ impl PhotoReport {
 }
 
 /// What the store answered for a received photo: what the line names (for a raster no screen reads,
-/// its display master with the received file as `source`, root ADR-0503).
+/// its display master with the received file as `source`).
 #[derive(Clone, Debug)]
 pub(crate) struct Named {
     sha256: String,
@@ -326,7 +326,7 @@ pub(crate) struct Named {
 }
 
 /// The photos a run has stored or found stored, by the received bytes' hash: a case's properties
-/// answer the same photos, so one already here is not asked of the store again (root ADR-0540 §2). Two answers in flight with the same new photo both ask the store, which
+/// answer the same photos, so one already here is not asked of the store again. Two answers in flight with the same new photo both ask the store, which
 /// deduplicates by content.
 pub(crate) type SeenPhotos = std::sync::Mutex<HashMap<String, Named>>;
 
@@ -346,7 +346,7 @@ async fn store_one<'a>(
 /// Rewrites one response's photos in place: each `file_field` value is decoded, stored once (when
 /// `storage` is given, `fields.store_concurrency` at a time; one in `seen` is not stored again) and
 /// replaced by `sha256:<hex>` of what the store holds, with `sha256`, `media_format` and
-/// `size_bytes` beside it (and the received file as `source_*`, root ADR-0503). A value that does
+/// `size_bytes` beside it (and the received file as `source_*`). A value that does
 /// not decode, is over the cap or is not an image is left out of the store and of the line (`null`),
 /// and counted. Returns how many photos it has.
 pub(crate) async fn rewrite_photos(
@@ -515,7 +515,7 @@ pub(crate) struct DetailResult {
     pub(crate) asked: u32,
     pub(crate) failed: u32,
     pub(crate) photos: PhotoReport,
-    /// The 매각물건명세서 versions the answers offered (root ADR-0575 §1): a few strings each.
+    /// The 매각물건명세서 versions the answers offered: a few strings each.
     pub(crate) specs: Vec<super::specs::WantedSpec>,
 }
 
@@ -596,8 +596,8 @@ enum Read {
     Stopped(Stop),
 }
 
-/// Asks one property's 물건상세 and turns the answer into its Bronze line, its photos stored (root
-/// ADR-0384 §4) as it goes, so the next answers are asked while these are stored.
+/// Asks one property's 물건상세 and turns the answer into its Bronze line, its photos stored as it
+/// goes, so the next answers are asked while these are stored.
 #[allow(clippy::too_many_arguments)]
 async fn read_one(
     asking: &Asking<'_>,
@@ -672,7 +672,7 @@ async fn read_one(
 }
 
 /// Asks the 물건상세 of `asked` until `deadline`, as many in flight as the detail's pace group
-/// allows, each answer read and its photos stored while the next are asked (root ADR-0540 §2; an
+/// allows, each answer read and its photos stored while the next are asked (an
 /// answer is a few MB of base64, so only the ones in flight are held), and hands each property's
 /// line to `objects` as its own group, in the order asked. `now` is asked before every request, as
 /// the list searches do.
@@ -777,10 +777,10 @@ mod tests {
         assert_eq!(
             photo_prefix(detail).expect("prefix").as_str(),
             "media",
-            "the shared store the parcel edge serves (root ADR-0296 §5, ADR-0626 §6-1)"
+            "the shared store the parcel edge serves"
         );
-        // A safety bound above every in-progress property: the run's deadline ends the asking
-        // (root ADR-0540 §2).
+        // A safety bound above every in-progress property: the run's deadline ends the
+        // asking.
         assert!(detail.per_run_limit >= 40_000);
         assert!(detail.photos.store_concurrency >= 1);
         let body = request_body(
@@ -954,8 +954,8 @@ mod tests {
         .unwrap();
         assert_eq!((report.stored, report.deduplicated), (1, 1));
         let sha = hex(&Sha256::digest(&pixels));
-        // Another property of the case answers the same photo later in the run: not stored again
-        // (root ADR-0540 §2).
+        // Another property of the case answers the same photo later in the run: not stored
+        // again.
         let mut again = json!({"csPicLst": [{"picFile": jpeg, "cortAuctnPicSeq": "1"}]});
         let mut later = PhotoReport::default();
         rewrite_photos(

@@ -1,4 +1,4 @@
-// The console's menus and where each address goes (root ADR-0114, ADR-0188).
+// The console's menus and where each address goes.
 
 /** The tabs under the 데이터 흐름 graph. A lane's runs and checks are Dagster's own screen. */
 export const FLOW_TABS = [
@@ -68,7 +68,7 @@ function flowFocus(params: URLSearchParams): FlowFocus | null {
   return lane ? { kind: "lane", id: lane } : null;
 }
 
-/** The console's menus; each is a platform's own screen composed here (root ADR-0114). */
+/** The console's menus; each is a platform's own screen composed here. */
 export const MENU = [
   { href: "#/", label: "필지 계보 검토", page: ["review-list", "review-item"] },
   { href: "#/flow", label: "데이터 흐름", page: ["flow"] },

@@ -37,7 +37,7 @@ macro_rules! id_newtype {
 
 id_newtype!(
     ComplexId,
-    "Industrial complex identifier: the one id a complex has everywhere (root ADR-0250).\n\n\
+    "Industrial complex identifier: the one id a complex has everywhere.\n\n\
      Derived, never minted: [`ComplexId::for_official_complex_code`] is the same `UUIDv5` the\n\
      Bronze-to-Silver job writes as `complex_id`, so Postgres, tiles, Gold and R2 profiles name a\n\
      complex by the same value."

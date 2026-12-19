@@ -1,4 +1,4 @@
-//! The by-PNU section pack: one section of every document of one legal dong (root ADR-0147 §2).
+//! The by-PNU section pack: one section of every document of one legal dong.
 //!
 //! A pack is one R2 object, written once. One range read of its head (prefix, header, index)
 //! answers which PNUs it holds; one more range read returns one document, gzip-compressed by
@@ -20,11 +20,11 @@
 //! ```
 //!
 //! The header states `key_length`; every key of one pack is that long, and an entry is
-//! `key_length + 9` bytes (root ADR-0204). A document section's key is its place id, the PNU of the
-//! Gold row it is of, then the lane's suffix (root ADR-0646 §6.3, `by_pnu_packs::place_key`); an
+//! `key_length + 9` bytes. A document section's key is its place id, the PNU of the
+//! Gold row it is of, then the lane's suffix (`by_pnu_packs::place_key`); an
 //! index section's key is a PNU. The PNU-keyed format 1 is gone (PR 6): no reader of it is left.
 //!
-//! A document past what one request may copy is served as pages (root ADR-0325): its entry's
+//! A document past what one request may copy is served as pages: its entry's
 //! member is page 1, pages 2.. follow it in the body, and the header's `pages` table names every
 //! page's member length by key. The index, its entry size and the format version do not change; a
 //! pack none of whose documents is paged has no table and the same bytes as before.
@@ -78,16 +78,16 @@ pub struct PackHeader {
     pub index_length: u64,
     pub body_length: u64,
     pub body_sha256: String,
-    /// Bytes of every key (root ADR-0204).
+    /// Bytes of every key.
     pub key_length: u64,
-    /// The keys whose document is served as pages (root ADR-0325), each with every page's member
+    /// The keys whose document is served as pages, each with every page's member
     /// length: the first is the entry's own member, the others follow it in the body in order.
     /// Absent from a pack where every document is whole, so such a pack keeps its bytes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pages: BTreeMap<String, Vec<u32>>,
     /// The document keys whose PNU is no longer its place's newest code, with the day it ended.
     ///
-    /// The day is the resolver's `place_code_until` (root ADR-0646 §6.3).
+    /// The day is the resolver's `place_code_until`.
     ///
     /// A request for a code of the place that has no document of its own is answered by the place's
     /// newest: a key not named here, else the latest of these. Absent where every key is its
@@ -140,7 +140,7 @@ impl PackWriter {
     /// # Errors
     /// Refuses a unit that is not the contract's dong length of digits.
     pub fn new(identity: PackIdentity) -> anyhow::Result<Self> {
-        // A legal dong, or one part of one (root ADR-0163): the contract's unit grammar.
+        // A legal dong, or one part of one: the contract's unit grammar.
         crate::r2_layout::by_pnu_packs::check_unit(&identity.unit)?;
         ensure!(
             identity.patch.is_none_or(|patch| patch >= 1) && identity.generation >= 1,
@@ -177,12 +177,12 @@ impl PackWriter {
     ///
     /// # Errors
     /// Refuses a PNU out of order or outside the unit, a body past 4 GiB, and a document whose
-    /// member is past the contract's request CPU budget (root ADR-0233).
+    /// member is past the contract's request CPU budget.
     pub fn push_document(&mut self, pnu: &str, document: &[u8]) -> anyhow::Result<()> {
         self.push_members(pnu, &[document])
     }
 
-    /// Appends `key`'s document served as pages (root ADR-0325): each page compressed alone, the
+    /// Appends `key`'s document served as pages: each page compressed alone, the
     /// first as the entry's member and the others right after it, every length in the header's
     /// pages table.
     ///
@@ -197,7 +197,7 @@ impl PackWriter {
             .max_pages;
         ensure!(
             (2..=usize::try_from(max)?).contains(&pages.len()),
-            "{key} is served as {} pages; a document of pages has 2 to {max} (root ADR-0325)",
+            "{key} is served as {} pages; a document of pages has 2 to {max}",
             pages.len()
         );
         self.push_members(key, &pages.iter().map(Vec::as_slice).collect::<Vec<_>>())
@@ -215,8 +215,8 @@ impl PackWriter {
             ensure!(
                 u64::try_from(compressed.len())? <= bound,
                 "the document of {key} is {} bytes compressed, above the {bound} one request may \
-                 copy (request_cpu_budget.document_max_bytes, root ADR-0233); a document past it \
-                 is served as pages (root ADR-0325)",
+                 copy (request_cpu_budget.document_max_bytes); a document past it \
+                 is served as pages",
                 compressed.len()
             );
             members.push(compressed);
@@ -288,7 +288,7 @@ impl PackWriter {
     ///
     /// # Errors
     /// Refuses an empty pack, one with more entries than the contract allows, and one whose head
-    /// is past the contract's request CPU budget (root ADR-0233).
+    /// is past the contract's request CPU budget.
     pub fn finish(self) -> anyhow::Result<Vec<u8>> {
         let policy = section_pack_policy()?;
         ensure!(!self.entries.is_empty(), "a pack holds at least one entry");
@@ -340,7 +340,7 @@ impl PackWriter {
         let bound = policy.read_path.request_cpu_budget.pack_head_max_bytes;
         ensure!(
             u64::try_from(head)? <= bound,
-            "the pack of {} has a {head}-byte head ({} entries), above the {bound} every read of              it copies (request_cpu_budget.pack_head_max_bytes; root ADR-0233)",
+            "the pack of {} has a {head}-byte head ({} entries), above the {bound} every read of              it copies (request_cpu_budget.pack_head_max_bytes)",
             self.entries[0].pnu,
             self.entries.len()
         );
@@ -535,7 +535,7 @@ fn is_day(value: &str) -> bool {
         })
 }
 
-/// The header's pages table (root ADR-0325) names document entries only, each with 2 to
+/// The header's pages table names document entries only, each with 2 to
 /// `max_pages` members inside the body, the first being the entry's own and none past what one
 /// request may copy.
 fn check_pages(
@@ -619,7 +619,7 @@ impl Pack {
             .with_context(|| format!("pack entry {} does not decode", entry.pnu))
     }
 
-    /// How many pages the entry's document is served as (root ADR-0325): 1 when it is whole.
+    /// How many pages the entry's document is served as: 1 when it is whole.
     pub fn page_count(&self, entry: &IndexEntry) -> usize {
         self.header.pages.get(&entry.pnu).map_or(1, Vec::len)
     }
@@ -687,7 +687,7 @@ fn magic(policy: &crate::by_pnu_gateway_contract::SectionPackPolicy) -> anyhow::
     Ok(magic)
 }
 
-/// A pack key: printable ASCII other than '/', at most `max` bytes (root ADR-0204).
+/// A pack key: printable ASCII other than '/', at most `max` bytes.
 fn is_key(key: &str, max: usize) -> bool {
     (1..=max).contains(&key.len())
         && key

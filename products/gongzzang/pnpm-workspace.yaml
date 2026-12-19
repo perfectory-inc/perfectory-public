@@ -5,7 +5,7 @@ packages:
 
 # Settings that lived in .npmrc and package.json#pnpm; pnpm 11 and later read them only here
 # (pnpm's v10 -> v11 migration). `overrides` below is rendered from
-# tools/npm/security-overrides.contract.json (root ADR-0158); do not edit it by hand.
+# tools/npm/security-overrides.contract.json; do not edit it by hand.
 autoInstallPeers: true
 engineStrict: true
 shamefullyHoist: true

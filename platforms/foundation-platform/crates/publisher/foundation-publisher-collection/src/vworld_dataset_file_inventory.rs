@@ -158,7 +158,7 @@ fn compile_vworld_dataset_file_inventory_report(
         single_resource_file_count += job_single_count;
         selection_archive_file_count += job_selection_count;
 
-        // A plan made without a provider summary states no expectation (root ADR-0168): its zero
+        // A plan made without a provider summary states no expectation: its zero
         // counts are not compared against the listing.
         let file_count_drifted =
             job.expected_counts_known && job_discovered_file_count != job.file_count;
@@ -259,7 +259,7 @@ struct VWorldDatasetFileInventoryConfig {
     max_jobs: Option<usize>,
 }
 
-/// The settings of a V-World dataset file inventory (root ADR-0410 R1).
+/// The settings of a V-World dataset file inventory.
 #[derive(clap::Args, Clone, Debug)]
 pub struct VWorldDatasetFileInventorySettings {
     #[arg(long = "vworld-dataset-collection-plan-path", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_COLLECTION_PLAN_PATH, value_parser = non_blank, default_value = DEFAULT_COLLECTION_PLAN_PATH)]

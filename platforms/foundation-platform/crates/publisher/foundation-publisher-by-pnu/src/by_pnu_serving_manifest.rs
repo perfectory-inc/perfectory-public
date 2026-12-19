@@ -1,4 +1,4 @@
-//! The by-PNU serving manifest and the tombstone document (root ADR-0141 §2, §4).
+//! The by-PNU serving manifest and the tombstone document.
 //!
 //! The serving state of a lane is one base generation plus a list of patch generations, newest
 //! first. The manifest is the lane's one mutable object; the gateway Workers read the same
@@ -29,7 +29,7 @@ pub struct ServingManifest {
     /// Objects of the base generation; the denominator of the cumulative change ratio.
     pub base_object_count: u64,
     /// The document schema the base generation was baked with. A patch keeps it; a different
-    /// one needs a new base (root ADR-0141 §5).
+    /// one needs a new base.
     pub document_schema_version: String,
     pub gold_table: String,
     /// The Gold snapshot the base generation was baked from.
@@ -44,17 +44,16 @@ pub struct ServingManifest {
     /// PNUs that answer: base + new − deleted over every patch.
     pub object_count: u64,
     pub published_at_utc: String,
-    /// The verified re-base whose result this manifest published (root ADR-0146 §1). Only that
+    /// The verified re-base whose result this manifest published. Only that
     /// manifest carries it; the next publish moves it into the manifest history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_rebase: Option<VerifiedRebase>,
-    /// The Iceberg tag that pins `reflected_gold_iceberg_snapshot_id` for this manifest (root
-    /// ADR-0146 §2). A publish releases only the lane's tags older than the one the live manifest
-    /// names. Absent on a manifest written before pinning, or on a rollback whose snapshot had
-    /// already expired.
+    /// The Iceberg tag that pins `reflected_gold_iceberg_snapshot_id` for this manifest. A
+    /// publish releases only the lane's tags older than the one the live manifest names. Absent
+    /// on a manifest written before pinning, or on a rollback whose snapshot had already expired.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reflected_gold_snapshot_tag: Option<String>,
-    /// The section packs the lane serves from (root ADR-0147); absent while it serves objects.
+    /// The section packs the lane serves from; absent while it serves objects.
     /// The v2 fields above keep describing the object lane, so a v2-only reader still serves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section_packs: Option<SectionPacksState>,
@@ -283,7 +282,7 @@ pub fn pnu_prefixes<'a>(pnus: impl Iterator<Item = &'a str>) -> anyhow::Result<V
 }
 
 /// The tombstone written for a PNU gone from Gold: the Worker answers 404 on it without looking
-/// further down (root ADR-0141 §2).
+/// further down.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tombstone {
@@ -500,7 +499,7 @@ mod tests {
         Ok(())
     }
 
-    /// The section packs block rides in the v2 envelope (root ADR-0147): a reader that knows it
+    /// The section packs block rides in the v2 envelope: a reader that knows it
     /// reads it, the v2 fields stay as they were, and a block a reader cannot trust refuses the
     /// whole manifest instead of being dropped.
     #[test]

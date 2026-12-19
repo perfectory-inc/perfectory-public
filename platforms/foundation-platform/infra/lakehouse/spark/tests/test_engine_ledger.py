@@ -1,4 +1,4 @@
-"""The ledger of what still runs on Spark is the directory, and no file joins it (root ADR-0559 §2, §5).
+"""The ledger of what still runs on Spark is the directory, and no file joins it.
 
 The incident this holds off: 2026-11-11, when the 실거래 Gold failed 26 times at a 20 GB JVM, the
 rt-molit Silver load ran out of heap and one Spark pool kept 18 jobs waiting. The owner's rule after
@@ -29,7 +29,7 @@ def problems(ledger: dict, starters: set[str]) -> list[str]:
     found = []
     for name in sorted(starters - set(ledger)):
         found.append(f"{name} starts a Spark session and is not in engines.spark_sessions: a new transform runs in "
-                     "DuckDB inside the publisher, not on Spark (root ADR-0559 §2)")
+                     "DuckDB inside the publisher, not on Spark")
     for name, entry in sorted(ledger.items()):
         if "moved" in entry:
             if name in starters:
@@ -38,7 +38,7 @@ def problems(ledger: dict, starters: set[str]) -> list[str]:
                 found.append(f"{name}: a moved line records exactly {sorted(MOVED_FIELDS)} of its equal verdict")
         elif name not in starters:
             found.append(f"{name} no longer starts a Spark session: record the verdict it moved on as `moved` "
-                         "(root ADR-0559 §5), do not leave or drop the line")
+                         ", do not leave or drop the line")
     return found
 
 

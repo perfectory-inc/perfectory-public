@@ -1,12 +1,12 @@
 //! Derives `silver.parcel_lineage` for one pair of parcel editions and one group of sido prefixes.
 //!
-//! Which old parcel became which new parcel, and from which official record (root ADR-0113 §1,
-//! ADR-0645 §3), in `DuckDB` inside the publisher (root ADR-0559). `inputs.sql` reads the pinned
+//! Which old parcel became which new parcel, and from which official record,
+//! in `DuckDB` inside the publisher. `inputs.sql` reads the pinned
 //! inputs from the lakehouse once; `derive.sql` holds every rule: a lot carried under its 동 pair, a
 //! registration conversion both parcels' lines state, a number change the new parcel's line states,
 //! and a `VWorld` 30527 parcel record, each a link only when both of its ends have no other
 //! counterpart. Which of them make links is `parcel-lineage.contract.json`'s list of methods, each
-//! official or inferred; official goes first (root ADR-0645 2026-12-09 addendum). The caller appends
+//! official or inferred; official goes first. The caller appends
 //! the staged file once (`foundation_publisher_core::lakehouse_data_commit`).
 //!
 //! The run id is the digest of the pins and rules, so a group derived again from the same pins
@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -34,21 +34,19 @@ pub const CODE_VERSION: &str = "1";
 /// The table the derivation appends to.
 pub const LINEAGE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_PARCEL_LINEAGE.table_name;
-/// The marker each derivation leaves per bundle: which run its readers read (root ADR-0645,
-/// 2026-12-09 addendum).
+/// The marker each derivation leaves per bundle: which run its readers read.
 pub const LINEAGE_RUN_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_PARCEL_LINEAGE_RUN.table_name;
 /// The rules a row was derived under; a group is derived once per pair, group and rules version.
 ///
-/// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4).
-/// v3 (2026-12-09, root ADR-0645 §3): only the links of the contract's methods, each one to one; no
+/// v2 (2026-11-25): the `VWorld` 30527 records are official links.
+/// v3: only the links of the contract's methods, each one to one; no
 /// grade but `official` and `inferred`, no review item, and the earliest pair's window opens at the
 /// start of the history. A row's rules version is this, `+` and the methods that reach its group
 /// ([`rules_version`]).
 pub const RULES_VERSION: &str = "parcel-lineage.v3";
 
-/// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation (root ADR-0145 and ADR-0645,
-/// 2026-12-09 addenda).
+/// The rows of [`LINEAGE_TABLE`] every reader takes, as a relation.
 ///
 /// `raw` is the table as `Source::of` or `table_at` names it, `runs` its run markers
 /// ([`LINEAGE_RUN_TABLE`]) the same way, none while that table holds no snapshot.
@@ -102,7 +100,7 @@ const DERIVE_SQL: &str = include_str!("parcel_lineage_stage/derive.sql");
 const METHODS_CONTRACT: &str =
     include_str!("../../../../infra/lakehouse/contracts/parcel-lineage.contract.json");
 
-/// What a link method is (root ADR-0645 2026-12-09 addendum): the `grade` of its links.
+/// What a link method is: the `grade` of its links.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MethodKind {
     /// From an official record (공식).
@@ -153,17 +151,17 @@ pub fn link_methods() -> anyhow::Result<Vec<LinkMethod>> {
     )
 }
 
-/// The stage of a method line the lineage derives with (root ADR-0646 §2.3).
+/// The stage of a method line the lineage derives with.
 pub const LINK_STAGE: &str = "link";
 /// The stage of a method line that places a source row (`place_link_stage`).
 pub const PLACE_STAGE: &str = "place";
-/// The stage of a step-1 recipe: how a source's own code becomes a PNU (root ADR-0646 §1.1).
+/// The stage of a step-1 recipe: how a source's own code becomes a PNU.
 pub const PNU_STAGE: &str = "pnu";
 
 /// The methods a contract's `link_methods` puts in force for the lineage, in its order.
 ///
 /// They are its lines of stage [`LINK_STAGE`]. A line of stage [`PLACE_STAGE`] is the place links'
-/// (root ADR-0646 §2.3) and moves neither the lineage nor its rules version.
+/// and moves neither the lineage nor its rules version.
 ///
 /// # Errors
 /// A line of no known stage, a method `derive.sql` does not implement or one declared twice, a kind
@@ -252,7 +250,7 @@ pub struct LineageGroup {
     /// Two-digit sido prefixes of the later edition's parcels.
     pub to_sido: Vec<String>,
     /// The earliest pair of the editions: its window opens at the start of the history, so a link
-    /// dated before the first edition is read too (root ADR-0645 §3).
+    /// dated before the first edition is read too.
     pub from_start: bool,
 }
 
@@ -269,7 +267,7 @@ pub struct LineagePins {
     pub number_changes: i64,
 }
 
-/// The 동 codes no official pair carries (root ADR-0645 §4(e)).
+/// The 동 codes no official pair carries.
 ///
 /// Codes that held parcels before and none after, with no pair in the window and no official one
 /// before it. Their lots stay unlinked; the run names the codes and counts the lots, and waits for
@@ -291,7 +289,7 @@ pub struct LineageSummary {
     pub links_by_relation: std::collections::BTreeMap<String, u64>,
     /// Links per method (their `evidence_kind`).
     pub links_by_method: std::collections::BTreeMap<String, u64>,
-    /// What the window's sources said that made no link, per reason (root ADR-0645 §3): a conversion
+    /// What the window's sources said that made no link, per reason: a conversion
     /// only one parcel's line states, a claim that is not one to one, a link whose end another link
     /// also reaches (`ambiguous_<relation>`), an inferred link or 동 pair an official one overrules
     /// (`official_overruled_<method>`, `official_overruled_dong_pair`), and the 동 pairs no method in
@@ -528,8 +526,8 @@ const RELATION_COLUMNS: [&str; 7] = [
 ];
 
 /// The query of the relation lines' current rows in `table` (the table as the load names it at its
-/// pin) among `filter` (a predicate on `pnu`), by its contract's `current_row_latest` (root
-/// ADR-0645 §2): the newest row per (`pnu`, `transfer_history_seq`), none for a key whose newest row
+/// pin) among `filter` (a predicate on `pnu`), by its contract's `current_row_latest`:
+/// the newest row per (`pnu`, `transfer_history_seq`), none for a key whose newest row
 /// is a removal marker.
 // `{name}` is a placeholder of the SQL text, not a format argument.
 #[allow(clippy::literal_string_with_formatting_args)]
@@ -741,7 +739,7 @@ pub fn stage_group(
 /// One row per sido of the later edition with the rows the run made there (`rows_by_sido`, 0
 /// included), appended to [`LINEAGE_RUN_TABLE`] after the rows: the readers of a bundle read the
 /// run of its latest marker (`current_lineage`), so a run that made no link leaves the bundle with
-/// none (root ADR-0645, 2026-12-09 addendum). The identity is the run id and the moment, so a run
+/// none. The identity is the run id and the moment, so a run
 /// chosen again later (a method turned off, then on) marks again.
 ///
 /// # Errors

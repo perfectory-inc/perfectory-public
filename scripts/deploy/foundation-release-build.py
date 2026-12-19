@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build one Foundation release in CI, as content-addressed blobs and one manifest (root ADR-0276 §2).
+"""Build one Foundation release in CI, as content-addressed blobs and one manifest.
 
     foundation-release-build.py --out <dir> [--cache-ref <registry repository>] [--cache-read-only]
 
@@ -46,8 +46,8 @@ from redact import redact  # noqa: E402
 SCHEMA = "foundation-platform.release_manifest.v1"
 # Compose files whose `build:` entries are images the runtime starts; an image two files build from
 # one Dockerfile (the publisher) is built once.
-# Outside the platform tree: the Dawneer console's (root ADR-0434) with its source, and the verification
-# image host crate tests run in (root ADR-0601) at the repository root, beside the toolchain pin it copies.
+# Outside the platform tree: the Dawneer console's with its source, and the verification
+# image host crate tests run in at the repository root, beside the toolchain pin it copies.
 COMPOSE_FILES = ("docker-compose.yml",
                  "../../consoles/dawneer/compose.yml",
                  "../../compose.verify-image.yml")
@@ -170,7 +170,7 @@ def signed_cache(cache_ref: str, name: str) -> str | None:
     imported cache's layers as they are, so a cache another ref wrote would become a layer of a signed release.
     Only a digest main attested is imported (by digest: BuildKit's registry importer resolves `name@digest`,
     https://github.com/moby/buildkit/blob/master/cache/remotecache/registry/registry.go); no tag, another
-    digest or no attestation is a cold build, which costs time and nothing else (root ADR-0276 §14).
+    digest or no attestation is a cold build, which costs time and nothing else.
     """
     tag = f"{cache_ref}:buildcache-{name}"
     found = subprocess.run(["skopeo", "inspect", "--raw", f"docker://{tag}"], capture_output=True, check=False)
@@ -216,7 +216,7 @@ def push_cache(cache_ref: str, name: str, exported: Path, subjects: Path) -> Non
         file.write(f"{digest.split(':', 1)[1]}  buildcache-{name}\n")
 
 
-# CI's compiler cache inside BuildKit (root ADR-0294 path B, W126d). A Dockerfile that declares the empty stage
+# CI's compiler cache inside BuildKit. A Dockerfile that declares the empty stage
 # `FROM scratch AS sccache` gets the pinned sccache in its place on every build here, so main's and a pull request's
 # layers keep one cache key (a named build context replaces a stage of its name: moby/buildkit v0.33.0
 # frontend/dockerfile/dockerfile2llb/convert.go). When the job holds the store's key pair, the settings come in as the
@@ -231,7 +231,7 @@ SCCACHE_BINARY = "/opt/sccache/sccache"
 
 
 def sccache_context(work: Path) -> Path:
-    """A directory holding this machine's pinned sccache, fetched once a run (root ADR-0197). Never emulated: the
+    """A directory holding this machine's pinned sccache, fetched once a run. Never emulated: the
     machine is the target (aws-images builds arm64 on the arm64 runner)."""
     context = work / "sccache-context"
     if not (context / "sccache").is_file():
@@ -279,8 +279,8 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
                 contexts: dict[str, str] | None = None, cache_subjects: Path | None = None) -> tuple[dict, dict]:
     """One image as an archive: its OCI blobs kept, its manifest and config digests returned.
 
-    `platform` builds for another platform than the runner's default (the AWS images, root ADR-0619
-    §7, build linux/arm64 on GitHub's arm64 runner); `contexts` are BuildKit's named build contexts.
+    `platform` builds for another platform than the runner's default (the AWS images
+    build linux/arm64 on GitHub's arm64 runner); `contexts` are BuildKit's named build contexts.
     A build that writes the cache (`cache_ref`, not `cache_read_only`) pushes it and records its digest in
     `cache_subjects` for the workflow's attestation.
     """
@@ -311,10 +311,10 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
             *(arg for key, value in contexts.items() for arg in ("--build-context", f"{key}={value}")),
             *secrets,
             # Every layer of every stage (mode=max), so cargo-chef's dependency layer survives the run;
-            # a cache that cannot be read or written only costs a full build (root ADR-0276 §14).
+            # a cache that cannot be read or written only costs a full build.
             *(("--cache-from", f"type=registry,ref={cache}") if cache else ()),
-            # A pull request's dry run, and any ref but main, reads main's cache and never writes it (root
-            # ADR-0345): what another ref built must not become a layer a signed release on main is made of.
+            # A pull request's dry run, and any ref but main, reads main's cache and never writes it:
+            # what another ref built must not become a layer a signed release on main is made of.
             *(("--cache-to", f"type=local,dest={exported},mode=max,image-manifest=true,oci-mediatypes=true,"
                "ignore-error=true") if writes else ()),
             # The docker exporter writes the OCI layout (index.json, blobs/sha256) and Docker's
@@ -325,7 +325,7 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
         try:
             buildx(imported)
         except subprocess.CalledProcessError as failed:
-            # A cache that cannot be read only costs a full build (root ADR-0276 §14), also when the registry refuses
+            # A cache that cannot be read only costs a full build, also when the registry refuses
             # its layers after the build counted on them: once more, without it. Any other failure is the build's own.
             if imported is None or not CACHE_REFUSED.search(failed.output or ""):
                 raise
@@ -368,7 +368,7 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--cache-ref", help="registry repository whose buildcache-<image> tags hold the build cache")
     parser.add_argument("--cache-read-only", action="store_true",
-                        help="read the build cache and write none (a pull request's dry run, root ADR-0345)")
+                        help="read the build cache and write none (a pull request's dry run)")
     arguments = parser.parse_args()
     out = arguments.out
     if out.exists() and any(out.iterdir()):

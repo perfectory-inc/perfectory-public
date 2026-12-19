@@ -1,7 +1,7 @@
 //! `silver.administrative_boundary`: one collection round of the 읍면동 boundaries (V-World dataset
-//! 30603), the work of the AWS lane `admin_boundary_release` (B4c of the Basin move, root ADR-0635
-//! addendum). It ports the host's `rounds.py`, `convert.sh`, `merge.py` and
-//! `administrative_boundaries_handoff_to_silver.py` (root ADR-0236, ADR-0113 §9), deleted with the host (W136). The code change
+//! 30603), the work of the AWS lane `admin_boundary_release` (B4c of the Basin move). It ports the
+//! host's `rounds.py`, `convert.sh`, `merge.py` and
+//! `administrative_boundaries_handoff_to_silver.py`, deleted with the host (W136). The code change
 //! table's pairs in force come from the shared rule (`legal_dong_code_change_stage`).
 //!
 //! The table is migrated state (`config/lakekeeper-prod.contract.json` `migrated_state`): its ids are
@@ -179,7 +179,7 @@ pub fn paired_old_codes(pairs: &[PairInForce]) -> BTreeSet<String> {
     leaf_pairs(pairs).into_keys().map(str::to_owned).collect()
 }
 
-/// {new code: old code} for every renumbered 읍면동 and the 리 under it (ADR-0113 §9).
+/// {new code: old code} for every renumbered 읍면동 and the 리 under it.
 ///
 /// As `dong_predecessors`: a split code is no one's predecessor; of the old codes merged into one, the one
 /// that held the most lots in `lots_before` (a tie to the smaller code); 리 pairs roll up to their
@@ -232,7 +232,7 @@ pub fn dong_predecessors(
 
 /// (the code a superseded pair named, the code now in force for the same old code).
 ///
-/// In the order of the withdrawn pairs (`corrected_successors`, root ADR-0329 §3): an id the first
+/// In the order of the withdrawn pairs (`corrected_successors`): an id the first
 /// inherited belongs to the second. `withdrawn` holds the (old, new) of the table's `supersession`
 /// rows; `pairs` the pairs in force.
 #[must_use]
@@ -289,7 +289,7 @@ impl IdCounts {
     }
 }
 
-/// The id each code carries in this round (ADR-0113 §9, `resolve_unit_ids`).
+/// The id each code carries in this round (`resolve_unit_ids`).
 ///
 /// Kept when the code had one;
 /// inherited from its predecessor when renumbered; otherwise the v5 of its code. No id goes to two codes:

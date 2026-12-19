@@ -47,7 +47,7 @@ struct Identifier {
     pattern: String,
 }
 
-/// The temporary rename work list (root ADR-0626 §5).
+/// The temporary rename work list.
 #[derive(Debug, Deserialize)]
 pub struct Renames {
     /// Old name -> the name its component's switch creates.
@@ -73,7 +73,7 @@ impl NamingRegistry {
             || self.renames.not_recreated.iter().any(|n| n == name)
     }
 
-    /// Holds `name` to the table rules (root ADR-0626 rule 7).
+    /// Holds `name` to the table rules.
     ///
     /// # Errors
     /// The first rule `name` breaks.
@@ -148,10 +148,10 @@ fn is_version_word(word: &str) -> bool {
 #[derive(Debug, Error, Eq, PartialEq)]
 pub enum TableNameError {
     /// Not `<namespace>.<table>`.
-    #[error("{0}: a table name is <namespace>.<table> (root ADR-0626 rule 7)")]
+    #[error("{0}: a table name is <namespace>.<table>")]
     NotQualified(String),
     /// The namespace is not one the registry declares.
-    #[error("{name}: the namespace is not one of {namespaces:?}; a namespace is the layer (root ADR-0626 rule 6)")]
+    #[error("{name}: the namespace is not one of {namespaces:?}; a namespace is the layer")]
     Namespace {
         /// The table name.
         name: String,
@@ -159,10 +159,10 @@ pub enum TableNameError {
         namespaces: Vec<String>,
     },
     /// The words are not lowercase `snake_case`.
-    #[error("{0}: a table name is lowercase snake_case words, `{IDENTIFIER_PATTERN}` (root ADR-0626 rule 3)")]
+    #[error("{0}: a table name is lowercase snake_case words, `{IDENTIFIER_PATTERN}`")]
     Grammar(String),
     /// A storage, version, date, environment or test word.
-    #[error("{name}: `{word}` is a storage, version, date, environment or test word; history is row_versions, never the name, and a test table lives in dev (root ADR-0626 rule 7)")]
+    #[error("{name}: `{word}` is a storage, version, date, environment or test word; history is row_versions, never the name, and a test table lives in dev")]
     ForbiddenWord {
         /// The table name.
         name: String,
@@ -170,7 +170,7 @@ pub enum TableNameError {
         word: String,
     },
     /// The last word ends in `s` and is not a listed singular word.
-    #[error("{name}: the last word `{word}` reads as a plural; a table name is the singular noun of one row, or the word goes on singular_words_ending_in_s (root ADR-0626 rule 7)")]
+    #[error("{name}: the last word `{word}` reads as a plural; a table name is the singular noun of one row, or the word goes on singular_words_ending_in_s")]
     PluralLastWord {
         /// The table name.
         name: String,
@@ -178,7 +178,7 @@ pub enum TableNameError {
         word: String,
     },
     /// A suffix no generator makes.
-    #[error("{name}: `__{role}` is not a generated companion role (__changes, __current; root ADR-0626 rule 7)")]
+    #[error("{name}: `__{role}` is not a generated companion role (__changes, __current)")]
     RoleSuffix {
         /// The table name.
         name: String,

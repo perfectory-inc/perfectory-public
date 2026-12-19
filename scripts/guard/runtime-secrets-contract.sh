@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The foundation units, their scripts and the runbooks agree with the one runtime-secrets contract
-# (root ADR-0153, platforms/foundation-platform/config/runtime-secrets.contract.json).
+# (platforms/foundation-platform/config/runtime-secrets.contract.json).
 #
 # What real incident does failing this prevent? On 2026-10-05 the 필지고유번호변동연혁 unit's script
 # required the lakehouse reader key and none of the unit's environment files held it; the first

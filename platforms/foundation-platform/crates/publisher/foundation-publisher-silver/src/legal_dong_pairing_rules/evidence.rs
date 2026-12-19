@@ -61,7 +61,7 @@ pub fn land_sets(
 /// (only those whose lot is in `lots`, when given), or `None` when the parcel table lacks the
 /// edition. The later edition is read for the lots the abolished 동 held only: no other lot can
 /// count toward an overlap, and the codes created can hold a whole province. A missing edition is
-/// not "no parcels": the code waits, and its reason names the edition (ADR-0144 §4).
+/// not "no parcels": the code waits, and its reason names the edition.
 ///
 /// # Errors
 /// A day or an edition is not what the contract can read, or `parcels_of` fails.

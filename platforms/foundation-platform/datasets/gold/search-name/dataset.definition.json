@@ -7,7 +7,7 @@
       "id": "gold_search_name_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The names text search serves (root ADR-0657 §1, ADR-0655 E6; publisher build-search-name-versions through run-gold-versions): gold.search_name, one row a name — each industrial complex with the words said for it, each 법정동 of the newest code list at its level, each company of the factories' Gold on its parcel with its place id — and the centre of its served boundary, each source read at its pin by its contract's current rows. DuckDB inside the publisher builds the whole table in one pass and the shared whole-table build appends the names whose digest moved and a removal marker for a name that left, one commit. Its one reader is the search index's sync (root ADR-0657 §2).",
+      "description": "The names text search serves (publisher build-search-name-versions through run-gold-versions): gold.search_name, one row a name — each industrial complex with the words said for it, each 법정동 of the newest code list at its level, each company of the factories' Gold on its parcel with its place id — and the centre of its served boundary, each source read at its pin by its contract's current rows. DuckDB inside the publisher builds the whole table in one pass and the shared whole-table build appends the names whose digest moved and a removal marker for a name that left, one commit. Its one reader is the search index's sync.",
       "pipeline_graph_edges": [
         "gold-industrial-complex-profile-to-gold-search-name",
         "gold-industrial-complex-boundary-to-gold-search-name",
@@ -17,20 +17,20 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333)."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
       }
     },
     {
       "id": "search_name_index_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The text search index (root ADR-0657 §2): the publisher's sync-search-names reads the rows gold.search_name appended after the version the index records it applied and moves them into Meilisearch — a moved name is added or replaced, a removal marker deletes it — then records the new version in the index itself; with no record (a new engine) it builds the whole index aside and swaps it in. The data API task's init runs the same subcommand on an empty engine (infra/aws data-api.tf), so the index has one writer path. An attended run narrows to one 시도 with the run tag perfectory-platform/sido.",
+      "description": "The text search index: the publisher's sync-search-names reads the rows gold.search_name appended after the version the index records it applied and moves them into Meilisearch — a moved name is added or replaced, a removal marker deletes it — then records the new version in the index itself; with no record (a new engine) it builds the whole index aside and swaps it in. The data API task's init runs the same subcommand on an empty engine (infra/aws data-api.tf), so the index has one writer path. An attended run narrows to one 시도 with the run tag perfectory-platform/sido.",
       "pipeline_graph_edges": [
         "gold-search-name-to-search-name-index"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when gold.search_name appended. That it is not behind it is the asset reconciler's lag (root ADR-0333)."
+        "no_change_bound_reason": "Changes only when gold.search_name appended. That it is not behind it is the asset reconciler's lag."
       }
     }
   ],
@@ -39,7 +39,7 @@
       "id": "gold-search-name",
       "type": "gold_table",
       "title": "검색 이름(판을 쌓는 표)",
-      "description": "루트 ADR-0657 §1(ADR-0655 E6): 텍스트 검색이 내주는 이름을 이름마다 한 줄로 모은다 — 산단(공단·산단 별칭), 가장 새 법정동 판의 시도·시군구·읍면동·리, 공장 등록의 회사(필지의 place_id 와 함께), 경계 중심점 좌표. 열쇠는 name_id(종류:원천 열쇠)다. 내용이 바뀐 이름만 덧붙이고 사라진 이름은 removed 표시를 덧붙인다. 읽는 쪽은 검색 색인 동기화뿐이다.",
+      "description": "텍스트 검색이 내주는 이름을 이름마다 한 줄로 모은다 — 산단(공단·산단 별칭), 가장 새 법정동 판의 시도·시군구·읍면동·리, 공장 등록의 회사(필지의 place_id 와 함께), 경계 중심점 좌표. 열쇠는 name_id(종류:원천 열쇠)다. 내용이 바뀐 이름만 덧붙이고 사라진 이름은 removed 표시를 덧붙인다. 읽는 쪽은 검색 색인 동기화뿐이다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -54,7 +54,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "텍스트 검색 색인(Meilisearch)",
-      "description": "루트 ADR-0657 §2·§3: gold.search_name 의 바뀐 이름만 Meilisearch 색인에 옮기는 Dagster 자산 search/name_index 와, 도메인 1 서비스의 GET /v1/search 가 그 색인을 묻는다. 얇은 조각은 인천(28)부터.",
+      "description": "gold.search_name 의 바뀐 이름만 Meilisearch 색인에 옮기는 Dagster 자산 search/name_index 와, 도메인 1 서비스의 GET /v1/search 가 그 색인을 묻는다. 얇은 조각은 인천(28)부터.",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs",
         "platforms/foundation-platform/services/foundation-data-api/src/search.rs",

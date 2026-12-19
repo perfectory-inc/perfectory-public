@@ -28,7 +28,7 @@ const RUN_ID_ENV: &str = "FOUNDATION_PLATFORM_ABANDON_INGESTION_RUN_ID";
 const REASON_ENV: &str = "FOUNDATION_PLATFORM_ABANDON_INGESTION_RUN_REASON";
 const CONFIRM_ENV: &str = "FOUNDATION_PLATFORM_CONFIRM_ABANDON_INGESTION_RUN";
 
-/// The settings of an ingestion run abandon (root ADR-0410 R1).
+/// The settings of an ingestion run abandon.
 #[derive(clap::Args, Clone, Debug)]
 pub struct AbandonSettings {
     #[arg(long = "abandon-ingestion-run-id", env = RUN_ID_ENV, value_parser = non_blank)]

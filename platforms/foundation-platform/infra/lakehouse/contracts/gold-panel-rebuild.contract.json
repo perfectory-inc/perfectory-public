@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "decision": "ADR-0139",
-  "purpose": "What is left of the panel Gold rebuild's contract once its Spark producers were deleted (2026-12-17, root ADR-0559 §5; the Gold tables are built on AWS as tables of appended row versions, root ADR-0564): the pins the unit prices follow (read by the publisher's kind_versions_build and by_pnu_bake_lane follow) and the contract fields that cannot change a row (read by the AWS lanes' code version, orchestration/foundation_dagster/job_code_version.py). Its acceptance gates are in acceptance-gates.contract.json (root ADR-0647).",
+  "purpose": "What is left of the panel Gold rebuild's contract once its Spark producers were deleted (2026-12-17, root ADR-0559 §5; the Gold tables are built on AWS as tables of appended row versions): the pins the unit prices follow (read by the publisher's kind_versions_build and by_pnu_bake_lane follow) and the contract fields that cannot change a row (read by the AWS lanes' code version, orchestration/foundation_dagster/job_code_version.py). Its acceptance gates are in acceptance-gates.contract.json.",
   "tables": {
     "gold.unit_price": {
       "pins_from": {
@@ -10,15 +10,15 @@
           "silver.building_register_title",
           "silver.building_register_unit"
         ],
-        "reason": "Root ADR-0190. A unit's price is served under the PNU its building document carries it, so both documents must place each unit from the same register snapshots: a unit relinked to another title between two separate pins would be under one PNU in the building document and another in the price document. The rebuild pins these inputs to the snapshots the current building Gold was built from (it runs after the building panel in `all`), never to their heads."
+        "reason": "A unit's price is served under the PNU its building document carries it, so both documents must place each unit from the same register snapshots: a unit relinked to another title between two separate pins would be under one PNU in the building document and another in the price document. The rebuild pins these inputs to the snapshots the current building Gold was built from (it runs after the building panel in `all`), never to their heads."
       }
     }
   },
   "code_version": {
     "decision": "ADR-0321",
-    "purpose": "A field under row_neutral (a gate's number, a description, a reason) cannot change a row: a lane's code version compares a contract without it (job_code_version._lane_digest, root ADR-0647), so editing one re-runs no lane.",
+    "purpose": "A field under row_neutral (a gate's number, a description, a reason) cannot change a row: a lane's code version compares a contract without it (job_code_version._lane_digest), so editing one re-runs no lane.",
     "row_neutral": {
-      "reason": "Root ADR-0647: an acceptance gate's number, a description and a reason are read by a gate, a reviewer or a validation, never into a row, so an edit to one, or moving one out of a contract, must not recompute a Gold (owner rule: partial, never whole). The hash still covers them, so this declaration moves no recorded version; a lane's code version compares a contract without them (job_code_version._lane_digest). A field below leaves its contract only after every Gold that hashes the contract has committed once since its declaration, and its declaration leaves with it.",
+      "reason": "an acceptance gate's number, a description and a reason are read by a gate, a reviewer or a validation, never into a row, so an edit to one, or moving one out of a contract, must not recompute a Gold (owner rule: partial, never whole). The hash still covers them, so this declaration moves no recorded version; a lane's code version compares a contract without them (job_code_version._lane_digest). A field below leaves its contract only after every Gold that hashes the contract has committed once since its declaration, and its declaration leaves with it.",
       "keys": {
         "$comment": "Prose beside a value; nothing reads it.",
         "reason": "Why a value is what it is; read only by validations that refuse an empty one and by readers.",
@@ -29,11 +29,11 @@
       },
       "fields": {
         "vworld-parcel-source-objects.json": {
-          "readiness.max_row_loss_fraction": "The readiness gate's row-loss bound (root ADR-0291 §2): parcel_edition_readiness.py, which no Gold producer reaches, refuses to promote an edition past it; validate_promotions only checks it is a share. Which edition is served is the contract's served entry, which is hashed.",
-          "readiness.max_report_age_hours": "How old a readiness report may be before it is measured again (root ADR-0379): read by parcel_edition_readiness.py only.",
-          "readiness.max_served_lag_days": "How long a new edition may wait unserved before an alert pages (root ADR-0490 §7): read by parcel_edition_readiness.py only.",
-          "new_edition_bounds.max_sido_set_difference": "How far a proposed edition's 시도 may differ before the proposal is refused (root ADR-0148 §6): read by vworld_parcel_editions.check_not_partial, which no Gold producer reaches.",
-          "new_edition_bounds.max_sigungu_count_change_share": "How far a proposed edition's 시군구 count may move before the proposal is refused (root ADR-0148 §6): read by vworld_parcel_editions.check_not_partial only."
+          "readiness.max_row_loss_fraction": "The readiness gate's row-loss bound: parcel_edition_readiness.py, which no Gold producer reaches, refuses to promote an edition past it; validate_promotions only checks it is a share. Which edition is served is the contract's served entry, which is hashed.",
+          "readiness.max_report_age_hours": "How old a readiness report may be before it is measured again: read by parcel_edition_readiness.py only.",
+          "readiness.max_served_lag_days": "How long a new edition may wait unserved before an alert pages: read by parcel_edition_readiness.py only.",
+          "new_edition_bounds.max_sido_set_difference": "How far a proposed edition's 시도 may differ before the proposal is refused: read by vworld_parcel_editions.check_not_partial, which no Gold producer reaches.",
+          "new_edition_bounds.max_sigungu_count_change_share": "How far a proposed edition's 시군구 count may move before the proposal is refused: read by vworld_parcel_editions.check_not_partial only."
         }
       }
     }

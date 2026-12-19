@@ -1,4 +1,4 @@
-// What the 데이터 흐름 screen derives (root ADR-0188). The facts are the platform's: the pipeline
+// What the 데이터 흐름 screen derives. The facts are the platform's: the pipeline
 // graph's datasets and edges, and which AWS lane carries which edge (the job list's `aws_jobs`).
 // This file only places the datasets in stages and says what makes each one in plain Korean. How a
 // lane's runs stand is Dagster's own screen, never derived here.
@@ -157,11 +157,11 @@ export const STATUS_TEXT: Record<FlowStatus, { icon: string; word: string }> = {
   outside: { icon: "◇", word: "작업 대상 아님" },
 };
 
-/** The kinds a lane writes (root ADR-0234 §1): only these, and baked surfaces, can miss a lane. */
+/** The kinds a lane writes: only these, and baked surfaces, can miss a lane. */
 const LANE_WRITTEN_KINDS = new Set(["silver_table", "gold_table", "reference_table", "intelligence_table"]);
 
 /**
- * What a dataset shows (root ADR-0234): a lane makes it; for a lakehouse dataset no lane writes,
+ * What a dataset shows: a lane makes it; for a lakehouse dataset no lane writes,
  * why (`unscheduled`, Foundation's value), "자동 작업 없음" only when it says nothing or `needs_job`;
  * a Postgres serving group is a store and other surfaces and source groups are not lane steps.
  */

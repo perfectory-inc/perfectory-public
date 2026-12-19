@@ -1,4 +1,4 @@
-//! The one write policy (root ADR-0102, ADR-0261), against loopback servers. No credentials or
+//! The one write policy, against loopback servers. No credentials or
 //! external endpoints are used.
 
 use std::sync::{Arc, Mutex};

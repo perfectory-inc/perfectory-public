@@ -39,7 +39,7 @@ const document = () => ({
 afterEach(() => vi.unstubAllGlobals());
 
 describe("unit price edge", () => {
-  it("requests one building of one PNU and keys each history by unit id (root ADR-0204)", async () => {
+  it("requests one building of one PNU and keys each history by unit id", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
     const signal = new AbortController().signal;

@@ -1,4 +1,4 @@
-//! 국토교통부 실거래가 (rt.molit.go.kr bulk exports), one table for the twelve datasets (root ADR-0348, ADR-0349).
+//! 국토교통부 실거래가 (rt.molit.go.kr bulk exports), one table for the twelve datasets.
 //!
 //! A load appends, per (dataset, 계약 달) bulk export, the rows whose name is new or whose content
 //! changed, and a removal marker for a name the month's export no longer holds. A cancellation is a
@@ -19,7 +19,7 @@ const fn column(name: &'static str, logical_type: &'static str, required: bool) 
 }
 
 const SILVER_REAL_TRANSACTION_COLUMNS: &[LakehouseColumn] = &[
-    // Key: the bucket (dataset, 계약 달 YYYYMM, nationwide: one bulk export) and the row's name (root ADR-0349 §2).
+    // Key: the bucket (dataset, 계약 달 YYYYMM, nationwide: one bulk export) and the row's name.
     column("dataset_slug", "string", true),
     column("deal_ym", "string", true),
     column("row_key", "string", true),
@@ -64,13 +64,13 @@ const SILVER_REAL_TRANSACTION_COLUMNS: &[LakehouseColumn] = &[
     column("estate_agent_sgg_nm", "string", false),
     column("share_dealing_type", "string", false),
     column("ownership_gbn", "string", false),
-    // Filled in after the contract (root ADR-0349 §4): 등기일자 and 해제사유발생일; a cancelled row is a new version, never a removal.
+    // Filled in after the contract: 등기일자 and 해제사유발생일; a cancelled row is a new version, never a removal.
     column("registration_date", "date", false),
     column("cancel_date", "date", false),
     column("cancelled", "boolean", false),
     // Every provider column but the row number, as received, sorted JSON.
     column("provider_fields_json", "string", false),
-    // Place (root ADR-0349 §5, the one resolver of root ADR-0288): the current 법정동 code, the current PNU when the lot is unmasked and a current parcel, the resolver's grade, or why no PNU.
+    // Place (the one resolver of root ADR-0288): the current 법정동 code, the current PNU when the lot is unmasked and a current parcel, the resolver's grade, or why no PNU.
     column("legal_dong_code", "string", false),
     column("pnu", "string", false),
     column("place_identity_grade", "string", false),
@@ -79,11 +79,11 @@ const SILVER_REAL_TRANSACTION_COLUMNS: &[LakehouseColumn] = &[
     column("source_line_number", "int", true),
     column("source_snapshot_id", "string", true),
     column("ingested_at_utc", "timestamp", true),
-    // `removed` on a removal marker (root ADR-0275): the name left its month's export.
+    // `removed` on a removal marker: the name left its month's export.
     column("row_state", "string", false),
 ];
 
-/// Every 실거래 row of the twelve datasets, by bucket and content name (root ADR-0349).
+/// Every 실거래 row of the twelve datasets, by bucket and content name.
 pub const SILVER_REAL_TRANSACTION: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.real_transaction"),
     layer: LakehouseLayer::Silver,
@@ -97,7 +97,7 @@ pub const SILVER_REAL_TRANSACTION: LakehouseTableContract = LakehouseTableContra
         keep_ties: false,
     }),
     columns: SILVER_REAL_TRANSACTION_COLUMNS,
-    // About 60 million rows over 12 datasets and 21 years (root ADR-0348): a partition is one
+    // About 60 million rows over 12 datasets and 21 years: a partition is one
     // dataset-year, about 240 thousand rows; a load reads its month's partition only.
     partition_spec: &["dataset_slug", "truncate(4, deal_ym)"],
     sort_order: &["deal_ym", "row_key"],

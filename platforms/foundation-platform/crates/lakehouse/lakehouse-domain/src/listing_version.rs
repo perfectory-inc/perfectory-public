@@ -1,4 +1,4 @@
-//! A listing's history: every version the listing store appended, one row each (root ADR-0658 §1).
+//! A listing's history: every version the listing store appended, one row each.
 //!
 //! The store (`listing.listing_version` in the foundation database) is the write record; each version
 //! goes out with its outbox event `listing.version.appended.v1`, which carries the whole version. The
@@ -34,7 +34,7 @@ const LISTING_VERSION_COLUMNS: &[LakehouseColumn] = &[
     column("ingested_at_utc", "timestamp", true),
 ];
 
-/// Every version of every listing, as the store appended it (root ADR-0658 §1).
+/// Every version of every listing, as the store appended it.
 ///
 /// `listing_json` is the version's whole document in the shape of the contract `contract` names
 /// (`config/listing.contract.json`); the columns before it are the store's fixed columns, which no

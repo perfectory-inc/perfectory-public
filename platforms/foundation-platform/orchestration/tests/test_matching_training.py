@@ -1,4 +1,4 @@
-"""The masked-lot training program (root ADR-0662 §5, orchestration/deploy/matching/train_masked_lots.py): the band
+"""The masked-lot training program (orchestration/deploy/matching/train_masked_lots.py): the band
 arithmetic, the 시도's fits combined into national weights and their counts added, and both passes over a synthetic
 export (PNU 99999…, never real data) where Splink is installed."""
 

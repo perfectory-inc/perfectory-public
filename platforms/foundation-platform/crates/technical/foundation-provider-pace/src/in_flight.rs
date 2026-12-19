@@ -5,7 +5,7 @@ use tokio::sync::Notify;
 use tower_resilience_core::aimd::{AimdConfig, AimdConfigError, AimdController};
 
 /// How one provider's requests in flight move: Netflix-style AIMD (tower-resilience-core's
-/// `AimdController`). For a website the start is today's measured width (root ADR-0629 §5).
+/// `AimdController`). For a website the start is today's measured width.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InFlightRule {
     /// Requests in flight at the start.

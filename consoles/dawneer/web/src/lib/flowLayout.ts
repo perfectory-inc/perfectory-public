@@ -1,4 +1,4 @@
-// Where each dataset of the 데이터 흐름 graph sits (root ADR-0188). The Eclipse Layout Kernel's
+// Where each dataset of the 데이터 흐름 graph sits. The Eclipse Layout Kernel's
 // layered algorithm places them left to right, with each stage a partition so the stages stay in
 // order as columns; this file only states the graph to it and reads its answer back.
 import type { ElkNode } from "elkjs/lib/elk-api";

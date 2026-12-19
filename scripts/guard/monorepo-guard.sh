@@ -27,12 +27,12 @@ legal_gate="$root/scripts/guard/legal-publication-ci.sh"
 bash "$repository_identity_gate"
 bash "$legal_gate"
 # The ordered list of guards, and what each one reads, lives in
-# tools/ci/change-scope.json (root ADR-0207). On a pull request the selector keeps
+# tools/ci/change-scope.json. On a pull request the selector keeps
 # the guards whose inputs changed; every other run is the whole list.
 guards="$(python3 "$root/scripts/ci/guard_scope.py" select)" || exit 1
-# An `always` guard runs on every pull request and merge group, so it declares what it may cost
-# (root ADR-0313): on 2026-10-28 the memory-cap guard took 8.5 minutes, six times per merge group.
-# Judged on CI runners only; a laptop shell is several times slower and would refuse a push.
+# An `always` guard runs on every pull request and merge group, so it declares what it may cost:
+# on 2026-10-28 the memory-cap guard took 8.5 minutes, six times per merge group. Judged on CI
+# runners only; a laptop shell is several times slower and would refuse a push.
 budgets="$(python3 "$root/scripts/ci/guard_scope.py" budgets)" || exit 1
 rc=0
 for g in $guards; do

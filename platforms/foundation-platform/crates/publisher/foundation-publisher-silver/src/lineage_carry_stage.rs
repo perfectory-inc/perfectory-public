@@ -1,8 +1,8 @@
 //! The parcel lineage's carry walk over the `lineage` rows a placing stage loaded, in `DuckDB`.
 //!
 //! Which current parcels a retired source PNU's value may move to, nearest first, with the path its
-//! screen names (`lineage_carry`, root ADR-0113 §6), over the official 1:1 links only (root ADR-0645
-//! §5). One walk for every producer that places rows on parcels: the 실거래 placement (W81c) and the
+//! screen names (`lineage_carry`), over the official 1:1 links only.
+//! One walk for every producer that places rows on parcels: the 실거래 placement (W81c) and the
 //! auctions (공매, 경매).
 
 use std::collections::BTreeSet;
@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use crate::lineage_carry::{carry_candidates, Link};
 use crate::lineage_steward_read::{steward_resolved, LineageRow};
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a

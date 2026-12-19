@@ -1,6 +1,6 @@
 # The identity ledger's move to AWS (owner D2 2026-12-08: a fresh Zitadel v4, the owner re-enrols, the identity ledger
 # moves by dump and restore with its rows counted before and after, and the one staff member is re-linked to the new
-# Zitadel; root ADR-0644 2026-12-09 addendum, W130).
+# Zitadel).
 #
 # The host job bronze_ledger_export wrote the identity database's ledger once (2026-12-09; the job retired with the
 # host, W136; config/ledger-dumps.contract.json `identity-ledger`):

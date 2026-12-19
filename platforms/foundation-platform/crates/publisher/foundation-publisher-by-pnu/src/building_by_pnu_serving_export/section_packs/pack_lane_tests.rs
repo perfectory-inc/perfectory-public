@@ -1,4 +1,4 @@
-//! A pack-only lane (root ADR-0190) end to end on a local store: the contract's `unit-price` lane
+//! A pack-only lane end to end on a local store: the contract's `unit-price` lane
 //! bakes its Gold panel by rule, passes gate (가), and its first publish writes the lane's first
 //! manifest, holding the latency evidence to the contract's baseline lane. PNUs and snapshot ids sit
 //! in the repository-reserved synthetic namespaces (`scripts/guard/public-fixture-safety.py`).
@@ -25,7 +25,7 @@ use crate::r2_layout::by_pnu;
 const SNAPSHOT: &str = "999990000000000001";
 const PNU_A: &str = "9999900000100000000";
 const PNU_B: &str = "9999900000100010000";
-/// Two buildings: a unit price document is one building of one PNU (root ADR-0204).
+/// Two buildings: a unit price document is one building of one PNU.
 const BUILDING_1: &str = "00000000-0000-0000-0000-000000000001";
 const BUILDING_2: &str = "00000000-0000-0000-0000-000000000002";
 
@@ -44,7 +44,7 @@ fn row(pnu: &str, building: &str, price: u64) -> JsonMap<String, JsonValue> {
         ("row_digest".to_owned(), json!("a".repeat(64))),
         ("source_snapshot_id".to_owned(), json!("synthetic")),
         ("published_at_utc".to_owned(), json!("2099-01-01T00:00:00Z")),
-        // The resolver's columns (root ADR-0646 §6.3): the PNU's own place, of its dong.
+        // The resolver's columns: the PNU's own place, of its dong.
         ("place_id".to_owned(), json!(place_of(pnu))),
         ("place_unit".to_owned(), json!(&pnu[..10])),
         ("place_code_until".to_owned(), JsonValue::Null),
@@ -321,7 +321,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "unit": lane.unit(),
             "manifest_schema_versions": [1, 2, 3, 4],
-            // The deployed Worker reads every major the registry lists (root ADR-0336).
+            // The deployed Worker reads every major the registry lists.
             "document_schemas": crate::schema_registry::document_schemas(lane.name())?,
         })))
         .mount(&gateway)
@@ -362,7 +362,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         &dirs.work.join("baseline.json"),
     )?;
     // Its own p95 is also held to the contract's absolute bound: a slow baseline read cannot hide
-    // a slow lane inside the increase bound. The bound is the Worker's own time (root ADR-0463):
+    // a slow lane inside the increase bound. The bound is the Worker's own time:
     // a client tail of the network's alone passes.
     let (mut slow, _) = gate::read::<LatencyEvidence>(&against)?;
     assert!(slow.verdict()?);
@@ -373,7 +373,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
     slow.live_ms.p95 = bound + 100.0;
     slow.pack_ms.p95 = bound + 100.0;
     assert!(slow.verdict()?, "a client tail failed the Worker's bound");
-    // Its CPU p99 is the load phase's: the paired window also holds the baseline's reads (ADR-0466).
+    // Its CPU p99 is the load phase's: the paired window also holds the baseline's reads.
     let cpu_bound = section_pack_policy()?.cutover_gate.worker_cpu_p99_max_ms;
     let mut costly = slow.clone();
     if let Some(cpu) = costly.worker_cpu.as_mut() {
@@ -434,7 +434,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
     )
     .await?;
     assert!(report.passed, "{report:?}");
-    // The monitor's PNUs are the first of the sample the lane still serves (root ADR-0437): a key
+    // The monitor's PNUs are the first of the sample the lane still serves: a key
     // its packs hold no document for is passed over, not held to a 404 or counted short.
     let absent = (0..10)
         .map(|digit| format!("{}{digit}", &keys[0][..keys[0].len() - 1]))
@@ -465,7 +465,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
 
 #[test]
 fn a_keyed_lane_takes_keys_and_a_pnu_lane_takes_pnus() -> anyhow::Result<()> {
-    // Root ADR-0204: a patch list and the operator's inspect name the lane's keys.
+    // A patch list and the operator's inspect name the lane's keys.
     use crate::r2_layout::by_pnu::check_key;
     let lane = lane()?;
     check_key(lane, &format!("{PNU_A}{BUILDING_1}"))?;

@@ -1,4 +1,4 @@
-//! Writes the deterministic steward API `OpenAPI` document (root ADR-0115, ADR-0116).
+//! Writes the deterministic steward API `OpenAPI` document.
 
 use std::path::PathBuf;
 

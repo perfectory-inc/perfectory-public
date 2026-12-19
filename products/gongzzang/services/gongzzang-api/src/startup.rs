@@ -112,7 +112,7 @@ fn build_parcel_lookup_from_edge_base_url(
     is_production: bool,
     base_url: Option<String>,
 ) -> Result<Arc<dyn ParcelInfoLookup>, StartupError> {
-    // Parcel detail is read from the public R2 edge, not the catalog/v1 API (root ADR-0109).
+    // Parcel detail is read from the public R2 edge, not the catalog/v1 API.
     // The edge is a public CDN, so there is no workload token to configure.
     if let Some(base_url) = base_url {
         tracing::info!("parcel_lookup: R2 edge live");

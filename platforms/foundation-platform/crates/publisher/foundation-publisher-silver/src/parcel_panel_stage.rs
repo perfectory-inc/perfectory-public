@@ -20,7 +20,7 @@
 //! runs without it (`--no-carry-lineage`) and `lineage_json` and `attached_via_json` are null on
 //! every row. Reading it is a decision of its own, measured on this engine.
 //!
-//! Every row set reads its Silver's current table (root ADR-0656 §7), not its history: the land use
+//! Every row set reads its Silver's current table, not its history: the land use
 //! plan alone keeps 402,659,127 row versions (2026-11-22). The documents are written as `DuckDB` writes JSON; the takeover verdict compares
 //! them with Spark's as values (root ADR-0564 Revision 2026-11-22 (둘째)), not as bytes.
 
@@ -67,7 +67,7 @@ pub const PANEL: ParcelPanel = ParcelPanel {
 
 /// The acceptance gate of the served parcels a build leaves without a current 법정동 name.
 ///
-/// Root ADR-0646 §6 addendum 2026-12-11: a code change the bridge does not carry yet, said where the
+/// A code change the bridge does not carry yet, said where the
 /// parcel profile is built and not by a person whose screen showed a raw code.
 pub const CURRENT_NAME_GATE: &str = "served_parcel_current_name";
 

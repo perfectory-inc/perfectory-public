@@ -2,7 +2,7 @@ import type { components } from "@/lib/api/foundation-listing.generated";
 import { env } from "@/lib/env";
 import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
 
-// The platform's listings (root ADR-0658), typed from its OpenAPI document (pnpm api:generate).
+// The platform's listings, typed from its OpenAPI document (pnpm api:generate).
 export type Listing = components["schemas"]["Listing"];
 export type ListingPage = components["schemas"]["ListingPage"];
 export type ListingFeatureCollection = components["schemas"]["ListingFeatureCollection"];

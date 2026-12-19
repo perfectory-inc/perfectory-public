@@ -1,22 +1,21 @@
-//! `cargo xtask ci <command>`: CI steps that were `scripts/ci/*.sh` (shell inventory, root ADR-0270).
+//! `cargo xtask ci <command>`: CI steps that were `scripts/ci/*.sh` (shell inventory).
 //!
 //! - `install-cargo-deny` puts the cargo-deny release aqua.yaml pins on the GitHub Actions job's PATH;
-//!   aqua downloads and checks it against aqua-checksums.json (root ADR-0155, ADR-0197 and its aqua
+//!   aqua downloads and checks it against aqua-checksums.json (ADR-0197 and its aqua
 //!   addendum).
 //! - `osv-gate [--report-path <path>] [repository]` scans every tracked `Cargo.lock` and `pnpm-lock.yaml`
-//!   with the pinned OSV-Scanner under the one allow list `osv-scanner.toml` (root ADR-0414): an advisory
-//!   it does not list, or one whose `ignoreUntil` has passed, fails. Threat model: honest-mistake
-//!   detection, not unpublished flaws or a compromised OSV. It speaks for main's whole tree, so only the
-//!   runs that report (schedule, manual) call it; a pull request, a merge group and a push to main are
-//!   judged by OSV-Scanner's own PR mode instead (`scripts/ci/osv-scan.sh`, root ADR-0414 revision
-//!   2026-11-25, root ADR-0628).
+//! with the pinned OSV-Scanner under the one allow list `osv-scanner.toml`: an advisory it does not
+//! list, or one whose `ignoreUntil` has passed, fails. Threat model: honest-mistake detection, not
+//! unpublished flaws or a compromised OSV. It speaks for main's whole tree, so only the runs that report
+//! (schedule, manual) call it; a pull request, a merge group and a push to main are judged by
+//! OSV-Scanner's own PR mode instead (`scripts/ci/osv-scan.sh`).
 //! - `cargo-deny <workspace> [--locked] [check flags]` runs `cargo-deny check bans licenses sources` in
 //!   that workspace, in every event, and then checks that every binary of it that reaches sqlx resolves it with a
 //!   TLS feature (`postgres_tls`). cargo-deny cannot tell the advisories a change brings from those
 //!   already on main, so advisories have two homes and this is neither: what a change brings is
 //!   OSV-Scanner's PR mode above (RustSec is in OSV), what main has is the daily check
-//!   (`scripts/ci/cargo-advisories.sh`, root ADR-0271), which pages #alerts and decides no deploy.
-//! - `postgres-production-shape <database url> <base commit>` (root ADR-0259 §8): when the change touches
+//!   (`scripts/ci/cargo-advisories.sh`), which pages #alerts and decides no deploy.
+//! - `postgres-production-shape <database url> <base commit>`: when the change touches
 //!   Foundation's migrations or this gate, a self-test (a planted nullable column applies onto seeded
 //!   rows, a planted required one fails), then the change's new migrations onto main's schema holding
 //!   production's rows, each in its own new database.
@@ -121,7 +120,7 @@ fn scan_and_check(
     lockfiles: &[String],
     scan_dir: &Path,
 ) -> Result<bool, String> {
-    // The scanner aqua.yaml pins, installed and checksum-verified by aqua (root ADR-0197, its aqua addendum).
+    // The scanner aqua.yaml pins, installed and checksum-verified by aqua (its aqua addendum).
     let binary = crate::process::aqua_tool(root, "osv-scanner")?;
     let report = match report {
         None => scan_dir.join("osv-report.json"),
@@ -163,8 +162,8 @@ fn scan_and_check(
         return Ok(true);
     }
     // One `advisory` annotation per finding. A refusing run on main is red for main-health.yml, and the
-    // daily OSV scan files the same advisories as code scanning alerts, which security-alerts.yml counts
-    // (root ADR-0278). The report holds only what the allow list does not.
+    // daily OSV scan files the same advisories as code scanning alerts, which security-alerts.yml
+    // counts. The report holds only what the allow list does not.
     if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
         succeed(
             Command::new("python3").args(["-c", ANNOTATE]).arg(&report),
@@ -215,9 +214,9 @@ fn changed_paths(root: &Path, base: &str, pathspecs: &[&str]) -> Result<String, 
     )
 }
 
-/// What `cargo-deny check` judges in an area's CI, in every event: everything but advisories
-/// (root ADR-0628). An advisory published today changes no commit; judged here it turned main's push
-/// runs red and the host refused every deploy (2026-12-01, RUSTSEC-2026-0620 in consoles/dawneer).
+/// What `cargo-deny check` judges in an area's CI, in every event: everything but advisories. An
+/// advisory published today changes no commit; judged here it turned main's push runs red and the
+/// host refused every deploy (2026-12-01, RUSTSEC-2026-0620 in consoles/dawneer).
 const SECTIONS: [&str; 3] = ["bans", "licenses", "sources"];
 
 fn cargo_deny(root: &Path, workspace: &str, rest: &[String]) -> Result<(), String> {

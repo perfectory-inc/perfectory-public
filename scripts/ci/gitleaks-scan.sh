@@ -42,7 +42,7 @@ tracked_snapshot="$scan_temp/tracked-tree"
 bash "$root/scripts/ci/materialize-public-candidate-tree.sh" \
   "$target" "$tracked_snapshot" >/dev/null
 
-# aqua downloads, checks and caches the release aqua.yaml pins (root ADR-0197, its aqua addendum); the path is
+# aqua downloads, checks and caches the release aqua.yaml pins (its aqua addendum); the path is
 # resolved first so gitleaks itself runs in the sanitized environment below.
 python3 "$root/scripts/ci/aqua.py" install gitleaks >&2
 gitleaks="$(python3 "$root/scripts/ci/aqua.py" which gitleaks)"

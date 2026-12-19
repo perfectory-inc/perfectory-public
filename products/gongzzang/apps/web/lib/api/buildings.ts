@@ -6,7 +6,7 @@ import { BuildingUnitSchema } from "./building-units";
 export const BuildingSchema = z.object({
   id: z.string(),
   name: z.string(),
-  // 대장이 말하지 않은 값은 키가 생략된다 (root ADR-0078 §1) — 0 이나 빈 문자열로
+  // 대장이 말하지 않은 값은 키가 생략된다 — 0 이나 빈 문자열로
   // 지어내지 않는다.
   purpose: z.string().nullish(),
   structure: z.string().nullish(),

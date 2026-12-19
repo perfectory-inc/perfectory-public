@@ -1,4 +1,4 @@
-# The production checks (root ADR-0648; contract checks, reader, ci.check): a worker's read-only check of production runs
+# The production checks (contract checks, reader, ci.check): a worker's read-only check of production runs
 # here as one ECS task, never from a laptop's SSO session. The role main of the private repository perfectory-ops
 # assumes (infra/aws-ci-root check.tf) starts only the launcher below and reads its runs and the check's log.
 #
@@ -58,7 +58,7 @@ data "aws_iam_policy_document" "reader" {
 
 resource "aws_iam_policy" "reader" {
   name        = local.contract.reader.policy
-  description = "What a read-only reader of the platform may read (root ADR-0648): its logs, its control plane's descriptions, its alarms and metrics, its costs and their anomaly monitors, its size recommendations."
+  description = "What a read-only reader of the platform may read: its logs, its control plane's descriptions, its alarms and metrics, its costs and their anomaly monitors, its size recommendations."
   policy      = data.aws_iam_policy_document.reader.json
 }
 
@@ -73,7 +73,7 @@ resource "aws_iam_role" "check" {
   permissions_boundary = local.workload_boundary
 }
 
-# The check task's own catalog identity (root ADR-0648 decision 6): its reader principal's client and the catalog's
+# The check task's own catalog identity: its reader principal's client and the catalog's
 # address. The key's policy lets this role decrypt that one client secret, through SSM only (infra/aws-lakekeeper
 # parameters.tf secret_readers), so no kms grant is here.
 locals {
@@ -202,7 +202,7 @@ resource "aws_ecs_task_definition" "check" {
   }])
 }
 
-# The load test (root ADR-0649; contract checks.load, config/load-test.contract.json): its own task family, the check
+# The load test (contract checks.load, config/load-test.contract.json): its own task family, the check
 # task's image and entry point with a task role that may only put its run's files into the results bucket, out to
 # HTTPS alone from a public address in the public subnets (network.egress.exceptions), so the production loads' NAT
 # carries none of it.
@@ -213,7 +213,7 @@ locals {
 }
 
 # What a load test leaves beside its log lines (checks.load.results): kept expire_days, then gone. No bucket policy (the
-# CI makes none, root ADR-0627 §4): the load task's role puts and perfectory-ops' check role reads, each by its IAM policy.
+# CI makes none): the load task's role puts and perfectory-ops' check role reads, each by its IAM policy.
 resource "aws_s3_bucket" "load_results" {
   bucket = local.load.results.bucket
 }
@@ -406,7 +406,7 @@ resource "aws_sfn_state_machine" "check" {
   role_arn = aws_iam_role.check_launcher.arn
   type     = "STANDARD"
   definition = jsonencode({
-    Comment       = "Runs one declared production check (root ADR-0648)."
+    Comment       = "Runs one declared production check."
     QueryLanguage = "JSONata"
     StartAt       = "OnlyADeclaredCheck"
     States = {
@@ -426,7 +426,7 @@ resource "aws_sfn_state_machine" "check" {
         Error = "NotADeclaredCheck"
         Cause = "A check is one of the contract's checks.names, with its arguments as one string (a load test's naming one of config/load-test.contract.json's scenarios)."
       }
-      # Root ADR-0649: one task per instance of the scenario, all at once, each told its segment and the moment to start;
+      # One task per instance of the scenario, all at once, each told its segment and the moment to start;
       # an instance that fails leaves the others running, and the collect reads every one.
       LoadFromEveryInstance = {
         Type           = "Map"

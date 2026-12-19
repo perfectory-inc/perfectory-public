@@ -1,6 +1,6 @@
 """A lease's RDS requests as the AWS code location's botocore checks them (restored_database.py).
 
-What failing this prevents (root ADR-0001): a request parameter the image's botocore lacks, refused before RDS is asked;
+What failing this prevents: a request parameter the image's botocore lacks, refused before RDS is asked;
 the first member run failed so on 2026-12-18 (KmsKeyId, botocore 1.44.10). The lock's botocore is in the image this
 suite runs in (scripts/verify/foundation-dagster-aws.sh), not on the default runner, so it skips there with Dagster's.
 """

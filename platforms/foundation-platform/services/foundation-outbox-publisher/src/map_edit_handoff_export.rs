@@ -1,16 +1,16 @@
-//! Exports the edit store's unfolded edits as the handoff the served-Gold Spark job reads
-//! (root ADR-0112 §7).
+//! Exports the edit store's unfolded edits as the handoff the served-Gold Spark job
+//! reads.
 //!
 //! Silver keeps each unit's boundaries in their source CRS — EPSG:5186 for industrial complexes,
 //! EPSG:4326 for administrative boundaries and parcels — and the Spark image has no projection
-//! library (root ADR-0042), so an edit's polygon, saved in EPSG:4326, is written here as WKB in the
+//! library, so an edit's polygon, saved in EPSG:4326, is written here as WKB in the
 //! unit's Silver CRS (`FOUNDATION_PLATFORM_MAP_EDIT_HANDOFF_SRID`). The original GeoJSON travels too, so the lakehouse ledger keeps
 //! exactly what the administrator saved. Each geometry is checked again with the same OGC validity
 //! rules the save path applied: this command is the last step before the edit becomes lakehouse data.
 //!
 //! Each row also carries the release the edit was saved over and that release's canonical Gold
 //! snapshot, read from the catalog (`DATABASE_URL`): the served-Gold job resolves the two into the
-//! source state the edit is pinned to (root ADR-0621 §3).
+//! source state the edit is pinned to.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -81,7 +81,7 @@ pub(crate) struct EditHandoffRow {
     pub(crate) properties_json: String,
     pub(crate) editor: String,
     pub(crate) edited_at: String,
-    /// The release the edit was saved over (root ADR-0621 §3).
+    /// The release the edit was saved over.
     pub(crate) base_release_id: Option<String>,
     /// That release's canonical Gold snapshot; `None` when the edit names no release the catalog
     /// knows, and then its pin cannot be resolved (the edit is stale).
@@ -322,7 +322,7 @@ async fn read_edits(
 }
 
 /// The unit's unfolded edits as handoff rows in `srid`, in change order, each with its base release's
-/// canonical snapshot (root ADR-0621 §3): what the host's export writes and the AWS fold lane ledgers.
+/// canonical snapshot: what the host's export writes and the AWS fold lane ledgers.
 ///
 /// # Errors
 /// Refuses missing configuration, an unreachable store or an invalid edit.

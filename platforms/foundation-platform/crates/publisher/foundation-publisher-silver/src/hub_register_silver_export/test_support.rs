@@ -20,7 +20,7 @@ impl Seek for Fragmented {
 pub(super) const SYNTHETIC_ZIP: &str = "OPN20990820SYNTHETIC.zip";
 
 /// Converts with the identity crosswalk: fixtures use the reserved synthetic 시군구 99999, which
-/// the real seed declares a hub placeholder (ADR-0142), so composition is tested apart from it.
+/// the real seed declares a hub placeholder, so composition is tested apart from it.
 pub(super) fn convert_fixture(
     zip: Vec<u8>,
     layout: Layout,

@@ -2,7 +2,7 @@
 #
 # Prevents: silently inert CI. On 2026-07-19 all four areas' pipelines were dead because their
 # workflows lived under products/<area>/.github/workflows and platforms/<area>/.github/workflows,
-# which GitHub never reads (root ADR-0001). A workflow file always declares its triggers (`on:`), so
+# which GitHub never reads. A workflow file always declares its triggers (`on:`), so
 # the rule reads that key in any workflow file below an area; `generic`, as the file is never parsed.
 rules:
   - id: no-workflow-outside-the-root-github-directory

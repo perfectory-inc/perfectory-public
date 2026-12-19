@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one thing Systems Manager runs on the AI node (root ADR-0643): the playbook of a commit of main. The fixed layer's
+# The one thing Systems Manager runs on the AI node: the playbook of a commit of main. The fixed layer's
 # document perfectory-ai-node-converge carries this script; its one parameter, commit, is 40 hex digits (the
 # document's allowedPattern), and Systems Manager writes it in below. Runs as root on the node. A template
 # (templatefile): $${...} is OpenTofu's, so the script's own variables are written $name, never braced.

@@ -1,9 +1,9 @@
 //! Rows and files per partition of each table's `main` snapshot, read from its manifests with the
-//! lakehouse read-only key (root ADR-0565): what Trino's `$partitions` answered, with no data file
+//! lakehouse read-only key: what Trino's `$partitions` answered, with no data file
 //! opened. The parcel edition readiness reads Silver's rows per edition from it.
 //!
 //! The manifests are read by the publisher's `DuckDB` (its Iceberg extension's `iceberg_files` at the
-//! snapshot, root ADR-0559 §1), on either catalog, not by the hand-written snapshot scan (audit row 3,
+//! snapshot), on either catalog, not by the hand-written snapshot scan (audit row 3,
 //! W121 2026-12-02). Each partition value is written as that scan wrote it: a date as its day number,
 //! an instant as its microseconds, a number or flag as its text; a value of another type is left out.
 //!

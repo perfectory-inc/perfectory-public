@@ -60,7 +60,7 @@ def render(graph: dict, catalog: dict) -> str:
         'Gold는 제공 목적에 맞춘 표입니다. 서빙은 조회·지도 제공용 저장소이며 화면은 이를 읽습니다.',
         '아래의 수집규모는 **카탈로그에 등록된 endpoint 수**입니다. 실제 수집 객체 수·행 수·용량은',
         '이 카탈로그에 없으므로 추정하지 않습니다. 실행 경로가 있다는 표시는 운영 배포·전국 적재 완료를 뜻하지 않습니다.', '',
-        # No whole-graph totals here (root ADR-0176): a line that every new dataset rewrites made
+        # No whole-graph totals here: a line that every new dataset rewrites made
         # two PRs adding unrelated datasets conflict. The rows below are one per entry.
         f'정본: [파이프라인 그래프](../{GRAPH.as_posix()}) · [원천 카탈로그](../{ENDPOINTS.as_posix()}) · ',
         '결정 ADR-0086.', '',
@@ -70,10 +70,10 @@ def render(graph: dict, catalog: dict) -> str:
     for n in sources:
         count = sum(e['group'] == n['endpoint_catalog_group'] for e in endpoints)
         lines.append(f'| {md(n["title"])} | {count} endpoint | {STATUS.get(n["status"], n["status"])} — {md(n["description"])} |')
-    # Root ADR-0400: one row per family, so a lane PR rewrites only its own family's row (ADR-0176).
+    # One row per family, so a lane PR rewrites only its own family's row.
     classes = collection_classes(graph, endpoints)
     lines += ['', '## 원천 가족별 수집 판정', '',
-              '원천 카탈로그의 endpoint 마다 넷 중 하나다(루트 ADR-0400). **수집·서빙**: 살아 있는 수집 경로가 서빙 접점까지 닿는다.',
+              '원천 카탈로그의 endpoint 마다 넷 중 하나다. **수집·서빙**: 살아 있는 수집 경로가 서빙 접점까지 닿는다.',
               '**수집·미서빙**: 받지만(살아 있는 경로 또는 매일 원천 확인) 아직 서빙에 닿지 않는다. **미수집**: 받는 경로가 없거나 꺼져 있다',
               '(사장 신청 대기 포함). **의도적 미수집**: 카탈로그의 `collection_decision` 이 이유와 결정 ADR 을 적는다.', '',
               '| 원천 | ' + ' | '.join(CLASS[c] for c in COLLECTION_CLASSES) + ' |', '|---|' + '---:|' * len(COLLECTION_CLASSES)]
@@ -143,7 +143,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         # The graph, and so the map and the example, are generated from the declared definitions where
-        # they exist (root ADR-0418): read from them, and a missing copy is only not generated yet.
+        # they exist: read from them, and a missing copy is only not generated yet.
         declared = (args.root / declared_definitions.DEFINITIONS).is_dir()
         if declared:
             graph = declared_definitions.generate(

@@ -1,4 +1,4 @@
-//! Writes the listing API's `OpenAPI` document (root ADR-0655 decision 7, ADR-0658 §2).
+//! Writes the listing API's `OpenAPI` document.
 
 use std::path::PathBuf;
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""G4 (root ADR-0626 §7): a table name written in code is a name the contracts or the rename work list declare.
+"""G4: a table name written in code is a name the contracts or the rename work list declare.
 
 Every string literal shaped like a catalog table, `"<namespace>.<table>"` with a namespace the contracts use
 (`silver`, `gold`, and the two the switches fold into silver, `reference` and `intelligence`), in a tracked
@@ -16,13 +16,13 @@ is a name prefix of declared tables (`"silver.land_"`, `"silver.industrial_land_
 carries `names-are-declared-once: <why>` on its line or anywhere above it in the same block (no blank line
 between).
 
-A table name is never built from the pre-switch `_versions` suffix either (root ADR-0626 rule 7, coordinator
+A table name is never built from the pre-switch `_versions` suffix either (coordinator
 2026-12-04): a replaced Gold's contract states its versions table's name (`twin`), and every pairing asks
 `lakehouse_domain::versions_of`/`replaced_of` or `platform_contracts.versions_of`/`replaced_of`. The one place
 each language writes the pre-switch form carries the marker.
 
 What failing this prevents: a table was spelled by hand in 117 stage constants over 47 Rust files besides
-its contract (root ADR-0626 F3), so a rename that misses one reads a table nothing writes any more. The
+its contract, so a rename that misses one reads a table nothing writes any more. The
 switch PR that renames a table must move every reader in the same PR, and this is the check that it did.
 """
 
@@ -53,7 +53,7 @@ SUFFIX_BUILT = re.compile(r"""["']_versions["']|\}_versions["']""")
 
 def registry(root: pathlib.Path) -> dict:
     """The generated naming registry, or generated here from the definitions when the tree has not run
-    `declared_definitions.py generate` (root ADR-0418)."""
+    `declared_definitions.py generate`."""
     path = root / NAMING
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8"))
@@ -123,7 +123,7 @@ def problems(root: pathlib.Path, paths: list[str] | None = None) -> list[str]:
                 if marked(lines, number):
                     continue
                 found.append(f"{path}:{number}: {name} is no table the contracts or naming.renames declare "
-                             "(root ADR-0626 §7 G4); name a declared table, or mark a literal that is not a table "
+                             "; name a declared table, or mark a literal that is not a table "
                              f"with `{MARKER} <why>`")
     return found
 

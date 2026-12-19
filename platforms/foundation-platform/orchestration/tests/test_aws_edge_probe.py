@@ -1,4 +1,4 @@
-"""The edge probe on AWS (infra/aws/edge-probe.tf, edge-probe/handler.py; root ADR-0327, coordinator 2026-12-18)."""
+"""The edge probe on AWS (infra/aws/edge-probe.tf, edge-probe/handler.py, coordinator 2026-12-18)."""
 
 from __future__ import annotations
 

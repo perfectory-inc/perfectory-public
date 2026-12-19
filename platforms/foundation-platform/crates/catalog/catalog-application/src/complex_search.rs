@@ -219,7 +219,7 @@ pub struct ComplexSearchQuery {
     /// answer, because such a complex is not known to be in any province.
     pub sido_code: Option<SidoCodeFilter>,
     /// Development lifecycle values to keep. Empty means every value, including none at all.
-    /// Deprecated with `status` (root ADR-0121).
+    /// Deprecated with `status`.
     pub statuses: Vec<IndustrialComplexStatus>,
     /// Development stages to keep. Empty means every stage, including none at all.
     pub development_stages: Vec<IndustrialComplexDevelopmentStage>,
@@ -241,7 +241,7 @@ pub struct ComplexSearchResult<T> {
     pub total: u64,
 }
 
-/// One 시도 of the canonical collection: the options of the 시도 filter (root ADR-0426).
+/// One 시도 of the canonical collection: the options of the 시도 filter.
 ///
 /// The code and the name are what the load carried from the 법정동 code table, so a filter that
 /// offers these finds every complex, and a 시도 a code change abolished stops being offered once its

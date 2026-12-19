@@ -4,8 +4,8 @@ import { PnuSchema } from "./building-edge";
 import { ParcelFactoriesByPnuSchema as Generated } from "./factories.generated";
 
 // The registered factories on a parcel are their own by-PNU document on the parcel edge
-// (`parcel-factories` lane, root ADR-0449), from 한국산업단지공단 전국등록공장현황: each factory in the
-// provider's words (회사명, 단지명, 생산품). The document's shape is the schema registry's (ADR-0336).
+// (`parcel-factories` lane), from 한국산업단지공단 전국등록공장현황: each factory in the
+// provider's words (회사명, 단지명, 생산품). The document's shape is the schema registry's.
 export const FactoriesDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type Factories = z.infer<typeof FactoriesDocumentSchema>["factories"] & {

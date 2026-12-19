@@ -1,8 +1,8 @@
-# Dagster on AWS (root ADR-0616 A1): its cluster, its database and the role it connects as, its always-on
+# Dagster on AWS: its cluster, its database and the role it connects as, its always-on
 # services (the webserver and the daemon, each its own), the roles its run tasks may carry, and the alarms
 # that say one is not running or the disk is filling. Names and sizes are the contract's
 # (config/aws-platform.contract.json: ecs, dagster, database, alarms); the image is the release's Dagster
-# image by digest (root ADR-0620), given at apply time. Collectors move in from A2, one at a time.
+# image by digest, given at apply time. Collectors move in from A2, one at a time.
 
 variable "dagster_image" {
   description = "The release's AWS code-location image by digest, from the commit's verified record (scripts/deploy/aws-release-images.py writes it). The service runs it, and every run task Dagster launches runs it too."
@@ -14,7 +14,7 @@ variable "dagster_image" {
 }
 
 variable "maintenance_image" {
-  description = "The release's maintenance Spark image by digest (root ADR-0632: the stock Spark image with Iceberg's runtime, Dagster Pipes and the procedure program), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no Spark task definition yet."
+  description = "The release's maintenance Spark image by digest (the stock Spark image with Iceberg's runtime, Dagster Pipes and the procedure program), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no Spark task definition yet."
   type        = string
   default     = null
   validation {
@@ -24,7 +24,7 @@ variable "maintenance_image" {
 }
 
 variable "matching_image" {
-  description = "The release's masked-lot training image by digest (root ADR-0662 §5: Splink on DuckDB, Dagster Pipes and the training program), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no matching task definition yet."
+  description = "The release's masked-lot training image by digest (Splink on DuckDB, Dagster Pipes and the training program), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no matching task definition yet."
   type        = string
   default     = null
   validation {
@@ -121,7 +121,7 @@ resource "aws_db_subnet_group" "platform" {
   subnet_ids = [for subnet in aws_subnet.private : subnet.id]
 }
 
-# max_connections is set (root ADR-0630 §5), so the run queue's limit (orchestration/deploy/dagster.yaml) and the
+# max_connections is set, so the run queue's limit (orchestration/deploy/dagster.yaml) and the
 # connections alarm below are numbers of the contract's, not of RDS's memory formula. Static: it takes effect when
 # the instance restarts, which a change of its class does.
 resource "aws_db_parameter_group" "platform" {
@@ -150,8 +150,8 @@ resource "aws_db_instance" "platform" {
   parameter_group_name        = aws_db_parameter_group.platform.name
   vpc_security_group_ids      = [aws_security_group.database.id]
   publicly_accessible         = false
-  # A change here is a reviewed PR whose merge is its moment (root ADR-0627), not the next maintenance window: a
-  # new class restarts the database for minutes, so its PR is merged when no run is in progress (root ADR-0630 §8).
+  # A change here is a reviewed PR whose merge is its moment, not the next maintenance window: a
+  # new class restarts the database for minutes, so its PR is merged when no run is in progress.
   apply_immediately          = true
   multi_az                   = local.database.multi_az
   backup_retention_period    = local.database.backup_retention_days
@@ -172,7 +172,7 @@ resource "aws_db_instance" "platform" {
   }
 }
 
-# A static parameter (max_connections) takes effect at the instance's next restart (root ADR-0630 §5, 2026-12-04
+# A static parameter (max_connections) takes effect at the instance's next restart (2026-12-04
 # note): a change of the group's values reboots the instance in the apply, once RDS says the group waits for it.
 resource "terraform_data" "database_reboot" {
   triggers_replace = aws_db_parameter_group.platform.parameter
@@ -284,7 +284,7 @@ resource "aws_iam_role_policy" "dagster_execution" {
   policy = data.aws_iam_policy_document.dagster_execution.json
 }
 
-# What Dagster does (root ADR-0616 §2-3): launch and watch its run tasks in this cluster, register their task
+# What Dagster does: launch and watch its run tasks in this cluster, register their task
 # definitions, pass them a role under the run path and nothing else, read a failed run's last log lines, and
 # let an operator in by ECS Exec. It reads no job's secret, and no run carries its role.
 resource "aws_iam_role" "dagster" {
@@ -360,7 +360,7 @@ resource "aws_iam_role_policy" "dagster" {
   policy = data.aws_iam_policy_document.dagster.json
 }
 
-# The roles a run task carries (root ADR-0616 §2-3, §2-8), under the contract's run path. The default task
+# The roles a run task carries, under the contract's run path. The default task
 # role has no policy: a run whose lane names no role of its own reaches nothing. Fail closed, so no lane
 # has to remember to narrow its run. A lane's own role lives under the same path (collect.tf).
 resource "aws_iam_role" "run_default" {
@@ -648,7 +648,7 @@ resource "aws_cloudwatch_metric_alarm" "dagster_not_running" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
-# Every always-on service near its task size (root ADR-0574 §5; contract alarms.near_limit): memory above its share
+# Every always-on service near its task size (contract alarms.near_limit): memory above its share
 # for 15 minutes, before the kernel kills the task, and CPU above its share for 15 minutes, before the throttled
 # process falls behind. One alarm a resource over every ECS service of the account, both stacks' and any new one, by a
 # Metrics Insights query grouped by cluster and service (a multi time series alarm: each service is a contributor with
@@ -757,10 +757,10 @@ resource "aws_cloudwatch_metric_alarm" "database_storage_low" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
-# The run queue's limit is computed from max_connections and the measured connections of the service and of a run
-# (root ADR-0630 §4), and the class from the measured memory (§5): these say when a measurement no longer holds,
-# before a run is refused a connection or the database swaps (2026-11-27..12-02 on db.t4g.micro: 61 MiB freeable,
-# 229 MiB swapped, and nothing alarmed).
+# The run queue's limit is computed from max_connections and the measured connections of the service and of a
+# run, and the class from the measured memory (§5): these say when a measurement no longer holds, before a run is
+# refused a connection or the database swaps (2026-11-27..12-02 on db.t4g.micro: 61 MiB freeable, 229 MiB
+# swapped, and nothing alarmed).
 resource "aws_cloudwatch_metric_alarm" "database" {
   for_each = {
     connections = {
@@ -775,7 +775,7 @@ resource "aws_cloudwatch_metric_alarm" "database" {
     }
   }
   alarm_name          = "${local.project}-database-${each.key}"
-  alarm_description   = "The platform database's ${each.value.why} (root ADR-0630 §4-§5)."
+  alarm_description   = "The platform database's ${each.value.why}."
   namespace           = "AWS/RDS"
   metric_name         = each.value.metric
   dimensions          = { DBInstanceIdentifier = aws_db_instance.platform.identifier }

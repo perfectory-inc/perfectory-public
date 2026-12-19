@@ -1,12 +1,11 @@
-//! One vintage's unit prices in `DuckDB` (root ADR-0095, ADR-0182, ADR-0317 §6).
+//! One vintage's unit prices in `DuckDB`.
 //!
-//! It was the Spark join `unit_official_price.py` (retired with the table's move to Lakekeeper, root
-//! ADR-0317 2026-12-10 addendum): the prices as they stood at the vintage
-//! (`silver.building_register_apartment_price`, its versions at or before the vintage, root ADR-0317
-//! §5.3), each (management key, reference date)'s confirmed notice, joined to the exclusive units
-//! as they stood at the vintage (`silver.building_register_exclusive_unit`, the same read: the
-//! contract's current-row rule over the versions at or before the vintage) on a 19-digit PNU
-//! (`compose.sql`). A management key that names two units is refused, over the whole dictionary,
+//! It was the Spark join `unit_official_price.py` (retired with the table's move to Lakekeeper): the
+//! prices as they stood at the vintage (`silver.building_register_apartment_price`, its versions at
+//! or before the vintage), each (management key, reference date)'s confirmed notice, joined to the
+//! exclusive units as they stood at the vintage (`silver.building_register_exclusive_unit`, the same
+//! read: the contract's current-row rule over the versions at or before the vintage) on a 19-digit
+//! PNU (`compose.sql`). A management key that names two units is refused, over the whole dictionary,
 //! before any row is joined. A composition names its inputs
 //! (`price:<n>|exclusive:<n>|vintage:<yyyymm>`, [`BatchPins`]): its rows' `source_snapshot_id`.
 
@@ -18,17 +17,16 @@ use lakehouse_domain::{
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
 
-/// The table each vintage's composition is compared into (root ADR-0317 2026-12-10 addendum).
+/// The table each vintage's composition is compared into.
 pub const TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name;
 /// What a composed unit price is besides its key `(mgm_bldrgst_pk, base_date)`: where it is served
-/// and its value (root ADR-0317 §4). The compare reads these; the load's columns are not content.
+/// and its value. The compare reads these; the load's columns are not content.
 pub const CONTENT: [&str; 5] = ["pnu", "dong_name", "ho_name", "price_won", "sido"];
-/// The prices, appended as each vintage's changed (management key, reference date) keys (root
-/// ADR-0317 §5.3, ADR-0311 2026-12-10).
+/// The prices, appended as each vintage's changed (management key, reference date) keys.
 pub const PRICE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE.table_name;
-/// The exclusive units, appended as each vintage's changed units (root ADR-0318).
+/// The exclusive units, appended as each vintage's changed units.
 pub const EXCLUSIVE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT.table_name;
 const COMPOSE_SQL: &str = include_str!("unit_official_price_stage/compose.sql");

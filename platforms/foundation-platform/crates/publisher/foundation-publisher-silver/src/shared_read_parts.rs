@@ -1,5 +1,5 @@
 //! Each shared read part runs against a recording catalog, once for every job whose edges name it,
-//! with that job's own list of tables (root ADR-0624 A1, W109g; coordinator 2026-12-02).
+//! with that job's own list of tables.
 //!
 //! What real incident does failing this prevent? W109f (2026-11-28): 124 table reads only code
 //! named, through three shared parts: the place-identity inputs (five Silver loads), the 시군구

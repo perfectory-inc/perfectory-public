@@ -1,4 +1,4 @@
-// 감사 기록 (root ADR-0569 §7): every change to the platform, one hash-chained row each, by account, by
+// 감사 기록: every change to the platform, one hash-chained row each, by account, by
 // object and by time; a row opens to what changed, why, how it was applied and the rest of its change.
 // The chain is read only here: it is written by the actions it records, and an export is one of them.
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";

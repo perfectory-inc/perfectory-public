@@ -8,12 +8,12 @@ import { fetchByPnu } from "../src/index";
 import { fnv1a32, forgetPacks, partsKey } from "../src/packs";
 import { subjectOfLane } from "../src/schemas";
 
-// The parcel lane reads parts with the same code as the building lane (root ADR-0160, ADR-0163);
+// The parcel lane reads parts with the same code as the building lane;
 // these hold it to the parcel block: its pack root and its manifest unit, in the index too. The
 // pack bytes are the publisher's golden packs (section-packs.test.ts). PNUs sit in the
 // repository-reserved synthetic namespace.
 
-/// What a client reads: the member decoded, as the edge or the browser does (root ADR-0233: the
+/// What a client reads: the member decoded, as the edge or the browser does (the
 /// Worker hands every client the stored gzip member).
 async function text(response: Response): Promise<string> {
   if (response.headers.get("content-encoding") !== "gzip" || response.body === null) return response.text();
@@ -66,7 +66,7 @@ function manifest(index: string): string {
       schema_version: PACK_POLICY.manifest_section_packs_parted_schema_version,
       format_version: PACK_POLICY.format_version,
       unit_prefix_length: PACK_POLICY.unit_prefix_length,
-      // The parcel document's schema is its subject in the schema registry (root ADR-0336).
+      // The parcel document's schema is its subject in the schema registry.
       document_schema_version: `${subjectOfLane("parcel")?.subject}.v1`,
       sections: PACKS.sections.map((name) => ({
         name,
@@ -83,7 +83,7 @@ function manifest(index: string): string {
   })}\n`;
 }
 
-describe("foundation parcel gateway parts (root ADR-0163, ADR-0160)", () => {
+describe("foundation parcel gateway parts", () => {
   let objects: Map<string, Uint8Array>;
   let documents: { base: Record<string, string> };
   const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined } as unknown as ExecutionContext;

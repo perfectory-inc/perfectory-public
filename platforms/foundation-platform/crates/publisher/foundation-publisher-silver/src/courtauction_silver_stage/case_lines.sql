@@ -1,4 +1,4 @@
--- A 사건 문서 object's lines (courtauction_go_kr.case_document_rows, root ADR-0540 §1, §4): each line's
+-- A 사건 문서 object's lines (courtauction_go_kr.case_document_rows): each line's
 -- case key read back from its request (`case_documents.key_fields`; a line without one refuses the
 -- object, the caller checks `ca_case_lines`), its asked and answered rounds, its answer's `data`
 -- (an object, `{}` for a failed read or any other body) and whether it has one to read rows from.

@@ -17,8 +17,8 @@ pub struct Config {
     pub bind: SocketAddr,
     /// The origin staff open in the browser; the OIDC redirect URI hangs off it.
     pub public_base: Url,
-    /// The Zitadel issuer on the loopback; the server's own calls go here, the browser never does
-    /// (root ADR-0434 §2).
+    /// The Zitadel issuer on the loopback; the server's own calls go here, the browser never
+    /// does.
     pub issuer: Url,
     /// The Zitadel project id; tokens must carry it as audience for Foundation to accept them.
     pub project_id: String,
@@ -34,7 +34,7 @@ pub struct Config {
     pub database_url: Option<String>,
 }
 
-/// Each setting declared once as a clap argument the environment gives (root ADR-0410 R1): clap
+/// Each setting declared once as a clap argument the environment gives: clap
 /// refuses the start without a required one and names it.
 #[derive(Debug, Parser)]
 #[command(name = "dawneer-server", no_binary_name = true)]

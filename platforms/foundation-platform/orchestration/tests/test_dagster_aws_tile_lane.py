@@ -87,7 +87,7 @@ class TheFourAssets(unittest.TestCase):
         self.assertEqual(set(self.graph.get(self.key("release")).parent_keys), {self.key("merged")})
 
     def test_a_change_of_the_prefix_shape_re_materializes_every_prefix(self):
-        """Root ADR-0618 addendum 9: the prefixes' code version is the digest of what a prefix keeps beside its archive
+        """the prefixes' code version is the digest of what a prefix keeps beside its archive
         and of the handoff its step writes, so a release that renames the summary (#2370) runs every prefix again by
         itself; the code location's image holds both files, or the digest would not move."""
         partitions = self.graph.get(self.key("partitions"))
@@ -136,7 +136,7 @@ class TheFourAssets(unittest.TestCase):
 
 
 class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
-    """Root ADR-0618 2026-12-09 addendum 5: the vendor's short pairs on the tile derivatives bucket, scoped to the unit's
+    """the vendor's short pairs on the tile derivatives bucket, scoped to the unit's
     releases and cache; the gateways' addresses from their contract; the lane actor from this contract. No slot."""
 
     CREDENTIALS = {"account_id": "acct", "bucket": "foundation-platform-lakehouse-prod",
@@ -169,7 +169,7 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
                                      [f"{self.collect_lane.TILE_RELEASE_ROOT}/{unit}-", f"tiles/{unit}/"])
                     # The gateway's lane token for a unit the gateway takes edits of (map_edit_gateway.units), minted
                     # by OpenTofu (collect.minted_source_secrets): nothing a person places. A unit nobody edits (the
-                    # regulation zones, root ADR-0373) holds none, so its release records no fold.
+                    # regulation zones) holds none, so its release records no fold.
                     self.assertEqual(lane["secrets"], [self.collect_lane.MAP_EDIT_WRITE_TOKEN] if unit in edited else [])
                     self.assertIn(self.collect_lane.MAP_EDIT_WRITE_TOKEN, CONTRACT["collect"]["minted_source_secrets"])
 

@@ -1,4 +1,4 @@
-//! The `silver_load_rows` check on a pass (root ADR-0631): the table's one commit must add the rows
+//! The `silver_load_rows` check on a pass: the table's one commit must add the rows
 //! its units staged.
 
 use foundation_publisher_silver::silver_changes::ResultChecks;

@@ -8,7 +8,7 @@ pub struct OutboundHttpError {
     class: OutboundFailureClass,
 }
 
-/// Whose side a failure is on (root ADR-0363).
+/// Whose side a failure is on.
 ///
 /// In the resilience executors' vocabulary: what they stop retrying (exhausted retryable,
 /// `ProviderUnavailable`) and what no retry or release can clear because the provider wants the

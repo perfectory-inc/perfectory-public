@@ -1,5 +1,5 @@
 """The data-quality job reports each rule as a Dagster asset check and does not scan a table it already
-counted (scripts/ops/data-quality-check.py, root ADR-0609 §2).
+counted (scripts/ops/data-quality-check.py).
 
 Each allowed-values result records the table's snapshot and a fingerprint of its rules; Dagster keeps
 every evaluation. An unchanged table is not counted again, a recorded failure still fails the run, and a

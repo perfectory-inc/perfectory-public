@@ -1,4 +1,4 @@
-//! A JSON lines entry stages the rows its lane's retired stage built (root ADR-0654).
+//! A JSON lines entry stages the rows its lane's retired stage built.
 //!
 //! `fixtures/industrial_complex_notice.jsonl` is a synthetic object (notice numbers `99…`, complex
 //! codes `99…`, 2099 dates) with the cases the Spark job's own test held and the values a provider
@@ -225,7 +225,7 @@ fn the_notice_entry_stages_the_rows_the_spark_job_built() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// Root ADR-0631: a later object of a pass is compared with the rows an earlier one added, as a
+/// A later object of a pass is compared with the rows an earlier one added, as a
 /// commit per object would have shown them; the load's own columns are no change.
 #[test]
 fn an_object_after_another_in_one_pass_is_compared_with_its_rows() -> anyhow::Result<()> {

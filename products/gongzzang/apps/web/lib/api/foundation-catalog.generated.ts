@@ -340,11 +340,11 @@ export interface components {
              * @description Parcel that owns this building.
              */
             parcel_id: string;
-            /** @description Source building purpose code. `null` when the register stated nothing (ADR-0076 §1). */
+            /** @description Source building purpose code. `null` when the register stated nothing. */
             purpose_code?: string | null;
             /**
              * @description Natural key: the title-register record (관리대장 PK) this building was loaded from —
-             *     the name a person calls the building by (ADR-0076 §2).
+             *     the name a person calls the building by.
              */
             register_pk: string;
             /**
@@ -549,7 +549,7 @@ export interface components {
             page: number;
             /**
              * @description Every 시도 at least one live complex is in, ascending by code, whatever this request's
-             *     filters: the 시도 filter's options, from the 법정동 code table through the load (root ADR-0426).
+             *     filters: the 시도 filter's options, from the 법정동 code table through the load.
              */
             sido_facet: components["schemas"]["IndustrialComplexSidoFacetEntry"][];
             /**
@@ -639,7 +639,7 @@ export interface components {
              * Format: uuid
              * @description The complex's one id: the `UUIDv5` derived from its official code, the same value `complex`
              *     vector tiles publish as their feature id and Gold artifact keys are computed from
-             *     (root ADR-0250).
+             *    .
              */
             id: string;
             /** @description Industry types the complex set out to attract, in the source's own words. */
@@ -667,7 +667,7 @@ export interface components {
              * @description primary legal-dong code shared by parcels that belong to the complex.
              *
              *     `null` for every complex sourced from the Gold catalog: that projection resolves addresses
-             *     to sigungu granularity at best, so no legal-dong code exists to publish (root ADR-0040).
+             *     to sigungu granularity at best, so no legal-dong code exists to publish.
              */
             primary_bjdong_code?: string | null;
             /** @description Province-level administrative code, when one was sourced. */
@@ -683,7 +683,7 @@ export interface components {
              *     this contract does not recognize, `null` means it stated none.
              *
              *     Deprecated: it merges the source's `준비중` and `보상중` into `planned` and calls `조성완료`
-             *     `operating`. Read `development_stage` (root ADR-0121); this field goes once consumers move.
+             *     `operating`. Read `development_stage`; this field goes once consumers move.
              */
             status?: string | null;
             /**
@@ -756,7 +756,7 @@ export interface components {
          * @description Manufacturer read response that deliberately omits sensitive business identifiers.
          *
          *     No route returns this today: the complex-scoped manufacturer list was deleted rather than
-         *     migrated to the membership table, because nothing called it (ADR-0021). The shape is kept
+         *     migrated to the membership table, because nothing called it. The shape is kept
          *     because its field list *is* a decision — `business_registration_number` is on the domain type
          *     and deliberately absent here — and that decision would be silently lost if the type went with
          *     the route. A future manufacturer read starts from this shape rather than re-deciding it.
@@ -784,7 +784,7 @@ export interface components {
         };
         /**
          * @description An administrator's polygon edit, shown to customers before the next bake folds it into the
-         *     tiles (root ADR-0112).
+         *     tiles.
          */
         MapEditRequest: {
             /** @description The feature id the unit's tiles carry, e.g. a `complex_id`. */
@@ -813,7 +813,7 @@ export interface components {
             /** @description The publication unit the edit belongs to. */
             unit: string;
         };
-        /** @description One parcel's newest cadastral characteristics (root ADR-0087). */
+        /** @description One parcel's newest cadastral characteristics. */
         ParcelCharacteristicResponse: {
             /**
              * Format: double
@@ -891,7 +891,7 @@ export interface components {
             closure_kind?: string | null;
             /** @description Provider closure kind code, unchanged. */
             closure_kind_code?: string | null;
-            /** @description Building dong designation; empty when the provider row leaves it blank (root ADR-0093). */
+            /** @description Building dong designation; empty when the provider row leaves it blank. */
             dong_name?: string;
             /** @description Floor designation; empty when the provider row leaves it blank. */
             floor_name?: string;
@@ -905,7 +905,7 @@ export interface components {
             room_name?: string;
         };
         /**
-         * @description One parcel's newest official land price assessment (root ADR-0085).
+         * @description One parcel's newest official land price assessment.
          *
          *     Foundation carries the source's integers verbatim; formatting money and interpreting the
          *     announcement date are the consumer's decisions.
@@ -933,7 +933,7 @@ export interface components {
          * @description Canonical parcel response.
          *
          *     Carries no industrial complex. Membership is a dated fact between two entities rather than a
-         *     property of the parcel (ADR-0019), and most parcels belong to no complex at all.
+         *     property of the parcel, and most parcels belong to no complex at all.
          */
         ParcelResponse: {
             /**
@@ -941,7 +941,7 @@ export interface components {
              * @description Official parcel area in square meters.
              *
              *     Absent until a source carrying the cadastral area is collected. Not derived from the
-             *     boundary polygon: a measured area is a different fact (root ADR-0020).
+             *     boundary polygon: a measured area is a different fact.
              */
             area_m2?: number | null;
             /**
@@ -953,7 +953,7 @@ export interface components {
              * @description Parcel kind. Wire values: `factory`, `support`, `public`, `river`, `other`.
              *
              *     Absent until a person decides one. The vocabulary describes land use inside an
-             *     industrial complex and most parcels belong to none (root ADR-0070).
+             *     industrial complex and most parcels belong to none.
              */
             kind?: string | null;
             /** @description Parcel Number Unit identifier. */
@@ -989,7 +989,7 @@ export interface components {
             land_category?: string | null;
             /** @description Transfer date exactly as the provider wrote it. */
             moved_at?: string | null;
-            /** @description 토지이력순번 — disambiguates events sharing one `history_seq` (root ADR-0090). */
+            /** @description 토지이력순번 — disambiguates events sharing one `history_seq`. */
             parcel_history_seq: string;
             /** @description Provider transfer reason, unchanged. */
             reason?: string | null;
@@ -997,7 +997,7 @@ export interface components {
             reason_code?: string | null;
         };
         /**
-         * @description One land-use zoning verdict on a parcel (root ADR-0083).
+         * @description One land-use zoning verdict on a parcel.
          *
          *     Foundation carries the LMIS code and its resolved anchor; translating the anchor into a
          *     product vocabulary is the consumer's decision.
@@ -1092,9 +1092,9 @@ export interface components {
         UnitResponse: {
             /**
              * Format: uuid
-             * @description Building this unit hangs in (ADR-0074). `null` when the register's own link was
+             * @description Building this unit hangs in. `null` when the register's own link was
              *     unresolved or the building is absent from the catalog — hiding it would claim every
-             *     unit is linked, which is not what was measured (ADR-0076 §4).
+             *     unit is linked, which is not what was measured.
              */
             building_id?: string | null;
             /** @description 건물명 (normalized building name, may be empty). */
@@ -1266,7 +1266,7 @@ export interface components {
             martin_source_id: string;
             /**
              * Format: int64
-             * @description The cumulative patch archive over this base the tile URL names as `p<N>` (root ADR-0650);
+             * @description The cumulative patch archive over this base the tile URL names as `p<N>`;
              *     `null` serves the base alone.
              */
             patch_generation?: number | null;
@@ -1305,7 +1305,7 @@ export interface operations {
                 sido_code?: string;
                 /**
                  * @deprecated
-                 * @description Deprecated (root ADR-0121): comma-separated development lifecycle filter: planned, developing, operating, changed, abolished, unknown. Use development_stage.
+                 * @description Deprecated: comma-separated development lifecycle filter: planned, developing, operating, changed, abolished, unknown. Use development_stage.
                  */
                 status?: string;
                 /** @description Comma-separated development stage filter: site_completed (조성완료), site_in_progress (조성중), preparing (준비중), compensating (보상중) */

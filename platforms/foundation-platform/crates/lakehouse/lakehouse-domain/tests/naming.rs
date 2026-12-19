@@ -1,9 +1,9 @@
-//! G2 (root ADR-0626 §7): every table name the contracts declare follows the naming registry, or is
+//! G2: every table name the contracts declare follows the naming registry, or is
 //! still on its rename work list, and the work list holds only what is left to do.
 //!
 //! What failing this prevents: production held four smoke tables in its catalog namespaces, and the
 //! plainly named Gold tables (`gold.parcel_energy` and five more) were frozen while their `_versions`
-//! twins were the live producers, so a reader picked the dead table by its name (root ADR-0626 F7, F10).
+//! twins were the live producers, so a reader picked the dead table by its name (F10).
 //! A new table outside the rules fails here the day its contract is written; an old name stays only
 //! while the work list holds it, and the switch PR that renames it must delete its entry.
 

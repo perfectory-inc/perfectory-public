@@ -1,4 +1,4 @@
-//! A declared rebuild that never leaves readers an empty table (root ADR-0124, 2026-12-10 addendum 3
+//! A declared rebuild that never leaves readers an empty table (2026-12-10 addendum 3
 //! and 2026-12-15 addendum 5): Iceberg's write-audit-publish on a branch of the same table.
 //!
 //! - The reconciler starts the rebuild ([`IcebergRestCatalog::start_rebuild`]): one commit on branch
@@ -172,8 +172,7 @@ fn stale_copies(metadata: &IcebergTableMetadata, head: i64) -> Vec<String> {
 /// Of `properties`, the durable copies that name no commit of `commits`.
 ///
 /// `commits` is a rebuilt lineage, each commit's snapshot and batch token. The copies are a batch record's (`foundation.ingest-batch-objects.<snapshot
-/// or token>`, root ADR-0332, ADR-0631) and an edition's (`foundation.edition.<edition>` naming its
-/// snapshot, root ADR-0328). The committer's view of a rebuild's branch drops the same ones.
+/// or token>`) and an edition's (`foundation.edition.<edition>` naming its snapshot). The committer's view of a rebuild's branch drops the same ones.
 #[must_use]
 pub fn stale_durable_copies<'a, 'b>(
     commits: impl IntoIterator<Item = (i64, Option<&'a str>)>,

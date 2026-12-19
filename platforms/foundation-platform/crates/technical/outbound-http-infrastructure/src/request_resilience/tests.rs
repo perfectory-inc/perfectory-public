@@ -380,7 +380,7 @@ async fn execute_retryable_exhausts_attempts_then_breaker_opens(
         error.to_string(),
         "test provider request failed after 2 attempts: boom"
     );
-    // Root ADR-0363: a provider that never served is the provider's side, not the release's.
+    // A provider that never served is the provider's side, not the release's.
     assert_eq!(error.class(), &OutboundFailureClass::ProviderUnavailable);
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 
@@ -582,7 +582,7 @@ async fn execute_single_never_retries_transient_failures() -> Result<(), Box<dyn
 async fn execute_single_keeps_an_account_refusal_and_its_reason(
 ) -> Result<(), Box<dyn std::error::Error>> {
     // 2026-10-30: VWorld answered the login with result=useChk (new terms to accept). That is the
-    // account owner's to clear, not a release's and not a retry's (root ADR-0363).
+    // account owner's to clear, not a release's and not a retry's.
     let policy = fast_policy(3);
     let audit = ResilienceAudit::new("test provider");
     let ctx = ResilienceCtx {
@@ -849,7 +849,7 @@ fn data_go_kr_const_policy_is_valid_and_preserves_legacy_defaults(
     DATA_GO_KR.validate()?;
 
     // Golden: legacy DataGoKrRequestPolicy defaults (3 / 30s / 250ms); the cap is a run of lost
-    // answers' (root ADR-0629, addendum 2026-12-02).
+    // answers'.
     assert_eq!(DATA_GO_KR.max_attempts, 3);
     assert_eq!(DATA_GO_KR.total_timeout, Some(Duration::from_secs(30)));
     assert_eq!(DATA_GO_KR.initial_backoff, Duration::from_millis(250));

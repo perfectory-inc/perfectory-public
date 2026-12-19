@@ -4,11 +4,10 @@ import { PnuSchema } from "./building-edge";
 import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transaction.generated";
 
 // A parcel's 국토교통부 실거래 are their own by-PNU document on the parcel edge (`parcel-real-transaction`
-// lane, root ADR-0350, ADR-0371): the parcel's own deals and, for a 공장용지·창고용지 parcel, the newest
-// 공장창고 deals of its 법정동. Amounts are the provider's 만원; a masked lot's deal carries its tier
-// (linked or a listed candidate) and the accuracy its band measured, which the panel shows (root
-// ADR-0662). The document's shape is the schema
-// registry's (root ADR-0336), narrowed to what the panel reads; this file only extends it.
+// lane): the parcel's own deals and, for a 공장용지·창고용지 parcel, the newest 공장창고 deals of its 법정동.
+// Amounts are the provider's 만원; a masked lot's deal carries its tier (linked or a listed
+// candidate) and the accuracy its band measured, which the panel shows. The document's shape is
+// the schema registry's, narrowed to what the panel reads; this file only extends it.
 export const RealTransactionDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type RealTransaction = z.infer<typeof RealTransactionDocumentSchema>["real_transaction"] & {
@@ -39,10 +38,10 @@ export async function fetchRealTransaction(
   };
 }
 
-/** A scored masked lot's tier: its parcel (or bundle) is linked, or this parcel is one candidate (root ADR-0662). */
+/** A scored masked lot's tier: its parcel (or bundle) is linked, or this parcel is one candidate. */
 export const LINKED_TIER = "linked";
 export const CANDIDATE_TIER = "candidate";
-/** A scored deal whose band's two truths disagree: it carries no accuracy (root ADR-0662 addendum). */
+/** A scored deal whose band's two truths disagree: it carries no accuracy. */
 export const UNMEASURED = "unmeasured";
 
 /** The measured accuracy as a whole percent (0.9957 → 100, 0.4571 → 46), or null when the deal carries none. */
@@ -57,12 +56,12 @@ export function lotOfPnu(pnu: string): string {
   return `${pnu[10] === "2" ? "산 " : ""}${main}${sub > 0 ? `-${sub}` : ""}`;
 }
 
-/** Whether the deal reached its parcel by inference, not by the lot the provider wrote (root ADR-0351). */
+/** Whether the deal reached its parcel by inference, not by the lot the provider wrote. */
 export function isInferred(grade: string | null | undefined): boolean {
   return grade?.startsWith("inferred_") ?? false;
 }
 
-/** A deal of a share of the land (the provider's 지분구분 `지분`): its area is the share's (root ADR-0351 §1). */
+/** A deal of a share of the land (the provider's 지분구분 `지분`): its area is the share's. */
 export function isShareDeal(deal: Deal): boolean {
   return deal.share_dealing_type === "지분";
 }
@@ -81,7 +80,7 @@ export function formatManwon(value: number): string {
 
 /**
  * The datasets whose history the lane does not hold whole yet, grouped by the month each is held
- * from, oldest month first; `null` for those it holds no month of yet (root ADR-0479). A dataset the
+ * from, oldest month first; `null` for those it holds no month of yet. A dataset the
  * document leaves out is whole, and the screen says nothing about it.
  */
 export function coverageGroups(

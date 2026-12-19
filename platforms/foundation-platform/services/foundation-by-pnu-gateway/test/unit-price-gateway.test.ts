@@ -5,15 +5,15 @@ import connectionContract from "../../../config/r2-connections.contract.json";
 import { subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
 
-// A pack-only lane of the contract's `by_pnu_lanes` (root ADR-0190): it never had objects, so a
+// A pack-only lane of the contract's `by_pnu_lanes`: it never had objects, so a
 // manifest without section packs is an outage and an object at the base key is never read, whatever
 // the serving binding says. PNUs and snapshot ids sit in the repository-reserved synthetic
 // namespaces (`scripts/guard/public-fixture-safety.py`).
 const PNU = "9999900000100000000";
 const GATEWAY = connectionContract.by_pnu_lanes["unit-price"];
-// The lane's document schema is its subject in the schema registry (root ADR-0336).
+// The lane's document schema is its subject in the schema registry.
 const DOCUMENT_SCHEMA = `${subjectOfLane("unit-price")?.subject}.v1`;
-// Root ADR-0204: a unit price document is one building of one PNU, requested as <pnu>/<building id>.
+// A unit price document is one building of one PNU, requested as <pnu>/<building id>.
 const BUILDING = "00000000-0000-0000-0000-00000000000b";
 const URL_OF_PNU = `https://unit-prices.example.test${GATEWAY.request_path.prefix}${PNU}/${BUILDING}`;
 
@@ -62,7 +62,7 @@ describe("foundation unit price gateway (pack-only)", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("takes a request only as <pnu>/<building id> of the contract's suffix pattern (root ADR-0204)", async () => {
+  it("takes a request only as <pnu>/<building id> of the contract's suffix pattern", async () => {
     runtime = await start();
     const prefix = `https://unit-prices.example.test${GATEWAY.request_path.prefix}`;
     for (const path of [PNU, `${PNU}/`, `${PNU}/not-a-building`, `${PNU}/${BUILDING}/x`, `${PNU}${BUILDING}`, `x/${BUILDING}`]) {

@@ -1,5 +1,5 @@
 # A Python job writes no current-row selector of its own: it takes the contract's
-# `platform_contracts.current_row_predicate(contract)` (root ADR-0291 §5, ADR-0379).
+# `platform_contracts.current_row_predicate(contract)`.
 #
 # Prevents: the Rust contract artifact owns the current-row predicate; a job that writes
 # `valid_to_utc IS NULL` itself keeps reading the old rule after the contract changes it.

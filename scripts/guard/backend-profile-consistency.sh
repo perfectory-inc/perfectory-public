@@ -77,7 +77,7 @@ fi
 # low-level builders private to their module's policy implementation and require callers to use
 # the `live_write_...` wrappers instead.
 # The adapter lives in the collection lane, and the executable and the other publisher crates call
-# it too (root ADR-0200), so the scan covers every one of them.
+# it too, so the scan covers every one of them.
 bronze_source_dirs=(
   "platforms/foundation-platform/services/foundation-outbox-publisher/src"
   "platforms/foundation-platform/crates/publisher"

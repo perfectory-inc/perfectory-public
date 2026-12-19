@@ -1,5 +1,5 @@
-//! `run-gold-versions`: a Gold of appended row versions as one AWS lane command (root ADR-0635
-//! addendum, B5 of the Basin move).
+//! `run-gold-versions`: a Gold of appended row versions as one AWS lane command (B5 of the
+//! Basin move).
 //!
 //! The host ran each as `gold-versions-build.sh <lane>`: the lane's `build-*-versions` command
 //! with its summary file, then the outcome line from that summary. Here the lane's contract names
@@ -53,7 +53,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
 }
 
 /// The summary with the lane's `findings` (orchestration/foundation_dagster/findings.py): the base pins
-/// its inputs no longer held (`lost_base_pins`, root ADR-0624 addendum 2026-12-10), none from a
+/// its inputs no longer held (`lost_base_pins`), none from a
 /// build that reads no base side. The shared check `base_pins_held` judges them, so a lost pin is
 /// the lane's incident and not only a line of its summary.
 fn with_findings(mut summary: Value) -> Value {
@@ -86,7 +86,7 @@ fn outcome_word(summary: &Value) -> anyhow::Result<&'static str> {
     {
         "committed" => Ok("changed"),
         "unchanged" => Ok("unchanged"),
-        // An input's current table is not built yet (root ADR-0656 §8): Dagster shows it as a hold.
+        // An input's current table is not built yet: Dagster shows it as a hold.
         "held" => Ok("held"),
         other => {
             anyhow::bail!(

@@ -1,4 +1,4 @@
-//! The file data stage reads, keys, links and compares as the Spark job did (root ADR-0401 §3–4).
+//! The file data stage reads, keys, links and compares as the Spark job did.
 //!
 //! The cases are the ones the Spark job's own tests held (`test_data_go_kr_file_data.py`, removed
 //! with the job), on local tables. Synthetic codes under 99999 only.
@@ -441,7 +441,7 @@ fn every_file_loads_the_table_the_contract_names() -> anyhow::Result<()> {
     Ok(())
 }
 
-// --- a file whose table keeps the provider's columns typed, in editions (root ADR-0654) -----------
+// --- a file whose table keeps the provider's columns typed, in editions -----------
 
 /// The registered factories' file: the one file of its own lane, its columns made by its SQL.
 fn factory() -> anyhow::Result<FileEntry> {
@@ -633,7 +633,7 @@ fn an_edition_of_a_table_of_editions_is_appended_whole_and_a_follow_reads_it_who
     Ok(())
 }
 
-// --- a Bronze file of another source contract: the official PNU change record (root ADR-0654) -----
+// --- a Bronze file of another source contract: the official PNU change record -----
 
 /// The official record's fixture as a zip of its one member; its path and its bytes' SHA-256.
 fn history_zip(

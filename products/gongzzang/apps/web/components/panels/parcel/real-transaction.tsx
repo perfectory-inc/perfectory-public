@@ -85,7 +85,7 @@ export function ParcelRealTransactionsCard({ data }: { data: RealTransaction }) 
   );
 }
 
-/** From when each category not held whole yet is held: "<categories> YYYY-MM 이후" (root ADR-0479). */
+/** From when each category not held whole yet is held: "<categories> YYYY-MM 이후". */
 function CoverageNote({ t, data }: { t: T; data: RealTransaction }) {
   const groups = coverageGroups(data);
   if (groups.length === 0) return null;
@@ -143,7 +143,7 @@ export function ParcelComparablesCard({ data }: { data: RealTransaction }) {
 /**
  * A scored masked lot says its tier and the accuracy its band measured: 추정 · 정확도 N% when linked,
  * 후보 · 정확도 N% when this parcel is one of its candidates, 후보 · 정확도 미측정 when its band is
- * unmeasured (root ADR-0662); any other inferred link says 추정 (root ADR-0351).
+ * unmeasured; any other inferred link says 추정.
  */
 function inferredBadge(t: T, deal: Deal | Comparable): string | null {
   const percent = accuracyPercent(deal.place_accuracy);

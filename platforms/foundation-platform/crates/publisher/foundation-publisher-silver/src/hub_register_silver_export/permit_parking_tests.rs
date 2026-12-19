@@ -35,7 +35,7 @@ fn a_permit_parking_row_keeps_its_key_and_spaces_by_kind() -> anyhow::Result<()>
     assert_eq!(report["pnu_ok"], 2);
     let rows = report["decoded_rows"].as_array().context("expected rows")?;
     assert_eq!(rows[0]["mgmt_key"], "9900000000001");
-    // HUB 대지구분 1 (산) is the standard PNU digit 2 (FP-ADR-0023).
+    // HUB 대지구분 1 (산) is the standard PNU digit 2.
     assert_eq!(rows[0]["pnu"], "9999900101200120003");
     assert_eq!(rows[0]["indoor_self_parking_count"], "2");
     assert_eq!(rows[0]["indoor_self_parking_area_m2"], "25");

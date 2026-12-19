@@ -20,7 +20,7 @@
 //! the standing of the boundary, and its allowed values are `official`, `derived`, `corrected`,
 //! and `draft`.
 //!
-//! The CRS is checked rather than assumed. The rows declare `geometry_srid = 5186` (root ADR-0042),
+//! The CRS is checked rather than assumed. The rows declare `geometry_srid = 5186`,
 //! so a `.prj` that stops saying Korea 2000 Central Belt 2010 has to stop the run: relabelling a
 //! different projection as 5186 produces coordinates nothing downstream can detect as wrong.
 

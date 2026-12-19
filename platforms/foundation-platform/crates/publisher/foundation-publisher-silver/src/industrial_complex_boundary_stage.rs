@@ -1,11 +1,10 @@
 //! One industrial-complex boundary file's rows of `silver.industrial_complex_boundary`.
 //!
-//! Built in `DuckDB` inside the publisher (root ADR-0240), for the AWS lane `complex_boundary_release`
-//! (root ADR-0618 addendum 6). It was the Spark job `industrial_complex_boundaries_handoff_to_silver.py`: the export's
-//! rows (`complex_id` and `sido_code` left null) joined by `official_complex_code` to the current rows
-//! of `silver.industrial_complex`, which give both. The join's drops are counted, not hidden: a boundary
-//! whose code names no complex (`orphans`), and one whose complex states no 시도 (`without_sido`): the
-//! 시도 is a required column. A file that draws one complex twice is refused.
+//! Built in `DuckDB` inside the publisher, for the AWS lane `complex_boundary_release`. It was the Spark job
+//! `industrial_complex_boundaries_handoff_to_silver.py`: the export's rows (`complex_id` and `sido_code` left null)
+//! joined by `official_complex_code` to the current rows of `silver.industrial_complex`, which give both. The join's
+//! drops are counted, not hidden: a boundary whose code names no complex (`orphans`), and one whose complex states no
+//! 시도 (`without_sido`): the 시도 is a required column. A file that draws one complex twice is refused.
 
 use std::path::Path;
 

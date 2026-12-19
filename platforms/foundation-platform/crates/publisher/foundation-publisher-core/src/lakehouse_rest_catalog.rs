@@ -1,5 +1,5 @@
 //! The lakehouse's Iceberg REST catalog as iceberg-rust opens it from its own properties, writing
-//! through `OpenDAL` (root ADR-0624), and the catalog's own authentication session for the calls
+//! through `OpenDAL`, and the catalog's own authentication session for the calls
 //! iceberg-rust has no public API for.
 
 use std::{

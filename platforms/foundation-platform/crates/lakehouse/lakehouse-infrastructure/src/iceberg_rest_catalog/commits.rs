@@ -2,7 +2,7 @@
 //! `POST .../tables/{table}`, for what iceberg-rust has no public action for: its newest release
 //! (0.11.0, and its main on 2026-12-10) keeps `TableCommit` and `TransactionAction` crate-private,
 //! has no action that sets a reference, and adds a column only at a schema's end. The one place
-//! such a commit is made (root ADR-0124, second 2026-12-10 addendum).
+//! such a commit is made (second 2026-12-10 addendum).
 
 use std::collections::BTreeMap;
 
@@ -77,12 +77,12 @@ impl Reshape {
 
 impl IcebergRestCatalog {
     /// Publishes branch `branch` of `table_name` as `main` in one catalog commit and removes the
-    /// branch (root ADR-0183): readers see every batch the branch staged at once, or none.
+    /// branch: readers see every batch the branch staged at once, or none.
     ///
     /// The same commit copies every edition the published lineage records
-    /// (`foundation.edition` in a snapshot summary, root ADR-0317) into a table property
-    /// `foundation.edition.<edition>` the table does not hold yet (ADR-0328): summaries expire
-    /// after 30 days (root ADR-0237), and an edition with no changed key has no row that says so.
+    /// (`foundation.edition` in a snapshot summary) into a table property
+    /// `foundation.edition.<edition>` the table does not hold yet: summaries expire
+    /// after 30 days, and an edition with no changed key has no row that says so.
     ///
     /// Only a fast-forward is published: `main` must still be a snapshot in the branch's lineage,
     /// so nothing committed to `main` since the branch was made is lost. The commit asserts both
@@ -151,7 +151,7 @@ impl IcebergRestCatalog {
     }
 
     /// Removes branch `branch` of `table_name` when it cannot be published any more because
-    /// `main` moved off its lineage (root ADR-0183), so the next load stages from the current
+    /// `main` moved off its lineage, so the next load stages from the current
     /// `main`. Returns whether it removed one. A branch `main` is still in the lineage of is kept:
     /// a resumed load continues on it.
     ///
@@ -295,7 +295,7 @@ impl IcebergRestCatalog {
     /// `add-schema` and `set-current-schema` -1 under `assert-current-schema-id` (Iceberg REST spec,
     /// `open-api/rest-catalog-open-api.yaml`). iceberg-rust's newest release (0.11.0, and its main on
     /// 2026-12-10) adds a column only at a schema's end and keeps a positioned commit crate-private,
-    /// so a column the contract places between two (root ADR-0124, second 2026-12-10 addendum) is
+    /// so a column the contract places between two (second 2026-12-10 addendum) is
     /// committed here, the one REST path this repository keeps for what iceberg-rust lacks.
     ///
     /// # Errors

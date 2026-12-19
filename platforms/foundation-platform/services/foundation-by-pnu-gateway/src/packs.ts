@@ -1,8 +1,8 @@
 import { cacheOrigin, lanePacks, OWN, packPolicy, type ServedLane } from "./lane";
 import { recordsReadableDocuments } from "./schemas";
 
-/// Section packs (root ADR-0147, ADR-0151): one R2 object per (section, legal dong), head + index +
-/// body, or one per part of a large dong (ADR-0163). Each lane has one section, `documents`, whose
+/// Section packs: one R2 object per (section, legal dong), head + index +
+/// body, or one per part of a large dong. Each lane has one section, `documents`, whose
 /// entry for a PNU is its served document as one gzip member; the Worker answers with that member as it is
 /// (`Content-Encoding: gzip`), without decompressing or parsing it. The byte layout and the
 /// resolution order are the publisher's (`foundation-publisher-by-pnu/src/by_pnu_pack.rs`,
@@ -15,11 +15,11 @@ const PNU_BYTES = 19;
 const ENTRY_TAIL_BYTES = 9;
 const STATE_DOCUMENT = 1;
 const STATE_TOMBSTONE = 2;
-/// The read path's bounds (root ADR-0147 Revision, ADR-0233): how much an
+/// The read path's bounds (root ADR-0147 Revision): how much an
 /// isolate keeps, and how R2 is retried.
 const readPolicy = packPolicy.read_path;
 const magic = new TextEncoder().encode(packPolicy.magic);
-/// Parts (root ADR-0163): a large dong is cut into packs of `{dong}-{part}` by `fnv1a32`, and its
+/// Parts: a large dong is cut into packs of `{dong}-{part}` by `fnv1a32`, and its
 /// part count is read from the section generation's one parts index.
 const partsPolicy = packPolicy.parts;
 const partedUnitPattern = new RegExp(`^(?:${partsPolicy.unit_pattern})$`);
@@ -52,11 +52,11 @@ export interface PackPlan {
   patches: readonly PackPatch[];
   unitLength: number;
   fingerprint: string;
-  /// The lane the packs are of: their root and the unit their parts indexes name (root ADR-0193 §4).
+  /// The lane the packs are of: their root and the unit their parts indexes name.
   lane: ServedLane;
-  /// Whether pack heads come from and go to the colo's edge cache (root ADR-0154 2026-12-12
-  /// addendum): every published state, never a cut-over preview, whose gate measures first reads
-  /// from R2 (`cold_reads_not_from_r2_max_share`) and whose generation is not yet published.
+  /// Whether pack heads come from and go to the colo's edge cache: every published state, never
+  /// a cut-over preview, whose gate measures first reads from R2
+  /// (`cold_reads_not_from_r2_max_share`) and whose generation is not yet published.
   edgeHeads: boolean;
 }
 
@@ -68,7 +68,7 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-/// The conventional key of a section generation's parts index (root ADR-0163):
+/// The conventional key of a section generation's parts index:
 /// `{root}/{section}/g{n}/parts.json`.
 export function partsKey(section: Pick<PackSection, "name" | "generation">, root = OWN.packRoot): string {
   return `${root}/${section.name}/g${section.generation}/${partsPolicy.index_file_name}`;
@@ -86,7 +86,7 @@ function parseParts(raw: unknown, section: Pick<PackSection, "name" | "generatio
 }
 
 /// Reads a manifest's `section_packs` block; `null` when it is not one this Worker can trust,
-/// which the caller answers as an outage. Version 3 names no parts; version 4 (root ADR-0163) is
+/// which the caller answers as an outage. Version 3 names no parts; version 4 is
 /// the block whose sections name a parts index, and one that names none is not a version 4 block.
 export function parseSectionPacks(raw: unknown, patchCeiling: number, lane: ServedLane = OWN): PackPlan | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -98,7 +98,7 @@ export function parseSectionPacks(raw: unknown, patchCeiling: number, lane: Serv
   ) {
     return null;
   }
-  // Root ADR-0336: a registered subject's documents are read by subject and major, whatever revision.
+  // A registered subject's documents are read by subject and major, whatever revision.
   if (!recordsReadableDocuments(lane.name, block)) return null;
   const unitLength = block.unit_prefix_length;
   if (!isPositive(unitLength) || unitLength > 19) return null;
@@ -151,7 +151,7 @@ export function parseSectionPacks(raw: unknown, patchCeiling: number, lane: Serv
 /// first reads from R2 instead of from edge copies an earlier probe left (2026-10-07: 9,952 of
 /// 10,000 cold reads of gate (b) were such copies; contract `cold_reads_not_from_r2_max_share`).
 /// A preview has no manifest block to name a parts index, so each section reads the one at the
-/// generation's conventional key, and a generation without one is unparted (root ADR-0163).
+/// generation's conventional key, and a generation without one is unparted.
 export function previewPlan(
   generation: number,
   version: string | null,
@@ -178,18 +178,18 @@ export function previewPlan(
 export interface PackHead {
   index: Uint8Array;
   entryCount: number;
-  /// Bytes of every key: 19 (a PNU) in format 1, the header's `key_length` in format 2 (root ADR-0204).
+  /// Bytes of every key: 19 (a PNU) in format 1, the header's `key_length` in format 2.
   keyLength: number;
   bodyStart: number;
   bodyLength: number;
   /// The pack's R2 `etag`, unquoted: what every later read of the same key must return.
   etag: string;
-  /// The header's pages table (root ADR-0325): each paged key's page member lengths, the first
+  /// The header's pages table: each paged key's page member lengths, the first
   /// the entry's own. Empty for a pack whose every document is whole.
   pages: ReadonlyMap<string, readonly number[]>;
 }
 
-/// What one pack read leaves behind: its head (root ADR-0233: every pack is read by head, then
+/// What one pack read leaves behind: its head (every pack is read by head, then
 /// the one document by range, whatever its size).
 export interface PackCopy {
   head: PackHead;
@@ -207,7 +207,7 @@ export class ReadTrace {
   /// Per section: milliseconds waiting on R2, every attempt included.
   readonly sectionR2Ms = new Map<string, number>();
   readonly failures: string[] = [];
-  /// The parts index reads (root ADR-0163), apart from the pack reads above: an isolate reads a
+  /// The parts index reads, apart from the pack reads above: an isolate reads a
   /// section's index once, so they are not part of what a first read of a PNU costs.
   partsGets = 0;
   /// Per section: where its parts index came from, `r2`, `memory` or `absent` (a preview's
@@ -341,7 +341,7 @@ export function parseHead(bytes: Uint8Array, etag: string): PackHead | null {
   const header = JSON.parse(
     new TextDecoder().decode(bytes.subarray(PREFIX_BYTES, PREFIX_BYTES + headerLength)),
   ) as Record<string, unknown>;
-  // Format 1 keys are PNUs; format 2 states its key length (root ADR-0204), as the publisher reads it.
+  // Format 1 keys are PNUs; format 2 states its key length, as the publisher reads it.
   const keyLength = keyLengthOf(version, header);
   const entryBytes = keyLength + ENTRY_TAIL_BYTES;
   if (indexLength % entryBytes !== 0) throw new PackFormatError("torn index");
@@ -368,7 +368,7 @@ export function parseHead(bytes: Uint8Array, etag: string): PackHead | null {
 
 const pagesPolicy = readPolicy.request_cpu_budget.pages;
 
-/// The header's pages table (root ADR-0325), held to the shape the publisher writes: 2 to
+/// The header's pages table, held to the shape the publisher writes: 2 to
 /// `max_pages` member lengths a key, each within what one request may copy. Where the members sit
 /// is checked against the entry when one is read.
 function pagesOf(raw: unknown): ReadonlyMap<string, readonly number[]> {
@@ -489,19 +489,18 @@ export async function withRetry<T>(
   throw new PackReadUnavailable(`${what.section} ${what.phase}: R2 unavailable (${lastClass})`);
 }
 
-/// One pack's head: isolate memory, then the colo's edge cache, then R2 (root ADR-0233: one read rule). The head comes from one
+/// One pack's head: isolate memory, then the colo's edge cache, then R2 (one read rule). The head comes from one
 /// ranged GET of the pack's first `HEAD_READ_BYTES`, handed over by the runtime as one buffer, and a
 /// head longer than that from one more ranged GET of the rest. On 2026-10-14 the head streamed in
 /// chunks a JavaScript loop copied cost CPU in step with its size (heads of 200-500 KB: p90 10 ms,
 /// p99 up to 23 ms); one ranged read measured p90 4 ms whatever the size, at the same latency.
 /// `null` when the pack does not exist.
 ///
-/// The head's bytes also go to the edge cache (Cache API), which every isolate of the colo shares
-/// (root ADR-0154 2026-12-12 addendum, W139c): isolate memory alone left each new isolate to read a
-/// head R2 had already served, and on the 2026-12-11 cold load test the panel's Worker time was
-/// that first R2 read (edge p95 1.0 s). The copy is the head's bytes under the pack key, which
-/// names its section generation and is create-only, so it is never stale and the parse is this
-/// version's; an absent pack is not copied.
+/// The head's bytes also go to the edge cache (Cache API), which every isolate of the colo shares:
+/// isolate memory alone left each new isolate to read a head R2 had already served, and on the
+/// 2026-12-11 cold load test the panel's Worker time was that first R2 read (edge p95 1.0 s). The
+/// copy is the head's bytes under the pack key, which names its section generation and is
+/// create-only, so it is never stale and the parse is this version's; an absent pack is not copied.
 export async function readPack(reads: PackReads, section: string, key: string, edgeHeads: boolean): Promise<PackCopy | null> {
   const remembered = recall(key);
   if (remembered !== undefined) {
@@ -704,7 +703,7 @@ async function partCounts(reads: PackReads, section: PackSection, unit: string):
   return counts;
 }
 
-/// The unit of `pnu` (root ADR-0163): its dong, or `{dong}-{fnv1a32(pnu) mod K}` when the
+/// The unit of `pnu`: its dong, or `{dong}-{fnv1a32(pnu) mod K}` when the
 /// generation's index gives the dong K > 1 parts.
 export function partUnit(counts: PartCounts, unitLength: number, pnu: string): string {
   const dong = pnu.slice(0, unitLength);
@@ -726,8 +725,8 @@ function compareKey(index: Uint8Array, at: number, key: Uint8Array, keyLength: n
   return 0;
 }
 
-/// Binary search over the sorted index for `key`: a PNU, or a PNU and its lane's suffix (root
-/// ADR-0204). A key of another length than the pack's is in no entry.
+/// Binary search over the sorted index for `key`: a PNU, or a PNU and its lane's suffix. A
+/// key of another length than the pack's is in no entry.
 export function findEntry(head: PackHead, key: string): Entry | null {
   const target = new TextEncoder().encode(key);
   if (target.length !== head.keyLength) return null;
@@ -793,7 +792,7 @@ const ANSWER_ETAG_HEADER = "X-Member-Etag";
 /// The edge cache identity of one PNU's served member under one served state: the plan's
 /// fingerprint names the generations and patches, so a new publish never answers from a copy of
 /// the previous one, and the synthetic origin keeps any client URL from naming or shaping it.
-/// Page 1 keeps the PNU's own identity; page `n` of a paged document is `<pnu>/<n>` (root ADR-0325).
+/// Page 1 keeps the PNU's own identity; page `n` of a paged document is `<pnu>/<n>`.
 export function answerCacheUrl(fingerprint: string, pnu: string, page = 1): string {
   return `${answerCacheOrigin}${encodeURIComponent(fingerprint)}/${pnu}${page === 1 ? "" : `/${page}`}`;
 }
@@ -831,7 +830,7 @@ export function packKey(
   return `${root}/${section.name}/g${section.generation}/${patchDir}${unit}${packPolicy.suffix}`;
 }
 
-/// Page `page` of a document's entry (root ADR-0325): page 1 is the entry itself; a later page
+/// Page `page` of a document's entry: page 1 is the entry itself; a later page
 /// follows it in the body by the pack's pages table. `null` when the document has no such page.
 function pageEntry(head: PackHead, key: string, entry: Entry, page: number): Entry | null {
   if (page === 1) return entry;
@@ -847,7 +846,7 @@ function pageEntry(head: PackHead, key: string, entry: Entry, page: number): Ent
 
 /// The document of `pnu` in one section: the newest patch naming its unit and holding it, else the
 /// base. A patch the manifest lists but R2 lacks is an outage, not an absence. The base and the
-/// patches of a parted generation share its parts (root ADR-0163 §4), so a patch naming a parted
+/// patches of a parted generation share its parts, so a patch naming a parted
 /// dong by its bare dong was written under other part counts: an outage too. Every page of a paged
 /// document comes from the pack that holds its entry, so pages of two bakes never mix.
 ///
@@ -897,7 +896,7 @@ async function findDocument(reads: PackReads, plan: PackPlan, section: PackSecti
 }
 
 /// The PNU's answer, from the lane's one section (the contract's anchor, `documents`): page
-/// `page` of its document, 1 unless the request names a later page (root ADR-0325).
+/// `page` of its document, 1 unless the request names a later page.
 export async function resolvePacks(reads: PackReads, plan: PackPlan, pnu: string, page = 1): Promise<Resolved> {
   const [section, ...others] = plan.sections;
   if (section === undefined || others.length > 0 || section.name !== lanePacks.anchor_section) {
@@ -907,7 +906,7 @@ export async function resolvePacks(reads: PackReads, plan: PackPlan, pnu: string
 }
 
 /// A synthetic two-entry pack's head, parsed and searched for a hit and a miss: the isolate's
-/// startup runs the pack read path's first calls instead of its first request (root ADR-0233).
+/// startup runs the pack read path's first calls instead of its first request.
 /// `true` when the search found the document and missed the absent key.
 export function warmPackPath(pnu: string): boolean {
   const encoder = new TextEncoder();

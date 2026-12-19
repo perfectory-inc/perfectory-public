@@ -1,6 +1,5 @@
 //! Bakes a polygon unit's static PMTiles release from a served Gold snapshot and folds the admin
-//! edits it contains (root ADR-0112 §7·§9), at any size up to a national parcel layer (root
-//! ADR-0133 §3).
+//! edits it contains, at any size up to a national parcel layer.
 //!
 //! The input is what a unit's served-Gold job wrote (`served_gold_common.py`): the served rows —
 //! Silver with every ledgered edit applied, as feature id + tile properties + WKB in the unit's
@@ -17,10 +16,10 @@
 //! 3. start a `lakehouse_bake` build against the active validated static release;
 //! 4. reproject and repair with GDAL (`-makevalid`), tile with tippecanoe — both pinned containers
 //!    with the memory caps of `config/tile-bake-containers.contract.json`, tippecanoe's temporary
-//!    files under the work directory. A unit the contract partitions (root ADR-0316: parcels by
+//!    files under the work directory. A unit the contract partitions (parcels by
 //!    시도) is split by feature-id prefix in step 2, only the partitions whose rows or bake inputs
 //!    changed are baked, each into a create-only archive kept under the work root, and every
-//!    partition's archive is merged into the unit's (`pmtiles_merge`, root ADR-0613);
+//!    partition's archive is merged into the unit's (`pmtiles_merge`);
 //! 5. gate: the archive is PMTiles v3 MVT over the layer's zoom range, and its maxzoom tiles carry
 //!    exactly the served feature ids, read by streaming the archive without decoding geometry;
 //! 6. upload create-only and rehash, record the result, promote (the unit is left with no fallback);
@@ -121,7 +120,7 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE";
 const CONTRACT_JSON: &str = include_str!("../../../../config/tile-bake-containers.contract.json");
 /// The one served-summary schema: the handoff is create-only JSONL parts the summary names.
 const SERVED_SUMMARY: &str = "foundation-platform.polygon_served_gold.v2";
-/// The unit whose bake binds the Silver snapshot it read (ADR-0133 §5); the ledger asks it of this
+/// The unit whose bake binds the Silver snapshot it read; the ledger asks it of this
 /// unit (`guard_vector_tile_lakehouse_bake_build`) and of no other.
 const SILVER_BOUND_UNIT: &str = "parcels";
 /// The Silver CRSs a served snapshot may arrive in; GDAL reprojects either to EPSG:4326.
@@ -134,7 +133,7 @@ const MAP_EDIT_WRITE_TOKEN_ENV: &str =
 const DEFAULT_TILE_DETAIL: u8 = 12;
 /// How many ids a gate failure names; the counts are always complete.
 const NAMED_IDS: usize = 5;
-/// The most missing ids the gate reads geometry for (ADR-0262); 202609 at detail 12 missed 542.
+/// The most missing ids the gate reads geometry for; 202609 at detail 12 missed 542.
 const MAX_CLASSIFIED_MISSING: usize = 100_000;
 /// Range size for reading the active archive: one directory or a few tiles per request.
 const EQUIVALENCE_READ_CHUNK_BYTES: usize = 256 * 1024;
@@ -145,19 +144,19 @@ const EQUIVALENCE_READ_CHUNK_BYTES: usize = 256 * 1024;
 pub struct BakeContract {
     images: ImageSet,
     pub work_disk: WorkDisk,
-    /// Root ADR-0262: tippecanoe's `--full-detail` (maxzoom tile extent `2^detail`) for a unit
+    /// Tippecanoe's `--full-detail` (maxzoom tile extent `2^detail`) for a unit
     /// whose features its default 12 drops; a unit not listed keeps the default.
     #[serde(default)]
     pub maxzoom_detail: std::collections::BTreeMap<String, u8>,
-    /// Root ADR-0316: a unit listed here is baked one archive per feature-id prefix (a 시도 for
+    /// A unit listed here is baked one archive per feature-id prefix (a 시도 for
     /// parcels) and the archives are joined; a prefix whose rows did not change keeps its archive.
     #[serde(default)]
     pub partition_by_feature_id_prefix: std::collections::BTreeMap<String, usize>,
-    /// Root ADR-0374: a unit listed here that has no publication unit yet is registered by its
+    /// A unit listed here that has no publication unit yet is registered by its
     /// first lakehouse bake, with this layer; once it exists its layer is read from Catalog.
     #[serde(default)]
     pub units_born_from_a_lakehouse_bake: std::collections::BTreeMap<String, NewbornUnit>,
-    /// Root ADR-0375 §3: a unit listed here starts some features at a deeper zoom, by a property.
+    /// A unit listed here starts some features at a deeper zoom, by a property.
     #[serde(default)]
     pub feature_min_zoom: std::collections::BTreeMap<String, FeatureMinZoom>,
     /// W42: a unit listed here carries fewer properties and merged, simplified features below its
@@ -167,11 +166,11 @@ pub struct BakeContract {
     /// W42: a unit listed here is refused when any stored (compressed) tile exceeds these bytes.
     #[serde(default)]
     pub tile_bytes_budget: std::collections::BTreeMap<String, u64>,
-    /// Root ADR-0492: the zoom a unit listed here is cut to, in place of the active release's;
+    /// The zoom a unit listed here is cut to, in place of the active release's;
     /// the release the bake promotes carries it.
     #[serde(default)]
     pub tile_max_zoom: std::collections::BTreeMap<String, u8>,
-    /// Root ADR-0493: a partitioned unit listed here starts no partition this many seconds after
+    /// A partitioned unit listed here starts no partition this many seconds after
     /// the run started; the run ends deferred and the next start continues from the cache.
     #[serde(default)]
     pub partition_run_budget_seconds: std::collections::BTreeMap<String, u64>,
@@ -252,7 +251,7 @@ impl BakeContract {
         Ok(contract)
     }
 
-    /// Runs the tippecanoe image the admitted release built (root ADR-0134 §3): the release
+    /// Runs the tippecanoe image the admitted release built: the release
     /// build records its image ID in `build.json` and the job passes it here, in place of the
     /// contract's hand-built tag. The version banner check still runs against it.
     pub fn with_release_tippecanoe(mut self, image: Option<String>) -> anyhow::Result<Self> {
@@ -300,10 +299,10 @@ pub struct ServedSummary {
     pub source_snapshot_id: Option<String>,
     pub handoff_parts: Vec<HandoffPart>,
     /// The Iceberg metadata file of the snapshot read, bucket-relative: a newborn unit's first
-    /// release names it as its source (root ADR-0374).
+    /// release names it as its source.
     #[serde(default)]
     pub silver_metadata_object_key: Option<String>,
-    /// Root ADR-0375 §2: `partial` when the handoff holds only the rows of the tiles a change
+    /// `partial` when the handoff holds only the rows of the tiles a change
     /// touches and `partial` names them; absent or `full` for every row.
     #[serde(default)]
     pub handoff_scope: Option<String>,
@@ -361,7 +360,7 @@ impl ServedSummary {
         self.validate_parts()
     }
 
-    /// The Silver snapshot this bake binds (ADR-0133 §5): the parcels summary's, none for another unit.
+    /// The Silver snapshot this bake binds: the parcels summary's, none for another unit.
     pub fn bound_silver_snapshot(&self) -> Option<&str> {
         self.source_snapshot_id.as_deref()
     }
@@ -450,7 +449,7 @@ impl ServedIds {
         self.sorted.binary_search(&hash).ok()
     }
 
-    /// Whether `id` is served (ADR-0251: whether the new edition holds it anywhere).
+    /// Whether `id` is served (whether the new edition holds it anywhere).
     pub(crate) fn contains(&self, id: &str) -> bool {
         self.position(id_hash(id)).is_some()
     }
@@ -555,7 +554,7 @@ pub struct PreparedHandoff<W> {
 
 /// One GDAL input line: `fields` each quoted (a quote doubled) by the `csv` crate, then `last` as it
 /// is. The hex WKB, and the header's `geometry`, stay unquoted, so a line is the bytes the bakes wrote
-/// before the crate: the partition digests hash the lines (root ADR-0316) and do not change.
+/// before the crate: the partition digests hash the lines and do not change.
 fn csv_line<'a>(fields: impl IntoIterator<Item = &'a str>, last: &str) -> anyhow::Result<String> {
     let mut writer = csv::WriterBuilder::new()
         .quote_style(csv::QuoteStyle::Always)
@@ -683,21 +682,21 @@ struct Config {
     /// Where GDAL and tippecanoe run (`{PREFIX}_TOOLS`, W135): the host's pinned containers, or the
     /// AWS tiles task, whose image holds both tools.
     tools: ToolPlace,
-    /// ADR-0253: bake and gate only; nothing is recorded, uploaded or promoted.
+    /// Bake and gate only; nothing is recorded, uploaded or promoted.
     rehearsal: bool,
-    /// ADR-0262: the contract's maxzoom detail for this unit, if it sets one.
+    /// The contract's maxzoom detail for this unit, if it sets one.
     maxzoom_detail: Option<u8>,
-    /// ADR-0316: the contract's partition prefix length for this unit, if it sets one.
+    /// The contract's partition prefix length for this unit, if it sets one.
     partition_prefix: Option<usize>,
-    /// ADR-0375 §3: the contract's per-feature first zooms for this unit, if it sets them.
+    /// The contract's per-feature first zooms for this unit, if it sets them.
     feature_min_zoom: Option<FeatureMinZoom>,
     /// W42: the contract's below-maxzoom generalization for this unit, if it sets one.
     low_zoom_generalization: Option<LowZoomGeneralization>,
     /// W42: the contract's largest stored tile for this unit, if it sets one.
     tile_bytes_budget: Option<u64>,
-    /// Root ADR-0492: the contract's maxzoom for this unit, if it sets one.
+    /// The contract's maxzoom for this unit, if it sets one.
     tile_max_zoom: Option<u8>,
-    /// Root ADR-0493: when this run starts no more partitions, if the contract budgets them.
+    /// When this run starts no more partitions, if the contract budgets them.
     partition_deadline: Option<std::time::Instant>,
     /// Root ADR-0576, ADR-0613: when the merge of a run that only joins is stopped, if the contract says.
     join_deadline: Option<std::time::Instant>,
@@ -727,7 +726,7 @@ struct ActiveStatic {
 }
 
 impl ActiveStatic {
-    /// Root ADR-0373: the tiles already show `snapshot` only when they were also baked by `recipe`;
+    /// The tiles already show `snapshot` only when they were also baked by `recipe`;
     /// a recipe change (images, tippecanoe, arguments) rebakes the snapshot they serve.
     fn shows(&self, snapshot: &str, recipe: &str) -> bool {
         self.snapshot == snapshot && self.recipe.as_deref() == Some(recipe)
@@ -735,7 +734,7 @@ impl ActiveStatic {
 }
 
 /// The active release, with `layer` the one the bake produces: the served layer, cut to the
-/// contract's `tile_max_zoom` when it sets one (root ADR-0492).
+/// contract's `tile_max_zoom` when it sets one.
 async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<ActiveStatic> {
     let unit_key = config.unit_key.as_str();
     let row = sqlx::query(&format!(
@@ -810,7 +809,7 @@ async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<Ac
     })
 }
 
-/// tippecanoe's arguments after the image: the flags measured on the Seoul pilot (root ADR-0133),
+/// tippecanoe's arguments after the image: the flags measured on the Seoul pilot,
 /// plus `-t` so its temporary files stay on the work disk and `-P` because the GeoJSON sequence
 /// has one feature per line.
 pub fn tippecanoe_args(
@@ -938,12 +937,12 @@ fn recipe_digest(inputs: &str) -> String {
     format!("{:x}", Sha256::digest(inputs.as_bytes()))
 }
 
-/// Root ADR-0373: nothing to bake, said on the line the job reads its outcome from.
+/// Nothing to bake, said on the line the job reads its outcome from.
 fn unchanged(unit: &str, snapshot: &str) {
     println!("lakehouse-tile-bake-unchanged unit={unit} gold_snapshot={snapshot} reason=\"the tiles already show this snapshot under this bake recipe\"");
 }
 
-/// Root ADR-0485: the maxzoom tiles are drawn up to `render_max_zoom`, overzoomed, so one maxzoom
+/// The maxzoom tiles are drawn up to `render_max_zoom`, overzoomed, so one maxzoom
 /// tile unit must be at most one pixel (of a 256-pixel tile) there: `2^detail >= 256 x
 /// 2^(render_max_zoom - tile_max_zoom)`. The 2026-11-09 audit measured `complex` (z16 tiles drawn to
 /// 22 at tippecanoe's default 12) off its Gold boundary by one unit, 4 px at zoom 22; a unit missing
@@ -956,7 +955,7 @@ pub fn ensure_maxzoom_detail_reaches_render_max_zoom(
     let needed = 8 + layer.render_max_zoom.saturating_sub(layer.tile_max_zoom);
     ensure!(
         detail >= needed,
-        "{} tiles end at z{} and are drawn to z{}: one unit at maxzoom detail {detail} is {} px there;          the contract's maxzoom_detail must give it at least {needed} (root ADR-0485)",
+        "{} tiles end at z{} and are drawn to z{}: one unit at maxzoom detail {detail} is {} px there;          the contract's maxzoom_detail must give it at least {needed}",
         layer.source_layer,
         layer.tile_max_zoom,
         layer.render_max_zoom,
@@ -1133,7 +1132,7 @@ async fn run_bake(
     let input_bytes = handoff_bytes(&summary, &config.served_handoff)?;
     std::fs::create_dir_all(&config.work_root)
         .with_context(|| format!("work root {}", config.work_root.display()))?;
-    // Root ADR-0611: one run of the unit at a time in its work root, and what earlier ones left goes
+    // One run of the unit at a time in its work root, and what earlier ones left goes
     // before the free space is measured. The lock lives until this function returns.
     let _unit_lock = lock_unit(&config.work_root, &config.unit_key)?;
     for (path, bytes) in remove_stale_work(&config.work_root, &config.unit_key)? {
@@ -1166,7 +1165,7 @@ async fn bake_in(
 ) -> anyhow::Result<()> {
     let summary = Arc::new(summary);
     let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
-    // Root ADR-0374: a unit the contract lists and Catalog does not hold yet is born from this bake.
+    // A unit the contract lists and Catalog does not hold yet is born from this bake.
     let newborn = if unit_exists(&pool, &config.unit_key).await? {
         None
     } else {
@@ -1182,9 +1181,9 @@ async fn bake_in(
                 })?,
         )
     };
-    // Root ADR-0323: a patched unit first tries to publish only the tiles its changes touch. A
+    // A patched unit first tries to publish only the tiles its changes touch. A
     // newborn unit has no base to patch, but its index lets the next bake patch it.
-    // Root ADR-0576: the join the last run left waiting runs alone, before the handoff is read.
+    // The join the last run left waiting runs alone, before the handoff is read.
     if newborn.is_none()
         && summary.partial.is_none()
         && partitions::join_ahead(config, &summary, work).await?
@@ -1193,7 +1192,7 @@ async fn bake_in(
     }
     let policy = patch::PatchPolicy::load()?;
     if summary.partial.is_some() {
-        // Root ADR-0375 §2: a partial handoff patches or declines; it never becomes a base.
+        // A partial handoff patches or declines; it never becomes a base.
         return partial::bake_partial(config, contract, &policy, &summary, work, newborn.is_some())
             .await;
     }
@@ -1312,14 +1311,14 @@ async fn bake_in(
         },
     )
     .await?;
-    // The new base's index: the next bake of this unit can patch it (ADR-0323).
+    // The new base's index: the next bake of this unit can patch it.
     if let Some(indexed) = &indexed {
         indexed.keep(config, &summary.canonical_iceberg_snapshot_id, &inputs)?;
     }
     Ok(())
 }
 
-/// The tile properties, the served ids and, for a partitioned unit (ADR-0316), each partition's
+/// The tile properties, the served ids and, for a partitioned unit, each partition's
 /// GDAL input in place of the one `served.csv`.
 type Prepared = (Vec<String>, ServedIds, Option<Vec<CsvPart>>);
 

@@ -6,7 +6,7 @@
     {
       "id": "building_register_floor",
       "dagster_group": "silver",
-      "description": "층별개요 Silver 적재 레인 `building-register-floor`(root ADR-0169 §, root ADR-0635 2026-12-10 덧붙임): Bronze 장부에서 층별개요와 표제부가 함께 있는 완전한 판을 오래된 것부터 고르고, silver.building_register_floor 가 이미 그 판이나 더 새 판을 기록했으면 끝낸다(`unchanged`). 아니면 발행기가 두 ZIP 을 내보내고, DuckDB 에서 표의 현재 행과 표제부관리대장PK 묶음마다 비교해 바뀐 대장의 층 행과 사라진 대장의 지움 표시만 덧붙인다(ADR-0275, ADR-0318). AWS 레인으로 돌며, 호스트의 층별 주기(제어 컨테이너·이력 증인·판 통째 적재)는 꺼졌다.",
+      "description": "층별개요 Silver 적재 레인 `building-register-floor`(root ADR-0169 §): Bronze 장부에서 층별개요와 표제부가 함께 있는 완전한 판을 오래된 것부터 고르고, silver.building_register_floor 가 이미 그 판이나 더 새 판을 기록했으면 끝낸다(`unchanged`). 아니면 발행기가 두 ZIP 을 내보내고, DuckDB 에서 표의 현재 행과 표제부관리대장PK 묶음마다 비교해 바뀐 대장의 층 행과 사라진 대장의 지움 표시만 덧붙인다. AWS 레인으로 돌며, 호스트의 층별 주기(제어 컨테이너·이력 증인·판 통째 적재)는 꺼졌다.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-floor"

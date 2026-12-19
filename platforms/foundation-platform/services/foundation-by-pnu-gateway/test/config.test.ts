@@ -28,10 +28,10 @@ describe("generated Wrangler configuration", () => {
     expect(config.vars).toBeUndefined();
     // Workers Paid: an explicit CPU limit from the contract, never the plan's default.
     expect(config.limits).toEqual({ cpu_ms: gateway.cpu_limit_ms });
-    // Placed beside the bucket (ADR-0154), by the contract's region hint.
+    // Placed beside the bucket, by the contract's region hint.
     expect(config.placement).toEqual({ region: gateway.placement.region });
     expect(gateway.cpu_limit_ms).toBeGreaterThan(packPolicy.cutover_gate.worker_cpu_p99_max_ms);
-    // Every answer names its version (ADR-0157): the metadata binding the Worker reads it from.
+    // Every answer names its version: the metadata binding the Worker reads it from.
     expect(config.version_metadata).toEqual({ binding: gateway.version_metadata_binding });
     // Workers Logs (r2-connections worker_observability, W141).
     expect(config.observability).toEqual(connectionContract.worker_observability.wrangler);
@@ -46,7 +46,7 @@ describe("generated Wrangler configuration", () => {
 
     // 주소의 정본은 계약이다: 배포가 붙이는 도메인은 계약이 이름한 것과 정확히 같아야 하고,
     // 그래서 주소 이전은 계약 한 줄 변경이 된다. 서울 앞문의 원점도 붙고, 앞문을 CloudFront 로 돌리면 공개 주소는
-    // 빠진다(루트 ADR-0461).
+    // 빠진다.
     const door = frontDoor.doors.buildings;
     expect(config.routes).toEqual(
       [
@@ -91,7 +91,7 @@ describe("generated Wrangler configuration", () => {
   });
 
   it("renders one Worker per host: a lane written as a host and a kind has none of its own", async () => {
-    // Root ADR-0193 §4: its host's Worker serves it by path (src/lane.ts LANES). The renderer's
+    // Its host's Worker serves it by path (src/lane.ts LANES). The renderer's
     // --check (config:check) refuses a missing file for every lane it renders.
     const rendered = (await readdir(new URL("..", import.meta.url))).filter((name) => /^wrangler\..+\.jsonc$/.test(name));
     const derived = Object.entries(connectionContract.by_pnu_lanes as Record<string, { host?: string }>)

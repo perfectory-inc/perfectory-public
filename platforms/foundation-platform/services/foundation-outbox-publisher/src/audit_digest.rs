@@ -1,4 +1,4 @@
-//! The hourly digest of the audit record and its public witness (root ADR-0569 §4, ADR-0584 §2).
+//! The hourly digest of the audit record and its public witness.
 //!
 //! The unit runs three steps; the middle one is root's, because the witness key is root's. They
 //! share the unit's `RUNTIME_DIRECTORY` (`<dir>` below), which systemd makes for the run.

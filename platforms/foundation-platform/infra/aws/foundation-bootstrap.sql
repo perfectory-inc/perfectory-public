@@ -1,4 +1,4 @@
--- The foundation database on RDS (root ADR-0616 A1b): the Bronze ledger's place, with the schema of the
+-- The foundation database on RDS: the Bronze ledger's place, with the schema of the
 -- data host's `foundation`, made by the same sqlx migrations (the rollout's migrate task runs next).
 -- The roles and schemas are the ones infra/compose/bootstrap-foundation.sql makes and the migrations and
 -- infra/compose/grant-foundation-runtime.sql name, and the staff console's session role (staff.tf). SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them, a role it
@@ -30,7 +30,7 @@ SELECT 'CREATE ROLE foundation_api'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_api') \gexec
 ALTER ROLE foundation_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'runtime_password';
 
--- The publisher role (root ADR-0618 2026-12-09 addendum 2, W135): AWS only. The runtime role's rights through its
+-- The publisher role: AWS only. The runtime role's rights through its
 -- membership (inheriting: the grant's own option, the role itself stays NOINHERIT as finalize checks), and alone
 -- the publication revisions' INSERT (foundation-runtime-grants-aws.sql, the migrate task's grants step).
 SELECT 'CREATE ROLE foundation_publisher'
@@ -38,14 +38,14 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_publisher') \
 ALTER ROLE foundation_publisher WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'publisher_password';
 GRANT foundation_api TO foundation_publisher WITH INHERIT TRUE, SET FALSE;
 
--- The audit chain's writer, named by the audit migration and the grants. Here it logs in as itself (root
--- ADR-0642 §5): audit.append checks session_user, and the master may not SET SESSION AUTHORIZATION as the
--- data host's owner does (root ADR-0569 §6), being no superuser.
+-- The audit chain's writer, named by the audit migration and the grants. Here it logs in as itself:
+-- audit.append checks session_user, and the master may not SET SESSION AUTHORIZATION as the
+-- data host's owner does, being no superuser.
 SELECT 'CREATE ROLE foundation_audit_importer'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_audit_importer') \gexec
 ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'audit_importer_password';
 
--- The AWS staff task's foundation-api (contract database.foundation.staff_username, root ADR-0282 2026-12-11 addendum):
+-- The AWS staff task's foundation-api (contract database.foundation.staff_username):
 -- the runtime role's rights through its membership, as the publisher's, and alone the operator ledger's INSERT
 -- (foundation-runtime-grants-aws.sql), so no lane run, which connects as the runtime role, can ask for a run-now.
 SELECT 'CREATE ROLE foundation_staff'
@@ -53,19 +53,19 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_staff') \gexe
 ALTER ROLE foundation_staff WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'staff_password';
 GRANT foundation_api TO foundation_staff WITH INHERIT TRUE, SET FALSE;
 
--- The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_username,
--- root ADR-0282 2026-12-11 addendum): SELECT on catalog.operator_action alone (foundation-runtime-grants-aws.sql).
+-- The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_username):
+-- SELECT on catalog.operator_action alone (foundation-runtime-grants-aws.sql).
 SELECT 'CREATE ROLE foundation_operator_requests'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_operator_requests') \gexec
 ALTER ROLE foundation_operator_requests WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'operator_requests_password';
 
--- The listing service's own login (contract database.foundation.listing_username, root ADR-0658 §9): the listing
+-- The listing service's own login (contract database.foundation.listing_username): the listing
 -- schema alone (foundation-runtime-grants-aws.sql), no membership of the runtime role.
 SELECT 'CREATE ROLE foundation_listing'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing') \gexec
 ALTER ROLE foundation_listing WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'listing_password';
 
--- The member service's own login (contract database.foundation.member_username, root ADR-0664 §4): the member schema
+-- The member service's own login (contract database.foundation.member_username): the member schema
 -- and the broker roster alone (foundation-runtime-grants-aws.sql), no membership of the runtime role.
 SELECT 'CREATE ROLE foundation_member'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member') \gexec

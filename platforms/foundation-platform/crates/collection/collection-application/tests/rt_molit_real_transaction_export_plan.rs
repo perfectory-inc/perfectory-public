@@ -120,7 +120,7 @@ fn rt_molit_export_plan_rejects_reversed_contract_range() -> TestResult {
     Ok(())
 }
 
-/// Root ADR-0348 §5: a re-pulled month whose bytes changed lands beside the earlier object; the same
+/// A re-pulled month whose bytes changed lands beside the earlier object; the same
 /// bytes name the same object.
 #[test]
 fn rt_molit_content_addressed_plan_names_the_bytes() -> TestResult {

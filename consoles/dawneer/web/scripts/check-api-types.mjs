@@ -1,6 +1,6 @@
 // Fails when a committed type file in src/api is not exactly what its Foundation OpenAPI document
 // generates. The documents themselves are pinned to the Rust code by Foundation tests, so together
-// the two checks keep the screens' types equal to the API (root ADR-0116).
+// the two checks keep the screens' types equal to the API.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

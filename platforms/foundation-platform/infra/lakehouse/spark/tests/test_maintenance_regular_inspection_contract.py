@@ -1,4 +1,4 @@
-"""The HUB 건축물 정기점검이력 lane keeps each row by its content and reaches no parcel by itself (root ADR-0404)."""
+"""The HUB 건축물 정기점검이력 lane keeps each row by its content and reaches no parcel by itself."""
 
 import json
 from pathlib import Path
@@ -26,7 +26,7 @@ class MaintenanceRegularInspectionContractTest(unittest.TestCase):
             "inspection_key": 6, "building_register_key": 7, "inspection_agency_name": 8,
             "inspection_start_date": 9, "processed_date": 10,
         })
-        # No 대지구분 column, so no PNU: the parcel comes from the titles at read (root ADR-0404).
+        # No 대지구분 column, so no PNU: the parcel comes from the titles at read.
         self.assertNotIn("san_gubun", source["columns"])
         link = source["parcel_link"]
         self.assertEqual((link["column"], link["register"], link["register_column"]),

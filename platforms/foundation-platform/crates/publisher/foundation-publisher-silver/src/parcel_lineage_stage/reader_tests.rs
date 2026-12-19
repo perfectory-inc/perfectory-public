@@ -1,4 +1,4 @@
-//! The one reader of `silver.parcel_lineage` (root ADR-0145 2026-12-09 addendum): what
+//! The one reader of `silver.parcel_lineage`: what
 //! [`current_lineage`] reads, and a guard that no reader takes the table any other way.
 
 use std::path::Path;
@@ -7,8 +7,8 @@ use duckdb::Connection;
 
 use super::{current_lineage, LINEAGE_TABLE};
 
-/// A bundle is read as the run of its latest marker whose rows the lineage holds (root ADR-0645
-/// 2026-12-09 addendum): switching off its only method leaves it no row, a marker written after
+/// A bundle is read as the run of its latest marker whose rows the lineage holds:
+/// switching off its only method leaves it no row, a marker written after
 /// the lineage was pinned is passed over, a run chosen again is read again, and a bundle no marker
 /// names has no derived row read; the stewards' rows are read beside them either way.
 #[test]
@@ -75,7 +75,7 @@ fn read(connection: &Connection, runs: Option<&str>) -> anyhow::Result<Vec<Strin
 /// table's name outside this stage. Comments and test files are not read.
 fn raw_reads(root: &Path, found: &mut Vec<String>) -> anyhow::Result<()> {
     // The derivation's own check of the groups its rules hold, and the review queue and the
-    // stewards' fold, which leave with the stewards (root ADR-0645 §8).
+    // stewards' fold, which leave with the stewards.
     const OWN: [&str; 4] = [
         "parcel_lineage_stage.rs",
         "parcel_lineage_schedule.rs",

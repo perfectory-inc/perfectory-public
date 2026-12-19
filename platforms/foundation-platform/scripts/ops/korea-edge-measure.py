@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Measure where Korean visitors enter, and how fast, for the same reads through Cloudflare and through
-the Seoul front door (root ADR-0461).
+the Seoul front door.
 
     korea-edge-measure.py --sample SAMPLE.json [--cloudfront DOOR=dXXXX.cloudfront.net ...]
                           [--reads 5] [--globalping 12] [--json OUT.jsonl]
@@ -54,7 +54,7 @@ def doors(contract: dict, r2: dict) -> dict[str, dict[str, str]]:
     for name, door in contract["doors"].items():
         if "gateway" not in door:
             continue
-        # A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`, root ADR-0190).
+        # A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`).
         block = r2
         for part in door["gateway"].split("."):
             block = block[part]

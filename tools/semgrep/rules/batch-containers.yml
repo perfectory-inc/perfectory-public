@@ -5,7 +5,7 @@
 # as a dependency under the service's fixed name, which the deploy's lakehouse
 # migration had created two seconds earlier, so Docker refused the bake. Each job removed the name
 # before starting (`docker rm ... || true`), which only moved the race; the by-PNU lanes run as
-# separate jobs at once (root ADR-0303, ADR-0333).
+# separate jobs at once.
 #
 # The Compose half (a batch service states no container_name) is the Rego in
 # tools/conftest/compose/host.rego. These rules read the host's job scripts: they never name a

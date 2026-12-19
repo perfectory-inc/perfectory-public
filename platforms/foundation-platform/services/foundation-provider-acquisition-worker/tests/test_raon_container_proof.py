@@ -59,7 +59,7 @@ def test_raon_agent_container_proof_is_explicitly_pinned_and_runtime_local() -> 
 
 
 def assert_installs_the_pinned_package(dockerfile: str) -> None:
-    # Root ADR-0170: the package URL and sha256 are build arguments without defaults; the one place
+    # The package URL and sha256 are build arguments without defaults; the one place
     # they are pinned is config/provider-agent-packages.contract.json, which the build script reads.
     # The downloaded bytes are checked before they are installed.
     assert "\nARG RAON_DEB_URL\n" in dockerfile
@@ -77,7 +77,7 @@ def test_raon_batch_container_runs_the_releases_importer_and_the_batch_entrypoin
     dockerfile = BATCH_DOCKERFILE.read_text(encoding="utf-8")
     entrypoint = BATCH_ENTRYPOINT.read_text(encoding="utf-8")
 
-    # No Rust is built into the image: the run mounts the admitted release's publisher (ADR-0170).
+    # No Rust is built into the image: the run mounts the admitted release's publisher.
     instructions = "\n".join(
         line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")
     )

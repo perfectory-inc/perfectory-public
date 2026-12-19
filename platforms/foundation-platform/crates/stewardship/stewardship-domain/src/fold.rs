@@ -1,4 +1,4 @@
-//! How a standing steward decision becomes a `silver.parcel_lineage` row (root ADR-0115 §9).
+//! How a standing steward decision becomes a `silver.parcel_lineage` row.
 //!
 //! The lakehouse is canonical: the database only holds a decision until the fold appends it to the
 //! lineage. This module is the one place that says what that row looks like; the Spark job appends
@@ -10,11 +10,11 @@ use uuid::Uuid;
 
 use crate::{Candidate, Outcome, ReasonCode, StewardshipError};
 
-/// The only schema the pairing run reads its 법정동 decisions in (root ADR-0263).
+/// The only schema the pairing run reads its 법정동 decisions in.
 pub const LEGAL_DONG_DECISIONS_SCHEMA_VERSION: &str =
     "foundation-platform.legal_dong_steward_decisions.v1";
 
-/// A standing 법정동 pair a steward approved, as the pairing run reads it (root ADR-0263).
+/// A standing 법정동 pair a steward approved, as the pairing run reads it.
 ///
 /// The run checks it again against the full code table and its own steward list, then appends it
 /// to `silver.legal_dong_code_change` as a `steward:<decided_by>` row.

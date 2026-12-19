@@ -7,7 +7,7 @@
       "id": "silver-building-permit-structure-ledger",
       "type": "silver_table",
       "title": "건축인허가 공작물관리대장",
-      "description": "공작물 신고마다 한 행: 공작물종류(옹벽·담장·굴뚝·고가수조 등)·구조·길이·높이·면적과 지목·용도지역·지구·구역. 공장 부지의 부대시설이다. 한 허가에 여러 행이라 행 글자의 SHA-256 이 키다. 원문 28칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 행의 PNU 로 필지 문서의 목록 하나로 싣는다(루트 ADR-0402, ADR-0464).",
+      "description": "공작물 신고마다 한 행: 공작물종류(옹벽·담장·굴뚝·고가수조 등)·구조·길이·높이·면적과 지목·용도지역·지구·구역. 공장 부지의 부대시설이다. 한 허가에 여러 행이라 행 글자의 SHA-256 이 키다. 원문 28칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 행의 PNU 로 필지 문서의 목록 하나로 싣는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -30,8 +30,8 @@
       "source_slugs": [
         "hubgokr__building_permit_structure_ledger"
       ],
-      "description": "공작물관리대장(mart_kcy_06) 28칸을 행마다 새 행·사라진 행만 append-only Silver 로 쌓는다(루트 ADR-0402).",
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; parcels since merged, split or recoded reach their place through the one place-id bridge (root ADR-0646), not a rule of each consumer (ADR-0402)"
+      "description": "공작물관리대장(mart_kcy_06) 28칸을 행마다 새 행·사라진 행만 append-only Silver 로 쌓는다.",
+      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes), not a raw provider code; parcels since merged, split or recoded reach their place through the one place-id bridge, not a rule of each consumer"
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -41,7 +41,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-sigungu-crosswalk",
@@ -51,7 +51,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head (root ADR-0635)."
+      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head."
     },
     {
       "from": "silver-legal-dong-code",
@@ -61,7 +61,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it (root ADR-0635)."
+      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it."
     }
   ],
   "aws_jobs": [
@@ -69,7 +69,7 @@
       "id": "silver_refresh_building_permit_structure_ledger",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver refresh of the 공작물관리대장 lane `building-permit-structure-ledger` (root ADR-0169 ②, ADR-0402): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_permit_structure_ledger already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows in one bucket and append to main only the rows it has not held and a removal marker per row it no longer holds (each row keyed by its SHA-256) (lane contract compare.content_columns; root ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "description": "Silver refresh of the 공작물관리대장 lane `building-permit-structure-ledger` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_permit_structure_ledger already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows in one bucket and append to main only the rows it has not held and a removal marker per row it no longer holds (each row keyed by its SHA-256) (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-permit-structure-ledger",
         "silver-legal-dong-code-change-to-silver-building-permit-structure-ledger",

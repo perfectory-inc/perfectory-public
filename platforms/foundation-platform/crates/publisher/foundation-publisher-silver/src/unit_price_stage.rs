@@ -1,13 +1,13 @@
 //! The unit prices' Gold, once the host Spark job `unit_price_panel_silver_to_gold.py` (deleted
-//! 2026-12-17) (root ADR-0204).
+//! 2026-12-17).
 //!
-//! It stands on the shared Gold versions driver (`kind_versions_build`, root ADR-0615 §7).
+//! It stands on the shared Gold versions driver (`kind_versions_build`).
 //!
 //! One row per (PNU, building) holding the official price history of every priced unit placed there:
 //! a unit is placed under the PNU whose building document carries it (`building_unit_placement`, the
 //! building panel's rule), its building the title its evidenced link names (the nil UUID when none).
 //! A unit's history is every (reference date, price) of the price table's current rows (each the
-//! newest vintage's, root ADR-0317 2026-12-10 addendum), newest date first; a row's units are ordered
+//! newest vintage's), newest date first; a row's units are ordered
 //! by their catalog id. The register rows are their contracts'
 //! current rows; a register row without a PNU is dropped and counted, one whose PNU breaks the
 //! cadastral grammar or whose key repeats is refused, and a price whose (unit, date) repeats or whose
@@ -47,7 +47,7 @@ use crate::kind_versions_stage::{
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -121,7 +121,7 @@ SELECT (SELECT count(*) - count(DISTINCT (mgm_bldrgst_pk, base_date)) FROM @part
   (SELECT count(*) FROM @part@ WHERE mgm_bldrgst_pk IS NULL)";
 
 /// The loaded 시도's rows, one per (PNU, building), inserted into `built`: the content columns of
-/// `gold.unit_price` and its `row_digest` of them alone (root ADR-0099).
+/// `gold.unit_price` and its `row_digest` of them alone.
 const DOCUMENT_SQL: &str = "\
 INSERT INTO built \
 WITH histories AS ( \
@@ -278,12 +278,12 @@ pub fn read_registers(connection: &Connection, source: &Source<'_>) -> anyhow::R
     })
 }
 
-/// The price table's current rows at `source` (its contract's one rendering, root ADR-0564 §4).
+/// The price table's current rows at `source` (its contract's one rendering).
 ///
 /// Each (unit, reference date)'s price as the newest vintage composed it, none a vintage removed. The
 /// key forbids ties, and a tie leaves a (unit, date) twice, which every price part refuses
 /// (`PRICE_REFUSALS_SQL`), so this read does not check them itself. The building profile reads its
-/// prices here too (root ADR-0646 PR 4a).
+/// prices here too.
 ///
 /// # Errors
 /// Returns an error when the price table has no contract, keeps no versions per key, or is not
@@ -369,7 +369,7 @@ pub fn build(
     Ok(())
 }
 
-/// The unit price lane as the shared driver builds it (root ADR-0615 §7, `kind_versions_build`
+/// The unit price lane as the shared driver builds it (`kind_versions_build`
 /// `UNIT_PRICE_BUILD`).
 #[derive(Clone, Copy, Debug)]
 pub struct UnitPrice;
@@ -535,8 +535,7 @@ impl KindVersionsStage for UnitPrice {
                 ),
                 count_sql: SHRINK_COUNT_SQL.to_owned(),
                 bound: Some("gold_unit_price_history_shrink"),
-                why:
-                    "a price vintage keeps every reference date it ever published (root ADR-0185), \
+                why: "a price vintage keeps every reference date it ever published, \
                       so a vintage that lost records must not replace one that has them",
             },
             NationalCheck {

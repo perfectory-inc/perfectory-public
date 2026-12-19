@@ -2,11 +2,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { rateLimitBinding } from "../../edge-visitor/limits.mjs";
 
-/// One source, one Wrangler config per by-PNU lane (root ADR-0160): `wrangler.building.jsonc`,
+/// One source, one Wrangler config per by-PNU lane: `wrangler.building.jsonc`,
 /// `wrangler.parcel.jsonc` and one per pack-only lane of the contract's `by_pnu_lanes` (root
 /// ADR-0190), each the lane's gateway block and a `define` that fixes the lane the bundle serves
 /// (`src/lane.ts`). Deploy one with `wrangler deploy -c <file>`. A lane written as a host and a kind
-/// (root ADR-0193 §4) has no Worker of its own: its host's Worker serves it by path.
+/// has no Worker of its own: its host's Worker serves it by path.
 const contractUrl = new URL("../../../config/r2-connections.contract.json", import.meta.url);
 const frontDoorUrl = new URL("../../../config/cdn-front-door.contract.json", import.meta.url);
 // The per-visitor limit (visitor_rate_limit, W139b) follows the load test's visitor.
@@ -38,7 +38,7 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
   }
   // The public hostname lives in the contract, nowhere else: the deploy attaches exactly the
   // domains the contract names, so moving the serving address is a one-line contract change.
-  // The Seoul front door (root ADR-0461): the Worker also answers the door's origin hostname, which
+  // The Seoul front door: the Worker also answers the door's origin hostname, which
   // CloudFront reads; once the door is switched to CloudFront the public hostname is its CNAME and no
   // longer this Worker's custom domain (Wrangler drops a domain the config no longer names).
   const door = Object.values(frontDoor.doors ?? {}).find((entry) => entry.gateway === block);
@@ -60,13 +60,13 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
   if (!Number.isSafeInteger(cpuMs) || cpuMs < 1 || typeof gateway.cpu_limit_reason !== "string") {
     throw new Error(`${block}.cpu_limit_ms must be a positive integer with a reason`);
   }
-  // Where the Worker runs (ADR-0154): beside the bucket, for the live Worker and the preview alike,
+  // Where the Worker runs: beside the bucket, for the live Worker and the preview alike,
   // so the cut-over gate compares the two paths under one placement.
   const region = gateway.placement?.region;
   if (typeof region !== "string" || !/^(aws|gcp|azure):[a-z0-9-]+$/.test(region) || typeof gateway.placement_reason !== "string") {
     throw new Error(`${block}.placement must name a cloud region hint, with a reason`);
   }
-  // Every answer names the version that produced it (ADR-0157), from Cloudflare's version metadata
+  // Every answer names the version that produced it, from Cloudflare's version metadata
   // binding; bindings are not inherited, so the preview gets its own.
   const versionBinding = gateway.version_metadata_binding;
   if (typeof versionBinding !== "string" || !/^FOUNDATION_PLATFORM_[A-Z0-9_]+$/.test(versionBinding)) {
@@ -78,7 +78,7 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
   // `define` is not inherited by an environment either: the preview bundles the same lane.
   const define = { __FOUNDATION_BY_PNU_LANE__: JSON.stringify(lane) };
   const packs = gateway.section_packs;
-  // The cut-over gate's preview (root ADR-0147 §6): its own Worker on its own hostname, so the
+  // The cut-over gate's preview: its own Worker on its own hostname, so the
   // edge cache behaves as on the live custom domains, never a live route, and the binding that
   // lets it serve an unpublished pack generation set on it alone.
   const preview = packs?.preview_worker;

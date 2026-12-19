@@ -1,4 +1,4 @@
-# The domain-2 listing API's edge (root ADR-0658 §9; contract listing_api): its tunnel, the tunnel's routes to
+# The domain-2 listing API's edge (contract listing_api): its tunnel, the tunnel's routes to
 # foundation-listing-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
 # data API's (data-api-edge.tf). The listing task (infra/aws listing-api.tf) runs the connector.
 #
@@ -8,7 +8,7 @@
 locals {
   listing_api        = local.platform.listing_api
   listing_api_origin = "http://127.0.0.1:${local.listing_api.service.api_port}"
-  # The routes are the OpenAPI document's (one definition, generated from the service, root ADR-0658 §2): each path's
+  # The routes are the OpenAPI document's (one definition, generated from the service): each path's
   # first segment after /v1/. Every other path is 404.
   listing_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../docs/openapi/listing.v1.json")).paths) : regex("^/v1/([a-z]+)", path)[0]])
   listing_api_path   = "^/v1/(${join("|", local.listing_api_routes)})([/:].*)?$"
@@ -55,7 +55,7 @@ resource "cloudflare_dns_record" "listing_api" {
   content    = "${cloudflare_zero_trust_tunnel_cloudflared.listing_api.id}.cfargotunnel.com"
   proxied    = true
   ttl        = 1
-  comment    = "Listing API tunnel (root ADR-0658 §9)"
+  comment    = "Listing API tunnel"
   depends_on = [cloudflare_zero_trust_access_application.listing_api]
 }
 

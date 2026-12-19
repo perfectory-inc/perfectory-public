@@ -1,5 +1,5 @@
--- The placement of a 물건 search's rows (courtauction_go_kr.offer and link, root ADR-0288 §1, ADR-0382),
--- in three parts the caller runs around the one place-identity resolver (place_identity_stage):
+-- The placement of a 물건 search's rows (courtauction_go_kr.offer and link), in three parts the
+-- caller runs around the one place-identity resolver (place_identity_stage):
 --
 -- ca_place_first: each row of ca_search_rows numbered, its source code PNU (none for the sale results,
 -- whose table keeps no code: the Spark link took the code path only where the table has

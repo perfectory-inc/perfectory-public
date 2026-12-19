@@ -7,7 +7,7 @@
   "field_layout_authority": "건축물대장 필드 매핑 초안의 mart_djy_09와 코디네이터 부분 해제 표본 교차 확인",
   "unmapped_columns": "이름을 부여하지 않은 칸은 의미를 추정하지 않고 raw_columns의 원래 index로만 보존한다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다(root ADR-0169 §2). 판을 고치는 PR 은 없다.",
+  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다. 판을 고치는 PR 은 없다.",
   "inner_file": "mart_djy_09.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",
@@ -28,7 +28,7 @@
     },
     "san_gubun": {
       "index": 10,
-      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(ADR 0023)"
+      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다"
     },
     "bonbeon": {
       "index": 11,
@@ -61,7 +61,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_register_exclusive_unit 의 실행 값(root ADR-0169 §3). 판은 장부가 정하고, 이미 적재된 부분은 표의 스냅숏 요약(append_batch_once)이 건너뛴다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 호의 행과 사라진 호의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고, 다 되면 main 으로 한 번에 발행한다(ADR-0275, ADR-0318). 판마다 바뀌는 vintage·적재 열은 content_columns 에 넣지 않는다.",
+    "$comment": "AWS 레인 silver_refresh_building_register_exclusive_unit 의 실행 값. 판은 장부가 정하고, 이미 적재된 부분은 표의 스냅숏 요약(append_batch_once)이 건너뛴다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 호의 행과 사라진 호의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고, 다 되면 main 으로 한 번에 발행한다. 판마다 바뀌는 vintage·적재 열은 content_columns 에 넣지 않는다.",
     "lane": "building-register-exclusive-unit",
     "table": "silver.building_register_exclusive_unit",
     "roles": {

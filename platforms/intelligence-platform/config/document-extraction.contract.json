@@ -1,27 +1,27 @@
 {
-  "$comment": "Foundation 이 intelligence platform 에 넘기는 문서와, intelligence 가 돌려주는 텍스트·사실의 계약 하나(루트 ADR-0477). 문서 텍스트 작업(jobs/document_text)이 이 파일을 읽는다. 각 표는 쓰는 쪽이 하나다: inputs 는 foundation 만 쓰고 intelligence 는 읽기만, outputs 는 intelligence 만 쓰고 foundation 은 읽기만 한다. 두 쪽이 함께 쓰는 표는 없다.",
+  "$comment": "Foundation 이 intelligence platform 에 넘기는 문서와, intelligence 가 돌려주는 텍스트·사실의 계약 하나. 문서 텍스트 작업(jobs/document_text)이 이 파일을 읽는다. 각 표는 쓰는 쪽이 하나다: inputs 는 foundation 만 쓰고 intelligence 는 읽기만, outputs 는 intelligence 만 쓰고 foundation 은 읽기만 한다. 두 쪽이 함께 쓰는 표는 없다.",
   "schema_version": "intelligence-platform.document-extraction.v1",
   "inputs": {
     "attachment_index": {
-      "$comment": "산업단지 고시 첨부의 Silver 색인(루트 ADR-0456 §4). 고시·해시마다 한 줄, append-only. 이 작업은 sha256·media_format·notice_sequence 만 읽는다.",
+      "$comment": "산업단지 고시 첨부의 Silver 색인. 고시·해시마다 한 줄, append-only. 이 작업은 sha256·media_format·notice_sequence 만 읽는다.",
       "owner": "foundation-platform",
       "table": "silver.industrial_complex_notice_attachment",
       "columns": ["notice_sequence", "sha256", "media_format", "size_bytes"]
     },
     "media_store": {
-      "$comment": "첨부 바이트는 공용 내용주소 저장소의 sha256/<해시>.<media_format> 에 한 번만 있다(루트 ADR-0298, ADR-0429 §1). 접두사는 foundation 계약이 정본이다.",
+      "$comment": "첨부 바이트는 공용 내용주소 저장소의 sha256/<해시>.<media_format> 에 한 번만 있다. 접두사는 foundation 계약이 정본이다.",
       "owner": "foundation-platform",
       "object_prefix_from": "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json#/media/object_prefix",
       "object_key_pattern": "{object_prefix}/sha256/{sha256}.{media_format}"
     },
     "place_identity": {
-      "$comment": "필지는 안정 place_id 로만 조인한다(루트 ADR-0288 §5). intelligence 는 PNU 를 스스로 만들지 않는다: 문서에서 읽은 지번은 원문 그대로 사실로 돌려주고, place_id 해석은 foundation 의 유일한 해석기가 법정동 코드 변경(ADR-0329 §3)을 따라 한다.",
+      "$comment": "필지는 안정 place_id 로만 조인한다. intelligence 는 PNU 를 스스로 만들지 않는다: 문서에서 읽은 지번은 원문 그대로 사실로 돌려주고, place_id 해석은 foundation 의 유일한 해석기가 법정동 코드 변경을 따라 한다.",
       "owner": "foundation-platform",
       "tables": ["gold.place_id_registry", "gold.place_id_bridge"]
     }
   },
   "outputs": {
-    "$comment": "intelligence 가 쓰는 append-only 표. 이름공간 intelligence 는 intelligence 작업만 쓴다. 열쇠는 (sha256, extractor_version): 같은 바이트는 같은 추출기 판으로 한 번 읽히고, 메모리 상한이 끊은 문서만 memory_kill.attempts 까지 다시 읽힌다(루트 ADR-0593; 현재 행은 가장 새 run 의 것). 판을 올리는 것은 전량 재처리이므로 ADR 에 이유와 측정 비용을 적는 선언된 예외다.",
+    "$comment": "intelligence 가 쓰는 append-only 표. 이름공간 intelligence 는 intelligence 작업만 쓴다. 열쇠는 (sha256, extractor_version): 같은 바이트는 같은 추출기 판으로 한 번 읽히고, 메모리 상한이 끊은 문서만 memory_kill.attempts 까지 다시 읽힌다(현재 행은 가장 새 run 의 것). 판을 올리는 것은 전량 재처리이므로 ADR 에 이유와 측정 비용을 적는 선언된 예외다.",
     "document_text_outcome": {
       "table": "intelligence.document_text_outcome",
       "key": ["sha256", "extractor_version"],
@@ -36,7 +36,7 @@
       "methods": ["text_layer", "ocr"]
     },
     "document_fact": {
-      "$comment": "사실 한 줄 = 값 하나와 그 인용 하나(jobs/document_text/document_text/fact_run.py). rule 이 먼저, 규칙이 못 닫은 토지이용계획 표만 local_llm. 쓰인 사실은 모두 check 하나를 통과했다: table_total(표의 용지 행 합이 합계와 같고 구성비가 면적/합계와 같다), ksic_name(코드가 KSIC 중분류이고 적힌 이름이 그 이름이다), row_sequence(토지조서 행 번호가 빠짐없이 이어지고 편입면적 ≤ 공부면적), unit_and_label(분양가 이름과 원/㎡ 단위가 한 줄에). OCR 쪽의 값은 table_total 이 아니면 '+vision' 이 붙어야 한다(쪽 그림을 읽은 비전 모델이 같은 숫자를 읽었다). text_extractor_version 은 인용이 가리키는 쪽 텍스트의 판이다. accuracy_gate.measured 에서 문을 넘긴 (fact_kind, method, page_method) 만 foundation 이 화면에 싣는다(루트 ADR-0477 §5).",
+      "$comment": "사실 한 줄 = 값 하나와 그 인용 하나(jobs/document_text/document_text/fact_run.py). rule 이 먼저, 규칙이 못 닫은 토지이용계획 표만 local_llm. 쓰인 사실은 모두 check 하나를 통과했다: table_total(표의 용지 행 합이 합계와 같고 구성비가 면적/합계와 같다), ksic_name(코드가 KSIC 중분류이고 적힌 이름이 그 이름이다), row_sequence(토지조서 행 번호가 빠짐없이 이어지고 편입면적 ≤ 공부면적), unit_and_label(분양가 이름과 원/㎡ 단위가 한 줄에). OCR 쪽의 값은 table_total 이 아니면 '+vision' 이 붙어야 한다(쪽 그림을 읽은 비전 모델이 같은 숫자를 읽었다). text_extractor_version 은 인용이 가리키는 쪽 텍스트의 판이다. accuracy_gate.measured 에서 문을 넘긴 (fact_kind, method, page_method) 만 foundation 이 화면에 싣는다.",
       "table": "intelligence.document_fact",
       "key": ["sha256", "extractor_version", "fact_kind", "fact_index"],
       "columns": ["sha256", "extractor_version", "text_extractor_version", "fact_kind", "fact_index", "value_json", "page_number", "char_start", "char_end", "quote", "method", "model", "check", "extracted_at_utc"],
@@ -76,18 +76,18 @@
       }
     },
     "document_fact_outcome": {
-      "$comment": "문서·사실 판마다 한 줄. 이 줄이 있는 해시는 이 판으로 다시 읽지 않는다 — 텍스트 결과가 이 줄보다 새 run 이면(메모리 종료로 다시 읽힌 문서, 루트 ADR-0593) 다시 읽는다. 모델이 필요했는데 없었거나 오류였거나 run 의 모델 예산이 다 된 문서는 사실도 이 줄도 쓰지 않아 다음 run 이 통째로 다시 읽는다(규칙은 밀리초다).",
+      "$comment": "문서·사실 판마다 한 줄. 이 줄이 있는 해시는 이 판으로 다시 읽지 않는다 — 텍스트 결과가 이 줄보다 새 run 이면(메모리 종료로 다시 읽힌 문서) 다시 읽는다. 모델이 필요했는데 없었거나 오류였거나 run 의 모델 예산이 다 된 문서는 사실도 이 줄도 쓰지 않아 다음 run 이 통째로 다시 읽는다(규칙은 밀리초다).",
       "table": "intelligence.document_fact_outcome",
       "key": ["sha256", "extractor_version"],
       "columns": ["sha256", "extractor_version", "text_extractor_version", "fact_counts_json", "unsolved_pages_json", "dropped_json", "model_calls", "elapsed_ms", "extracted_at_utc"]
     }
   },
   "document_fact": {
-    "$comment": "사실 run 의 값. 입력은 text_extractor_version 의 document_text_page 이고, 이 판의 결과가 없거나 그 결과가 현재 텍스트 결과보다 옛 run 인 해시만 읽는다(루트 ADR-0593 §3). 모델은 MODEL_RUNTIME_*(config/model-runtime.contract.json 의 serving)로만 부른다. model_pages_per_run 은 run 하나가 모델에 묻는 쪽의 상한이다(표본 97 문서에서 규칙이 못 닫은 토지이용계획 쪽은 26). vision_model 은 OCR 쪽의 값을 쪽 그림으로 다시 읽는 모델이고(루트 ADR-0477 §5) 그림은 PDF 바이트에서 그리므로 vision_formats 의 형식만 확인된다 — 인쇄된 HWP 의 OCR 값은 확인되지 않은 채 버려지고 dropped 에 센다.",
+    "$comment": "사실 run 의 값. 입력은 text_extractor_version 의 document_text_page 이고, 이 판의 결과가 없거나 그 결과가 현재 텍스트 결과보다 옛 run 인 해시만 읽는다. 모델은 MODEL_RUNTIME_*(config/model-runtime.contract.json 의 serving)로만 부른다. model_pages_per_run 은 run 하나가 모델에 묻는 쪽의 상한이다(표본 97 문서에서 규칙이 못 닫은 토지이용계획 쪽은 26). vision_model 은 OCR 쪽의 값을 쪽 그림으로 다시 읽는 모델이고 그림은 PDF 바이트에서 그리므로 vision_formats 의 형식만 확인된다 — 인쇄된 HWP 의 OCR 값은 확인되지 않은 채 버려지고 dropped 에 센다.",
     "extractor_version": "document-fact.v1",
     "text_extractor_version": "document-text.v1",
     "panel_kinds": ["land_use_area", "invited_industry", "sale_price"],
-    "panel_kinds_reason": "SSOT item 32: the fact kinds a complex's panel states, said once. The fold reads them here, its Rust export (foundation intelligence_documents_stage::export_fold_inputs) and its Python rule (intelligence_documents.py complex_facts) both. A parcel_lot row is one 토지조서 lot: which parcels the complex holds is foundation's place_id resolver's to decide (ADR-0477 §2), not a panel line.",
+    "panel_kinds_reason": "SSOT item 32: the fact kinds a complex's panel states, said once. The fold reads them here, its Rust export (foundation intelligence_documents_stage::export_fold_inputs) and its Python rule (intelligence_documents.py complex_facts) both. A parcel_lot row is one 토지조서 lot: which parcels the complex holds is foundation's place_id resolver's to decide, not a panel line.",
     "ksic_divisions": "config/ksic-divisions.json",
     "per_run_limit": 2000,
     "run_time_budget_seconds": 3300,
@@ -98,7 +98,7 @@
     "render_timeout_seconds": 60
   },
   "document_text": {
-    "$comment": "첫 조각: PDF 는 텍스트 층(pdfplumber), 글자가 ocr_below_chars 보다 적은 쪽만 OCR(그 쪽들만 Ghostscript 로 ocr_raster_dpi 에 그린 그림 PDF 를 ocrmypdf --force-ocr, Tesseract kor+eng, Tesseract 에 주는 그림은 ocr_downsample_above_px 로 묶는다). HWP·HWPX 는 LibreOffice + H2Orestart 로 PDF 로 바꾼 뒤 같은 길. 그 밖의 형식은 unsupported_format 으로 세고 남긴다(바이트는 저장소에 있어 나중에 다시 읽힌다). run 은 per_run_limit 건 또는 run_time_budget_seconds 가 지나면 새 문서를 시작하지 않는다: 실측(2026-11-11, 표본 97 개) 문서당 평균 65 초·최대 727 초(60 쪽 스캔)라 건수만으로는 run 시간이 묶이지 않는다. 못 읽은 문서는 결과가 없으므로 다음 run 이 고른다. 메모리 상한이 끊은 문서는 결과가 있어도 memory_kill 대로 다시 고른다(루트 ADR-0593).",
+    "$comment": "첫 조각: PDF 는 텍스트 층(pdfplumber), 글자가 ocr_below_chars 보다 적은 쪽만 OCR(그 쪽들만 Ghostscript 로 ocr_raster_dpi 에 그린 그림 PDF 를 ocrmypdf --force-ocr, Tesseract kor+eng, Tesseract 에 주는 그림은 ocr_downsample_above_px 로 묶는다). HWP·HWPX 는 LibreOffice + H2Orestart 로 PDF 로 바꾼 뒤 같은 길. 그 밖의 형식은 unsupported_format 으로 세고 남긴다(바이트는 저장소에 있어 나중에 다시 읽힌다). run 은 per_run_limit 건 또는 run_time_budget_seconds 가 지나면 새 문서를 시작하지 않는다: 실측(2026-11-11, 표본 97 개) 문서당 평균 65 초·최대 727 초(60 쪽 스캔)라 건수만으로는 run 시간이 묶이지 않는다. 못 읽은 문서는 결과가 없으므로 다음 run 이 고른다. 메모리 상한이 끊은 문서는 결과가 있어도 memory_kill 대로 다시 고른다.",
     "extractor_version": "document-text.v1",
     "pdf_formats": ["pdf"],
     "converted_formats": ["hwp", "hwpx"],
@@ -106,12 +106,12 @@
     "ocr_languages": "kor+eng",
     "ocr_jobs": 4,
     "ocr_raster_dpi": 300,
-    "ocr_raster_reason": "The pages that need OCR are drawn by Ghostscript at this resolution into an image-only PDF, and ocrmypdf OCRs that. OCRmyPDF 16.7.0 rasterizes a page at its densest embedded image with no cap (pdfinfo/info.py take_max; _pipeline get_canvas_square_dpi; only its preview is clamped to 300): on 2026-11-19 the first run under the 4000 px bound still lost 5 of 30 documents to the cap, their pages scanned at 1,134-1,200 dpi (110-125 Mpx a page), ocrmypdf itself at 2.1-2.5 GB. 300 dpi is Tesseract's working resolution. Measured on those 5 and 3 of the 2026-11-19 ten, every page OCR'd at a 2564m cap: peak 598-759 MiB, all finish, text within -4 %..+1.4 % of the unbounded or 4000 px reads (root ADR-0593, revision 2026-11-20).",
+    "ocr_raster_reason": "The pages that need OCR are drawn by Ghostscript at this resolution into an image-only PDF, and ocrmypdf OCRs that. OCRmyPDF 16.7.0 rasterizes a page at its densest embedded image with no cap (pdfinfo/info.py take_max; _pipeline get_canvas_square_dpi; only its preview is clamped to 300): on 2026-11-19 the first run under the 4000 px bound still lost 5 of 30 documents to the cap, their pages scanned at 1,134-1,200 dpi (110-125 Mpx a page), ocrmypdf itself at 2.1-2.5 GB. 300 dpi is Tesseract's working resolution. Measured on those 5 and 3 of the 2026-11-19 ten, every page OCR'd at a 2564m cap: peak 598-759 MiB, all finish, text within -4 %..+1.4 % of the unbounded or 4000 px reads (revision 2026-11-20).",
     "raster_timeout_seconds_per_page": 30,
     "ocr_downsample_above_px": 4000,
-    "ocr_downsample_reason": "ocrmypdf 16.7.0 --tesseract-downsample-above: the image handed to Tesseract only, never the page kept, is shrunk to fit this many pixels on its longer side (builtin_plugins/tesseract_ocr.py filter_ocr_image at the v16.7.0 tag). OCRmyPDF's own guidance: peak memory is about 15 bytes per pixel of the largest page per job, and --jobs multiplies it. An A4 page at 300 dpi is 3508 px long, so ordinary scans are untouched; the oversized scans the 2 GiB cap killed 185 times (2026-11-12..19) are what it bounds (root ADR-0593).",
+    "ocr_downsample_reason": "ocrmypdf 16.7.0 --tesseract-downsample-above: the image handed to Tesseract only, never the page kept, is shrunk to fit this many pixels on its longer side (builtin_plugins/tesseract_ocr.py filter_ocr_image at the v16.7.0 tag). OCRmyPDF's own guidance: peak memory is about 15 bytes per pixel of the largest page per job, and --jobs multiplies it. An A4 page at 300 dpi is 3508 px long, so ordinary scans are untouched; the oversized scans the 2 GiB cap killed 185 times (2026-11-12..19) are what it bounds.",
     "memory_kill": {
-      "$comment": "A document the image's memory cap ended is read again, up to `attempts` outcome rows (root ADR-0593): the kill is about the cap, not the document. `error_prefixes` names those outcomes: the run's own mark (the container's cgroup counted an OOM kill while the document was read) and the two errors the run wrote for them before it had one, 2026-11-12..19.",
+      "$comment": "A document the image's memory cap ended is read again, up to `attempts` outcome rows: the kill is about the cap, not the document. `error_prefixes` names those outcomes: the run's own mark (the container's cgroup counted an OOM kill while the document was read) and the two errors the run wrote for them before it had one, 2026-11-12..19.",
       "attempts": 6,
       "error_prefixes": ["memory cap: ", "ocrmypdf exit -9:", "worker killed by signal 9 "]
     },
@@ -120,13 +120,13 @@
     "per_run_limit": 400,
     "run_time_budget_seconds": 3300
   },
-  "containers_means": "The containers the host's document jobs started themselves (root ADR-0477 §6, ADR-0455): their image, their cap and why. The host jobs were deleted on 2026-12-18 before their first run (SSOT item 24); a redesigned job reads these values again. foundation's memory budget reads memory_limit from here (definitions/intelligence-documents.definition.json host_memory, the guard every-container-has-a-memory-cap.sh); the job scripts read the rest. One at a time, after the Spark plan step and before the Spark append.",
+  "containers_means": "The containers the host's document jobs started themselves: their image, their cap and why. The host jobs were deleted on 2026-12-18 before their first run (SSOT item 24); a redesigned job reads these values again. foundation's memory budget reads memory_limit from here (definitions/intelligence-documents.definition.json host_memory, the guard every-container-has-a-memory-cap.sh); the job scripts read the rest. One at a time, after the Spark plan step and before the Spark append.",
   "containers": {
     "document_text": {
       "image": "intelligence-document-text:local",
       "image_from": "jobs/document_text/Dockerfile; the release built it through compose.document-jobs.yml until the host jobs were deleted (2026-12-18), and builds it no more",
       "memory_limit": "1280m",
-      "memory_reason": "1.5 x the measured peak, rounded up (root ADR-0455 §3): 2026-11-20, with the pages drawn at ocr_raster_dpi 300 first, the 5 documents the 2564m cap still killed and 3 of the largest 2026-11-19 ones, every page OCR'd with the image's packages (ocrmypdf 16.7.0, Tesseract 5.5.0, Ghostscript 10.05.1), ocr_jobs 4: highest container anon 759 MiB; LibreOffice's largest 777 MiB (2026-11-11); plus the run and worker processes (~75 MiB) = 852 MiB -> x1.5 = 1278 -> 1280m. Raising ocr_jobs or ocr_raster_dpi means measuring again.",
+      "memory_reason": "1.5 x the measured peak, rounded up: 2026-11-20, with the pages drawn at ocr_raster_dpi 300 first, the 5 documents the 2564m cap still killed and 3 of the largest 2026-11-19 ones, every page OCR'd with the image's packages (ocrmypdf 16.7.0, Tesseract 5.5.0, Ghostscript 10.05.1), ocr_jobs 4: highest container anon 759 MiB; LibreOffice's largest 777 MiB (2026-11-11); plus the run and worker processes (~75 MiB) = 852 MiB -> x1.5 = 1278 -> 1280m. Raising ocr_jobs or ocr_raster_dpi means measuring again.",
       "cpus": 4,
       "cpus_reason": "ocr_jobs Tesseract processes; the text-layer pages need one."
     },

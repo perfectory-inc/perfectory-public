@@ -1,7 +1,7 @@
-//! The review queue as the lakehouse hands it to the steward database (root ADR-0115 §9).
+//! The review queue as the lakehouse hands it to the steward database.
 //!
 //! `lineage_review_queue.handoff_document` writes it, for parcels (the lineage queue job) and for
-//! 법정동 codes (the pairing run, root ADR-0263); this module decides whether a file is a whole,
+//! 법정동 codes (the pairing run); this module decides whether a file is a whole,
 //! well-formed queue before anything is loaded. The database is a projection: a load replaces the
 //! unit's items, so a file that is partial, reordered in time, or inconsistent must be refused here.
 

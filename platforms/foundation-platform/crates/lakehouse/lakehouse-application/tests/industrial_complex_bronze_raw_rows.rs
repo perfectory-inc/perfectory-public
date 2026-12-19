@@ -172,7 +172,7 @@ fn address_rejects_every_shape_that_is_not_a_ten_digit_administrative_code() {
 
 /// The reason the granularity is carried at all: both codes are ten digits, so only the declared
 /// granularity distinguishes "this district" from "this dong", and a mismatch is a lie that the
-/// shape check alone would pass (root ADR-0034).
+/// shape check alone would pass.
 #[test]
 fn address_rejects_a_code_whose_shape_contradicts_its_declared_granularity() {
     for (code, granularity) in [
@@ -258,7 +258,7 @@ fn administrative_codes_are_derived_from_the_administrative_code() -> TestResult
 
 /// `0000000000` is ten ASCII digits and ends in five zeros, so both of the shape checks would pass
 /// it and the row would claim province `00`. It is the shape a filler takes once the region columns
-/// stop being required, so the constructor has to refuse it by name (root ADR-0035).
+/// stop being required, so the constructor has to refuse it by name.
 #[test]
 fn address_rejects_an_all_zero_administrative_code() {
     for (code, granularity) in [
@@ -281,7 +281,7 @@ fn address_rejects_an_all_zero_administrative_code() {
 
 /// The one complex in 1,442 whose district code no source states. The words are published and the
 /// row keeps them; all three region columns are `null`, and no constructor exists that would let a
-/// blank or a zero take their place (root ADR-0035).
+/// blank or a zero take their place.
 #[test]
 fn an_address_without_an_administrative_code_writes_null_for_every_region_column() -> TestResult {
     let address = IndustrialComplexAddress::try_new_without_administrative_code(
@@ -520,7 +520,7 @@ fn mixed_snapshot_months_fail_instead_of_picking_one() -> TestResult {
 }
 
 /// Two source words share the `planned` code; only the kept word says which one the source
-/// stated (root ADR-0117 §5). The word is trimmed and otherwise verbatim, and a blank lot-sales
+/// stated. The word is trimmed and otherwise verbatim, and a blank lot-sales
 /// cell leaves both the code and the word absent.
 #[test]
 fn the_source_word_survives_beside_the_code_it_maps_to() -> TestResult {
@@ -1006,7 +1006,7 @@ fn exported_kind_domain_matches_the_catalog_classification() -> TestResult {
 #[test]
 fn every_mapped_status_stays_inside_the_exported_domain() -> TestResult {
     // The four labels the 202506 Bronze object actually produced, all 1,442 rows, and nothing
-    // else: a label no snapshot has produced is not mapped at all (root ADR-0121).
+    // else: a label no snapshot has produced is not mapped at all.
     for (label, expected, stage) in [
         ("조성완료", "operating", "site_completed"),
         ("조성중", "developing", "site_in_progress"),
@@ -1034,7 +1034,7 @@ fn every_mapped_status_stays_inside_the_exported_domain() -> TestResult {
 }
 
 /// A word the source has never been seen to state stops the export instead of being guessed at.
-/// These are exactly the spellings the label tables once mapped by presumption (root ADR-0121).
+/// These are exactly the spellings the label tables once mapped by presumption.
 #[test]
 fn a_word_never_measured_stops_the_export_instead_of_being_guessed() -> TestResult {
     for (kind_label, status_label) in [

@@ -1,4 +1,4 @@
-//! Use case for checking one person against the 부동산중개업 roster (root ADR-0550 §4, §5).
+//! Use case for checking one person against the 부동산중개업 roster.
 //!
 //! The roster loaded from Silver answers first. On a miss the live `VWorld` register is asked, when
 //! the deployment has it, because the daily file trails the register by a day or two (0.16% of

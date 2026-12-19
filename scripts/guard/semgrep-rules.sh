@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Code-pattern rules as Semgrep rule files (tools/semgrep/rules/*.yml), run by the pinned Opengrep
-# engine over every tracked file. Each rule file names the incident it prevents (root ADR-0001);
+# engine over every tracked file. Each rule file names the incident it prevents;
 # this script only runs them, so a new code-pattern guard is a rule file, not a new parser.
 set -euo pipefail
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd -P)}"

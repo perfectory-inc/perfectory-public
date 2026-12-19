@@ -8,7 +8,7 @@
 //! unit — the publication-unit key (which is also the dynamic Martin source id), the operator's
 //! environment-variable prefix, the human label, and the `serving_postgis` view whose extent the
 //! TileJSON bounds must cover — is passed in as a [`UnitStaticReleaseSpec`]. The `complex`, `admin`,
-//! and `parcel` commands are thin callers that fill this spec (ADR-0110).
+//! and `parcel` commands are thin callers that fill this spec.
 
 use std::{
     ffi::{OsStr, OsString},

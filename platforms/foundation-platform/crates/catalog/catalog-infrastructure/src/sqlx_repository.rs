@@ -525,7 +525,7 @@ pub(crate) async fn load_vector_tile_runtime_manifest_by_id(
                 })
             }
             ServingSourceKind::StaticPmtiles => {
-                // Root ADR-0650: the patch archive the manifest selects is in the client's tile URL.
+                // The patch archive the manifest selects is in the client's tile URL.
                 let patch_generation = row
                     .try_get::<Option<i64>, _>("patch_generation")
                     .map_err(map_sqlx)?

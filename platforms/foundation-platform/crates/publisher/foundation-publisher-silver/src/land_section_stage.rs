@@ -1,4 +1,4 @@
-//! The six land sections of the parcel profile, each also its own by-PNU kind (root ADR-0193).
+//! The six land sections of the parcel profile, each also its own by-PNU kind.
 //!
 //! 용도지역, 공시지가, 토지특성, 임야대장, 토지이동이력, 대지권.
 //! A section's rows ([`land_section_row_sets`]), its lookup (the zone codes' anchors), its
@@ -45,7 +45,7 @@ use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The rows the six sections read and the statements they run: raised when a change here moves a
-/// section's rows, so the parcel profile, which reaches this module, rebuilds too (root ADR-0653).
+/// section's rows, so the parcel profile, which reaches this module, rebuilds too.
 pub const CODE_VERSION: &str = "1";
 
 /// 용도지역·지구 verdicts per parcel.

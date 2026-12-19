@@ -1,6 +1,6 @@
 # Image pinning for one Dockerfile, as the pinned Conftest's Dockerfile parser (BuildKit's) reads
 # it: continuations joined, quotes removed, flags split (scripts/guard/check-container-runtime-policy.sh
-# runs it, root ADR-0422). The immutability rule is the Compose one (`compose.image_is_immutable`).
+# runs it). The immutability rule is the Compose one (`compose.image_is_immutable`).
 #
 # Prevents: a moved image. A tag without a digest builds whatever the registry serves next, in a
 # FROM, a `COPY --from=<image>`, a `RUN --mount=...,from=<image>` or the `# syntax=` frontend.

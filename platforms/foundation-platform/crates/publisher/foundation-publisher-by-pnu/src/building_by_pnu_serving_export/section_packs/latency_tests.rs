@@ -306,7 +306,7 @@ async fn the_no_gzip_sample_must_answer_uncompressed_and_equal() -> anyhow::Resu
         worker_cpu: full.worker_cpu.clone(),
         ..gate::LoadEvidence::default()
     });
-    // Analytics covers the whole sample (root ADR-0460), not the five reads the stand-in served.
+    // Analytics covers the whole sample, not the five reads the stand-in served.
     let size = full.sample_size;
     if let Some(cpu) = full.worker_cpu.as_mut() {
         cpu.requests = size;
@@ -401,7 +401,7 @@ async fn worker_cpu_is_read_from_analytics_and_gates() -> anyhow::Result<()> {
         worker_cpu: full.worker_cpu.clone(),
         ..gate::LoadEvidence::default()
     });
-    // Analytics covers the whole sample (root ADR-0460), not the five reads the stand-in served.
+    // Analytics covers the whole sample, not the five reads the stand-in served.
     let size = full.sample_size;
     if let Some(cpu) = full.worker_cpu.as_mut() {
         cpu.requests = size;
@@ -901,7 +901,7 @@ fn a_canary_step_without_the_zone_refuses() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A pack-only lane (root ADR-0190) is timed against another lane's live preview, whose documents
+/// A pack-only lane is timed against another lane's live preview, whose documents
 /// are not its own: its preview's answers are held to the documents its packs hold, and only the
 /// baseline lane's request path is read on the live side.
 #[tokio::test]

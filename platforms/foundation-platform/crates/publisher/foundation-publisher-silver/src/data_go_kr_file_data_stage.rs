@@ -1,5 +1,4 @@
-//! The data.go.kr bulk files as Silver rows, in `DuckDB` inside the publisher (root ADR-0401 §3–4,
-//! ADR-0559).
+//! The data.go.kr bulk files as Silver rows, in `DuckDB` inside the publisher.
 //!
 //! It was the Spark job `data_go_kr_file_data.py`. One Bronze file is one edition of one table:
 //!
@@ -18,7 +17,7 @@
 //! were made against ([`follow_record`]); [`changed_prefixes`] and [`affected`] select the current
 //! rows a later change can reach, and they are linked again.
 //!
-//! It is the one Silver part of every file the contract lists (root ADR-0654): a file is an entry, and
+//! It is the one Silver part of every file the contract lists: a file is an entry, and
 //! what is its own is declared there, not written as a stage. A table that keeps the provider's columns
 //! typed declares the SQL of each column over the header's names (`silver_columns`), and the rest of
 //! the table's shape is its contract: a table of versions per key is compared key by key
@@ -48,7 +47,7 @@ pub use file_rows::FileRows;
 pub(crate) const CONTRACT: &str = include_str!(
     "../../../../datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
 );
-/// Every source contract whose files this part loads, and where each lists them (root ADR-0654).
+/// Every source contract whose files this part loads, and where each lists them.
 ///
 /// The data.go.kr file contract lists its files under `files`, another source contract its Bronze
 /// files under `silver_files`, in the same shape. A value `{"$ref": "#/<pointer>"}` is the value at
@@ -145,7 +144,7 @@ pub struct FileEntry {
 #[derive(Clone, Debug)]
 pub struct FileDataSource {
     /// Every file of the lane's job: the files that name no `own_job`, or the files that name the
-    /// job (the registered factories have their own lane, root ADR-0604, ADR-0654).
+    /// job (the registered factories have their own lane).
     pub files: Vec<FileEntry>,
 }
 
@@ -279,7 +278,7 @@ fn quoted(name: &str) -> anyhow::Result<String> {
 const CANDIDATE_COUNT: &str = "pnu_candidate_count";
 
 /// Whether `contract`'s table appends whole editions read newest first, rather than versions per
-/// key: an edition is then the unit of a change (root ADR-0654).
+/// key: an edition is then the unit of a change.
 #[must_use]
 pub const fn keeps_editions(contract: &LakehouseTableContract) -> bool {
     matches!(contract.row_versions, LakehouseRowVersions::Editions { .. })
@@ -507,7 +506,7 @@ impl FileEntry {
     }
 
     /// Refuses a planned file whose bytes are not the SHA-256 its content-addressed key names
-    /// (`bronze_key.pattern`'s `sha256` group, root ADR-0152), when the entry names the pattern.
+    /// (`bronze_key.pattern`'s `sha256` group), when the entry names the pattern.
     ///
     /// # Errors
     /// The key is not the pattern's, or the bytes are another file's.
@@ -866,7 +865,7 @@ fn field(name: &str) -> anyhow::Result<String> {
 /// The table's current rows as `file_current` (every column of the contract).
 ///
 /// They come from `compared_with`, the pass's relation: the head and the rows the editions before
-/// this one in the pass added (`silver_load_pass::PassRows::current`, root ADR-0631). For a file that
+/// this one in the pass added (`silver_load_pass::PassRows::current`). For a file that
 /// is one period, only the rows of the periods `file_keyed` holds. A table of editions has the rows of
 /// its newest edition (the edition is chosen over every row; `filter` only keeps rows of it).
 ///

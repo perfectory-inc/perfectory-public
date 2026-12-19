@@ -9,5 +9,5 @@
   "ignore_unknown_usernames": true,
   "ignore_unknown_usernames_reason": "The login screen does not reveal whether an account exists.",
   "force_mfa": false,
-  "force_mfa_reason": "The owner's choice of 2026-12-10 (root ADR-0644 addendum): staff sign in with a password and enrol a second factor (OTP app or security key) when they choose, so the move to AWS needs no enrolment step. Zitadel v4.21.0's login app shows no skippable enrolment prompt when the policy does not force one. It goes back to true once every human staff account has a second factor (cleanup ledger); the consoles stay behind Cloudflare Access (root ADR-0434 §3)."
+  "force_mfa_reason": "The owner's choice of 2026-12-10: staff sign in with a password and enrol a second factor (OTP app or security key) when they choose, so the move to AWS needs no enrolment step. Zitadel v4.21.0's login app shows no skippable enrolment prompt when the policy does not force one. It goes back to true once every human staff account has a second factor (cleanup ledger); the consoles stay behind Cloudflare Access."
 }

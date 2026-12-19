@@ -1,4 +1,4 @@
-//! A pool of browser sessions to 법원경매정보 (courtauction.go.kr), over `wreq` (root ADR-0289 §1-§2).
+//! A pool of browser sessions to 법원경매정보 (courtauction.go.kr), over `wreq`.
 //!
 //! A session is one `wreq` client with the contract's browser profile and its own cookie jar. It is
 //! opened by reading the site's first page, which hands out fresh session cookies; the site blocks

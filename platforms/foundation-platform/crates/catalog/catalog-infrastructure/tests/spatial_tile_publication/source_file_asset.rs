@@ -1,5 +1,5 @@
 //! Every id in a release's `source_file_asset_ids` names a `catalog.file_asset` row, and that row
-//! cannot be deleted while a release names it (root ADR-0231).
+//! cannot be deleted while a release names it.
 
 use super::readdress::assert_database_error;
 use super::*;

@@ -1,10 +1,10 @@
-//! The names text search finds, one row a name (root ADR-0657 §1, ADR-0655 E6).
+//! The names text search finds, one row a name.
 //!
 //! `gold.search_name` holds every name the search index serves: the industrial complexes, the
 //! 법정동 of every level, the registered factories. A build reads each source's current rows by its
 //! contract's one rendering and the shared whole-table build appends the names whose digest moved
 //! and a removal marker for a name that left, so the index follows the changed names only. Born as a
-//! table of appended row versions under its own name (root ADR-0626 rule 7): nothing is replaced.
+//! table of appended row versions under its own name: nothing is replaced.
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -37,7 +37,7 @@ const SEARCH_NAME_COLUMNS: &[LakehouseColumn] = &[
     column("row_digest", "string", true),
 ];
 
-/// The names the search index serves (root ADR-0657 §1).
+/// The names the search index serves.
 ///
 /// The key is `<kind>:<the source's key>`; the index's primary key is the same text. A name has no
 /// partition: every source together is a few hundred thousand rows, built whole in one pass.

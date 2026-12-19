@@ -20,7 +20,7 @@ use crate::{
 /// (resolved by the ingest from its per-operation spec / env) rather than the planner hard-coding
 /// them as constants. This is what lets the request supply the entire per-lane key-compile input
 /// through `&self`, so the lane plugs into the [`PublicDataPageRequest`] seam the
-/// [`BronzeCommitter`](crate::bronze_committer::BronzeCommitter) owns (ADR 0016).
+/// [`BronzeCommitter`](crate::bronze_committer::BronzeCommitter) owns.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VWorldNedPageRequest {
     /// `VWorld` NED operation, for example `getLandCharacteristic`.

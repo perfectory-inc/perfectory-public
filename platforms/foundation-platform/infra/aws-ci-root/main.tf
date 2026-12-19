@@ -1,4 +1,4 @@
-# The CI identity's fixed layer (root ADR-0640; contract ci.root): GitHub's OIDC provider, the IAM pipeline role that
+# The CI identity's fixed layer (contract ci.root): GitHub's OIDC provider, the IAM pipeline role that
 # applies infra/aws-ci (iam.tf), the ceiling every role under ci.path carries and the workload boundary every role of
 # the ci stacks carries (boundaries.tf), and the two things that hold data, the edge states' key and the Lakekeeper
 # canary's slot (slots.tf).
@@ -71,7 +71,7 @@ provider "aws" {
 }
 
 # GitHub's token issuer. AWS checks this issuer's certificate against its own trusted root CAs, so no thumbprint is
-# kept (the provider's documentation names GitHub among those issuers). Made by infra/aws-ci until root ADR-0640.
+# kept (the provider's documentation names GitHub among those issuers). Made by infra/aws-ci until this fixed layer took it over.
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://${local.ci.oidc.issuer}"
   client_id_list = [local.ci.oidc.audience]

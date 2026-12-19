@@ -6,7 +6,7 @@ import connectionContract from "../../../config/r2-connections.contract.json";
 import { packPolicy } from "../src/lane";
 import { startGateway } from "./miniflare";
 
-// The parcel lane reads section packs with the same code as the building lane (root ADR-0160);
+// The parcel lane reads section packs with the same code as the building lane;
 // these hold it to the parcel contract block: its pack root, its bindings, its manifest unit. The
 // pack bytes are the publisher's golden packs (section-packs.test.ts): the read path never looks
 // at a member's content. PNUs sit in the repository-reserved synthetic namespace.
@@ -62,7 +62,7 @@ function manifest(withPacks: boolean): string {
   })}\n`;
 }
 
-describe("foundation parcel gateway section packs (root ADR-0147, ADR-0160)", () => {
+describe("foundation parcel gateway section packs", () => {
   let runtime: Miniflare | undefined;
   let documents: { base: Record<string, string> };
 
@@ -113,7 +113,7 @@ describe("foundation parcel gateway section packs (root ADR-0147, ADR-0160)", ()
     expect(await preview.text()).toBe(documents.base[PNU_A]);
   });
 
-  // Root ADR-0274: the lane is pack-only. Its per-PNU objects are still in R2 (never deleted
+  // The lane is pack-only. Its per-PNU objects are still in R2 (never deleted
   // without the owner) but hold an older document; the retired serving binding switches nothing.
   it.each([
     ["live", {}],

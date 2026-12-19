@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use serde::Deserialize;
 
-/// When a case's detail is due again, from the contract (root ADR-0290 §3).
+/// When a case's detail is due again, from the contract.
 ///
 /// A court auction case moves on a known schedule, so its detail need not be re-read every night.
 /// A case is due when it has never been read, when its list row changed since it was last read, or

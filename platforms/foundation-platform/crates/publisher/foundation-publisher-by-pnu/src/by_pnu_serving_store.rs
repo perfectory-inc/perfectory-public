@@ -2,14 +2,14 @@
 //!
 //! One definition shared by the bake (`export-{parcel,building}-by-pnu-serving`), the publish
 //! (`publish-...-manifest`) and the state report, so the store a manifest is checked against and
-//! the store the export wrote to are the same store by construction (root ADR-0096, ADR-0100).
+//! the store the export wrote to are the same store by construction.
 //!
 //! The `r2` driver is the lakehouse connection: serving objects live under `serving/` in the
 //! bucket the gateway Workers bind. That bucket also holds the Bronze originals and the Iceberg
 //! tables, so a key this lane would not itself have produced is refused before any write.
 //!
 //! Every object is create-only: base objects, patch objects and tombstones, and the history copy
-//! of each replaced manifest (root ADR-0141). There is no overwrite path. The manifest is the one
+//! of each replaced manifest. There is no overwrite path. The manifest is the one
 //! mutable object, and it is replaced only over the version the publish read (compare-and-swap).
 
 use foundation_shared_kernel::settings;
@@ -149,7 +149,7 @@ impl ByPnuServingStore {
     /// the PNUs starting with `pnu_prefix` (a shard). Patch keys under the generation are not
     /// base keys and are left out.
     ///
-    /// The bucket is the record (root ADR-0062): a resumed bake asks the store what exists
+    /// The bucket is the record: a resumed bake asks the store what exists
     /// instead of keeping a ledger beside it.
     ///
     /// # Errors
@@ -308,7 +308,7 @@ impl ByPnuServingStore {
         .await
     }
 
-    /// Writes one section pack create-only (root ADR-0147), reusing an existing pack only when
+    /// Writes one section pack create-only, reusing an existing pack only when
     /// the bytes match. Returns whether the pack was newly created.
     ///
     /// # Errors
@@ -336,7 +336,7 @@ impl ByPnuServingStore {
         .await
     }
 
-    /// Writes one section generation's parts index create-only (root ADR-0163), reusing an
+    /// Writes one section generation's parts index create-only, reusing an
     /// existing index only when the bytes match. Returns whether it was newly created.
     ///
     /// # Errors
@@ -465,7 +465,7 @@ impl ByPnuServingStore {
     }
 
     /// Stores the exact bytes of a manifest about to be replaced under its content-addressed
-    /// history key, create-only. A rollback later names that key (root ADR-0141 §4).
+    /// history key, create-only. A rollback later names that key.
     ///
     /// # Errors
     /// Returns an error when the key is not a canonical history key or the write fails.
@@ -657,7 +657,7 @@ impl ByPnuServingStore {
         }
     }
 
-    /// Deletes one object. The only caller retires a superseded pack generation (root ADR-0242);
+    /// Deletes one object. The only caller retires a superseded pack generation;
     /// every other object of the store stays create-only.
     ///
     /// # Errors
@@ -774,7 +774,7 @@ pub fn local_root(raw: Option<String>) -> Option<PathBuf> {
 }
 
 /// Refuses a removed switch the environment still sets, whatever its value: the ADR-0099 §3
-/// overwrite and repoint paths are gone (root ADR-0141 §1), and a caller still setting them
+/// overwrite and repoint paths are gone, and a caller still setting them
 /// expects a behaviour that no longer exists.
 ///
 /// # Errors
@@ -798,8 +798,8 @@ pub fn refuse_removed_switches_in(
         let variable = lane.env(name);
         if is_set(&variable) {
             bail!(
-                "{variable} is set, but the in-place overwrite and repoint paths were removed \
-                 (root ADR-0141): changed documents go into a new patch generation"
+                "{variable} is set, but the in-place overwrite and repoint paths were removed: \
+                changed documents go into a new patch generation"
             );
         }
     }

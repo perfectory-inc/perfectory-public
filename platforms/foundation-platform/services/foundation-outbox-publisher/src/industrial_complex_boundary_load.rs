@@ -1,4 +1,4 @@
-//! `run-complex-boundary-release`: the AWS lane `complex_boundary_release` (root ADR-0240, ADR-0618 addendum 6).
+//! `run-complex-boundary-release`: the AWS lane `complex_boundary_release`.
 //! It was the host's `complex-boundary-release.sh` up to its Spark load; the tile fold (its step 5) is the
 //! complex boundaries' versions build and tile lane, which this lane's change starts.
 //!
@@ -79,7 +79,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         COMPLEXES.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, COMPLEXES).await?),
     )?;
-    // The collected ZIPs are only read: the read-only pair (root ADR-0152). A few MB each.
+    // The collected ZIPs are only read: the read-only pair. A few MB each.
     let storage = R2ObjectStorage::from_config(
         R2ObjectStorageConfig::lakehouse_reader_from_env()
             .context("failed to configure the lakehouse reader for the boundary files")?,

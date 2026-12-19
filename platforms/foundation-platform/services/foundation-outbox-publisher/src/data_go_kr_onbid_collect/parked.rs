@@ -1,4 +1,4 @@
-//! A data.go.kr API parked until its quota resets (root ADR-0629, addendum 2026-12-03): when it may be
+//! A data.go.kr API parked until its quota resets: when it may be
 //! asked again, what the run records and warns of, and when parking fails the run.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +9,7 @@ use outbound_http_infrastructure::{unreachable_warning, Backoff, RateEvidence};
 
 use super::{kst_date, KST_HOURS};
 
-/// How a data.go.kr HTTP 429 that is not the quota's answer is waited out (root ADR-0629, addenda 2026-12-03 b and
+/// How a data.go.kr HTTP 429 that is not the quota's answer is waited out (addenda 2026-12-03 b and
 /// 2026-12-04 e): it is the API's per-second limit (the portal's code 23, `X-RateLimit-Limit 35`), whose block of
 /// about a minute the pace layer's attempts (250 ms, full jitter) never outlast, and which another user of the key
 /// shares (2026-12-04: the old gongzzang production's daily batch, 17:00-17:50Z). The standard exponential backoff
@@ -30,7 +30,7 @@ pub(super) const WINDOW: Backoff = Backoff {
 };
 
 /// When a parked data.go.kr API may be asked again: the gateway's daily quotas reset at the next KST
-/// midnight (root ADR-0629, addendum 2026-12-03).
+/// midnight.
 pub(crate) fn quota_reset(now: DateTime<Utc>) -> DateTime<Utc> {
     (kst_date(now) + chrono::Duration::days(1))
         .and_time(NaiveTime::MIN)
@@ -70,7 +70,7 @@ pub(crate) fn run_warning(
 }
 
 /// Whether the run did nothing because its APIs were parked: it landed nothing and every API it planned is
-/// parked for the day. Only then does parking end the run (root ADR-0629, addendum 2026-12-03).
+/// parked for the day. Only then does parking end the run.
 pub(crate) fn all_parked<'a>(
     planned: impl IntoIterator<Item = &'a str>,
     day: &BTreeSet<String>,

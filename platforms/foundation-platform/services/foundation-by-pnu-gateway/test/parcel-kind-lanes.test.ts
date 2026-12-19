@@ -7,7 +7,7 @@ import { LANES, packPolicy, resolveLane } from "../src/lane";
 import { subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
 
-// A lane written as a host and a kind (root ADR-0193 §4) is served by its host's Worker under its
+// A lane written as a host and a kind is served by its host's Worker under its
 // own paths: its own manifest, pack root, capabilities and edge copies. The pack bytes are the
 // publisher's golden packs (section-packs.test.ts); PNUs sit in the repository-reserved synthetic
 // namespace.
@@ -20,7 +20,7 @@ const ZONING = LANES.find((lane) => lane.name === "parcel-zoning");
 const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
 
 function manifest(unit: string, withPacks: boolean): string {
-  // A lane the schema registry lists serves only its subject's strings (root ADR-0336).
+  // A lane the schema registry lists serves only its subject's strings.
   const subject = subjectOfLane(unit.replace(/-by-pnu$/, ""));
   const documentSchema = subject === null ? "foundation-platform.synthetic_by_pnu.v1" : `${subject.subject}.v1`;
   return `${JSON.stringify({
@@ -54,7 +54,7 @@ function manifest(unit: string, withPacks: boolean): string {
   })}\n`;
 }
 
-describe("a kind lane on the parcel host (root ADR-0193 §4)", () => {
+describe("a kind lane on the parcel host", () => {
   let runtime: Miniflare | undefined;
 
   afterEach(async () => {

@@ -1,4 +1,4 @@
-"""The local model where the rules failed, and the vision cross-check for OCR'd values (root ADR-0477 §5).
+"""The local model where the rules failed, and the vision cross-check for OCR'd values.
 
 - Land use: a 토지이용계획 page whose table no rule closed is given to the model with the next
   page (a table may go on). The model copies each row's line; a row is kept only when that line

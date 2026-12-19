@@ -1,4 +1,4 @@
--- The industrial-complex boundaries exactly as they are tiled (root ADR-0112 §7·§9): each current official
+-- The industrial-complex boundaries exactly as they are tiled: each current official
 -- boundary with its complex's code, with every applied complex edit (map_edit_fold_stage/judge.sql). It was
 -- industrial_complex_boundary_served_gold.py's apply_edits; a feature an applied edit touched serves its
 -- newest applied edit, an upsert's row or nothing for a delete. Every other row is the source's.

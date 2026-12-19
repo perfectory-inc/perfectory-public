@@ -1,7 +1,7 @@
-//! `load-data-go-kr-onbid-silver`: the Silver half of 차세대 온비드 public sale (root ADR-0280, ADR-0340).
+//! `load-data-go-kr-onbid-silver`: the Silver half of 차세대 온비드 public sale.
 //!
 //! the AWS lane's `run-onbid-public-auction-silver` runs it after `plan-silver-load-objects` fetched, per table, the Bronze
-//! objects its commits do not record; the run's objects are one pass (root ADR-0631). For each
+//! objects its commits do not record; the run's objects are one pass. For each
 //! object, oldest first, `DuckDB` inside the publisher builds its rows
 //! (`foundation_publisher_silver::onbid_silver_stage`), compared with the table's rows the pass shows
 //! it (the head its table's pass opened on and the rows the objects before it added), and adds them
@@ -9,10 +9,10 @@
 //! (`place_identity_stage`, the code first, then the address), and the removal markers of a complete
 //! list; a compared table's changed keys; every bid result and media row. Then each table commits
 //! once (`silver_load_lane::TablePass`), recording every object of the pass even when it holds no
-//! row (root ADR-0559, ADR-0560). It was the Spark job `data_go_kr_onbid.py`. The last stdout line
+//! row. It was the Spark job `data_go_kr_onbid.py`. The last stdout line
 //! is `data-go-kr-onbid-summary-json {json}`, the one the Spark job printed.
 //! `run-onbid-public-auction-silver` is the AWS lane's one command (`silver_load_lane::run_passes`
-//! over the same plans, root ADR-0635 §2).
+//! over the same plans).
 
 use std::{
     path::Path,
@@ -93,7 +93,7 @@ fn into_place_rows(stage: &DuckDbParquetStage, keep: bool) -> anyhow::Result<()>
     Ok(())
 }
 
-/// The run's pass of each role's table (root ADR-0631), opened by the first object of the role.
+/// The run's pass of each role's table, opened by the first object of the role.
 type Passes = std::collections::BTreeMap<Role, TablePass>;
 
 struct Run {
@@ -268,8 +268,8 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         ingested_at,
     };
     if objects.iter().any(|object| object.role == Role::ItemList) {
-        // Root ADR-0288 §1: the code becomes the current pnu here; the inputs are read once a run,
-        // the parcels cut to the PNUs these objects can ask about (root ADR-0390).
+        // The code becomes the current pnu here; the inputs are read once a run,
+        // the parcels cut to the PNUs these objects can ask about.
         let pins = PlacePins::pin(&run.catalog, served_snapshot_id()?).await?;
         let stage = &*locked(&stage)?;
         // Each input is read once a run; how long each took is in the summary.
@@ -326,7 +326,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     summary["objects"] = Value::Array(loaded);
     summary["deferred"] = json!(deferred);
     summary["seconds"] = json!(seconds(started));
-    // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
+    // The unit's limit is set from this: the most its cgroup held this run.
     summary["memory_peak_bytes"] = json!(process_memory::cgroup_peak_bytes());
     println!("data-go-kr-onbid-summary-json {summary}");
     Ok(changed)

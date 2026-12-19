@@ -1,4 +1,4 @@
-# The one build of the verification image as the data host gets it (root ADR-0601). The release build
+# The one build of the verification image as the data host gets it. The release build
 # (scripts/deploy/foundation-release-build.py) reads it and puts the image in the signed release; the
 # deploy pulls it by digest and tags it perfectory-verify:local (foundation-release-admission.py
 # tag-compose-images), the tag host crate tests run in. It sits at the repository root because the

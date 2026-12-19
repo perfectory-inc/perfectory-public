@@ -1,4 +1,4 @@
-// The audit chain screen's pure parts (root ADR-0569 §7): the filters as a query, the words shown for
+// The audit chain screen's pure parts: the filters as a query, the words shown for
 // the chain's own words, and what changed between before and after.
 
 import type { AuditEvent } from "../api/client";

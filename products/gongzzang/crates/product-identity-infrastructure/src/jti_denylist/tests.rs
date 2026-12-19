@@ -2,7 +2,7 @@
 
 // These tests need a live Redis named by REDIS_URL: they are ignored by default and fail loudly
 // without it (`cargo test -- --ignored` against a Redis). A test reads the environment here, in the
-// sibling test file, never in the library (root ADR-0410 R1).
+// sibling test file, never in the library.
 
 use super::*;
 use deadpool_redis::{Config, Runtime};

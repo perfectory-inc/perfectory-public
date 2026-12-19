@@ -3,7 +3,7 @@
 /// Bronze ingestion metadata and object-key contracts.
 pub mod bronze;
 
-/// 법원경매정보 collection rules that hold without I/O (root ADR-0289, ADR-0290).
+/// 법원경매정보 collection rules that hold without I/O.
 pub mod court_auction;
 
 /// Collection domain errors shared by application ports and adapters.
@@ -15,7 +15,7 @@ pub mod operation_dataset_slug;
 /// Provider-side acquisition jobs for non-plain-HTTP sources.
 pub mod provider_acquisition;
 
-/// The run stamp a Bronze leaf may not carry (root ADR-0626 G5).
+/// The run stamp a Bronze leaf may not carry.
 pub mod run_stamp;
 
 /// Canonical Collection source-slug generator.

@@ -1,4 +1,4 @@
-"""The AI node's pieces agree (root ADR-0643): the fixed layer's ci.ai_node, the platform stack's ai_node, the node's own
+"""The AI node's pieces agree: the fixed layer's ci.ai_node, the platform stack's ai_node, the node's own
 contract (platforms/intelligence-platform/config/ai-node.contract.json), its playbook and the host's one-off step
 that registers it."""
 

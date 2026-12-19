@@ -358,7 +358,7 @@ LIABILITY ARISING FROM OR RELATED TO THE SOFTWARE OR ITS USE.
         "SPDX-FileCopyrightText": "2021 Kil Hyung-jin",
         "SPDX-License-Identifier": "OFL-1.1",
     }
-    # Root ADR-0629: one source file vendored from aws-smithy-runtime 1.16.2.
+    # One source file vendored from aws-smithy-runtime 1.16.2.
     expected_vendored_rate_limiter_annotation = {
         "path": [
             "platforms/foundation-platform/crates/technical/foundation-provider-pace/src/client_rate_limiter.rs",

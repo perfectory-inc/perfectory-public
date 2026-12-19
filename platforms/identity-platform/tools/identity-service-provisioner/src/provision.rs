@@ -49,7 +49,7 @@ impl ProvisionConfig {
     }
 }
 
-/// The provisioner's settings, from the environment alone (root ADR-0410 R1).
+/// The provisioner's settings, from the environment alone.
 #[derive(clap::Parser)]
 #[command(name = "identity-service-provisioner")]
 struct Settings {
@@ -154,7 +154,7 @@ pub async fn provision_with_config(
 
 /// Transactionally upserts principals and appends one grant record per capability change.
 ///
-/// Grants are an append-only ledger (root ADR-0212): a capability the policy adds is appended as
+/// Grants are an append-only ledger: a capability the policy adds is appended as
 /// `granted`, one it drops as `revoked`, and each change writes its outbox event in the same
 /// transaction. Nothing is deleted or updated, so an unchanged policy appends nothing. Principals
 /// absent from policy are intentionally left alone; removing a principal is an explicit
@@ -178,7 +178,7 @@ pub async fn provision(
 
     for principal in &manifest.principals {
         // The upsert returns a row only when it inserted or changed one; only then is there a
-        // new value to record (root ADR-0264).
+        // new value to record.
         let changed: Option<Uuid> = sqlx::query_scalar(UPSERT_PRINCIPAL_SQL)
             .bind(principal.principal_id.as_uuid())
             .bind(&principal.zitadel_subject)

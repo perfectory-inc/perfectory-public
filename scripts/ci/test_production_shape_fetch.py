@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI judges pull requests against production's published shape, checked by hash (root ADR-0476)."""
+"""CI judges pull requests against production's published shape, checked by hash."""
 
 from __future__ import annotations
 

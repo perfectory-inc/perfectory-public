@@ -1,7 +1,7 @@
 //! Use case for writing source-side industrial-complex rows into Catalog by official code.
 //!
 //! One write path serves every producer of `catalog.industrial_complex`: the hand-written seed
-//! import and the Gold catalog loader (root ADR-0040). A second use case with the same body would
+//! import and the Gold catalog loader. A second use case with the same body would
 //! be the place where one of the two forgets a validation rule.
 
 use std::sync::Arc;
@@ -27,7 +27,7 @@ use crate::ports::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndustrialComplexCatalogRow {
     /// The `complex_id` the producer read from Silver, when it read one. Checked against the
-    /// official code's derivation, never stored as given (root ADR-0250).
+    /// official code's derivation, never stored as given.
     pub complex_id: Option<ComplexId>,
     /// Source-side official industrial-complex code. The natural key of the upsert.
     pub official_complex_code: String,
@@ -45,7 +45,7 @@ pub struct IndustrialComplexCatalogRow {
     pub sido_code: Option<String>,
     /// City/county/district administrative code the address resolution produced.
     pub sigungu_code: Option<String>,
-    /// Current name of `sido_code` in the 법정동 code table (root ADR-0426).
+    /// Current name of `sido_code` in the 법정동 code table.
     pub sido_name: Option<String>,
     /// Address the source stated, verbatim.
     pub address_text: Option<String>,
@@ -77,9 +77,9 @@ pub struct IndustrialComplexCatalogRow {
     pub development_purpose_raw: Option<String>,
     /// Industry types the complex set out to attract, verbatim.
     pub invited_industries_raw: Option<String>,
-    /// Development stage the source stated (root ADR-0121).
+    /// Development stage the source stated.
     pub development_stage: Option<IndustrialComplexDevelopmentStage>,
-    /// The source's words for `kind`, trimmed (root ADR-0117 §5).
+    /// The source's words for `kind`, trimmed.
     pub kind_raw: Option<String>,
     /// The source's words for `status`, trimmed.
     pub status_raw: Option<String>,
@@ -206,7 +206,7 @@ fn catalog_row_to_upsert_command(
         row.business_period_start_month.as_deref(),
         row.business_period_end_month.as_deref(),
     )?;
-    // The id is the official code's derivation (root ADR-0250). A producer that read a different
+    // The id is the official code's derivation. A producer that read a different
     // `complex_id` derived it differently, and storing it would split the complex in two again.
     let complex_id = ComplexId::for_official_complex_code(&row.official_complex_code);
     if row

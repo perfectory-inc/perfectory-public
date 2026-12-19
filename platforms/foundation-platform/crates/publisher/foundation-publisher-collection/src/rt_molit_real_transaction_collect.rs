@@ -1,4 +1,4 @@
-//! 국토교통부 실거래가 from the `rt.molit.go.kr` 조건별 자료제공 bulk export, scheduled (root ADR-0348).
+//! 국토교통부 실거래가 from the `rt.molit.go.kr` 조건별 자료제공 bulk export, scheduled.
 //!
 //! The unit is one (dataset, 계약 달) nationwide CSV: the provider allows one month per nationwide
 //! export and answers every row of it (95,786 for 2025-09 아파트 전월세, measured). A run plans the
@@ -6,7 +6,7 @@
 //! asked again daily), then the older refresh tiers (3-12 weekly, 13-24 monthly: cancellations
 //! arrive up to 442 days after a contract), then the history never asked: first the newest
 //! `recent_history_months` of every dataset, newest month first across them all, then the older rest,
-//! the industrial datasets first, each newest month first (root ADR-0479). Any hour, at normal speed (사장 결정 2026-10-31): `concurrency` exports
+//! the industrial datasets first, each newest month first. Any hour, at normal speed (사장 결정 2026-10-31): `concurrency` exports
 //! in flight on one session, at most `max_downloads_per_run` a run and `daily_download_limit` a KST
 //! day (the provider's own limit is 100 downloads a day).
 //!
@@ -15,13 +15,13 @@
 //! earlier object (append-only). The state is saved after every export, so a stopped run loses at
 //! most the export in flight.
 //!
-//! Every request waits for the site's adaptive rate (root ADR-0629, no fixed spacing). A busy
+//! Every request waits for the site's adaptive rate (no fixed spacing). A busy
 //! answer (HTTP 429 or a 5xx) is asked again after the shared retry backoff, `retry.attempts` times
 //! at most. An outright refusal (HTTP 403, or a page where JSON or CSV belongs), or a busy answer that
 //! outlasts the retries, ends the run, fails it (the unit's failure alert) and waits: the n-th refusal
 //! in a row waits `manners.refusal_waits_seconds[n]` (the last repeats), runs inside the wait send
 //! no request, and the first run after it asks the provider again; an export answered resets the
-//! count (root ADR-0446). Every refusal is appended to `refusals.jsonl`. No file stops a run and no
+//! count. Every refusal is appended to `refusals.jsonl`. No file stops a run and no
 //! person clears anything; a `refused.json` left by the old collector is recorded there once as
 //! legacy and never read again. The provider's daily-limit answer ends the run and waits for the
 //! next KST day. Any other provider error fails the run.
@@ -63,7 +63,7 @@ const KST_HOURS: i64 = 9;
 pub struct Dataset {
     pub thing_code: String,
     pub deal_type_code: String,
-    /// The first 계약 달 the provider holds (`YYYY-MM`, measured; root ADR-0348).
+    /// The first 계약 달 the provider holds (`YYYY-MM`, measured).
     pub first_month: String,
 }
 
@@ -103,14 +103,14 @@ pub struct SourceContract {
     pub datasets: BTreeMap<String, Dataset>,
 }
 
-/// Which months a real-transaction collector owes and in what order (root ADR-0348 §4, ADR-0479):
+/// Which months a real-transaction collector owes and in what order:
 /// one plan for every channel, so the data.go.kr RTMS lane asks months as this export did (it reads
 /// this contract's, `Default` only until it does).
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct MonthPlan {
     pub refresh_tiers: Vec<Tier>,
     /// How many whole months before the current one every dataset fills first, month by month
-    /// across them all, before the older history goes by `priority` (root ADR-0479).
+    /// across them all, before the older history goes by `priority`.
     pub recent_history_months: u32,
     pub priority: Vec<String>,
 }
@@ -162,7 +162,7 @@ pub fn source_contract() -> anyhow::Result<SourceContract> {
     contract.plan.check()?;
     ensure!(
         (1..=4).contains(&contract.manners.concurrency),
-        "manners.concurrency must be 1 to 4 (root ADR-0348 §2)"
+        "manners.concurrency must be 1 to 4"
     );
     ensure!(
         contract.manners.retry.attempts >= 1,
@@ -175,7 +175,7 @@ pub fn source_contract() -> anyhow::Result<SourceContract> {
                 .refusal_waits_seconds
                 .iter()
                 .all(|&w| w > 0),
-        "manners.refusal_waits_seconds must hold at least one wait above 0 (root ADR-0446)"
+        "manners.refusal_waits_seconds must hold at least one wait above 0"
     );
     Ok(contract)
 }
@@ -238,7 +238,7 @@ pub struct MonthMark {
     pub completed_utc: Option<DateTime<Utc>>,
     pub checksum_sha256: Option<String>,
     pub provider_count: Option<u64>,
-    /// The stored export passed `export_problem` (root ADR-0364). A month stored before that check,
+    /// The stored export passed `export_problem`. A month stored before that check,
     /// or by a run that stored an export the check would refuse, is owed again at once.
     #[serde(default)]
     pub verified: bool,
@@ -248,7 +248,7 @@ pub struct MonthMark {
     pub districts_sha256: Option<String>,
 }
 
-/// The refusals in a row and when the provider is asked again (root ADR-0446).
+/// The refusals in a row and when the provider is asked again.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RefusalWait {
     pub in_a_row: u32,
@@ -330,12 +330,12 @@ impl State {
     }
 }
 
-/// Why a month is owed, in the order a run asks them (root ADR-0348 §4).
+/// Why a month is owed, in the order a run asks them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
 pub enum Stage {
     /// A month of the first refresh tier (age 0-2), asked again daily.
     Recent,
-    /// A month whose stored export was never checked (root ADR-0364), or that was asked for other
+    /// A month whose stored export was never checked, or that was asked for other
     /// 시군구 than a month is asked for now: asked again at once, whatever its age, so a clean copy
     /// lands beside the earlier one.
     Recheck,
@@ -343,7 +343,7 @@ pub enum Stage {
     Refresh { tier: usize },
     /// A month never read whole within `recent_history_months` of the current one: every dataset's,
     /// newest month first across them all (`newest_first` is the negated month), so each fills its
-    /// recent years before any dataset's older ones (root ADR-0479).
+    /// recent years before any dataset's older ones.
     RecentHistory { newest_first: Month },
     /// A month never read whole, older than that: the history.
     Backfill,
@@ -461,7 +461,7 @@ fn classify(contract: &SourceContract, error: anyhow::Error) -> anyhow::Result<A
     Err(error)
 }
 
-/// An export the provider answered that does not hold what was asked (root ADR-0364): its rows are
+/// An export the provider answered that does not hold what was asked: its rows are
 /// not the count check's, its row numbers do not run 1..N, or its preamble names other dates. Asked
 /// again in a new session; never landed in Bronze.
 #[derive(Debug)]
@@ -528,7 +528,7 @@ pub fn export_problem(
 ///
 /// A busy answer is asked again, as is an inconsistent export, after the shared retry backoff
 /// (`outbound_http_infrastructure::execute_retryable`, exponential with full jitter between the
-/// contract's two bounds); every request waits for the site's adaptive rate (root ADR-0629). A busy
+/// contract's two bounds); every request waits for the site's adaptive rate. A busy
 /// answer that outlasts the retries becomes a refusal (the site keeps saying no), an export still
 /// inconsistent stays an [`InconsistentExport`].
 async fn fetch_with_retry(
@@ -613,7 +613,7 @@ pub struct RunReport {
     pub written: usize,
     pub unchanged: usize,
     pub rows: u64,
-    /// Exports still inconsistent after the retries (root ADR-0364): not landed, asked again next run.
+    /// Exports still inconsistent after the retries: not landed, asked again next run.
     pub inconsistent: Vec<String>,
     /// `run_limit`, `daily_limit`, `provider_daily_limit`, `time_budget`, `refusal_wait`.
     pub stopped_by: Option<String>,
@@ -636,7 +636,7 @@ struct Config {
     state_dir: PathBuf,
 }
 
-/// The settings of the rt.molit.go.kr collector (root ADR-0410 R1).
+/// The settings of the rt.molit.go.kr collector.
 #[derive(clap::Args, Clone, Debug)]
 pub struct RtMolitCollectSettings {
     #[arg(long = "rt-molit-collect-base-uri", env = "FOUNDATION_PLATFORM_RT_MOLIT_COLLECT_BASE_URI", value_parser = non_blank)]
@@ -852,7 +852,7 @@ pub async fn run() -> anyhow::Result<()> {
         }
         tracing::info!(
             rate = %serde_json::to_string(&rate.evidence()).unwrap_or_default(),
-            "rt.molit.go.kr rate evidence (root ADR-0629)"
+            "rt.molit.go.kr rate evidence"
         );
     }
     if config.live_write {
@@ -880,7 +880,7 @@ pub async fn run() -> anyhow::Result<()> {
         None,
     );
     // What landed stays landed; an export the provider kept answering wrongly fails the run so the
-    // alert names it (root ADR-0364).
+    // alert names it.
     if !report.inconsistent.is_empty() {
         bail!(
             "{} export(s) were not what was asked and were not landed: {}",
@@ -891,9 +891,9 @@ pub async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The append-only refusal ledger in the state directory (root ADR-0446).
+/// The append-only refusal ledger in the state directory.
 const REFUSAL_LEDGER: &str = "refusals.jsonl";
-/// The old collector's stop file (root ADR-0348 §3, superseded by root ADR-0446).
+/// The old collector's stop file (superseded by root ADR-0446).
 const LEGACY_REFUSAL_FILE: &str = "refused.json";
 
 fn append_ledger(path: &Path, line: &JsonValue) -> anyhow::Result<()> {
@@ -942,7 +942,7 @@ pub fn record_legacy_refusal_file(state_dir: &Path, ledger: &Path) -> anyhow::Re
 }
 
 /// Appends the refusal to the ledger and fails the run, so the unit's failure alert names it; the
-/// wait in the state decides when the provider is asked again (root ADR-0446).
+/// wait in the state decides when the provider is asked again.
 fn refuse(
     ledger: &Path,
     error: anyhow::Error,

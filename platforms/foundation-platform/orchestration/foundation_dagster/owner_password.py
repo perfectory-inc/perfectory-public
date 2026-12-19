@@ -1,4 +1,4 @@
-"""The owner's password's move to the AWS Zitadel (W130c, root ADR-0644 2026-12-10 addendum 2), its last step (W130d,
+"""The owner's password's move to the AWS Zitadel, its last step (W130d,
 coordinator 2026-12-11): the gate before the move's KMS key goes.
 
 `signed-in` runs in the one-off task infra/aws/owner-password.tf starts beside its own Zitadel. It asks that Zitadel's

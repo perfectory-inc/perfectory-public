@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Repository contracts for the GitHub Actions workflows (root ADR-0422): actionlint checks the YAML
+# Repository contracts for the GitHub Actions workflows: actionlint checks the YAML
 # and the Actions schema, then the Rego policies in tools/conftest/workflow judge every workflow as
 # Conftest's YAML parser reads it — permission shapes, triggers, area
 # working directories, the one Rust setup (.github/actions/rust-setup) and third-party Actions against the audited

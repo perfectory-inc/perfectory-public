@@ -1,4 +1,4 @@
-# The one cache of pinned release binaries (root ADR-0197, its 2026-12-18 addenda): the content-addressed
+# The one cache of pinned release binaries (its 2026-12-18 addenda): the content-addressed
 # directory scripts/ci/fetch_pinned.py fills and aqua's root (the CLI tools aqua.yaml pins, scripts/ci/aqua.py),
 # under one key. A job restores it before it can reach either, and the fetcher, which also brings aqua itself,
 # refuses to download in a GitHub Actions job that did not; main saves it after a fill. No workflow names the

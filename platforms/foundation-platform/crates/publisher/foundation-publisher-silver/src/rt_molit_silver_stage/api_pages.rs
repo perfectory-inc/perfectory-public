@@ -192,8 +192,8 @@ fn page_items(body: &str) -> Result<Vec<Value>, String> {
 /// written with its hanja is no slip: the list names a 리 two places share that way, `가리(加)`, and
 /// the address key reads MOLIT's `가리 (加)` as the same name (`placement::ADDRESS_KEY_MACRO`; until
 /// 2026-12-10 it did not, and 3,736 deals were rejected). Each is that deal's reject, never its export's: an API object has no
-/// lines of its own to be broken, so they do not count toward `max_rejected_share` (root ADR-0364;
-/// one such deal quarantined whole months of 공장·창고 trades, W121g 2026-12-09).
+/// lines of its own to be broken, so they do not count toward `max_rejected_share`
+/// (one such deal quarantined whole months of 공장·창고 trades, W121g 2026-12-09).
 pub(super) const UNPLACED_REASONS: [&str; 2] =
     ["sigungu_code_not_found", "legal_dong_name_not_found"];
 

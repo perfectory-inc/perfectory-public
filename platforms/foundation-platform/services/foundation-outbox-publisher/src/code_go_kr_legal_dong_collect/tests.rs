@@ -32,7 +32,7 @@ fn table(bytes: &[u8]) -> Fetched {
 
 #[test]
 fn the_contract_names_no_spacing() -> anyhow::Result<()> {
-    // Root ADR-0629: the site's answers set the pace; the contract states no spacing.
+    // The site's answers set the pace; the contract states no spacing.
     let raw: serde_json::Value = serde_json::from_str(super::CONTRACT_JSON)?;
     assert!(raw.get("request_spacing_seconds").is_none());
     source_contract()?;
@@ -41,7 +41,7 @@ fn the_contract_names_no_spacing() -> anyhow::Result<()> {
 
 #[test]
 fn the_probe_is_the_table_form_narrowed_by_its_change_window() -> anyhow::Result<()> {
-    // Root ADR-0322 §2: the probe posts the full table's form plus the 변경기간 fields, with the
+    // The probe posts the full table's form plus the 변경기간 fields, with the
     // contract's open end (a blank end returns nothing, measured 2026-10-28).
     let contract = source_contract()?;
     let full = request_form(&contract.full_table, None)?;
@@ -60,7 +60,7 @@ fn the_probe_is_the_table_form_narrowed_by_its_change_window() -> anyhow::Result
 
 #[test]
 fn the_notice_board_is_not_a_source() -> anyhow::Result<()> {
-    // ADR-0144: only downloaded data is a source. The contract names the full table and
+    // Only downloaded data is a source. The contract names the full table and
     // nothing of the 코드변경안내 board, so no code path can be pointed at it again by configuration.
     let contract: serde_json::Value = serde_json::from_str(
         foundation_publisher_silver::code_go_kr_legal_dong_contract::CONTRACT_JSON,
@@ -242,7 +242,7 @@ async fn a_table_is_committed_once_and_a_local_copy_kept() -> anyhow::Result<()>
         1
     );
     // A changed table, the same run or the next day, is its own object beside the first: the key
-    // names the bytes, never the run (root ADR-0152, ADR-0626 rule 5).
+    // names the bytes, never the run.
     let later = at() + chrono::Duration::days(1);
     let next = persist(
         &config,

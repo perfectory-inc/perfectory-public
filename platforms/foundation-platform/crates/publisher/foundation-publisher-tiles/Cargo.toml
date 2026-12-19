@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-tiles"
 version = "0.1.0"
-description = "The outbox-publisher tile and static-release lane: lakehouse tile bake, boundary static-release publication, vector tile runtime promotion, static-release readdress and toolchain (root ADR-0200)."
+description = "The outbox-publisher tile and static-release lane: lakehouse tile bake, boundary static-release publication, vector tile runtime promotion, static-release readdress and toolchain."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true

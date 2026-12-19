@@ -1,18 +1,18 @@
-# The AWS code location image (root ADR-0616 §2-1, ADR-0619 §7). The location's gRPC code server
+# The AWS code location image. The location's gRPC code server
 # (infra/aws/code-servers.tf) and every run task start from it; the webserver and the daemon run the Dagster
 # image (Dockerfile.aws-dagster). The run task does the work itself, so it carries the publisher of
 # the same commit for its own platform, with the DuckDB extension files beside it (the directory the
 # publisher loads them from, duckdb_extensions::release_directory), and the part of the platform tree
 # the definitions and the publisher read. Only AWS runs it, so the release workflow builds it for
-# linux/arm64 only (root ADR-0620); two named build contexts, local builds of the same run (*:local),
+# linux/arm64 only; two named build contexts, local builds of the same run (*:local),
 # carry what it does not build:
 #   foundation-outbox-publisher:local  the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local the extension files duckdb-extensions.contract.json pins for that
 #                                      platform, fetched by scripts/ci/fetch_pinned.py
 #   foundation-cosign:local            the cosign tools/cosign.env pins for that platform, which the audit digest
-#                                      signs with (root ADR-0642 §3), fetched by scripts/ci/fetch_pinned.py
+#                                      signs with, fetched by scripts/ci/fetch_pinned.py
 
-# Every lane's Rust version (root ADR-0653), baked from the platform tree this image does not carry: the entry modules a
+# Every lane's Rust version, baked from the platform tree this image does not carry: the entry modules a
 # lane's command resolves to, the files they include and the CODE_VERSION its shared modules declare
 # (aws/code_versions.py). It copies only what the versions read (test_code_versions holds every lane's parts under
 # these sources), so a change elsewhere does not rebuild this image; an included file it lacks fails the build.
@@ -58,7 +58,7 @@ COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-listing-
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-member-api /opt/foundation-platform/release/foundation-member-api
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
-# The load test's k6 (root ADR-0649), the version contract's image: a static binary the load task runs
+# The load test's k6, the version contract's image: a static binary the load task runs
 # (aws/prod_check.py load-test, orchestration/load/read-paths.js).
 COPY --from=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 /usr/bin/k6 /usr/local/bin/k6
 
@@ -75,7 +75,7 @@ COPY docs/catalog /opt/foundation-platform/current/docs/catalog
 # (aws/collect_lane.py contract_checks, W109f).
 COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundation-platform/current/scripts/ops/
 # Every lane's Rust version, baked above (code_versions.BAKED): a release that changes a lane's entry or a declaration
-# it reaches re-runs that lane alone (root ADR-0653).
+# it reaches re-runs that lane alone.
 COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/foundation_dagster/code-versions.json
 # A tile lane's prefixes take the digest of their shape as their code version (tile_lane.PARTITION_SHAPE, root
 # ADR-0618 addendum 9), digested here where the tile lane runs.
@@ -84,7 +84,7 @@ COPY crates/publisher/foundation-publisher-tiles/src /opt/foundation-platform/cu
 # definitions (infra/aws-lakekeeper/probes.tf): inline, acceptance.py and measure.py passed the 64 KiB an ECS
 # container definition holds (2026-12-11, W121g).
 COPY infra/aws-lakekeeper/probes /opt/foundation-platform/current/infra/aws-lakekeeper/probes
-# The instance on AWS (root ADR-0616 A1): Postgres storage, EcsRunLauncher; the workspace is aws/workspace.yaml.
+# The instance on AWS: Postgres storage, EcsRunLauncher; the workspace is aws/workspace.yaml.
 COPY orchestration/deploy/dagster.yaml /opt/dagster/home/dagster.yaml
 
 ENV PATH="/opt/foundation-platform/release:${PATH}"

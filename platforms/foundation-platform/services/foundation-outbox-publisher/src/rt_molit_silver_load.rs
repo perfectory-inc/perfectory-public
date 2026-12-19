@@ -1,22 +1,18 @@
-//! `load-rt-molit-real-transaction-silver`: the 국토교통부 실거래가 Silver load (root ADR-0348, ADR-0349,
-//! ADR-0559).
+//! `load-rt-molit-real-transaction-silver`: the 국토교통부 실거래가 Silver load.
 //!
-//! The lane's Dagster multi-asset runs it over the plan directories of `silver.real_transaction`
-//! (root ADR-0616 §8). `DuckDB` inside the publisher reads every planned RTMS API object once
-//! (`foundation_publisher_silver::rt_molit_silver_stage`), reads the served parcels their lots can
-//! ask about once, and then, oldest landing first, adds each object to the pass of each table it
-//! writes (`silver_load_lane::TablePass`): the lines not loaded to `silver.real_transaction_rejected`
-//! (root ADR-0364, whose commit lands first), then the month's new and changed names and the removal
-//! markers of the names the export no longer holds, compared with the month's rows at the pass's
-//! head. One commit per table records the pass's objects (W121g, 2026-12-04: a commit per object made
-//! each later read plan over one more manifest, 3.5 s an object at a fresh head and 24 s after 340
-//! commits). A pass takes one export per (dataset, month); a later export of the month is the next
-//! pass's. A quarantined export is recorded with no row. An object not started before the contract's
-//! run time budget is left unrecorded, so the next run's plan owes it again.
-//! It was `rt_molit_real_transaction.py load` (Spark). `run-rt-molit-real-transaction-silver` is the AWS lane's one
-//! command (`silver_load_lane::run_passes`, root ADR-0635 §2, B3): the same `load` over one plan of the data.go.kr
-//! RTMS API objects (`api_pages`); the rt.molit bulk exports stay in Bronze and are no input (root ADR-0348 addendum
-//! 2026-12-09).
+//! The lane's Dagster multi-asset runs it over the plan directories of `silver.real_transaction`. `DuckDB` inside
+//! the publisher reads every planned RTMS API object once (`foundation_publisher_silver::rt_molit_silver_stage`),
+//! reads the served parcels their lots can ask about once, and then, oldest landing first, adds each object to the
+//! pass of each table it writes (`silver_load_lane::TablePass`): the lines not loaded to
+//! `silver.real_transaction_rejected` (whose commit lands first), then the month's new and changed names and the
+//! removal markers of the names the export no longer holds, compared with the month's rows at the pass's head. One
+//! commit per table records the pass's objects (W121g, 2026-12-04: a commit per object made each later read plan
+//! over one more manifest, 3.5 s an object at a fresh head and 24 s after 340 commits). A pass takes one export per
+//! (dataset, month); a later export of the month is the next pass's. A quarantined export is recorded with no row.
+//! An object not started before the contract's run time budget is left unrecorded, so the next run's plan owes it
+//! again. It was `rt_molit_real_transaction.py load` (Spark). `run-rt-molit-real-transaction-silver` is the AWS
+//! lane's one command (`silver_load_lane::run_passes`, root ADR-0635 §2, B3): the same `load` over one plan of the
+//! data.go.kr RTMS API objects (`api_pages`); the rt.molit bulk exports stay in Bronze and are no input.
 //!
 //! Before the summary, one Dagster Pipes `report_asset_check` line per table and result check
 //! (orchestration/deploy/load_checks.py): every object's rows were committed whole, repeat no key
@@ -78,7 +74,7 @@ impl Run {
     ) -> anyhow::Result<(Value, bool)> {
         let started = Instant::now();
         let units = std::slice::from_ref(&object.object_key);
-        // Root ADR-0364: the lines not loaded land first, in their own table (its pass commits first).
+        // The lines not loaded land first, in their own table (its pass commits first).
         if staged.rejected > 0 {
             let rows = format!("rt_rejected_{index}");
             let result =
@@ -226,7 +222,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         plan_root,
         &LakehouseRead::from_env()?,
     )?);
-    // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
+    // A table is born on its first commit, as the Spark job made it.
     for table in [TABLE, REJECTED_TABLE] {
         committer
             .create_table_if_absent(contract(table.as_str())?)
@@ -242,7 +238,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     let mut staged = Vec::with_capacity(objects.len());
     let mut parcels_read = Value::Null;
     if !objects.is_empty() {
-        // Root ADR-0349 §5: names → codes from the newest snapshot, old codes → current through the
+        // Names → codes from the newest snapshot, old codes → current through the
         // pairs in force, a PNU only when it is a parcel of the served edition. Read once a run.
         let pins = Pins {
             code_current: pinned(&run.catalog, CODE_CURRENT_TABLE).await?,
@@ -269,7 +265,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         )?;
         parcels_read = json!({"asked": read.asked, "held": read.held});
     }
-    // One commit per table a pass, on the head each opened on (root ADR-0635, the TablePass lanes' shape): a
+    // One commit per table a pass, on the head each opened on (the TablePass lanes' shape): a
     // commit per object made every later read plan over one more manifest (W121g, 2026-12-04).
     let mut pass = TablePass::open(
         &run.catalog,
@@ -308,7 +304,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         }
         loaded.push(line);
     }
-    // Root ADR-0364: the lines not loaded land before the rows.
+    // The lines not loaded land before the rows.
     for (table, table_pass) in [(REJECTED_TABLE, rejected_pass), (TABLE, pass)] {
         let committed = table_pass.commit(&run.committer, &stage).await?;
         // Checks only for a table a unit of the pass wrote, as before: none for the rejected lines' table of a
@@ -346,7 +342,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         "repeats_deferred": repeats.len(),
         "rejected": rejected,
         "seconds": seconds(started),
-        // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
+        // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     println!("rt-molit-real-transaction-summary-json {summary}");

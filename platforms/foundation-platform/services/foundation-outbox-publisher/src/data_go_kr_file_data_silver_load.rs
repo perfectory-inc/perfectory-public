@@ -1,20 +1,18 @@
-//! `load-data-go-kr-file-data-silver`: the Silver half of the data.go.kr bulk files (root ADR-0401
-//! §3–4).
+//! `load-data-go-kr-file-data-silver`: the Silver half of the data.go.kr bulk files.
 //!
 //! the AWS lane's `run-data-go-kr-file-data-silver` runs it after `plan-silver-load-objects` fetched, per table, the
-//! Bronze files its commits do not record. For each file, in plan order, `DuckDB` inside the
-//! publisher builds the edition's rows (`foundation_publisher_silver::data_go_kr_file_data_stage`)
-//! and compares them with the table's pass: its head and the rows the editions before it in the run
-//! added. The new and changed keys and the removal markers of every edition of a table are appended
-//! in one Iceberg commit per table that records each file (root ADR-0559, ADR-0560, ADR-0631; the head
-//! is read through, as each edition reads only its periods). A table whose links a 법정동 code change
-//! can move then records the change table's snapshot its links were made against; a table no file
-//! was loaded into, whose last such record is an earlier snapshot, has the rows under the changed
-//! codes linked again (root ADR-0329 §3). It was the Spark job `data_go_kr_file_data.py`. The last
-//! stdout line is `data-go-kr-file-data-summary-json {json}`, the one the Spark job printed.
+//! Bronze files its commits do not record. For each file, in plan order, `DuckDB` inside the publisher builds the
+//! edition's rows (`foundation_publisher_silver::data_go_kr_file_data_stage`) and compares them with the table's
+//! pass: its head and the rows the editions before it in the run added. The new and changed keys and the removal
+//! markers of every edition of a table are appended in one Iceberg commit per table that records each file
+//! (the head is read through, as each edition reads only its periods). A table whose links a 법정동 code
+//! change can move then records the change table's snapshot its links were made against; a table no file was loaded
+//! into, whose last such record is an earlier snapshot, has the rows under the changed codes linked again. It was
+//! the Spark job `data_go_kr_file_data.py`. The last stdout line is `data-go-kr-file-data-summary-json {json}`, the
+//! one the Spark job printed.
 //!
 //! `run-data-go-kr-file-data-silver` is the lane's one command on AWS (config/aws-platform.contract.json
-//! collect.lanes, root ADR-0635): a plan per file of the contract (`silver_load_lane::run_passes`, each file's own
+//! collect.lanes): a plan per file of the contract (`silver_load_lane::run_passes`, each file's own
 //! window and bound), this load, the late check and the outcome line, as the AWS lane's `run-data-go-kr-file-data-silver` does on
 //! the host. The load runs even when no file is owed: it also follows the 법정동 code changes, which start the
 //! lane as a new edition does.
@@ -24,7 +22,7 @@
 //! record its plan is decided from, is committed after the others (`data_go_kr_file_data_stage::stage_lines`).
 //! A run whose files link no place pins no place inputs.
 //!
-//! A lane loads the files of one job (root ADR-0654): the files that name no `own_job`, or, when the lane's
+//! A lane loads the files of one job: the files that name no `own_job`, or, when the lane's
 //! environment names a job ([`JOB_ENV`]), the files that name it (the registered factories' lane).
 
 use std::{
@@ -68,7 +66,7 @@ const CHANGES: &str = "file_changes";
 /// The environment name of the job whose files a lane loads (`collect.lanes.<lane>.environment.JOB`).
 const JOB_ENV: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER_JOB";
 
-/// The lane's job (root ADR-0410 R1: a setting is a clap argument).
+/// The lane's job (a setting is a clap argument).
 #[derive(clap::Args, Clone, Debug, Default)]
 struct FileJob {
     /// The `own_job` whose files this lane loads; unset for the files that name none.
@@ -118,7 +116,7 @@ impl Run {
     ) -> anyhow::Result<&'p mut TablePass> {
         if !passes.contains_key(table) {
             let table_contract = contract(table)?;
-            // A table is born on its first commit (root ADR-0564 §1): the deploy's lakehouse
+            // A table is born on its first commit: the deploy's lakehouse
             // migration leaves an absent table to the load that makes it, as the Spark job made it.
             self.committer
                 .create_table_if_absent(table_contract)
@@ -462,7 +460,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
             "parcels": pins.parcels, "titles": pins.titles, "served": pins.served_snapshot_id,
         })),
         "seconds": seconds(started),
-        // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
+        // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     println!("data-go-kr-file-data-summary-json {summary}");

@@ -1,4 +1,4 @@
-"""Each lane's code version from the Rust it runs (root ADR-0653, orchestration/foundation_dagster/code_versions.py)."""
+"""Each lane's code version from the Rust it runs (orchestration/foundation_dagster/code_versions.py)."""
 
 import json
 import pathlib
@@ -185,7 +185,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
 
     def test_no_stage_module_is_counted_by_no_lane(self):
         # A *_stage module in no lane's entry that declares no CODE_VERSION would move no version when its rows
-        # change (root ADR-0653): declare one in it, or make it a lane's entry.
+        # change: declare one in it, or make it a lane's entry.
         self.assertEqual(code_versions.uncovered_stages(PLATFORM), [])
 
 

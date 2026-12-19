@@ -1,5 +1,5 @@
 //! `run-parcel-boundaries-silver`: `silver.parcel_boundary` from the accepted cadastral editions
-//! (root ADR-0148, ADR-0559, ADR-0631; coordinator 2026-12-02, W122 P5).
+//! (coordinator 2026-12-02, W122 P5).
 //!
 //! It was a hand-run step (runbook `vworld-parcel-editions.md` §4): the converter wrote each
 //! collected ZIP as JSONL on R2, then a 16 GB Spark job checked and appended the edition. Here the
@@ -8,11 +8,11 @@
 //! 1. The editions are the source contract's with the accepted ones laid after them
 //!    (`vworld_parcel_editions::with_accepted`, the entries the edition collector writes), and an
 //!    edition's objects are its ZIPs at the contract's `load_granularity`. The contract is the
-//!    edition's one source of truth (ADR-0148), so no ledger plan picks them: Bronze holds both
+//!    edition's one source of truth, so no ledger plan picks them: Bronze holds both
 //!    coverings of every edition, and their names say nothing about which is which.
 //! 2. What is owed is each (edition, 시도) the table has no row of, read once at the head
 //!    (`parcel_boundaries_stage::loaded_regions`). Not "the objects the table does not record": the
-//!    202606 rows record their objects under short names (root ADR-0068), and that rule would load
+//!    202606 rows record their objects under short names, and that rule would load
 //!    the whole edition again. A loaded 시도 is not loaded again when the provider re-uploads one of
 //!    its files, as the hand-run step did not.
 //! 3. Each owed 시도 is a pass (`silver_load_lane::TablePass`): its ZIPs are read by ranged
@@ -116,7 +116,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let work = PathBuf::from(settings::required(WORK_ENV)?);
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
-    // The collected ZIPs and the accepted editions are only read: the read-only pair (root ADR-0152).
+    // The collected ZIPs and the accepted editions are only read: the read-only pair.
     let storage = R2ObjectStorage::from_config(
         R2ObjectStorageConfig::lakehouse_reader_from_env()
             .context("failed to configure the lakehouse reader for the parcel boundary load")?,
@@ -128,7 +128,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     )?;
     let table_contract = contract(TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    // A table is born on its first commit (root ADR-0564 §1): on the Lakekeeper catalog the
+    // A table is born on its first commit: on the Lakekeeper catalog the
     // reconciler made it, elsewhere an absent table is the load's to make.
     committer.create_table_if_absent(table_contract).await?;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
@@ -240,7 +240,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "editions": held.keys().collect::<Vec<_>>(),
         "passes": passes,
         "seconds": seconds(started),
-        // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
+        // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     println!("parcel-boundaries-silver-summary-json {summary}");

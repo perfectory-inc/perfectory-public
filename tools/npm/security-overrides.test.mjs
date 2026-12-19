@@ -1,4 +1,4 @@
-// Planted-failure tests for the npm override contract (root ADR-0158). Every check the tool
+// Planted-failure tests for the npm override contract. Every check the tool
 // makes is shown to refuse a tree that breaks it; the fixtures are throwaway git
 // repositories, never this checkout.
 import assert from "node:assert/strict";

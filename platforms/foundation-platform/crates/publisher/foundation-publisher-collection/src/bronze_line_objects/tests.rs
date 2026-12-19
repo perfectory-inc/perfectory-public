@@ -45,7 +45,7 @@ fn source() -> SourceCatalogEntry {
     }
 }
 
-/// The court lane's key form: `<dataset>-partNNNN` (no run stamp, root ADR-0626 G5).
+/// The court lane's key form: `<dataset>-partNNNN` (no run stamp).
 fn part_id(n: u32) -> String {
     format!("synthetic-lines-part{:04}", n + 1)
 }

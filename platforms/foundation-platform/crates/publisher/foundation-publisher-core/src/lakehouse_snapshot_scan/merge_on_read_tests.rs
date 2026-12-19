@@ -1,4 +1,4 @@
-//! A merge-on-read table reads, through this scan, exactly as Spark reads it (root ADR-0344).
+//! A merge-on-read table reads, through this scan, exactly as Spark reads it.
 //!
 //! `tests/fixtures/merge_on_read` holds two Iceberg tables Spark and the pinned Iceberg runtime
 //! wrote with the same appends and the same two incremental Gold `MERGE`s: one copy-on-write, one

@@ -208,7 +208,7 @@ def _pinned_download(sha256: str) -> Callable[[str, float], bytes]:
     """Download through the one pinned fetcher: cached by checksum, retried on a cold miss.
 
     Imported here, not at module load: the container policy self-test copies this file alone into
-    a fixture tree to project image references, and that path never downloads (root ADR-0197).
+    a fixture tree to project image references, and that path never downloads.
     """
 
     def download(url: str, timeout_seconds: float) -> bytes:

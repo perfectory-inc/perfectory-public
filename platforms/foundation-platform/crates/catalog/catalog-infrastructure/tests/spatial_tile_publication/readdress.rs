@@ -387,7 +387,7 @@ async fn the_schema_preserves_bake_uniqueness_and_allows_multiple_readdress_dest
         clone_release(&pool, input, Some(input), DESTINATION, json!({})).await?;
         clone_release(&pool, input, Some(input), "https://second.example.test/tiles", json!({})).await?;
         // A new release identity may reuse a public base. The command key, not the URL
-        // containing that new identity, defines retry idempotency (ADR-0111 §11).
+        // containing that new identity, defines retry idempotency.
         clone_release(&pool, input, Some(input), DESTINATION, json!({})).await?;
         let descendants: i64 = sqlx::query_scalar("SELECT count(*) FROM catalog.vector_tile_release WHERE readdressed_from_release_id = $1")
             .bind(input.as_uuid()).fetch_one(&pool).await?;

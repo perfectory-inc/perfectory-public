@@ -295,7 +295,7 @@ fn migration_database_create_is_open_only_for_the_migration_window() -> TestResu
     let finalize = read_area_file("infra/compose/finalize-foundation.sql")?;
 
     // The database psql is connected to, so the same files bootstrap `foundation` under compose and
-    // `foundation_staging` for the staging smoke (root ADR-0177).
+    // `foundation_staging` for the staging smoke.
     assert!(bootstrap.contains("GRANT CREATE ON DATABASE :\"DBNAME\" TO foundation_migrator"));
     assert!(finalize.contains("REVOKE CREATE ON DATABASE :\"DBNAME\" FROM foundation_migrator"));
     Ok(())
@@ -353,7 +353,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
     }
 
     let ci = read_area_file(FOUNDATION_CI_WORKFLOW)?;
-    // The Node and pnpm versions CI must install come from the pin contract (root ADR-0097);
+    // The Node and pnpm versions CI must install come from the pin contract;
     // restating the numbers here is how this test once pinned CI to a node the repository had
     // already left behind.
     let version_pins: serde_json::Value = serde_json::from_str(&read_area_file(
@@ -368,7 +368,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
     let pnpm_setup_line = format!("version: {pnpm_pin}");
     let node_setup_line = format!("node-version: \"{node_pin}\"");
     for required in [
-        // ADR-0004: full-workspace fmt/clippy/test verification is owned by the
+        // Full-workspace fmt/clippy/test verification is owned by the
         // single SSOT command (xtask clippy --all-targets + test --workspace
         // --all-features compiles+checks the whole workspace); the standalone
         // `cargo build --locked --workspace` step was retired as redundant.
@@ -385,9 +385,9 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
     ] {
         assert!(ci.contains(required), "CI is missing {required}");
     }
-    // CI runs the SSOT as its two halves on two runners (root ADR-0199): each half exactly once,
+    // CI runs the SSOT as its two halves on two runners: each half exactly once,
     // and no other invocation beside them. A pull request's cargo half verifies only the crates it
-    // reaches (root ADR-0269).
+    // reaches.
     for half in [
         "cargo xtask verify foundation --part cargo --affected\n",
         "cargo xtask verify foundation --part suites --affected\n",
@@ -557,7 +557,7 @@ fn profile_gateway_reuses_existing_public_url_and_cors_env_contract() -> TestRes
 }
 
 /// How often an example declares `key`: as an assignment, or as a placeholder with no value yet (`# KEY=`),
-/// for a setting is never blank (root ADR-0410 R1, W126f).
+/// for a setting is never blank.
 fn env_assignment_count(contents: &str, key: &str) -> usize {
     let prefix = format!("{key}=");
     contents

@@ -1,4 +1,4 @@
-"""A failure inside a job script's function reaches its ERR trap (root ADR-0174).
+"""A failure inside a job script's function reaches its ERR trap.
 
 The journal helper (scripts/ops/job-journal.sh) left with the last jobs that kept a journal, the intelligence document
 jobs (2026-12-18, SSOT item 24); what stays is the rule every script with an ERR trap keeps.

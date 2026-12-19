@@ -1,4 +1,4 @@
-//! HUB 주택인허가 기본개요: one row per housing project approval, with the dates of its life (root ADR-0511).
+//! HUB 주택인허가 기본개요: one row per housing project approval, with the dates of its life.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -69,7 +69,7 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     text("row_state"),
 ];
 
@@ -80,8 +80,8 @@ pub const SILVER_HOUSING_PERMIT_BASIS_OUTLINE: LakehouseTableContract = Lakehous
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A monthly release appends only its changed approvals and a removal marker per vanished approval
-    // (root ADR-0318); an approval's version is its newest vintage's rows (ADR-0328).
+    // A monthly release appends only its changed approvals and a removal marker per vanished
+    // approval; an approval's version is its newest vintage's rows.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["mgmt_key"],
         newest_first: &["vintage", "ingested_at_utc"],

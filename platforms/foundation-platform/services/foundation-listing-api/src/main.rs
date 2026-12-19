@@ -1,4 +1,4 @@
-//! `foundation-listing-api`: the listings domain's server (root ADR-0655 domain 2, ADR-0658).
+//! `foundation-listing-api`: the listings domain's server (root ADR-0655 domain 2).
 
 use clap::Parser as _;
 

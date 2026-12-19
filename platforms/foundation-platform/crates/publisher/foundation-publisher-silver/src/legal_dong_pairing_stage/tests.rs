@@ -1,4 +1,4 @@
-//! The pairing's files are what the rules read and wrote (root ADR-0559). Reserved 99999 codes and
+//! The pairing's files are what the rules read and wrote. Reserved 99999 codes and
 //! 2099 dates only.
 
 use anyhow::Context as _;
@@ -72,10 +72,10 @@ fn the_snapshot_and_the_recorded_changes_are_written_as_the_rules_read_them() ->
     Ok(())
 }
 
-/// Root ADR-0318 §8: the history is events. A load appends only the events the table does not hold,
+/// The history is events. A load appends only the events the table does not hold,
 /// so a link an earlier file appended is read like one the newest file did; a quarantined or earlier
 /// one never, and a repeated one once.
-/// Every dated, unquarantined link, of every year (root ADR-0645 §4(a): no floor).
+/// Every dated, unquarantined link, of every year (no floor).
 #[test]
 fn the_official_links_are_every_files_dated_links() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

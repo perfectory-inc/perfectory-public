@@ -1,4 +1,4 @@
-//! The parcel building-permit kind's Gold in `DuckDB` (root ADR-0356, ADR-0451, ADR-0564 §6).
+//! The parcel building-permit kind's Gold in `DuckDB`.
 //!
 //! It carries the rules of the Spark job `building_permit_silver_to_gold.py`, which it replaced when
 //! the lane was taken over.
@@ -14,11 +14,11 @@
 //!   words, at most [`RECORD_BOUND`] records newest first by the file's own date when it has one, then
 //!   by the fields and the key; null when the parcel has none. Each row is on the parcel its own PNU
 //!   names, except the 정기점검이력: its rows reach the parcel of the one 표제부 their
-//!   관리건축물대장PK names (root ADR-0404 §2), read every run from the 표제부's current rows.
+//!   관리건축물대장PK names, read every run from the 표제부's current rows.
 //!
 //! A parcel with any of them has a document. Every value is the provider's text with its spaces
-//! trimmed, an empty one null. A row under a renumbered code is read under the served one (root
-//! ADR-0329 §3); only PNUs of the served parcel edition have a document (ADR-0292).
+//! trimmed, an empty one null. A row under a renumbered code is read under the served one; only
+//! PNUs of the served parcel edition have a document.
 //!
 //! Each input is read once and split by 시도 (`kind_versions_stage::spool`). The parking rows join
 //! their permit by key nationally, in the permits' spool, through a view [`KindVersionsStage::prepare`]
@@ -51,7 +51,7 @@ use crate::record_kind_stage::text;
 /// The 건축인허가 기본개요 Silver.
 pub const PERMIT_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_PERMIT_BASIS_OUTLINE.table_name;
-/// The 건축인허가 주차장 Silver, joined by 관리허가대장PK (root ADR-0452).
+/// The 건축인허가 주차장 Silver, joined by 관리허가대장PK.
 pub const PARKING_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_PERMIT_PARKING.table_name;
 /// The 건축물 정기점검이력 Silver, whose rows carry no PNU.
@@ -105,7 +105,7 @@ pub const INSPECTION_COLUMNS: [&str; 6] = [
 /// What the rules are; part of the build's code version.
 pub const RULES_VERSION: &str = "parcel-building-permits-duckdb-v1";
 
-/// One other file of the permit family (root ADR-0402, ADR-0464, ADR-0511).
+/// One other file of the permit family.
 #[derive(Clone, Copy, Debug)]
 pub struct Detail {
     /// Its Silver.
@@ -115,7 +115,7 @@ pub struct Detail {
     /// Its row set: `detail_<key>`.
     pub set: &'static str,
     /// Its record fields in the provider's words. Not carried: the keys, 건물명·대지위치·특수지명
-    /// (people's names, ADR-0402), 동명 of the inspection.
+    /// (people's names), 동명 of the inspection.
     pub fields: &'static [&'static str],
     /// The field its records are newest first by; `None` for the fields' own order.
     pub newest: Option<&'static str>,
@@ -214,8 +214,8 @@ pub const DETAILS: [Detail; 9] = [
         ],
         newest: None,
     },
-    // 주택인허가 기본개요 (root ADR-0511 §2): a housing project's approval on the parcel its own PNU
-    // names, newest approval first. Not carried: 건물명·대지위치 (ADR-0356).
+    // 주택인허가 기본개요: a housing project's approval on the parcel its own PNU
+    // names, newest approval first. Not carried: 건물명·대지위치.
     Detail {
         source: "silver.housing_permit_basis_outline",
         key: "housing_permits",
@@ -259,7 +259,7 @@ CREATE OR REPLACE TEMP VIEW parking_by_key@suffix@ AS \
 SELECT p.mgmt_key, @folds@ FROM (@parking@) p GROUP BY p.mgmt_key";
 
 /// `inspection_links<suffix>`: the inspections on the parcel of the one 표제부 their 관리건축물대장PK
-/// names (root ADR-0404 §2). `S-N` names the 표제부 whose key is four characters, `1`, then N, and
+/// names. `S-N` names the 표제부 whose key is four characters, `1`, then N, and
 /// whose PNU starts with S or has this row's 법정동·번·지. A row that names no 표제부, or more than
 /// one, reaches no parcel. The 표제부 are read only where their key is one an inspection names.
 const INSPECTION_LINKS_SQL: &str = "\

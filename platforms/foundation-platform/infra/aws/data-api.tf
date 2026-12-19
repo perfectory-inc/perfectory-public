@@ -1,4 +1,4 @@
-# The domain-1 data API (root ADR-0655 decision 3, ADR-0657 §3; contract data_api): one always-on task of four
+# The domain-1 data API (contract data_api): one always-on task of four
 # containers, after the identity service's shape (identity.tf):
 #   init         the release's code-location image, `foundation-outbox-publisher sync-search-names` once: builds the
 #                index on the empty engine and leaves the search-only key and the DuckDB copy (registry, regions) on the

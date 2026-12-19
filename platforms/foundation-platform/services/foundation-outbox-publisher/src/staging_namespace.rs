@@ -1,4 +1,4 @@
-//! `clear-staging-namespace` (root ADR-0177): empties the lakehouse bucket's `staging/` namespace.
+//! `clear-staging-namespace`: empties the lakehouse bucket's `staging/` namespace.
 //!
 //! The staging smoke runs it first, so every run writes its sample afresh (an object left by the
 //! previous run would turn the fresh write it means to exercise into an already-exists recovery)

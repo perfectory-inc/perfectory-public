@@ -43,7 +43,7 @@ pub(super) struct LockedValidatedBuild {
     pub(super) validation_evidence_sha256: String,
     /// The recipe the archive was baked with: a lakehouse bake's own, a readdress's input's.
     pub(super) bake_inputs_sha256: Option<String>,
-    /// Root ADR-0492: the maxzoom a lakehouse bake cut its archive to, when not its input's.
+    /// The maxzoom a lakehouse bake cut its archive to, when not its input's.
     pub(super) tile_max_zoom: Option<i16>,
 }
 
@@ -144,7 +144,7 @@ pub(super) async fn publish_static_release_tx(
         .map_err(map_sqlx)?;
     }
     if plan.build.kind == VectorTileBuildKind::LakehouseBake {
-        // ADR-0112: no fallback. The gate already cleared it because the revision changed; saying so
+        // No fallback. The gate already cleared it because the revision changed; saying so
         // here keeps that true even if the gate's CASE is ever rewritten.
         sqlx::query(
             "UPDATE catalog.vector_tile_publication_unit
@@ -370,8 +370,8 @@ pub(super) async fn insert_static_release_tx(
     Ok(())
 }
 
-/// The input release's layers on the new release, cut to `tile_max_zoom` when the build was
-/// (root ADR-0492).
+/// The input release's layers on the new release, cut to `tile_max_zoom` when the build
+/// was.
 pub(super) async fn copy_release_layers_tx(
     tx: &mut Transaction<'_, Postgres>,
     input_release_id: Uuid,

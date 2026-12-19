@@ -1,12 +1,12 @@
-"""Iceberg's own maintenance of the Lakekeeper catalog's tables (root ADR-0632), in this code location.
+"""Iceberg's own maintenance of the Lakekeeper catalog's tables, in this code location.
 
 - one asset per table of the Lakekeeper catalog that a lane of this location materializes (lanes.py),
   `maintenance/<ns>/<table>`, on the table's own asset `iceberg/<ns>/<table>`;
 - it starts by AutomationCondition.on_cron at the beat of lakehouse-maintenance.contract.json `aws.beat`: after the beat,
-  once the table changed since it (Dagster 1.13 "on_cron"); one automation sensor at the platform contract's interval
-  (root ADR-0630 §2), whose runs carry the maintenance role, the small size of a run that only waits, and the kind
+  once the table changed since it (Dagster 1.13 "on_cron"); one automation sensor at the platform contract's interval,
+  whose runs carry the maintenance role, the small size of a run that only waits, and the kind
   label; its op's Dagster pool, `lakehouse_maintenance`, holds it to one run at a time (dagster.yaml
-  `concurrency.pools`, root ADR-0630 §3);
+  `concurrency.pools`);
 - the run starts one ECS task of the maintenance Spark task definition (aws-platform.contract.json maintenance,
   infra/aws maintenance.tf: the stock Spark image with Iceberg's runtime) through Dagster Pipes (dagster_aws.pipes
   PipesECSClient), in the run's own cluster and network on the runs' capacity (collect_lane.child_task_kwargs), with the
@@ -67,7 +67,7 @@ def retention(maintenance):
 
 
 def r2_reads(engine):
-    """The catalog's R2 read settings of the maintenance's Spark (root ADR-0102, the engine contract's r2_read): drop a pooled connection before R2 does, and read a broken request again with backoff."""
+    """The catalog's R2 read settings of the maintenance's Spark (the engine contract's r2_read): drop a pooled connection before R2 does, and read a broken request again with backoff."""
     read = engine["r2_read"]
     return {
         "http-client.type": "apache",
@@ -83,8 +83,8 @@ def r2_reads(engine):
 
 def consumers(tables, declaration):
     """Per table, the tables whose lanes read it (the Lakekeeper declaration's grants: a lane's `write` tables, for
-    each table it may `select`): the consumers whose recorded input pins the input_pins step keeps (root ADR-0624 P4,
-    revision 2026-12-05). A consumer that records no pin of the table keeps nothing."""
+    each table it may `select`): the consumers whose recorded input pins the input_pins step keeps
+    (revision 2026-12-05). A consumer that records no pin of the table keeps nothing."""
     found = {table: set() for table in tables}
     for grants in declaration["lanes"].values():
         for table in grants.get("select", []):
@@ -177,7 +177,7 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark, materi
     specs = [AssetSpec(maintenance_key(table), deps=materialized_by.get(table, [table_key(table)]),
                        automation_condition=condition,
                        group_name=KIND, skippable=True, metadata={"table": table},
-                       description=f"Iceberg's own maintenance of {table}, the day it changed (root ADR-0632).")
+                       description=f"Iceberg's own maintenance of {table}, the day it changed.")
              for table in sorted(tables)]
     if not specs:
         return Definitions()
@@ -196,5 +196,5 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark, materi
         "lakehouse_maintenance_automation", target=[spec.key for spec in specs], run_tags=run_tags(platform),
         default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description="Starts each table's maintenance by its condition (ADR-0632) with its run's tags.")
+        description="Starts each table's maintenance by its condition with its run's tags.")
     return Definitions(assets=[lakehouse_maintenance], sensors=[sensor])

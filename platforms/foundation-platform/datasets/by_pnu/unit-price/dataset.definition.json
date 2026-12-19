@@ -8,7 +8,7 @@
       "dagster_group": "gold",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Reflect each new Gold snapshot of gold.unit_official_price, the unit prices' table of appended row versions built on AWS (root ADR-0190, ADR-0564), in R2 by-PNU serving as the unit price lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its documents follow the building lane's (documents_follow_lane): it bakes a snapshot only once the building lane serves a gold.building_profile commit that read the same register snapshots as that snapshot's commit (the rebuild contract's pins_from), and otherwise ends `waiting` (by_pnu_bake_lane/follow.rs, the host's lane_follow_gate.py read from the AWS commits). Its first run is the takeover from the host's gold.unit_price packs (root ADR-0564 §6), an attended full bake. The host unit foundation-by-pnu-unit-price-bake.service baked it until 2026-11-26 (W129, coordinator 2026-12-16).",
+      "description": "Reflect each new Gold snapshot of gold.unit_official_price, the unit prices' table of appended row versions built on AWS, in R2 by-PNU serving as the unit price lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its documents follow the building lane's (documents_follow_lane): it bakes a snapshot only once the building lane serves a gold.building_profile commit that read the same register snapshots as that snapshot's commit (the rebuild contract's pins_from), and otherwise ends `waiting` (by_pnu_bake_lane/follow.rs, the host's lane_follow_gate.py read from the AWS commits). Its first run is the takeover from the host's gold.unit_price packs, an attended full bake. The host unit foundation-by-pnu-unit-price-bake.service baked it until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-unit-official-price-to-unit-price-by-pnu-section-packs",
         "gold-building-profile-to-unit-price-by-pnu-section-packs",
@@ -16,7 +16,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       }
     }
   ],
@@ -25,7 +25,7 @@
       "id": "unit-price-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "호 공시가격 by-PNU 묶음 파일",
-      "description": "gold.unit_price 의 PNU 문서를 법정동 묶음 파일로 굽는다. 객체 레인 없이 묶음으로만 서빙하는 첫 레인이다(루트 ADR-0190). 웹은 건물 문서와 호 id 로 합친다.",
+      "description": "gold.unit_price 의 PNU 문서를 법정동 묶음 파일로 굽는다. 객체 레인 없이 묶음으로만 서빙하는 첫 레인이다. 웹은 건물 문서와 호 id 로 합친다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -54,26 +54,26 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
       ],
-      "description": "호 공시가격 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.unit_price 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다(루트 ADR-0564 §6-5, W129). 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
+      "description": "호 공시가격 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.unit_price 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다. 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
     }
   ],
   "by_pnu_lanes": {
     "unit-price": {
       "decision": "ADR-0190",
       "pack_only": true,
-      "pack_only_reason": "a lane of one kind of data (root ADR-0190) is born serving from section packs: it never had an object lane, so its first publish is the pack-only cut-over gate and its Worker never reads objects",
+      "pack_only_reason": "a lane of one kind of data is born serving from section packs: it never had an object lane, so its first publish is the pack-only cut-over gate and its Worker never reads objects",
       "gold_table": "gold.unit_official_price",
       "document_key_suffix": {
         "column": "building_id",
         "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-        "reason": "root ADR-0204: a PNU's unit price document was up to 596 KB gzip (a large apartment complex is one PNU), over the 256 KiB whole-read bound; a document is one building of one PNU (the building's catalog id, the nil UUID for units linked to no building), at most about 148 KB measured. The key is the PNU then the suffix (format 2 packs); the request path is <prefix><pnu>/<suffix>"
+        "reason": "a PNU's unit price document was up to 596 KB gzip (a large apartment complex is one PNU), over the 256 KiB whole-read bound; a document is one building of one PNU (the building's catalog id, the nil UUID for units linked to no building), at most about 148 KB measured. The key is the PNU then the suffix (format 2 packs); the request path is <prefix><pnu>/<suffix>"
       },
       "latency_baseline_lane": "building",
       "latency_baseline_lane_reason": "every PNU with a priced unit has a building document (a unit price is served under the PNU its building document carries it), so the building preview reads the same PNUs through the same Worker code at the same placement: the pack-only gate (나) holds this lane's cold and warm reads to the bounds it holds a cut-over to",
       "documents_follow_lane": "building",
-      "documents_follow_lane_reason": "a unit's price is served under the PNU its building document carries it, and the Gold build places the units from the same register snapshots as the building Gold (gold-panel-rebuild.contract.json pins_from). This lane bakes in its own AWS lane (by_pnu_unit_price_bake, root ADR-0333) and only a Gold snapshot whose commit read the same register snapshots as the building Gold snapshot the building lane serves (services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs); otherwise it waits, so it does not publish units under PNUs the served building documents do not yet carry them under",
+      "documents_follow_lane_reason": "a unit's price is served under the PNU its building document carries it, and the Gold build places the units from the same register snapshots as the building Gold (gold-panel-rebuild.contract.json pins_from). This lane bakes in its own AWS lane (by_pnu_unit_price_bake) and only a Gold snapshot whose commit read the same register snapshots as the building Gold snapshot the building lane serves (services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs); otherwise it waits, so it does not publish units under PNUs the served building documents do not yet carry them under",
       "latency_p95_max_ms": 700,
-      "latency_p95_max_ms_reason": "the baseline's documents carry more than this lane's (the building document carried the unit price history until root ADR-0190), so a slow building read could hide a slow lane inside the increase bound. Gate (나) also holds this lane's own cold and warm p95 to an absolute bound: the slowest cold pack p95 a lane now serves measured at its cut-over (parcel generation 1, 1,379 ms from ai-server, root ADR-0162) The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's (root ADR-0463): on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
+      "latency_p95_max_ms_reason": "the baseline's documents carry more than this lane's (the building document carried the unit price history until root ADR-0190), so a slow building read could hide a slow lane inside the increase bound. Gate (나) also holds this lane's own cold and warm p95 to an absolute bound: the slowest cold pack p95 a lane now serves measured at its cut-over (parcel generation 1, 1,379 ms from ai-server) The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's: on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
       "connection": "lakehouse",
       "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
       "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
@@ -82,7 +82,7 @@
       "placement": {
         "region": "aws:ap-northeast-1"
       },
-      "placement_reason": "the bucket's location is APAC and the Worker reads it on every cold answer, while this zone's Korean traffic enters at LAX. Measured 2026-10-06 from ai-server, 1,000 PNUs per run, live copy and preview at the same placement: an R2 read of an object read before takes ~190 ms run at LAX, ~40 ms at Tokyo (aws:ap-northeast-1), ~70 ms at Seoul (aws:ap-northeast-2) and ~120 ms at Singapore (aws:ap-southeast-1). At Tokyo a cold pack answer is within the cut-over bounds of the object path (ADR-0154); the object path's own edge-cache hits pay the LAX-Tokyo hop (warm p50 444 -> 553 ms), which is what makes the pack path's edge copies affordable to drop. Placement travels with the uploaded version (2026-10-06, a throwaway Worker split 50/50 between an unplaced version and one uploaded with this hint answered both unplaced and remote-NRT), so the canary's code phase rolls it out and back like any other change",
+      "placement_reason": "the bucket's location is APAC and the Worker reads it on every cold answer, while this zone's Korean traffic enters at LAX. Measured 2026-10-06 from ai-server, 1,000 PNUs per run, live copy and preview at the same placement: an R2 read of an object read before takes ~190 ms run at LAX, ~40 ms at Tokyo (aws:ap-northeast-1), ~70 ms at Seoul (aws:ap-northeast-2) and ~120 ms at Singapore (aws:ap-southeast-1). At Tokyo a cold pack answer is within the cut-over bounds of the object path; the object path's own edge-cache hits pay the LAX-Tokyo hop (warm p50 444 -> 553 ms), which is what makes the pack path's edge copies affordable to drop. Placement travels with the uploaded version (2026-10-06, a throwaway Worker split 50/50 between an unplaced version and one uploaded with this hint answered both unplaced and remote-NRT), so the canary's code phase rolls it out and back like any other change",
       "version_metadata_binding": "FOUNDATION_PLATFORM_WORKER_VERSION",
       "version_header": "Foundation-Worker-Version",
       "cpu_limit_ms": 50,
@@ -149,7 +149,7 @@
         "monitor": {
           "pnus": 20,
           "latency_p95_max_ms": 3000,
-          "reason": "hourly (infra/systemd/foundation-by-pnu-serving-monitor@.timer, instance unit-price, switched on by the operator's monitor-sample step right after the lane's first publish), 20 PNUs the lane serves, half drawn anew each run from what its newest patches wrote and the rest from the gate sample (root ADR-0448), read from the live hostname and held to the documents the lane's packs hold; the lane has no object documents (root ADR-0190): a 5xx, a document that differs from its packs, or a p95 above what the ai-server-to-edge path shows on a good hour (2026-10-05: about 1-3 s) is an alert"
+          "reason": "hourly (infra/systemd/foundation-by-pnu-serving-monitor@.timer, instance unit-price, switched on by the operator's monitor-sample step right after the lane's first publish), 20 PNUs the lane serves, half drawn anew each run from what its newest patches wrote and the rest from the gate sample, read from the live hostname and held to the documents the lane's packs hold; the lane has no object documents: a 5xx, a document that differs from its packs, or a p95 above what the ai-server-to-edge path shows on a good hour (2026-10-05: about 1-3 s) is an alert"
         },
         "preview_worker": {
           "wrangler_env": "preview",
@@ -192,7 +192,7 @@
         {
           "name": "web",
           "at": "products/gongzzang/apps/web/lib/api/unit-price.generated.ts",
-          "reason": "the building panel's 호 공시가격, joined to the building document by unit id (root ADR-0190): generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reason": "the building panel's 호 공시가격, joined to the building document by unit id: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {
               "path": "schema_version",

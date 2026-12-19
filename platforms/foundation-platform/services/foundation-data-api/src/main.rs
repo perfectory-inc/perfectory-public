@@ -1,4 +1,4 @@
-//! `foundation-data-api`: the public data API's server (root ADR-0655, domain 1).
+//! `foundation-data-api`: the public data API's server (domain 1).
 
 use clap::Parser as _;
 

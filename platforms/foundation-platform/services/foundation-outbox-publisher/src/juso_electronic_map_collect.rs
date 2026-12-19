@@ -1,4 +1,4 @@
-//! 주소정보 전자지도 daily changes, Bronze collection (root ADR-0475).
+//! 주소정보 전자지도 daily changes, Bronze collection.
 //!
 //! `juso-electronic-map.contract.json` is the wire format and the work: one URL
 //! (update.juso.go.kr/updateInfo.do), one approval key (`FOUNDATION_PLATFORM_JUSO_APP_KEY`, the
@@ -127,7 +127,7 @@ pub(crate) struct SourceContract {
     pub(crate) result_codes: ResultCodes,
     pub(crate) backfill: Backfill,
     pub(crate) request_codes: BTreeMap<String, RequestCode>,
-    /// The one full set each kind's Silver starts from (root ADR-0494); read by
+    /// The one full set each kind's Silver starts from; read by
     /// `juso_electronic_map_base`.
     pub(crate) base: JsonValue,
     /// Keyed by the catalog's dataset slug; `$comment` is not a kind.
@@ -804,7 +804,7 @@ fn ingestion_run(
 struct Config {
     base_uri: String,
     app_key: Option<String>,
-    /// The provider's adaptive rate (root ADR-0629): no fixed spacing.
+    /// The provider's adaptive rate: no fixed spacing.
     rate: ProviderRate,
     live_write: bool,
     output_dir: PathBuf,
@@ -840,7 +840,7 @@ impl Config {
 struct Live {
     uow: PgBronzeIngestUnitOfWork,
     storage: Box<dyn ObjectStorageService>,
-    /// The base files are gigabytes: they stream from the disk (root ADR-0494).
+    /// The base files are gigabytes: they stream from the disk.
     streaming: Box<dyn ObjectStorageStreamingService>,
 }
 
@@ -1043,7 +1043,7 @@ pub async fn run() -> anyhow::Result<()> {
     std::fs::create_dir_all(&config.output_dir)
         .with_context(|| format!("failed to create {}", config.output_dir.display()))?;
     let manifest_path = config.output_dir.join("manifest.json");
-    // The base needs no key: a placed file lands even while the key is missing (root ADR-0494).
+    // The base needs no key: a placed file lands even while the key is missing.
     let base_pending = base_load::pending(&base, &config.base_inbox, &config.state_dir)?;
     let base_waiting = base_pending.files.is_empty() && base_pending.refused.is_empty();
     if config.app_key.is_none() && base_waiting {
@@ -1054,7 +1054,7 @@ pub async fn run() -> anyhow::Result<()> {
                     "files": [], "asked": [], "stops": {}}),
         )?;
         tracing::info!("juso electronic map collection is inert: no approval key");
-        // `waiting`: the data flow map shows the job waiting, with this reason (root ADR-0260).
+        // `waiting`: the data flow map shows the job waiting, with this reason.
         foundation_publisher_core::pipes::not_ready(
             "the juso approval key (source secret juso-app-key)",
         );

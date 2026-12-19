@@ -1,4 +1,4 @@
-//! Rolling a pack lane back to its previous pack state (root ADR-0274 §5).
+//! Rolling a pack lane back to its previous pack state.
 //!
 //! The rollback lever of a lane that serves section packs is the manifest the history holds for
 //! its previous pack state, not the per-PNU objects (the pack bake does not refresh them): an older
@@ -61,7 +61,7 @@ pub async fn ensure_still_held(
         ensure!(
             held > 0 && held == section.pack_count,
             "section {} generation {} holds {held} of the {} packs it served: past the superseded \
-             generation window (root ADR-0242) it is deleted, and the way back is a bake from Gold",
+             generation window it is deleted, and the way back is a bake from Gold",
             section.name,
             section.generation,
             section.pack_count
@@ -128,7 +128,7 @@ pub async fn previous_pack_state_key(
     older.or(fewer).map(|(_, key)| key).with_context(|| {
         format!(
             "the {} manifest history holds no previous pack state: no older pack generation still \
-             kept (root ADR-0242) and no state of the live generation before its newest patch; the \
+             kept and no state of the live generation before its newest patch; the \
              way back is a bake from Gold",
             lane.noun()
         )

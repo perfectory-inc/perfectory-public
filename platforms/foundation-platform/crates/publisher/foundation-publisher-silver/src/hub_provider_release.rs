@@ -8,14 +8,13 @@
 //! - a file's **provider day**: the `YYYYMMDD` in its name ([`provider_day`]);
 //! - its **provider month**: the month of that day ([`ProviderMonth::of_file`]);
 //! - **one release**: files of one provider month that the provider exported on one day
-//!   ([`ProviderRelease`]). Root ADR-0169 §5② states both conditions for the Silver lanes ("파일
-//!   이름은 그 월 안이어야 하고, 여러 역할은 같은 내보내기 날이어야 한다") and calls it FLOOR's rule
-//!   (root ADR-0128). The same export day is what ties a unit to
-//!   the titles and basis outlines it is checked against (unit parent evidence, root ADR-0125): two
-//!   exports of one month are two different states of the register, and mixing them would judge one
-//!   state's units against another state's parents;
+//! ([`ProviderRelease`]). Root ADR-0169 §5② states both conditions for the Silver lanes ("파일 이름은 그
+//! 월 안이어야 하고, 여러 역할은 같은 내보내기 날이어야 한다") and calls it FLOOR's rule. The same export day is what ties
+//! a unit to the titles and basis outlines it is checked against (unit parent evidence): two
+//! exports of one month are two different states of the register, and mixing them would judge one
+//! state's units against another state's parents;
 //! - a release's **validity**: rows are valid from the first of the provider month, 00:00 UTC
-//!   (root ADR-0128 §2, [`ProviderMonth::valid_from_utc`]), never from the export day or the run.
+//!   ([`ProviderMonth::valid_from_utc`]), never from the export day or the run.
 //!
 //! The 2026-10-10 units refusal came from a second copy of this rule that compared the export day
 //! with `valid_from` (the first of the month). Callers do not re-derive any of it.
@@ -95,7 +94,7 @@ impl ProviderMonth {
         ensure!(
             valid_from == month.valid_from_utc(),
             "valid_from_utc {} is not the start of a provider month; hub rows are valid from the \
-             first of their provider month, {} (root ADR-0128)",
+             first of their provider month, {}",
             valid_from.to_rfc3339_opts(SecondsFormat::Secs, true),
             month.valid_from_rfc3339()
         );
@@ -120,7 +119,7 @@ impl ProviderMonth {
         self.first.format("%Y-%m").to_string()
     }
 
-    /// The instant the month's rows are valid from: its first day at 00:00 UTC (root ADR-0128).
+    /// The instant the month's rows are valid from: its first day at 00:00 UTC.
     #[must_use]
     pub const fn valid_from_utc(self) -> DateTime<Utc> {
         self.first.and_time(NaiveTime::MIN).and_utc()
@@ -167,7 +166,7 @@ impl ProviderRelease {
                 Some(first) => ensure!(
                     day == first,
                     "{name} was exported on {day}, but the release's other files on {first}; one \
-                     hub release is one provider month exported on one day (root ADR-0169)"
+                     hub release is one provider month exported on one day"
                 ),
             }
         }

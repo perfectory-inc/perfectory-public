@@ -25,7 +25,7 @@
   "library_clients": [
     {
       "path": "consoles/dawneer/server/src/oidc.rs",
-      "reason": "The staff console's sign-in verifies the ID token with openidconnect 4.1 (root ADR-0116): it fetches the key set once per sign-in through the crate's CoreJsonWebKeySet::fetch_async, never per request, so it holds no cache."
+      "reason": "The staff console's sign-in verifies the ID token with openidconnect 4.1: it fetches the key set once per sign-in through the crate's CoreJsonWebKeySet::fetch_async, never per request, so it holds no cache."
     }
   ]
 }

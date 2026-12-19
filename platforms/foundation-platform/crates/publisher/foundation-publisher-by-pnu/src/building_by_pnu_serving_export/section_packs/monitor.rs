@@ -1,13 +1,13 @@
 //! `monitor-building-by-pnu-serving`: the hourly synthetic read of the live building hostname
-//! (root ADR-0151 §6, contract `section_packs.monitor`).
+//! (contract `section_packs.monitor`).
 //!
 //! Reads `monitor.pnus` PNUs the lane serves as a document from the live hostname, half of them
 //! drawn anew on every run from what its newest patches wrote, the rest from the gate sample (the
-//! equality evidence on the host; the real PNUs never enter the repository; root ADR-0448), and
+//! equality evidence on the host; the real PNUs never enter the repository), and
 //! holds each answer to:
 //!
 //! - 200, within the read timeout, or a 404 for a PNU the lane serves as a tombstone or not at all
-//!   (root ADR-0437: a lane whose keys come and go, 공매, retires sampled PNUs as their notices end);
+//!   (a lane whose keys come and go, 공매, retires sampled PNUs as their notices end);
 //! - the document the lane serves, resolved by the publisher's own reader from R2 (the packs when
 //!   the manifest names them, else the objects);
 //! - a p95 within `monitor.latency_p95_max_ms`.
@@ -15,8 +15,8 @@
 //! With `MONITOR_PACK_GENERATION=<n>` it reads `?{preview_query_parameter}=g<n>` from a preview
 //! hostname and holds each answer to generation `n`'s packs instead; with
 //! `MONITOR_HISTORY_STATE=<published>-<sha256>` it reads `?{preview_query_parameter}=h<that>` and
-//! holds each answer to that recorded manifest's packs and pack patches: the rollback rehearsal (root
-//! ADR-0274 §5) proves the state a rollback would serve is whole and served.
+//! holds each answer to that recorded manifest's packs and pack patches: the rollback rehearsal
+//! proves the state a rollback would serve is whole and served.
 //!
 //! It no longer compares the answer with the per-PNU object documents once packs are served: the
 //! section-pack bake does not write objects, so after a pack bake they hold an older document and
@@ -24,13 +24,13 @@
 //! are what the lane serves, which the check above already holds.
 //!
 //! With neither, it also holds the served manifest's `published_at_utc` to the contract's
-//! `by_pnu_section_packs.freshness_budget_hours` (root ADR-0306): from 2026-10-16 to 10-28 every
+//! `by_pnu_section_packs.freshness_budget_hours`: from 2026-10-16 to 10-28 every
 //! lane served a manifest 10-12 days old while every run of this monitor passed, since the hostname
 //! was faithful to it. Staleness is kept apart from `passed`, which a Worker deploy reads as "this
 //! version serves what the lane serves" (scripts/deploy/worker_autodeploy.py). The report carries the
 //! age and `stale` for the series `FoundationByPnuServingStale` reads (serving_freshness_metrics.py);
 //! the rule, not this run, says the lane is stale, since only the asset reconciler knows whether a
-//! lane is behind its inputs (root ADR-0444: 2026-10-17..11-07 four lanes serving the newest Silver
+//! lane is behind its inputs (2026-10-17..11-07 four lanes serving the newest Silver
 //! there was failed this monitor hourly on a 498-hour-old manifest).
 //!
 //! A serving breach fails the run, so the unit's `OnFailure` reports it. Read-only.
@@ -63,7 +63,7 @@ pub struct MonitorReport {
     /// Answers that differ from what the lane serves (packs or objects).
     pub drifted_from_served: Vec<String>,
     /// PNUs that answered 404 because the lane serves no document for them (a tombstone, or absent
-    /// from its packs): a faithful answer (root ADR-0437).
+    /// from its packs): a faithful answer.
     pub absent_as_served: Vec<String>,
     pub latency_ms: Timings,
     pub latency_p95_max_ms: f64,
@@ -74,7 +74,7 @@ pub struct MonitorReport {
     pub served_age_hours: f64,
     /// The budget the age was held to; `None` for a generation or recorded state, not judged.
     pub freshness_budget_hours: Option<f64>,
-    /// The served manifest is older than the budget (root ADR-0306).
+    /// The served manifest is older than the budget.
     pub stale: bool,
 }
 
@@ -130,7 +130,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     ensure!(
         !pnus.is_empty(),
         "the lane serves none of the {sampled} PNUs of its gate sample as a document any more; \
-         take a new sample (root ADR-0437)"
+         take a new sample"
     );
     let mut report = check_at(&store, &base_url, &pnus, policy.latency_p95_max_ms, &target).await?;
     if matches!(target, Target::Served) {
@@ -146,7 +146,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     verdict(&report, lane.noun())
 }
 
-/// Holds the report's served age to `budget_hours` (root ADR-0306).
+/// Holds the report's served age to `budget_hours`.
 pub fn judge_freshness(report: &mut MonitorReport, budget_hours: f64) {
     report.freshness_budget_hours = Some(budget_hours);
     report.stale = report.served_age_hours > budget_hours;
@@ -166,7 +166,7 @@ pub fn age_hours(published_at_utc: &str, now: DateTime<Utc>) -> anyhow::Result<f
 }
 
 /// The run's verdict: whether the hostname serves what the lane serves. A served manifest past its
-/// budget is the alert's to judge against the lane's inputs (root ADR-0444), not the run's.
+/// budget is the alert's to judge against the lane's inputs, not the run's.
 ///
 /// # Errors
 /// Returns an error naming the breach.
@@ -175,7 +175,7 @@ pub fn verdict(report: &MonitorReport, noun: &str) -> anyhow::Result<()> {
         report.answered > 0 || report.absent_as_served.is_empty(),
         "the live {noun} hostname answered no sampled PNU with a document: the lane serves none of \
          the {} PNUs of its gate sample any more, so the monitor holds it to nothing; take a new \
-         sample (root ADR-0437)",
+         sample",
         report.pnus
     );
     ensure!(
@@ -323,10 +323,10 @@ pub fn judge_serving(report: &mut MonitorReport) {
 
 /// The `wanted` PNUs this run reads, `target` serving each as a document. A lane whose keys come
 /// and go is held to `wanted` live PNUs on every run, not to fewer as its first ones retire
-/// (2026-11-07: 4 of the 공매 lane's first 20 had ended in 14 days; root ADR-0437). Served packs
+/// (2026-11-07: 4 of the 공매 lane's first 20 had ended in 14 days). Served packs
 /// give half of them anew on every run from the documents their newest patches wrote
 /// (`recently_written`), the rest from the gate sample: the cut-over's sample alone never reads a
-/// key that came after it (root ADR-0448: on 2026-11-08, 15 days after its cut-over, 1,234 of the
+/// key that came after it (on 2026-11-08, 15 days after its cut-over, 1,234 of the
 /// 공매 lane's 4,677 sampled PNUs had left its Gold and none of the notices published since was in
 /// the sample). Either side fills what the other lacks. A lane that serves objects takes the first
 /// `wanted` of the sample, as before.
@@ -438,7 +438,7 @@ async fn inspect_target(
 
 /// The object document of `pnu` in the manifest's base generation, or `None` when an object patch
 /// covers its prefix (then the base object may not be what the object lane serves), or the lane is
-/// pack-only (root ADR-0190) and never had an object.
+/// pack-only and never had an object.
 async fn object_document(
     store: &ByPnuServingStore,
     served: &ServedManifest,
@@ -498,7 +498,7 @@ mod tests {
 
     /// 2026-10-28: the building lane still served its 2026-10-16 manifest. Every hostname was
     /// faithful to it and every job said it succeeded. The report says it is past its budget, for
-    /// the alert; whether that is stale is the lane's inputs' to say (root ADR-0444: zoning's
+    /// the alert; whether that is stale is the lane's inputs' to say (zoning's
     /// 498-hour-old manifest served the newest Silver there was), so the run itself passes.
     #[test]
     fn an_old_manifest_served_faithfully_is_reported_past_its_budget() -> anyhow::Result<()> {

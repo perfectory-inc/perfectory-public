@@ -212,7 +212,7 @@ const RUN_USAGE_ENV: &str = foundation_shared_kernel::settings::names::RUN_USAGE
 
 type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 
-/// What a run does: one command, its name the word on the command line (clap derive, root ADR-0410 R1).
+/// What a run does: one command, its name the word on the command line (clap derive).
 ///
 /// Each name is written here once; `scripts/catalog/pipeline_graph.py` reads them for the pipeline
 /// graph's steps. A section pack command and a HUB family lane's export are named by their contracts
@@ -347,7 +347,7 @@ enum Command {
     ExportBuildingByPnuServing,
     #[command(flatten)]
     SectionPacks(Table<building_by_pnu_serving_export::section_packs::PackCommand>),
-    /// `export-<lane>-silver-handoff` of a HUB family lane (root ADR-0551), by its lane id.
+    /// `export-<lane>-silver-handoff` of a HUB family lane, by its lane id.
     #[command(flatten)]
     ExportHubFamilySilverHandoff(Table<HubFamilyExport>),
     #[command(name = "export-vworld-cadastral-shapefile-silver-handoff")]
@@ -414,20 +414,20 @@ enum Command {
     RunMapEditFold,
     #[command(name = "bake-lakehouse-tiles")]
     BakeLakehouseTiles,
-    /// Root ADR-0618 §2: a tile lane's asset step (`tile_assets`).
+    /// A tile lane's asset step (`tile_assets`).
     #[command(name = "run-tile-step")]
     RunTileStep,
     #[command(name = "load-unit-official-price-projection")]
     LoadUnitOfficialPriceProjection,
     #[command(name = "load-real-estate-broker-lookup")]
     LoadRealEstateBrokerLookup,
-    /// One-off (root ADR-0658 §9): the old Gongzzang's published listings into the listing store.
+    /// One-off: the old Gongzzang's published listings into the listing store.
     #[command(name = "import-gongzzang-listings")]
     ImportGongzzangListings,
-    /// One-off (root ADR-0664 §7): the old Gongzzang's member tables, from a copy restored for the run.
+    /// One-off: the old Gongzzang's member tables, from a copy restored for the run.
     #[command(name = "import-gongzzang-members")]
     ImportGongzzangMembers,
-    /// Root ADR-0658 §1: the listing store's versions into `silver.listing_version`.
+    /// The listing store's versions into `silver.listing_version`.
     #[command(name = "run-listing-version-load")]
     RunListingVersionLoad,
     #[command(name = "import-audit-events")]
@@ -519,7 +519,7 @@ enum Command {
     #[command(name = "show-parcel-by-pnu-serving-state")]
     ShowParcelByPnuServingState,
     /// A takeover's document pairs, read from standard input a JSON line each, compared field by
-    /// field as a switch across catalogs compares them (root ADR-0564 §6-5, 2026-12-10 addendum
+    /// field as a switch across catalogs compares them (2026-12-10 addendum
     /// (a)): the probe's takeover step asks this, so one implementation compares. One-off: goes
     /// with the by-PNU publisher's `section_packs::takeover`.
     #[command(name = "compare-takeover-documents")]
@@ -586,14 +586,14 @@ enum Command {
     RunComplexBoundaryRelease,
     #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
-    /// A computed current table as its own AWS lane (root ADR-0656, owner 2026-12-17).
+    /// A computed current table as its own AWS lane.
     #[command(name = "run-computed-current-table")]
     RunComputedCurrentTable,
     /// A Gold of appended row versions as an AWS lane: the `build-*-versions` command its lane
-    /// names (root ADR-0635 addendum, B5).
+    /// names (B5).
     #[command(name = "run-gold-versions")]
     RunGoldVersions,
-    /// A section-pack lane's bake as an AWS lane (root ADR-0635 addendum, B5).
+    /// A section-pack lane's bake as an AWS lane (B5).
     #[command(name = "run-by-pnu-bake")]
     RunByPnuBake,
     #[command(name = "run-court-auction-silver")]
@@ -624,7 +624,7 @@ fn main() -> anyhow::Result<()> {
             return Ok(());
         }
     };
-    // Every commit of a versioned table that keeps a current table brings it along (root ADR-0656).
+    // Every commit of a versioned table that keeps a current table brings it along.
     foundation_publisher_core::lakehouse_data_commit::register_current_rows(std::sync::Arc::new(
         foundation_publisher_silver::current_rows_follow::DuckDbCurrentRows,
     ));
@@ -653,7 +653,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// Under Dagster a run that would read a versioned table whose current table is not built
-/// (`CurrentTableUnbuilt`, root ADR-0656 §7) reports the outcome `held` with why and exits 0: Dagster
+/// (`CurrentTableUnbuilt`) reports the outcome `held` with why and exits 0: Dagster
 /// shows the hold (`collect_lane.HELD`) until the owner's approved run builds it. Nothing was read or
 /// committed. On the host (no session) the error goes on to the exits below.
 fn exit_if_held(error: anyhow::Error) -> anyhow::Error {
@@ -691,7 +691,7 @@ fn exit_if_stopped(error: anyhow::Error) -> anyhow::Error {
 
 /// The line a command ends with when `RUN_USAGE_ENV` asks.
 ///
-/// The same on the host and on AWS (W101c overlap, root ADR-0616 §7): its wall time, the process's peak
+/// The same on the host and on AWS (W101c overlap): its wall time, the process's peak
 /// resident set as the kernel keeps it (`VmHWM`: no page cache, unlike a cgroup's peak), and the bytes it
 /// landed in R2 (`r2_bytes_written`). Off Linux the peak is `unknown`.
 fn run_usage_line(elapsed: std::time::Duration, proc_status: &str, r2_bytes: u64) -> String {
@@ -714,7 +714,7 @@ fn run_usage_line(elapsed: std::time::Duration, proc_status: &str, r2_bytes: u64
 }
 
 /// A provider that did not serve or refuses the account exits with its own code and one outcome
-/// line (`foundation_publisher_core::provider_outcome`, root ADR-0363), so the staging smoke and
+/// line (`foundation_publisher_core::provider_outcome`), so the staging smoke and
 /// the jobs tell the provider's side from the release's.
 fn exit_if_provider_side(error: anyhow::Error) -> anyhow::Error {
     if let Some((line, code)) = foundation_publisher_core::provider_outcome::provider_side(&error) {
@@ -725,7 +725,7 @@ fn exit_if_provider_side(error: anyhow::Error) -> anyhow::Error {
     error
 }
 
-/// `merge-pmtiles-archives` (root ADR-0613): the tile bake's partition merge on its own, to measure it on
+/// `merge-pmtiles-archives`: the tile bake's partition merge on its own, to measure it on
 /// given archives. Every `*.pmtiles` in `FOUNDATION_PLATFORM_PMTILES_MERGE_INPUT_DIRECTORY`, in name order,
 /// into `FOUNDATION_PLATFORM_PMTILES_MERGE_OUTPUT` (a new file), stopped after
 /// `FOUNDATION_PLATFORM_PMTILES_MERGE_DEADLINE_SECONDS` (default 3600). One JSON line of what it did.

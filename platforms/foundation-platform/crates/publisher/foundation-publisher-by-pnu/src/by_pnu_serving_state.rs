@@ -1,18 +1,17 @@
-//! Reports what a by-PNU serving lane has to do (root ADR-0122 scheduled jobs, ADR-0141).
+//! Reports what a by-PNU serving lane has to do (root ADR-0122 scheduled jobs).
 //!
 //! The scheduled bake (`scripts/ops/by-pnu-serving-bake.sh`) asks one question before it scans
 //! anything: has the published state already reflected the Gold table's settled head? The
-//! manifest in the bucket is the record (root ADR-0062), so the answer is read from there and
+//! manifest in the bucket is the record, so the answer is read from there and
 //! from the Iceberg catalog, never from a file the job keeps beside them.
 //!
-//! It also reports what the bake needs to choose between a patch and a full bake (root ADR-0141
-//! §5, §8): the patches the base carries, the changes they hold, the document schema the base
-//! was baked with against the one the export bakes now, and the contract's bounds — the bake
-//! reads the bounds from here, so the contract is read in one place. And it names every
-//! generation and every patch of the base that holds any object, published or not: new ones are
-//! numbered above all of them.
+//! It also reports what the bake needs to choose between a patch and a full bake: the patches
+//! the base carries, the changes they hold, the document schema the base was baked with against
+//! the one the export bakes now, and the contract's bounds — the bake reads the bounds from
+//! here, so the contract is read in one place. And it names every generation and every patch of
+//! the base that holds any object, published or not: new ones are numbered above all of them.
 //!
-//! When the manifest carries a `section_packs` block (root ADR-0147), the lane serves from packs
+//! When the manifest carries a `section_packs` block, the lane serves from packs
 //! and the bake bakes pack patches instead of objects: the state then also reports the packs'
 //! reflected snapshot, each section's generation and floor, the patches some section still reads,
 //! and every generation and patch number that holds any pack.
@@ -52,11 +51,11 @@ pub struct LaneState {
     gold_iceberg_snapshot_id: Option<String>,
     /// The document schema the export bakes now.
     document_schema_version: &'static str,
-    /// The schema registry revision the export bakes now (root ADR-0336); `None` for a lane the
+    /// The schema registry revision the export bakes now; `None` for a lane the
     /// registry does not list.
     document_schema_revision: Option<u32>,
     /// The document schemas a served state may hold for this release to patch over it: the one
-    /// it bakes, then the earlier versions that one only adds optional fields to (root ADR-0320).
+    /// it bakes, then the earlier versions that one only adds optional fields to.
     readable_document_schema_versions: Vec<&'static str>,
     published: PublishedState,
     /// Every generation with at least one object, ascending; includes the published base.
@@ -71,7 +70,7 @@ pub struct LaneState {
 /// The pack lane, as the manifest's `section_packs` block and the bucket's listing state it.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct PackLaneState {
-    /// The Gold table the packs were baked from; a takeover's switch moves it (root ADR-0564 §6).
+    /// The Gold table the packs were baked from; a takeover's switch moves it.
     gold_table: String,
     /// The packs are of another pack format than the contract's.
     ///
@@ -87,7 +86,7 @@ pub struct PackLaneState {
     served_document_schema_versions: Vec<String>,
     /// The registry revision of the base and of every listed patch, in that order, `null` where
     /// it was not recorded: the bake reads a move to the export's revision as a record that
-    /// explains a change set over the delta bound (root ADR-0336, ADR-0346).
+    /// explains a change set over the delta bound.
     served_document_schema_revisions: Vec<Option<u32>>,
     document_count: u64,
     newest_patch: u64,
@@ -118,7 +117,7 @@ pub struct PublishedState {
     /// The base's document schema.
     document_schema_version: String,
     /// The Gold table the served state was baked from. When a lane's table is taken over by
-    /// another (root ADR-0564 §6) it differs from the lane's `gold_table`, and only a full bake
+    /// another it differs from the lane's `gold_table`, and only a full bake
     /// of the new one can follow: no change set spans two tables.
     gold_table: String,
     gold_iceberg_snapshot_id: String,
@@ -157,7 +156,7 @@ pub async fn run_building() -> anyhow::Result<()> {
 }
 
 /// `show-<lane>-by-pnu-serving-state` of any lane. A pack-only lane that has no manifest yet
-/// (root ADR-0190: its first publish is the pack-only cut-over) writes only that it is not cut
+/// (its first publish is the pack-only cut-over) writes only that it is not cut
 /// over, so the scheduled bake leaves it to the operator.
 ///
 /// # Errors
@@ -319,7 +318,7 @@ fn ascending(set: BTreeSet<u64>) -> Vec<u64> {
 }
 
 /// The Gold head the bake reflects: the newest snapshot whose 시도 all stand at one code version and
-/// served parcel edition (root ADR-0615 decision 2-7, `partition_states::settled_head`), so a run
+/// served parcel edition (`partition_states::settled_head`), so a run
 /// that committed some 시도 of a new code or edition is not served half way; the current snapshot
 /// of a table committed whole.
 async fn current_snapshot(table: lakehouse_domain::TableName) -> anyhow::Result<Option<String>> {
@@ -458,7 +457,7 @@ mod tests {
         let mut packs = crate::by_pnu_section_pack_manifest::tests::state(2)?;
         packs.sections[0].generation = 3;
         packs.sections[0].patch_floor = 4;
-        // Patch 5 expanded the base's documents to a later version (root ADR-0320).
+        // Patch 5 expanded the base's documents to a later version.
         let mut expanding = crate::by_pnu_section_pack_manifest::tests::patch(5, &["9999900000"]);
         expanding.document_schema_version = Some("doc.v3".to_owned());
         packs.patches = vec![
@@ -492,7 +491,7 @@ mod tests {
         let state = read_state(&store, Some("999990000000000002".to_owned())).await?;
         std::fs::remove_dir_all(&root)?;
         let value = serde_json::to_value(&state)?["section_packs"].clone();
-        // The table the packs were baked from, which a takeover's switch compares (ADR-0564 §6).
+        // The table the packs were baked from, which a takeover's switch compares.
         assert!(packs_table.is_string());
         assert_eq!(value["gold_table"], packs_table);
         assert_eq!(

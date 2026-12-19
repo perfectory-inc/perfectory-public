@@ -1,4 +1,4 @@
-//! The industrial-complex index (root ADR-0456): every complex's list fields and the key of its
+//! The industrial-complex index: every complex's list fields and the key of its
 //! current profile, one document the parcel edge serves as the list and the panel's lookup.
 //!
 //! The index is what makes the export partial. Each entry records the hash of its complex's Gold

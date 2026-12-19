@@ -1,6 +1,6 @@
 name: rerun-runner-failures
 # Re-runs, once, a workflow run whose failed jobs reached no failed step: the runner died, lost its
-# log blob or ran out of disk before any step could report (root ADR-0421). A run with a failed
+# log blob or ran out of disk before any step could report. A run with a failed
 # step and a run already re-run are left alone. It gates no pull request.
 # It also runs after each release build of main
 # (W136, 2026-12-11): GitHub runs this repository's schedules about once every eight hours (measured 2026-11-15..19), and a
@@ -28,7 +28,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # The one job that may re-run or cancel other runs (root ADR-0421, ADR-0553). Schedule and manual
+    # The one job that may re-run or cancel other runs. Schedule and manual
     # dispatch only.
     permissions:
       contents: read
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Re-run runner-only and transparency log failures

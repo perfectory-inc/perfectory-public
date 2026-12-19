@@ -1,10 +1,10 @@
-//! The member reads on the migrated schema with synthetic people and a synthetic roster office
-//! (root ADR-0664 §3): a member reads their own card and offices, a left member reads as none, an
-//! office reads its name from the roster's current row, and a membership answers while it holds; a
-//! sign-in signs up once, and a member joins the office the roster finds them in, once. A member keeps and drops
-//! interests by adding versions, and reads, counts and marks the notifications a service sends them. A contact's
-//! values are stored sealed to their column and contact, and a phone beside its lookup value. A member consents to
-//! the current terms version only, and a recipient sees the contacts of those whose consent to it stands.
+//! The member reads on the migrated schema with synthetic people and a synthetic roster office: a member reads
+//! their own card and offices, a left member reads as none, an office reads its name from the roster's current
+//! row, and a membership answers while it holds; a sign-in signs up once, and a member joins the office the roster
+//! finds them in, once. A member keeps and drops interests by adding versions, and reads, counts and marks the
+//! notifications a service sends them. A contact's values are stored sealed to their column and contact, and a
+//! phone beside its lookup value. A member consents to the current terms version only, and a recipient sees the
+//! contacts of those whose consent to it stands.
 
 use std::sync::Arc;
 

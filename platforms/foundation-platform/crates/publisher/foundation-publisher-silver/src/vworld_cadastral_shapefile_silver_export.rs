@@ -1,7 +1,7 @@
 //! `VWorld` cadastral zipped shapefiles to Silver rows.
 //!
 //! The JSONL handoff command, and the rows of one collected ZIP for the publisher's own load
-//! (`parcel_boundaries_stage`, root ADR-0631).
+//! (`parcel_boundaries_stage`).
 
 use std::{
     collections::BTreeMap,
@@ -112,7 +112,7 @@ impl ExportConfig {
     /// Derived rather than accepted. When it was accepted, two callers spelled the same archive
     /// two ways — `20991231DS99990-1.zip` and `bronze/source=vworldkr__parcel/20991231DS99990-1.zip` — and the
     /// guard, which compares strings, read them as two archives and appended 1,164,467 rows that
-    /// were already in the table (root ADR-0068). A value nobody can pass cannot be passed wrong.
+    /// were already in the table. A value nobody can pass cannot be passed wrong.
     ///
     /// The bare shape is not merely shorter. Sampling the bucket found `export.csv` under twelve
     /// datasets and `page-000001.json` under four; loading one would mark the others ingested,
@@ -759,7 +759,7 @@ mod tests {
     /// It used to be an environment variable. Two callers spelled the same archive two ways, and
     /// the re-run guard — which compares strings — read them as two archives and appended
     /// 1,164,467 rows already in the table. Deriving it is the fix: there is no longer an input
-    /// through which a second spelling can arrive (root ADR-0068).
+    /// through which a second spelling can arrive.
     #[test]
     fn the_lineage_names_the_object_the_run_opened() -> anyhow::Result<()> {
         let key = "bronze/source=vworldkr__parcel/20991231DS99990-1.zip";

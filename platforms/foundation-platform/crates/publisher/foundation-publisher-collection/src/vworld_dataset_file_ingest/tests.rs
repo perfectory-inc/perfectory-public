@@ -223,7 +223,7 @@ async fn persist_file_stream_records_file_metadata_after_storage_write() -> Test
     Ok(())
 }
 
-/// Streaming recovery (ADR 0016): a `CreateOnly` `412` collision with NO recorded `bronze_object`
+/// Streaming recovery: a `CreateOnly` `412` collision with NO recorded `bronze_object`
 /// row (R2 streamed previously, the DB record failed) GET-rehashes the existing object and RECOVERS
 /// by recording the missing row from that checksum + size — instead of failing the run.
 #[tokio::test]
@@ -349,7 +349,7 @@ async fn existing_file_report_marks_provider_file_as_skipped() -> TestResult {
 
 #[tokio::test]
 async fn a_newer_release_under_the_same_file_number_is_downloaded() -> TestResult {
-    // VWorld reuses a file's number across releases (root ADR-0148): the id is held, the release
+    // VWorld reuses a file's number across releases: the id is held, the release
     // the inventory lists now is not, so skipping it would keep the older edition forever.
     let job = test_job();
     let mut inventory_file = test_inventory_file("30017", "20991231DS99994", "9007", "2026-09");
@@ -541,7 +541,7 @@ fn ingest_status_always_blocks_real_failures() {
 
 #[test]
 fn failed_file_report_names_a_provider_that_did_not_serve() -> TestResult {
-    // Root ADR-0363: a 5xx after the retries is the provider's side, so the staging smoke skips
+    // A 5xx after the retries is the provider's side, so the staging smoke skips
     // the file instead of refusing the release; a file we could not read stays `failed`.
     let job = test_job();
     let inventory_file =
@@ -605,7 +605,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 pub(super) const CONTENT_BASE_KEY: &str =
     "bronze/source=vworldkr__boundary_census_emd/20991231DS99994-9007";
 
-/// Root ADR-0152: a content-addressed run lands the bytes under `<file id>--sha256-<checksum>`,
+/// A content-addressed run lands the bytes under `<file id>--sha256-<checksum>`,
 /// so a provider's new upload under a reused file number gets a key of its own.
 #[tokio::test]
 async fn a_content_addressed_file_lands_under_its_checksum() -> TestResult {
@@ -769,7 +769,7 @@ async fn a_content_addressed_body_shorter_than_declared_is_refused() -> TestResu
     Ok(())
 }
 
-/// Root ADR-0168: a release held under a plain provider-file key (every file landed before
+/// A release held under a plain provider-file key (every file landed before
 /// content-addressed keys) is held — same file id, same provider update date, checksum in the
 /// ledger. Refusing it would make the first content-addressed sweep download all of them again.
 #[tokio::test]
@@ -912,7 +912,7 @@ fn the_bronze_key_form_is_one_of_two_words() -> TestResult {
 #[test]
 fn a_live_write_never_keys_by_provider_file_number() -> TestResult {
     // 2026-10-14: the parcel edition collector wrote under number keys; five files met the objects
-    // an earlier edition left (R2 502) and others were taken for "already held" (root ADR-0152).
+    // an earlier edition left (R2 502) and others were taken for "already held".
     let refused = refuse_provider_file_id_live_write(true, BronzeKeyForm::ProviderFileId)
         .err()
         .map(|error| error.to_string())
@@ -1350,7 +1350,7 @@ impl TestSpool {
     }
 }
 
-/// Root ADR-0168: a body far larger than one read chunk goes through the disk spool whole — the
+/// A body far larger than one read chunk goes through the disk spool whole — the
 /// in-memory 256 MiB cap is gone — lands byte for byte under its checksum, and leaves no file.
 #[tokio::test]
 async fn a_large_body_is_spooled_to_disk_and_the_spool_file_is_removed() -> TestResult {

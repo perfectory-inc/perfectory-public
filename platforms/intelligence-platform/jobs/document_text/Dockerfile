@@ -34,7 +34,7 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
 
 COPY intelligence-platform/config/document-extraction.contract.json /opt/intelligence/config/document-extraction.contract.json
 COPY intelligence-platform/config/ksic-divisions.json /opt/intelligence/config/ksic-divisions.json
-# The serving runtime the fact job calls (root ADR-0478 §1); the host script reads it from here.
+# The serving runtime the fact job calls; the host script reads it from here.
 COPY intelligence-platform/config/model-runtime.contract.json /opt/intelligence/config/model-runtime.contract.json
 COPY intelligence-platform/jobs/document_text/document_text /opt/intelligence/jobs/document_text/document_text
 # The 지목 table the fact rules read (SSOT 14), at the path it has beside this platform in the repo.

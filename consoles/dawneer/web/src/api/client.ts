@@ -1,4 +1,4 @@
-// The screens' only way to the platforms: the Dawneer server's own routes (root ADR-0116).
+// The screens' only way to the platforms: the Dawneer server's own routes.
 // The browser holds no token. Reads go to `/api/foundation/...`; every write carries the session's
 // CSRF value, and a decision carries an idempotency key so a retry cannot decide twice.
 import type { components } from "./foundation";
@@ -52,7 +52,7 @@ export interface PipelineGraph {
     surface_kind?: string;
     /** The registry's own status (`implemented`, `planned`, `waiting`, …). */
     status?: string;
-    /** Why no scheduled job writes this lakehouse dataset: `on_event`, `not_started`, `needs_job`, `replaced` (root ADR-0234, ADR-0564 §6-4). */
+    /** Why no scheduled job writes this lakehouse dataset: `on_event`, `not_started`, `needs_job`, `replaced`. */
     unscheduled?: string;
     runtime_bindings?: { kind: string; value: string }[];
   }[];
@@ -74,7 +74,7 @@ export interface PipelineGraph {
 export interface ComplexFilter {
   q?: string;
   sidoCode?: string;
-  /** Development stage codes, comma-separated (root ADR-0121). */
+  /** Development stage codes, comma-separated. */
   developmentStage?: string;
   page?: number;
   size?: number;
@@ -213,7 +213,7 @@ export class DawneerClient {
     return this.call(`complexes?${query.toString()}`);
   }
 
-  /** Datasets whose name or description matches, best first (read-only, root ADR-0119). */
+  /** Datasets whose name or description matches, best first (read-only). */
   searchCatalog(text: string, start = 0, count = 20): Promise<CatalogSearchPage> {
     const query = new URLSearchParams({ q: text, start: String(start), count: String(count) });
     return this.call(`search?${query.toString()}`, {}, "data-catalog");
@@ -229,12 +229,12 @@ export class DawneerClient {
     return this.call("lanes", {}, "data-catalog");
   }
 
-  /** Runs one lane once now; recorded with who and why (root ADR-0282). */
+  /** Runs one lane once now; recorded with who and why. */
   runLaneNow(laneId: string, request: RunNowRequest): Promise<RunNowRecorded> {
     return this.call(`lanes/${encodeURIComponent(laneId)}/run-now`, { method: "POST", body: JSON.stringify(request) }, "data-catalog");
   }
 
-  /** One page of the audit chain, newest first (root ADR-0569 §7); `query` is `auditQuery`'s. */
+  /** One page of the audit chain, newest first; `query` is `auditQuery`'s. */
   auditEvents(query: URLSearchParams): Promise<AuditEventPage> {
     return this.call(`audit/events?${query.toString()}`, {}, "data-catalog");
   }

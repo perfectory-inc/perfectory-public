@@ -48,7 +48,7 @@ describe("zoning families", () => {
   });
 });
 
-describe("zoning pending layers (root ADR-0373 §4)", () => {
+describe("zoning pending layers", () => {
   // The Foundation lane contract is the one list of layers it does not load yet; the map's list
   // must be the same, or a collected layer would still say 수집 대기 (or a missing one would not).
   const contract = JSON.parse(

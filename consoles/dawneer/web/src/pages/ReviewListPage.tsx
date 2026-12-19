@@ -10,7 +10,7 @@ export function ReviewListPage({ client }: { client: DawneerClient }) {
   const [status, setStatus] = useState<ReviewStatus | "">("");
   const [prefix, setPrefix] = useState("");
   const [undecidedOnly, setUndecidedOnly] = useState(true);
-  // Splits and changes awaiting data need no person (ADR-0144 §4): hidden unless asked for.
+  // Splits and changes awaiting data need no person: hidden unless asked for.
   const [showDataDecided, setShowDataDecided] = useState(false);
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);

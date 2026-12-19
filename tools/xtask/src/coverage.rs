@@ -1,4 +1,4 @@
-//! What runs where, read from the tree itself (ADR-0011, SSOT item 26).
+//! What runs where, read from the tree itself (SSOT item 26).
 //!
 //! A live test names its lane where it is written: `#[ignore = "live:<lane>: <why>"]` in a cargo
 //! test target (`<crate>/tests/<target>.rs` and its `tests/<target>/` modules), or a file-level

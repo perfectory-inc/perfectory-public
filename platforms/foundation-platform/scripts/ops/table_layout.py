@@ -1,4 +1,4 @@
-"""How far a table's data files are from its cluster key's order (root ADR-0314 §3, ADR-0344 §5).
+"""How far a table's data files are from its cluster key's order.
 
 One measure, read by two: the shape-ledger check fails a table on it (scripts/ops/shape-ledger-check.py)
 and lakehouse_maintenance re-sorts a table on it. Two copies of the number would let the check fail a
@@ -9,11 +9,11 @@ from __future__ import annotations
 import acceptance_gates
 
 # A reader's unit of a cluster key: for `pnu` one 시도, the key's first two digits (a by-PNU bake
-# shard, root ADR-0164). On 2026-10-28 every one of gold.parcel_panel's 9 files spanned PNUs 11..52,
+# shard). On 2026-10-28 every one of gold.parcel_panel's 9 files spanned PNUs 11..52,
 # so each shard read the whole 4 GB table.
 REGION_DIGITS = {"pnu": 2}
 # A one-region read may open at most this share of the table's data files: the acceptance gate's
-# bound, with its measurement (contracts/acceptance-gates.contract.json, root ADR-0647).
+# bound, with its measurement (contracts/acceptance-gates.contract.json).
 REGION_READ_SHARE = acceptance_gates.threshold("region_read_share", "region_read_share")
 
 

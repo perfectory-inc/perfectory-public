@@ -2,7 +2,7 @@
 # remotely managed tunnel the identity task's cloudflared connects with, its one route to Zitadel's port in that task,
 # the DNS record of the public issuer once the service is serving, one rate-limiting rule on the login and token paths,
 # and the Secrets Manager secret that holds the tunnel's token. GitHub Actions applies it
-# (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py, root ADR-0637) with the edge apply token, which
+# (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py) with the edge apply token, which
 # holds account Cloudflare Tunnel Edit for this (the tunnel's token is readable with Tunnel Write only: provider docs,
 # zero_trust_tunnel_cloudflared_token), and the role perfectory-ci-cloudflare, whose apply policy reaches that one
 # secret only. The host and issuer are read from the identity endpoints contract, never copied here.
@@ -31,11 +31,10 @@ terraform {
     skip_metadata_api_check     = true
     skip_s3_checksum            = true
   }
-  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state, root
-  # ADR-0637): the role perfectory-ci-cloudflare and the SSO admin read it, and no passphrase exists. The
-  # host's apply rewrote the state with the key once (W123 P4a, the passphrase as the fallback); the
-  # fallback is gone since. The key provider and method names are kept: a renamed one cannot read what
-  # it wrote.
+  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state): the
+  # role perfectory-ci-cloudflare and the SSO admin read it, and no passphrase exists. The host's apply
+  # rewrote the state with the key once (W123 P4a, the passphrase as the fallback); the fallback is gone
+  # since. The key provider and method names are kept: a renamed one cannot read what it wrote.
   encryption {
     # Each data key is bound to this stack (KMS encryption context, shown in CloudTrail): a state of another edge
     # stack under the same key does not decrypt here. The method edge (the old name, no context) reads a state

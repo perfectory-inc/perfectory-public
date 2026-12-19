@@ -1,4 +1,4 @@
-"""The production checks' role and runner, both the fixed layer's (root ADR-0648; infra/aws-ci-root check.tf and
+"""The production checks' role and runner, both the fixed layer's (infra/aws-ci-root check.tf and
 check-runner.tf): the role main of perfectory-ops assumes, and the CodeBuild-hosted GitHub Actions runner its jobs run on
 (owner 2026-12-15, W136; contract ci.check.runner)."""
 
@@ -120,7 +120,7 @@ class TheRunner(unittest.TestCase):
 
 
 class TheCheckRole(unittest.TestCase):
-    """Root ADR-0648: the production checks' role, which main of the private operations repository assumes, can ever
+    """the production checks' role, which main of the private operations repository assumes, can ever
     only start the check launcher and read its runs and the check's log (infra/aws-ci-root check.tf). That repository has no environment and no branch rule on GitHub Free, so this is held by the fixed
     layer, never by a merged change of infra/aws-ci."""
 

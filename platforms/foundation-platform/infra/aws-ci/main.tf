@@ -1,8 +1,8 @@
-# What the CI identity of the AWS platform account may do (root ADR-0627, ADR-0640): the policies of the plan role a
+# What the CI identity of the AWS platform account may do: the policies of the plan role a
 # pull request's workflow assumes, the apply role main's environment assumes, the edge and alarm roles and the
 # canary's role. Every name and the stacks CI applies are the contract's (config/aws-platform.contract.json `ci`).
 #
-# The roles themselves are its fixed layer's, infra/aws-ci-root (root ADR-0640), with GitHub's OIDC provider, the
+# The roles themselves are its fixed layer's, infra/aws-ci-root, with GitHub's OIDC provider, the
 # ceiling every one of them carries, the workload boundary, the IAM pipeline role, the edge states' key and the
 # canary's slot. No role may change any of that, so whatever this stack's policies say, a CI role holds at most the
 # ceiling, and only this repository's subjects may assume one.
@@ -33,9 +33,9 @@ locals {
   # The SSM parameters and the KMS key aliases the stacks keep, by the same names (/<name>-.../ or /<name>/...).
   managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
   managed_aliases    = flatten([for name in local.ci.managed_names : ["arn:aws:kms:${local.region}:${local.account}:alias/${name}-*", "arn:aws:kms:${local.region}:${local.account}:alias/${name}/*"]])
-  # The audit chain's bucket (infra/aws audit.tf, root ADR-0642).
+  # The audit chain's bucket (infra/aws audit.tf).
   audit_bucket = "arn:aws:s3:::${local.contract.audit.bucket}"
-  # The load test's files (infra/aws check.tf, root ADR-0649 PR B).
+  # The load test's files (infra/aws check.tf).
   load_results_bucket = "arn:aws:s3:::${local.contract.checks.load.results.bucket}"
   # The work store (infra/aws work.tf, contract collect.work_store): the runs' handoffs.
   work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"

@@ -1,4 +1,4 @@
--- The industrial-complex catalog's rows (gold.complex_catalog, root ADR-0426), as
+-- The industrial-complex catalog's rows (gold.complex_catalog), as
 -- industrial_complex_silver_to_gold.py built them: each complex's current Silver row, its 시도 and
 -- 시군구 carried to the current codes through the pairs in force, and the current 시도's name.
 -- reference.sql runs first.

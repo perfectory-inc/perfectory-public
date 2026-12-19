@@ -1,4 +1,4 @@
-"""scripts/deploy/aws-stack.py, the one way CI and the laptop plan and apply an AWS stack (root ADR-0627).
+"""scripts/deploy/aws-stack.py, the one way CI and the laptop plan and apply an AWS stack.
 
 What it may show is the point: this repository is public and so are its workflow logs. A plan reaches the
 terminal as addresses, actions and attribute NAMES only, never a value; each value read back from AWS is
@@ -354,7 +354,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
 
 
 class TheCiAppliesItsOwnPermissions(unittest.TestCase):
-    """Root ADR-0640: infra/aws-ci is applied in CI by the IAM pipeline role; after an apply that changed it the plan role
+    """infra/aws-ci is applied in CI by the IAM pipeline role; after an apply that changed it the plan role
     plans every AWS stack, and if one fails the stack is applied as it was before its last change (D4)."""
 
     def setUp(self) -> None:
@@ -550,7 +550,7 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
 
 class RefusalsAndTheNewestRelease(unittest.TestCase):
     def test_ci_never_applies_the_stacks_only_sso_applies(self) -> None:
-        # The CI identity's fixed layer (ci.root, root ADR-0640) alone.
+        # The CI identity's fixed layer (ci.root) alone.
         module = load()
         sso = [name for name, stack in module.stacks(module.contract()).items() if stack["applied_by"] == "sso"]
         self.assertEqual(sso, ["ci-root", "mail-root"])
@@ -645,7 +645,7 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
 
     def test_release_builds_of_main_coalesce_and_the_running_one_finishes(self) -> None:
         # Root ADR-0276 §9 (2026-12-02 W120 note): one group for main's pushes, so a waiting older build is replaced by
-        # the newer one; the running build is never cancelled (root ADR-0202).
+        # the newer one; the running build is never cancelled.
         workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")
         concurrency = workflow["concurrency"]
         self.assertEqual(concurrency["group"], "${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.sha }}")
@@ -727,7 +727,7 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
 
 
 class TheSnapshotBeforeAnApply(unittest.TestCase):
-    """Root ADR-0633: the snapshot before a Lakekeeper prod apply."""
+    """the snapshot before a Lakekeeper prod apply."""
 
     def run_apply(self, module, stack, changes=()):
         calls = []
@@ -906,7 +906,7 @@ IN_THE_WORKFLOW = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "o/r", "GITHUB
 
 
 class TheEdgeStacks(unittest.TestCase):
-    """Root ADR-0637: the edge stacks run through the same script in the cloudflare-apply workflow, their state in R2
+    """the edge stacks run through the same script in the cloudflare-apply workflow, their state in R2
     with the bucket's key pair in a backend file, and W119's lock, memory and loud-failure rules."""
 
     def setUp(self) -> None:
@@ -1031,7 +1031,7 @@ class TheEdgeStacks(unittest.TestCase):
         for name in self.contract["ci"]["cloudflare"]["stacks"]:
             self.assertIn(f"aws-stack.py apply {name} ", workflow)
             self.assertIn(f"aws-stack.py plan {name} ", workflow)
-        # Each stack's job and the workers job (root ADR-0637 P4c) name the role from the contract by
+        # Each stack's job and the workers job name the role from the contract by
         # scripts/ci/aws-role.py (SSOT item 8) and assume that output.
         jobs = len(self.contract["ci"]["cloudflare"]["stacks"]) + 1
         self.assertEqual(workflow.count("run: python3 scripts/ci/aws-role.py cloudflare"), jobs)
@@ -1047,7 +1047,7 @@ class TheEdgeStacks(unittest.TestCase):
                              "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
                              "PERFECTORY_CI_TOFU_STATE_TOKEN": "PERFECTORY_CI_TOFU_STATE_TOKEN"}.items():
             self.assertIn(name, self.module.EDGE_SECRETS)
-            # The workers job (root ADR-0637 P4c) reads the account id too, with its own token.
+            # The workers job reads the account id too, with its own token.
             self.assertEqual(workflow.count(f"{name}: ${{{{ secrets.{secret} }}}}"),
                              len(self.contract["ci"]["cloudflare"]["stacks"]) + (name == "CLOUDFLARE_ACCOUNT_ID"))
         self.assertEqual(workflow.count("CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_WORKERS_DEPLOY_TOKEN }}"), 1)

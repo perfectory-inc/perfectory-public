@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KINDS } from "@/lib/panel/codec";
 import platformHosts from "./platform-hosts.json";
 
-// The gateway's contract block is the source of the path, the names and the bounds (root ADR-0255).
+// The gateway's contract block is the source of the path, the names and the bounds.
 const rum = JSON.parse(
   readFileSync(
     resolve(

@@ -1,6 +1,6 @@
 import registry from "../../../contracts/schema-registry/registry.json";
 
-/// The schema registry (root ADR-0336), bundled when the Worker is built. A lane whose subject it
+/// The schema registry, bundled when the Worker is built. A lane whose subject it
 /// lists serves documents of the subject's major only: the manifest's record of the document
 /// schema (`section_packs.document_schema_version`, and a patch's own) must be one of its strings,
 /// `<subject>.v<major>`, the one its revision writes, or an alias documents were served under. The Worker reads no

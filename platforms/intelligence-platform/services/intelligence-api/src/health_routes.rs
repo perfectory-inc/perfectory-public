@@ -81,7 +81,7 @@ async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<ReadinessRes
 // ---------------------------------------------------------------------------
 
 /// What `/metrics` answers without the process recorder: one gauge saying so, rendered by a recorder of
-/// its own (`metrics-exporter-prometheus`, root ADR-0410 R1).
+/// its own (`metrics-exporter-prometheus`).
 fn metrics_unavailable() -> String {
     let recorder = PrometheusBuilder::new().build_recorder();
     metrics::with_local_recorder(&recorder, || {

@@ -1,5 +1,5 @@
 //! Every setting the Gongzzang API server reads from the environment, declared once as a clap argument the
-//! environment gives (root ADR-0410 R1, W137b). Nothing else in the Gongzzang API server reads the process
+//! environment gives. Nothing else in the Gongzzang API server reads the process
 //! environment (semgrep `settings-go-through-clap`): a reader takes its field from
 //! [`Settings::from_env`], so a name not declared here cannot be read.
 

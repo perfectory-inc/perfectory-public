@@ -7,7 +7,7 @@ print), as Markdown (scripts/verify/foundation-dagster-aws.sh prints it and adds
 
 A review aid on main, not a gate: a definition added, removed or changed is named, so a lane's new sensor (one with no
 stored state starts in its default status, paused-2026-12) or an asset's new deps, condition or code version is seen
-before it deploys (root ADR-0663, 2026-12-18 revision). `--same` is the proof of a move (the repository layout
+before it deploys (2026-12-18 revision). `--same` is the proof of a move (the repository layout
 overhaul, coordinator 2026-12-18): any difference fails it, so a moved file that renames an asset, a check, a job, a
 sensor or a schedule, or moves a lane's code version, is caught before it lands (`DEFS_SAME=1` in the verify script).
 """

@@ -1,5 +1,5 @@
 {
-  "$comment": "Root ADR-0280 §4, ADR-0401 §1. The data.go.kr file data the platform collects: where each file is asked for, what it must look like, how its rows are keyed and how they reach a parcel or a 법정동. The collector (`collect-data-go-kr-file-data` in services/foundation-outbox-publisher) iterates `files` (keyed by dataset_slug, the catalog's), the Silver loads and their tests read this file; nothing else restates these values. How far an edition may shrink is the acceptance gate data_go_kr_file_shrink (acceptance-gates.contract.json, root ADR-0647); a file has no fixed floor of rows. One run asks each selected file's metadata once and fetches a file only when its atchFileId is new. The per-run cap is the files themselves: measured 2026-11-04, the eight files beside the registered factory are about 15.5 MB together plus the 349 MB 상가(상권) zip (59 s), so a run that finds every one new lands about 365 MB in about 3 minutes with the spacing. The three 표준데이터 (school location, university, subway station) have no portal file id: they come through the dataset page's own keyless download (`standard_download` below, root ADR-0453), every page of one pass in one gzip JSON-lines object, landed only when the pass's rows differ from the last landed pass; the OpenAPI is only a cross-check when the platform's key is registered. A file that names `own_job` is collected (and, when it has Silver fields, loaded) by that job and by nothing else: the daily collection lane (data_go_kr_file_data_collect) and its Silver load take every file that names none. A file that lists `past_editions` has its earlier editions walked too, at most `max_per_run` a run until every one is landed (root ADR-0604).",
+  "$comment": "The data.go.kr file data the platform collects: where each file is asked for, what it must look like, how its rows are keyed and how they reach a parcel or a 법정동. The collector (`collect-data-go-kr-file-data` in services/foundation-outbox-publisher) iterates `files` (keyed by dataset_slug, the catalog's), the Silver loads and their tests read this file; nothing else restates these values. How far an edition may shrink is the acceptance gate data_go_kr_file_shrink (acceptance-gates.contract.json); a file has no fixed floor of rows. One run asks each selected file's metadata once and fetches a file only when its atchFileId is new. The per-run cap is the files themselves: measured 2026-11-04, the eight files beside the registered factory are about 15.5 MB together plus the 349 MB 상가(상권) zip (59 s), so a run that finds every one new lands about 365 MB in about 3 minutes with the spacing. The three 표준데이터 (school location, university, subway station) have no portal file id: they come through the dataset page's own keyless download (`standard_download` below), every page of one pass in one gzip JSON-lines object, landed only when the pass's rows differ from the last landed pass; the OpenAPI is only a cross-check when the platform's key is registered. A file that names `own_job` is collected (and, when it has Silver fields, loaded) by that job and by nothing else: the daily collection lane (data_go_kr_file_data_collect) and its Silver load take every file that names none. A file that lists `past_editions` has its earlier editions walked too, at most `max_per_run` a run until every one is landed.",
   "version": 5,
   "base_url": "https://www.data.go.kr",
   "user_agent": "foundation-platform-data-go-kr-file-collector/3 (+root ADR-0280, ADR-0401, ADR-0453; one check per file per day)",
@@ -16,7 +16,7 @@
     }
   },
   "standard_download": {
-    "$comment": "Root ADR-0453. The keyless download every 표준데이터 page (data.go.kr/data/<pk>/standard.do) offers as CSV/JSON/XLS: the page's own script (std-download-manager.js) asks `columns_path` for the current table (svcTableNm, its column list colNmList, the row count totalCount, the column codes and names) and then `rows_path` for the rows, page by page, as a JSON array keyed by column code. A run asks both every time, so a provider's new table or column is seen on the run after it changes; nothing here or in a state file names the table. Measured 2026-11-09: the three answer 12,004, 1,995 and 898 rows, every row the column list plus instt_code/instt_nm; page_size 10,000 is the page script's own perPage.",
+    "$comment": "The keyless download every 표준데이터 page (data.go.kr/data/<pk>/standard.do) offers as CSV/JSON/XLS: the page's own script (std-download-manager.js) asks `columns_path` for the current table (svcTableNm, its column list colNmList, the row count totalCount, the column codes and names) and then `rows_path` for the rows, page by page, as a JSON array keyed by column code. A run asks both every time, so a provider's new table or column is seen on the run after it changes; nothing here or in a state file names the table. Measured 2026-11-09: the three answer 12,004, 1,995 and 898 rows, every row the column list plus instt_code/instt_nm; page_size 10,000 is the page script's own perPage.",
     "columns_path": "/download/columList.json",
     "columns_query": {
       "ext": "CSV"
@@ -25,7 +25,7 @@
     "page_size": 10000
   },
   "openapi": {
-    "$comment": "The 표준데이터 OpenAPI (api.data.go.kr/openapi/tn_pubr_*), a cross-check only (root ADR-0453): when DATA_GO_KR_SERVICE_KEY (config/aws-platform.contract.json source_secrets; never written here, into Bronze or a log) is set, a run that lands a new pass asks the file's operation for one row and records in the manifest whether the total it reports is the pass's row count. A missing key or the gateway's refusal (2026-11-04: SERVICE_KEY_IS_NOT_REGISTERED_ERROR, HTTP 403, for each of the three) is recorded and never fails the file. The answer is read like the Onbid collector's (header.resultCode 00 rows, 03 nothing).",
+    "$comment": "The 표준데이터 OpenAPI (api.data.go.kr/openapi/tn_pubr_*), a cross-check only: when DATA_GO_KR_SERVICE_KEY (config/aws-platform.contract.json source_secrets; never written here, into Bronze or a log) is set, a run that lands a new pass asks the file's operation for one row and records in the manifest whether the total it reports is the pass's row count. A missing key or the gateway's refusal (2026-11-04: SERVICE_KEY_IS_NOT_REGISTERED_ERROR, HTTP 403, for each of the three) is recorded and never fails the file. The answer is read like the Onbid collector's (header.resultCode 00 rows, 03 nothing).",
     "base_url": "https://api.data.go.kr/openapi",
     "query": {
       "type": "json"
@@ -36,13 +36,13 @@
     }
   },
   "past_editions": {
-    "$comment": "Root ADR-0604. The dataset page's 주기성 과거 데이터 tab: a POST of the current edition's publicDataPk and publicDataDetailPk answers a table of the earlier editions, one row each with its own publicDataDetailPk (data-public-pk) and its registration day. The metadata ask above with that publicDataDetailPk names the edition's file (atchFileId), fetched like the current one. Measured 2026-11-22: 130 editions of 15083277 (data months 2015-12..2026-09, registered 2019-08-05..2026-09-23, 12,984,025,349 bytes) and 16 of 15002150 (registered 2019-06-07..2026-03-04, 2,756 MB), every metadata answer naming its file.",
+    "$comment": "The dataset page's 주기성 과거 데이터 tab: a POST of the current edition's publicDataPk and publicDataDetailPk answers a table of the earlier editions, one row each with its own publicDataDetailPk (data-public-pk) and its registration day. The metadata ask above with that publicDataDetailPk names the edition's file (atchFileId), fetched like the current one. Measured 2026-11-22: 130 editions of 15083277 (data months 2015-12..2026-09, registered 2019-08-05..2026-09-23, 12,984,025,349 bytes) and 16 of 15002150 (registered 2019-06-07..2026-03-04, 2,756 MB), every metadata answer naming its file.",
     "path": "/tcs/dss/selectHistAndCsvData.do"
   },
   "beat": {
     "cron": "40 11 * * *",
     "timezone": "UTC",
-    "reason": "The beat of the files that name no own_job, collected together (data_go_kr_file_data, its AWS lane in overlap beside the host job: root ADR-0616 §7, W109g root switch PR-A): once a day (root ADR-0623 §1) at 11:40 UTC, the hour the host job runs. Each run asks the portal's metadata once per file and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+    "reason": "The beat of the files that name no own_job, collected together (data_go_kr_file_data, its AWS lane in overlap beside the host job: root ADR-0616 §7, W109g root switch PR-A): once a day at 11:40 UTC, the hour the host job runs. Each run asks the portal's metadata once per file and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
   },
   "files": {
     "registered_factory": {
@@ -51,7 +51,7 @@
       "beat": {
         "cron": "20 11 * * *",
         "timezone": "UTC",
-        "reason": "Once a day (root ADR-0623 §1) at 11:20 UTC, the hour the host job runs: its AWS lane runs in overlap beside it (root ADR-0616 §7, W109g root switch PR-A) and asks the portal's metadata once, landing a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+        "reason": "Once a day at 11:20 UTC, the hour the host job runs: its AWS lane runs in overlap beside it (W109g root switch PR-A) and asks the portal's metadata once, landing a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
       },
       "operation": "fileData15105482",
       "name_ko": "한국산업단지공단 전국등록공장현황",
@@ -72,7 +72,7 @@
         "short_rows": "read_as_empty_cells"
       },
       "silver_columns": {
-        "$comment": "The table keeps the provider's columns typed (root ADR-0654): each column is one DuckDB expression over the header's names, as the Spark job read them (py_ws() is Python's str.strip() white space). 순번 is a per-file surrogate, so the table keeps editions, not keys: silver.registered_factory's contract reads the newest source_snapshot_id, the 기준일 the member pattern captures.",
+        "$comment": "The table keeps the provider's columns typed: each column is one DuckDB expression over the header's names, as the Spark job read them (py_ws() is Python's str.strip() white space). 순번 is a per-file surrogate, so the table keeps editions, not keys: silver.registered_factory's contract reads the newest source_snapshot_id, the 기준일 the member pattern captures.",
         "serial_no": "CASE WHEN regexp_full_match(trim(\"순번\", py_ws()), '[0-9]+') THEN CAST(trim(\"순번\", py_ws()) AS BIGINT) END",
         "company_name": "nullif(trim(\"회사명\", py_ws()), '')",
         "complex_name": "nullif(trim(\"단지명\", py_ws()), '')",
@@ -86,10 +86,10 @@
         "max_objects": 1
       },
       "pnu_resolution": {
-        "$comment": "ADR-0280 §4. The provider gives no PNU. A row's address is read as a jibun address or a road address; each step names itself in pnu_basis, and a row no step resolves keeps pnu null with pnu_unresolved_reason. Never by geometry. jibun_address: 시도·시군구·읍면동(·리) names match silver.legal_dong_code's current full_name, plus 산 and 본번-부번, and the PNU must be a current row of silver.parcel_boundary. road_address: 시도·시군구·도로명·건물번호 match silver.building_register_title.road_address_raw read the same way, and every matching title must carry the same pnu. A sample of 2,829 road addresses on 2026-10-19 resolved 82.9% to one PNU, 4.7% to several, 12.4% to none.",
+        "$comment": "The provider gives no PNU. A row's address is read as a jibun address or a road address; each step names itself in pnu_basis, and a row no step resolves keeps pnu null with pnu_unresolved_reason. Never by geometry. jibun_address: 시도·시군구·읍면동(·리) names match silver.legal_dong_code's current full_name, plus 산 and 본번-부번, and the PNU must be a current row of silver.parcel_boundary. road_address: 시도·시군구·도로명·건물번호 match silver.building_register_title.road_address_raw read the same way, and every matching title must carry the same pnu. A sample of 2,829 road addresses on 2026-10-19 resolved 82.9% to one PNU, 4.7% to several, 12.4% to none.",
         "bases": ["jibun_address", "road_address"],
         "unresolved_reasons": ["no_address", "unparsed", "no_legal_dong", "parcel_absent", "road_not_found", "road_ambiguous"],
-        "sido_prefixes_from": "the place-identity stage's place_sido_prefixes (data_go_kr_file_data_stage.rs; it was address_pnu.sido_prefixes, deleted 2026-12-15): the 법정동 code table (silver.legal_dong_code, every status) and the recorded 시도 pairs (legal_dong_code_change_views.region_pairs), read each load; no 시도 code is written here (root ADR-0403, ADR-0103 §2)"
+        "sido_prefixes_from": "the place-identity stage's place_sido_prefixes (data_go_kr_file_data_stage.rs; it was address_pnu.sido_prefixes, deleted 2026-12-15): the 법정동 code table (silver.legal_dong_code, every status) and the recorded 시도 pairs (legal_dong_code_change_views.region_pairs), read each load; no 시도 code is written here"
       },
       "measured": "2026-10-19: one zip (about 6 MB) holding one CP949 CSV of 220,705 rows and five columns, plus a data dictionary; about 93% of addresses are road addresses. The provider publishes about once a year (기준일 in the member name). 2026-11-04: the same file id, byte-identical to the Bronze object."
     },
@@ -115,11 +115,11 @@
       "place_link": {
         "kind": "legal_dong_by_names",
         "names": ["도", "시군구", "읍면동"],
-        "$comment": "Names only, no lot: the 법정동 code, no PNU (ADR-0401 §4)."
+        "$comment": "Names only, no lot: the 법정동 code, no PNU."
       },
       "measured": "2026-11-04 (2026-08 판): 49,092 bytes, 844 rows, 7 columns on every row, every row distinct.",
       "silver_load": {
-        "$comment": "What one load of silver.highway_access_point may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.highway_access_point may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -143,16 +143,16 @@
         "kind": "columns",
         "columns": ["행정기관코드", "기준연월"],
         "period_column": "기준연월",
-        "$comment": "An edition is one 기준연월. Only the keys of the periods it holds are compared, so last month's rows stay current and the months pile up (ADR-0401 §3); a code that leaves within a month gets its removal marker."
+        "$comment": "An edition is one 기준연월. Only the keys of the periods it holds are compared, so last month's rows stay current and the months pile up; a code that leaves within a month gets its removal marker."
       },
       "place_link": {
         "kind": "adm_dong_via_linkage",
         "code_column": "행정기관코드",
-        "$comment": "A 행정동 code. The row keeps it in administrative_dong_code; a reader reaches the 법정동 through the current rows of silver.administrative_dong_to_legal_dong (ADR-0401 §4), so a quarterly linkage edition moves every row at once and nothing here is re-resolved. Measured 2026-11-04: 3,547 of 3,620 codes are in the 2026-10-01 linkage (the rest are 출장소 rows and codes the linkage has not caught up with)."
+        "$comment": "A 행정동 code. The row keeps it in administrative_dong_code; a reader reaches the 법정동 through the current rows of silver.administrative_dong_to_legal_dong, so a quarterly linkage edition moves every row at once and nothing here is re-resolved. Measured 2026-11-04: 3,547 of 3,620 codes are in the 2026-10-01 linkage (the rest are 출장소 rows and codes the linkage has not caught up with)."
       },
       "measured": "2026-11-04 (2026-10 판): 315,551 bytes, 3,620 rows, 16 columns on every row; (행정기관코드, 기준연월) distinct on every row; one 기준연월 per edition.",
       "silver_load": {
-        "$comment": "What one load of silver.administrative_dong_household may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.administrative_dong_household may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -176,16 +176,16 @@
         "kind": "columns",
         "columns": ["행정기관코드", "기준연월"],
         "period_column": "기준연월",
-        "$comment": "An edition is one 기준연월. Only the keys of the periods it holds are compared, so last month's rows stay current and the months pile up (ADR-0401 §3); a code that leaves within a month gets its removal marker."
+        "$comment": "An edition is one 기준연월. Only the keys of the periods it holds are compared, so last month's rows stay current and the months pile up; a code that leaves within a month gets its removal marker."
       },
       "place_link": {
         "kind": "adm_dong_via_linkage",
         "code_column": "행정기관코드",
-        "$comment": "A 행정동 code. The row keeps it in administrative_dong_code; a reader reaches the 법정동 through the current rows of silver.administrative_dong_to_legal_dong (ADR-0401 §4), so a quarterly linkage edition moves every row at once and nothing here is re-resolved. Measured 2026-11-04: 3,547 of 3,620 codes are in the 2026-10-01 linkage (the rest are 출장소 rows and codes the linkage has not caught up with)."
+        "$comment": "A 행정동 code. The row keeps it in administrative_dong_code; a reader reaches the 법정동 through the current rows of silver.administrative_dong_to_legal_dong, so a quarterly linkage edition moves every row at once and nothing here is re-resolved. Measured 2026-11-04: 3,547 of 3,620 codes are in the 2026-10-01 linkage (the rest are 출장소 rows and codes the linkage has not caught up with)."
       },
       "measured": "2026-11-04 (2026-10 판): 2,568,629 bytes, 3,620 rows, 230 columns on every row; (행정기관코드, 기준연월) distinct on every row.",
       "silver_load": {
-        "$comment": "What one load of silver.administrative_dong_population may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.administrative_dong_population may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -215,7 +215,7 @@
       },
       "measured": "2026-11-04 (2025-11 판): 292,919 bytes, 215 rows, 14 columns on every row; 역이름 distinct. The catalog's railway_station_line endpoint is this file's 관련노선 column, not a second file.",
       "silver_load": {
-        "$comment": "What one load of silver.railway_station may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.railway_station may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -246,7 +246,7 @@
       },
       "measured": "2026-11-04 (2025-06 판): 39,677 bytes, 72 rows, 23 columns on every row; 항만명 distinct.",
       "silver_load": {
-        "$comment": "What one load of silver.port may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.port may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -276,7 +276,7 @@
       },
       "measured": "2026-11-04 (2026-10 판): 1,053 bytes, 14 rows, 5 columns on every row; 공항명 distinct.",
       "silver_load": {
-        "$comment": "What one load of silver.airport may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.airport may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -309,11 +309,11 @@
       "place_link": {
         "kind": "place_identity",
         "provider_pnu_column": "지번코드",
-        "$comment": "The provider's 19-digit lot code is resolved by the place-identity resolver (ADR-0288), never copied (ADR-0401 §4)."
+        "$comment": "The provider's 19-digit lot code is resolved by the place-identity resolver, never copied."
       },
       "measured": "2026-11-04 (2026-09 판): 349,070,686 bytes, downloaded in 59 s; 16 UTF-8 CSV members, 39 columns on every row, 2,753,778 rows, 상가업소번호 filled and distinct on every row; 지번코드 valid on 99.93%.",
       "silver_load": {
-        "$comment": "What one load of silver.commercial_district may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.commercial_district may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -343,7 +343,7 @@
       },
       "measured": "2026-11-04 (2026-10 판): 12,270,065 bytes, 130,193 rows, 9 columns on every row; six 개정일자 (2025-10-01 to 2026-10-01) in one file; (행정동코드, 법정동코드, 개정일자) distinct on every row.",
       "silver_load": {
-        "$comment": "What one load of silver.administrative_dong_to_legal_dong may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.administrative_dong_to_legal_dong may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -373,11 +373,11 @@
       "place_link": {
         "kind": "address_pnu",
         "address_columns": ["LNMADR", "RDNMADR"],
-        "$comment": "소재지지번주소 first, then 소재지도로명주소 (ADR-0401 §4). Sample of 2,000 rows of the 2026-10 판 (2026-11-04): 1,794 by 지번 and 145 by 도로명 are current rows of silver.parcel_boundary, 97.0%; 8 road addresses match titles of several PNUs."
+        "$comment": "소재지지번주소 first, then 소재지도로명주소. Sample of 2,000 rows of the 2026-10 판 (2026-11-04): 1,794 by 지번 and 145 by 도로명 are current rows of silver.parcel_boundary, 97.0%; 8 road addresses match titles of several PNUs."
       },
       "measured": "2026-11-09 (2026-10 판, REFERENCE_DATE 2026-10-01), through standard_download: 12,004 rows in 2 pages (0.9 s and 0.5 s), 7,467,170 bytes of JSON (842,677 gzipped), 20 fields on every row (CDDC_CODE and EDC_SPORT are JSON numbers), every row distinct, SCHOOL_ID distinct; with the 5 s spacing a pass is about 16 s. The 2026-11-04 address sample (above) read the same rows.",
       "silver_load": {
-        "$comment": "What one load of silver.school_location may take (plan-silver-load-objects): passes of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.school_location may take (plan-silver-load-objects): passes of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -407,11 +407,11 @@
       "place_link": {
         "kind": "address_pnu",
         "address_columns": ["LCTN_LOTNO_ADDR", "LCTN_ROAD_NM_ADDR"],
-        "$comment": "소재지지번주소 first, then 소재지도로명주소 (ADR-0401 §4). The 2026-03 판 fills no 지번 address and the road address on every row. All 1,995 rows (2026-11-04): 1,356 resolve by 도로명 to a current parcel, 68.0%; 599 road addresses match titles of several PNUs (a campus is many buildings) and stay unresolved (road_ambiguous), never a guess."
+        "$comment": "소재지지번주소 first, then 소재지도로명주소. The 2026-03 판 fills no 지번 address and the road address on every row. All 1,995 rows (2026-11-04): 1,356 resolve by 도로명 to a current parcel, 68.0%; 599 road addresses match titles of several PNUs (a campus is many buildings) and stay unresolved (road_ambiguous), never a guess."
       },
       "measured": "2026-11-09 (2026-03 판, CRTR_YR 2025 on every row), through standard_download: 1,995 rows in 1 page (0.3 s), 1,196,308 bytes of JSON (96,834 gzipped), 20 fields on every row, every row distinct.",
       "silver_load": {
-        "$comment": "What one load of silver.university may take (plan-silver-load-objects): passes of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.university may take (plan-silver-load-objects): passes of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -440,11 +440,11 @@
       "place_link": {
         "kind": "address_pnu",
         "address_columns": ["RDNMADR"],
-        "$comment": "역사도로명주소 only (ADR-0401 §4). All 898 rows (2026-11-04): 37 read as 지번 and 168 as 도로명 resolve to a current parcel, 22.8%; 511 are underground building numbers (`... 로 지하 23`) that neither reading takes, so they stay unparsed, never a guess by coordinates."
+        "$comment": "역사도로명주소 only. All 898 rows (2026-11-04): 37 read as 지번 and 168 as 도로명 resolve to a current parcel, 22.8%; 511 are underground building numbers (`... 로 지하 23`) that neither reading takes, so they stay unparsed, never a guess by coordinates."
       },
       "measured": "2026-11-09 (the agencies' 2019-05 to 2021-06 판), through standard_download: 898 rows in 1 page (0.1 s), 446,116 bytes of JSON (51,705 gzipped), 17 fields on every row (204 null values, read as empty), every row distinct.",
       "silver_load": {
-        "$comment": "What one load of silver.subway_station may take (plan-silver-load-objects): passes of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.subway_station may take (plan-silver-load-objects): passes of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -473,11 +473,11 @@
       "place_link": {
         "kind": "place_identity",
         "provider_pnu_column": "토지대장번호(PNU)",
-        "$comment": "The ministry's 19-digit lot code is resolved by the place-identity resolver (ADR-0288), never copied (ADR-0401 §4). 1,902 of 600,000 (0.32%) are not 19 digits (a 사업지구 block written with letters such as 편익·단독·상업), so they stay unresolved; of a random 2,994 numeric codes, 2,990 are in silver.parcel_boundary (2026-11-11)."
+        "$comment": "The ministry's 19-digit lot code is resolved by the place-identity resolver, never copied. 1,902 of 600,000 (0.32%) are not 19 digits (a 사업지구 block written with letters such as 편익·단독·상업), so they stay unresolved; of a random 2,994 numeric codes, 2,990 are in silver.parcel_boundary (2026-11-11)."
       },
       "measured": "2026-11-11 (가격기준일 2026-01-01 판, portal updated 2026-10-14): 139,505,744 bytes, one CP949 CSV of 600,000 rows and 43 columns on every row; 토지대장번호(PNU) distinct on every row. One download was cut short at 37,748,736 bytes with HTTP 200; its Content-Length said 139,505,744.",
       "silver_load": {
-        "$comment": "What one load of silver.standard_land_price may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.standard_land_price may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -515,7 +515,7 @@
       },
       "measured": "2026-11-11 (2026-06-30 판, portal updated 2026-08-13): 32,981,572 bytes, a zip of two UTF-8 CSVs (477,886 and 415,829 rows, 29 columns on every row); 승강기종류 화물용·승객화물용·자동차용 and their combinations are 89,429 rows, 건물용도(대) 공장·창고시설 45,728.",
       "silver_load": {
-        "$comment": "What one load of silver.elevator_installation may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.elevator_installation may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -550,7 +550,7 @@
       },
       "measured": "2026-11-11 (2025-06-30 판, portal updated 2026-09-28): 100,106 bytes, a zip of one CP949 CSV of 1,549 rows and 22 columns on every row, plus a data dictionary in a folder (UTF-8 names without the flag).",
       "silver_load": {
-        "$comment": "What one load of silver.knowledge_industry_center may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds (ADR-0401 §3).",
+        "$comment": "What one load of silver.knowledge_industry_center may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
         "window_days": 7,
         "max_objects": 1
       }
@@ -559,7 +559,7 @@
       "beat": {
         "cron": "50 12 * * *",
         "timezone": "UTC",
-        "reason": "Once a day (root ADR-0623 §1, owner 2026-11-26) at 12:50 UTC, the hour the host job ran: the file is released monthly (expected_cadence), and each run asks the portal's metadata once and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+        "reason": "Once a day at 12:50 UTC, the hour the host job ran: the file is released monthly (expected_cadence), and each run asks the portal's metadata once and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
       },
       "own_job": "pension_workplace_collect",
       "operation": "fileData15083277",
@@ -584,7 +584,7 @@
       "beat": {
         "cron": "20 13 * * *",
         "timezone": "UTC",
-        "reason": "Once a day (root ADR-0623 §1, owner 2026-11-26) at 13:20 UTC, the hour the host job ran: the file is released yearly (expected_cadence), and each run asks the portal's metadata once and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+        "reason": "Once a day at 13:20 UTC, the hour the host job ran: the file is released yearly (expected_cadence), and each run asks the portal's metadata once and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
       },
       "own_job": "employment_insurance_workplace_collect",
       "operation": "fileData15002150",

@@ -18,8 +18,8 @@ pub mod normalization;
 /// Independently baked public buildings, floors and units.
 pub mod building_panel;
 
-/// Parcel-lineage steward review items, decisions and approvals (root ADR-0115).
+/// Parcel-lineage steward review items, decisions and approvals.
 pub mod lineage_review;
 
-/// Staff data catalog read contract (root ADR-0117, ADR-0119).
+/// Staff data catalog read contract.
 pub mod data_catalog;

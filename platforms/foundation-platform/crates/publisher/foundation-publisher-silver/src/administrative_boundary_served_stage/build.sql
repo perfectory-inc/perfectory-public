@@ -1,4 +1,4 @@
--- The administrative boundaries exactly as they are tiled (root ADR-0112 §7·§9): the newest round of
+-- The administrative boundaries exactly as they are tiled: the newest round of
 -- silver.administrative_boundary with every applied admin edit (map_edit_fold_stage/judge.sql). It was
 -- administrative_boundary_served_gold.py's apply_edits; a feature an applied edit touched serves its
 -- newest applied edit, an upsert's row or nothing for a delete. Every other row is the source's.

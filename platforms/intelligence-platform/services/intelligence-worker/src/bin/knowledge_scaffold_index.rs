@@ -9,7 +9,7 @@ use knowledge_infrastructure::{
     LocalMarkdownSource, PostgresKnowledgeIndex, PostgresKnowledgeIndexConfig,
 };
 
-/// 색인할 비계 코퍼스: 각 값은 환경이 주는 clap 인자다(root ADR-0410 R1).
+/// 색인할 비계 코퍼스: 각 값은 환경이 주는 clap 인자다.
 #[derive(Parser)]
 struct Settings {
     /// 마크다운 코퍼스의 뿌리.

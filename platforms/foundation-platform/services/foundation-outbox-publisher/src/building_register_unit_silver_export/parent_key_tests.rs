@@ -91,7 +91,7 @@ fn explicit_parent_key_wins_over_a_different_name_match_in_real_export() -> anyh
     let row = exported_row(&config)?;
     assert_eq!(row["building_mgm_bldrgst_pk"], "building-b");
     assert_eq!(row["building_link_method"], "parent_key");
-    // Named by the basic-outline row's key, not its file and line (root ADR-0347).
+    // Named by the basic-outline row's key, not its file and line.
     assert_eq!(
         row["building_link_source_record_id"],
         lakehouse_application::building_register_row_identity::natural_row_identity(
@@ -328,9 +328,9 @@ fn approved_parent_or_null_clears_previous_automatic_parent_evidence_and_attribu
 #[test]
 fn rows_valid_from_the_first_of_the_month_accept_files_exported_later_that_month(
 ) -> anyhow::Result<()> {
-    // The Silver lane states a hub release's rows valid from the first of the provider month
-    // (ADR-0128, ADR-0169); the provider exports the files later in that month (2026-10-10, the
-    // first lane run was refused here).
+    // The Silver lane states a hub release's rows valid from the first of the provider month;
+    // the provider exports the files later in that month (2026-10-10, the first lane run was
+    // refused here).
     let mut config = fixture("foundation-parent-key-provider-month", valid_basis())?;
     config.valid_from_utc = DateTime::parse_from_rfc3339("2099-12-01T00:00:00Z")?.to_utc();
     export_handoff(&config)?;
@@ -341,7 +341,7 @@ fn rows_valid_from_the_first_of_the_month_accept_files_exported_later_that_month
 
 #[test]
 fn the_three_inputs_must_be_one_release_valid_from_its_month_start() -> anyhow::Result<()> {
-    // Mid-month validity is the export day posing as the release (root ADR-0128).
+    // Mid-month validity is the export day posing as the release.
     let mut config = fixture("foundation-parent-key-mid-month", valid_basis())?;
     config.valid_from_utc = DateTime::parse_from_rfc3339("2099-12-31T00:00:00Z")?.to_utc();
     let error = export_handoff(&config).expect_err("mid-month validity must fail");
@@ -657,7 +657,7 @@ fn missing_child_basis_cannot_link_a_unit_to_itself_by_name() -> anyhow::Result<
 #[test]
 fn a_merged_sido_code_without_a_pair_composes_as_the_source_gives_it() -> anyhow::Result<()> {
     // 통합 시도 99 를 다스리는 크로스워크에 99999 의 짝이 없어도, 조립은 원천 코드 그대로다
-    // (root ADR-0646 §1, PR 4a): 코드 변경은 다리만 싣고 Silver 는 되돌리지 않는다.
+    // (PR 4a): 코드 변경은 다리만 싣고 Silver 는 되돌리지 않는다.
     let config = fixture("foundation-unit-unmapped-merged", valid_basis())?;
     let crosswalk = foundation_shared_kernel::pnu::SigunguCrosswalk::new(
         std::collections::HashMap::new(),

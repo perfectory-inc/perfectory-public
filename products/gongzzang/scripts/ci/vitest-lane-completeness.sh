@@ -29,7 +29,7 @@ discovered="$(mktemp)"
 cleanup() { rm -f -- "$collected" "$discovered"; }
 trap cleanup EXIT
 
-# stdout carries the JSON; keep it out of the judgment position (ADR-0012 rule 2).
+# stdout carries the JSON; keep it out of the judgment position.
 listing="$(mktemp)"
 if ! pnpm -C "$web" exec vitest list --filesOnly --json --static-parse >"$listing" 2>"$listing.err"; then
   echo "FAIL vitest-lane-completeness: 'vitest list' failed" >&2

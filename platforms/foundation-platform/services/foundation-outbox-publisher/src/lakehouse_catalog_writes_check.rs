@@ -1,5 +1,5 @@
 //! `check-lakehouse-catalog-writes`: this binary's writer path against an Iceberg REST catalog that
-//! vends storage credentials, holding no storage key of its own (root ADR-0624; test T8 of the
+//! vends storage credentials, holding no storage key of its own (test T8 of the
 //! Lakekeeper dev rig, `infra/aws-lakekeeper` with environment dev, and a step of its upgrade canary).
 //!
 //! iceberg-rust's own OAuth2 client takes a token with the principal's client credentials, the
@@ -235,7 +235,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         bail!("failed checks: {:?}", checks.failed);
     };
 
-    // The lanes' own client (root ADR-0624 P6): its refs and prefix carry the catalog session's
+    // The lanes' own client: its refs and prefix carry the catalog session's
     // authorization, never a token of this check's.
     let rest = CatalogSettings::checked(
         LakehouseCatalogConfig {

@@ -1,4 +1,4 @@
-"""Prod Lakekeeper's launch checklist is its contract's `at_launch` (root ADR-0624 §8, 2026-12-02 W120 note).
+"""Prod Lakekeeper's launch checklist is its contract's `at_launch`.
 
 Until launch one Lakekeeper task, one OpenFGA task (owner 2026-12-02) and a Single-AZ instance (owner 2026-11-27);
 at launch the values `at_launch` names, in one PR. Each named value must exist and still differ from the current

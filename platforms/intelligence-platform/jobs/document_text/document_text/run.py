@@ -9,7 +9,7 @@
 the peak memory of the run and of its tool processes, the documents the memory cap ended).
 
 The run exits 1 after writing every row when the memory cap ended a document, or when it could not
-read the cgroup's OOM-kill count it marks those by (root ADR-0593): either way the unit fails after
+read the cgroup's OOM-kill count it marks those by: either way the unit fails after
 its append, so the cap has an owner.
 """
 
@@ -117,7 +117,7 @@ def oom_kills(path: Path) -> int | None:
 
 def mark_memory_kill(result: Result, before: int | None, after: int | None) -> bool:
     """A failed document during which the cap killed a process is the cap's outcome, not the
-    document's: its error says so, so that the planner reads it again (root ADR-0593)."""
+    document's: its error says so, so that the planner reads it again."""
     if result.outcome != "failed" or before is None or after is None or after <= before:
         return False
     if not (result.error or "").startswith(MEMORY_KILL_MARK):
@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             elapsed = time.monotonic() - t0
             memory_killed += mark_memory_kill(result, kills_before, oom_kills(args.memory_events))
             # A failed document has no pages: a document read again must not leave an older run's
-            # pages or facts current (root ADR-0593 §3).
+            # pages or facts current.
             assert result.outcome != "failed" or not result.pages
             at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             outcomes.write(json.dumps(outcome_row(contract, doc, result, int(elapsed * 1000), at), ensure_ascii=False) + "\n")

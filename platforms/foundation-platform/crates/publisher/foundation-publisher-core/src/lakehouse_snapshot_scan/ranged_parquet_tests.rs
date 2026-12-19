@@ -1,5 +1,5 @@
 //! A ranged read hands over exactly the rows a whole-file read does, and downloads only the footer
-//! and the row groups (or pages) it decodes (root ADR-0319).
+//! and the row groups (or pages) it decodes.
 //!
 //! Synthetic PNUs only: every value starts with the reserved `99999` region.
 

@@ -11,7 +11,7 @@ import {
 } from "@/lib/map/zoning-families";
 
 /**
- * One button per regulation family (root ADR-0373), all off at first. Pressing one widens the
+ * One button per regulation family, all off at first. Pressing one widens the
  * zoning layers' filter; the layers stay visible so their tiles keep loading for the parcel panel.
  * Rendered only when the map carries the `zoning` layers: an environment that has not promoted
  * the unit shows no control at all.

@@ -78,7 +78,7 @@ impl ResiliencePolicy {
 /// identical effective behavior. Full jitter is newly applied per spec §5 (thundering-herd
 /// avoidance); it only de-correlates delays already capped by `max_backoff`.
 ///
-/// The cap is 60 s (root ADR-0629, addendum 2026-12-02): three attempts never reach it, but a run of
+/// The cap is 60 s: three attempts never reach it, but a run of
 /// lost answers under [`execute_paced`] does, so a network fault of a minute or two is waited out
 /// before the API is unreachable for the run.
 pub const DATA_GO_KR: ResiliencePolicy = ResiliencePolicy {
@@ -369,7 +369,7 @@ pub enum AttemptError {
         /// Server-directed minimum delay (`Retry-After`), honored by [`retry_with_backoff`].
         retry_after: Option<Duration>,
     },
-    /// The provider asked us to slow down (root ADR-0629): retried like [`Self::Retryable`], and
+    /// The provider asked us to slow down: retried like [`Self::Retryable`], and
     /// under [`execute_paced`] it also cuts the API's [`ProviderRate`].
     Throttled {
         /// Human-readable failure description, included in the final error after exhaustion.
@@ -391,7 +391,7 @@ impl From<OutboundHttpError> for AttemptError {
 
 impl AttemptError {
     /// A transport failure as one attempt's outcome: a timeout or a lost connection asks the API
-    /// to slow down (root ADR-0629); any other transport failure is retried as before.
+    /// to slow down; any other transport failure is retried as before.
     #[must_use]
     pub fn transport(message: String, error: &reqwest::Error) -> Self {
         match crate::slow_down_of_transport(error) {
@@ -407,7 +407,7 @@ impl AttemptError {
         }
     }
 
-    /// A non-success status as one attempt's outcome (root ADR-0629).
+    /// A non-success status as one attempt's outcome.
     ///
     /// 429, 503 and 504 slow the API down with the provider's `Retry-After`, the other statuses
     /// [`classify_status`] retries are retried, and the rest are fatal.
@@ -472,14 +472,14 @@ where
     run_attempts(ctx, None, op).await
 }
 
-/// [`execute_retryable`] under one provider API's adaptive rate (root ADR-0629).
+/// [`execute_retryable`] under one provider API's adaptive rate.
 ///
 /// Every attempt waits for the API's send token first; an answer lets the rate grow, and an
 /// [`AttemptError::Throttled`] cuts it and holds the API for the provider's `Retry-After`. A lost
 /// answer (a timeout, a lost connection) spends none of the policy's attempts: it is asked again on
 /// the policy's backoff until [`ProviderRate::unreachable`], and then the call fails
-/// `ProviderUnavailable` and its collector stops asking that API for the run (root ADR-0629,
-/// addendum 2026-12-02).
+/// `ProviderUnavailable` and its collector stops asking that API for the run
+/// (addendum 2026-12-02).
 ///
 /// # Errors
 /// Same contract as [`execute_retryable`].
@@ -512,7 +512,7 @@ where
         }
         let outcome = op().await;
         if let Some(rate) = rate {
-            // A fatal answer (a refusal, a block) never lets the rate grow (root ADR-0629 §4).
+            // A fatal answer (a refusal, a block) never lets the rate grow.
             match &outcome {
                 Err(AttemptError::Throttled {
                     slow_down,
@@ -525,7 +525,7 @@ where
         }
         // A lost answer (a timeout, a lost connection) under a rate spends none of the policy's
         // attempts: it is asked again on the policy's backoff until the API is unreachable for the
-        // run (root ADR-0629, addendum 2026-12-02), so one network fault never ends a call.
+        // run, so one network fault never ends a call.
         let lost = rate.filter(|_| {
             matches!(&outcome, Err(AttemptError::Throttled { slow_down, .. }) if slow_down.is_lost_answer())
         });
@@ -637,7 +637,7 @@ where
             }
             ctx.audit
                 .record(ResilienceEvent::AttemptsExhausted { attempts: 1 });
-            // The provider did not serve; a retry may (root ADR-0363), not a new release.
+            // The provider did not serve; a retry may, not a new release.
             Err(OutboundHttpError::provider_unavailable(format!(
                 "{} request failed: {message}",
                 ctx.audit.provider
@@ -704,7 +704,7 @@ fn record_exhaustion(
     }
     ctx.audit
         .record(ResilienceEvent::AttemptsExhausted { attempts });
-    // Every attempt was retryable: the provider did not serve (root ADR-0363).
+    // Every attempt was retryable: the provider did not serve.
     Ok(OutboundHttpError::provider_unavailable(format!(
         "{} request failed after {attempts} attempts: {message}",
         ctx.audit.provider
@@ -848,7 +848,7 @@ fn retry_after_hint(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
         .map(Duration::from_secs)
 }
 
-/// Full jitter: a uniform delay in `[0, base]` (the shared [`Backoff`], root ADR-0629).
+/// Full jitter: a uniform delay in `[0, base]` (the shared [`Backoff`]).
 #[cfg(test)]
 fn apply_full_jitter(base: Duration) -> Duration {
     Backoff::full_jitter(base)

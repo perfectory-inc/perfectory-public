@@ -40,7 +40,7 @@ export const DEFAULT_COMPLEX_SORT: ComplexSortKey = "name_asc";
 
 /**
  * Whether a value has the shape of a 시도 code (two ASCII digits). Which codes exist is the API's
- * `sido_facet`, read from the 법정동 code table (root ADR-0426) — this screen keeps no list of them.
+ * `sido_facet`, read from the 법정동 code table — this screen keeps no list of them.
  */
 export function isSidoCode(value: string): boolean {
   return /^[0-9]{2}$/.test(value);

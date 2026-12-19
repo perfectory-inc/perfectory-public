@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The AI node boots only a kernel that has the installed NVIDIA driver's module (root ADR-0643, W133).
+# The AI node boots only a kernel that has the installed NVIDIA driver's module.
 #
 # Measured read-only 2026-12-09: unattended-upgrades had installed kernel 6.8.0-151 while the driver
 # (nvidia-driver-595-open 595.71.05) and Ubuntu's prebuilt modules for it stayed back (a new driver removes the old

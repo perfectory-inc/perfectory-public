@@ -1,13 +1,13 @@
-//! The rows of one industrial-complex profile export (root ADR-0033, ADR-0559).
+//! The rows of one industrial-complex profile export.
 //!
 //! In `DuckDB` inside the publisher: it was the Spark job `industrial_complex_bronze_to_silver.py`.
 //! `export-industrial-complex-bronze-raw-jsonl` writes one JSON line per complex of a profile
 //! workbook, its address resolved from the ILIS sources; `lines.sql` and `rows.sql` read each line the way
 //! the Spark frame did, the gates refuse what the Spark job refused (before anything is staged), and
 //! `changed.sql` keeps the complexes whose content is new or differs from the table's current row
-//! (root ADR-0311: only the changed keys are appended). The caller adds them, or none, to its pass
+//! (only the changed keys are appended). The caller adds them, or none, to its pass
 //! and commits it once, recording every Bronze object the export was built from that the table does
-//! not record yet (`silver_load_pass`, root ADR-0631).
+//! not record yet (`silver_load_pass`).
 //!
 //! `row_checksum_sha256` is the rule every Silver producer that writes the column follows: SHA-256 of
 //! the row's other columns as one compact JSON object, keys in name order, a null as `null`, every
@@ -131,7 +131,7 @@ fn gates(contract: &LakehouseTableContract) -> Vec<(String, String)> {
         ));
     }
     // Every string column, not only the required ones: null is the honest "unknown" and `""` is a
-    // producer that filled the column with nothing (root ADR-0035).
+    // producer that filled the column with nothing.
     for column in contract
         .columns
         .iter()

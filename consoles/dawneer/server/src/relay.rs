@@ -1,4 +1,4 @@
-//! The Foundation routes the console may reach, and nothing else (root ADR-0116 §2).
+//! The Foundation routes the console may reach, and nothing else.
 //!
 //! The browser asks `/api/foundation/<path>`; only a method and path on this list is relayed to
 //! `<foundation>/catalog/v1/<path>`. Everything is decided by Foundation and the Identity
@@ -17,16 +17,16 @@ enum Segment {
 
 use Segment::{LaneId, Literal, OneOf, Uuid};
 
-/// The relayed Foundation routes: the steward API (root ADR-0115) and read-only status views.
+/// The relayed Foundation routes: the steward API and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
-    // What the map serves now (root ADR-0111).
+    // What the map serves now.
     (Method::GET, &[Literal("vector-tiles"), Literal("manifest")]),
     (
         Method::GET,
         &[Literal("vector-tiles"), Literal("runtime-manifest")],
     ),
     // What the pipeline last collected, loaded and delivered, as Foundation checks it live (the
-    // graph's runtime overlay; root ADR-0165). Read-only.
+    // graph's runtime overlay). Read-only.
     (Method::GET, &[Literal("pipeline-graph")]),
     // The canonical industrial complexes, read-only; edits stay with their owners.
     (Method::GET, &[Literal("complexes")]),
@@ -65,21 +65,21 @@ fn is_uuid(value: &str) -> bool {
         })
 }
 
-/// The data catalog routes (root ADR-0119): the browser asks `/api/data-catalog/<path>` and only
+/// The data catalog routes: the browser asks `/api/data-catalog/<path>` and only
 /// these are relayed to `<foundation>/data-catalog/v1/<path>`: reads, and the one write an operator
-/// makes, running one AWS lane once now (root ADR-0282), which Foundation authorizes per lane.
+/// makes, running one AWS lane once now, which Foundation authorizes per lane.
 const DATA_CATALOG_ROUTES: &[(Method, &[Segment])] = &[
     (Method::GET, &[Literal("search")]),
     (Method::GET, &[Literal("entity")]),
     // The AWS lanes the job list declares; their runs are Dagster's own screen.
     (Method::GET, &[Literal("lanes")]),
-    // Run one lane once now (root ADR-0282 2026-12-11 addendum).
+    // Run one lane once now.
     (
         Method::POST,
         &[Literal("lanes"), LaneId, Literal("run-now")],
     ),
-    // The audit chain: read by account, object and time, exported, and its importers (root
-    // ADR-0569 §7). Read only: the chain is written by the actions it records.
+    // The audit chain: read by account, object and time, exported, and its importers. Read
+    // only: the chain is written by the actions it records.
     (Method::GET, &[Literal("audit"), Literal("events")]),
     (
         Method::GET,
@@ -152,7 +152,7 @@ mod tests {
         );
         assert!(
             allowed(&Method::GET, "pipeline-graph"),
-            "the operations status reads its live runtime overlay (root ADR-0165)"
+            "the operations status reads its live runtime overlay"
         );
         assert!(
             !allowed(&Method::POST, "pipeline-graph"),
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn an_operator_runs_one_listed_kind_of_lane_id_and_nothing_else() {
-        // Root ADR-0282: the one data catalog write; Foundation decides who may, per lane.
+        // The one data catalog write; Foundation decides who may, per lane.
         assert!(data_catalog_allowed(
             &Method::POST,
             "lanes/admin_boundary_release/run-now"

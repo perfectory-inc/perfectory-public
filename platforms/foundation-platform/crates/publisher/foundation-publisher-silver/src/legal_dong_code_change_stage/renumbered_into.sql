@@ -1,7 +1,7 @@
 -- {source 동·리 code: the served parcel edition's code for the same place}
--- (legal_dong_code_change_views.renumbered_into, root ADR-0329 §3). Inputs: pair_rows
+-- (legal_dong_code_change_views.renumbered_into). Inputs: pair_rows
 -- (pair_rows.sql), served_codes(code): the 10-digit codes the served parcel edition holds.
--- Only a 1:1 renumbering is translated, either way: its lots keep their numbers (ADR-0144 §3.1). A split
+-- Only a 1:1 renumbering is translated, either way: its lots keep their numbers. A split
 -- or merged code, or one changed twice, is not one place on both sides and is left for the lineage. A
 -- code the served edition holds is never translated.
 CREATE OR REPLACE TEMP TABLE renumbering AS

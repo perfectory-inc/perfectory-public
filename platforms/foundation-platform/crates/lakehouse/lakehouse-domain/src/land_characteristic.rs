@@ -1,4 +1,4 @@
-//! Named `AL_D195` CSV attributes; price remains owned by the price lane (root ADR-0087).
+//! Named `AL_D195` CSV attributes; price remains owned by the price lane.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -147,7 +147,7 @@ const SILVER_LAND_CHARACTERISTIC_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0311); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -155,18 +155,18 @@ const SILVER_LAND_CHARACTERISTIC_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Canonical source attributes without a second parcel geometry (root ADR-0087).
+/// Canonical source attributes without a second parcel geometry.
 pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.land_characteristic"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A release appends only the rows of its changed keys and a removal marker per vanished key
-    // (root ADR-0275, ADR-0311); a key's version is every row of its newest release.
+    // A release appends only the rows of its changed keys and a removal marker per vanished
+    // key; a key's version is every row of its newest release.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["pnu"],
-        // Then the commit instant: a vintage loaded again outranks its earlier load (ADR-0328).
+        // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: true,

@@ -318,7 +318,7 @@ fn spark_run_summary_validates_against_silver_contract() -> TestResult {
     Ok(())
 }
 
-/// What a run read and wrote and the keys it changed (root ADR-0314 §4): a summary carries them,
+/// What a run read and wrote and the keys it changed: a summary carries them,
 /// and one from a writer that does not measure them yet still parses and says nothing.
 #[test]
 fn spark_run_summary_carries_its_read_and_write_amplification() -> TestResult {

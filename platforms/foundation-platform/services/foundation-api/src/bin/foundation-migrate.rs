@@ -10,7 +10,7 @@ use sqlx::postgres::PgPoolOptions;
 // runner and the probe cannot disagree about which migrations exist.
 use foundation_api::MIGRATOR;
 
-/// The runner's one setting (root ADR-0410 R1): the database it migrates, as the migrator role, which
+/// The runner's one setting: the database it migrates, as the migrator role, which
 /// owns the schema.
 #[derive(clap::Args)]
 struct Settings {

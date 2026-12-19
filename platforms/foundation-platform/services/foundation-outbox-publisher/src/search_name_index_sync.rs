@@ -1,5 +1,5 @@
 //! The search index follows `gold.search_name`: the names that moved since the index's last sync,
-//! never the whole table again (root ADR-0657 §2).
+//! never the whole table again.
 //!
 //! One command, two callers: the Dagster asset `search/name_index` after each commit of the table,
 //! and the search task's init container when the task starts on an empty disk. The index remembers
@@ -37,7 +37,7 @@ use sha2::{Digest, Sha256};
 
 use crate::gold_versions_support::contract as table_contract;
 
-/// The index's one declaration (root ADR-0657 §2).
+/// The index's one declaration.
 const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
 /// The search engine's address inside the VPC.
 const URL_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_URL";
@@ -94,7 +94,7 @@ struct PlaceCopy {
     versions_table: String,
 }
 
-/// The regions the copy holds (root ADR-0655 E7): the index table's region names nationwide, less the
+/// The regions the copy holds: the index table's region names nationwide, less the
 /// codes the code-current read model (SSOT item 1) says moved, and those moves.
 #[derive(Debug, Deserialize)]
 struct RegionCopy {
@@ -183,7 +183,7 @@ fn scope_filter(scope: &[String]) -> String {
     format!("name_id IN (SELECT name_id FROM search_versions WHERE sido IN ({listed}))")
 }
 
-/// The current rows among the keys `filter` keeps, by the table's contract (root ADR-0564 §4).
+/// The current rows among the keys `filter` keeps, by the table's contract.
 fn current_rows(
     connection: &Connection,
     table: &str,

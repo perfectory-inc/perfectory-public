@@ -1,4 +1,4 @@
-//! `PostgreSQL` behaviour of the steward store (root ADR-0115), against the real migrations.
+//! `PostgreSQL` behaviour of the steward store, against the real migrations.
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
@@ -553,7 +553,7 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
     .await
 }
 
-/// Root ADR-0483 §5: a parcel source's unplaced rows, as the place-reference queue hands them off.
+/// A parcel source's unplaced rows, as the place-reference queue hands them off.
 fn place_reference_handoff() -> String {
     use stewardship_domain::handoff::HANDOFF_SCHEMA_VERSION;
 

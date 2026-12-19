@@ -1,5 +1,5 @@
 # Bronze collection lanes write raw objects only through BronzeCommitter and take no catalog fact
-# from the object key (FP-ADR-0016, FP-ADR-0019).
+# from the object key.
 #
 # Prevents: a lane calling ObjectStorageService::put_object / put_streaming_object itself, which
 # skips the committer's checksum, append-only key and catalog row, so an object lands in R2 that the
@@ -15,7 +15,7 @@ rules:
     severity: ERROR
     message: >-
       A Bronze lane calls object-storage put directly; every Bronze raw write goes through
-      BronzeCommitter and its write adapters (FP-ADR-0016).
+      BronzeCommitter and its write adapters.
     paths:
       include:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/building_hub_bulk_ingest.rs
@@ -33,9 +33,9 @@ rules:
     languages: [rust]
     severity: ERROR
     message: >-
-      A Bronze lane parses object_key; the key is a location label only (FP-ADR-0019). Carry source,
+      A Bronze lane parses object_key; the key is a location label only. Carry source,
       period, checksum and lineage through the plan, the committer and the catalog record; when a
-      run collected an object is its ledger row's collected_at (root ADR-0626 rule 5).
+      run collected an object is its ledger row's collected_at.
     paths:
       include:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/building_hub_bulk_ingest.rs

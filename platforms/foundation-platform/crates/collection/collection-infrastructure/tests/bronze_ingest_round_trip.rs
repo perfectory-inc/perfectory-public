@@ -540,7 +540,7 @@ impl BronzeFixture {
     }
 }
 
-/// The first collection is not lost: the registry row it occupied is kept, whole (ADR-0264).
+/// The first collection is not lost: the registry row it occupied is kept, whole.
 async fn assert_replaced_row_is_kept(
     pool: &PgPool,
     original: &BronzeObject,

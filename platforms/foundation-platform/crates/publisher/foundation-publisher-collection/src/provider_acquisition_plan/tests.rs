@@ -60,7 +60,7 @@ fn report_converts_blocked_rows_to_jobs_the_batch_can_run() {
     assert_eq!(report.listed_bytes_total, 600);
 }
 
-/// The plan is the RAON batch's selection as written (root ADR-0170): the worker's test reads this
+/// The plan is the RAON batch's selection as written: the worker's test reads this
 /// same file through `raon_batch.load_selection`, so a field renamed on either side fails a test.
 #[test]
 fn the_plan_is_the_shape_the_raon_batch_reads() {
@@ -127,7 +127,7 @@ fn a_run_takes_its_first_files_and_is_refused_whole_above_its_budget() {
     );
 }
 
-/// Root ADR-0514 §2: the newest release's missing 시도 kept silver.land_use_plan on 2026-06-09 while
+/// The newest release's missing 시도 kept silver.land_use_plan on 2026-06-09 while
 /// five newer months waited; a capped run takes the newest files first, undated ones last.
 #[test]
 fn a_capped_run_takes_the_newest_provider_files_first() {
@@ -230,7 +230,7 @@ fn listed(file_no: &str, size_kib: u64) -> serde_json::Value {
            "updated_at": "-", "size_kib": size_kib, "download_kind": "selection_archive"})
 }
 
-/// Root ADR-0170: the sweep's evidence is the handoff. Blocked files and deferred selection
+/// The sweep's evidence is the handoff. Blocked files and deferred selection
 /// archives are planned with what the inventory the ingest read says of them; a held archive and
 /// a downloaded file are not.
 #[test]

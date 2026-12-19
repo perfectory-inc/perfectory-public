@@ -8,7 +8,7 @@
   "field_layout_authority": "건축HUB 건축인허가정보 서비스 기본개요 항목 순서와 2026-10 판 실측 표본의 교차 확인",
   "unmapped_columns": "이름을 붙이지 않은 칸(대지위치·건물명·특수지명·블록·로트·지목·지역지구구역·건폐율·용적률·세대·호·가구·주차·생성일자)은 뜻을 추정하지 않고 raw_columns 의 원래 index 로만 보존한다. 칸 2(건물명)에는 개인 이름이 들어 있는 행이 있다: 화면에 내보내지 않는다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다(root ADR-0169 §2).",
+  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
   "inner_file": "mart_kcy_01.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",
@@ -18,7 +18,7 @@
     "mgmt_key": {"index": 0, "meaning": "관리허가대장PK 원문"},
     "sigungu_cd": {"index": 3, "meaning": "시군구코드"},
     "bjdong_cd": {"index": 4, "meaning": "법정동코드"},
-    "san_gubun": {"index": 5, "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023)"},
+    "san_gubun": {"index": 5, "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다"},
     "bonbeon": {"index": 6, "meaning": "번 원문"},
     "bubeon": {"index": 7, "meaning": "지 원문"},
     "arch_kind_code": {"index": 19, "meaning": "건축구분코드 원문(0100 신축 등)"},
@@ -40,7 +40,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_permit_basis_outline 의 실행 값(root ADR-0169 §3, ADR-0356). 판은 장부가 정한다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 허가의 행과 사라진 허가의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음: 10·11·12), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 판마다 바뀌는 vintage·적재 열은 content_columns 에 넣지 않는다.",
+    "$comment": "AWS 레인 silver_refresh_building_permit_basis_outline 의 실행 값. 판은 장부가 정한다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 허가의 행과 사라진 허가의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음: 10·11·12), 다 되면 main 으로 한 번에 발행한다. 판마다 바뀌는 vintage·적재 열은 content_columns 에 넣지 않는다.",
     "lane": "building-permit-basis-outline",
     "table": "silver.building_permit_basis_outline",
     "roles": {

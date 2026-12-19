@@ -1,7 +1,7 @@
-// one-off: until the last served Gold has moved to its `_versions` table (root ADR-0564 §6): no
+// one-off: until the last served Gold has moved to its `_versions` table: no
 // lane is left whose packs were baked from the table its Gold replaces, so no switch is left to
 // check; this module and `show-gold-takeover-switch` go.
-//! The content check of a takeover's one full bake (root ADR-0564 §6-5, the switch).
+//! The content check of a takeover's one full bake (the switch).
 //!
 //! The lane's packs were baked from the replaced table (`gold.<x>`); the lane now bakes its
 //! versions table (`gold.<x>_versions`). The verdict before the switch said the two tables hold
@@ -25,7 +25,7 @@
 //! pack of a dong once (one GET per section and unit) and lists each section's served generation
 //! once per shard. A document served as pages is compared by its first page.
 //!
-//! **Across catalogs** (root ADR-0564 §6-5, 2026-12-10 addendum). When the packs were baked from a
+//! **Across catalogs**. When the packs were baked from a
 //! table of the frozen Basin catalog and the lane now bakes its table on Lakekeeper, no verdict-equal
 //! build pair exists: the new table was built later, from later Silver. Each document that differs
 //! is then explained by its Gold row: the served Basin table at the snapshot the packs reflect (the
@@ -62,9 +62,9 @@ use crate::r2_layout::by_pnu_packs;
 mod fields;
 pub use fields::compare_documents;
 
-/// What reads a served Basin table's rows: the publisher's `DuckDB` (root ADR-0559 §1: no new caller
+/// What reads a served Basin table's rows: the publisher's `DuckDB` (no new caller
 /// of the hand-written scan), which lives in the executable, since a lane crate depends on the core
-/// alone (root ADR-0200 §2).
+/// alone.
 pub trait BasinReader: Send + Sync {
     /// The rows of `contract`'s table whose metadata file is `metadata_location`, at `snapshot`, of
     /// the PNUs under `prefix` when given, each as the snapshot scan renders it.
@@ -146,7 +146,7 @@ impl std::ops::AddAssign<&Self> for Explained {
 }
 
 /// Refuses to publish a switch compared field by field whose documents changed format at a path
-/// its declaration does not name (root ADR-0564 §6-5, 2026-12-10 addendum
+/// its declaration does not name (2026-12-10 addendum
 /// (a)); what moved is the bake's report ([`takeover_report`]). Every other switch passes: its dongs
 /// were held to their served answers as they were baked.
 ///
@@ -221,7 +221,7 @@ pub fn takeover_report<'a>(
 
 /// The served Basin table a takeover across catalogs explains its differences by, as the run's
 /// environment names it: the table, the snapshot the packs reflect and that table's metadata file,
-/// which the run's read-only pair reaches alone (root ADR-0564 §6-5, 2026-12-10 addendum).
+/// which the run's read-only pair reaches alone.
 #[derive(Debug, Eq, PartialEq)]
 pub(super) struct BasinServed {
     pub(super) table: String,
@@ -261,7 +261,7 @@ impl BasinServed {
 ///
 /// - Its replaced shape: a versions table that took the served table's name (root ADR-0626 rule
 ///   7) is listed beside it under that name. An industrial complex table is stated by its own.
-/// - The lane's table under its pre-switch name, `<replaced>_versions` (root ADR-0564 §1): its
+/// - The lane's table under its pre-switch name, `<replaced>_versions`: its
 ///   lane was taken over on Basin, and its table moved to Lakekeeper under the name the registry
 ///   gives it with the same columns (#2021), so the packs serve the first name. It is read with the
 ///   lane's table's contract, as its current rows (2026-12-10: the 에너지 and 철거멸실 switches
@@ -309,12 +309,12 @@ impl Takeover {
         };
         if state.is_other_format()? {
             // Packs of the format this release deleted cannot be read: the whole generation is
-            // held to nothing served, and the first 시도 baked alone is the check that judges it
-            // (root ADR-0646 §6.3 PR 6).
+            // held to nothing served, and the first 시도 baked alone is the check that judges
+            // it.
             ensure!(
                 !is_patch,
                 "the lane's packs are of pack format {}, and a patch cannot go over them: the switch \
-                 bakes a whole generation (root ADR-0646 §6.3 PR 6)",
+                 bakes a whole generation",
                 state.format_version
             );
             return Ok(None);
@@ -325,7 +325,7 @@ impl Takeover {
         ensure!(
             !is_patch,
             "the lane's packs were baked from {}, and a patch of {table} cannot go over them: no \
-             change set spans two tables; the switch bakes a whole generation (root ADR-0564 §6)",
+             change set spans two tables; the switch bakes a whole generation",
             state.gold_table
         );
         let servable = state.servable_document_schema_versions(lane);
@@ -370,7 +370,7 @@ impl Takeover {
                 !on_lakekeeper,
                 "the packs serve {} at snapshot {}, a table of another catalog, and the run names no \
                  Basin table to explain the switch's differences by: the Lakekeeper stack's resolver \
-                 names it in the served-tables parameter (root ADR-0564 §6-5, 2026-12-10 addendum)",
+                 names it in the served-tables parameter",
                 self.served_table,
                 self.served_snapshot
             );
@@ -517,7 +517,7 @@ impl Takeover {
                     "legal dong {dong}: {} PNUs answer otherwise than the {} packs serve them though \
                      their Gold row did not move ({} at snapshot {} beside the new current row; \
                      first: {:?}): a renderer or a current-row rule changes them. Nothing of this \
-                     dong is written and nothing is published (root ADR-0564 §6-5, 2026-12-10 \
+                     dong is written and nothing is published (2026-12-10 \
                      addendum)",
                     unmoved.len(),
                     self.served_table,
@@ -545,7 +545,7 @@ impl Takeover {
             count == 0,
             "legal dong {dong}: {count} PNUs answer otherwise than the {} packs serve them (first: \
              {differing:?}): the switch changes documents its verdict-equal build pair does not. \
-             Nothing of this dong is written and nothing is published (root ADR-0564 §6-5)",
+             Nothing of this dong is written and nothing is published",
             self.served_table
         );
         Ok((compared, Explained::default()))
@@ -721,7 +721,7 @@ mod tests {
         .unwrap_or_default()
     }
 
-    /// Root ADR-0564 §6-5, 2026-12-10 addendum: a document that differs across catalogs is taken
+    /// A document that differs across catalogs is taken
     /// only where its Gold row moved; one whose row moved only in its stamps, or in how an engine
     /// wrote the same JSON, names a renderer or a current-row rule and is refused.
     #[test]

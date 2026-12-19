@@ -1,4 +1,4 @@
-"""The quarter-hourly edge probe from outside Cloudflare (root ADR-0327; coordinator 2026-12-18, edge-probe.tf).
+"""The quarter-hourly edge probe from outside Cloudflare (coordinator 2026-12-18, edge-probe.tf).
 
 Each run takes the newest gate sample of every cut-over by-PNU lane through the credential vendor's read-only alias
 (the one the Worker deploy's smoke reads them through), reads every by-PNU Worker on its production hostname with the

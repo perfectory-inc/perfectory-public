@@ -1,4 +1,4 @@
-"""One document's bytes to positioned page text, with mature tools only (root ADR-0477 §3).
+"""One document's bytes to positioned page text, with mature tools only.
 
 - PDF: the text layer through pdfplumber (MIT). A page with fewer than `ocr_below_chars`
   visible characters is a scan: those pages alone are drawn at a fixed resolution by Ghostscript
@@ -69,7 +69,7 @@ def rasterize_pages(src: Path, dst: Path, pages: list[int], dpi: int, timeout: i
     """The pages, in order, drawn by Ghostscript at `dpi` into an image-only PDF (the contract's
     ocr_raster_reason). OCRmyPDF 16.7.0 rasterizes a page at its densest embedded image with no cap
     (pdfinfo/info.py takes the max; only its preview is clamped to 300 dpi): 1,134-1,200 dpi scans
-    made 110-125 Mpx pages and ocrmypdf itself was killed at the cap (root ADR-0593)."""
+    made 110-125 Mpx pages and ocrmypdf itself was killed at the cap."""
     subprocess.run(
         [
             "gs",

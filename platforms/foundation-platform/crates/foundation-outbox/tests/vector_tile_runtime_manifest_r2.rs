@@ -1,4 +1,4 @@
-//! Root ADR-0254: the active v2 runtime manifest is written to the tile edge's bucket, once under its
+//! The active v2 runtime manifest is written to the tile edge's bucket, once under its
 //! id and as the pointer the edge serves.
 
 use std::{collections::BTreeMap, error::Error, sync::Arc};

@@ -1,4 +1,4 @@
-// The read paths' load test (root ADR-0649), one k6 script for every scenario of
+// The read paths' load test, one k6 script for every scenario of
 // config/load-test.contract.json. Everything it asks and every number it holds comes from the contracts:
 // the scenario's executor and shape, the SLO thresholds, the flows, the hosts (r2-connections.contract.json
 // and cdn-front-door.contract.json own them). No PNU or tile is written here: setup draws them from what is
@@ -438,7 +438,7 @@ function cachePair(data, x, y) {
   for (let i = 1; i <= pair.repeats; i++) step(flow.steps.shifted, block(x + i * width, y));
 }
 
-// The packs' cold read on keys over every 시도 and lane (root ADR-0651, flows.spread): one tile of the country's
+// The packs' cold read on keys over every 시도 and lane (flows.spread): one tile of the country's
 // sampling, and each chosen PNU read once on the panel path and on every lane of spread_lanes, each answer's own latency
 // kept by lane (spread_ms).
 const spreadPaths = flow.spread_lanes === undefined ? [] : [["panel", parcelGateway.request_path.prefix]].concat(flow.spread_lanes.map((lane) => [lane, lanePrefix(lane)]));

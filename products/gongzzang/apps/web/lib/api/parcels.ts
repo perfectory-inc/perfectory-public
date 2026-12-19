@@ -1,9 +1,9 @@
 // apps/web/lib/api/parcels.ts
 //
-// Parcel detail reads from the R2 edge, not the serving database (root ADR-0096). The browser
+// Parcel detail reads from the R2 edge, not the serving database. The browser
 // fetches the baked by-PNU JSON document through the thin Cloudflare Worker at the parcel edge
 // base URL; there is no server hop and no projection database in the path. Every value the panel
-// shows is the source's own (root ADR-0070/0078): names and words as the source gives them, never
+// shows is the source's own: names and words as the source gives them, never
 // a code translated here.
 import { z } from "zod";
 

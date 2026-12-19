@@ -1,6 +1,5 @@
--- One export's rows with the 법정동 their address names and the source PNU of their lot (root ADR-0349
--- §5, ADR-0469): the rules of `legal_dong_code`, `lot_of` and `candidate_pnu` in
--- `rt_molit_real_transaction.py`.
+-- One export's rows with the 법정동 their address names and the source PNU of their lot: the rules of
+-- `legal_dong_code`, `lot_of` and `candidate_pnu` in `rt_molit_real_transaction.py`.
 --
 -- {rows}: the export's rows (the Silver columns the export fills). `address_codes` (`_address`, a
 -- 법정동's full name with its whitespace made one space; `source_legal_dong`, its code in the newest

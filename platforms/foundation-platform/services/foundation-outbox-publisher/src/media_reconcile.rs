@@ -1,6 +1,6 @@
 //! `reconcile-media`: the shared content-addressed media store (`<object_prefix>/display/sha256/`,
 //! data-go-kr-onbid.contract.json `media`) against every table that names its keys, as the Dagster
-//! lane `media_reconcile` (root ADR-0387): the Silver indexes of `media.reconcile.index_tables`, a
+//! lane `media_reconcile`: the Silver indexes of `media.reconcile.index_tables`, a
 //! row a `(sha256, media_format)`, and the tables of `media.reconcile.key_list_tables`, whose JSON
 //! column holds a list of object keys (a listing's photos).
 //!

@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       # lychee's own release binary, pinned in aqua.yaml and installed and checked by aqua; it runs
@@ -52,7 +52,7 @@ jobs:
         if: ${{ !cancelled() }}
         # Every generator writes its files and a changed one fails: the one list a laptop and the pre-push hook run
         # too (verify_change.py GENERATORS). The ODCS contracts are rendered from the Rust lakehouse contracts and
-        # the pipeline graph (root ADR-0123).
+        # the pipeline graph.
         run: python3 scripts/ci/verify_change.py generated
       - name: Test the presubmit command
         run: python3 -m unittest scripts/ci/test_verify_change.py -v

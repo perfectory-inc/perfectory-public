@@ -1,9 +1,9 @@
-//! A rehearsal of a candidate edition (root ADR-0618 §9).
+//! A rehearsal of a candidate edition.
 
 use super::*;
 use foundation_shared_kernel::settings;
 
-/// A rehearsal (root ADR-0618 §9): a candidate edition built, checked and staged, and nothing
+/// A rehearsal: a candidate edition built, checked and staged, and nothing
 /// committed: no table created, no tag moved, no commit. Each 시도's built rows, every row of the
 /// candidate (not its difference from the head), go to `<dir>/sido=<시도>.parquet`, and the summary
 /// names each file with its rows and SHA-256, so the bake's gates read what it would serve from the

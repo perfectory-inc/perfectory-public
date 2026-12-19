@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every pinned container image matches the one list of image versions (root ADR-0118 §5).
+# Every pinned container image matches the one list of image versions.
 #
 # What real incident does failing this prevent? A version lived in each file that used it:
 # postgres:17-alpine was pinned in 13 places, rust in 12, postgis in 11. Moving one meant finding

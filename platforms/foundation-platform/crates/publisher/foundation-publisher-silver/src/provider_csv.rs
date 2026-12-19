@@ -1,5 +1,5 @@
 //! A provider's CSV file, read by `DuckDB`'s CSV reader: the one reading every Silver lane that loads
-//! a provider's CSV shares (root ADR-0616 §3-1, ADR-0622 §2 "규칙 0"; W126). Before W126 each lane
+//! a provider's CSV shares (ADR-0622 §2 "규칙 0"; W126). Before W126 each lane
 //! had its own reader: a byte-at-a-time state machine (the land lanes), a port of Python's
 //! `csv.reader` (the data.go.kr files) and this one (실거래, `rt_molit_silver_stage`).
 //!

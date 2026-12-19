@@ -48,7 +48,7 @@ impl RegisterIndustrialComplex {
     ) -> Result<IndustrialComplex, CatalogError> {
         validate_register_input(&input)?;
         let now = Utc::now();
-        // Derived, not minted (root ADR-0250): the id the lakehouse will give this code is the id
+        // Derived, not minted: the id the lakehouse will give this code is the id
         // the complex has from its first write.
         let complex = IndustrialComplex {
             id: ComplexId::for_official_complex_code(&input.official_complex_code),

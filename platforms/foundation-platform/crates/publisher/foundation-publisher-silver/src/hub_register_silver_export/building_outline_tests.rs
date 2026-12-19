@@ -44,7 +44,7 @@ fn a_building_keeps_its_own_key_its_permit_and_a_pnu_only_on_a_land_lot() -> any
     assert_eq!(rows[0]["permit_mgmt_key"], "synthetic-permit");
     assert_eq!(rows[0]["pnu"], "9999900101100120003");
     assert_eq!(rows[1]["pnu"], "9999900101200120003");
-    // HUB 대지구분 2 (블록) names no cadastral lot (FP-ADR-0023).
+    // HUB 대지구분 2 (블록) names no cadastral lot.
     assert!(rows[2]["pnu"].is_null());
     assert_eq!(rows[0]["main_annex_name"], "주건축물");
     assert_eq!(rows[0]["main_purpose_name"], "공장");

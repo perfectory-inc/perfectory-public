@@ -33,7 +33,7 @@ const fn grant(role: &'static str, resource: &'static str, action: &'static str)
 ///
 /// Every `foundation.*` entry must be a staff policy a Foundation route asks for, and every such
 /// policy must be granted here — `tests/route_policy_contract.rs` checks this list against
-/// Foundation's `config/identity-route-policies.contract.json` (root ADR-0214).
+/// Foundation's `config/identity-route-policies.contract.json`.
 pub const STAFF_ROLE_GRANTS: &[StaffRoleGrant] = &[
     grant("CATALOG_ADMIN", "foundation.catalog", "write"),
     grant("CATALOG_ADMIN", "foundation.lakehouse", "batch_audit"),
@@ -44,7 +44,7 @@ pub const STAFF_ROLE_GRANTS: &[StaffRoleGrant] = &[
     grant("LINEAGE_STEWARD", "foundation.lineage", "review"),
     grant("LINEAGE_ADJUDICATOR", "foundation.lineage", "review"),
     grant("LINEAGE_ADJUDICATOR", "foundation.lineage", "adjudicate"),
-    // The data catalog (root ADR-0117, ADR-0119): finding data and reading its description,
+    // The data catalog: finding data and reading its description,
     // lineage and runs. Every data role reads it; a reader-only role exists for staff who do
     // nothing else with data.
     grant("DATA_CATALOG_READER", "foundation.metadata", "read"),
@@ -78,7 +78,7 @@ impl PolicyInput {
     }
 
     /// Builds input for evaluating whether the effective roles may link or unlink a source's
-    /// account to a staff member (root ADR-0569). No role is granted it: `MASTER_ADMIN` only.
+    /// account to a staff member. No role is granted it: `MASTER_ADMIN` only.
     #[must_use]
     pub fn staff_external_account_link(roles: Vec<RoleCode>) -> Self {
         Self::resource_action(

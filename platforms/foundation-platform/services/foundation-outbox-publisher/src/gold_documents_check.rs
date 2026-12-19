@@ -5,7 +5,7 @@
 //! Each row is rendered by the lane's own renderer (the one the bake runs,
 //! `section_packs::sections::Renderer`), which holds every document it renders to the JSON Schema of
 //! the subject's current revision as the release compiled it in (`schema_registry::hold_lane_document`,
-//! the one place, root ADR-0336 2026-12-15 addendum). A row the renderer refuses, or a document the
+//! the one place). A row the renderer refuses, or a document the
 //! schema refuses, is counted and named.
 //!
 //! Two callers. The versions build, on every commit: the rows a 시도 is about to append

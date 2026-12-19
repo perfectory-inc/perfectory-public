@@ -1,15 +1,13 @@
-//! The lakehouse copy the list reads (root ADR-0658 §1: lists and counts read the lakehouse, slice 5).
+//! The lakehouse copy the list reads (lists and counts read the lakehouse, slice 5).
 //!
-//! The public rows of `silver.listing_version` ([`crate::shown`] over the table at its head), read
-//! through a `DuckDB` stage the service opens with its own catalog principal and held as documents,
-//! newest id first, for the filter to judge, each with its place's point: its `place_id`'s current
-//! code in the place registry and the centre of that parcel's boundary (the contract's
-//! `x-listing.place_registry` at its head and `place_boundaries` through its current table at its
-//! head, root ADR-0656 §7), and with its place's row of `x-listing.place_attributes` (the row of
-//! its `place_id` in that table's current table at its head, the columns the place queryables read;
-//! root ADR-0655 E1). A list asks the catalog for the four heads at most once every [`CHECKED_FOR`] and builds the
-//! copy again when one moved, so a version the load lane appended is listed within that much of its
-//! commit.
+//! The public rows of `silver.listing_version` ([`crate::shown`] over the table at its head), read through a
+//! `DuckDB` stage the service opens with its own catalog principal and held as documents, newest id first, for the
+//! filter to judge, each with its place's point: its `place_id`'s current code in the place registry and the
+//! centre of that parcel's boundary (the contract's `x-listing.place_registry` at its head and `place_boundaries`
+//! through its current table at its head), and with its place's row of `x-listing.place_attributes` (the row of
+//! its `place_id` in that table's current table at its head, the columns the place queryables read). A list asks
+//! the catalog for the four heads at most once every [`CHECKED_FOR`] and builds the copy again when one moved, so
+//! a version the load lane appended is listed within that much of its commit.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -375,7 +373,7 @@ fn points(
 }
 
 /// Each version's newest load of `versions`: a code change loads every version once more, under its
-/// own batch (root ADR-0120), and the newest load is the version.
+/// own batch, and the newest load is the version.
 fn newest_loads(versions: &str) -> String {
     format!(
         "(SELECT * FROM {versions} QUALIFY row_number() OVER (PARTITION BY listing_id, version \

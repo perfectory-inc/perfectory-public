@@ -33,7 +33,7 @@ export async function startMiniflare(options: MiniflareOptions): Promise<Minifla
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 
-/// The version id the harness binds as production's version metadata (root ADR-0327 §3).
+/// The version id the harness binds as production's version metadata.
 export const TEST_WORKER_VERSION = "11111111-1111-4111-8111-111111111111";
 /// The value of the CORS variable production sets outside the config (keep_vars), unless a test names its own.
 export const TEST_ALLOWED_ORIGIN = "https://app.example.test";
@@ -80,7 +80,7 @@ export function wranglerConfig(lane: string): Section {
 ///
 /// 2026-10-29: every cached onbid photo answered 500 on catalog.perfectory.io. The Worker set its
 /// version header on a cache hit's immutable headers; production binds version metadata, the tests
-/// started Miniflare without it, so no test ever took that path (root ADR-0327).
+/// started Miniflare without it, so no test ever took that path.
 export function productionBindings(config: Section, env?: string): ProductionBindings {
   const section = env === undefined ? config : config.env?.[env];
   if (section === undefined) throw new Error(`the Wrangler config has no env ${env}`);
@@ -88,7 +88,7 @@ export function productionBindings(config: Section, env?: string): ProductionBin
   if (unbound.length > 0) {
     throw new Error(
       `the Wrangler config of ${String(section.name)} binds ${unbound.join(", ")}, which the test harness does not ` +
-        `bind: a test would run without what production has (2026-10-29, root ADR-0327). Bind it in test/miniflare.ts`,
+        `bind: a test would run without what production has. Bind it in test/miniflare.ts`,
     );
   }
   const define = section.define ?? config.define ?? {};
@@ -130,7 +130,7 @@ export interface GatewayOptions {
 }
 
 /// The lane's Worker, bundled as `wrangler.<lane>.jsonc` bundles it, in a Miniflare that binds
-/// every binding production declares (root ADR-0327 §3). The one way a test starts the gateway:
+/// every binding production declares. The one way a test starts the gateway:
 /// test/harness-parity.test.ts refuses a test file that starts Miniflare itself.
 export async function startGateway(lane: string, options: GatewayOptions = {}): Promise<Miniflare> {
   const production = productionBindings(wranglerConfig(lane), options.env);

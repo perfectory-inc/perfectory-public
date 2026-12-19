@@ -5,7 +5,7 @@ import { ParcelCourtAuctionCard } from "@/components/panels/parcel/court-auction
 import type { CourtAuction } from "@/lib/api/court-auction";
 import ko from "@/lib/i18n/ko.json";
 
-// Made-up case and values (root ADR-0540): an item in progress with its 물건상세.
+// Made-up case and values: an item in progress with its 물건상세.
 const round = {
   court_office_code: "B999999",
   case_no: "20990130000001",
@@ -127,7 +127,7 @@ describe("court auction detail", () => {
     expect(screen.getByText("합성도 가나동 소재")).toBeTruthy();
   });
 
-  it("shows the name the site gives a code, and nothing for a code without one (root ADR-0540 §5)", () => {
+  it("shows the name the site gives a code, and nothing for a code without one", () => {
     renderCard({ rounds: [round], source_attribution: "x" } as CourtAuction);
     expect(screen.getByText("기일결과")).toBeTruthy();
     expect(screen.getByText("합성유찰")).toBeTruthy();
@@ -135,7 +135,7 @@ describe("court auction detail", () => {
     expect(screen.queryByText("물건종류"), "no name, no row").toBeNull();
   });
 
-  it("shows the case's own documents: 관련사건·당사자·현황조사서·감정평가 (root ADR-0540 §1)", () => {
+  it("shows the case's own documents: 관련사건·당사자·현황조사서·감정평가", () => {
     renderCard({ rounds: [round], source_attribution: "x" } as CourtAuction);
     for (const word of [
       "관련사건내역",
@@ -156,7 +156,7 @@ describe("court auction detail", () => {
     expect(report.getAttribute("href")).toContain(`sha256/${"a".repeat(64)}.pdf`);
   });
 
-  it("shows the case's 문건·송달 as the role and kind, never a name (root ADR-0575 §5)", () => {
+  it("shows the case's 문건·송달 as the role and kind, never a name", () => {
     renderCard({ rounds: [round], source_attribution: "x" } as CourtAuction);
     expect(screen.getByText("문건처리내역")).toBeTruthy();
     expect(screen.getByText("채권자 보정서 제출")).toBeTruthy();
@@ -164,19 +164,19 @@ describe("court auction detail", () => {
     expect(screen.getByText("2099-01-30 도달")).toBeTruthy();
   });
 
-  it("shows the case's 배당요구종기 공고일 (root ADR-0575 §6)", () => {
+  it("shows the case's 배당요구종기 공고일", () => {
     renderCard({ rounds: [round], source_attribution: "x" } as CourtAuction);
     expect(screen.getByText("배당요구종기 공고일")).toBeTruthy();
     expect(screen.getByText("2098-12-10")).toBeTruthy();
   });
 
-  it("shows the 매각공고's 정정·취소 of the item (root ADR-0575 §6)", () => {
+  it("shows the 매각공고's 정정·취소 of the item", () => {
     renderCard({ rounds: [round], source_attribution: "x" } as CourtAuction);
     expect(screen.getByText("매각공고 정정·취소")).toBeTruthy();
     expect(screen.getByText("최저매각가격 정정")).toBeTruthy();
   });
 
-  it("shows the 현황조사서's 임대차관계 without a name (root ADR-0575 §6)", () => {
+  it("shows the 현황조사서's 임대차관계 without a name", () => {
     renderCard({ rounds: [round], source_attribution: "x" } as CourtAuction);
     expect(screen.getByText("보증(전세)금")).toBeTruthy();
     expect(screen.getByText("10,000,000원")).toBeTruthy();

@@ -475,7 +475,7 @@ fn a_partial_run_follows_a_changed_parking_row_and_a_moved_title() -> anyhow::Re
     Ok(())
 }
 
-/// The lane's `spark_held_test` (root ADR-0418 §8c): the document this stage writes carries exactly
+/// The lane's `spark_held_test`: the document this stage writes carries exactly
 /// the fields of the subject's registered schema, as the deleted Spark job's test held it.
 #[test]
 fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {

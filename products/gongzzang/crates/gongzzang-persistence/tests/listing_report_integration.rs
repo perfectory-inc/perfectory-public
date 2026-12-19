@@ -245,7 +245,7 @@ async fn find_by_listing_returns_all_reports() {
     }
 }
 
-/// Root ADR-0264: the upsert overwrites status, handler and note, so the history keeps each
+/// The upsert overwrites status, handler and note, so the history keeps each
 /// state — including when the report was taken up and by whom — and refuses rewrites.
 #[tokio::test]
 async fn every_status_and_its_handler_are_kept() {

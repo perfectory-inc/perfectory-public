@@ -5,14 +5,14 @@
 # master user, the way infra/aws/database-bootstrap.sql makes Dagster's. Passwords are generated at apply time and
 # written write-only: the state holds only the secrets' ARNs.
 #
-# They live on an instance of this stack's own, the contract's databases.instance (root ADR-0624 decision 4 and §7): Single-AZ with automated backups and
+# They live on an instance of this stack's own, the contract's databases.instance: Single-AZ with automated backups and
 # point-in-time restore now, Multi-AZ at launch (owner 2026-11-27), which is that one contract value, done by RDS in
 # place with no data move.
 
 locals {
   databases = local.env.databases
   own       = local.databases.instance
-  # psql comes from the platform's mirror of the version contract's postgres image (root ADR-0619 §7).
+  # psql comes from the platform's mirror of the version contract's postgres image.
   postgres_image = "${local.platform.images.repository}@${local.versions.container_images["postgres:17-alpine"]}"
   database = {
     address         = aws_db_instance.catalog.address

@@ -1,7 +1,7 @@
 //! `cargo xtask live r2-lakehouse`: Foundation's live-resource harness (formerly
-//! `scripts/verify/foundation-r2-lakehouse-live.sh`; shell inventory, root ADR-0270).
+//! `scripts/verify/foundation-r2-lakehouse-live.sh`; shell inventory).
 //!
-//! The lanes own WHICH targets run (`cargo xtask integration foundation <lane>`, root ADR-0011); this
+//! The lanes own WHICH targets run (`cargo xtask integration foundation <lane>`); this
 //! command owns what the lane runs against.
 //!
 //! - `r2-lakehouse`: the opt-in live Cloudflare R2 and R2 Data Catalog lanes. No emulator: R2 is the
@@ -10,7 +10,7 @@
 //!   without ever being executed; the process wins. The lane is admitted only for ci/ci, or
 //!   production/developer with both production approvals, with the write confirmation and a
 //!   smoke-bucket marker equal to the bucket. Not local/developer: its target, the dev bucket's R2 Data
-//!   Catalog, is off since 2026-12-03; the bucket is the Lakekeeper canary's warehouse (root ADR-0633).
+//!   Catalog, is off since 2026-12-03; the bucket is the Lakekeeper canary's warehouse.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -167,7 +167,7 @@ fn admit_r2_lane(settings: &BTreeMap<String, String>) -> Result<(), String> {
         (Some("local"), Some("developer")) => {
             return Err(concat!(
                 "local/developer has no R2 Data Catalog: the dev bucket's is off since 2026-12-03 ",
-                "and the bucket is the Lakekeeper canary's warehouse (root ADR-0633)"
+                "and the bucket is the Lakekeeper canary's warehouse"
             )
             .to_owned())
         }

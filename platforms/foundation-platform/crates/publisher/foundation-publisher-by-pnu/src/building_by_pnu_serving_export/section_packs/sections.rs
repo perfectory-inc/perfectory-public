@@ -1,4 +1,4 @@
-//! What a lane's pack holds per PNU (root ADR-0151, superseding the split of ADR-0147 §1, §3).
+//! What a lane's pack holds per PNU (superseding the split of ADR-0147 §1, §3).
 //!
 //! One section, `documents`: each PNU's served document whole, the exact bytes the object lane
 //! served. The Worker answers a PNU with that one gzip member as it is (`Content-Encoding: gzip`),
@@ -29,7 +29,7 @@ use crate::r2_layout::by_pnu_packs;
 pub const DOCUMENTS: &str = "documents";
 /// Every document section this file can cut.
 pub const KNOWN_SECTIONS: [&str; 1] = [DOCUMENTS];
-/// The place a Gold row's document is of, decided by the one resolver (root ADR-0646 §6.3).
+/// The place a Gold row's document is of, decided by the one resolver.
 const PLACE_ID: &str = "place_id";
 /// The place's birth unit, decided with it (`place_id_join::fill_place_units`).
 const PLACE_UNIT: &str = "place_unit";
@@ -53,7 +53,7 @@ pub fn check_contract_sections(lane: ByPnuLane) -> anyhow::Result<()> {
         lane.unit(),
         packs.sections
     );
-    // The alias door is the parcel lane's, baked from its rows (root ADR-0646 §6.2).
+    // The alias door is the parcel lane's, baked from its rows.
     ensure!(
         packs.index_sections.is_empty()
             || (matches!(lane, ByPnuLane::Parcel) && packs.index_sections == [PLACES_SECTION]),
@@ -79,13 +79,13 @@ pub fn gold_table(lane: ByPnuLane) -> &'static LakehouseTableContract {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PackDocument {
     pub pnu: String,
-    /// What the key's own path answers: the document whole, or page 1 of it (root ADR-0325).
+    /// What the key's own path answers: the document whole, or page 1 of it.
     pub bytes: Vec<u8>,
     /// Pages 2.. of a document served as pages; empty for one served whole.
     pub more_pages: Vec<Vec<u8>>,
-    /// Why the document is withheld (root ADR-0325 §4); `bytes` is then the page that says so.
+    /// Why the document is withheld; `bytes` is then the page that says so.
     pub withheld: Option<String>,
-    /// The day the row's PNU stopped being its place's newest code (`place_code_until`, root ADR-0646 §6.3).
+    /// The day the row's PNU stopped being its place's newest code (`place_code_until`).
     ///
     /// `None` while it is the newest.
     pub superseded: Option<String>,
@@ -120,7 +120,7 @@ pub enum Renderer {
     Building(ApprovedBuildingLinks),
     /// The parcel document is the Gold row alone.
     Parcel,
-    /// A pack-only lane's document is its Gold row, rendered by rule (root ADR-0190).
+    /// A pack-only lane's document is its Gold row, rendered by rule.
     Pack(&'static PackLane),
 }
 
@@ -140,7 +140,7 @@ impl Renderer {
     }
 
     /// The key a row answers for: its PNU, or for a lane keyed narrower than a PNU its PNU and
-    /// key suffix (root ADR-0204). The bake selects and refuses duplicates by it.
+    /// key suffix. The bake selects and refuses duplicates by it.
     ///
     /// # Errors
     /// Refuses a row without a PNU, or without the lane's key suffix.
@@ -155,7 +155,7 @@ impl Renderer {
         }
     }
 
-    /// Where a row's document is packed (root ADR-0646 §6.3, PR 6).
+    /// Where a row's document is packed (PR 6).
     ///
     /// Its place's birth unit and its place key ([`by_pnu_packs::place_key`]). The resolver decided
     /// both at the Gold build; the bake only reads them, and refuses a row the resolver has not
@@ -173,9 +173,7 @@ impl Renderer {
             .get(PLACE_ID)
             .and_then(JsonValue::as_str)
             .filter(|place| place.len() == by_pnu_packs::PLACE_ID_CHARS)
-            .with_context(|| {
-                format!("{key} has no place id: the resolver placed no row of it (root ADR-0646)")
-            })?;
+            .with_context(|| format!("{key} has no place id: the resolver placed no row of it"))?;
         let unit = place_unit(row, &key)?;
         let packed = by_pnu_packs::place_key(&unit, place, &key);
         Ok((unit, packed))
@@ -211,7 +209,7 @@ impl Renderer {
         Ok((unit, document))
     }
 
-    /// One row's served document, held to its lane's registered schema (root ADR-0336, 2026-12-15
+    /// One row's served document, held to its lane's registered schema (2026-12-15
     /// addendum): every document the bake writes passes here.
     ///
     /// # Errors
@@ -231,7 +229,7 @@ impl Renderer {
                 };
                 let document =
                     building_document::document_with_approvals(&provenance, row, approvals)?;
-                // A document past one request is served as pages, or withheld (root ADR-0325).
+                // A document past one request is served as pages, or withheld.
                 Ok(match building_document::served(&document)? {
                     Served::Whole(bytes) => PackDocument::whole(document.pnu, bytes),
                     Served::Pages(pages) => {
@@ -297,7 +295,7 @@ fn place_unit(row: &JsonMap<String, JsonValue>, key: &str) -> anyhow::Result<Str
     Ok(unit.to_owned())
 }
 
-/// A parcel row's entry of the `places` index section (root ADR-0646 §6.2), with the dong it is packed under.
+/// A parcel row's entry of the `places` index section, with the dong it is packed under.
 ///
 /// The row's PNU, keyed by itself, answering its place id and birth unit. A Worker that is asked
 /// for a PNU reads it first, then the place's documents under that unit.
@@ -355,7 +353,7 @@ pub fn join(lane: ByPnuLane, schema: &str, fragments: &[(&str, &[u8])]) -> anyho
     let (_, bytes) = fragments[0];
     match lane {
         ByPnuLane::Building => {
-            // A document past one request answers with its page 1 (root ADR-0325), beside whole
+            // A document past one request answers with its page 1, beside whole
             // documents of the schema the state records.
             let schema_of = serde_json::from_slice::<JsonValue>(bytes)
                 .ok()
@@ -398,7 +396,7 @@ pub fn join(lane: ByPnuLane, schema: &str, fragments: &[(&str, &[u8])]) -> anyho
 }
 
 /// [`join`] under any of `schemas`: a served state holds documents of the version its base was
-/// baked under and of every version a patch over it expanded that to (root ADR-0320).
+/// baked under and of every version a patch over it expanded that to.
 ///
 /// # Errors
 /// Refuses what [`join`] refuses under every one of `schemas`, naming the first refusal.

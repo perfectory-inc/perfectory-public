@@ -4,7 +4,7 @@
 #
 # Prevents: a CI job losing a pull request to one 5xx from a GitHub release download. Each job
 # that spelled its own `curl …/releases/download/…` had no cache, no retry and no checksum, so a
-# single upstream hiccup failed the run (root ADR-0197). The registry and the contracts it names
+# single upstream hiccup failed the run. The registry and the contracts it names
 # are JSON outside these paths; docs explain the rule in prose.
 #
 # The other half — every job restores the pinned cache before it reaches the fetcher — is the

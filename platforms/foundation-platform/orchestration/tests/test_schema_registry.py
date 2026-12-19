@@ -1,4 +1,4 @@
-"""The schema registry's checker and can-i-deploy (scripts/schema_registry.py, root ADR-0336).
+"""The schema registry's checker and can-i-deploy (scripts/schema_registry.py).
 
 The incidents it stands for (2026-10-27..29): the public auction document went from v1 to v2 (an
 optional media index per round, #877) and four consumers broke, each on its own copy of the version
@@ -56,7 +56,7 @@ class Fixture:
         (self.platform / "config").mkdir(parents=True)
         contract = json.loads((PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
         # The lane lines, the host lanes' gateway blocks, and the serving blocks a subject not by PNU
-        # names as its owner (root ADR-0456).
+        # names as its owner.
         self.write("config/r2-connections.contract.json", {
             "by_pnu_lanes": contract["by_pnu_lanes"],
             **{name: contract[name] for name in ("industrial_complex_documents", "profile_gateway")},
@@ -214,7 +214,7 @@ class Compatibility(unittest.TestCase):
         self.assertRefused(self.fixture.check(self.base), "schema_revision")
 
     def test_an_owner_surface_is_a_serving_block_and_never_a_lane_too(self):
-        # Root ADR-0456: a document not by PNU is owned by a top-level block of the connection contract.
+        # A document not by PNU is owned by a top-level block of the connection contract.
         for owner in ({"surface": "no_such_block"}, {"surface": "by_pnu_lanes"},
                       {"surface": "profile_gateway", "lane": "parcel-public-auction"}):
             registry = self.fixture.registry()

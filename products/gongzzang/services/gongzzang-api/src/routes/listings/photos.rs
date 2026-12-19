@@ -37,8 +37,8 @@ pub struct RequestPhotoUploadRequest {
     /// 캡션 (≤200자, 선택).
     pub caption: Option<String>,
     /// 파일 바이트의 sha256 (소문자 hex). 주면 사진은 내용주소 키
-    /// (`media/listing-photo/sha256/<hex>.<ext>`)에 올라가고, 저장소가 그 해시가 아닌 바이트를 거절해요
-    /// (root ADR-0427). 없으면 옛 id 키 — 그 키를 쓰는 클라이언트가 계속 동작해요.
+    /// (`media/listing-photo/sha256/<hex>.<ext>`)에 올라가고, 저장소가 그 해시가 아닌 바이트를
+    /// 거절해요. 없으면 옛 id 키 — 그 키를 쓰는 클라이언트가 계속 동작해요.
     pub content_sha256: Option<String>,
 }
 
@@ -244,7 +244,7 @@ fn photo_upload_problem(error: &PhotoUploadUrlError) -> ProblemResponse {
 }
 
 /// `GET /listings/:listing_id/photos/:photo_id` redirects to a short-lived R2 signed URL of the
-/// stored file. A listing photo is private, so no display size is made of it (root ADR-0634 §6).
+/// stored file. A listing photo is private, so no display size is made of it.
 #[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %listing_id, photo_id = %photo_id))]
 pub async fn get_photo_download_redirect(
     State(state): State<ListingsState>,

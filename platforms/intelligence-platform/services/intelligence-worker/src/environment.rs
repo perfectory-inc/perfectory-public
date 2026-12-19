@@ -1,5 +1,5 @@
 //! Every setting the Intelligence worker reads from the environment, declared once as a clap argument the environment
-//! gives (root ADR-0410 R1, W137b). The `*_from_lookup` builders are fed only through [`lookup`], so
+//! gives. The `*_from_lookup` builders are fed only through [`lookup`], so
 //! this list is what the program needs; their tests inject maps instead.
 
 /// The environment names the Intelligence worker reads, each a clap argument of the same id and environment name.

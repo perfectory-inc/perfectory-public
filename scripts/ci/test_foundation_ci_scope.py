@@ -19,11 +19,11 @@ FOUNDATION_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "foundation-ci.yml"
 
 
 def pnpm_caches_without_pnpm(workflow: str) -> list[str]:
-    """Jobs that cache pnpm (setup-node, or the pnpm store steps of root ADR-0269) but never run pnpm.
+    """Jobs that cache pnpm (setup-node, or the pnpm store steps) but never run pnpm.
 
     setup-node saves the pnpm store in its post step on main whenever the key is new; a job
     that created no store then fails with "Path(s) specified ... do(es) not exist". That made
-    main's `rust-quality` red after its pnpm suites moved to `suites` (root ADR-0199)."""
+    main's `rust-quality` red after its pnpm suites moved to `suites`."""
     body = workflow[workflow.index("\njobs:\n") :]
     jobs = re.split(r"(?m)^  (?=[a-z0-9-]+:\s*$)", body)[1:]
     runs_pnpm = re.compile(r"(?m)(^\s+(run: )?pnpm |--part suites\b|cargo xtask verify foundation\s*$)")
@@ -100,7 +100,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             "compose-smoke",
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=compose),
         )
-        # Root ADR-0661 addendum 2026-12-18: a presubmit leaves every gate to the push to main (all are in
+        # A presubmit leaves every gate to the push to main (all are in
         # change-scope.json postsubmit), even when a lock change selects them all; a push to main runs them all.
         self.assertEqual(
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=["Cargo.lock"]),
@@ -148,7 +148,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertIn('"deferred_to_main_push": []', out)
 
     def test_jobs_with_no_work_are_skipped_before_they_take_a_runner(self) -> None:
-        """Root ADR-0324, from #907: one crate in foundation-outbox. The unselected gates, the
+        """From #907: one crate in foundation-outbox. The unselected gates, the
         suites and supply-chain took a runner each to find they had nothing to do."""
         crate = "platforms/foundation-platform/crates/foundation-outbox/src/r2.rs"
         selected = scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=[crate])
@@ -157,7 +157,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             paths=[crate],
             crates_answer="some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n",
             suites_answer="some\tno suite reads it\n", event_name="pull_request")
-        # A presubmit keeps the Rust job and leaves the postsubmit jobs to the push to main (root ADR-0661):
+        # A presubmit keeps the Rust job and leaves the postsubmit jobs to the push to main:
         # every gate, the Postgres integration job and the AWS images; the release dry run is by hand only.
         self.assertEqual(
             skipped,
@@ -188,7 +188,7 @@ class FoundationCiScopeTest(unittest.TestCase):
                                     crates_answer="some\t0 crate(s) changed\n", suites_answer="some\tnone\n"),
             [],
         )
-        # Root ADR-0580 revision 2026-11-25: only a run by hand runs the release dry run.
+        # Only a run by hand runs the release dry run.
         self.assertIn("release-image", on_main)
         # A document: no crate, so neither Rust job runs.
         doc = scope.skipped_jobs(
@@ -198,8 +198,8 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertIn("postgres-integration", doc)
 
     def test_the_release_dry_run_runs_only_when_started_by_hand(self) -> None:
-        """Root ADR-0345, from 2026-10-29 (#939): the release workflow's own scope decides, and root
-        ADR-0580 revision 2026-11-25: only a run started by hand (workflow_dispatch) asks it."""
+        """From 2026-10-29 (#939): the release workflow's own scope decides, and
+        only a run started by hand (workflow_dispatch) asks it."""
         crate = "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/schema_registry.rs"
         self.assertTrue(scope.release_image_selected("workflow_dispatch", [crate]))
         self.assertTrue(scope.release_image_selected("workflow_dispatch", ["tools/release-build.contract.json"]))
@@ -223,7 +223,7 @@ class FoundationCiScopeTest(unittest.TestCase):
                     event_name="schedule",
                 )
                 # The nightly run runs no release dry run and no AWS images check run, whatever the crate answer
-                # (root ADR-0580 revision 2026-11-25; the AWS images' check run is a push's).
+                # (the AWS images' check run is a push's).
                 self.assertEqual(skipped, [scope.AWS_IMAGES_JOB, scope.RELEASE_JOB])
                 # A presubmit with the same answer still leaves every postsubmit job, Postgres integration
                 # included, to the push to main.
@@ -259,7 +259,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             self.assertEqual(output.read_text(encoding="utf-8"), "skipped=[]\n")
 
     def test_the_scope_job_tells_a_presubmit_what_it_left_to_main_push(self) -> None:
-        """Root ADR-0661: the gate jobs do not start on a presubmit, so their own warning never
+        """The gate jobs do not start on a presubmit, so their own warning never
         prints there. The scope job names every job the push to main will run for this change."""
         crate = "platforms/foundation-platform/crates/foundation-outbox/src/lib.rs"
         answer = "some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n"
@@ -280,7 +280,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertIn("postgres-integration", skipped)
         self.assertNotIn("rust-quality", skipped)
         self.assertNotIn("title=dagster-aws", out, "a gate the change does not reach is not announced")
-        # Root ADR-0580 revision 2026-11-25: main runs no release dry run, so none is announced.
+        # Main runs no release dry run, so none is announced.
         self.assertNotIn("title=release-image", out)
 
         out, skipped = run("schedule", {crate})
@@ -297,7 +297,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertEqual([gate for gate in scope.GATES if gate in skipped], [])
 
     def test_a_main_push_runs_the_postsubmit_jobs_its_paths_select_and_a_worker_branch_skips_them(self) -> None:
-        """Root ADR-0661 addendum 2026-12-18. Before it, a push to main was read as a pull request like a worker
+        """Earlier, a push to main was read as a pull request like a worker
         branch's, so with the merge queue gone the gates and Postgres integration ran on no push at all."""
         crate = "platforms/foundation-platform/crates/foundation-outbox/src/lib.rs"
         answer = "some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n"
@@ -439,7 +439,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         cls.workflow = FOUNDATION_WORKFLOW.read_text(encoding="utf-8")
 
     def test_every_foundation_job_reads_the_scope(self) -> None:
-        # Root ADR-0324: the scope job names the jobs with no work; each job reads it.
+        # The scope job names the jobs with no work; each job reads it.
         self.assertIn("--skipped-jobs", self._job_section("scope"))
         jobs = ("rust-quality", "suites", "supply-chain", "postgres-integration", scope.RELEASE_JOB, scope.AWS_IMAGES_JOB,
                 *scope.GATES)
@@ -472,7 +472,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         self.assertFalse(scope.aws_images_selected("schedule", [maintenance]))
 
     def test_the_release_dry_run_holds_no_write_and_publishes_nothing(self) -> None:
-        # Root ADR-0345: the pull request's build reads main's cache and writes nothing anywhere.
+        # The pull request's build reads main's cache and writes nothing anywhere.
         section = self._job_section(scope.RELEASE_JOB)
         self.assertIn("scripts/deploy/aws-images-build.py --raon --check-only", section)
         work = "\n".join(line for line in section.splitlines() if "name:" not in line)
@@ -554,7 +554,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         for step in steps[selector + 1 :]:
             if not step.strip():
                 continue
-            # The shared Rust setup with its cache (root ADR-0155), and the apt package cache,
+            # The shared Rust setup with its cache, and the apt package cache,
             # carry the gate as a step condition instead: a cache is an action, so it cannot open
             # with a shell guard, and an unselected run must neither restore nor save it.
             if "FOUNDATION_CI_GATE_SELECTED == 'true'" in step:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mints the shape ledger check's own short-lived writer key, before each run (root ADR-0476).
+"""Mints the shape ledger check's own short-lived writer key, before each run.
 
 foundation-shape-ledger-check.service runs this as root (ExecStartPre=+) from the control checkout.
 It reads the account token from its runtime-secrets group (cloudflare-deploy, root 0600) itself, so
@@ -11,7 +11,7 @@ the check's account alone; systemd removes the directory when the run ends.
     shape-ledger-writer-key.py [<prefix>]
 
 The cadastral edition readiness unit mints its own the same way for parcel-editions/, where it copies
-the host promotions ledger (root ADR-0490 §5). A prefix is one of PREFIXES, never another: each unit
+the host promotions ledger. A prefix is one of PREFIXES, never another: each unit
 gets a key to its own prefix only.
 
 No long-lived writer key exists anywhere: a host that leaks this file leaks 20 minutes of writes
@@ -28,7 +28,7 @@ import pathlib
 import sys
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-# The one copy of the mint code is the AWS credential vendor's module (root ADR-0623 §2-11).
+# The one copy of the mint code is the AWS credential vendor's module.
 sys.path.insert(0, str(PLATFORM / "infra" / "aws" / "r2-vend"))
 import r2_credentials  # noqa: E402
 

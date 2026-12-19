@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One step of the rollout before the service moves (root ADR-0616 §2-4, A1b): run one one-off task and wait
+# One step of the rollout before the service moves: run one one-off task and wait
 # until it has stopped with every container exited 0 (the bootstrap, or the migrate task whose containers
 # run in order: open, migrate, grants, finalize). Anything else fails this script, so OpenTofu fails the
 # apply before the service moves; the step stays tainted and the next apply runs it again.
@@ -13,7 +13,7 @@
 # Environment (from foundation-database.tf): REGION, CLUSTER, SUBNETS (comma-separated), SECURITY_GROUP (comma-separated),
 # TASK_DEFINITION (family:revision) and WAIT_MINUTES (the contract's database.one_off_wait_minutes). OVERRIDES, when
 # set, is RunTask's overrides JSON: a retired Lakekeeper stack's drop runs its bootstrap definition with the drop SQL
-# (scripts/deploy/aws-stack.py, root ADR-0633).
+# (scripts/deploy/aws-stack.py).
 # AWS_PROFILE is the applier's; the provider's allowed_account_ids has already refused any other account.
 set -euo pipefail
 

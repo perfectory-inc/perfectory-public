@@ -1,4 +1,4 @@
-"""The API platform's edge Worker (root ADR-0655 decision 6; contract api_edge; infra/identity-edge api-edge.tf).
+"""The API platform's edge Worker (contract api_edge; infra/identity-edge api-edge.tf).
 
 The Worker serves the routes the fronted services' OpenAPI documents declare and reaches each service's hostname with
 one Access service token. These tests run the Worker's own tests and keep every fronted service admitting that token.

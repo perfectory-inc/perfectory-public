@@ -1,4 +1,4 @@
-//! The one read policy (root ADR-0102), against loopback servers. No credentials or external
+//! The one read policy, against loopback servers. No credentials or external
 //! endpoints are used.
 
 use std::sync::atomic::{AtomicUsize, Ordering};

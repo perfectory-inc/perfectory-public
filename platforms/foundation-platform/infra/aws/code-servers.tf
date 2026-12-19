@@ -1,4 +1,4 @@
-# Dagster's code locations on AWS (root ADR-0616 §1, §2-2, coordinator 2026-11-26): one ECS service per
+# Dagster's code locations on AWS: one ECS service per
 # location, each a gRPC code server (`dagster code-server start`) from that location's image, the layout of
 # Dagster's own ECS deployment guide. The webserver and the daemon (dagster.tf) reach a location by its name in
 # a private DNS namespace (Cloud Map) and run an image of their own that changes only with Dagster's version
@@ -57,7 +57,7 @@ resource "aws_vpc_security_group_egress_rule" "code_servers" {
 
 # What a code server does with AWS: its sensors publish metadata-only notifications to the alarm topic
 # (orchestration/foundation_dagster/alerts.py), and the sweep deletes a database restored for a lane's run whose expiry passed
-# (restored_database_sweep, root ADR-0664 §7). Nothing else; no run carries this role.
+# (restored_database_sweep). Nothing else; no run carries this role.
 resource "aws_iam_role" "code_server" {
   name                 = "${local.project}-code-server"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -110,8 +110,8 @@ resource "aws_iam_role_policy" "code_server" {
 }
 
 # What ECS needs to start a code server: the Dagster database role's password (its sensors read the instance with it,
-# as the webserver and the daemon do) and the run-now requests reader's (the sensor operator_run_now, root ADR-0282
-# 2026-12-11 addendum), which no other task's execution role injects.
+# as the webserver and the daemon do) and the run-now requests reader's (the sensor operator_run_now), which no other
+# task's execution role injects.
 resource "aws_iam_role" "code_server_execution" {
   name                 = "${local.project}-code-server-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json

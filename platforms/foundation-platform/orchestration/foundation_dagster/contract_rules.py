@@ -1,4 +1,4 @@
-"""Which checks a data contract's machine rules make (root ADR-0609 §2): the one reading of the contract files.
+"""Which checks a data contract's machine rules make: the one reading of the contract files.
 
 Plain Python and YAML, so the three that read the rules share it: the host code location's check declarations
 (contract_checks.py), the quality job that runs them there (scripts/ops/data-quality-check.py), and the AWS code
@@ -10,7 +10,7 @@ location, whose load lanes run them after each materialization of a table of the
 - `contract_region_codes_paired`, when it is a Silver table keyed by `pnu`: no row's PNU is under an abolished
   법정동 code the change table has no pair for;
 - `contract_key_unique`, `contract_rows_by_sido` and `contract_resolution`, its table-level rules (health_rules): the
-  checks every table carries after each load (table_health.py, root ADR-0609 addendum 2026-12-15).
+  checks every table carries after each load (table_health.py).
 """
 
 import functools
@@ -23,7 +23,7 @@ PREFIX = "contract_"
 COLUMNS_PRESENT = PREFIX + "columns_present"
 ALLOWED_VALUES = PREFIX + "allowed_values"
 REGION_CODES_PAIRED = PREFIX + "region_codes_paired"
-# The checks every table carries (root ADR-0609 addendum 2026-12-15; table_health.py): its schema-level rules.
+# The checks every table carries (table_health.py): its schema-level rules.
 KEY_UNIQUE = PREFIX + "key_unique"
 ROWS_BY_SIDO = PREFIX + "rows_by_sido"
 RESOLUTION = PREFIX + "resolution"

@@ -1,7 +1,7 @@
-//! Root ADR-0375 §2: a partial handoff — only the zones of the tiles a change touches, and the list
+//! A partial handoff — only the zones of the tiles a change touches, and the list
 //! of changed ids — patches a unit without anyone reading every row.
 //!
-//! The served snapshot's feature index (ADR-0323 §1) already describes every other feature, so the
+//! The served snapshot's feature index already describes every other feature, so the
 //! new index is the old one with the change list applied: a deleted id leaves it, an upserted id
 //! takes the record its handoff row makes. Every other handed row must match the old index exactly,
 //! so a handoff that drifted from what is served is declined rather than patched. The handoff must

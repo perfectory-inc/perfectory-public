@@ -1,4 +1,4 @@
-# OSV-Scanner 의 허용 목록(root ADR-0414). `cargo xtask ci osv-gate` 가 `--config` 로 모든 lockfile 에 건다.
+# OSV-Scanner 의 허용 목록. `cargo xtask ci osv-gate` 가 `--config` 로 모든 lockfile 에 건다.
 # 여기 없는 권고, 또는 ignoreUntil 이 지난 권고는 게이트를 다시 실패시킨다. 별칭(GHSA·CVE)도 함께 무시된다.
 # 항목을 더할 때는 이유와 다시 볼 날짜(ignoreUntil, 길어야 90일)를 함께 적는다.
 

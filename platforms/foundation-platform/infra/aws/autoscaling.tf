@@ -1,4 +1,4 @@
-# Right-sizing and scaling the standard way (W136, owner approved 2026-12-11; root ADR-0574's 2026-12-11 addendum):
+# Right-sizing and scaling the standard way (owner approved 2026-12-11):
 # Compute Optimizer recommends a service's task size (contract sizing) and ECS Service Auto Scaling sets how many tasks
 # a service runs (contract scaling). Count follows the load, size follows what one copy needs: a service that scales
 # on CPU gets only a memory recommendation from Compute Optimizer (its user guide, Requirements for Amazon ECS

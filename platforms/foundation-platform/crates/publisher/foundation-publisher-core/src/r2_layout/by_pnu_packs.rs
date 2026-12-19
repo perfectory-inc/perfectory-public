@@ -4,7 +4,7 @@
 //! - patch pack  `{root}/{section}/g{generation}/p{patch}/{unit}{suffix}`
 //!
 //! `root` and the sections are the lane's `section_packs` block; the directory grammar, the unit
-//! length (a legal dong, root ADR-0147 §1) and the suffix are `by_pnu_section_packs`. Every
+//! length (a legal dong) and the suffix are `by_pnu_section_packs`. Every
 //! recogniser round-trips through its builder.
 
 use std::collections::BTreeMap;
@@ -88,13 +88,13 @@ pub const PNU_DIGITS: usize = 19;
 ///
 /// The contract's `unit_prefix_length`, which a test holds it to.
 pub const UNIT_DIGITS: usize = 10;
-/// Characters of a place id (a UUID, root ADR-0288 §5).
+/// Characters of a place id (a UUID).
 pub const PLACE_ID_CHARS: usize = 36;
 
-/// The pack key of a panel document (root ADR-0646 §6.3, PR 6).
+/// The pack key of a panel document (PR 6).
 ///
 /// Its place's birth unit, its place id, then the Gold row's key (its PNU, then the lane's suffix
-/// when it has one, root ADR-0204). Every key of a panel pack has one length; a place's documents
+/// when it has one). Every key of a panel pack has one length; a place's documents
 /// sit side by side in key order, and every reader finds a key's unit in the key.
 #[must_use]
 pub fn place_key(unit: &str, place_id: &str, gold_key: &str) -> String {
@@ -142,7 +142,7 @@ pub fn gold_key_of(key: &str) -> &str {
     }
 }
 
-/// What follows the PNU in a key: the lane's suffix (root ADR-0204), or nothing.
+/// What follows the PNU in a key: the lane's suffix, or nothing.
 fn suffix_of(key: &str) -> &str {
     let start = if is_place_key(key) {
         PNU_AT + PNU_DIGITS
@@ -154,9 +154,8 @@ fn suffix_of(key: &str) -> &str {
 
 /// The request path segment that names a pack key after the lane's prefix.
 ///
-/// The PNU alone, or `<pnu>/<suffix>` for a key with a suffix (root ADR-0204). Requests still name
-/// PNUs; the Worker finds the place through the parcel lane's `places` section (root ADR-0646
-/// §6.2).
+/// The PNU alone, or `<pnu>/<suffix>` for a key with a suffix. Requests still name PNUs; the
+/// Worker finds the place through the parcel lane's `places` section.
 pub fn request_path_of(key: &str) -> String {
     match suffix_of(key) {
         "" => pnu_of(key).to_owned(),
@@ -197,7 +196,7 @@ pub fn part_unit(dong: &str, part: u32, parts: u32) -> anyhow::Result<String> {
     Ok(unit)
 }
 
-/// The part counts of one section generation's dongs (root ADR-0163): the dongs cut into more
+/// The part counts of one section generation's dongs: the dongs cut into more
 /// than one part, each with its count. A dong it does not name has one part.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Parts {
@@ -435,7 +434,7 @@ mod tests {
 
     #[test]
     fn a_place_key_is_requested_under_its_pnu_and_parted_by_its_place() {
-        // Root ADR-0646 §6.3: a panel key is the place's birth unit, its id, the PNU, then a
+        // A panel key is the place's birth unit, its id, the PNU, then a
         // lane's suffix; the unit is the place's, not the PNU's.
         let (born, pnu) = ("9999911111", "9999900000100000000");
         let suffix = "00000000-0000-0000-0000-000000000000";

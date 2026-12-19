@@ -5,14 +5,14 @@ import { PnuSchema } from "./building-edge";
 import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.generated";
 
 // A parcel's on-bid public auctions are their own by-PNU document on the parcel edge
-// (`parcel-public-auction` lane, root ADR-0280), apart from the parcel document. The panel shows
-// the source's own words (root ADR-0070/0078): a code is shown by the name the provider sends with
-// it (`*_nm`, root ADR-0340 §8), never translated here; a null name is shown as nothing.
-// The document's shape is the foundation's schema registry's (root ADR-0336): the generated schema
+// (`parcel-public-auction` lane), apart from the parcel document. The panel shows
+// the source's own words: a code is shown by the name the provider sends with
+// it (`*_nm`), never translated here; a null name is shown as nothing.
+// The document's shape is the foundation's schema registry's: the generated schema
 // is its current revision narrowed to what this panel reads, accepting every revision of the major
 // by subject and major alone, so a revision that adds a field changes nothing here. This file only
 // extends it.
-// Each auction round carries its onbid media (root ADR-0298): photos and the appraisal report,
+// Each auction round carries its onbid media: photos and the appraisal report,
 // content-addressed by sha256 on the catalog edge. A round may legitimately carry none, and a
 // revision-1 round has no `photos` at all: both read as [].
 const GeneratedRound = Generated.shape.public_auction.shape.rounds.element;
@@ -32,9 +32,9 @@ export const PublicAuctionDocumentSchema = Generated.extend({
 });
 
 /**
- * The catalog edge serves each onbid media object content-addressed by its sha256 (root ADR-0298),
+ * The catalog edge serves each onbid media object content-addressed by its sha256,
  * off the same host the by-PNU documents come from; a photo's display sizes are made from it at the
- * edge when it is viewed (root ADR-0634). 경매 photos are stored in the same store (root ADR-0384).
+ * edge when it is viewed. 경매 photos are stored in the same store.
  */
 export function parcelMediaStore(): MediaStore {
   return { base: env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL, prefix: "media" };
@@ -50,7 +50,7 @@ export type PublicAuctionItem = NonNullable<PublicAuction["items"]>[number];
 export type PublicAuctionAnnouncement = NonNullable<PublicAuction["announcements"]>[number];
 
 /**
- * A served round with the facts the document carries once for it (root ADR-0340 §7): its item's
+ * A served round with the facts the document carries once for it: its item's
  * detail, bid information, earlier results and maps, and its announcement round. A revision-1 or -2
  * document carries neither block; the round then shows only its own values.
  */

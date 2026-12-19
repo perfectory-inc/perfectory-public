@@ -20,10 +20,9 @@ import {
   type PackReads,
 } from "../src/packs";
 
-// The read path of root ADR-0233: every pack, whatever its size, is read by its head (kept in
-// isolate memory and the colo's edge cache, ADR-0154 2026-12-12 addendum) and then the one document by range; the answer of a PNU lives in the edge cache
-// (ADR-0154); R2 is retried within a deadline. The golden packs are the
-// publisher's (see section-packs.test.ts); PNUs sit in the synthetic 99999 namespace.
+// The read path of root ADR-0233: every pack, whatever its size, is read by its head (kept in isolate memory and the colo's
+// edge cache) and then the one document by range; the answer of a PNU lives in the edge cache; R2 is retried within a
+// deadline. The golden packs are the publisher's (see section-packs.test.ts); PNUs sit in the synthetic 99999 namespace.
 const PNU_A = "9999900000100000000";
 const UNIT = "9999900000";
 const ETAG = "0123456789abcdef0123456789abcdef";
@@ -42,7 +41,7 @@ const PREVIEW_MANIFEST = JSON.stringify({
 });
 
 /// Generation 1 as a manifest without parts names it: these tests count the pack reads, and a
-/// preview's parts index probe (root ADR-0163, section-pack-parts.test.ts) is a read of its own.
+/// preview's parts index probe (section-pack-parts.test.ts) is a read of its own.
 function unpartedPlan(): PackPlan {
   const plan = previewPlan(1, null);
   return { ...plan, sections: plan.sections.map(({ name, generation, patchFloor }) => ({ name, generation, patchFloor })), edgeHeads: true };
@@ -199,8 +198,8 @@ describe("one read rule: head, then the document by range", () => {
     const { bucket, asked, streamed } = strictBucket(objects);
     const resolved = await resolvePacks(reads(bucket), unpartedPlan(), PNU_A);
     expect(resolved.kind).toBe("document");
-    // Per section: the head by one `Range` header read of the pack's first bytes (root ADR-0233),
-    // then the document by one offset range whose entity tag is compared on the answer (ADR-0154).
+    // Per section: the head by one `Range` header read of the pack's first bytes,
+    // then the document by one offset range whose entity tag is compared on the answer.
     const heads = asked.filter((read) => read.range?.header !== undefined);
     expect(heads).toHaveLength(PACKS.sections.length);
     expect(heads.every((read) => read.range?.header === "bytes=0-262143")).toBe(true);
@@ -557,7 +556,7 @@ describe("R2 retries within a deadline", () => {
     expect([...edge.keys()].some((url) => url.includes("/pack-head/"))).toBe(false);
   });
 
-  // Root ADR-0233: gunzip costs the Worker 5.8 ms per decompressed MB and a building document
+  // Gunzip costs the Worker 5.8 ms per decompressed MB and a building document
   // reaches 11.5 MB, so a client that takes no gzip is answered by the edge's conversion.
   it("a client that takes no gzip still gets the stored member from the Worker, never a decoded body", async () => {
     const policy = GATEWAY;
@@ -610,7 +609,7 @@ describe("R2 retries within a deadline", () => {
   });
 });
 
-describe("an isolate's startup runs the request path once (root ADR-0233)", () => {
+describe("an isolate's startup runs the request path once", () => {
   it("every pure step answers at startup as it does for a request", () => {
     expect(warmRequestPath()).toBe(true);
   });

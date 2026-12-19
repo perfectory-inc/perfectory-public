@@ -27,7 +27,7 @@ NOT_AN_AREA_LIST = {
     "tools/xtask/src/main.rs",
     # Service identities that call Foundation, not the area set.
     "platforms/foundation-platform/docs/architecture/traffic-auth-policy-registry.v1.json",
-    # One line per Rust file that reads a file at compile time (root ADR-0556); the paths name
+    # One line per Rust file that reads a file at compile time; the paths name
     # areas because the files live in them, and --write rewrites it from the tree.
     "tools/build-coupling/compile-time-reads.txt",
     # The one JWT verifier file of each area (W123): its paths name areas because the files live in

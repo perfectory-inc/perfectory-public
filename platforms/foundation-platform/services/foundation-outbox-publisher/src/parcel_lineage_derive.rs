@@ -1,17 +1,17 @@
-//! `derive-parcel-lineage`: the scheduled parcel lineage derivation (root ADR-0113 §1, ADR-0148).
+//! `derive-parcel-lineage`: the scheduled parcel lineage derivation.
 //!
 //! the AWS lane's `run-lineage-stewardship` runs it once a day. For each consecutive pair of the parcel
 //! editions the source contract holds it pins the current heads of the inputs once, groups the
 //! sido prefixes, and derives each group `silver.parcel_lineage` does not hold yet: `DuckDB` inside
 //! the publisher reads the pinned inputs and applies the rules
 //! (`foundation_publisher_silver::parcel_lineage_stage`), and the publisher appends the rows in one
-//! Iceberg commit per group (root ADR-0560). It was the Spark jobs `parcel_lineage_scheduled.py`
+//! Iceberg commit per group. It was the Spark jobs `parcel_lineage_scheduled.py`
 //! and `parcel_lineage_to_silver.py`.
 //!
 //! No group starts after the deadline; the next run continues where this one stopped. A vanished
 //! 동 code no official pair carries refuses no group: its lots stay unlinked, and the run names the
-//! codes and counts the lots (`unpaired`, and the `parcel-lineage-unpaired` lines; root ADR-0645
-//! §4(e)). The earliest pair's window opens at the start of the history (rules v3).
+//! codes and counts the lots (`unpaired`, and the `parcel-lineage-unpaired` lines).
+//! The earliest pair's window opens at the start of the history (rules v3).
 
 use std::{
     collections::BTreeSet,
@@ -99,7 +99,7 @@ async fn append_once(
     file: &foundation_publisher_core::lakehouse_data_commit::StagedFile,
     batch: &str,
 ) -> anyhow::Result<bool> {
-    // The re-run guard, read the way every load reads it (root ADR-0069), now: an earlier group of
+    // The re-run guard, read the way every load reads it, now: an earlier group of
     // this run has moved `main` since the run began.
     let already_ingested = run
         .catalog
@@ -132,7 +132,7 @@ async fn append_once(
 /// keeps of it.
 ///
 /// With no method there is nothing to read or link: the run is only marked, with no row, so the
-/// group's readers stop reading the rows an earlier run made (root ADR-0645, 2026-12-09 addendum).
+/// group's readers stop reading the rows an earlier run made.
 async fn derive_one(
     run: &Run<'_>,
     group: &LineageGroup,
@@ -241,7 +241,7 @@ async fn run_pair(
             let rules = rules_version(&reaching);
             entry.insert("rules_version".to_owned(), json!(rules));
             // Official evidence that changed after the group was derived: a withdrawn 동 pair, a
-            // renumber the provider published late (root ADR-0329 §3 and its 2026-11-25 revision), or
+            // renumber the provider published late, or
             // relation lines a new history edition changed.
             let since = superseded_since(&stage, pins, &group.from_sido)?
                 .max(number_changes_since(&stage, pins, &group)?)
@@ -336,7 +336,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         run_shape: &run_shape,
         methods: &methods,
     };
-    // The editions the collector accepted count as the contract's own (root ADR-0635).
+    // The editions the collector accepted count as the contract's own.
     let source = crate::vworld_parcel_edition_collect::source_contract_read().await?;
     let mut pairs = Vec::new();
     for (index, (from, to)) in edition_pairs(&source)?.into_iter().enumerate() {

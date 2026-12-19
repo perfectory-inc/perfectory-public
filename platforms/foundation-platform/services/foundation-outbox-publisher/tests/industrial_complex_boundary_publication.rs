@@ -4,7 +4,7 @@
 //! `serving_postgis.industrial_complex_boundary_publication`, and three of its properties cannot be
 //! asserted anywhere but against a database that has `PostGIS` in it:
 //!
-//!   * the reprojection is `PostGIS`'s (root ADR-0042), so whether EPSG:5186 metres actually became
+//!   * the reprojection is `PostGIS`'s, so whether EPSG:5186 metres actually became
 //!     EPSG:4326 degrees is a question only `PostGIS` can answer;
 //!   * the `complex_id` shape CHECK refuses a locally minted `now_v7()` id, which is a rule written
 //!     in SQL and therefore has to be attacked in SQL;
@@ -12,7 +12,7 @@
 //!     and a view that is *always* empty would pass that assertion without meaning anything — so the
 //!     same test promotes the load through `catalog.promote_vector_tile_runtime_manifest` and
 //!     watches the rows appear;
-//!   * the geometry repair (root ADR-0047) is `PostGIS`'s `ST_MakeValid` and its gates are the
+//!   * the geometry repair is `PostGIS`'s `ST_MakeValid` and its gates are the
 //!     table's own constraints, so both what it produces and what refuses it are questions only
 //!     `PostGIS` can answer. Two of those tests take the gate away and publish again, because a
 //!     refusal proves nothing until the same run without the gate is shown to succeed.
@@ -123,7 +123,7 @@ async fn a_publish_reprojects_into_one_load_and_stays_invisible_until_promotion(
     // The revision belongs to the unit it revises and carries no administrative lineage: an
     // industrial-complex boundary asserts nothing about an administrative boundary. Its provenance
     // is the collected object, and the `catalog.source_record` this fixture also seeded — the one
-    // the release will name — is deliberately not it (root ADR-0046).
+    // the release will name — is deliberately not it.
     let revision = sqlx::query(
         "SELECT unit.unit_key, revision.derived_from_administrative_revision,
                 revision.bronze_object_id, revision.source_record_id
@@ -766,7 +766,7 @@ struct PublishedRow {
 struct Fixture {
     database: DisposableDatabaseUrl,
     root: PathBuf,
-    /// The collected object the publish anchors to (root ADR-0046).
+    /// The collected object the publish anchors to.
     bronze_object_id: Uuid,
     /// The release's own lineage record, which `promote` still writes into
     /// `catalog.vector_tile_release`. Deliberately not what the publish names.

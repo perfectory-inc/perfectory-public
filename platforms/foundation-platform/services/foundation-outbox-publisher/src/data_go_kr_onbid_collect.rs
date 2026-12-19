@@ -1,4 +1,4 @@
-//! 차세대 온비드 public sale from data.go.kr, Bronze collection (root ADR-0280).
+//! 차세대 온비드 public sale from data.go.kr, Bronze collection.
 //!
 //! One run, every hour: the announcement list and the announcement bid-result list for their
 //! opening windows; the full open-item list when the contract's interval has passed since the last
@@ -7,10 +7,10 @@
 //! the request's parameters (never the service key), its HTTP status and the response body as
 //! received. Nothing here interprets a row beyond what the run itself needs (paging, the item keys
 //! that decide which results to ask): the Silver load parses the lines
-//! (`load-data-go-kr-onbid-silver`, root ADR-0559).
+//! (`load-data-go-kr-onbid-silver`).
 //!
 //! data.go.kr counts each API's calls separately per KST day (the gateway's X-RateLimit-Limit). Each
-//! API asks at its own adaptive rate (root ADR-0629: no fixed spacing; a throttling answer, a timeout
+//! API asks at its own adaptive rate (no fixed spacing; a throttling answer, a timeout
 //! or a lost connection cuts the rate, a `Retry-After` holds the API) and uses the provider's whole
 //! quota: the gateway's quota answer (HTTP 429 or code 22), or an answer whose X-RateLimit-Remaining
 //! is 0, stops that API until the next KST day; the run does not fail. Any other answer that is
@@ -68,9 +68,9 @@ pub(crate) enum Api {
     ItemBidResult,
     /// 물건상세 (getRlstDtlInf2): the open item conditions' full detail, incl. photo/attachment URLs.
     ItemDetail,
-    /// 물건상세 입찰정보 (getCltrBidInf2, root ADR-0340 §3): once per open item.
+    /// 물건상세 입찰정보 (getCltrBidInf2): once per open item.
     ItemBidInfo,
-    /// 공고상세 (getPbancDtlInf2, root ADR-0340 §3): once per listed announcement.
+    /// 공고상세 (getPbancDtlInf2): once per listed announcement.
     AnnouncementDetail,
 }
 
@@ -112,11 +112,11 @@ pub(crate) struct Endpoint {
     #[serde(default)]
     pub(crate) max_asks: Option<u32>,
     /// item_detail: the list-row fields whose digest says the condition changed and its detail is
-    /// owed again (root ADR-0330 §2).
+    /// owed again.
     #[serde(default)]
     pub(crate) refresh_on_list_fields: Vec<String>,
     /// item_detail: the list-row field holding the round's bid end (KST `yyyyMMddHHmm[ss]`), the
-    /// order details are owed in (root ADR-0330 §2).
+    /// order details are owed in.
     #[serde(default)]
     pub(crate) bid_end_field: Option<String>,
     pub(crate) every_hours: i64,
@@ -194,12 +194,12 @@ pub(crate) struct Budget {
     pub(crate) kst_date: Option<NaiveDate>,
     pub(crate) calls: BTreeMap<String, u32>,
     /// APIs parked for this KST day: the gateway's quota answer (code 22 or a 429 saying the quota is spent).
-    /// Any other HTTP 429 is waited out ([`call_gateway`], root ADR-0629, addendum 2026-12-04 e). The field was
+    /// Any other HTTP 429 is waited out ([`call_gateway`]). The field was
     /// `quota_refused`, which also held such 429s under the day's rule (2026-12-03); a state that still has it
     /// loads without them.
     #[serde(default)]
     pub(crate) quota_answered: BTreeSet<String>,
-    /// 물건상세 media downloads attempted on this KST day (ADR-0296 §2), bounded by the contract's
+    /// 물건상세 media downloads attempted on this KST day, bounded by the contract's
     /// `media.daily_download_limit`.
     #[serde(default)]
     pub(crate) media_downloads: u32,
@@ -209,7 +209,7 @@ pub(crate) struct Budget {
 pub(crate) struct State {
     #[serde(default)]
     pub(crate) budget: Budget,
-    /// Each API's limit, learned for the next run (root ADR-0629, addendum 2026-12-05 g). The field was
+    /// Each API's limit, learned for the next run. The field was
     /// `pace`, the key's one rate; a state that still has it loads without it.
     #[serde(default)]
     pub(crate) paces: BTreeMap<String, LearnedRate>,
@@ -224,38 +224,38 @@ pub(crate) struct State {
     /// Closed conditions the provider still had no result for after `max_asks`.
     #[serde(default)]
     pub(crate) results_given_up: u64,
-    /// What the last complete item pass said about each open condition (root ADR-0330 §2).
+    /// What the last complete item pass said about each open condition.
     #[serde(default, with = "keyed")]
     pub(crate) listed: BTreeMap<ItemKey, Listed>,
-    /// Root ADR-0330's per-round marks, read only to be folded into `items` (root ADR-0339 §1) and
+    /// Root ADR-0330's per-round marks, read only to be folded into `items` and
     /// then empty. (The earlier `detailed` set is not read at all.)
     #[serde(default, with = "keyed", skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) details: BTreeMap<ItemKey, DetailMark>,
-    /// Open items (`cltrMngNo`) whose 물건상세 was fetched AND whose media all landed (root ADR-0330
-    /// §1, per item by root ADR-0339 §1): the media belong to the item, so one detail serves every
-    /// round of it. Pruned each run to the still-listed items.
+    /// Open items (`cltrMngNo`) whose 물건상세 was fetched AND whose media all landed (per item by
+    /// root ADR-0339 §1): the media belong to the item, so one detail serves every round of it.
+    /// Pruned each run to the still-listed items.
     #[serde(default)]
     pub(crate) items: BTreeMap<String, ItemMark>,
     /// Open items not yet complete whose photos all landed (only appraisals owed), with the list
-    /// digests they were fetched at: asked after every item still owed photos (root ADR-0339
-    /// footnote 2026-10-29). Pruned like `items`.
+    /// digests they were fetched at: asked after every item still owed photos. Pruned like
+    /// `items`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) photos_landed: BTreeMap<String, ItemMark>,
-    /// Items that left the list before their 물건상세 landed → asks so far (root ADR-0542,
-    /// `closed.rs`). Not pruned by the list: that is what they left.
+    /// Items that left the list before their 물건상세 landed → asks so far
+    /// (`closed.rs`). Not pruned by the list: that is what they left.
     #[serde(default, with = "keyed", skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) closed_owed: BTreeMap<ItemKey, u32>,
-    /// Open items whose 물건상세 입찰정보 was received (root ADR-0340 §3): the same unit and the same
+    /// Open items whose 물건상세 입찰정보 was received: the same unit and the same
     /// "changed" rule as `items`, without media. Pruned each run to the still-listed items.
     #[serde(default)]
     pub(crate) bid_infos: BTreeMap<String, ItemMark>,
     /// Announcements (`pbancMngNo`) whose 공고상세 was received and whose attachments all landed, with
-    /// the digest of the announcement-list row they were fetched at (root ADR-0340 §3). Pruned to the
+    /// the digest of the announcement-list row they were fetched at. Pruned to the
     /// announcements a complete announcement list still holds.
     #[serde(default)]
     pub(crate) announcements: BTreeMap<String, String>,
     /// Media URL → its stored blob, for the open items only: a URL already stored is not
-    /// downloaded again (root ADR-0330 §3).
+    /// downloaded again.
     #[serde(default)]
     pub(crate) media: BTreeMap<String, MediaRef>,
 }
@@ -278,7 +278,7 @@ pub(crate) struct DetailMark {
     pub(crate) photos: u32,
 }
 
-/// An item whose detail and media are complete (root ADR-0339 §1).
+/// An item whose detail and media are complete.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ItemMark {
     /// The list digests its rounds showed when it was fetched; empty when fetched before the item
@@ -286,11 +286,11 @@ pub(crate) struct ItemMark {
     pub(crate) seen: BTreeSet<String>,
     /// Photos stored for it.
     pub(crate) photos: u32,
-    /// Of those, the photos whose original is stored too (root ADR-0486); 0 in a mark written before.
+    /// Of those, the photos whose original is stored too; 0 in a mark written before.
     #[serde(default)]
     pub(crate) originals: u32,
     /// The media fields its detail was mirrored under (`coverage::MEDIA_FIELDS`); an item completed
-    /// under fewer is fetched once more, without re-downloading what is stored (root ADR-0340 §4).
+    /// under fewer is fetched once more, without re-downloading what is stored.
     #[serde(default)]
     pub(crate) media_fields: u32,
 }
@@ -304,7 +304,7 @@ pub(crate) struct MediaRef {
     pub(crate) size_bytes: u64,
     /// The item it was seen for, so the memo is pruned with the open items.
     pub(crate) cltr_mng_no: String,
-    /// The received file this one is the display master of (root ADR-0503); absent before it.
+    /// The received file this one is the display master of; absent before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source: Option<crate::media_store::SourceMedia>,
 }
@@ -468,7 +468,7 @@ fn is_quota_answer(status: u16, body: &str) -> bool {
         || (status == 429 && body.to_ascii_lowercase().contains("quota exceeded"))
 }
 
-/// Whether an answer asks us to slow down rather than being read (root ADR-0629): code 23 or 05,
+/// Whether an answer asks us to slow down rather than being read: code 23 or 05,
 /// HTTP 503 or 504, or any HTTP 429 that is not the day's quota answer (a window of the rate-limit
 /// fields spent says slow down, never stop for the day). The daily quota answer is not one: it stops
 /// the API until the next KST day ([`Answer::QuotaRefused`]).
@@ -488,7 +488,7 @@ pub(crate) fn gateway_throttle(status: u16, body: &str) -> Option<SlowDown> {
 
 /// Reads a response, refusing anything that is neither rows, an empty answer nor the quota answer.
 ///
-/// The data.go.kr 표준데이터 `OpenAPI` (the file-data collector, ADR-0401) answers the same header and
+/// The data.go.kr 표준데이터 `OpenAPI` (the file-data collector) answers the same header and
 /// body under a `response` wrapper, with `body.items` the array itself.
 pub(crate) fn read_answer(codes: &ResultCodes, status: u16, body: &str) -> anyhow::Result<Answer> {
     if is_quota_answer(status, body) {
@@ -570,7 +570,7 @@ pub(crate) fn item_key(item: &JsonValue) -> anyhow::Result<ItemKey> {
 }
 
 /// Item conditions open in the previous complete pass and absent from this one: their bidding
-/// ended. Added to the owed results once each (and to the closed items, root ADR-0542).
+/// ended. Added to the owed results once each (and to the closed items).
 pub(crate) fn close_vanished(
     state: &mut State,
     current: BTreeSet<ItemKey>,
@@ -622,7 +622,7 @@ struct Config {
     state_dir: PathBuf,
     /// The node-exporter textfile directory for the coverage series; none, none written.
     metrics_dir: Option<PathBuf>,
-    /// A JSON list of item keys to owe as closed items (root ADR-0542 §3); none, none seeded.
+    /// A JSON list of item keys to owe as closed items; none, none seeded.
     closed_owed_seed: Option<PathBuf>,
 }
 
@@ -657,14 +657,14 @@ impl Config {
     }
 }
 
-/// Sends requests at each API's adaptive rate within its provider quota (root ADR-0629) and keeps
+/// Sends requests at each API's adaptive rate within its provider quota and keeps
 /// every response as a Bronze line.
 pub(crate) struct Fetcher<'a> {
     contract: &'a SourceContract,
     http: reqwest::Client,
     base_uri: String,
     service_key: String,
-    /// One rate per API of the key (root ADR-0629, addendum 2026-12-05 g).
+    /// One rate per API of the key.
     pub(crate) rates: ApiRates,
     pub(crate) lines: BTreeMap<Api, Vec<String>>,
 }
@@ -672,13 +672,13 @@ pub(crate) struct Fetcher<'a> {
 /// What one request came to.
 pub(crate) enum Sent {
     Answer(Answer),
-    /// The API's provider quota is spent for the day, or the API is unreachable this run (root
-    /// ADR-0629, addendum 2026-12-02): nothing more is asked of it this run.
+    /// The API's provider quota is spent for the day, or the API is unreachable this run:
+    /// nothing more is asked of it this run.
     OverBudget,
 }
 
-/// A transport failure as one attempt's outcome: a timeout or a lost connection slows the API down
-/// (root ADR-0629); anything else ends the request. The URL holds the key, so it is never printed.
+/// A transport failure as one attempt's outcome: a timeout or a lost connection slows the API
+/// down; anything else ends the request. The URL holds the key, so it is never printed.
 fn transport_failure(label: &str, error: reqwest::Error) -> AttemptError {
     let slow_down = slow_down_of_transport(&error);
     let message = format!("{label} request failed: {}", error.without_url());
@@ -692,7 +692,7 @@ fn transport_failure(label: &str, error: reqwest::Error) -> AttemptError {
     }
 }
 
-/// What one data.go.kr call came to (root ADR-0629).
+/// What one data.go.kr call came to.
 pub(crate) struct GatewayCall {
     /// Requests sent, every retry counted: what the provider's quota counts.
     pub(crate) attempts: u32,
@@ -703,9 +703,8 @@ pub(crate) struct GatewayCall {
     pub(crate) unreachable: bool,
 }
 
-/// One data.go.kr call at its API's adaptive rate, the one way every data.go.kr collector asks
-/// (root ADR-0629): the attempts wait for the API's send token, the gateway's volume answers
-/// ([`gateway_throttle`]), a timeout or a lost connection cut the rate and are asked again until the
+/// One data.go.kr call at its API's adaptive rate, the one way every data.go.kr collector asks: the attempts wait for the API's send
+/// token, the gateway's volume answers ([`gateway_throttle`]), a timeout or a lost connection cut the rate and are asked again until the
 /// API is unreachable for the run, and the provider's rate-limit fields are recorded. `query` carries the service key; no error prints it.
 pub(crate) async fn call_gateway(
     http: &reqwest::Client,
@@ -755,7 +754,7 @@ pub(crate) async fn call_gateway(
     };
     let mut answer = execute_paced(&ctx, rate, &attempt).await;
     // A 429 that is not the quota's answer is the API's per-second limit, shared with whoever else asks with the
-    // key (root ADR-0629, addendum 2026-12-04 e): wait it out on the backoff, however long, and ask again. Only
+    // key: wait it out on the backoff, however long, and ask again. Only
     // the platform's run ceiling bounds it (dagster.yaml run_monitoring).
     for wait in 1_u32.. {
         if answer.is_ok() || rate.unreachable() || last_status.load(Ordering::Relaxed) != 429 {
@@ -796,7 +795,7 @@ impl<'a> Fetcher<'a> {
         })
     }
 
-    /// Each asked API's rate evidence for the run (root ADR-0629).
+    /// Each asked API's rate evidence for the run.
     pub(crate) fn rate_evidence(&self) -> Vec<RateEvidence> {
         self.rates.evidence()
     }
@@ -897,7 +896,7 @@ pub(crate) struct RunReport {
     pub(crate) results_received: usize,
     pub(crate) results_not_yet: usize,
     pub(crate) results_owed: usize,
-    /// 물건상세 responses received this run, one per item (root ADR-0339; 00 or 03).
+    /// 물건상세 responses received this run, one per item (00 or 03).
     pub(crate) details_received: usize,
     /// Open items still owed a 물건상세 after this run (budget or an isolated error stopped it).
     pub(crate) details_owed: usize,
@@ -907,7 +906,7 @@ pub(crate) struct RunReport {
     pub(crate) details_refreshed: usize,
     /// Of the details received, those whose media all landed (marked complete after the media step).
     pub(crate) details_completed: usize,
-    /// 물건상세 입찰정보 answers received, errored (isolated) and still owed (root ADR-0340 §3).
+    /// 물건상세 입찰정보 answers received, errored (isolated) and still owed.
     pub(crate) bid_infos_received: usize,
     pub(crate) bid_infos_errored: usize,
     pub(crate) bid_infos_owed: usize,
@@ -923,7 +922,7 @@ pub(crate) struct RunReport {
     /// The announcement details received: (pbancMngNo, row digest, line), for the media step.
     #[serde(skip)]
     pub(crate) announcements_fetched: Vec<(String, String, usize)>,
-    /// The closed items' share of the run (root ADR-0542).
+    /// The closed items' share of the run.
     pub(crate) closed: closed::ClosedReport,
 }
 
@@ -938,7 +937,7 @@ pub(crate) async fn collect(
     let mut report = RunReport::default();
     let codes = contract.property_codes();
     // The announcements this run's announcement list held (pbancMngNo → row digest), for the
-    // 공고상세 step; `None` when the list stopped before its end (root ADR-0340 §3).
+    // 공고상세 step; `None` when the list stopped before its end.
     let mut announcements: Option<BTreeMap<String, String>> = Some(BTreeMap::new());
 
     for api in [Api::AnnouncementList, Api::AnnouncementBidResultList] {
@@ -1074,13 +1073,13 @@ pub(crate) async fn collect(
     state.pending_results = kept;
     report.results_owed = state.pending_results.len();
 
-    // 물건상세 (getRlstDtlInf2, ADR-0296 §1 / ADR-0297): the full detail of each open ITEM owed one
-    // (never complete, or a round shows a list digest it was not complete at), asked once through its
-    // earliest-closing round, in the order of root ADR-0330 §2 (per item: root ADR-0339 §1), within the
-    // item-detail daily budget. The response's media is mirrored by `run` after this; an item is
-    // marked complete only once its media all landed (`settle_details`). A detail failure is isolated
-    // — counted and the loop stops, but the run still succeeds — so a detail problem (a wrong path, a
-    // provider hiccup) never breaks item-list or result collection.
+    // 물건상세 (getRlstDtlInf2): the full detail of each open ITEM owed one (never complete, or a round
+    // shows a list digest it was not complete at), asked once through its earliest-closing round, in
+    // the order of root ADR-0330 §2 (per item: root ADR-0339 §1), within the item-detail daily budget.
+    // The response's media is mirrored by `run` after this; an item is marked complete only once its
+    // media all landed (`settle_details`). A detail failure is isolated — counted and the loop stops,
+    // but the run still succeeds — so a detail problem (a wrong path, a provider hiccup) never breaks
+    // item-list or result collection.
     if let Some(open) = state.open_items.clone() {
         state.details.retain(|key, _| open.contains(key));
         let listed_items = open
@@ -1164,7 +1163,7 @@ pub(crate) async fn collect(
 }
 
 /// Where one run's wall time went, in seconds (root ADR-0629 run evidence): the API calls, the two
-/// media steps (downloads only, root ADR-0634) and the Bronze commits.
+/// media steps (downloads only) and the Bronze commits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct Phases {
     pub(crate) api_calls_seconds: f64,
@@ -1202,7 +1201,7 @@ pub async fn run() -> anyhow::Result<()> {
         .with_context(|| format!("failed to create {}", config.state_dir.display()))?;
     let state_path = config.state_dir.join("state.json");
     let mut state = State::load(&state_path)?;
-    // Root ADR-0542 §3: the closed items from before the collector kept them, once.
+    // The closed items from before the collector kept them, once.
     let seeded = closed::load_seed(&mut state, config.closed_owed_seed.as_deref())?;
     let mut fetcher = Fetcher::new(&contract, &config.base_uri, &config.service_key)?;
     fetcher.rates = ApiRates::resume(state.paces.clone());
@@ -1253,7 +1252,7 @@ pub async fn run() -> anyhow::Result<()> {
         };
         // ADR-0296 §2 / ADR-0297: mirror this run's 물건상세 photos & appraisal attachments to the
         // shared content-addressed store, using the just-fetched (fresh, not-yet-expired) URLs, and
-        // rewrite the detail lines to point at each stored blob by hash (root ADR-0290 §7) so the
+        // rewrite the detail lines to point at each stored blob by hash so the
         // detail Bronze object persisted below carries the sha256 refs the Silver photo loader reads.
         // Done BEFORE persist so those refs land in Bronze. The whole step is isolated — a client-build
         // or download failure is logged, leaves the detail lines unchanged, and never fails the run.
@@ -1312,7 +1311,7 @@ pub async fn run() -> anyhow::Result<()> {
         }
         phases.item_media_seconds = item_media_started.elapsed().as_secs_f64();
         let announcement_media_started = std::time::Instant::now();
-        // 공고상세 attachments (root ADR-0340 §4): the same store and rules, within what is left of
+        // 공고상세 attachments: the same store and rules, within what is left of
         // this run's caps and time budget; an announcement is complete once its attachments landed.
         if let (Some(lines), Ok(http)) =
             (fetcher.lines.get(&Api::AnnouncementDetail).cloned(), &http)
@@ -1434,11 +1433,13 @@ pub async fn run() -> anyhow::Result<()> {
         day,
         written,
     ) {
-        return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
-            "every Onbid API of this run is parked until {} (quota spent); nothing landed (root ADR-0629)",
-            quota_reset(now).to_rfc3339()
-        ))
-        .into());
+        return Err(
+            foundation_publisher_core::provider_outcome::Stopped(format!(
+                "every Onbid API of this run is parked until {} (quota spent); nothing landed",
+                quota_reset(now).to_rfc3339()
+            ))
+            .into(),
+        );
     }
     foundation_publisher_core::pipes::outcome_warned(
         if written { "changed" } else { "unchanged" },

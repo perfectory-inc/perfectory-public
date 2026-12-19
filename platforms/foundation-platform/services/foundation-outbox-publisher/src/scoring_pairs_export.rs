@@ -1,5 +1,5 @@
 //! `export-scoring-pairs`: what the masked-lot models are trained on, for the 시도 `SIDO` lists (two
-//! digits each, comma separated, root ADR-0662 §5),
+//! digits each, comma separated),
 //! as Parquet files in `OUTPUT`: `pairs.parquet` (every masked deal and candidate the scoring compares,
 //! `real_transaction_placement_stage::pairs_sql`, both sides' columns), `masked.parquet` (the masked
 //! deals), the registers the training's truths read (`titles.parquet`, `sub_parcels.parquet`), and
@@ -14,8 +14,8 @@
 //! The pairs are the build's own: the 실거래 versions stage loads the code tables, the placement reads
 //! the registers by the same loaders, and the candidates come from the same SQL, so a model is trained
 //! on the candidates it scores and no candidate SQL lives in the training. Read through the run's
-//! catalog client at each input's head, the versioned ones through their current tables (root
-//! ADR-0656 §7). It commits nothing; the training (Splink, Python) reads `OUTPUT`.
+//! catalog client at each input's head, the versioned ones through their current tables. It commits
+//! nothing; the training (Splink, Python) reads `OUTPUT`.
 
 use std::{collections::BTreeMap, path::PathBuf};
 

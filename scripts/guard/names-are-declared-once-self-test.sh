@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves names-are-declared-once.sh (root ADR-0626 §7 G4) passes declared, renamed, companion, prefix,
+# Proves names-are-declared-once.sh passes declared, renamed, companion, prefix,
 # marked, test and migration literals, and refuses an undeclared table name in production code.
 set -euo pipefail
 . "$(dirname "$0")/lib/fixture-repo.sh"
@@ -63,7 +63,7 @@ expect pass "silver.data.json"
 expect fail "silver.undeclared_table"
 expect fail "reference.undeclared_code"
 expect fail "gold.synthetic_lane__history"
-# A name built from the pre-switch suffix is refused; the one marked home of it passes (root ADR-0626 rule 7).
+# A name built from the pre-switch suffix is refused; the one marked home of it passes.
 repo="$test_root/suffix"
 build "$repo" "gold.synthetic_lane"
 printf 'fn versions(name: &str) -> String {

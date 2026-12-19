@@ -1,7 +1,7 @@
 //! `LakehouseComplexId` — Foundation Platform 이 발행한 산업단지 식별자 (`UUIDv5`).
 //!
 //! 산업단지 id 는 하나예요: 공식 단지코드에서 유도한 `UUIDv5` 로, Catalog `id`·`complex` 벡터 타일의
-//! feature id·Gold 산출물 키가 모두 이 값이에요(root ADR-0250). 예전에 Catalog 가 `Uuid::now_v7()`
+//! feature id·Gold 산출물 키가 모두 이 값이에요. 예전에 Catalog 가 `Uuid::now_v7()`
 //! 로 찍던 id 는 은퇴했고 Foundation 은 더 이상 그 값으로 답하지 않아요.
 //!
 //! 이 타입은 형식이 틀린 값(옛 v7 포함)을 **입구에서** 400 으로 거부해요 — 조회가 조용히 404 로

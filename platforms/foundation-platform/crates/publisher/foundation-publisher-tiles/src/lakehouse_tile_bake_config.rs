@@ -1,4 +1,4 @@
-//! Where a lakehouse bake's settings come from: every name is a setting clap reads (root ADR-0410 R1).
+//! Where a lakehouse bake's settings come from: every name is a setting clap reads.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -45,7 +45,7 @@ impl Config {
     }
 
     /// The settings every bake reads, with the handoff it reads and the idempotency keys of its
-    /// build and promotion given (root ADR-0618 §2: a tile asset's step names them from its own
+    /// build and promotion given (a tile asset's step names them from its own
     /// inputs).
     pub(super) fn from_env_parts(
         (served_handoff, served_summary): (PathBuf, PathBuf),

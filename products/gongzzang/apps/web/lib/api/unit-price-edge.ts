@@ -3,13 +3,12 @@ import { env } from "@/lib/env";
 import { type OfficialPriceHistory, OfficialPriceHistorySchema, PnuSchema } from "./building-edge";
 import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 
-// A unit's official price history is its own by-PNU document, apart from the building document
-// (root ADR-0190): a monthly price vintage never rebuilds the buildings. The two join here by
-// unit id. A document is one building of one PNU (root ADR-0204: a large complex's PNU outgrew
-// the edge's whole-read bound), keyed by the building's id, or the nil UUID for the units no
-// building holds.
-// The document's shape is the schema registry's (root ADR-0336), narrowed to what the panel reads;
-// this file only tightens the PNU and the price history to the building document's.
+// A unit's official price history is its own by-PNU document, apart from the building
+// document: a monthly price vintage never rebuilds the buildings. The two join here by unit
+// id. A document is one building of one PNU (a large complex's PNU outgrew the edge's
+// whole-read bound), keyed by the building's id, or the nil UUID for the units no building
+// holds. The document's shape is the schema registry's, narrowed to what the panel reads; this
+// file only tightens the PNU and the price history to the building document's.
 export const UnitPriceDocumentSchema = Generated.extend({
   pnu: PnuSchema,
   units: z.array(

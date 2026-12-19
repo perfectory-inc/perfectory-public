@@ -19,36 +19,36 @@
   "snapshot_expiry": {
     "retain_days": 30,
     "retain_last": 1,
-    "retain_reason": "Thirty days of rollback (the daily tier), decided by the owner on 2026-10-14 (root ADR-0237); it was seven. Iceberg keeps every superseded data file alive for as long as a snapshot references it, so the window is paid for in R2 bytes — measured before the change from each table's snapshot summaries. `retain_last` guarantees the table never loses its current state even if every snapshot is older than the window.",
+    "retain_reason": "Thirty days of rollback (the daily tier), decided by the owner on 2026-10-14; it was seven. Iceberg keeps every superseded data file alive for as long as a snapshot references it, so the window is paid for in R2 bytes — measured before the change from each table's snapshot summaries. `retain_last` guarantees the table never loses its current state even if every snapshot is older than the window.",
     "month_end_tag": {
       "name_format": "monthly-%Y-%m",
       "keep_months": 12,
-      "reason": "Grandfather-father-son, decided by the owner on 2026-10-14 (root ADR-0237): the snapshot `main` pointed at when each month ended (UTC) is tagged and kept for the 12 months after. The maintenance job creates the tag before it expires anything and drops a month-end tag once the month it names is more than `keep_months` months back. Counted by the month the tag names, not by the snapshot's commit time, which is what Iceberg's `RETAIN` would count. No snapshot id is ever listed by hand; an existing tag is never moved."
+      "reason": "Grandfather-father-son, decided by the owner on 2026-10-14: the snapshot `main` pointed at when each month ended (UTC) is tagged and kept for the 12 months after. The maintenance job creates the tag before it expires anything and drops a month-end tag once the month it names is more than `keep_months` months back. Counted by the month the tag names, not by the snapshot's commit time, which is what Iceberg's `RETAIN` would count. No snapshot id is ever listed by hand; an existing tag is never moved."
     },
     "year_end_tag": {
       "name_format": "yearly-%Y",
       "reason": "December's month-end snapshot is also tagged as the year end and kept forever: the tag has no `max-ref-age-ms`, so `expire_snapshots` never removes it, and the monthly window never reads its name as a month."
     },
     "reader_pins": {
-      "reason": "Root ADR-0338: whatever reads a snapshot older than the window pins it with an Iceberg tag of its own, made where the data it depends on is committed, released by its own rule; everything else gets the 30 days. Netflix and Iceberg's own documentation keep long-lived references the same way (tags, `max-ref-age-ms`). Expiry never removes a tagged snapshot. A tag marked `walks_main_back_to_it` also keeps every `main` snapshot from the head back to it, because its reader walks that chain; a table listed under `required_on` expires nothing until it carries the tag. The readers are the code: every read of a snapshot by id takes a lakehouse_infrastructure::SnapshotPin, which says what keeps it (the run's head, one of these tags, or nothing and what happens once it is gone), and a tag a pin names is checked against these keys while compiling (reader_tag!, SSOT program item 11).",
+      "reason": "whatever reads a snapshot older than the window pins it with an Iceberg tag of its own, made where the data it depends on is committed, released by its own rule; everything else gets the 30 days. Netflix and Iceberg's own documentation keep long-lived references the same way (tags, `max-ref-age-ms`). Expiry never removes a tagged snapshot. A tag marked `walks_main_back_to_it` also keeps every `main` snapshot from the head back to it, because its reader walks that chain; a table listed under `required_on` expires nothing until it carries the tag. The readers are the code: every read of a snapshot by id takes a lakehouse_infrastructure::SnapshotPin, which says what keeps it (the run's head, one of these tags, or nothing and what happens once it is gone), and a tag a pin names is checked against these keys while compiling (reader_tag!, SSOT program item 11).",
       "tags": {
         "served-": {
           "prefix": true,
           "made_by": "crates/publisher/foundation-publisher-by-pnu/src/by_pnu_serving_pins.rs pin (every by-PNU publish, before its manifest is written)",
           "released_by": "release_older, once a newer publish of the lane is live",
-          "reader": "by_pnu_panel_delta.py: the change set from the snapshot the served manifest reflects (root ADR-0146 §2)"
+          "reader": "by_pnu_panel_delta.py: the change set from the snapshot the served manifest reflects"
         },
         "baking-": {
           "prefix": true,
           "made_by": "by_pnu_serving_pins.rs pin_bake (every export shard, before it reads the snapshot the bake pinned)",
           "released_by": "release_behind_live, at the lane's next publish: the generation is then served (and its snapshot holds a served- tag) or abandoned",
-          "reader": "the by-PNU exports finishing a generation at its pinned Gold snapshot (root ADR-0310)"
+          "reader": "the by-PNU exports finishing a generation at its pinned Gold snapshot"
         },
         "foundation-gold-input-": {
           "prefix": true,
           "made_by": "gold_incremental.retain_input_snapshots, after each Gold producer commit, on every Silver input",
           "released_by": "moved to the new pin by the Gold table's next successful commit; the snapshot it left then has the 30-day window as its grace",
-          "reader": "gold_incremental: the next incremental rebuild reads its inputs at the pins the current Gold was built from (root ADR-0180)"
+          "reader": "gold_incremental: the next incremental rebuild reads its inputs at the pins the current Gold was built from"
         },
         "foundation-gold-build": {
           "walks_main_back_to_it": true,
@@ -64,7 +64,7 @@
     "deadline_minutes": 140,
     "skip": ["orphan_cleanup"],
     "spark": {"master": "local[8,8]", "driver_memory": "16g"},
-    "reason": "The scheduled job (`lakehouse_maintenance` in orchestration/jobs.v1.json) runs compaction and expiry on every lakehouse contract table, the least recently maintained first. It starts no table after `deadline_minutes`, which stays under the unit's TimeoutStartSec (160m) and Airflow's 165 so a table in flight can finish; a table it does not reach is first at the next run. Orphan cleanup lists a table's whole location and has not been run against R2 from the server; it stays an operator's step until it has. The Spark size is the batch load's (16g driver under the compose `spark` service's 20g cap); the master carries task retries, `local[8,8]`, as every lakehouse job's does (root ADR-0102): plain local[N] ignores spark.task.maxFailures and one R2 connection reset aborted silver.parcel_boundary on 2026-10-15."
+    "reason": "The scheduled job (`lakehouse_maintenance` in orchestration/jobs.v1.json) runs compaction and expiry on every lakehouse contract table, the least recently maintained first. It starts no table after `deadline_minutes`, which stays under the unit's TimeoutStartSec (160m) and Airflow's 165 so a table in flight can finish; a table it does not reach is first at the next run. Orphan cleanup lists a table's whole location and has not been run against R2 from the server; it stays an operator's step until it has. The Spark size is the batch load's (16g driver under the compose `spark` service's 20g cap); the master carries task retries, `local[8,8]`, as every lakehouse job's does: plain local[N] ignores spark.task.maxFailures and one R2 connection reset aborted silver.parcel_boundary on 2026-10-15."
   },
   "tables": {},
   "aws": {
@@ -78,7 +78,7 @@
       "history.expire.min-snapshots-to-keep": "1",
       "write.target-file-size-bytes": "536870912"
     },
-    "reason": "Root ADR-0632: the Lakekeeper catalog's tables are maintained by Iceberg's own procedures (1.12 for Spark 3.5, iceberg_version: the release T11b measured on Lakekeeper, 2026-11-27; the host's Spark keeps lakehouse-engine.contract.json's) in the stock Spark image (orchestration/deploy/Dockerfile.maintenance), which the AWS code location's maintenance assets start as one ECS task per run through Dagster Pipes (aws-platform.contract.json maintenance), one asset per table, started by Dagster's on_cron at `beat`: once the table changed since it, the day's quiet hour the host's maintenance kept. `steps` is the order above with the manifests rewritten after compaction (a commit per load pass leaves a manifest each, root ADR-0631) and the month-end tag made before expiry. The values of each step are this contract's (compaction, snapshot_expiry, orphan_cleanup, tables.<t>.skip). Retention and the target file size are the table properties `table_properties`, which the catalog's reconciler writes on every declared table (root ADR-0624 §2): snapshot_expiry.retain_days in milliseconds, snapshot_expiry.retain_last and compaction.target_file_bytes, held equal to them by orchestration/tests/test_aws_maintenance.py, so expire_snapshots runs with no age of its own and refuses a table that does not hold them. `run` is the Spark task's size, 2 vCPU and 8 GB on Fargate ARM: T11b's runner was 1 vCPU and 4 GB on a smoke table; the driver gets 5 GB of the 8, the rest the JVM's own and the OS. Measure the first runs and size it here."
+    "reason": "the Lakekeeper catalog's tables are maintained by Iceberg's own procedures (1.12 for Spark 3.5, iceberg_version: the release T11b measured on Lakekeeper, 2026-11-27; the host's Spark keeps lakehouse-engine.contract.json's) in the stock Spark image (orchestration/deploy/Dockerfile.maintenance), which the AWS code location's maintenance assets start as one ECS task per run through Dagster Pipes (aws-platform.contract.json maintenance), one asset per table, started by Dagster's on_cron at `beat`: once the table changed since it, the day's quiet hour the host's maintenance kept. `steps` is the order above with the manifests rewritten after compaction (a commit per load pass leaves a manifest each) and the month-end tag made before expiry. The values of each step are this contract's (compaction, snapshot_expiry, orphan_cleanup, tables.<t>.skip). Retention and the target file size are the table properties `table_properties`, which the catalog's reconciler writes on every declared table: snapshot_expiry.retain_days in milliseconds, snapshot_expiry.retain_last and compaction.target_file_bytes, held equal to them by orchestration/tests/test_aws_maintenance.py, so expire_snapshots runs with no age of its own and refuses a table that does not hold them. `run` is the Spark task's size, 2 vCPU and 8 GB on Fargate ARM: T11b's runner was 1 vCPU and 4 GB on a smoke table; the driver gets 5 GB of the 8, the rest the JVM's own and the OS. Measure the first runs and size it here."
   },
   "current_table_first_fill": {
     "max_history_rows": 50000000,

@@ -1,5 +1,5 @@
-//! Linking a source's account to a staff member from already verified actor context
-//! (root ADR-0569).
+//! Linking a source's account to a staff member from already verified actor
+//! context.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};

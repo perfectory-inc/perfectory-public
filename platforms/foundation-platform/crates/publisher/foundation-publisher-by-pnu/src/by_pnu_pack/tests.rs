@@ -7,7 +7,7 @@ const PNU_C: &str = "9999900000200000000";
 const PLACE_ONE: &str = "99999999-9999-5999-9999-000000000001";
 const PLACE_TWO: &str = "99999999-9999-5999-9999-000000000002";
 
-/// A panel key of the dong (root ADR-0646 §6.3): the unit, a place, then a PNU.
+/// A panel key of the dong: the unit, a place, then a PNU.
 fn placed(place: &str, pnu: &str) -> String {
     crate::r2_layout::by_pnu_packs::place_key(UNIT, place, pnu)
 }
@@ -41,7 +41,7 @@ pub fn assert_golden(name: &str, bytes: &[u8]) -> anyhow::Result<()> {
         };
         anyhow::bail!(
             "{} drifted from what the writer writes now (written to {}): the pack format or the \
-             gzip output changed; a format change is a new format_version (root ADR-0147 §2). \
+             gzip output changed; a format change is a new format_version. \
              Written now, hex: {hex}",
             path.display(),
             actual.join(name).display()
@@ -213,7 +213,7 @@ fn incompressible(length: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Root ADR-0233: every pack writer holds a document to what one request may copy, whatever the
+/// Every pack writer holds a document to what one request may copy, whatever the
 /// lane, so a new kind of document past it is refused at the bake and never served.
 #[test]
 fn a_document_past_the_request_budget_is_refused() -> anyhow::Result<()> {
@@ -239,7 +239,7 @@ fn a_document_past_the_request_budget_is_refused() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Root ADR-0233: a pack whose head (what every read of it copies) is past the budget is refused,
+/// A pack whose head (what every read of it copies) is past the budget is refused,
 /// so a dong of more entries than one read may copy never reaches the gateway.
 #[test]
 fn a_pack_head_past_the_request_budget_is_refused() -> anyhow::Result<()> {
@@ -295,7 +295,7 @@ fn the_reader_refuses_a_corrupt_pack() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The parcel lane's `places` index (root ADR-0646 §6.2) is keyed by PNU.
+/// The parcel lane's `places` index is keyed by PNU.
 ///
 /// A pack of 19-byte keys states that length as every pack states its own.
 #[test]
@@ -316,7 +316,7 @@ fn a_pack_of_pnu_keys_states_its_key_length() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A pack with one document served as pages between two whole ones (root ADR-0325).
+/// A pack with one document served as pages between two whole ones.
 fn sample_paged() -> anyhow::Result<Vec<u8>> {
     let mut writer = PackWriter::new(identity(None))?;
     writer.push_document(PNU_A, br#"{"page":"whole a"}"#)?;
@@ -332,7 +332,7 @@ fn sample_paged() -> anyhow::Result<Vec<u8>> {
     writer.finish()
 }
 
-/// Root ADR-0325: a paged document's entry is its page 1, the other pages follow it in the body,
+/// A paged document's entry is its page 1, the other pages follow it in the body,
 /// and the header's pages table is all a reader needs to find any of them by range; the entries
 /// beside it read as before.
 #[test]
@@ -377,7 +377,7 @@ fn the_paged_format_bytes_are_pinned() -> anyhow::Result<()> {
     assert_golden("format-paged.golden.pack", &sample_paged()?)
 }
 
-/// Root ADR-0325: the writer pages 2 to `max_pages` members, each within what one request may
+/// The writer pages 2 to `max_pages` members, each within what one request may
 /// copy; the reader refuses a table that does not describe members of the body.
 #[test]
 fn a_pages_table_that_does_not_describe_the_body_is_refused() -> anyhow::Result<()> {

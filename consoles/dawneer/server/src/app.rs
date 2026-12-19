@@ -1,9 +1,9 @@
-//! Routes of the Dawneer server (root ADR-0116).
+//! Routes of the Dawneer server.
 //!
 //! `/auth/*` signs a staff member in and out, `/api/session` tells the screens who is signed in,
 //! `/api/foundation/*` relays the allow-listed platform routes with the session's token, and
 //! everything else is the built screens. The browser signs in at the issuer's own pages (root
-//! ADR-0434 addendum 2026-12-11: the issuer is public on AWS, ADR-0641).
+//! The issuer is public on AWS).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -358,7 +358,7 @@ async fn relay_route(
     relay(&state, request, "catalog/v1", relay::allowed).await
 }
 
-/// The staff data catalog (root ADR-0119): the same relay, to Foundation's data catalog API.
+/// The staff data catalog: the same relay, to Foundation's data catalog API.
 async fn data_catalog_route(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,

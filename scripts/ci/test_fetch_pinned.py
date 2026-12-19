@@ -220,7 +220,7 @@ class CachedMemberTest(unittest.TestCase):
 
 
 class PinnedFileTest(unittest.TestCase):
-    """A download that unpacks to one file (a DuckDB extension, root ADR-0559 §6) is held to that
+    """A download that unpacks to one file (a DuckDB extension) is held to that
     file's own pin: the published .gz and the file the publisher loads are both named."""
 
     def setUp(self) -> None:
@@ -315,7 +315,7 @@ class RegistryTest(unittest.TestCase):
                 fetch_pinned.used_by_ci({**spec, "ci": bad}, "linux")
 
     def test_the_saved_cache_key_names_every_file_that_pins_a_download(self) -> None:
-        # The cache main fills is saved under a key hashed from the pin files (root ADR-0197). A
+        # The cache main fills is saved under a key hashed from the pin files. A
         # contract the key does not hash keeps the old key when its pins change: the save is skipped
         # (the key exists) and every job downloads the new files itself, the 2026-10-12 failure again.
         registry = fetch_pinned.load_registry()
@@ -332,7 +332,7 @@ class RegistryTest(unittest.TestCase):
                 self.assertIn(f"'{hashed}'", line, f"{name} saves the pinned cache without hashing {hashed}")
 
     def test_a_server_only_tool_stays_out_of_the_ci_cache(self) -> None:
-        # cosign is fetched by the server's release admission only (root ADR-0276 §3); prefetching it
+        # cosign is fetched by the server's release admission only; prefetching it
         # put 52 MB into every CI pinned cache (2026-10-19).
         registry = fetch_pinned.load_registry()
         names = {name for name, _, _ in fetch_pinned.all_pins(registry, "linux", "x86_64")}

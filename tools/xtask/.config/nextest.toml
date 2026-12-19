@@ -1,7 +1,7 @@
 # cargo-nextest settings for the xtask workspace (`cargo xtask verify tooling` runs its Rust tests
-# under nextest, root ADR-0205).
+# under nextest).
 
-# The profile CI runs (`NEXTEST_PROFILE=ci`, set by scripts/ci/rust-setup.sh; root ADR-0269), as
+# The profile CI runs (`NEXTEST_PROFILE=ci`, set by scripts/ci/rust-setup.sh), as
 # oxidecomputer/omicron's: a failing test runs twice more so a flake is named FLAKY in the log, and
 # it still fails the run. It inherits everything above.
 [profile.ci]

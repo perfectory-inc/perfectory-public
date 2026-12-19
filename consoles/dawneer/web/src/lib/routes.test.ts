@@ -47,7 +47,7 @@ describe("routes", () => {
     expect(resolveRoute("/complexes")).toEqual({ page: "complexes" });
   });
 
-  it("opens the audit chain by account and by object (root ADR-0569 §7)", () => {
+  it("opens the audit chain by account and by object", () => {
     expect(resolveRoute("/audit")).toEqual({ page: "audit", actor: null, objectType: null, objectId: null });
     expect(resolveRoute("/audit/actor/me")).toEqual({ page: "audit", actor: "me", objectType: null, objectId: null });
     expect(resolveRoute("/audit/actor/00000000-0000-4000-8000-0000000000aa")).toEqual({

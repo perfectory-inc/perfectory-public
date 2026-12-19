@@ -1,4 +1,4 @@
-"""The local model, reached only through its OpenAI-compatible chat endpoint (root ADR-0478).
+"""The local model, reached only through its OpenAI-compatible chat endpoint.
 
 The engine (Ollama today, Strata later) is whatever MODEL_RUNTIME_BASE_URL points at; the
 names are those of config/local-ollama.env.example and the Rust client

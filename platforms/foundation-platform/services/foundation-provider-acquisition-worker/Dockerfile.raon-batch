@@ -2,7 +2,7 @@
 # (root ADR-0170). It carries no Rust: the run mounts the admitted release's
 # foundation-outbox-publisher read-only at /usr/local/bin/foundation-outbox-publisher (the release
 # build is bookworm, as this image is), so the importer is the release's own binary and building
-# this image never compiles the workspace (the release build alone takes 22g, ADR-0137).
+# this image never compiles the workspace (the release build alone takes 22g).
 #
 # The host lane that built this (scripts/ops/raon-large-files.sh) is gone (W123k: the AWS RAON task of
 # vworld_dataset_sweep, orchestration/deploy/Dockerfile.aws-raon). Its builder passes the RAON Linux agent package's URL (the

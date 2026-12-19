@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves scripts/deploy/foundation-release-build.py builds what the release defines (root ADR-0276 §9):
+# Proves scripts/deploy/foundation-release-build.py builds what the release defines:
 # the release's own images first with the build contract's arguments, then every image a compose
 # file builds, once per Dockerfile. The build itself runs only in .github/workflows/foundation-release-build.yml.
 set -euo pipefail

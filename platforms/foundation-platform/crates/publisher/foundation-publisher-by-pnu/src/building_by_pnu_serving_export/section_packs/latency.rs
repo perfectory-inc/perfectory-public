@@ -1,4 +1,4 @@
-//! `probe-building-by-pnu-section-pack-latency`: gate (나) of the cut-over (root ADR-0147 §6), the
+//! `probe-building-by-pnu-section-pack-latency`: gate (나) of the cut-over, the
 //! live check after upload.
 //!
 //! The sample is the one the equality evidence drew (a seeded hash of the PNU over the whole bake,
@@ -29,7 +29,7 @@
 //! failure (`pack:not-gzip`), and the evidence records which encoding each side answered in and
 //! which path the preview took (its `Server-Timing` outcome). A further `no_gzip_sample_size` of
 //! the sample is then read from the preview with `Accept-Encoding: identity`, which the edge
-//! answers by decoding the member the Worker handed out (root ADR-0233): each must answer 200,
+//! answers by decoding the member the Worker handed out: each must answer 200,
 //! uncompressed, with the live route's content.
 //!
 //! The preview Worker's CPU over the probe window is read from Workers analytics: the account's
@@ -84,13 +84,13 @@ pub struct LatencyConfig {
     /// How many sample PNUs are read again from the preview without gzip; 0 reads none (the gate
     /// stays shut).
     pub no_gzip_sample_size: usize,
-    /// The unit of each sampled PNU, from the equality evidence (root ADR-0163): a read is cold on
+    /// The unit of each sampled PNU, from the equality evidence: a read is cold on
     /// the first of its unit. Empty, each PNU's unit is its dong.
     pub sample_units: Vec<String>,
     /// The lane's whole Gold document count, from the equality evidence: a lane smaller than
     /// `latency_sample_size` is sampled whole, so the gate floors on the lane, not the target.
     pub lane_documents: u64,
-    /// A pack-only lane's comparison (root ADR-0190); `None` for a lane with an object path.
+    /// A pack-only lane's comparison; `None` for a lane with an object path.
     pub baseline: Option<Baseline>,
     /// This probe run's token in the preview query (`g{N}-r{run}`): the preview keys its edge
     /// copies by it, so a run never reads copies an earlier run left on either side.
@@ -348,7 +348,7 @@ fn is_stand_in(base_url: &str) -> bool {
 pub enum Accept {
     /// What browsers send: the pack path answers with the stored member as it is.
     Gzip,
-    /// A client without gzip: the edge decodes the member the Worker handed out (root ADR-0233).
+    /// A client without gzip: the edge decodes the member the Worker handed out.
     Identity,
 }
 
@@ -373,7 +373,7 @@ pub struct Answer {
     /// The answer's `Content-Encoding`, `None` when it had none.
     pub content_encoding: Option<String>,
     /// The Worker version that produced the answer, as it names it in the lane's
-    /// `version_header` (root ADR-0157); `None` when it named none.
+    /// `version_header`; `None` when it named none.
     pub version: Option<String>,
     /// The edge data centre that answered (the `CF-Ray` suffix, `LAX`); `None` off Cloudflare.
     pub colo: Option<String>,
@@ -427,7 +427,7 @@ struct Probed {
 }
 
 /// Which reads are cold: the first of each unit in the sample's order. `units` are the sample's
-/// units as the equality evidence names them (a dong, or one part of it, root ADR-0163); without
+/// units as the equality evidence names them (a dong, or one part of it); without
 /// them each PNU's unit is its dong.
 ///
 /// # Errors
@@ -517,7 +517,7 @@ pub(super) fn preview_url(
 }
 
 /// The live URL gate (나) compares against for the key `pnu`: the lane's own, or its baseline
-/// lane's for the key's PNU (root ADR-0190, ADR-0204: the baseline knows PNUs only).
+/// lane's for the key's PNU (the baseline knows PNUs only).
 pub(super) fn live_url(
     config: &LatencyConfig,
     live_prefix: &str,

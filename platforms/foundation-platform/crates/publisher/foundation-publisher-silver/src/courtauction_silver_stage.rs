@@ -1,6 +1,6 @@
-//! Stages one Bronze object of 법원경매정보 as Silver rows (root ADR-0280, ADR-0540, ADR-0575).
+//! Stages one Bronze object of 법원경매정보 as Silver rows.
 //!
-//! In `DuckDB` inside the publisher (root ADR-0559): the roles here were the Spark job
+//! In `DuckDB` inside the publisher: the roles here were the Spark job
 //! `courtauction_go_kr.py`, now gone with its code-change follow ([`follow_search`]). The collector lands,
 //! per run and per document, one gzip JSON Lines object; `plan-silver-load-objects` fetches, per
 //! table, the objects its commits do not record yet. For each object, oldest first, the role's SQL
@@ -12,7 +12,7 @@
 //! opened on and the rows the objects before it added (`silver_load_pass::PassRows::current`), so a
 //! removal marker followed by a re-add in one pass reads as it did with a commit per object. The
 //! caller adds them to the table's pass and commits each table once per pass, in [`commit_order`],
-//! recording every object even when it holds no row (root ADR-0631).
+//! recording every object even when it holds no row.
 
 use std::path::PathBuf;
 
@@ -55,32 +55,31 @@ pub enum Keep {
 /// What one object loads as.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Role {
-    /// 공통코드 (root ADR-0540 §5).
+    /// 공통코드.
     CommonCodes,
-    /// 감정평가서 PDF reads (root ADR-0540 §1).
+    /// 감정평가서 PDF reads.
     AppraisalReports,
-    /// 매각물건명세서 PDF reads (root ADR-0575 §1).
+    /// 매각물건명세서 PDF reads.
     SaleSpecifications,
-    /// 배당요구종기공고 lists and their 물건 lists (root ADR-0575 §6).
+    /// 배당요구종기공고 lists and their 물건 lists.
     DividendNotices,
-    /// 매각공고 lists and each notice's lists (root ADR-0575 §6).
+    /// 매각공고 lists and each notice's lists.
     SaleNotices,
-    /// 사건상세: the case, its related cases, objects and parties (root ADR-0540 §1).
+    /// 사건상세: the case, its related cases, objects and parties.
     CaseDetail,
-    /// 현황조사: a round's survey and its objects (root ADR-0540 §1).
+    /// 현황조사: a round's survey and its objects.
     CaseSurvey,
-    /// 감정평가: a round's appraisal (root ADR-0540 §1).
+    /// 감정평가: a round's appraisal.
     CaseAppraisal,
-    /// 문건·송달 lists (root ADR-0575 §5).
+    /// 문건·송달 lists.
     CaseFilings,
-    /// 현황조사서 임대차 lists (root ADR-0575 §4).
+    /// 현황조사서 임대차 lists.
     CaseSurveyReport,
-    /// 물건상세: each property's read, its case's photos and its documents (root ADR-0384,
-    /// ADR-0540 §4).
+    /// 물건상세: each property's read, its case's photos and its documents.
     ItemDetail,
-    /// 물건 검색: the 물건 on sale, placed on a parcel (root ADR-0280, ADR-0288).
+    /// 물건 검색: the 물건 on sale, placed on a parcel.
     ItemSearch,
-    /// 매각결과 검색: the 물건 sold, placed on a parcel (root ADR-0280).
+    /// 매각결과 검색: the 물건 sold, placed on a parcel.
     SaleResultSearch,
 }
 
@@ -107,7 +106,7 @@ const CASE_READ: (&str, Keep) = (
     Keep::Every,
 );
 
-/// Every table the roles write, in the order a pass commits them (root ADR-0631).
+/// Every table the roles write, in the order a pass commits them.
 ///
 /// Each table comes after every table a role writes before it ([`Role::tables`]), the roles' order
 /// breaking ties. A role's read record, whose records the next plan is decided from, then lands
@@ -251,7 +250,7 @@ impl Role {
     }
 
     /// The free-text columns of each table that may name a person, masked after the rows are built
-    /// (the job's `masked_text`, root ADR-0540 §4).
+    /// (the job's `masked_text`).
     #[must_use]
     pub const fn masked(self) -> &'static [(&'static str, &'static [&'static str])] {
         match self {
@@ -709,7 +708,7 @@ pub struct PlannedObject {
     /// What it loads as.
     pub role: Role,
     /// When the collector's run collected it: its ledger row's `collected_at`, which the plan
-    /// carries (never read from the key, root ADR-0626 rule 5).
+    /// carries (never read from the key).
     pub source_snapshot_id: String,
     /// Where the plan put the object.
     pub path: PathBuf,
@@ -887,7 +886,7 @@ fn refuse_above_memory(
         needs <= limit,
         "{}: {} MiB of lines at {per_byte} bytes of memory per byte of text \
          (silver_load.memory_per_text_byte.{}) need {} MiB, above the stage's {} MiB: the run \
-         takes a larger class, or the role's read declares a narrower shape (root ADR-0616 §3-1)",
+         takes a larger class, or the role's read declares a narrower shape",
         object.object_key,
         text >> 20,
         object.role.name(),
@@ -914,7 +913,7 @@ fn read_failure(error: duckdb::Error, object_key: &str, otherwise: &str) -> anyh
 
 /// Reads `object` into one staging table per table its role writes.
 ///
-/// `DuckDB` reads the file itself, typed (root ADR-0616 §3-1). A role whose lines are too long to
+/// `DuckDB` reads the file itself, typed. A role whose lines are too long to
 /// be held whole (the searches and the 매각공고, [`Role::reads_its_lines`]) reads it in its own SQL,
 /// its body parsed once into only what it reads. Any other role reads it through `lines.sql`
 /// (`ca_parsed`: the envelope and the body parsed once). Every role's object is first refused when
@@ -1389,7 +1388,7 @@ pub struct Followed {
     pub appended: u64,
 }
 
-/// Follows the 법정동 code changes since `before` on a search table (root ADR-0329 §3, ADR-0416).
+/// Follows the 법정동 code changes since `before` on a search table.
 ///
 /// As `follow_code_changes` of `courtauction_go_kr` did: the current rows of `compared_with` (the
 /// table's rows the pass shows the follow: the head and every object of the pass) that a change can

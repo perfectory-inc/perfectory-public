@@ -17,7 +17,7 @@ const DB_MIGRATIONS_WORKFLOW = resolve(
   "../../../../../../.github/workflows/gongzzang-db-migrations.yml",
 );
 // The two-stage test contract moved out of the workflow YAML into the single
-// verification SSOT (ADR-0004). This test now anchors that invariant to xtask.
+// verification SSOT. This test now anchors that invariant to xtask.
 const XTASK_MAIN = resolve(__dirname, "../../../../../../tools/xtask/src/main.rs");
 
 const REQUIRED_BUILD_ENV = [
@@ -52,7 +52,7 @@ describe("Rust test workflow ownership", () => {
     const dbMigrationsWorkflow = readFileSync(DB_MIGRATIONS_WORKFLOW, "utf8");
     const xtaskMain = readFileSync(XTASK_MAIN, "utf8");
 
-    // General CI verifies through the single SSOT (ADR-0004), never raw cargo
+    // General CI verifies through the single SSOT, never raw cargo
     // test. The two-stage split (exclude gongzzang-persistence from the workspace
     // pass, run its non-DB suite separately) lives in xtask, not the YAML.
     expect(generalCiWorkflow).toContain("cargo xtask verify gongzzang");

@@ -1,5 +1,5 @@
 {
-  "$comment": "The publisher's Postgres pool (root ADR-0630 §5, coordinator 2026-12-02): a run holds the connections its database work uses, not sqlx's default of ten. crates/publisher/foundation-publisher-core/src/ledger_pool.rs reads this file at build time; every collection lane's command makes its pool there (orchestration/tests/test_publisher_pool.py), and config/aws-platform.contract.json's run queue counts a lane's runs with it.",
+  "$comment": "The publisher's Postgres pool: a run holds the connections its database work uses, not sqlx's default of ten. crates/publisher/foundation-publisher-core/src/ledger_pool.rs reads this file at build time; every collection lane's command makes its pool there (orchestration/tests/test_publisher_pool.py), and config/aws-platform.contract.json's run queue counts a lane's runs with it.",
   "schema_version": 1,
   "publisher_pool": {
     "sequential": 2,

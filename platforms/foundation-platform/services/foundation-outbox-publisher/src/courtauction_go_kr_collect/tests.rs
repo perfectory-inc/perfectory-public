@@ -120,7 +120,7 @@ fn conditions(contract: &SourceContract) -> usize {
 
 #[test]
 fn the_contract_holds_every_value_and_the_collector_restates_none() -> anyhow::Result<()> {
-    // Root ADR-0289 §7: the endpoints, the opening page and the browser profile live in the
+    // The endpoints, the opening page and the browser profile live in the
     // contract only; the collector's source naming one of them is a second copy.
     let contract = source_contract()?;
     let source = include_str!("../courtauction_go_kr_collect.rs");
@@ -488,7 +488,7 @@ async fn every_search_keeps_its_key_form_and_the_key_names_its_bytes_not_the_run
     );
     assert!(
         collection_domain::run_stamp_range(key).is_none(),
-        "the key carries no run stamp (root ADR-0626 G5): {key}"
+        "the key carries no run stamp: {key}"
     );
     assert_eq!(super::file_id(&detail, Some(2)), "item-detail-part0002");
     let notices = contract.sale_notices.as_search();
@@ -560,7 +560,7 @@ async fn a_blocked_address_is_reported_and_never_asked_again() -> anyhow::Result
 
 #[test]
 fn the_appraisal_reports_are_on_unless_the_lane_says_off() -> anyhow::Result<()> {
-    // The AWS lane says off: ca.kapanet.or.kr blocks AWS addresses (root ADR-0635 §7).
+    // The AWS lane says off: ca.kapanet.or.kr blocks AWS addresses.
     assert!(appraisal_reports_on(None)?);
     assert!(appraisal_reports_on(Some("on"))?);
     assert!(!appraisal_reports_on(Some("off"))?);

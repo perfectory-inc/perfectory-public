@@ -98,7 +98,7 @@ mod tests {
 RS
 expect a-rust-fixture accept "$root"
 
-# A second edition's prefix restated (root ADR-0148). The guard used to search for the first
+# A second edition's prefix restated. The guard used to search for the first
 # declared prefix only, so this one would have passed.
 root="$(fixture a-second-edition declares)"
 cat >"$root/platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json" <<JSON

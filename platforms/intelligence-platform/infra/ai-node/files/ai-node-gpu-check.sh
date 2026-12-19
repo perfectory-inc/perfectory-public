@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The check at the first boot after the AI node's GPU unit moved (contract gpu_unit, root ADR-0643, W133; the
+# The check at the first boot after the AI node's GPU unit moved (contract gpu_unit; the
 # coordinator's decision of 2026-12-09). The playbook installs the new kernel and driver, boots the new kernel once
 # (grub-reboot: GRUB's saved entry stays the fallback kernel), writes what to check to the file below and reboots;
 # perfectory-ai-node-gpu-check.service runs this at that boot. It reads the file once and removes it, so a failure

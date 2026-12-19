@@ -1,12 +1,12 @@
 name: main-health
 # Says when main is red: a pull request and a push run only what a change reaches, so a break past the
-# selection shows nowhere on main's own run (root ADR-0554). After each release build of main (and on its cron) this
+# selection shows nowhere on main's own run. After each release build of main (and on its cron) this
 # reads the runs GitHub already made, and the run fails, naming each job in an annotation, while a job fails on main.
 # A job of main's runs still running past its workflow file's longest timeout-minutes is reported the same way: the host's deploy waits on a running check (W123, 2026-12-02).
 # When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
 # When the red jobs' culprit is one push, certain, the `revert` job reverts its commits on main and runs the red
-# workflows on the revert (ADR-0661 덧붙임 2026-12-18); the alert then says so.
+# workflows on the revert; the alert then says so.
 on:
   # GitHub runs this repository's schedules about once a day, not on their cron (2026-12-03..04: 15 schedule runs in
   # 24 h, one per workflow; its docs: "The schedule event can be delayed ... some queued jobs may be dropped"). So this
@@ -60,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/main_health.py
 
-  # The one job that writes to the repository (ADR-0661 덧붙임 2026-12-18): it pushes a revert commit of the culprit
+  # The one job that writes to the repository: it pushes a revert commit of the culprit
   # main_health.py is certain of to main, and dispatches the red workflows on it, since a push made with the workflow
   # token starts no push workflow. Every refusal (once only, a revert, a conflict, main refusing the push) is a warning.
   revert:

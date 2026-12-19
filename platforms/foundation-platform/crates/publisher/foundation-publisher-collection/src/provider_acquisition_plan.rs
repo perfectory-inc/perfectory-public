@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// v2 (root ADR-0170): each job carries what the RAON batch and the importer need — operation,
+/// v2: each job carries what the RAON batch and the importer need — operation,
 /// dataset name, the provider's period and update date, the listed size — so the plan is the
 /// batch's selection as written. The plan is limited and priced against a byte budget.
 pub const SCHEMA_VERSION: &str = "foundation-platform.provider_acquisition_plan.v2";
@@ -21,7 +21,7 @@ const DEFAULT_INPUT_PATH: &str =
 const DEFAULT_OUTPUT_PATH: &str = "target/audit/provider-acquisition-plan.json";
 /// A file the download path met and the provider refused to plain HTTP.
 const BLOCKED_STATUS: &str = "provider_acquisition_blocked";
-/// A RAON selection archive the daily sweep excluded and Bronze does not hold (root ADR-0170).
+/// A RAON selection archive the daily sweep excluded and Bronze does not hold.
 const DEFERRED_SELECTION_ARCHIVE_STATUS: &str = "deferred_selection_archive";
 const READY_STATUS: &str = "ready";
 const NEW_BYTES_BUDGET_EXCEEDED_STATUS: &str = "blocked_new_bytes_budget";
@@ -43,7 +43,7 @@ pub struct ProviderBlockedFileRow {
 }
 
 /// How much one run may take: the first `max_files` candidates, newest provider update first, and
-/// refused whole when their listed bytes exceed `new_bytes_budget` (root ADR-0170; the regular
+/// refused whole when their listed bytes exceed `new_bytes_budget` (the regular
 /// VWorld lane has had no such budget since ADR-0172).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProviderAcquisitionPlanLimits {
@@ -89,7 +89,7 @@ pub fn compile_provider_acquisition_plan_report(
     limits: ProviderAcquisitionPlanLimits,
 ) -> Result<ProviderAcquisitionPlanReport> {
     let candidate_count = rows.len();
-    // Newest provider update first (root ADR-0514 §2): a Silver lane loads the newest release that
+    // Newest provider update first: a Silver lane loads the newest release that
     // covers every 시도, so a run that drains a backlog oldest first would fill months nobody loads
     // while the one missing 시도 of the newest kept the lane on 2026-06-09 (경기·경북 of AL_D155).
     // ISO dates order as text; a file with no listed date goes last, ties keep the listing order.
@@ -164,7 +164,7 @@ pub async fn run() -> Result<()> {
     write_report(&config.output_path, &report)?;
     if report.status != READY_STATUS {
         bail!(
-            "provider acquisition plan refused before any download: {} files list {} bytes, above the new-bytes budget of {} (root ADR-0170) report={}",
+            "provider acquisition plan refused before any download: {} files list {} bytes, above the new-bytes budget of {} report={}",
             report.job_count,
             report.listed_bytes_total,
             report.new_bytes_budget.unwrap_or_default(),
@@ -200,7 +200,7 @@ struct ProviderAcquisitionPlanConfig {
     limits: ProviderAcquisitionPlanLimits,
 }
 
-/// The settings of a provider acquisition plan (root ADR-0410 R1).
+/// The settings of a provider acquisition plan.
 #[derive(clap::Args, Clone, Debug)]
 pub struct ProviderAcquisitionPlanSettings {
     #[arg(long = "provider-acquisition-blocked-evidence-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BLOCKED_EVIDENCE_PATH", value_parser = non_blank, default_value = DEFAULT_INPUT_PATH)]

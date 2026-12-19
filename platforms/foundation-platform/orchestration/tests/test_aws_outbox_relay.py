@@ -1,9 +1,9 @@
-"""The catalog outbox is delivered on AWS by an asset downstream of the collectors (root ADR-0636;
-orchestration/foundation_dagster/outbox.py, infra/aws/outbox.tf).
+"""The catalog outbox is delivered on AWS by an asset downstream of the collectors
+(orchestration/foundation_dagster/outbox.py, infra/aws/outbox.tf).
 
-What failing this prevents (root ADR-0001): the AWS lanes' Bronze writes add orphan_candidate.displaced rows to RDS's
+What failing this prevents: the AWS lanes' Bronze writes add orphan_candidate.displaced rows to RDS's
 catalog.outbox_event, and on 2026-12-02 nothing there delivered them; and a relay that writes objects beside the tile
-release, the runtime manifest's one writer (ADR-0636 §3, addendum 2026-12-16).
+release, the runtime manifest's one writer.
 
 The Dagster wiring is loaded with Dagster where it is installed (CI), and skipped elsewhere.
 """

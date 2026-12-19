@@ -1,4 +1,4 @@
--- The registers (`land`, `titles`, `ownership`) on the served parcels (root ADR-0288 §1): a register row
+-- The registers (`land`, `titles`, `ownership`) on the served parcels: a register row
 -- on a PNU the served edition does not hold, whose code's served form (`served_forms`) names exactly one
 -- served parcel, is read on that parcel. A register can move to a new code before the served edition
 -- does: the land register of 2026-11-20 holds 전남광주통합특별시's parcels under its 12 codes and marks

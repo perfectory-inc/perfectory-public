@@ -1,4 +1,4 @@
-# The Dagster instance on AWS (root ADR-0616 §1-§2, A1). The image puts this file in DAGSTER_HOME
+# The Dagster instance on AWS. The image puts this file in DAGSTER_HOME
 # (Dockerfile.aws); infra/aws/dagster.tf gives the database's address and the password, which RDS keeps
 # in Secrets Manager and ECS injects, and every name a run task needs.
 storage:
@@ -21,19 +21,19 @@ run_coordinator:
   module: dagster._core.run_coordinator
   class: QueuedRunCoordinator
 
-# One run of a lane at a time, whatever starts it (root ADR-0630 §3): each lane's asset op is in the Dagster pool
+# One run of a lane at a time, whatever starts it: each lane's asset op is in the Dagster pool
 # named for the lane (foundation_dagster/lanes.py), and a pool holds one slot for a whole run (granularity run). A second
 # run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI.
-# The queue's one limit is the database's connection budget, not the lane count (root ADR-0630 §4-§5, 2026-12-03 note):
+# The queue's one limit is the database's connection budget, not the lane count:
 # the most runs whose worst case (the costliest lanes' runs, each holding its worker's and its command's pool as the
 # contract's dagster.run_queue declares, and the maintenance's) fits under the connections alarm on
 # database.max_connections. A further run waits in the queue.
-# Dagster 1.13.27 makes a pool it has never seen on one dequeue pass and holds it from the next (root ADR-0630 §3):
+# Dagster 1.13.27 makes a pool it has never seen on one dequeue pass and holds it from the next:
 # the sensor never asks for a lane's second run, so only a person's run in the same seconds as a lane's very first
 # queued run could slip through, once.
-# No tag limit (root ADR-0612): Dagster counts a run against its tag limits before it asks its pool, so a lane's
+# No tag limit: Dagster counts a run against its tag limits before it asks its pool, so a lane's
 # second run, which its pool holds back, would take a place of its kind from another lane. The lakehouse maintenance
-# (root ADR-0632) is one at a time by its own pool, `lakehouse_maintenance` (aws/maintenance.py).
+# is one at a time by its own pool, `lakehouse_maintenance` (aws/maintenance.py).
 # test_dagster_aws_collectors.py holds these numbers to the contract and runs the queue through Dagster's dequeue.
 concurrency:
   pools:
@@ -42,7 +42,7 @@ concurrency:
   runs:
     max_concurrent_runs: 20
 
-# Every run is an ECS task of its own (root ADR-0616 §2-1). Its task definition is this one, not a copy of
+# Every run is an ECS task of its own. Its task definition is this one, not a copy of
 # the service's (dagster-aws 0.29.27: a `task_definition` mapping registers a definition from it): the
 # role a run gets when its lane names none is the default run role, which has no policy, so a run reaches
 # only what its lane's role gives it (`ecs/task_overrides`, §2-8). Its execution role injects only the
@@ -99,8 +99,8 @@ run_launcher:
 # dagster/retry_on_asset_or_op_failure=false, the run tag Dagster reads (1.13.27 _core/execution/retries.py), since its
 # run retry does not read a step's Failure(allow_retries=False). A run whose task
 # has not started in ten minutes (a cold pull of the code location image from GHCR) is failed, and so is
-# one past the platform's one ceiling (root ADR-0623 §3).
-# The ceiling is the one-day freshness promise (root ADR-0630 §1). It was three days while the one-time RTMS
+# one past the platform's one ceiling.
+# The ceiling is the one-day freshness promise. It was three days while the one-time RTMS
 # history backfill ran as one long run; that run (7dc66e5d) ended 2026-12-02 16:22Z, and the months left
 # (1,046, all of seven APIs whose daily quota the run used up) land a quota's worth a day, a run of hours.
 run_monitoring:

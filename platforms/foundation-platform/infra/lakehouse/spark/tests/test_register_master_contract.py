@@ -1,4 +1,4 @@
-"""The HUB 총괄표제부 lane keeps each site's totals and its raw row (root ADR-0357)."""
+"""The HUB 총괄표제부 lane keeps each site's totals and its raw row."""
 
 import json
 from pathlib import Path

@@ -1,10 +1,9 @@
 // one-off: goes with the by-PNU publisher's `section_packs::takeover`, when the last served Gold has
 // moved.
-//! The served Basin table's rows of a takeover across catalogs (root ADR-0564 §6-5, 2026-12-10
-//! addendum), read by the publisher's `DuckDB` for the by-PNU export's switch check
-//! (`section_packs::BasinReader`): no new caller of the hand-written scan (root ADR-0559 §1). The
-//! read lives here, not in the by-PNU lane crate, since a lane crate depends on the core alone (root
-//! ADR-0200 §2).
+//! The served Basin table's rows of a takeover across catalogs (2026-12-10 addendum), read by the
+//! publisher's `DuckDB` for the by-PNU export's switch check (`section_packs::BasinReader`): no new
+//! caller of the hand-written scan. The read lives here, not in the by-PNU lane crate, since a lane
+//! crate depends on the core alone.
 
 use anyhow::{ensure, Context};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
@@ -74,7 +73,7 @@ impl BasinReader for ServedBasinRows {
 }
 
 /// The served table at `snapshot`; a table of row versions as its current rows, by its contract's
-/// one rule (root ADR-0564 §4): the packs serve the current rows.
+/// one rule: the packs serve the current rows.
 fn relation(contract: &LakehouseTableContract, metadata_location: &str, snapshot: i64) -> String {
     let scan = format!("iceberg_scan('{metadata_location}', snapshot_from_id := {snapshot})");
     match contract.current_rows_sql_template() {

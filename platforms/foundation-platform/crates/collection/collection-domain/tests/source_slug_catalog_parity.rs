@@ -1,5 +1,5 @@
 //! Parity test: the public source-endpoint catalog's `bronze.source_slug` is a DERIVED projection
-//! of the single generator `collection_domain::source_slug(provider, dataset_slug)` (ADR 0014 D3).
+//! of the single generator `collection_domain::source_slug(provider, dataset_slug)`.
 //!
 //! For every entry with an approved provider domain this asserts
 //! `entry.bronze.source_slug == source_slug(entry.provider, entry.dataset_slug)`, which makes the
@@ -88,36 +88,36 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
     // Guardrail: the in-scope / out-of-scope split must stay as authored (184 in-scope).
     // The three ILIS entries joined when the industrial-complex address source got a collector;
     // the 124th is the data.go.kr getStanReginCdList 법정동코드 endpoint (ADR-0103 Wave 1); the
-    // 125th is the code.go.kr 법정동 full table (root ADR-0143; ADR-0144 dropped the notice board); the
-    // 126th is VWorld 필지고유번호변동연혁 (MK/30527), the official step of the pairing (root ADR-0150); the
-    // 127th–130th are the four data.go.kr 차세대 온비드 public-auction APIs (root ADR-0280). The
+    // 125th is the code.go.kr 법정동 full table (ADR-0144 dropped the notice board); the
+    // 126th is VWorld 필지고유번호변동연혁 (MK/30527), the official step of the pairing; the
+    // 127th–130th are the four data.go.kr 차세대 온비드 public-auction APIs. The
     // factoryon.go.kr 공장등록현황 placeholder became the data.go.kr file it is fetched as (same count); the
-    // 131st–132nd are the two courtauction.go.kr list searches (root ADR-0281); the 133rd is the
+    // 131st–132nd are the two courtauction.go.kr list searches; the 133rd is the
     // data.go.kr 차세대 온비드 물건상세 getRlstDtlInf2 (15157247), registered as a source by ADR-0296 §1
     // (its collector wiring is Stage B, not yet built); the 134th–135th are 물건상세 입찰정보
     // getCltrBidInf2 (15157251) and 공고상세 getPbancDtlInf2 (15157218), root ADR-0340 §3; the
-    // 136th–147th are the twelve rt.molit.go.kr 실거래가 bulk exports (root ADR-0348); the
+    // 136th–147th are the twelve rt.molit.go.kr 실거래가 bulk exports; the
     // 148th–154th are seven of the other public bulk files, whose real provider is the data.go.kr
-    // file data (root ADR-0401; the two mois.go.kr ones were already in scope); the 155th–157th are
-    // the three 표준데이터 the same collector asks through the public-data OpenAPI (ADR-0401); the
-    // 158th is the courtauction.go.kr 물건상세, asked after the list searches in the same run (root ADR-0384);
-    // the 159th is the ILIS 산업단지 고시 상세, whose attachments are collected whole (root ADR-0484);
-    // the 160th is the courtauction.go.kr 공통코드, asked once a run for the codes' names (root ADR-0540 §5);
-    // the 161st is the juso.go.kr 도로명주소 전자지도 base, one 월전체 landed once per 시도 zip (root ADR-0494);
-    // the 162nd–164th are the court auction 사건상세, 현황조사 and 감정평가, asked per case due (root ADR-0540 §1);
-    // the 165th is the 감정평가서 PDF the site's 감정평가 screen opens (root ADR-0540 §1);
-    // the 166th is the 매각물건명세서 PDF, asked once per version (root ADR-0575);
-    // the 167th is its 문건·송달, asked with the case documents (root ADR-0575 §4);
-    // the 168th is its 현황조사서, for the 임대차 list (root ADR-0575 §6);
-    // the 169th is its 매각공고, every court's this month and next (root ADR-0575 §6);
-    // the 170th is its 배당요구종기공고, every court department's (root ADR-0575 §6);
+    // file data (the two mois.go.kr ones were already in scope); the 155th–157th are
+    // the three 표준데이터 the same collector asks through the public-data OpenAPI; the
+    // 158th is the courtauction.go.kr 물건상세, asked after the list searches in the same run;
+    // the 159th is the ILIS 산업단지 고시 상세, whose attachments are collected whole;
+    // the 160th is the courtauction.go.kr 공통코드, asked once a run for the codes' names;
+    // the 161st is the juso.go.kr 도로명주소 전자지도 base, one 월전체 landed once per 시도 zip;
+    // the 162nd–164th are the court auction 사건상세, 현황조사 and 감정평가, asked per case due;
+    // the 165th is the 감정평가서 PDF the site's 감정평가 screen opens;
+    // the 166th is the 매각물건명세서 PDF, asked once per version;
+    // the 167th is its 문건·송달, asked with the case documents;
+    // the 168th is its 현황조사서, for the 임대차 list;
+    // the 169th is its 매각공고, every court's this month and next;
+    // the 170th is its 배당요구종기공고, every court department's;
     // the 171st–173rd are three more data.go.kr files the same collector lands: 표준지공시지가,
     // 승강기 설치 현황 and 전국지식산업센터현황; the 174th is VWorld 일별 연속지적도형정보 (NA/23), the
     // provider's daily parcel change files and monthly full sets, Bronze only for now; the
-    // 175th–181st are the industrial land sale notices (root ADR-0603): the ILIS 분양공고 list and
+    // 175th–181st are the industrial land sale notices: the ILIS 분양공고 list and
     // detail, the kicox.or.kr board post, the factoryon.go.kr 분양 및 처분신청 공고 (the owner's decision,
     // §8), and the three data.go.kr LH land notice services; the 182nd–183rd are the two workplace
-    // registers the data.go.kr file collector lands with every earlier edition (root ADR-0604); the 184th is
+    // registers the data.go.kr file collector lands with every earlier edition; the 184th is
     // VWorld 토지이동정리전/후 (MK/30588), the before and after of each land movement, Bronze only (W134).
     assert_eq!(checked, 184, "expected 184 in-scope catalog entries");
     assert_eq!(
@@ -263,11 +263,11 @@ fn operation_dataset_slug_maps_match_catalog() -> TestResult {
     );
     assert_eq!(
         lh_land_notice_checked, 3,
-        "expected the 3 LH land notice operations to match the catalog (root ADR-0603)"
+        "expected the 3 LH land notice operations to match the catalog"
     );
-    // The registered factory, the nine other public bulk endpoints (root ADR-0401: the railway
-    // station and station-line endpoints are one file), the three 표준데이터 (root ADR-0453) and
-    // 표준지공시지가, 승강기 설치 현황 and 전국지식산업센터현황, and the two workplace registers (root ADR-0604).
+    // The registered factory, the nine other public bulk endpoints (the railway
+    // station and station-line endpoints are one file), the three 표준데이터 and
+    // 표준지공시지가, 승강기 설치 현황 and 전국지식산업센터현황, and the two workplace registers.
     assert_eq!(
         file_data_checked, 18,
         "expected the 18 file-data endpoints to match the catalog"

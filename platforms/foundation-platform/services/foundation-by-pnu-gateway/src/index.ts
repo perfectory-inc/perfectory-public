@@ -23,19 +23,19 @@ import { documentSchemas } from "./schemas";
 
 const patchPolicy = connectionContract.by_pnu_serving_patches;
 const pagesPolicy = packPolicy.read_path.request_cpu_budget.pages;
-// Content-addressed media served on the parcel edge only (root ADR-0296 §5 / ADR-0297 §5): the URL
+// Content-addressed media served on the parcel edge only: the URL
 // path is the R2 key and the file name is the content hash, so it answers public and immutable. This
 // one source serves several lanes; only the lane the media policy names (parcel) answers it, off the
 // lakehouse bucket the lane already binds.
 const mediaPolicy = connectionContract.parcel_media;
 const mediaPath = new RegExp(`^/(?:${mediaPolicy.path_pattern})$`);
-// The industrial-complex documents (root ADR-0456), on the same lane and bucket: the index, the one
+// The industrial-complex documents, on the same lane and bucket: the index, the one
 // replaced object, and the per-complex profiles, create-only and named by their artifact id.
 const complexPolicy = connectionContract.industrial_complex_documents;
 const complexProfilePath = new RegExp(`^/(?:${complexPolicy.profile_path_pattern})$`);
-/// The manifest schemas this Worker resolves (root ADR-0141 §4): the v2 envelope, 3, the
-/// `section_packs` block it can carry (root ADR-0147), and the block whose sections name a parts
-/// index (root ADR-0163). The publisher asks for this list at `request_path.capabilities`
+/// The manifest schemas this Worker resolves: the v2 envelope, 3, the
+/// `section_packs` block it can carry, and the block whose sections name a parts
+/// index. The publisher asks for this list at `request_path.capabilities`
 /// before it writes the first manifest of a newer schema.
 const MANIFEST_SCHEMA_VERSIONS = [
   2,
@@ -45,12 +45,12 @@ const MANIFEST_SCHEMA_VERSIONS = [
 const pnuPattern = new RegExp(`^(?:${policy.object_key.pnu_pattern})$`);
 /// The prefix lengths a 19-digit PNU can have. A manifest declares its own; the contract's
 /// `pnu_prefix_length` and `max_patches` bind only the publisher writing the next manifest, so
-/// tuning them never makes the live manifest unreadable (root ADR-0141 §5). What the Worker holds
+/// tuning them never makes the live manifest unreadable. What the Worker holds
 /// every manifest to is the fixed `manifest_patch_ceiling`.
 const PNU_PREFIX_LENGTHS = { min: 1, max: 19 } as const;
 // A synthetic cache identity for the parsed manifest: the manifest's own R2 key is not a public
 // URL of this Worker, and caching under a request URL would let a client shape the cache. Each
-// lane the Worker serves has its own (root ADR-0193 §4); its own lane keeps the key it had.
+// lane the Worker serves has its own; its own lane keeps the key it had.
 function manifestCacheUrl(lane: ServedLane): string {
   return lane === OWN ? `${cacheOrigin}/serving-manifest` : `${cacheOrigin}/serving-manifest/${lane.name}`;
 }
@@ -73,24 +73,24 @@ interface ServingPlan {
   /// Names the served state in the per-PNU edge cache key, so a new patch or base never answers
   /// from a response cached under the previous one.
   fingerprint: string;
-  /// The section packs the lane serves from (root ADR-0147); a manifest without them is an outage.
+  /// The section packs the lane serves from; a manifest without them is an outage.
   packs?: PackPlan;
 }
 
-/// A canonical request: the key (a PNU, or a PNU and the lane's key suffix, root ADR-0204), and
+/// A canonical request: the key (a PNU, or a PNU and the lane's key suffix), and
 /// the unpublished pack generation a preview asks for, with the probe run it is read in
 /// (`g{N}-r{run}`): a preview keys its edge copies by the run, so each gate run's first read of a
 /// document is an R2 read on both sides (2026-10-13: a baseline answered from edge copies an
 /// earlier run left was timed against R2 reads).
 interface CanonicalRequest {
   pnu: string;
-  /// The page of a document too large for one request (root ADR-0325): 1 for the PNU's own path,
+  /// The page of a document too large for one request: 1 for the PNU's own path,
   /// `n` for `<pnu>/<n>`.
   page: number;
   previewGeneration: number | null;
   previewRun: string | null;
   /// A manifest-history file name (`<published>-<sha256>`): a preview version serves that recorded
-  /// state exactly, its generations and pack patches (the rollback rehearsal, root ADR-0274 §5).
+  /// state exactly, its generations and pack patches (the rollback rehearsal).
   previewState: string | null;
 }
 
@@ -113,13 +113,13 @@ function canonicalRequest(url: URL, lane: ServedLane = OWN): CanonicalRequest | 
   const previewRun = preview?.[2] ?? null;
   const previewState = preview?.[3] ?? null;
   if (lane.keySuffix !== null) {
-    // `<pnu>/<suffix>`: the key is the two joined, as the bake writes it (root ADR-0204).
+    // `<pnu>/<suffix>`: the key is the two joined, as the bake writes it.
     const [pnu, suffix, ...rest] = candidate.split("/");
     if (pnu === undefined || suffix === undefined || rest.length > 0) return null;
     if (!pnuPattern.test(pnu) || !lane.keySuffix.test(suffix)) return null;
     return { pnu: `${pnu}${suffix}`, page: 1, previewGeneration, previewRun, previewState };
   }
-  // `<pnu>/<page>`: a later page of a document served as pages (root ADR-0325); 2 to max_pages,
+  // `<pnu>/<page>`: a later page of a document served as pages; 2 to max_pages,
   // without a leading zero, so one page has one path.
   const [pnu = "", page, ...rest] = candidate.split("/");
   if (!pnuPattern.test(pnu) || rest.length > 0) return null;
@@ -231,7 +231,7 @@ function parseManifest(raw: unknown, lane: ServedLane = OWN): ServingPlan | null
 }
 
 /// The plan this isolate last parsed for each lane, by the R2 entity tag of the manifest bytes it
-/// was parsed from (root ADR-0233): a request whose manifest copy carries the same tag reuses it
+/// was parsed from: a request whose manifest copy carries the same tag reuses it
 /// instead of parsing the manifest again, whose patch unit lists grow with the data (2026-10-14:
 /// 1.5-5.7 ms per request for the parcel manifest's 16,000 units). Freshness is still the edge
 /// copy's: a new manifest arrives with a new tag.
@@ -326,7 +326,7 @@ function serverTiming(trace: ReadTrace | null, started: number, outcome: string)
     for (const [section, source] of trace.sections) {
       parts.push(`pack-${section};dur=${trace.sectionR2Ms.get(section) ?? 0};desc="${source}"`);
     }
-    // A parted section's index (root ADR-0163): read once per isolate, so named on its own.
+    // A parted section's index: read once per isolate, so named on its own.
     for (const [section, source] of trace.parts) {
       parts.push(`parts-${section};dur=${trace.partsR2Ms.get(section) ?? 0};desc="${source} gets=${trace.partsGets}"`);
     }
@@ -335,7 +335,7 @@ function serverTiming(trace: ReadTrace | null, started: number, outcome: string)
   return parts.join(", ");
 }
 
-/// The joined document of a PNU from section packs (root ADR-0147 §3): the same JSON the object
+/// The joined document of a PNU from section packs: the same JSON the object
 /// held, with the same headers, 404 semantics and edge caching under the served-state fingerprint.
 async function packResponse(
   request: Request,
@@ -406,10 +406,10 @@ async function packResponse(
     );
   }
   // The member is the served document's gzip, exactly as the object lane served it uncompressed:
-  // it goes out as it is, nothing decompressed or parsed (root ADR-0151), to every client. One that
+  // it goes out as it is, nothing decompressed or parsed, to every client. One that
   // does not accept gzip is answered by the edge's own conversion, which weakens the tag of what
-  // it converts: the Worker spends no CPU on a body, whose size it does not bound (root ADR-0233;
-  // a building document reaches 11.5 MB decompressed, 5.8 ms of gunzip per MB).
+  // it converts: the Worker spends no CPU on a body, whose size it does not bound
+  // (a building document reaches 11.5 MB decompressed, 5.8 ms of gunzip per MB).
   const etag = `"${resolved.etag}"`;
   const headers = corsHeaders(origin, allowed);
   headers.set("Cache-Control", policy.cache_control);
@@ -426,8 +426,8 @@ async function packResponse(
   return timed(new Response(body, { status: 200, headers, encodeBody: "manual" }), "document");
 }
 
-/// What the lane reads: its manifest schemas, and the majors of the registered subject it serves
-/// (root ADR-0336), which the publisher asks before it publishes a major (can-i-deploy).
+/// What the lane reads: its manifest schemas, and the majors of the registered subject it
+/// serves, which the publisher asks before it publishes a major (can-i-deploy).
 function capabilities(lane: ServedLane): Response {
   return new Response(
     `${JSON.stringify({
@@ -445,7 +445,7 @@ function capabilities(lane: ServedLane): Response {
   );
 }
 
-/// Every answer names the Worker version that produced it (`version_header`, root ADR-0157), so a
+/// Every answer names the Worker version that produced it (`version_header`), so a
 /// canary step counts its pinned reads by the version that served them. Set on the answer as it
 /// leaves: an edge copy is shared by every version and never carries one.
 function withVersion(response: Response, env: Env): Response {
@@ -466,11 +466,11 @@ function workerVersion(env: Env): string | null {
   return null;
 }
 
-/// A content-addressed media blob served on the parcel edge (root ADR-0296 §5, ADR-0297 §5): the
+/// A content-addressed media blob served on the parcel edge: the
 /// request path is the R2 key under the lakehouse bucket this Worker already binds, the file name is
 /// the content hash, so it answers public and immutable with no new host. `null` when the path is
 /// not a media path (the request then falls through to the by-PNU lanes). Read only — never
-/// put/list/delete — so the Worker keeps its pack-only stance (root ADR-0274).
+/// put/list/delete — so the Worker keeps its pack-only stance.
 async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response | null> {
   if (LANE !== mediaPolicy.lane || url.search !== "" || !mediaPath.test(url.pathname)) return null;
   if (!["GET", "HEAD"].includes(request.method)) {
@@ -500,7 +500,7 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   return response;
 }
 
-/// An industrial-complex document (root ADR-0456): the index, revalidated by ETag on every read
+/// An industrial-complex document: the index, revalidated by ETag on every read
 /// because it is replaced, or a profile, immutable and kept in the edge cache. Read for the web
 /// across origins, so an origin outside the allowlist is refused as on the by-PNU paths. `null`
 /// when the path is not one of them.
@@ -558,13 +558,13 @@ async function answerByPnu(
 ): Promise<Response> {
   const started = Date.now();
   const url = new URL(request.url);
-  // Content-addressed media (root ADR-0296 §5 / ADR-0297 §5) answers before the by-PNU lanes; a
+  // Content-addressed media answers before the by-PNU lanes; a
   // path that is not a media path falls through to them.
   const media = await serveMedia(request, env, ctx, url);
   if (media !== null) return media;
   const complex = await serveComplexDocument(request, env, ctx, url);
   if (complex !== null) return complex;
-  // One Worker serves its own lane and the lanes derived from its block (root ADR-0193 §4).
+  // One Worker serves its own lane and the lanes derived from its block.
   const lane = laneOfPath(url.pathname);
   if (lane === null) return new Response(null, { status: 404 });
   if (url.pathname === lane.capabilities && url.search === "" && ["GET", "HEAD"].includes(request.method)) {
@@ -618,16 +618,16 @@ async function answerByPnu(
     return tooManyRequests(corsHeaders(origin, allowed));
   }
 
-  // A preview version's read of an unpublished generation (the cut-over gate's probe, root
-  // ADR-0147 §6) is planned from the generation alone, never from the manifest: a pack-only lane
-  // (root ADR-0190, ADR-0193) has no manifest until its first publish, which that very gate opens.
-  // 2026-10-13 every zoning probe read answered 503 here, the manifest read failing first.
+  // A preview version's read of an unpublished generation (the cut-over gate's probe) is planned
+  // from the generation alone, never from the manifest: a pack-only lane has no manifest until
+  // its first publish, which that very gate opens. 2026-10-13 every zoning probe read answered
+  // 503 here, the manifest read failing first.
   const timing = env[lanePacks.preview_binding] === "true" ? { started } : null;
   if (previewGeneration !== null && timing !== null) {
     const preview = previewPlan(previewGeneration, workerVersion(env), lane, previewRun);
     return packResponse(request, bucket, ctx, preview, canonical, origin, allowed, timing);
   }
-  // Root ADR-0274 §5: one recorded manifest state, served exactly as its packs and patches say, so the
+  // One recorded manifest state, served exactly as its packs and patches say, so the
   // rollback rehearsal reads the state a rollback would serve. Only a preview version reads the
   // history; the live route never does and answers 404.
   if (previewState !== null) {
@@ -651,7 +651,7 @@ async function answerByPnu(
     return withCors(outageResponse(outage), origin, allowed);
   }
 
-  // Every lane answers from section packs or not at all (root ADR-0190, ADR-0274): the pack bake
+  // Every lane answers from section packs or not at all: the pack bake
   // no longer writes the per-PNU objects, so a manifest without packs is an outage, never an
   // object read. The rollback lever is the previous pack state, published as a manifest.
   const packs = plan.packs;
@@ -666,7 +666,7 @@ async function answerByPnu(
   return packResponse(request, bucket, ctx, packs, canonical, origin, allowed, timing, reads);
 }
 
-/// The request path's pure steps, run once per isolate at startup (root ADR-0233): global scope
+/// The request path's pure steps, run once per isolate at startup: global scope
 /// has its own startup CPU limit, so a request's CPU no longer carries their first calls. A
 /// measuring Worker, same hour, about 600 fresh isolates a side (2026-10-15): the isolate's first
 /// document request p50/p90/p99 9/14/19 ms before, 7/13/17 ms after, mean 9.8 -> 8.3 ms; warm

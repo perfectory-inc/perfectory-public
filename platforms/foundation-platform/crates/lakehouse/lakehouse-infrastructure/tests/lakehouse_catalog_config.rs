@@ -45,9 +45,9 @@ fn parses_r2_data_catalog_configuration() -> Result<(), LakehouseCatalogConfigEr
     Ok(())
 }
 
-/// The operations map reads with the read-only token and never falls back to the writer's
-/// (root ADR-0247): a process that holds both still gets the reader, and one that holds only the
-/// writer gets no token at all.
+/// The operations map reads with the read-only token and never falls back to the writer's: a
+/// process that holds both still gets the reader, and one that holds only the writer gets no
+/// token at all.
 #[test]
 fn the_reader_configuration_takes_only_the_read_only_token(
 ) -> Result<(), LakehouseCatalogConfigError> {

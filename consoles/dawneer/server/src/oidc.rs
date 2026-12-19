@@ -1,5 +1,5 @@
 //! Signing a staff member in with Zitadel: authorization code + PKCE + nonce, confidential client,
-//! and the ID token verified before anyone is signed in (root ADR-0116 §1, §4).
+//! and the ID token verified before anyone is signed in.
 //!
 //! The protocol is `openidconnect` 4.1, not ours: discovery, the authorization URL, the code and
 //! refresh exchanges, and the ID token's signature, issuer, audience, expiry and nonce. What is
@@ -165,7 +165,7 @@ impl Provider {
     /// Reads the issuer's discovery document and registers the client with it.
     ///
     /// The browser opens the issuer's own authorization and end-session endpoints, as its discovery
-    /// document names them (root ADR-0434 addendum 2026-12-11: the issuer is public on AWS); the
+    /// document names them (the issuer is public on AWS); the
     /// server's own calls (token, keys, userinfo) go to the issuer too.
     ///
     /// # Errors

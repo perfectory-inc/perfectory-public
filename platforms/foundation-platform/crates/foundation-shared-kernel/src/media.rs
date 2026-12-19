@@ -3,14 +3,13 @@
 //! A source's photos and attachments are stored once by the hash of their bytes, under one store
 //! shared by every parcel source (root ADR-0290 §7 for court auction, ADR-0296 §2 for public
 //! auction). This module is the pure part — magic-byte format detection and the key scheme under the
-//! one media store `media/` (root ADR-0626 §6-1): `<prefix>/display/sha256/<hash>.<ext>` for what the
-//! edge serves, `<prefix>/received/sha256/…` for a received file no screen reads,
-//! `<prefix>/document/sha256/…` for a court document, `<prefix>/rendition/ladder=<n>/…` for a display
-//! ladder — with no I/O. The capture side differs per source (base64 decode
-//! for court auction, file-URL download for public auction). The write is a content-addressed
-//! write-once object (`put_object` CreateOnly + sha256 metadata), NOT a per-object Bronze ledger row
-//! (ADR-0298); the silver photo table is the reference index. Both sources reuse the format and key
-//! defined here.
+//! one media store `media/`: `<prefix>/display/sha256/<hash>.<ext>` for what the edge serves,
+//! `<prefix>/received/sha256/…` for a received file no screen reads, `<prefix>/document/sha256/…` for
+//! a court document, `<prefix>/rendition/ladder=<n>/…` for a display ladder — with no I/O. The
+//! capture side differs per source (base64 decode for court auction, file-URL download for public
+//! auction). The write is a content-addressed write-once object (`put_object` CreateOnly + sha256
+//! metadata), NOT a per-object Bronze ledger row; the silver photo table is the reference index. Both
+//! sources reuse the format and key defined here.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -21,9 +20,9 @@ use crate::object_key::{ObjectKey, ObjectKeyError, ObjectKeyPrefix};
 ///
 /// The photo formats ([`Self::sniff`]) are the ones the parcel sources serve: KAMCO Onbid photos and
 /// appraisal attachments, and court-auction photos; a photo payload matching none of them is not
-/// stored. The document formats ([`Self::sniff_document`], root ADR-0484) are what a notice may be
+/// stored. The document formats ([`Self::sniff_document`]) are what a notice may be
 /// attached as: every attachment is stored, [`Self::Binary`] when no signature names it. BMP and TIFF
-/// photos are read but never served (root ADR-0503): see [`Self::is_served`].
+/// photos are read but never served: see [`Self::is_served`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaFormat {
@@ -35,19 +34,19 @@ pub enum MediaFormat {
     Gif,
     /// PDF document (`%PDF-`), e.g. an appraisal attachment.
     Pdf,
-    /// WebP image (`RIFF....WEBP`): a provider's or one of our display renditions (root ADR-0427).
+    /// WebP image (`RIFF....WEBP`): a provider's or one of our display renditions.
     Webp,
     /// AVIF image (an ISO-BMFF `ftyp` box of brand `avif`/`avis`): our display renditions.
     Avif,
     /// 한글(HWP) document: HWP 5 (an OLE compound file carrying the `HWP Document File` header) or
-    /// HWP 3 (that header at the start). A notice attachment (root ADR-0484).
+    /// HWP 3 (that header at the start). A notice attachment.
     Hwp,
     /// HWPX document: a ZIP whose first entry is `mimetype` = `application/hwp+zip` (KS X 6101).
     Hwpx,
     /// Any other ZIP archive (`PK\x03\x04`).
     Zip,
     /// Windows bitmap (`BM` and a known DIB header size): 공매 photos uploaded as BMP, which the
-    /// provider serves as is even at its thumbnail URL (measured 2026-11-11, root ADR-0503).
+    /// provider serves as is even at its thumbnail URL (measured 2026-11-11).
     Bmp,
     /// TIFF image (`II*\0` / `MM\0*`): a scanner's raster.
     Tiff,
@@ -116,7 +115,7 @@ impl MediaFormat {
         .find(|format| format.extension() == extension)
     }
 
-    /// Whether it is a picture a display ladder can be made from (root ADR-0427): not a document.
+    /// Whether it is a picture a display ladder can be made from: not a document.
     #[must_use]
     pub const fn is_image(self) -> bool {
         matches!(
@@ -126,7 +125,7 @@ impl MediaFormat {
     }
 
     /// Whether a photo of this format is stored as received in the served store (`<prefix>/sha256/`,
-    /// which the edge serves and every screen reads; root ADR-0503). A raster no screen reads (BMP,
+    /// which the edge serves and every screen reads). A raster no screen reads (BMP,
     /// TIFF) is kept as received under [`source_key`] and stands there as its lossless PNG display
     /// master, so no reader downstream ever meets it.
     #[must_use]
@@ -164,7 +163,7 @@ impl MediaFormat {
         }
     }
 
-    /// Detects a notice attachment's format (root ADR-0484); never fails, [`Self::Binary`] when no
+    /// Detects a notice attachment's format; never fails, [`Self::Binary`] when no
     /// signature names it. [`Self::sniff`] is unchanged by it, so a photo source still stores only
     /// what it can show.
     #[must_use]
@@ -284,8 +283,8 @@ pub enum Sha256HexError {
     NotLowercaseHex,
 }
 
-/// Builds the content-addressed media object key `<prefix>/display/sha256/<hash>.<ext>` (ADR-0290 §7;
-/// the form words are root ADR-0626 §6-1's), the served store.
+/// Builds the content-addressed media object key `<prefix>/display/sha256/<hash>.<ext>`
+/// (the form words are root ADR-0626 §6-1's), the served store.
 ///
 /// The same bytes always resolve to the same key, so a photo seen in many rounds is stored once.
 ///
@@ -304,7 +303,7 @@ pub fn content_addressed_key(
     ))
 }
 
-/// The key of a court document (root ADR-0626 §6-3): `<prefix>/document/sha256/<hash>.pdf`.
+/// The key of a court document: `<prefix>/document/sha256/<hash>.pdf`.
 ///
 /// # Errors
 /// Returns [`ObjectKeyError`] when the composed key is not a valid object key.
@@ -320,7 +319,7 @@ pub fn document_key(
     ))
 }
 
-/// The key of a received file no screen reads (root ADR-0503): `<prefix>/received/sha256/<hash>.<ext>`.
+/// The key of a received file no screen reads: `<prefix>/received/sha256/<hash>.<ext>`.
 ///
 /// Kept byte for byte and write-once like every stored file, but outside `<prefix>/display/`, the
 /// served store the edge reads and the media reconciler lists: what stands for it there is its

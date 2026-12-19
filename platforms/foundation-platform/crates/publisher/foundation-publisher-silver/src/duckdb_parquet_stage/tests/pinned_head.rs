@@ -1,4 +1,4 @@
-//! The commit of a table of appended row versions (root ADR-0564 §3), against a real
+//! The commit of a table of appended row versions, against a real
 //! Iceberg table: rows diffed against one head are appended only while `main` is that head, an
 //! append of no file records the new summary, and a file is one 시도 (`truncate(2, pnu)`).
 //!
@@ -341,7 +341,7 @@ async fn an_append_of_no_file_records_the_summary_and_changes_no_row() -> anyhow
 async fn a_file_is_one_truncated_partition_or_refused() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let contract = contract("gold.parcel_panel")?;
-    // A 시도: the first two digits of the PNU (root ADR-0564 §2).
+    // A 시도: the first two digits of the PNU.
     let catalog = catalog_partitioned(
         &root.path().join("warehouse"),
         contract,

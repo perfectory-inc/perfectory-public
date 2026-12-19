@@ -1,4 +1,4 @@
-//! The acceptance gates' numbers, read from their one list (root ADR-0647).
+//! The acceptance gates' numbers, read from their one list.
 //!
 //! `infra/lakehouse/contracts/acceptance-gates.contract.json` declares every bound that accepts or
 //! refuses data as one ODCS v3.1.0 `DataQuality` entry: what the gate measures, its numbers, and each
@@ -134,7 +134,7 @@ pub fn argument(gate: &str, name: &str) -> anyhow::Result<f64> {
 }
 
 /// Whether the gate is an asset check of `table` (`implementation.tables`): a table a run judges
-/// the gate on and reports it for (root ADR-0647, addendum 2026-12-09 on stage 5).
+/// the gate on and reports it for (addendum 2026-12-09 on stage 5).
 ///
 /// # Errors
 /// Returns an error when the list does not declare `gate`.

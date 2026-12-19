@@ -1,5 +1,5 @@
 //! ILIS 분양공고 (`il/parcel`): the whole list in one POST, the detail of one notice by GET, the
-//! attachments through the download path the ILIS notice collector uses (root ADR-0603 §1).
+//! attachments through the download path the ILIS notice collector uses.
 
 use anyhow::Context;
 use collection_infrastructure::{

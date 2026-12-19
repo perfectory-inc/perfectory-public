@@ -9,7 +9,7 @@ use lakehouse_infrastructure::iceberg_rest_catalog::CURRENT_RECORDS_KEY;
 /// The materialization metadata entry of a table's rows after the run's last commit.
 const CURRENT_RECORDS: &str = "current_records";
 
-/// The materialization metadata entries of what the last commit wrote (root ADR-0314 §4): the share
+/// The materialization metadata entries of what the last commit wrote: the share
 /// of the table's bytes it added and, when it says how many keys it changed, the share of the table's
 /// rows those are. Shown on every commit, not judged: a write that rewrites far more than it changed
 /// shows as the first far above the second. They replace a bound no one measured (the acceptance
@@ -63,7 +63,7 @@ pub(super) fn write_shares(
 }
 
 /// The rows a table holds after a commit, from the commit's summary: a table of appended row
-/// versions records its current rows (`foundation.current-records`, root ADR-0564 §5), any other
+/// versions records its current rows (`foundation.current-records`), any other
 /// holds its `total-records` less its `total-position-deletes`. A position delete a compaction left
 /// pointing at no live file is still subtracted (`IcebergRestCatalog::load_snapshot_record_count`
 /// reads those from the manifests), so the line can undercount a table a merge once wrote to.

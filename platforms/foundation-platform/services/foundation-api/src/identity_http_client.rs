@@ -140,7 +140,7 @@ enum ResourceAction {
 }
 
 /// Foundation's private wire types are checked against Identity's published `OpenAPI` document, the
-/// one definition of the policy decision exchange (root ADR-0214).
+/// one definition of the policy decision exchange.
 #[cfg(test)]
 mod tests {
     use super::{PolicyDecisionRequest, PolicyDecisionResponse, ResourceAction};

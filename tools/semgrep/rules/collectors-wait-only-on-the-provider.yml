@@ -1,4 +1,4 @@
-# No collector waits a fixed time between provider requests (root ADR-0629).
+# No collector waits a fixed time between provider requests.
 #
 # Prevents: on 2026-12-01 the Onbid catch-up on AWS took 6,212 s for 105 MB, and the scheduled daily
 # runs took 3 h 13 m to 3 h 28 m, because every call waited a fixed 500 ms (`request_spacing_ms`, a
@@ -39,8 +39,7 @@ rules:
     languages: [generic]
     severity: ERROR
     message: >-
-      A source contract names no request spacing: a collector waits only on the provider's answers
-      (root ADR-0629).
+      A source contract names no request spacing: a collector waits only on the provider's answers.
     paths:
       include:
         - "/platforms/foundation-platform/infra/lakehouse/contracts/*.json"

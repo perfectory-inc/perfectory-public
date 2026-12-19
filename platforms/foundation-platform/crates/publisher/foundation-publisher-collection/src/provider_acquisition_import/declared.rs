@@ -1,4 +1,4 @@
-//! The settings a provider acquisition import reads from its unit's environment (root ADR-0410 R1).
+//! The settings a provider acquisition import reads from its unit's environment.
 
 use foundation_publisher_core::ledger_pool::LedgerDatabase;
 use foundation_shared_kernel::settings::{non_blank, switch};
@@ -11,7 +11,7 @@ use super::{
     TERMS_URL_ENV,
 };
 
-/// The landing or replay a provider acquisition import reads (root ADR-0410 R1).
+/// The landing or replay a provider acquisition import reads.
 ///
 /// Its Bronze commit, the replay's database and its staging directory are [`BronzeCommitSettings`],
 /// [`ReplaySettings`] and [`StagingDirSetting`].

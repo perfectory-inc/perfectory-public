@@ -72,7 +72,7 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
             self.assertFalse(expression.match(path), path)
 
 class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
-    """W130c (root ADR-0436 2026-12-10 addendum): the console's edge leaves the host's apply for this stack by import,
+    """W130c: the console's edge leaves the host's apply for this stack by import,
     so nothing is destroyed or re-created."""
 
     def test_the_console_edge_is_this_stack_s_and_the_pin_left_its_state(self) -> None:

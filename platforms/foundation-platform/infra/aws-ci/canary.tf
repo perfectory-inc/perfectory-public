@@ -1,4 +1,4 @@
-# The Lakekeeper canary's role and its one secret (root ADR-0633). The canary is a GitHub Actions job of main's
+# The Lakekeeper canary's role and its one secret. The canary is a GitHub Actions job of main's
 # environment (aws-apply.yml lakekeeper-canary): before Lakekeeper prod changes, it runs the pinned catalog, OpenFGA,
 # PostgreSQL and a mock issuer on the runner, created and destroyed with the job, and its warehouse lives under a
 # prefix of the dev bucket of its own run. Lakekeeper hands out R2 credentials only from an account token (warehouse
@@ -8,7 +8,7 @@
 #
 # The slot was the dev rig's (infra/aws-lakekeeper/warehouse.tf); the rig's retirement took it out of that stack's
 # state before the destroy (2026-12-02), this stack adopted it as it was, value
-# included (the owner places no new token, owner 2026-12-02), and the fixed layer keeps it since root ADR-0640
+# included (the owner places no new token, owner 2026-12-02), and the fixed layer keeps it now
 # (infra/aws-ci-root slots.tf, with the policy that lets only this role read it).
 
 locals {

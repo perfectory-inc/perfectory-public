@@ -1,5 +1,5 @@
 //! A stage reads the lakehouse and never writes it: the catalog is attached read-only, with reader
-//! credentials only, and the commit stays the publisher's (root ADR-0560 §2).
+//! credentials only, and the commit stays the publisher's.
 
 use lakehouse_infrastructure::LakehouseCatalogConfig;
 
@@ -19,7 +19,7 @@ fn the_lakehouse_is_attached_read_only() {
 
 #[test]
 fn the_lakekeeper_catalog_is_attached_read_only_with_its_vended_credentials() {
-    // Root ADR-0624 P7: no access delegation 'none' and no storage key; the table's own read
+    // No access delegation 'none' and no storage key; the table's own read
     // credential comes from load-table (T9).
     let statement = attach_lakehouse_vended(
         "warehouse",

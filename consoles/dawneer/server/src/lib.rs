@@ -1,4 +1,4 @@
-//! Dawneer staff console server (root ADR-0114, ADR-0116).
+//! Dawneer staff console server.
 //!
 //! The BFF between a staff member's browser and the platforms: it signs the staff member in with
 //! Zitadel, keeps their tokens, and relays an allow-list of platform routes. It owns no data and

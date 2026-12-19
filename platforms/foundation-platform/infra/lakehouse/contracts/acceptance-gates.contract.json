@@ -1,5 +1,5 @@
 {
-  "$comment": "The acceptance gates: every bound that accepts or refuses data, declared once (root ADR-0647). One entry is one ODCS v3.1.0 DataQuality object (type custom, engine foundation): `description` says what the gate measures, `businessImpact` what a failure does, `authoritativeDefinitions` the decision, and `implementation` its numbers. `implementation.thresholds.<name>` compares a measured value by one ODCS operator (mustBeLessThan, mustBeLessOrEqualTo, mustBeGreaterThan, mustBeGreaterOrEqualTo); `implementation.arguments.<name>` is a parameter of the measure (a floor, a minimum sample). Every number carries its `unit` and its `reason`: the measurement it was set from, or, when none was recorded, the commit that set it and `measured: false`. `implementation.evaluatedBy` names the files that read the gate by its id; the gate is judged there, in the run, before anything is written (a run refuses), and a Dagster asset check of that id shows it. Readers: acceptance_gates.py (orchestration/foundation_dagster) and foundation_publisher_core::acceptance_gates. scripts/guard/acceptance-gates-come-from-the-list.sh holds the shape and refuses a bound written as a number in a gate's code.",
+  "$comment": "The acceptance gates: every bound that accepts or refuses data, declared once. One entry is one ODCS v3.1.0 DataQuality object (type custom, engine foundation): `description` says what the gate measures, `businessImpact` what a failure does, `authoritativeDefinitions` the decision, and `implementation` its numbers. `implementation.thresholds.<name>` compares a measured value by one ODCS operator (mustBeLessThan, mustBeLessOrEqualTo, mustBeGreaterThan, mustBeGreaterOrEqualTo); `implementation.arguments.<name>` is a parameter of the measure (a floor, a minimum sample). Every number carries its `unit` and its `reason`: the measurement it was set from, or, when none was recorded, the commit that set it and `measured: false`. `implementation.evaluatedBy` names the files that read the gate by its id; the gate is judged there, in the run, before anything is written (a run refuses), and a Dagster asset check of that id shows it. Readers: acceptance_gates.py (orchestration/foundation_dagster) and foundation_publisher_core::acceptance_gates. scripts/guard/acceptance-gates-come-from-the-list.sh holds the shape and refuses a bound written as a number in a gate's code.",
   "schema_version": "foundation-platform.acceptance_gates.v1",
   "decision": "ADR-0647",
   "gates": [
@@ -39,7 +39,7 @@
             "measure": "this evaluation's share of a group's rows placed by an inferred method minus the previous evaluation's",
             "mustBeLessThan": 0.01,
             "unit": "share",
-            "reason": "The same one point the resolved share may fall by: an inferred place stands in for an official one, so a point more of them is the official path lost (a code change unread, a register late), not a day's mix (ADR-0646 §2: official before inferred)."
+            "reason": "The same one point the resolved share may fall by: an inferred place stands in for an official one, so a point more of them is the official path lost (a code change unread, a register late), not a day's mix (official before inferred)."
           }
         },
         "arguments": {
@@ -63,8 +63,8 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "Of an export's rows that name a lot the provider did not mask (not a block or provisional lot, root ADR-0469), the share that found no current parcel; read only when enough such lots were read.",
-      "businessImpact": "Above the bound the load lands its rows and then fails, so the broken link is seen (root ADR-0349 §6).",
+      "description": "Of an export's rows that name a lot the provider did not mask (not a block or provisional lot), the share that found no current parcel; read only when enough such lots were read.",
+      "businessImpact": "Above the bound the load lands its rows and then fails, so the broken link is seen.",
       "authoritativeDefinitions": [
         {
           "type": "decision",
@@ -148,7 +148,7 @@
             "measure": "keys the commit changes over the current rows before it",
             "mustBeLessOrEqualTo": 0.5,
             "unit": "share",
-            "reason": "Root ADR-0346: a full building-lane bake took 19m20s (2026-10-29, 5,945,767 documents) and a patch breaks even at 29-52% of its base, so a change past half is always cheaper done in full; past 0.5 the only question left is whether the change can be believed, and one that nothing explains cannot (root ADR-0564 §3-4)."
+            "reason": "a full building-lane bake took 19m20s (2026-10-29, 5,945,767 documents) and a patch breaks even at 29-52% of its base, so a change past half is always cheaper done in full; past 0.5 the only question left is whether the change can be believed, and one that nothing explains cannot."
           }
         }
       }
@@ -182,7 +182,7 @@
             "mustBeLessOrEqualTo": 10,
             "unit": "times the key share",
             "measured": false,
-            "reason": "Set by 67bc46433 (#903, 2026-10-28) with the incident it catches and no measurement of the bound: on 2026-10-26 a 0.12% change added 100% of gold.parcel_panel's bytes, over 800 times its key share; a merge-on-read merge writes the changed rows and one delete file per touched data file (root ADR-0344)."
+            "reason": "Set by 67bc46433 (#903, 2026-10-28) with the incident it catches and no measurement of the bound: on 2026-10-26 a 0.12% change added 100% of gold.parcel_panel's bytes, over 800 times its key share; a merge-on-read merge writes the changed rows and one delete file per touched data file."
           }
         },
         "arguments": {
@@ -303,7 +303,7 @@
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
             "mustBeLessOrEqualTo": 0.01,
             "unit": "share",
-            "reason": "One row per PNU with a priced unit (root ADR-0190). A price vintage keeps every reference date it ever published and units are rarely removed, so a monthly refresh moves the count by far less than 1%; losing more means a vintage lost a region or the unit join broke, which must not reach the bake."
+            "reason": "One row per PNU with a priced unit. A price vintage keeps every reference date it ever published and units are rarely removed, so a monthly refresh moves the count by far less than 1%; losing more means a vintage lost a region or the unit join broke, which must not reach the bake."
           },
           "by_pnu_kind": {
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
@@ -315,13 +315,13 @@
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
             "mustBeLessOrEqualTo": 0.5,
             "unit": "share",
-            "reason": "The 공매 kind's rows are the parcels with an OPEN Onbid auction as of the build (root ADR-0287 §7), which open and close every day — unlike the slowly-growing registers the 1% default is for, this count swings widely day to day (a batch of rounds closing drops those PNUs). The bound here catches a catastrophic loss (an input lost a region, a join broke, or, as on 2026-10-21, a producer change that drops real sales) rather than normal daily variation; tighten it once the daily open-auction volatility is measured against a clean baseline."
+            "reason": "The 공매 kind's rows are the parcels with an OPEN Onbid auction as of the build, which open and close every day — unlike the slowly-growing registers the 1% default is for, this count swings widely day to day (a batch of rounds closing drops those PNUs). The bound here catches a catastrophic loss (an input lost a region, a join broke, or, as on 2026-10-21, a producer change that drops real sales) rather than normal daily variation; tighten it once the daily open-auction volatility is measured against a clean baseline."
           },
           "gold.parcel_court_auction": {
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
             "mustBeLessOrEqualTo": 0.5,
             "unit": "share",
-            "reason": "The 경매 kind's rows are the parcels with a court auction item in progress as of the build (root ADR-0353), which leave as their sale dates pass and arrive as cases are listed: like the 공매 kind, the count swings day to day, unlike the slowly-growing registers the 1% default is for. The bound catches a catastrophic loss (the item Silver lost a region, a join broke, a night's pass loaded only in part) rather than daily variation; tighten it once a month of daily counts is measured."
+            "reason": "The 경매 kind's rows are the parcels with a court auction item in progress as of the build, which leave as their sale dates pass and arrive as cases are listed: like the 공매 kind, the count swings day to day, unlike the slowly-growing registers the 1% default is for. The bound catches a catastrophic loss (the item Silver lost a region, a join broke, a night's pass loaded only in part) rather than daily variation; tighten it once a month of daily counts is measured."
           }
         }
       }
@@ -358,7 +358,7 @@
             "measure": "the share of the current Gold's units that would keep fewer price records",
             "mustBeLessOrEqualTo": 0.001,
             "unit": "share",
-            "reason": "A price vintage keeps every reference date it ever published (root ADR-0185), so a unit's price history only grows; a unit loses records only when its register is retired, a few at a time. On 2026-10-11 a vintage loaded in part made a Gold in which 47,153 units had lost about 65% of their records (not served only because that day's bake failed). The producer refuses, before it writes, a Gold in which more than 0.1% of the current Gold's units keep fewer records or none."
+            "reason": "A price vintage keeps every reference date it ever published, so a unit's price history only grows; a unit loses records only when its register is retired, a few at a time. On 2026-10-11 a vintage loaded in part made a Gold in which 47,153 units had lost about 65% of their records (not served only because that day's bake failed). The producer refuses, before it writes, a Gold in which more than 0.1% of the current Gold's units keep fewer records or none."
           }
         }
       }
@@ -370,7 +370,7 @@
       "engine": "foundation",
       "dimension": "coverage",
       "severity": "error",
-      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the PNU's first two digits), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A region may lose the larger of this share and noise_sigmas (the parcel_source_resolution gate's) square roots of its own served count, so a small 시도 is held to its own noise and one emptied is refused (root ADR-0272 addendum 2026-12-18); 시도 codes a pair in silver.legal_dong_code_change joins are compared as one region. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are the placed Silver current set as of the build, so a round that closed leaves by rule, and they are held to that set itself (kind_versions_stage input_pnus_check, root ADR-0272 addendum).",
+      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the PNU's first two digits), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A region may lose the larger of this share and noise_sigmas (the parcel_source_resolution gate's) square roots of its own served count, so a small 시도 is held to its own noise and one emptied is refused; 시도 codes a pair in silver.legal_dong_code_change joins are compared as one region. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are the placed Silver current set as of the build, so a round that closed leaves by rule, and they are held to that set itself (kind_versions_stage input_pnus_check).",
       "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
       "authoritativeDefinitions": [
         {
@@ -522,7 +522,7 @@
             "measure": "the share of the current rows an edition no longer holds",
             "mustBeLessOrEqualTo": 0.15,
             "unit": "share",
-            "reason": "Set with the registered factory's contract (PR #748: it \"refuses an edition smaller than the last loaded one by more than this share\") and given to every file when the collector came to read a list of files (PR #1035, ADR-0401). The notes record no measurement behind 0.15."
+            "reason": "Set with the registered factory's contract (PR #748: it \"refuses an edition smaller than the last loaded one by more than this share\") and given to every file when the collector came to read a list of files (PR #1035). The notes record no measurement behind 0.15."
           }
         }
       }

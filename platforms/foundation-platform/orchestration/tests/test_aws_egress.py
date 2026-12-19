@@ -84,7 +84,7 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
     instance: the services, the one-off tasks (pre-deploy.sh, probe.sh) and so the runs, which take the daemon's network
     (dagster.yaml use_current_ecs_task_config) and give it to their Pipes tasks (collect_lane.child_task_kwargs). A
     lane or check that must keep its own address is an exception the contract names (network.egress.exceptions): the load
-    test's instances alone (root ADR-0649), which the launcher starts in the public subnets with their own group."""
+    test's instances alone, which the launcher starts in the public subnets with their own group."""
 
     STACKS = (STACK, PLATFORM / "infra" / "aws-lakekeeper")
 

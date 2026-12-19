@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Puts production's published table shapes where the CI gates read them (root ADR-0476).
+"""Puts production's published table shapes where the CI gates read them.
 
   production-shape-fetch.py [--root DIR]
 
@@ -14,7 +14,7 @@ against production as the host last saw it, not against a copy someone committed
 It says which head it used, and warns when production last confirmed it more than STALE_HOURS ago
 (the host check then fails after 48 hours and pages). A head whose object does not match its hash
 fails the step. Until the first head exists (the bucket is new) the committed ledgers stand and it
-says so; root ADR-0476 §5 removes that fallback once the first head is published.
+says so; that fallback goes once the first head is published.
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         why = "no head published yet"
     if raw is None:
-        print(f"::warning::production shape: {why} at {base}; the committed ledgers stand (root ADR-0476 §5)")
+        print(f"::warning::production shape: {why} at {base}; the committed ledgers stand")
         return 0
     head = json.loads(raw)
     if head.get("schema_version") != check.HEAD_SCHEMA:
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     checked = datetime.strptime(head["checked_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     hours = (datetime.now(timezone.utc) - checked).total_seconds() / 3600
-    summary = ["### Production shape (root ADR-0476)", "",
+    summary = ["### Production shape", "",
                f"Judged against the head production confirmed at {head['checked_at']} "
                f"({hours:.0f} h ago, release `{head.get('release', '?')}`):", "", *lines]
     print("\n".join(summary))

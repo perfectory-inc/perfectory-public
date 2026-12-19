@@ -1,4 +1,4 @@
-//! `verify-<lane>-by-pnu-section-pack-equality`: gate (가) of the cut-over (root ADR-0147 §6).
+//! `verify-<lane>-by-pnu-section-pack-equality`: gate (가) of the cut-over.
 //!
 //! The comparison itself happens in the bake, before any write: every document is read back from
 //! the pack bytes it went into, joined the way the gateway joins it, and compared byte for byte with
@@ -6,7 +6,7 @@
 //! command adds the bake summaries of one generation up: one Gold snapshot, every contract section,
 //! a base and no patch, and exactly the Gold row count compared. It reads files and the catalog's
 //! table metadata, and, for a lane other than the parcel lane, the parcel lane's `places` entry of
-//! each sampled PNU (root ADR-0646 §6.2).
+//! each sampled PNU.
 //!
 //! It also draws the live check's sample: the PNUs the bakes recorded as candidates (a seeded hash,
 //! `gate::is_sample_candidate`), the contract's `latency_sample_size` of them with the lowest rank,
@@ -18,7 +18,7 @@
 //! snapshot (`gate::gold_record_count`); `PACK_EXPECTED_DOCUMENT_COUNT`, when an operator states
 //! it, must agree with it.
 //!
-//! When it passes, it writes each section generation's parts index (root ADR-0163) to the
+//! When it passes, it writes each section generation's parts index to the
 //! output store, create-only: gate (나)'s preview reads the generation as it will be served, so
 //! the index must exist before the probe, and this is the first step that sees every shard. The
 //! publish writes the same bytes again, which reuses them.
@@ -80,7 +80,7 @@ impl EqualityConfig {
     }
 }
 
-/// The sampled keys the Worker answers under their own PNU, with their units (root ADR-0646 §6.2).
+/// The sampled keys the Worker answers under their own PNU, with their units.
 ///
 /// The sample gate (나), the canary and the monitor read. A request names a PNU, and the Worker of a
 /// lane other than the parcel lane finds its place through the parcel lane's served `places` index:

@@ -1,4 +1,4 @@
-"""A load whose code changed (owner 2026-12-17, root ADR-0635 addendum of that day): it is held until the owner's
+"""A load whose code changed (owner 2026-12-17): it is held until the owner's
 approved run, or, for a Gold that commits a 시도 at a time, probes one 시도 and settles when nothing moved. The run harness
 is test_dagster_aws_collectors' (imported as a module, so its tests are not collected here twice)."""
 

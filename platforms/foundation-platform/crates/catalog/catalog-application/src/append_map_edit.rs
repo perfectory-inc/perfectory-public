@@ -1,5 +1,5 @@
-//! Use case for saving an administrator's polygon edit so customers see it before the next bake
-//! (ADR-0112).
+//! Use case for saving an administrator's polygon edit so customers see it before the next
+//! bake.
 
 use std::sync::Arc;
 
@@ -73,11 +73,11 @@ impl AppendMapEdit {
     ///
     /// # Errors
     ///
-    /// Returns [`AppendMapEditError::Invalid`] when the unit takes no edits (root ADR-0621 §1),
+    /// Returns [`AppendMapEditError::Invalid`] when the unit takes no edits,
     /// when the operation is unknown, when an upsert has no geometry or a delete has one, or when
     /// the geometry is not a valid polygon; the store is not called. Returns
     /// [`AppendMapEditError::Store`] as a conflict when the unit serves no release (an edit is
-    /// pinned to one, root ADR-0621 §3), as unavailable when the served release cannot be read,
+    /// pinned to one), as unavailable when the served release cannot be read,
     /// and when the store refuses or is unreachable.
     pub async fn execute(
         &self,
@@ -92,7 +92,7 @@ impl AppendMapEdit {
             (MapEditOperation::Delete, None, None) => None,
             _ => return Err(MapEditError::GeometryDoesNotMatchOperation.into()),
         };
-        // Root ADR-0621 §3: the edit is pinned to the release its unit serves now. The writer
+        // The edit is pinned to the release its unit serves now. The writer
         // stamps it, never the client; the Gold build resolves it to the source state.
         let base_release_id = self
             .releases

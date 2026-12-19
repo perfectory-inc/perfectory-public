@@ -856,7 +856,7 @@ impl BronzeIngestUnitOfWork for RecordingBronzeUow {
 }
 
 /// A provider that answers each connection with the next scripted response and then closes it, so
-/// a response can declare more bytes than it sends (the RAON handler on 2026-11-12, root ADR-0562).
+/// a response can declare more bytes than it sends (the RAON handler on 2026-11-12).
 /// Returns its base URL and the request heads it read, in order.
 async fn cutting_provider(
     responses: Vec<(String, Vec<u8>)>,

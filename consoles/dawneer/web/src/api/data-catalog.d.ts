@@ -199,7 +199,7 @@ export interface components {
             error: string;
         };
         /**
-         * @description One change in the audit chain (root ADR-0569 §2). Names and mail are not here: the console adds
+         * @description One change in the audit chain. Names and mail are not here: the console adds
          *     them from the identity API when it shows a row.
          */
         AuditEventView: {
@@ -273,7 +273,7 @@ export interface components {
              */
             next_before_seq?: number | null;
         };
-        /** @description Where one importer has read its source to (root ADR-0569 §6). */
+        /** @description Where one importer has read its source to. */
         AuditImportSource: {
             /** @description The source. */
             source: string;
@@ -288,7 +288,7 @@ export interface components {
             advanced_at: string;
         };
         /**
-         * @description One digest of the record and its public witness (root ADR-0584 §2): it covers the rows written
+         * @description One digest of the record and its public witness: it covers the rows written
          *     by transactions its `to_snapshot` sees and its `from_snapshot` did not.
          */
         AuditDigestView: {
@@ -330,7 +330,7 @@ export interface components {
             latest_digest?: null | components["schemas"]["AuditDigestView"];
         };
         /**
-         * @description One lane of the AWS code location (root ADR-0623), as `orchestration/jobs.v1.json` `aws_jobs` declares it.
+         * @description One lane of the AWS code location, as `orchestration/jobs.v1.json` `aws_jobs` declares it.
          *
          *     Its runs and their state are Dagster's (its own screen), never a list of this API's.
          */
@@ -348,7 +348,7 @@ export interface components {
             lanes: components["schemas"]["AwsLane"][];
         };
         /**
-         * @description A request to run one lane once now (root ADR-0282 2026-12-11 addendum).
+         * @description A request to run one lane once now.
          *
          *     The ledger row is the request, which the AWS code location's sensor `operator_run_now` starts once, if it is not
          *     past its expiry.

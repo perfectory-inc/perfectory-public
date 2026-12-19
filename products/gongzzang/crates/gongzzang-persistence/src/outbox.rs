@@ -99,11 +99,9 @@ fn validate_attempt_cap_schema_flag(has_attempt_cap: bool) -> Result<(), String>
     if has_attempt_cap {
         Ok(())
     } else {
-        Err(
-            "outbox attempt-cap migration (root ADR-0639) is not applied; missing \
+        Err("outbox attempt-cap migration is not applied; missing \
              outbox_event.attempts, last_error or quarantined_at"
-                .to_owned(),
-        )
+            .to_owned())
     }
 }
 
@@ -234,7 +232,7 @@ impl OutboxRepository for PgOutboxRepository {
     ) -> Result<Vec<OutboxEvent>, RepoError> {
         let lease_seconds = i64::try_from(lease_for.as_secs())
             .map_err(|_| RepoError::Database("outbox lease duration is too large".to_owned()))?;
-        // Root ADR-0639: a claim counts an attempt. A candidate already claimed
+        // A claim counts an attempt. A candidate already claimed
         // MAX_DELIVERY_ATTEMPTS times (its worker died before recording a failure, say) is set
         // aside here instead of being claimed again; a quarantined row is never a candidate, so it
         // does not hold the head of the oldest-first order.
@@ -312,7 +310,7 @@ impl OutboxRepository for PgOutboxRepository {
         error: &str,
     ) -> Result<bool, RepoError> {
         // The lease stays on a failure that is not the last: its expiry is the wait before the
-        // next attempt, as it was before (root ADR-0639).
+        // next attempt, as it was before.
         let last_error: String = error.chars().take(LAST_ERROR_MAX_CHARS).collect();
         let quarantined: Option<bool> = sqlx::query_scalar(
             "update outbox_event \
@@ -343,7 +341,7 @@ mod tests {
         assert!(validate_attempt_cap_schema_flag(true).is_ok());
         assert!(matches!(
             validate_attempt_cap_schema_flag(false),
-            Err(error) if error.contains("ADR-0639")
+            Err(error) if error.contains("attempt-cap migration")
         ));
     }
 

@@ -1,4 +1,4 @@
--- One 시군구's rows of the regulation zones Gold (regulation_zone_stage, root ADR-0375), appended to `built`.
+-- One 시군구's rows of the regulation zones Gold (regulation_zone_stage), appended to `built`.
 -- Inputs: rz_parcels (the part's served parcels with their polygons), rz_pieces(part, piece_id) (the pieces whose box
 -- meets one of theirs), rz_zone_pieces (every zone piece), rz_zones (each zone's words and release).
 -- Parameters: @targets@ (TRUE or the targets' PNUs), @scale@ (m² of a squared degree on the equator), @min_share@,

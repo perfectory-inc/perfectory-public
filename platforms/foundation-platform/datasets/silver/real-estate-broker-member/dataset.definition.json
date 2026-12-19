@@ -7,7 +7,7 @@
       "id": "silver-real-estate-broker-member",
       "type": "silver_table",
       "title": "중개사무소 소속 인원",
-      "description": "중개사무소에 등록된 사람마다 한 행: 중개업자명·종별(공인중개사·중개보조원·중개인·법인)·자격증번호·자격증취득일·직위(대표·이사·감사·일반). 키는 사무소(시군구, 등록번호) — 사람은 제공자 키가 없어 사무소의 명단 전체가 한 판이다. 매일 오는 전국 파일에서 명단이 바뀐 사무소만 덧붙인다. 공짱 회원 가입의 중개사 확인(이름 + 자격증번호 또는 사무소 등록번호)이 이 표를 읽는다; 그 조회가 서기 전까지 contract_only 다(루트 ADR-0511 §4).",
+      "description": "중개사무소에 등록된 사람마다 한 행: 중개업자명·종별(공인중개사·중개보조원·중개인·법인)·자격증번호·자격증취득일·직위(대표·이사·감사·일반). 키는 사무소(시군구, 등록번호) — 사람은 제공자 키가 없어 사무소의 명단 전체가 한 판이다. 매일 오는 전국 파일에서 명단이 바뀐 사무소만 덧붙인다. 공짱 회원 가입의 중개사 확인(이름 + 자격증번호 또는 사무소 등록번호)이 이 표를 읽는다; 그 조회가 서기 전까지 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -40,7 +40,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -50,7 +50,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     }
   ],
   "aws_jobs": [
@@ -59,7 +59,7 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 중개사무소 소속 인원 lane `real-estate-broker-member` (root ADR-0169 ③, ADR-0511 §4): pick the newest daily national AL_D172 object, read from the ZIP members measured beside the Bronze ledger, and, unless silver.real_estate_broker_member already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows 시도 by 시도 and append to main only every row of an office whose roster changed and a removal marker per closed office (keyed by 시군구 and 등록번호; lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "description": "Silver refresh of the 중개사무소 소속 인원 lane `real-estate-broker-member` (root ADR-0169 ③): pick the newest daily national AL_D172 object, read from the ZIP members measured beside the Bronze ledger, and, unless silver.real_estate_broker_member already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows 시도 by 시도 and append to main only every row of an office whose roster changed and a removal marker per closed office (keyed by 시군구 and 등록번호; lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-real-estate-broker-member",
         "silver-legal-dong-code-to-silver-real-estate-broker-member",
@@ -67,7 +67,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 72 h (the provider publishes a new national file every day (expected_cadence daily, max_age_hours 72, in the endpoint catalog; one per day 2026-10-28..11-09 in the Bronze ledger) and people join and leave offices every day; this lane has not run yet, so its first change is its first load (root ADR-0457).)"
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 72 h (the provider publishes a new national file every day (expected_cadence daily, max_age_hours 72, in the endpoint catalog; one per day 2026-10-28..11-09 in the Bronze ledger) and people join and leave offices every day; this lane has not run yet, so its first change is its first load.)"
       }
     }
   ]

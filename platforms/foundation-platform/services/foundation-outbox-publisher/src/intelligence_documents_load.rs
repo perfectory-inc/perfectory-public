@@ -1,11 +1,11 @@
-//! `intelligence-documents`: the lakehouse side of the intelligence document jobs (root ADR-0477).
+//! `intelligence-documents`: the lakehouse side of the intelligence document jobs.
 //!
 //! `intelligence-document-text.sh` and `intelligence-document-fact.sh` run one step at a time:
 //! `plan-text`, `append-text`, `plan-facts`, `append-facts`, and the fold in two halves around
 //! its rule (`fold-export`, then `intelligence_documents.py fold-rows` in plain Python, then
 //! `fold-append`). `DuckDB` inside the publisher reads the tables, pinned on the snapshot each
-//! `main` is at when the step starts, and every append is one Iceberg commit recorded by its run
-//! (root ADR-0559, ADR-0560). They were the Spark sessions of those jobs; the files are the same.
+//! `main` is at when the step starts, and every append is one Iceberg commit recorded by its run.
+//! They were the Spark sessions of those jobs; the files are the same.
 
 use std::{
     path::{Path, PathBuf},
@@ -109,7 +109,7 @@ struct Lakehouse {
 }
 
 impl Lakehouse {
-    /// The tables are born on the first step that runs (root ADR-0564 §1), as the Spark job made them.
+    /// The tables are born on the first step that runs, as the Spark job made them.
     async fn open(directory: &Path, tables: &[&str]) -> anyhow::Result<Self> {
         let committer = LakehouseDataCommitter::from_env().await?;
         for table in tables {
@@ -369,7 +369,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 /// Appends one object's file (or none) to `table` on `expected_head`, recording the object.
 ///
-/// The one-object commit the Silver loads shared before the pass (root ADR-0631); this load is its last
+/// The one-object commit the Silver loads shared before the pass; this load is its last
 /// user, and it goes with the load's own Lakekeeper switch.
 async fn append(
     committer: &LakehouseDataCommitter,

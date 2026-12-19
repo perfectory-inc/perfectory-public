@@ -1,6 +1,6 @@
 //! `collect-vworld-parcel-number-change`: the collector of the AWS lane
-//! `parcel_number_change_history`, V-World 토지고유번호 변경이력 (MK/30527; root ADR-0144 §4,
-//! ADR-0145; W101e 2026-12-03, for the S switch, root ADR-0635).
+//! `parcel_number_change_history`, V-World 토지고유번호 변경이력 (MK/30527,
+//! ADR-0145; W101e 2026-12-03, for the S switch).
 //!
 //! One run is the collection half of the host's the AWS lane's `collect-vworld-parcel-number-change`, Bronze only:
 //!
@@ -10,12 +10,12 @@
 //!    contract's `files` patterns): the provider added something the contract has not read.
 //! 3. Collect every listed file into Bronze (`ingest-vworld-dataset-files`, content-addressed keys,
 //!    root ADR-0152). The ingest skips a release the ledger holds: the provider's file number and
-//!    update date (root ADR-0168), which is the host's "update date changed" check without a state
+//!    update date, which is the host's "update date changed" check without a state
 //!    file of its own (`state: ledger`). A file the provider re-uploaded lands as a new object.
 //!
 //! The rows are the AWS load's (`run-data-go-kr-file-data-silver` as the job `parcel_number_change_history`, root ADR-0654, which reads the source's
 //! Bronze objects): this command parses none and writes no handoff. A provider that refuses the
-//! account ends the ingest with 77 (root ADR-0363); the run then says it waits for the owner.
+//! account ends the ingest with 77; the run then says it waits for the owner.
 //! Without `..._LIVE_WRITE=1` a run lists and says what it would collect, and collects nothing.
 
 use std::path::PathBuf;

@@ -128,8 +128,8 @@ pub struct ProviderAcquisitionBronzeCommitConfig {
     pub provider_snapshot_date: Option<NaiveDate>,
     pub provider_updated_at: Option<NaiveDate>,
     /// `FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BRONZE_KEY=content_addressed`: the key names the
-    /// staged bytes' SHA-256 (root ADR-0152, ADR-0170), as the daily sweep's VWorld lane keys what it
-    /// lands (ADR-0168). VWorld reuses a file number across releases, so a provider-file key could
+    /// staged bytes' SHA-256, as the daily sweep's VWorld lane keys what it
+    /// lands. VWorld reuses a file number across releases, so a provider-file key could
     /// not take the next release of the same file. Unset or `provider_file_id`: the plain key.
     pub content_addressed: bool,
 }
@@ -336,7 +336,7 @@ async fn run_replay_to_landing(replay_request_path: PathBuf, output_path: PathBu
         let database_url = replay.database.url().context(
             "DATABASE_URL is required when FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_COMMIT_BRONZE=1",
         )?;
-        // The RAON lane's import, one step at a time (root ADR-0630 §5: a lane's run holds the connections it uses).
+        // The RAON lane's import, one step at a time (a lane's run holds the connections it uses).
         let pool = foundation_publisher_core::ledger_pool::connect(database_url)
             .await
             .context("failed to connect to DATABASE_URL for provider acquisition Bronze commit")?;
@@ -514,7 +514,7 @@ where
 }
 
 /// How many times one replay is asked for before it fails: the first request and up to three
-/// more after the provider closed the body early (root ADR-0562). 2026-11-12 08:24..08:32Z four of
+/// more after the provider closed the body early. 2026-11-12 08:24..08:32Z four of
 /// eight RAON files, 경기·경북 용도지역지구 among them, ended `end of file before message length
 /// reached` after 2 s to 6 min, while the same session's other four landed in 1.5 to 2.5 min.
 ///
@@ -538,7 +538,7 @@ async fn fetch_and_stage_replay_response(
 ) -> Result<StagedLandingReplayReport> {
     validate_replay_request(request)?;
     // A body that ended early without progress is a lost connection: it slows the next request down
-    // through the shared adaptive rate (root ADR-0629), never a fixed pause.
+    // through the shared adaptive rate, never a fixed pause.
     let rate = ProviderRate::new("provider acquisition replay");
     let mut stage: Option<ReplayStage> = None;
     // Attempts that ended early without adding to a resumed body, and every request made.
@@ -876,11 +876,11 @@ where
     Ok(outcome)
 }
 
-/// The content-addressed key of the staged bytes and the write port for it (root ADR-0152,
-/// ADR-0170), as the VWorld ingest's spool does (ADR-0168): absent, the staged file is uploaded;
-/// present with the same checksum and size, nothing is written and the committer reconciles the
-/// ledger (a rerun of the same release); present with other bytes, the file is refused, since a key
-/// that names one checksum cannot hold another.
+/// The content-addressed key of the staged bytes and the write port for it, as the VWorld ingest's
+/// spool does: absent, the staged file is uploaded; present with the same checksum and size,
+/// nothing is written and the committer reconciles the ledger (a rerun of the same release);
+/// present with other bytes, the file is refused, since a key that names one checksum cannot hold
+/// another.
 async fn staged_content_addressed_payload<'a, Storage>(
     storage: &'a Storage,
     base_key: &foundation_shared_kernel::ObjectKey,

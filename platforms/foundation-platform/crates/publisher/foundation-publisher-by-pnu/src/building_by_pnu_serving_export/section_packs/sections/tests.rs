@@ -104,7 +104,7 @@ fn a_served_document_is_held_to_the_schema_its_state_records() -> anyhow::Result
         &[(DOCUMENTS, older.bytes.as_slice())]
     )
     .is_err());
-    // A state whose patch expanded v2 to this release's version answers both (root ADR-0320).
+    // A state whose patch expanded v2 to this release's version answers both.
     let newer = pack_document(&building)?;
     let served = [
         stamped.schema_version.as_str(),

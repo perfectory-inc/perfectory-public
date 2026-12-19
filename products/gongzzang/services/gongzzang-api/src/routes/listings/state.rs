@@ -15,7 +15,7 @@ pub struct ListingsState {
     pub listing_repo: Arc<dyn ListingRepository>,
     /// `ListingPhoto` 저장소.
     pub photo_repo: Arc<dyn ListingPhotoRepository>,
-    /// PNU → 행정/지목/용도지역 lookup (ADR 0018, SP9 T4).
+    /// PNU → 행정/지목/용도지역 lookup (SP9 T4).
     /// production = `FoundationPlatformParcelInfoLookup`, dev/test = `NoOpParcelInfoLookup`.
     pub parcel_lookup: Arc<dyn ParcelInfoLookup>,
     /// Listing photo binary upload URL issuer.

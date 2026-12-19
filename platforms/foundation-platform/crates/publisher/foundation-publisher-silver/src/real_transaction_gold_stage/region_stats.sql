@@ -1,4 +1,4 @@
--- The 실거래 region statistics (root ADR-0350 §4, ADR-0371 §4) of the deals in `deals`: per
+-- The 실거래 region statistics of the deals in `deals`: per
 -- (dataset, 법정동 or 시군구, contract month or the trailing 12 months before the build month) the
 -- deal count, the cancelled count and the m² price quartiles in 만원 of the uncancelled deals, by
 -- land area and, but for 토지, by building area. The rules of `region_rows` and

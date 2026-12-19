@@ -1,7 +1,7 @@
 """Put one small R2 object with the standard library: AWS Signature Version 4, path style.
 
 For hosts that hold an R2 access key but no AWS tooling: the shape ledger check writes its captures
-with the short-lived key its unit mints for it (root ADR-0476), whose session token rides in
+with the short-lived key its unit mints for it, whose session token rides in
 x-amz-security-token. One object per call, whole in memory; not for data files.
 
 Retires with the host (coordinator decision 2026-12-03, W126): not ported to AWS. Delete this file in
