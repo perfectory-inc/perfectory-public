@@ -241,6 +241,14 @@ async fn a_member_signs_up_once_and_joins_the_office_the_roster_finds_them_in() 
         assert_eq!(me["contact"]["phone"], "010-0000-0000");
         assert_eq!(me["brokerages"], serde_json::json!([]));
         assert!(queries.sign_up(&pool, "synthetic-sub-1", &new).await?.is_none());
+        assert_eq!(
+            queries
+                .member_id(&pool, "synthetic-sub-1")
+                .await?
+                .map(|id| id.to_string()),
+            me["member_id"].as_str().map(str::to_owned)
+        );
+        assert!(queries.member_id(&pool, "no-such-sub").await?.is_none());
         let created: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.create'",
         )

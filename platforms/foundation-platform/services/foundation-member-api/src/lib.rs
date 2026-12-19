@@ -229,6 +229,25 @@ impl Queries {
         Ok(member)
     }
 
+    /// The id of the member who signs in as `zitadel_sub`, or `None`: no such member, or they left. No
+    /// personal value, so no audit: what a write elsewhere (a listing) names its author by.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn member_id(
+        &self,
+        pool: &PgPool,
+        zitadel_sub: &str,
+    ) -> anyhow::Result<Option<Uuid>> {
+        Ok(sqlx::query_scalar(
+            "SELECT m.member_id FROM member.member m JOIN member.member_current v ON v.member_id = m.member_id \
+             WHERE m.zitadel_sub = $1 AND v.left_at IS NULL",
+        )
+        .bind(zitadel_sub)
+        .fetch_optional(pool)
+        .await?)
+    }
+
     /// Joins the member `zitadel_sub` to the office the roster finds them in by `query`, making the
     /// office on its first member, and answers the membership as it now stands. A member who already
     /// holds that place in that office adds no version.
@@ -242,14 +261,7 @@ impl Queries {
         zitadel_sub: &str,
         query: &BrokerVerifyQuery,
     ) -> anyhow::Result<Claim> {
-        let Some(member_id) = sqlx::query_scalar::<_, Uuid>(
-            "SELECT m.member_id FROM member.member m JOIN member.member_current v ON v.member_id = m.member_id \
-             WHERE m.zitadel_sub = $1 AND v.left_at IS NULL",
-        )
-        .bind(zitadel_sub)
-        .fetch_optional(pool)
-        .await?
-        else {
+        let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(Claim::NotAMember);
         };
         let Ok(verification) = broker.execute(query).await else {
@@ -495,6 +507,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/members/me", get(me).post(sign_up))
+        .route("/v1/members/me/id", get(me_id))
         .route("/v1/members/me/brokerages", post(claim))
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
@@ -571,6 +584,22 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
         ),
         Err(refused) => refused.into_response(),
     }
+}
+
+/// `GET /v1/members/me/id`: the sign-in token's member id alone (no personal value, no audit).
+async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let subject = match subject(&state, &headers).await {
+        Ok(subject) => subject,
+        Err(refused) => return refused.into_response(),
+    };
+    found(
+        state
+            .queries
+            .member_id(&state.pool, &subject)
+            .await
+            .map(|id| id.map(|member_id| json!({ "member_id": member_id }))),
+        "member id",
+    )
 }
 
 /// `POST /v1/members/me`: signs the sign-in token's person up; `409` when they already are a member.
@@ -664,6 +693,8 @@ async fn membership(
 ///
 /// # Errors
 /// The contract is not JSON or has no `$defs`.
+// One JSON literal, the document's paths: splitting it would only scatter them.
+#[allow(clippy::too_many_lines)]
 pub fn openapi_document() -> anyhow::Result<Value> {
     let Some(Value::Object(schemas)) = schema()?.get_mut("$defs").map(Value::take) else {
         bail!("config/member.contract.json has no $defs");
@@ -708,6 +739,19 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
                         "409": { "description": "이 로그인의 회원이 이미 있다." },
                         "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다)." }
+                    }
+                }
+            },
+            "/v1/members/me/id": {
+                "get": {
+                    "operationId": "myMemberId",
+                    "summary": "로그인한 회원의 id 만. 개인 값이 없어 감사하지 않는다. 다른 서비스의 쓰기가 작성자를 적는 데 쓴다.",
+                    "security": [{ "memberToken": [] }],
+                    "responses": {
+                        "200": answer("회원 id.", "MemberRef"),
+                        "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
+                        "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
+                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했다." }
                     }
                 }
             },
