@@ -300,22 +300,6 @@
       "methods": ["GET"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.api_proxy.complexes_collection_read",
-      "target_path_kind": "exact",
-      "target_path": "api/complexes",
-      "methods": ["GET"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.api_proxy.complex_read",
-      "target_path_kind": "template",
-      "target_path": "api/complexes/:lakehouse_complex_id",
-      "methods": ["GET"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.authenticated_read"
     }
   ],
   "backend_route_policies": [
@@ -460,24 +444,6 @@
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.backend.complexes_collection_read",
-      "path": "/api/complexes",
-      "methods": ["GET"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.backend.complex_read",
-      "path": "/api/complexes/:lakehouse_complex_id",
-      "methods": ["GET"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
       "id": "gongzzang.backend.admin_listing_approve",
       "path": "/admin/listings/:id/approve",
       "methods": ["POST"],
@@ -558,34 +524,12 @@
       },
       "allowed_contracts": [
         "foundation-platform.catalog.parcel_by_pnu",
-        "foundation-platform.catalog.complex_by_lakehouse_id",
-        "foundation-platform.catalog.complexes_list",
         "foundation-platform.catalog.vector_tile_manifest"
       ],
       "required_resilience": {
         "timeout_required": true,
         "circuit_breaker_required": true,
         "quota_policy_required": true
-      }
-    },
-    {
-      "id": "gongzzang_outbox_publisher_to_foundation_lakehouse_registry",
-      "source_service": "gongzzang-outbox-publisher",
-      "target_service": "foundation-api",
-      "purpose": "Register Gongzzang-owned lakehouse artifacts through the Foundation Platform contract without direct database access.",
-      "current_auth_policy": {
-        "method": "zitadel_workload_bearer_token_file",
-        "env": "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE"
-      },
-      "target_auth_policy": {
-        "method": "zitadel_workload_bearer",
-        "service_identity": "gongzzang-outbox-publisher"
-      },
-      "allowed_contracts": ["foundation-platform.lakehouse.registry.v1"],
-      "required_resilience": {
-        "timeout_required": true,
-        "circuit_breaker_required": true,
-        "idempotency_required": true
       }
     }
   ]

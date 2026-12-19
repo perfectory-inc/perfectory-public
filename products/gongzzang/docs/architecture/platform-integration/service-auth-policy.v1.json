@@ -30,29 +30,6 @@
         "services/gongzzang-api/src/foundation_parcel_lookup.rs",
         "services/gongzzang-api/src/startup.rs"
       ]
-    },
-    {
-      "id": "gongzzang_outbox_publisher_to_foundation_api",
-      "source_service": "gongzzang-outbox-publisher",
-      "target_service": "foundation-api",
-      "current_method": "zitadel_workload_bearer_token_file",
-      "required_env": "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE",
-      "production_required": true,
-      "workload_identity_token_file": {
-        "refresh_behavior": "read_before_each_request",
-        "static_token_fallback": "forbidden"
-      },
-      "authorization_policy": {
-        "default_decision": "deny",
-        "allow_source": "docs/architecture/platform-integration/allowed-call-matrix.v1.json",
-        "allowed_call_id": "gongzzang_outbox_publisher_to_foundation_lakehouse_registry"
-      },
-      "runtime_files": [
-        "crates/foundation-platform-client/src/lib.rs",
-        "services/gongzzang-outbox-publisher/src/main.rs",
-        "services/gongzzang-outbox-publisher/src/listing_photo_lakehouse.rs",
-        "services/gongzzang-outbox-publisher/src/foundation_lakehouse_registry.rs"
-      ]
     }
   ],
   "inbound_identities": [],

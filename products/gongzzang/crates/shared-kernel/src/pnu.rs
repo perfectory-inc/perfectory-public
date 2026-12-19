@@ -130,17 +130,6 @@ mod tests {
     use super::*;
 
     const SYNTHETIC_PNU: &str = "9999900101100010000";
-    const STANDARD_PNU_PATTERN: &str = "^[0-9]{10}[1289][0-9]{8}$";
-
-    #[test]
-    fn consumer_contract_pin_uses_the_standard_pnu_pattern() {
-        let contract: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../docs/architecture/foundation-platform-catalog-api-contract.v1.pin.json"
-        ))
-        .expect("valid Foundation Platform contract pin");
-
-        assert_eq!(contract["schemas"]["pnu"]["pattern"], STANDARD_PNU_PATTERN);
-    }
 
     #[test]
     fn parse_valid_pnu() {

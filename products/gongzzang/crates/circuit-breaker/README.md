@@ -32,4 +32,4 @@ Idempotency-Key 검증, 감사 로그, cached-response fallback은 이 crate에 
 - 각 API 정책은 owning adapter 또는 service boundary의 이름 있는 상수로 둬요.
 - `Open` 진입은 `tracing::warn!`으로 기록해요. 알림 연동은 관측성 쪽 몫이에요.
 
-사용처: `foundation-platform-client`, `services/gongzzang-api`, `services/gongzzang-outbox-publisher`.
+사용처: `foundation-platform-client`, `services/gongzzang-api`.

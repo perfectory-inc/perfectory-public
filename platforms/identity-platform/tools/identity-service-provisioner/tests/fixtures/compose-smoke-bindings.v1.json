@@ -6,10 +6,6 @@
       "zitadel_subject": "compose-smoke-synthetic-gongzzang-api"
     },
     {
-      "service_slug": "gongzzang-outbox-publisher",
-      "zitadel_subject": "compose-smoke-synthetic-gongzzang-outbox-publisher"
-    },
-    {
       "service_slug": "dawneer-web",
       "zitadel_subject": "compose-smoke-synthetic-dawneer-web"
     },

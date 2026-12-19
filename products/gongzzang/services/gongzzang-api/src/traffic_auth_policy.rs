@@ -181,30 +181,6 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         required_roles: &[],
     },
     BackendRoutePolicy {
-        method: "GET",
-        path: "/api/complexes",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/api/complexes/{lakehouse_complex_id}",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
         method: "POST",
         path: "/admin/listings/{id}/approve",
         rate: Some(BackendRateRule {

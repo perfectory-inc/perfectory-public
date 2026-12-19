@@ -14,10 +14,10 @@ last_reviewed: 2026-11-05
 
 - `app.rs` — 라우터 조립의 정본 (모든 라우트를 등록하는 곳)
 - `routes/` — 도메인별 처리기: `health`, `users`, `listings`, `admin_listings`, `bookmarks`,
-  `notifications`, `complexes`(`/api/complexes`), `auth_event`. 모듈 목록 정본은 `main.rs`의 `mod routes`.
+  `notifications`, `auth_event`. 모듈 목록 정본은 `main.rs`의 `mod routes`.
 - `http/` — 문제 상세 형식, 요청 식별자, 변경 문맥 등 HTTP 공통
 - 인프라 모듈 — `startup`, `observability`, `photo_upload`,
-  `foundation_parcel_lookup`, `complex_reader`, `backend_authorization`, `backend_rate_limit`,
+  `foundation_parcel_lookup`, `backend_authorization`, `backend_rate_limit`,
   `traffic_auth_policy`
 - `bin/` — `generate-traffic-auth-policy`(정책 산출물 5종 재생성; CI가 어긋남 검사),
   `export-gongzzang-openapi`(`openapi.json` 생성),

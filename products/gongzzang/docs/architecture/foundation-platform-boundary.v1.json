@@ -81,7 +81,6 @@
   ],
   "root_env_example_contract": {
     "required_http_env": [
-      "FOUNDATION_PLATFORM_API_BASE_URL",
       "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL",
       "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL",
       "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL"
@@ -288,11 +287,6 @@
       "path": ".github/workflows/gongzzang-db-migrations.yml",
       "owner": "gongzzang",
       "classification": "schema_migration_smoke"
-    },
-    {
-      "path": "docs/architecture/foundation-platform-catalog-api-contract.v1.pin.json",
-      "owner": "foundation-platform",
-      "classification": "contract_pin_copy"
     }
   ],
   "allowed_transitional_dependencies": [],

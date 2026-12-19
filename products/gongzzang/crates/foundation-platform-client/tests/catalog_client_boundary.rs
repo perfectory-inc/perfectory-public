@@ -18,10 +18,7 @@ fn catalog_paths_and_wire_dtos_live_only_in_the_foundation_client() -> Result<()
         .next()
         .unwrap_or(&parcel_adapter);
 
-    for contract_token in [
-        "catalog/v1/parcels/by-pnu/",
-        "pub struct CatalogParcelResponse",
-    ] {
+    for contract_token in ["parcels/by-pnu/", "pub struct CatalogParcelResponse"] {
         assert!(
             client.contains(contract_token),
             "Foundation client must own {contract_token}"

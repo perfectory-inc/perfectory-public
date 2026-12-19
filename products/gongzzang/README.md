@@ -18,7 +18,6 @@ last_reviewed: 2026-11-05
 gongzzang/
 ├── apps/web/                 B2C 웹
 ├── services/gongzzang-api    제품 HTTP API
-├── services/gongzzang-outbox-publisher 이벤트 발행
 ├── crates/*-domain           제품 도메인
 ├── packages/                 웹 공유 패키지
 ├── infrastructure/           로컬 Docker·엣지 정책 생성물
@@ -67,8 +66,7 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
 - 지원 크레이트 — `gongzzang-persistence`·`gongzzang-outbox`·`foundation-platform-client`·
   `product-identity-infrastructure`·`circuit-breaker`·`gongzzang-r2-object-storage`·`parcel-lookup`·`repo-guard`
   (+ hakari `gongzzang-workspace-hack`)
-- `services/` — [`gongzzang-api`](./services/gongzzang-api/README.md)(HTTP API)·
-  [`gongzzang-outbox-publisher`](./services/gongzzang-outbox-publisher/README.md)
+- `services/` — [`gongzzang-api`](./services/gongzzang-api/README.md)(HTTP API)
 
 pnpm 워크스페이스(정본 [`pnpm-workspace.yaml`](./pnpm-workspace.yaml)) — `apps/web`(Next.js 실제 구현;
 `apps/platform-web`은 README 뼈대), `packages/`(`api-types`·`map`·`ui`).

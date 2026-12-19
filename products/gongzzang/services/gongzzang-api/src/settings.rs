@@ -24,9 +24,6 @@ pub struct Settings {
     /// Postgres.
     #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
     pub database_url: Option<String>,
-    /// Foundation Platform API, for the complex reader.
-    #[arg(long, env = "FOUNDATION_PLATFORM_API_BASE_URL")]
-    pub foundation_platform_api_base_url: Option<String>,
     /// The platform member API (its public edge), where members' interests and notifications live.
     #[arg(long, env = "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL")]
     pub foundation_platform_member_api_base_url: Option<String>,

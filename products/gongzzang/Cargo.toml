@@ -24,7 +24,6 @@ members = [
     "crates/gongzzang-outbox",
     "crates/repo-guard",
     "services/gongzzang-api",
-    "services/gongzzang-outbox-publisher",
     # 다른 services/* 와 crates/* 는 sub-project 2+에서 추가됨.
 ]
 

@@ -16,7 +16,7 @@ last_reviewed: 2026-11-11
 - 애그리거트의 도메인 메서드가 `DomainEvent` 를 내면, 응용 계층이
   `OutboxEvent::from_domain` 으로 감싸 *애그리거트 저장과 같은 트랜잭션* 에서
   `OutboxRepository::save` 로 넣어요(트랜잭션 아웃박스 방식).
-- 발행기(`crates/gongzzang-outbox` + `services/gongzzang-outbox-publisher`)가
+- 발행기(`crates/gongzzang-outbox`)가
   `OutboxRepository::claim_unpublished`(임차)로 미발행 행을 가져와 발행한 뒤 `mark_published` 를 불러요.
 - `mark_published` 는 *멱등*이에요. 이미 발행된 행은 바뀌지 않아요.
 - `Postgres` 구현은 `gongzzang-persistence`의 `PgOutboxRepository`.

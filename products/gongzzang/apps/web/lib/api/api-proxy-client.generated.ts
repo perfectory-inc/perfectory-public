@@ -103,16 +103,6 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/bookmarks",
     methods: ["GET"],
   },
-  complexesCollectionRead: {
-    sourcePolicyId: "gongzzang.api_proxy.complexes_collection_read",
-    targetPath: "api/complexes",
-    methods: ["GET"],
-  },
-  complexRead: {
-    sourcePolicyId: "gongzzang.api_proxy.complex_read",
-    targetPath: "api/complexes/:lakehouse_complex_id",
-    methods: ["GET"],
-  },
 } as const;
 
 export const apiProxyClient = {
@@ -266,18 +256,5 @@ export const apiProxyClient = {
   myBookmarks: {
     get: (options?: ApiProxyRequestOptions) => api.get("me/bookmarks", options),
     getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/bookmarks", options).json<T>(),
-  },
-  complexesCollectionRead: {
-    get: (options?: ApiProxyRequestOptions) => api.get("api/complexes", options),
-    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("api/complexes", options).json<T>(),
-  },
-  complexRead: {
-    get: (params: { readonly lakehouse_complex_id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`api/complexes/${encodePathParam(params.lakehouse_complex_id)}`, options),
-    getJson: <T>(
-      params: { readonly lakehouse_complex_id: string },
-      options?: ApiProxyRequestOptions,
-    ) =>
-      api.get(`api/complexes/${encodePathParam(params.lakehouse_complex_id)}`, options).json<T>(),
   },
 } as const;

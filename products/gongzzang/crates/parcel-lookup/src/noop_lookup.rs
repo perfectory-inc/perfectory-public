@@ -1,6 +1,6 @@
 //! Development-only parcel lookup fallback.
 //!
-//! The production API requires `FOUNDATION_PLATFORM_API_BASE_URL` because Foundation
+//! The production API requires `FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL` because Foundation
 //! Platform owns canonical Catalog parcel data. This fallback exists only for local
 //! development and tests that do not need catalog enrichment.
 

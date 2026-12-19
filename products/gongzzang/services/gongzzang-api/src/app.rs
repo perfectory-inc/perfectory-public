@@ -19,7 +19,7 @@ use crate::backend_rate_limit::{
 use crate::route_policy::RoutePolicies;
 use crate::settings::Settings;
 use crate::startup::{
-    build_client_ip_source, build_complex_reader, build_internal_auth_secret, build_parcel_lookup,
+    build_client_ip_source, build_internal_auth_secret, build_parcel_lookup,
     build_photo_download_issuer, build_photo_upload_issuer, build_redis_pool_shared,
     build_verifier, connect_postgres, is_production_env, required_setting, StartupError,
 };
@@ -167,32 +167,6 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
-    let complexes_state = routes::complexes::ComplexesState {
-        reader: build_complex_reader(is_production)?,
-    };
-    let complexes_router: Router<()> = Router::new()
-        .route(
-            "/api/complexes",
-            get(routes::complexes::search::list_complexes),
-        )
-        .route(
-            "/api/complexes/{lakehouse_complex_id}",
-            get(routes::complexes::get_complex),
-        )
-        .with_state(complexes_state)
-        .layer(middleware::from_fn_with_state(
-            backend_authorization_state.clone(),
-            enforce_backend_roles,
-        ))
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ))
-        .layer(middleware::from_fn_with_state(
-            auth_state.clone(),
-            auth_layer,
-        ));
-
     let listing_repo_shared: Arc<dyn listing_domain::repository::ListingRepository> = Arc::new(
         gongzzang_persistence::listing::PgListingRepository::new(auth_event_state.pool.clone()),
     );
@@ -286,7 +260,6 @@ async fn async_main() -> Result<(), StartupError> {
     let app = public
         .merge(protected)
         .merge(listings_router)
-        .merge(complexes_router)
         .merge(bookmarks_router)
         .merge(admin_router)
         .merge(notifications_router)

@@ -7,7 +7,6 @@ use product_identity_infrastructure::jwks_cache::JwksCache;
 use product_identity_infrastructure::verifier::{JwtVerifier, Verifier};
 use sqlx::postgres::PgPoolOptions;
 
-use crate::complex_reader;
 use crate::foundation_parcel_lookup;
 use crate::http::client_address::{parse_client_ip_source, CLIENT_IP_SOURCE_ENV};
 use crate::photo_upload;
@@ -15,58 +14,6 @@ use crate::routes;
 use crate::settings::Settings;
 use foundation_platform_client::{FoundationServiceAuth, MemberApiClient};
 use product_identity_infrastructure::middleware::{DevMembers, MemberDirectory};
-
-/// Dev-only industrial-complex reader fallback.
-/// Production requires Foundation Platform Catalog because canonical industrial-complex data is
-/// owned there, not by the Gongzzang API service.
-struct NoOpComplexCatalogReader;
-
-impl routes::complexes::ComplexCatalogReader for NoOpComplexCatalogReader {
-    fn find_by_lakehouse_id<'a>(
-        &'a self,
-        _lakehouse_complex_id: &'a shared_kernel::lakehouse_complex_id::LakehouseComplexId,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<
-                    Output = Result<
-                        Option<routes::complexes::ComplexCatalogRecord>,
-                        routes::complexes::ComplexCatalogError,
-                    >,
-                > + Send
-                + 'a,
-        >,
-    > {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn search<'a>(
-        &'a self,
-        query: &'a routes::complexes::search::ComplexSearchRequest,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<
-                    Output = Result<
-                        routes::complexes::ComplexCatalogPage,
-                        routes::complexes::ComplexCatalogError,
-                    >,
-                > + Send
-                + 'a,
-        >,
-    > {
-        // An empty page with a total of zero, not a fabricated one: a dev fallback that invented
-        // rows would make the screen look finished while the Catalog endpoint was unset.
-        Box::pin(async move {
-            Ok(routes::complexes::ComplexCatalogPage {
-                complexes: Vec::new(),
-                total: 0,
-                page: query.page,
-                size: query.size,
-                has_next: false,
-                sido_facet: Vec::new(),
-            })
-        })
-    }
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {
@@ -400,51 +347,6 @@ pub fn build_internal_auth_secret(is_production: bool) -> Result<Arc<str>, Start
         "dev-random-{}",
         ulid::Ulid::new()
     )))
-}
-
-/// Builds the industrial-complex reader from the process environment.
-///
-/// # Errors
-///
-/// Returns a startup error when production is missing the Foundation Platform endpoint or when the
-/// endpoint fails validation.
-pub fn build_complex_reader(
-    is_production: bool,
-) -> Result<Arc<dyn routes::complexes::ComplexCatalogReader>, StartupError> {
-    build_complex_reader_from_foundation_config(
-        is_production,
-        optional_setting(Settings::from_env().foundation_platform_api_base_url),
-        optional_setting(Settings::from_env().foundation_platform_workload_identity_token_file),
-    )
-}
-
-fn build_complex_reader_from_foundation_config(
-    is_production: bool,
-    base_url: Option<String>,
-    workload_identity_token_file: Option<String>,
-) -> Result<Arc<dyn routes::complexes::ComplexCatalogReader>, StartupError> {
-    if let Some(base_url) = base_url {
-        let auth = build_foundation_service_auth(workload_identity_token_file)?;
-        tracing::info!("complex_catalog: Foundation Platform Catalog live");
-        return complex_reader::build_foundation_platform_complex_catalog_reader(
-            &base_url,
-            Some(auth),
-        )
-        .map_err(|error| {
-            production_config_error(format!(
-                "FOUNDATION_PLATFORM_API_BASE_URL invalid for complex_catalog: {error}"
-            ))
-        });
-    }
-    if is_production {
-        return Err(production_config_error(
-            "FOUNDATION_PLATFORM_API_BASE_URL must be set for complex_catalog because Foundation Platform owns catalog industrial-complex data",
-        ));
-    }
-    tracing::warn!(
-        "complex_catalog: FOUNDATION_PLATFORM_API_BASE_URL missing - NoOp empty result (dev only)"
-    );
-    Ok(Arc::new(NoOpComplexCatalogReader))
 }
 
 /// The member API client, and who answers which member a sign-in token is: the member API, or the

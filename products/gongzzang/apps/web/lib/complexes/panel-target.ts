@@ -3,7 +3,7 @@
 // Which id a list row opens the `complex` panel with.
 //
 // A complex has one id (root ADR-0250): the UUIDv5 the `complex` vector tile publishes as its feature
-// id and `GET /api/complexes/:lakehouse_complex_id` looks up. This function is the only place that
+// id and the parcel edge's complex index keys its rows by. This function is the only place that
 // turns a row into a panel entry, and it refuses anything not shaped like that id — the same check
 // `lib/panel/codec.ts` applies when the URL is read back, so a row that could not survive the round
 // trip is never rendered as clickable.

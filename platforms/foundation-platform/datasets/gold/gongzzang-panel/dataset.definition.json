@@ -49,7 +49,6 @@
       "status": "implemented",
       "via": [
         "products/gongzzang/services/gongzzang-api/src/foundation_parcel_lookup.rs",
-        "products/gongzzang/services/gongzzang-api/src/complex_reader.rs",
         "products/gongzzang/apps/web/components/panels/parcel/summary.tsx",
         "products/gongzzang/apps/web/components/panels/complex/summary.tsx"
       ]

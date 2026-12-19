@@ -48,33 +48,6 @@
       "allowed_surfaces": ["foundation-platform-catalog-read-api"],
       "decision_reference": "GZ-ADR-0030",
       "required_controls": ["not_yet_launched"]
-    },
-    {
-      "id": "gongzzang_outbox_publisher_to_foundation_lakehouse_registry",
-      "status": "planned",
-      "direction": "outbound",
-      "source_repo": "gongzzang",
-      "source_service": "gongzzang-outbox-publisher",
-      "target_repo": "foundation-platform",
-      "target_service": "foundation-api",
-      "protocol": "https",
-      "methods": ["GET", "POST"],
-      "allowed_surfaces": [
-        "POST /internal/lakehouse/ingestion-runs",
-        "POST /internal/lakehouse/artifacts",
-        "POST /internal/lakehouse/quality-checks",
-        "POST /internal/lakehouse/lineage",
-        "POST /internal/lakehouse/promotions",
-        "GET /internal/lakehouse/assets/{qualified_name}/active"
-      ],
-      "service_auth_policy_id": "gongzzang_outbox_publisher_to_foundation_api",
-      "decision_reference": "GZ-ADR-0039",
-      "required_controls": [
-        "zitadel_workload_bearer_token_file",
-        "default_deny_authorization",
-        "object_checksum_verified",
-        "no_direct_database"
-      ]
     }
   ],
   "prohibited_calls": [

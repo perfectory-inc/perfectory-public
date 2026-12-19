@@ -19,7 +19,6 @@ mod photo_upload;
 
 mod backend_authorization;
 mod backend_rate_limit;
-mod complex_reader;
 mod route_policy;
 mod settings;
 mod startup;
@@ -29,7 +28,6 @@ mod routes {
     pub mod admin_listings;
     pub mod auth_event;
     pub mod bookmarks;
-    pub mod complexes;
     pub mod health;
     pub mod listings;
     pub mod members;

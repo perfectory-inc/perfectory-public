@@ -41,10 +41,6 @@ fn committed_policy_is_the_least_privilege_ssot() -> Result<(), Box<dyn std::err
                     "foundation.real_estate_broker:verify"
                 ]
             ),
-            (
-                "gongzzang-outbox-publisher",
-                vec!["foundation.lakehouse:write"]
-            ),
             ("dawneer-web", vec!["foundation.catalog:read"]),
             (
                 "intelligence-normalization",
@@ -61,7 +57,6 @@ fn exact_environment_bindings_resolve_without_repeating_capabilities(
     let policy = parse_policy(POLICY)?;
     let bindings = parse_bindings(&bindings_json(&[
         binding("gongzzang-api", "zitadel-gongzzang-api"),
-        binding("gongzzang-outbox-publisher", "zitadel-gongzzang-outbox"),
         binding("dawneer-web", "zitadel-dawneer-web"),
         binding(
             "intelligence-normalization",
@@ -71,7 +66,7 @@ fn exact_environment_bindings_resolve_without_repeating_capabilities(
 
     let resolved = resolve_manifest(policy, bindings)?;
 
-    assert_eq!(resolved.principals.len(), 4);
+    assert_eq!(resolved.principals.len(), 3);
     assert_eq!(
         resolved.principals[0].zitadel_subject,
         "zitadel-gongzzang-api"
@@ -89,7 +84,7 @@ fn compose_smoke_bindings_match_compiled_policy() -> Result<(), Box<dyn std::err
     let bindings = parse_bindings(COMPOSE_SMOKE_BINDINGS)?;
     let resolved = resolve_manifest(policy, bindings)?;
 
-    assert_eq!(resolved.principals.len(), 4);
+    assert_eq!(resolved.principals.len(), 3);
     Ok(())
 }
 
@@ -98,7 +93,6 @@ fn bindings_must_cover_policy_exactly() -> Result<(), Box<dyn std::error::Error>
     let policy = parse_policy(POLICY)?;
     let missing = parse_bindings(&bindings_json(&[
         binding("gongzzang-api", "zitadel-gongzzang-api"),
-        binding("gongzzang-outbox-publisher", "zitadel-gongzzang-outbox"),
         binding("dawneer-web", "zitadel-dawneer-web"),
     ]))?;
     assert!(matches!(
@@ -109,7 +103,6 @@ fn bindings_must_cover_policy_exactly() -> Result<(), Box<dyn std::error::Error>
     let policy = parse_policy(POLICY)?;
     let unknown = parse_bindings(&bindings_json(&[
         binding("gongzzang-api", "zitadel-gongzzang-api"),
-        binding("gongzzang-outbox-publisher", "zitadel-gongzzang-outbox"),
         binding("dawneer-web", "zitadel-dawneer-web"),
         binding(
             "intelligence-normalization",

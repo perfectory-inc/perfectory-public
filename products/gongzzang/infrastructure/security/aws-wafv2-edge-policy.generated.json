@@ -107,23 +107,11 @@
     {
       "source_policy_id": "gongzzang.api_proxy.my_bookmarks",
       "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.complexes_collection_read",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.complex_read",
-      "reason": "key_strategy_not_representable_in_wafv2"
     }
   ],
   "service_identity_rules": [
     {
       "source_policy_id": "gongzzang_api_to_foundation_catalog",
-      "target_auth_method": "zitadel_workload_bearer"
-    },
-    {
-      "source_policy_id": "gongzzang_outbox_publisher_to_foundation_lakehouse_registry",
       "target_auth_method": "zitadel_workload_bearer"
     }
   ]
