@@ -256,12 +256,13 @@ data "aws_iam_policy_document" "apply_serving" {
     resources = [local.work_bucket]
   }
 
-  # The customers' listing photos' copy (infra/aws customer-photos.tf), made and kept by its name: no bucket policy, no
-  # object, no delete.
+  # The customers' listing photos' copy (infra/aws customer-photos.tf) and the members' data keys (infra/aws
+  # member-keys.tf), each made and kept by its name: no bucket policy, no object, no delete (the member roles create keys,
+  # the erasure run deletes them).
   statement {
     sid       = "KeepTheCustomerPhotoCopy"
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
-    resources = [local.customer_photo_copy]
+    resources = [local.customer_photo_copy, local.member_keys_bucket]
   }
 }
 

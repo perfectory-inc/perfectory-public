@@ -165,6 +165,11 @@ variable "load_test" {
   type        = string
 }
 
+variable "member_import" {
+  description = "The contract's member_import.active (aws-platform.contract.json): whether the old members' import's machine user and token exist."
+  type        = bool
+}
+
 variable "principal_kind_action" {
   description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
   type        = string
@@ -647,32 +652,42 @@ resource "terraform_data" "smtp_test" {
 # The old Gongzzang members' import (one-off: 옛 공짱 회원 이전 완료; config/gongzzang-member-import.contract.json): a
 # machine user in the members' organization (zitadel_org.members) that makes the imported members' users there.
 # ORG_USER_MANAGER is Zitadel's narrowest role that may add a user (user.write); it holds no instance, project or other
-# organization's right. Its token expires on its own, and the user, membership and token go with the import after the
-# final run.
+# organization's right. Its token expires on its own; the user, membership and token go when the contract's
+# member_import.active does (var.member_import), with the import role's hold on the members' keys (infra/aws
+# member-keys.tf).
 resource "zitadel_machine_user" "member_import" {
   org_id            = zitadel_org.members.id
   user_name         = "member-import"
   name              = "MemberImport"
   access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
+  lifecycle {
+    enabled = var.member_import
+  }
 }
 
 resource "zitadel_org_member" "member_import" {
   org_id  = zitadel_org.members.id
   user_id = zitadel_machine_user.member_import.id
   roles   = ["ORG_USER_MANAGER"]
+  lifecycle {
+    enabled = var.member_import
+  }
 }
 
 resource "zitadel_personal_access_token" "member_import" {
   org_id          = zitadel_org.members.id
   user_id         = zitadel_machine_user.member_import.id
   expiration_date = "2027-03-31T00:00:00Z"
+  lifecycle {
+    enabled = var.member_import
+  }
 }
 
 # Written to the member import's secret alone (infra/aws identity-config.tf), which only the import task reads.
 output "member_import" {
   sensitive = true
   value = {
-    token        = zitadel_personal_access_token.member_import.token
+    token        = try(zitadel_personal_access_token.member_import.token, null)
     organization = zitadel_org.members.id
   }
 }

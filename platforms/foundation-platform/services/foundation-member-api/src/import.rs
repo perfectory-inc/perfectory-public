@@ -235,6 +235,9 @@ pub struct ImportSettings {
     /// The KMS key that seals a contact.
     #[arg(long = "contact-key", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEY, value_parser = non_blank)]
     pub contact_key: String,
+    /// Each member's data key, wrapped, outside every database backup (`s3://<bucket>/<prefix>/`).
+    #[arg(long = "contact-keys", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEYS, value_parser = non_blank)]
+    pub contact_keys: String,
     /// The KMS key that makes a phone's and a CI's HMAC.
     #[arg(long = "lookup-key", env = foundation_shared_kernel::settings::names::MEMBER_API_LOOKUP_KEY, value_parser = non_blank)]
     pub lookup_key: String,
@@ -436,24 +439,30 @@ fn settle<'a>(
 
 async fn seal(
     vault: &dyn Vault,
+    member_id: Uuid,
     column: &str,
     contact_id: Uuid,
     value: Option<&String>,
 ) -> anyhow::Result<Option<Vec<u8>>> {
     match value {
-        Some(value) => Ok(Some(vault.seal(column, contact_id, value).await?)),
+        Some(value) => Ok(Some(
+            vault.seal(member_id, column, contact_id, value).await?,
+        )),
         None => Ok(None),
     }
 }
 
 async fn open(
     vault: &dyn Vault,
+    member_id: Uuid,
     column: &str,
     contact_id: Uuid,
     sealed: Option<Vec<u8>>,
 ) -> anyhow::Result<Option<String>> {
     match sealed {
-        Some(sealed) => Ok(Some(vault.open(column, contact_id, &sealed).await?)),
+        Some(sealed) => Ok(Some(
+            vault.open(member_id, column, contact_id, &sealed).await?,
+        )),
         None => Ok(None),
     }
 }
@@ -478,9 +487,9 @@ async fn write_contact(
     .bind(contact_id)
     .bind(version)
     .bind(member_id)
-    .bind(seal(vault, "name", contact_id, contact.name.as_ref()).await?)
-    .bind(seal(vault, "email", contact_id, contact.email.as_ref()).await?)
-    .bind(seal(vault, "phone", contact_id, contact.phone.as_ref()).await?)
+    .bind(seal(vault, member_id, "name", contact_id, contact.name.as_ref()).await?)
+    .bind(seal(vault, member_id, "email", contact_id, contact.email.as_ref()).await?)
+    .bind(seal(vault, member_id, "phone", contact_id, contact.phone.as_ref()).await?)
     .bind(lookup)
     .execute(&mut *tx)
     .await?;
@@ -507,9 +516,9 @@ async fn current_contact(
         return Ok(None);
     };
     let contact = Contact {
-        name: open(vault, "name", contact_id, name).await?,
-        email: open(vault, "email", contact_id, email).await?,
-        phone: open(vault, "phone", contact_id, phone).await?,
+        name: open(vault, member_id, "name", contact_id, name).await?,
+        email: open(vault, member_id, "email", contact_id, email).await?,
+        phone: open(vault, member_id, "phone", contact_id, phone).await?,
     };
     Ok(Some((contact_id, version, contact)))
 }
@@ -810,9 +819,12 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         .connect(&settings.database_url)
         .await
         .context("the member store does not connect")?;
-    let vault =
-        crate::vault::KmsVault::new(settings.contact_key.clone(), settings.lookup_key.clone())
-            .await;
+    let vault = crate::vault::KmsVault::new(
+        settings.contact_key.clone(),
+        settings.lookup_key.clone(),
+        &settings.contact_keys,
+    )
+    .await?;
     let directory = ZitadelDirectory::new(
         settings.zitadel_url.clone(),
         settings.issuer_host.clone(),

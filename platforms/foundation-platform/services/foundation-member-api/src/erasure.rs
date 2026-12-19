@@ -20,7 +20,12 @@ use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{audit, inbox::me, AppState};
+use crate::{
+    audit,
+    inbox::me,
+    vault::{MemberKeys, S3MemberKeys},
+    AppState,
+};
 
 /// Where a member's leaving is recorded before the store forgets them.
 #[async_trait]
@@ -42,7 +47,7 @@ impl S3Ledger {
     /// # Errors
     /// `url` is not an S3 prefix.
     pub async fn new(url: &str) -> anyhow::Result<Self> {
-        let (bucket, prefix) = ledger_location(url)?;
+        let (bucket, prefix) = s3_prefix(url, "the erasure ledger")?;
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
         Ok(Self {
             client: aws_sdk_s3::Client::new(&config),
@@ -78,16 +83,16 @@ impl ErasureLedger for S3Ledger {
     }
 }
 
-/// (bucket, prefix) of `s3://<bucket>/<prefix>/`.
-fn ledger_location(url: &str) -> anyhow::Result<(String, String)> {
+/// (bucket, prefix) of `s3://<bucket>/<prefix>/`, `what` named when it is not one.
+pub(crate) fn s3_prefix(url: &str, what: &str) -> anyhow::Result<(String, String)> {
     let Some((bucket, prefix)) = url
         .strip_prefix("s3://")
         .and_then(|rest| rest.split_once('/'))
     else {
-        bail!("the erasure ledger {url} is not s3://<bucket>/<prefix>/");
+        bail!("{what} {url} is not s3://<bucket>/<prefix>/");
     };
     if bucket.is_empty() || prefix.is_empty() || !prefix.ends_with('/') {
-        bail!("the erasure ledger {url} is not s3://<bucket>/<prefix>/");
+        bail!("{what} {url} is not s3://<bucket>/<prefix>/");
     }
     Ok((bucket.to_owned(), prefix.to_owned()))
 }
@@ -168,6 +173,9 @@ pub struct EraseSettings {
     /// The `foundation` database as the erasure role (`foundation_member_erase`).
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
+    /// Each member's data key (`s3://<bucket>/<prefix>/`): the erasure deletes theirs.
+    #[arg(long = "contact-keys", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEYS, value_parser = non_blank)]
+    pub contact_keys: String,
     /// `<kind>=<days>` for each kind of `config/privacy-retention.contract.json` this store keeps after a leaving
     /// (`on_leave: keep`), which the erasure run passes: each must be one of [`EXPIRIES`], and every one of them given.
     #[arg(long = "keep", value_parser = kept)]
@@ -221,23 +229,31 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
         .collect())
 }
 
-/// Erases each of `members`, then ends each kept kind's rows past its days in `keep` ([`EXPIRIES`]).
+/// Erases each of `members` and deletes each one's data key, then ends each kept kind past its days in `keep`.
 ///
-/// One line a member in the order given: what it deleted, or `skipped: unknown` for an id the store never had. The
-/// expiries run whoever left, also on a day with no member.
+/// One line a member in the order given: what it deleted, `skipped: unknown` for an id the store never had, or
+/// `skipped: canary` for the canary. Each member's data key goes too, the unknown's as well (a store restored from
+/// before they joined), so nothing sealed with it opens again, in the store or in any backup. The expiries
+/// ([`EXPIRIES`]) run whoever left, also on a day with no member.
 ///
 /// # Errors
-/// `keep` is not exactly [`EXPIRIES`]' kinds, or the store refuses a read or a write (the members before it are
-/// erased; a second run finishes the rest).
+/// `keep` is not exactly [`EXPIRIES`]' kinds, the store refuses a read or a write, or a key is not deleted (the members
+/// before it are erased; a second run finishes the rest).
 pub async fn erase(
     pool: &PgPool,
+    keys: &dyn MemberKeys,
     members: &[Uuid],
     keep: &[(String, u16)],
 ) -> anyhow::Result<Vec<Value>> {
     let expiries = expiries(keep)?;
+    let canary = crate::canary::id(pool).await?;
     let mut seen = BTreeSet::new();
     let mut lines = Vec::new();
     for &member_id in members.iter().filter(|member| seen.insert(**member)) {
+        if member_id == canary {
+            lines.push(json!({ "member_id": member_id, "skipped": "canary" }));
+            continue;
+        }
         let mut tx = pool.begin().await?;
         let subject: Option<String> =
             sqlx::query_scalar("SELECT zitadel_sub FROM member.member WHERE member_id = $1")
@@ -245,6 +261,7 @@ pub async fn erase(
                 .fetch_optional(&mut *tx)
                 .await?;
         let Some(subject) = subject else {
+            keys.shred(member_id).await?;
             lines.push(json!({ "member_id": member_id, "skipped": "unknown" }));
             continue;
         };
@@ -294,6 +311,7 @@ pub async fn erase(
             deleted.insert(table.to_owned(), json!(rows));
         }
         tx.commit().await?;
+        keys.shred(member_id).await?;
         let mut line =
             json!({ "member_id": member_id, "zitadel_sub": subject, "deleted": deleted });
         if restored.is_some() {
@@ -324,12 +342,13 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
         .connect(&settings.database_url)
         .await
         .context("the member store does not connect")?;
-    erase(&pool, &settings.members, &settings.keep).await
+    let keys = S3MemberKeys::new(&settings.contact_keys).await?;
+    erase(&pool, &keys, &settings.members, &settings.keep).await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{expiries, kept, ledger_location};
+    use super::{expiries, kept, s3_prefix};
 
     #[test]
     fn the_kept_kinds_are_exactly_the_stores_expiries() {
@@ -373,7 +392,7 @@ mod tests {
     #[test]
     fn the_ledger_is_an_s3_prefix() {
         assert_eq!(
-            ledger_location("s3://bucket-1/privacy/erasure/requests/").ok(),
+            s3_prefix("s3://bucket-1/privacy/erasure/requests/", "the ledger").ok(),
             Some((
                 "bucket-1".to_owned(),
                 "privacy/erasure/requests/".to_owned()
@@ -385,7 +404,7 @@ mod tests {
             "s3:///requests/",
             "https://x/y/",
         ] {
-            assert!(ledger_location(refused).is_err(), "{refused}");
+            assert!(s3_prefix(refused, "the ledger").is_err(), "{refused}");
         }
     }
 }

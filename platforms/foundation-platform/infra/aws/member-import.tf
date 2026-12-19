@@ -115,6 +115,7 @@ resource "aws_ecs_task_definition" "member_import" {
         { name = "ISSUER_HOST", value = local.identity_issuer.host },
         { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL", value = "postgres://${local.foundation.member_import_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-import" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         { name = "AWS_REGION", value = local.contract.region },

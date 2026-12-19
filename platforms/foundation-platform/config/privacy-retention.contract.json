@@ -95,7 +95,8 @@
   "backup": {
     "pitr_days_from": "backup.daily.retention_days",
     "monthly_days_from": "backup.monthly.delete_after_days",
-    "notice": "회원 탈퇴 등으로 파기한 개인정보는 장애 복구용 데이터베이스 백업에 남을 수 있습니다. 매일 백업은 최대 35일, 매월 1일 백업은 최대 1년 보관한 뒤 자동으로 삭제합니다. 백업은 암호화되어 있고 복구 외에는 쓰지 않으며, 백업으로 복구하는 경우 서비스를 다시 열기 전에 파기 기록을 다시 적용해 파기한 정보를 되살리지 않습니다. (법무 확인 전)",
-    "reason": "The privacy policy's backup sentence. A test reads its two numbers against the backup periods the stack applies, so the policy cannot promise less than the backups keep."
+    "contact_key_days_from": "member_api.contact_keys.noncurrent_days",
+    "notice": "회원 탈퇴 등으로 파기한 개인정보는 장애 복구용 데이터베이스 백업에 남을 수 있습니다. 매일 백업은 최대 35일, 매월 1일 백업은 최대 1년 보관한 뒤 자동으로 삭제합니다. 이름·이메일·전화번호는 회원마다 다른 키로 암호화하고 탈퇴하면 그 키를 지우므로, 백업에 남은 연락처도 최대 7일 뒤에는 누구도 읽을 수 없습니다. 백업은 암호화되어 있고 복구 외에는 쓰지 않으며, 백업으로 복구하는 경우 서비스를 다시 열기 전에 파기 기록을 다시 적용해 파기한 정보를 되살리지 않습니다. (법무 확인 전)",
+    "reason": "The privacy policy's backup sentence. A test reads its three numbers against the backup periods the stack applies, so the policy cannot promise less than the backups keep."
   }
 }

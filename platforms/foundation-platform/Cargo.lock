@@ -2798,6 +2798,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "aws-config",
+ "aws-lc-rs",
  "aws-sdk-kms",
  "aws-sdk-s3",
  "axum",

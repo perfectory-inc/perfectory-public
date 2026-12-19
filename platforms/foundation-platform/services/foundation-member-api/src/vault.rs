@@ -1,18 +1,39 @@
-//! A contact's personal columns are sealed with a KMS key and a phone is found by its HMAC under
-//! another: the store holds ciphertext only this service's role can open.
+//! A contact's personal columns are sealed with their member's own data key; a phone is found by its HMAC.
+//!
+//! The store holds ciphertext, and each member's data key, wrapped by the contact KMS key, is kept outside every
+//! database backup (`MemberKeys`). Erasing a member deletes their key, after which nothing sealed with it, in the store
+//! or in any backup, opens again (envelope encryption: KMS `GenerateDataKey`, AES-256-GCM here).
 
-use anyhow::Context;
+use anyhow::{bail, Context};
 use async_trait::async_trait;
-use aws_sdk_kms::{primitives::Blob, types::MacAlgorithmSpec, Client};
+use aws_lc_rs::aead::{Aad, Nonce, RandomizedNonceKey, AES_256_GCM, NONCE_LEN};
+use aws_sdk_kms::{
+    primitives::Blob,
+    types::{DataKeySpec, MacAlgorithmSpec},
+    Client,
+};
 use uuid::Uuid;
 
 /// Seals and opens a contact's column values, and makes the value a phone is found by.
 #[async_trait]
 pub trait Vault: Send + Sync {
-    /// `value` of `column` of the contact `contact_id`, sealed to that column of that contact.
-    async fn seal(&self, column: &str, contact_id: Uuid, value: &str) -> anyhow::Result<Vec<u8>>;
-    /// The value `seal` sealed to `column` of `contact_id`.
-    async fn open(&self, column: &str, contact_id: Uuid, sealed: &[u8]) -> anyhow::Result<String>;
+    /// `value` of `column` of the contact `contact_id` of `member_id`, sealed with that member's key to that column of
+    /// that contact.
+    async fn seal(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        value: &str,
+    ) -> anyhow::Result<Vec<u8>>;
+    /// The value `seal` sealed to `column` of `contact_id` of `member_id`; an error once the member's key is gone.
+    async fn open(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        sealed: &[u8],
+    ) -> anyhow::Result<String>;
     /// What `phone` is found by: the same for every way of writing the same digits.
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>>;
     /// What an identity verification's CI is kept as: its HMAC, 32 bytes, never the CI.
@@ -25,64 +46,319 @@ pub fn phone_digits(phone: &str) -> String {
     phone.chars().filter(char::is_ascii_digit).collect()
 }
 
-/// The vault of two KMS keys: one seals (Encrypt and Decrypt, each value with its contact, column and table as
-/// the encryption context), one makes a phone's HMAC (`GenerateMac`, `HMAC_SHA_256`).
-#[derive(Debug, Clone)]
+/// Where each member's data key is kept, wrapped, outside every database backup: one object a member, named by the
+/// member id alone.
+#[async_trait]
+pub trait MemberKeys: Send + Sync {
+    /// `member_id`'s wrapped key, if they have one.
+    async fn get(&self, member_id: Uuid) -> anyhow::Result<Option<Vec<u8>>>;
+    /// Keeps `wrapped` as `member_id`'s key unless they have one: false when one was there first.
+    async fn create(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<bool>;
+    /// Deletes `member_id`'s key; a member without one is a success.
+    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()>;
+}
+
+/// Makes a member's data key and opens a wrapped one, each bound to the member.
+#[async_trait]
+pub trait KeyWrap: Send + Sync {
+    /// A new 32-byte data key for `member_id`: (the key, the key wrapped).
+    async fn generate(&self, member_id: Uuid) -> anyhow::Result<(Vec<u8>, Vec<u8>)>;
+    /// The data key `wrapped` holds for `member_id`.
+    async fn unwrap(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<Vec<u8>>;
+}
+
+/// The first byte of a sealed value: how it was sealed (AES-256-GCM, the nonce after it, the tag at the end).
+const SEALED_V1: u8 = 1;
+const TABLE: &str = "member.contact_version";
+
+fn additional(member_id: Uuid, column: &str, contact_id: Uuid) -> Vec<u8> {
+    format!("{TABLE}\0{column}\0{contact_id}\0{member_id}").into_bytes()
+}
+
+fn cipher(key: &[u8]) -> anyhow::Result<RandomizedNonceKey> {
+    RandomizedNonceKey::new(&AES_256_GCM, key)
+        .map_err(|_| anyhow::anyhow!("a member's data key is not 32 bytes"))
+}
+
+/// `member_id`'s key, made and kept the first time (two writers at once both end with the one kept first).
+async fn key_to_seal(
+    wrap: &dyn KeyWrap,
+    keys: &dyn MemberKeys,
+    member_id: Uuid,
+) -> anyhow::Result<Vec<u8>> {
+    if let Some(wrapped) = keys.get(member_id).await? {
+        return wrap.unwrap(member_id, &wrapped).await;
+    }
+    let (key, wrapped) = wrap.generate(member_id).await?;
+    if keys.create(member_id, &wrapped).await? {
+        return Ok(key);
+    }
+    let kept = keys
+        .get(member_id)
+        .await?
+        .context("a member's key was kept and is gone")?;
+    wrap.unwrap(member_id, &kept).await
+}
+
+/// `value` sealed with `member_id`'s key to `column` of `contact_id`: `SEALED_V1`, the nonce, the ciphertext and tag.
+///
+/// # Errors
+/// The key cannot be made, kept or opened.
+pub async fn seal_with(
+    wrap: &dyn KeyWrap,
+    keys: &dyn MemberKeys,
+    member_id: Uuid,
+    column: &str,
+    contact_id: Uuid,
+    value: &str,
+) -> anyhow::Result<Vec<u8>> {
+    let key = cipher(&key_to_seal(wrap, keys, member_id).await?)?;
+    let mut body = value.as_bytes().to_vec();
+    let nonce = key
+        .seal_in_place_append_tag(
+            Aad::from(additional(member_id, column, contact_id)),
+            &mut body,
+        )
+        .map_err(|_| anyhow::anyhow!("a contact's {column} did not seal"))?;
+    let mut sealed = Vec::with_capacity(1 + NONCE_LEN + body.len());
+    sealed.push(SEALED_V1);
+    sealed.extend_from_slice(nonce.as_ref());
+    sealed.extend_from_slice(&body);
+    Ok(sealed)
+}
+
+/// The value [`seal_with`] sealed; never makes a key.
+///
+/// # Errors
+/// `member_id` has no key (erased), or `sealed` is not a value sealed with it to `column` of `contact_id`.
+pub async fn open_with(
+    wrap: &dyn KeyWrap,
+    keys: &dyn MemberKeys,
+    member_id: Uuid,
+    column: &str,
+    contact_id: Uuid,
+    sealed: &[u8],
+) -> anyhow::Result<String> {
+    let Some(wrapped) = keys.get(member_id).await? else {
+        bail!("member {member_id} has no key: what was sealed with it opens no more");
+    };
+    let key = cipher(&wrap.unwrap(member_id, &wrapped).await?)?;
+    let Some((&SEALED_V1, rest)) = sealed.split_first() else {
+        bail!("a contact's {column} is not a sealed value");
+    };
+    if rest.len() < NONCE_LEN {
+        bail!("a contact's {column} is not a sealed value");
+    }
+    let (nonce, body) = rest.split_at(NONCE_LEN);
+    let nonce = Nonce::try_assume_unique_for_key(nonce)
+        .map_err(|_| anyhow::anyhow!("a sealed value's nonce"))?;
+    let mut body = body.to_vec();
+    let opened = key
+        .open_in_place(
+            nonce,
+            Aad::from(additional(member_id, column, contact_id)),
+            &mut body,
+        )
+        .map_err(|_| anyhow::anyhow!("a contact's {column} does not open with its member's key"))?;
+    String::from_utf8(opened.to_vec()).context("a sealed value is not text")
+}
+
+/// The keys in S3: `<prefix><member_id>`, created only if absent.
+pub struct S3MemberKeys {
+    client: aws_sdk_s3::Client,
+    bucket: String,
+    prefix: String,
+}
+
+impl S3MemberKeys {
+    /// The keys at `url` (`s3://<bucket>/<prefix>/`), with the task's credentials.
+    ///
+    /// # Errors
+    /// `url` is not an S3 prefix.
+    pub async fn new(url: &str) -> anyhow::Result<Self> {
+        let (bucket, prefix) = crate::erasure::s3_prefix(url, "the members' keys")?;
+        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+        Ok(Self {
+            client: aws_sdk_s3::Client::new(&config),
+            bucket,
+            prefix,
+        })
+    }
+
+    fn object(&self, member_id: Uuid) -> String {
+        format!("{}{member_id}", self.prefix)
+    }
+}
+
+#[async_trait]
+impl MemberKeys for S3MemberKeys {
+    async fn get(&self, member_id: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        match self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(self.object(member_id))
+            .send()
+            .await
+        {
+            Ok(object) => Ok(Some(
+                object
+                    .body
+                    .collect()
+                    .await
+                    .context("a member's key")?
+                    .to_vec(),
+            )),
+            Err(error)
+                if error.as_service_error().is_some_and(
+                    aws_sdk_s3::operation::get_object::GetObjectError::is_no_such_key,
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(anyhow::Error::new(error).context("a member's key")),
+        }
+    }
+
+    async fn create(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<bool> {
+        let sent = self
+            .client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(self.object(member_id))
+            .body(wrapped.to_vec().into())
+            .if_none_match("*")
+            .send()
+            .await;
+        match sent {
+            Ok(_) => Ok(true),
+            // 412: another writer kept the member's key first; 409: it is keeping one now.
+            Err(error)
+                if matches!(
+                    error.raw_response().map(|r| r.status().as_u16()),
+                    Some(412 | 409)
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(anyhow::Error::new(error).context("keeping a member's key")),
+        }
+    }
+
+    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
+        self.client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(self.object(member_id))
+            .send()
+            .await
+            .context("deleting a member's key")?;
+        Ok(())
+    }
+}
+
+/// The vault of two KMS keys and the members' keys.
+///
+/// The contact key wraps each member's data key (`GenerateDataKey`, `Decrypt`, the member id as the encryption
+/// context), the lookup key makes a phone's HMAC (`GenerateMac`,
+/// `HMAC_SHA_256`).
 pub struct KmsVault {
     client: Client,
     contact_key: String,
     lookup_key: String,
+    keys: S3MemberKeys,
 }
 
 impl KmsVault {
-    /// The vault of the keys `contact_key` and `lookup_key` (ids, ARNs or alias ARNs), with the task's credentials.
-    pub async fn new(contact_key: String, lookup_key: String) -> Self {
+    /// The vault of the keys `contact_key` and `lookup_key` (ids, ARNs or alias ARNs) and the members' keys at
+    /// `member_keys`, with the task's credentials.
+    ///
+    /// # Errors
+    /// `member_keys` is not an S3 prefix.
+    pub async fn new(
+        contact_key: String,
+        lookup_key: String,
+        member_keys: &str,
+    ) -> anyhow::Result<Self> {
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-        Self {
+        Ok(Self {
             client: Client::new(&config),
             contact_key,
             lookup_key,
-        }
+            keys: S3MemberKeys::new(member_keys).await?,
+        })
     }
 }
 
-const TABLE: &str = "member.contact_version";
+/// What a member's wrapped data key is bound to: KMS opens it for this member alone.
+const KEY_PURPOSE: &str = "member-data-key";
 
 #[async_trait]
-impl Vault for KmsVault {
-    async fn seal(&self, column: &str, contact_id: Uuid, value: &str) -> anyhow::Result<Vec<u8>> {
-        let sealed = self
+impl KeyWrap for KmsVault {
+    async fn generate(&self, member_id: Uuid) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
+        let made = self
             .client
-            .encrypt()
+            .generate_data_key()
             .key_id(&self.contact_key)
-            .plaintext(Blob::new(value.as_bytes()))
-            .encryption_context("table", TABLE)
-            .encryption_context("column", column)
-            .encryption_context("contact_id", contact_id.to_string())
+            .key_spec(DataKeySpec::Aes256)
+            .encryption_context("purpose", KEY_PURPOSE)
+            .encryption_context("member_id", member_id.to_string())
             .send()
             .await
-            .with_context(|| format!("KMS did not seal a contact's {column}"))?;
-        Ok(sealed
-            .ciphertext_blob()
-            .context("KMS sealed with no ciphertext")?
-            .as_ref()
-            .to_vec())
+            .context("KMS did not make a member's data key")?;
+        Ok((
+            made.plaintext()
+                .context("KMS made no data key")?
+                .as_ref()
+                .to_vec(),
+            made.ciphertext_blob()
+                .context("KMS made no wrapped key")?
+                .as_ref()
+                .to_vec(),
+        ))
     }
 
-    async fn open(&self, column: &str, contact_id: Uuid, sealed: &[u8]) -> anyhow::Result<String> {
+    async fn unwrap(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<Vec<u8>> {
         let opened = self
             .client
             .decrypt()
             .key_id(&self.contact_key)
-            .ciphertext_blob(Blob::new(sealed))
-            .encryption_context("table", TABLE)
-            .encryption_context("column", column)
-            .encryption_context("contact_id", contact_id.to_string())
+            .ciphertext_blob(Blob::new(wrapped))
+            .encryption_context("purpose", KEY_PURPOSE)
+            .encryption_context("member_id", member_id.to_string())
             .send()
             .await
-            .with_context(|| format!("KMS did not open a contact's {column}"))?;
-        let plaintext = opened.plaintext().context("KMS opened to nothing")?;
-        String::from_utf8(plaintext.as_ref().to_vec()).context("a sealed value is not text")
+            .context("KMS did not open a member's data key")?;
+        Ok(opened
+            .plaintext()
+            .context("KMS opened to nothing")?
+            .as_ref()
+            .to_vec())
+    }
+}
+
+#[async_trait]
+impl Vault for KmsVault {
+    // shortcut: every value asks S3 and KMS for its member's key (three values, three asks), until a contact write is
+    // slow enough to keep opened keys a moment (the Encryption SDK's caching).
+    async fn seal(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        value: &str,
+    ) -> anyhow::Result<Vec<u8>> {
+        seal_with(self, &self.keys, member_id, column, contact_id, value).await
+    }
+
+    async fn open(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        sealed: &[u8],
+    ) -> anyhow::Result<String> {
+        open_with(self, &self.keys, member_id, column, contact_id, sealed).await
     }
 
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
@@ -115,9 +391,135 @@ impl Vault for KmsVault {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        collections::{btree_map::Entry, BTreeMap},
+        sync::Mutex,
+    };
+
+    use async_trait::async_trait;
+    use uuid::Uuid;
+
+    use super::{open_with, seal_with, KeyWrap, MemberKeys};
+
+    /// Wraps a key as the member id and the key, and opens it only for that member.
+    struct Wrap;
+
+    #[async_trait]
+    impl KeyWrap for Wrap {
+        async fn generate(&self, member_id: Uuid) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
+            let key = Uuid::now_v7().as_bytes().repeat(2);
+            Ok((
+                key.clone(),
+                [member_id.as_bytes().as_slice(), &key].concat(),
+            ))
+        }
+
+        async fn unwrap(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<Vec<u8>> {
+            let (owner, key) = wrapped.split_at(16);
+            anyhow::ensure!(owner == member_id.as_bytes(), "another member's key");
+            Ok(key.to_vec())
+        }
+    }
+
+    #[derive(Default)]
+    struct Keys(Mutex<BTreeMap<Uuid, Vec<u8>>>);
+
+    #[async_trait]
+    impl MemberKeys for Keys {
+        async fn get(&self, member_id: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&member_id)
+                .cloned())
+        }
+
+        async fn create(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<bool> {
+            let mut keys = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match keys.entry(member_id) {
+                Entry::Vacant(entry) => {
+                    entry.insert(wrapped.to_vec());
+                    Ok(true)
+                }
+                Entry::Occupied(_) => Ok(false),
+            }
+        }
+
+        async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&member_id);
+            Ok(())
+        }
+    }
+
     #[test]
     fn a_phone_is_compared_by_its_digits() {
         assert_eq!(super::phone_digits("010-0000-0000"), "01000000000");
         assert_eq!(super::phone_digits(" 010 0000 0000 "), "01000000000");
+    }
+
+    #[tokio::test]
+    async fn a_value_opens_with_its_members_key_and_only_to_its_column_and_contact(
+    ) -> anyhow::Result<()> {
+        let keys = Keys::default();
+        let (member, other, contact) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let name = seal_with(&Wrap, &keys, member, "name", contact, "홍길동").await?;
+        let email = seal_with(&Wrap, &keys, member, "email", contact, "a@example.com").await?;
+        assert_eq!(
+            keys.0.lock().map(|k| k.len()).unwrap_or_default(),
+            1,
+            "one key a member"
+        );
+        assert_eq!(
+            open_with(&Wrap, &keys, member, "name", contact, &name).await?,
+            "홍길동"
+        );
+        assert_eq!(
+            open_with(&Wrap, &keys, member, "email", contact, &email).await?,
+            "a@example.com"
+        );
+        assert!(open_with(&Wrap, &keys, member, "email", contact, &name)
+            .await
+            .is_err());
+        assert!(
+            open_with(&Wrap, &keys, member, "name", Uuid::now_v7(), &name)
+                .await
+                .is_err()
+        );
+        seal_with(&Wrap, &keys, other, "name", contact, "x").await?;
+        assert!(
+            open_with(&Wrap, &keys, other, "name", contact, &name)
+                .await
+                .is_err(),
+            "another member's key"
+        );
+        Ok(())
+    }
+
+    /// A restore brings back the database (and with it the sealed values) and replays the erasure ledger; the keys
+    /// are left as they are now, never restored, so a member erased before the restore stays unreadable in it.
+    #[tokio::test]
+    async fn an_erased_members_values_open_no_more_from_a_restored_database() -> anyhow::Result<()>
+    {
+        let keys = Keys::default();
+        let (member, staying, contact) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let backup = seal_with(&Wrap, &keys, member, "phone", contact, "010-0000-0000").await?;
+        let kept = seal_with(&Wrap, &keys, staying, "phone", contact, "010-0000-0000").await?;
+        keys.shred(member).await?;
+        assert!(open_with(&Wrap, &keys, member, "phone", contact, &backup)
+            .await
+            .is_err());
+        assert!(keys.get(member).await?.is_none(), "opening makes no key");
+        assert_eq!(
+            open_with(&Wrap, &keys, staying, "phone", contact, &kept).await?,
+            "010-0000-0000"
+        );
+        Ok(())
     }
 }

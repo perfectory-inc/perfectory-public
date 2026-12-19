@@ -3,7 +3,8 @@
 #   api          foundation-member-api on the loopback (api_port), from the release's code-location image. It reads the
 #                store as its own database role, the only role on the schema member, and verifies a member's token with
 #                the public issuer's published keys for the platform project (its audience, identity.secrets.results).
-#                A contact's columns are sealed by one KMS key and a phone found by the HMAC of another (keys).
+#                A contact's columns are sealed with their member's data key, which one KMS key wraps and member-keys.tf
+#                keeps, and a phone found by the HMAC of another (keys).
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
 # Nothing comes in to the task: the tunnel is its one way in. It reads no lakehouse table, so it has no catalog client.
 
@@ -111,10 +112,10 @@ data "aws_iam_policy_document" "member_contact_key" {
       identifiers = ["arn:aws:iam::${local.contract.account.id}:root"]
     }
   }
-  # The member task seals and opens with it itself: no service stands between the service and KMS.
+  # The member task makes and opens members' data keys with it itself (and S3 keeps them under it, member-keys.tf).
   statement {
     sid       = "TheMemberTaskSealsAndOpens"
-    actions   = ["kms:Encrypt", "kms:Decrypt"]
+    actions   = ["kms:GenerateDataKey", "kms:Decrypt"]
     resources = ["*"]
     principals {
       type        = "AWS"
@@ -126,19 +127,46 @@ data "aws_iam_policy_document" "member_contact_key" {
       values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.member_api.task.task_role}"]
     }
   }
-  # The old Gongzzang members' import seals the contacts it writes and opens them to compare (member-import.tf).
-  statement {
-    sid       = "TheMemberImportSealsAndOpens"
-    actions   = ["kms:Encrypt", "kms:Decrypt"]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["*"]
+  # A restore check's role opens the canary member's data key alone (contract member_api.canary, member-keys.tf).
+  dynamic "statement" {
+    for_each = local.member_api.canary.check_roles
+    content {
+      sid       = "TheRestoreCheckOpensTheCanary${statement.key}"
+      actions   = ["kms:Decrypt"]
+      resources = ["*"]
+      principals {
+        type        = "AWS"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "ArnEquals"
+        variable = "aws:PrincipalArn"
+        values   = ["arn:aws:iam::${local.contract.account.id}:role/${statement.value}"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "kms:EncryptionContext:member_id"
+        values   = [local.member_api.canary.member_id]
+      }
     }
-    condition {
-      test     = "ArnEquals"
-      variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.contract.member_import.task_role}"]
+  }
+  # The old Gongzzang members' import seals the contacts it writes and opens them to compare (member-import.tf), while the
+  # contract's member_import.active holds.
+  dynamic "statement" {
+    for_each = local.contract.member_import.active ? ["import"] : []
+    content {
+      sid       = "TheMemberImportSealsAndOpens"
+      actions   = ["kms:GenerateDataKey", "kms:Decrypt"]
+      resources = ["*"]
+      principals {
+        type        = "AWS"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "ArnEquals"
+        variable = "aws:PrincipalArn"
+        values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.contract.member_import.task_role}"]
+      }
     }
   }
 }
@@ -251,6 +279,7 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value = "postgres://${local.foundation.member_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-api" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         { name = "AWS_REGION", value = local.contract.region },

@@ -125,6 +125,8 @@ class RetentionContract(unittest.TestCase):
 
         self.assertIn(f"매일 백업은 최대 {spoken(pitr)}", backup["notice"])
         self.assertIn(f"매월 1일 백업은 최대 {spoken(monthly)}", backup["notice"])
+        self.assertIn(f"백업에 남은 연락처도 최대 {spoken(at(self.platform, backup['contact_key_days_from']))} 뒤에는",
+                      backup["notice"])
 
     def test_an_unreviewed_period_says_so_where_a_member_reads_it(self):
         if self.contract["legal_review"] != "done":

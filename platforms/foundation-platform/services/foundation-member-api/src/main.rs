@@ -1,6 +1,6 @@
 //! `foundation-member-api`: the members-and-customers domain's server, and with
 //! `erase <member_id…>` the erasure run's deleting of what those members left, and with `import-gongzzang` the old
-//! Gongzzang members' one-off import.
+//! Gongzzang members' one-off import, and with `check-canary` the monthly restore check's opening of the canary's contact.
 
 use std::io::Write as _;
 
@@ -20,6 +20,8 @@ enum Command {
     Erase(foundation_member_api::erasure::EraseSettings),
     /// Imports the old Gongzzang's members from the run's restored copy, prints the counts as one JSON line.
     ImportGongzzang(foundation_member_api::import::ImportSettings),
+    /// Opens the canary member's contact in the database given (a restored copy) with its key; fails otherwise.
+    CheckCanary(foundation_member_api::canary::CheckSettings),
 }
 
 #[tokio::main]
@@ -45,6 +47,11 @@ async fn main() -> anyhow::Result<()> {
                 "{}",
                 serde_json::to_string(&report)?
             )?;
+            Ok(())
+        }
+        Some(Command::CheckCanary(settings)) => {
+            foundation_member_api::canary::run_check(&settings).await?;
+            writeln!(std::io::stdout().lock(), "{{\"canary\":\"opened\"}}")?;
             Ok(())
         }
         None => {

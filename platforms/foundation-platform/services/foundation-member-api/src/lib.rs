@@ -26,6 +26,7 @@ use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
+pub mod canary;
 mod consent;
 pub mod erasure;
 pub mod import;
@@ -161,7 +162,7 @@ impl Queries {
                  JOIN member.consent_current g ON g.terms_id = t.terms_id AND g.given \
                  JOIN member.member_current v ON v.member_id = g.member_id AND v.left_at IS NULL \
                  JOIN member.contact_current c ON c.contact_id = v.contact_id \
-                 WHERE t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
+                 WHERE g.member_id <> member.canary_id() AND t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
                  ORDER BY g.member_id"
             ),
             target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
@@ -301,7 +302,7 @@ impl Queries {
         let seal = |column: &'static str, value: Option<String>| async move {
             match value {
                 Some(value) => vault
-                    .seal(column, contact_id, &value)
+                    .seal(member_id, column, contact_id, &value)
                     .await
                     .map(Some)
                     .map_err(PersonalReadError::Vault),
@@ -645,6 +646,10 @@ async fn open_contact(vault: &dyn Vault, contact: &mut Value) -> anyhow::Result<
     else {
         return Ok(());
     };
+    let member_id = contact["member_id"]
+        .as_str()
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .context("a contact without its member, whose key sealed it")?;
     for column in SEALED_COLUMNS {
         if let Some(sealed) = contact[column].as_str() {
             // Postgres's base64 breaks a line every 76 characters.
@@ -652,7 +657,8 @@ async fn open_contact(vault: &dyn Vault, contact: &mut Value) -> anyhow::Result<
             let sealed = base64::engine::general_purpose::STANDARD
                 .decode(sealed)
                 .with_context(|| format!("a contact's sealed {column} is not base64"))?;
-            contact[column] = Value::from(vault.open(column, contact_id, &sealed).await?);
+            contact[column] =
+                Value::from(vault.open(member_id, column, contact_id, &sealed).await?);
         }
     }
     Ok(())
@@ -1068,6 +1074,9 @@ pub struct MemberApiSettings {
     /// The KMS key a contact's columns are sealed with.
     #[arg(long = "contact-key", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEY, value_parser = non_blank)]
     pub contact_key: String,
+    /// Each member's data key, wrapped, outside every database backup (`s3://<bucket>/<prefix>/`).
+    #[arg(long = "contact-keys", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEYS, value_parser = non_blank)]
+    pub contact_keys: String,
     /// The KMS HMAC key a phone is found by.
     #[arg(long = "lookup-key", env = foundation_shared_kernel::settings::names::MEMBER_API_LOOKUP_KEY, value_parser = non_blank)]
     pub lookup_key: String,
@@ -1101,6 +1110,15 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
     publish_terms(&pool, &terms(TERMS_CONTRACT)?).await?;
+    let vault: Arc<dyn Vault> = Arc::new(
+        vault::KmsVault::new(
+            settings.contact_key.clone(),
+            settings.lookup_key.clone(),
+            &settings.contact_keys,
+        )
+        .await?,
+    );
+    canary::make(&pool, &*vault).await?;
     // shortcut: [scale-ledger S44] the roster alone; the live register gives no 시군구 to make an office from, so a person the
     // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
     let broker =
@@ -1116,10 +1134,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             queries,
             verifier: Arc::new(verifier),
             broker,
-            vault: Arc::new(
-                vault::KmsVault::new(settings.contact_key.clone(), settings.lookup_key.clone())
-                    .await,
-            ),
+            vault,
             ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
         }),
     )

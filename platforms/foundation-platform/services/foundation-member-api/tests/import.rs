@@ -13,6 +13,7 @@ use async_trait::async_trait;
 use chrono::{TimeZone, Utc};
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
+    canary,
     erasure::ErasureLedger,
     import::{self, Directory, OldMember, Report},
     vault::{phone_digits, Vault},
@@ -57,21 +58,33 @@ async fn as_import_role(pool: &PgPool) -> anyhow::Result<PgPool> {
         .await?)
 }
 
-/// Seals by flipping bytes behind the column and contact; a CI's HMAC is its bytes folded into 32.
+/// Seals by flipping bytes behind the column, contact and member; a CI's HMAC is its bytes folded into 32.
 struct TestVault;
 
 #[async_trait]
 impl Vault for TestVault {
-    async fn seal(&self, column: &str, contact_id: Uuid, value: &str) -> anyhow::Result<Vec<u8>> {
-        let mut sealed = format!("{column}:{contact_id}:").into_bytes();
+    async fn seal(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        value: &str,
+    ) -> anyhow::Result<Vec<u8>> {
+        let mut sealed = format!("{column}:{contact_id}:{member_id}:").into_bytes();
         sealed.extend(value.bytes().map(|byte| !byte));
         Ok(sealed)
     }
 
-    async fn open(&self, column: &str, contact_id: Uuid, sealed: &[u8]) -> anyhow::Result<String> {
+    async fn open(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        sealed: &[u8],
+    ) -> anyhow::Result<String> {
         let value = sealed
-            .strip_prefix(format!("{column}:{contact_id}:").as_bytes())
-            .ok_or_else(|| anyhow::anyhow!("sealed to another column or contact"))?;
+            .strip_prefix(format!("{column}:{contact_id}:{member_id}:").as_bytes())
+            .ok_or_else(|| anyhow::anyhow!("sealed to another member, column or contact"))?;
         Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
     }
 
@@ -160,6 +173,8 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         MIGRATOR.run(&pool).await?;
         let importer = as_import_role(&pool).await?;
         let (vault, directory, ledger) = (TestVault, TestDirectory::default(), TestLedger::default());
+        // The canary is in the store, as the service makes it at its start: the import neither counts nor touches it.
+        canary::make(&pool, &vault).await?;
         let mut members = vec![
             person(1, true, Some("member@example.com"), 1, 9),
             // No e-mail in the copy: made without one, not counted as dropped.
@@ -197,7 +212,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         members[0].email = Some("moved@example.com".to_owned());
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, counted(0, 1, 3, 0, 4));
-        assert_eq!(count(&pool, "SELECT count(*) FROM member.contact_version").await?, 5, "a new version for one");
+        assert_eq!(count(&pool, "SELECT count(*) FROM member.contact_version").await?, 6, "a new version for one, beside the canary's");
 
         // Member 1 leaves; their CI is still held, so member 6 is not made in their place.
         members[0].active = false;
@@ -224,7 +239,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         let mut skipped_left = counted(0, 0, 3, 0, 3);
         skipped_left.skipped.insert("left".to_owned(), 1);
         assert_eq!(report, skipped_left);
-        assert_eq!(count(&pool, "SELECT count(*) FROM member.contact_version").await?, 5, "none for who left");
+        assert_eq!(count(&pool, "SELECT count(*) FROM member.contact_version").await?, 6, "none for who left");
         let refused = sqlx::query("INSERT INTO member.contact_version (contact_id, version, member_id) VALUES ($1, 1, $2)")
             .bind(Uuid::now_v7())
             .bind(member_id)

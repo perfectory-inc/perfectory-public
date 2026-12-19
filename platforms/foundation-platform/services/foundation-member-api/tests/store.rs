@@ -15,8 +15,8 @@ use catalog_domain::real_estate_broker::BrokerVerifyQuery;
 use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
-    erasure, publish_terms, schema, tell_reviewed_listings, terms,
-    vault::{phone_digits, Vault},
+    canary, erasure, publish_terms, schema, tell_reviewed_listings, terms,
+    vault::{phone_digits, MemberKeys, Vault},
     Claim, Consented, MemberKind, NewConsent, NewContact, NewMember, PersonalReadError, Queries,
 };
 use sqlx::PgPool;
@@ -26,27 +26,39 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 const ROSTER_KEY: (&str, &str) = ("99999", "99999-2099-00001");
 
-/// A vault without KMS: a value sealed to its column and contact (its bytes flipped, so the store never holds the
-/// plaintext), which opens only for that column and contact.
+/// A vault without KMS: a value sealed to its member, column and contact (its bytes flipped, so the store never holds
+/// the plaintext), which opens only for those.
 struct TestVault;
 
-fn sealed(column: &str, contact_id: Uuid, value: &str) -> Vec<u8> {
-    let mut sealed = format!("{column}:{contact_id}:").into_bytes();
+fn sealed(member_id: Uuid, column: &str, contact_id: Uuid, value: &str) -> Vec<u8> {
+    let mut sealed = format!("{column}:{contact_id}:{member_id}:").into_bytes();
     sealed.extend(value.bytes().map(|byte| !byte));
     sealed
 }
 
 #[async_trait]
 impl Vault for TestVault {
-    async fn seal(&self, column: &str, contact_id: Uuid, value: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(sealed(column, contact_id, value))
+    async fn seal(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        value: &str,
+    ) -> anyhow::Result<Vec<u8>> {
+        Ok(sealed(member_id, column, contact_id, value))
     }
 
-    async fn open(&self, column: &str, contact_id: Uuid, sealed: &[u8]) -> anyhow::Result<String> {
-        let to = format!("{column}:{contact_id}:");
+    async fn open(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        sealed: &[u8],
+    ) -> anyhow::Result<String> {
+        let to = format!("{column}:{contact_id}:{member_id}:");
         let value = sealed
             .strip_prefix(to.as_bytes())
-            .ok_or_else(|| anyhow::anyhow!("sealed to another column or contact"))?;
+            .ok_or_else(|| anyhow::anyhow!("sealed to another member, column or contact"))?;
         Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
     }
 
@@ -59,6 +71,38 @@ impl Vault for TestVault {
             hmac[at % 32] ^= byte;
         }
         Ok(hmac.to_vec())
+    }
+}
+
+/// The members' keys the erasure deleted, in order.
+#[derive(Default)]
+struct Shredded(std::sync::Mutex<Vec<Uuid>>);
+
+impl Shredded {
+    fn taken(&self) -> Vec<Uuid> {
+        std::mem::take(
+            &mut *self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+}
+
+#[async_trait]
+impl MemberKeys for Shredded {
+    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+        Ok(true)
+    }
+    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(member_id);
+        Ok(())
     }
 }
 
@@ -115,9 +159,9 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
     )
     .bind(contact_id)
     .bind(member_id)
-    .bind(sealed("name", contact_id, "합성 회원"))
-    .bind(sealed("email", contact_id, "member@example.com"))
-    .bind(sealed("phone", contact_id, "010-0000-0000"))
+    .bind(sealed(member_id, "name", contact_id, "합성 회원"))
+    .bind(sealed(member_id, "email", contact_id, "member@example.com"))
+    .bind(sealed(member_id, "phone", contact_id, "010-0000-0000"))
     .execute(pool)
     .await?;
     sqlx::query(
@@ -292,12 +336,12 @@ async fn a_member_signs_up_once_and_joins_the_office_the_roster_finds_them_in() 
             .await?
             .is_none());
         // Stored sealed to its contact, never as written; the phone beside the value it is found by.
-        let (contact_id, phone, lookup): (Uuid, Vec<u8>, Vec<u8>) = sqlx::query_as(
-            "SELECT contact_id, phone, phone_lookup FROM member.contact_version",
+        let (member_id, contact_id, phone, lookup): (Uuid, Uuid, Vec<u8>, Vec<u8>) = sqlx::query_as(
+            "SELECT member_id, contact_id, phone, phone_lookup FROM member.contact_version",
         )
         .fetch_one(&pool)
         .await?;
-        assert_eq!(phone, sealed("phone", contact_id, "010-0000-0000"));
+        assert_eq!(phone, sealed(member_id, "phone", contact_id, "010-0000-0000"));
         assert_eq!(lookup, b"lookup:01000000000");
         assert_eq!(
             queries
@@ -582,6 +626,19 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(mine[0]["terms_id"], "third-party-now");
         assert_eq!(mine[0]["given"], true);
 
+        // The canary, made once however often the service starts, opens with its key and, consenting, is no one's
+        // recipient.
+        canary::make(&pool, &TestVault).await?;
+        canary::make(&pool, &TestVault).await?;
+        canary::check(&pool, &TestVault).await?;
+        let the_canary = canary::id(&pool).await?;
+        let canaries: i64 = sqlx::query_scalar("SELECT count(*) FROM member.contact_version WHERE member_id = $1")
+            .bind(the_canary)
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(canaries, 1);
+        assert!(recorded(queries.consent(&pool, the_canary, &consent("third-party-now", true)).await?));
+
         let seen = queries.recipient_contacts(&pool, &TestVault, "recipient-b").await?;
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0]["member_id"], consenting.to_string());
@@ -594,7 +651,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         )
         .fetch_all(&pool)
         .await?;
-        assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 4);
+        assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 5);
         let read = audited.iter().find(|(action, _)| action == "customer.read").ok_or("no read")?;
         assert_eq!(read.1["member_ids"], serde_json::json!([consenting.to_string()]));
         Ok(())
@@ -640,7 +697,7 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         )
         .execute(&pool)
         .await?;
-        assert!(erasure::erase(&pool, &[], &keep()).await?.is_empty());
+        assert!(erasure::erase(&pool, &Shredded::default(), &[], &keep()).await?.is_empty());
         let mut kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.consent")
             .fetch_all(&pool)
             .await?;
@@ -673,7 +730,7 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
         .execute(&pool)
         .await?;
         // The run ends old checks even on a day no one is erased.
-        assert!(erasure::erase(&pool, &[], &keep()).await?.is_empty());
+        assert!(erasure::erase(&pool, &Shredded::default(), &[], &keep()).await?.is_empty());
         let kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
             .fetch_all(&pool)
             .await?;
@@ -719,9 +776,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .bind(staying)
         .execute(&pool)
         .await?;
-        sqlx::query("INSERT INTO member.notification_read (notification_id) VALUES ($1), ($2)")
-            .bind(received)
-            .bind(caused)
+        sqlx::query("INSERT INTO member.notification_read (notification_id) SELECT unnest($1::uuid[])")
+            .bind([received, caused])
             .execute(&pool)
             .await?;
         // Each member's CI as its HMAC: two different 32-byte values.
@@ -744,8 +800,9 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .await?;
         assert_eq!(versions, [(1, false), (2, true)], "a second leaving appends nothing");
 
-        let unknown = Uuid::now_v7();
-        let lines = erasure::erase(&pool, &[leaving, unknown, leaving], &keep()).await?;
+        let (unknown, the_canary, keys) = (Uuid::now_v7(), canary::id(&pool).await?, Shredded::default());
+        let lines = erasure::erase(&pool, &keys, &[leaving, unknown, the_canary, leaving], &keep()).await?;
+        assert_eq!(keys.taken(), [leaving, unknown], "every member's key goes, an unknown one's too, never the canary's");
         assert_eq!(
             lines,
             [
@@ -753,6 +810,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                     "notification_read": 2, "notification": 2, "interest_version": 1,
                     "brokerage_membership_version": 1, "identity_verification": 1, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
+                serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
             ]
         );
         let left: i64 = sqlx::query_scalar(
@@ -774,7 +832,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .bind(leaving)
             .execute(&pool)
             .await?;
-        let lines = erasure::erase(&pool, &[leaving], &keep()).await?;
+        let lines = erasure::erase(&pool, &keys, &[leaving], &keep()).await?;
+        assert_eq!(keys.taken(), [leaving], "a key a restore could not bring back is deleted again all the same");
         assert_eq!(lines[0]["left_at_restored"], serde_json::json!(true));
         assert!(lines[0]["deleted"]
             .as_object()

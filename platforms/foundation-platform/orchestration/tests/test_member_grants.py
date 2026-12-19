@@ -42,6 +42,13 @@ IMPORT_GRANTS = {
     "GRANT EXECUTE ON FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_import",
 }
+RESTORE_CHECK_ROLE = "platform_admin"
+# The monthly restore check opens the canary member's contact in a restored copy as the master login: the canary's row
+# through one SECURITY DEFINER function, no table.
+RESTORE_CHECK_GRANTS = {
+    "GRANT USAGE ON SCHEMA member TO platform_admin",
+    "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
+}
 # What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster)
 # and the audit chain's door for its read audit.
 # The listing store's version events view: a listing's owner and review, to tell the owner (never the listing store).
@@ -72,7 +79,7 @@ def on_member(statement):
 class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
-            if on_member(statement) and grantees(statement) not in ({ERASE_ROLE}, {IMPORT_ROLE}):
+            if on_member(statement) and grantees(statement) not in ({ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_never_rewrites(self):
@@ -87,6 +94,11 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_the_import_role_adds_its_members_and_holds_nothing_else(self):
         imported = {statement.rstrip(";") for _name, statement in statements() if IMPORT_ROLE in grantees(statement)}
         self.assertEqual(imported, IMPORT_GRANTS)
+
+    def test_the_restore_check_reads_the_canary_alone(self):
+        check = {statement.rstrip(";") for _name, statement in statements() if RESTORE_CHECK_ROLE in grantees(statement)
+                 and on_member(statement)}
+        self.assertEqual(check, RESTORE_CHECK_GRANTS)
 
     def test_the_member_role_is_granted_on_it(self):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}

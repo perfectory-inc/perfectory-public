@@ -3420,6 +3420,8 @@
     "launcher": "perfectory-platform-member-import",
     "task_role": "perfectory-platform-member-import",
     "source_secret": "perfectory-platform/member-import-source",
+    "active": true,
+    "active_reason": "The one switch the import goes off by after its final run (coordinator 2026-12-20): false deletes the import's Zitadel machine user, its membership and token (infra/identity-zitadel, var.member_import) and the import role's hold on the members' keys and the contact key (infra/aws member-keys.tf, member-api.tf) in the same apply.",
     "reason": "The old Gongzzang members' import (one-off: 옛 공짱 회원 이전 완료; config/gongzzang-member-import.contract.json), the task the lane gongzzang_member_import's run hands its restored copy to (infra/aws member-import.tf). The run writes the copy's address to source_secret, starts the state machine launcher with no input, waits, and empties the secret; the machine starts the task family with its command fixed (RunTask's caller could override the command or the role, so the run may not call it), as the erasure run's Zitadel task (privacy). The task runs Zitadel beside the member API's import-gongzzang, which makes each imported member's user with the import's machine user (identity.secrets.member_import: ORG_USER_MANAGER of the members' organization, nothing else), writes the store as the import's role (database.foundation.member_import_*) and seals with the member keys as task_role. About 0.02 USD a run beside the restore; everything here goes after the final run."
   },
   "privacy": {
@@ -3464,7 +3466,18 @@
       "contact": "alias/perfectory-platform-member-contact",
       "lookup": "alias/perfectory-platform-member-lookup"
     },
-    "keys_reason": "a contact's name, email and phone are sealed in their columns by the KMS key contact (Encrypt and Decrypt, a value at most 4 KiB, with the contact's id, the column and the table as its encryption context), and a phone is found by its HMAC under the key lookup (GenerateMac, HMAC_SHA_256) beside it. Each key is used by the member task's role alone, directly. One key a dollar a month; a call 0.03 USD per 10,000 (a sign-up 4 calls, a read of a member 3).",
+    "keys_reason": "a contact's name, email and phone are sealed in their columns with their member's own data key (AES-256-GCM in the service, the column, contact, member and table as the associated data), a key the KMS key contact makes and wraps (GenerateDataKey, Decrypt, the member id as its encryption context) and the bucket contact_keys keeps, and a phone is found by its HMAC under the key lookup (GenerateMac, HMAC_SHA_256) beside it. Each key is used by the member task's role and the import's alone, directly. One key a dollar a month; a call 0.03 USD per 10,000 (a sign-up about 5 calls, a read of a member 4).",
+    "contact_keys": {
+      "bucket": "perfectory-platform-member-keys-091109217099",
+      "prefix": "members/",
+      "noncurrent_days": 7
+    },
+    "canary": {
+      "member_id": "019b3c00-0000-7000-8000-00000000ca9a",
+      "check_roles": []
+    },
+    "canary_reason": "One synthetic member (coordinator 2026-12-20) the member service makes at its start, its contact sealed with its own key like anyone's, so the monthly restore check can prove a restored copy's contacts open with the keys in contact_keys without opening a real member's: foundation-member-api check-canary reads it through member.canary_contact() (the store's member.canary_id() is this member_id) and opens it. A role in check_roles may open the canary's data key and nothing else (the contact key's policy holds kms:EncryptionContext:member_id to member_id) and read its one object (infra/aws member-keys.tf member_canary_read, which the role attaches). The third-party recipients, notifications and the erasure leave it out by its id; there is no member count or search to leave it out of yet.",
+    "contact_keys_reason": "Crypto-shredding (scale-ledger S78, coordinator 2026-12-20): each member's data key, wrapped by the contact key, is prefix<member_id> in this bucket, outside every database backup, so the erasure run's deleting it leaves every copy of the member's contact, in the store or in a backup up to a year old, unreadable. A restore brings back the database and replays the erasure ledger and never this bucket: a key deleted stays deleted. Versioned so a key deleted by mistake is back for noncurrent_days, after which its old version expires (the privacy policy's sentence, config/privacy-retention.contract.json backup.contact_key_days_from); private, SSE-KMS with the contact key. The member task and the import read and create keys (a key is never rewritten: If-None-Match), and only the erasure run's role deletes one; no other role's policy names the bucket. A bucket policy that refuses everyone else is not made: the CI ceiling refuses s3:PutBucketPolicy (infra/aws-ci-root boundaries.tf NoSharing), so IAM alone holds it. An object a member, about 200 bytes: nothing a month at this size.",
     "tunnel": "perfectory-member-api",
     "tunnel_secret": "perfectory-platform/member-api-tunnel",
     "hostname": "member-api.perfectory.io",

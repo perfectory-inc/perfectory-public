@@ -645,7 +645,8 @@ KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:Ge
 # HMAC key (the member service).
 DIRECT_USE = {
     "SIGN_VERIFY": {"kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"},
-    "ENCRYPT_DECRYPT": {"kms:Encrypt", "kms:Decrypt"},
+    # GenerateDataKey: envelope encryption, a data key made and wrapped (the member contacts' keys).
+    "ENCRYPT_DECRYPT": {"kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"},
     "GENERATE_VERIFY_MAC": {"kms:GenerateMac"},
 }
 
@@ -1070,13 +1071,13 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
             self.assertIn(call, settings["actions"])
         # Bucket settings only on the stacks' own buckets by their names (the audit bucket;
-        # the load test's results; W140: the work store; the customer photo copy), never a wildcard that would reach the state bucket's (which the
+        # the load test's results; W140: the work store; the customer photo copy; the members' data keys), never a wildcard that would reach the state bucket's (which the
         # ceiling refuses besides).
         settings_statements = [statement for statement in apply.values() if statement.get("effect", "Allow") == "Allow"
                                and any(action.startswith("s3:PutBucket") for action in statement.get("actions", []))]
-        self.assertEqual(sorted(statement["resources"][0] for statement in settings_statements),
+        self.assertEqual(sorted(resource for statement in settings_statements for resource in statement["resources"]),
                          ["${local.audit_bucket}", "${local.customer_photo_copy}", "${local.load_results_bucket}",
-                          "${local.work_bucket}"],
+                          "${local.member_keys_bucket}", "${local.work_bucket}"],
                          "the apply role keeps the state bucket's settings")
 
     def test_no_aws_stack_makes_a_user_or_a_key(self) -> None:

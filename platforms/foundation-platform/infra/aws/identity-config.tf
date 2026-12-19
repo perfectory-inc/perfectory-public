@@ -35,6 +35,7 @@ locals {
     { name = "TF_VAR_member_applications", value = file("${local.identity_platform}/config/member-applications.v1.json") },
     { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
     { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
+    { name = "TF_VAR_member_import", value = tostring(local.contract.member_import.active) },
     { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
     { name = "TF_VAR_access", value = jsonencode(local.contract.staff.access) },
     { name = "TF_VAR_smtp", value = jsonencode(local.contract.identity.smtp) },

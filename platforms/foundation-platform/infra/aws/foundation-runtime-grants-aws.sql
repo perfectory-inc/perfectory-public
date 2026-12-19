@@ -112,3 +112,8 @@ GRANT EXECUTE ON FUNCTION
     audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing_eraser;
+
+-- The monthly restore check logs in to the restored copy as the instance's master login and reads the canary member's
+-- sealed contact through member.canary_contact() (SECURITY DEFINER, the canary's row alone), nothing else of the store.
+GRANT USAGE ON SCHEMA member TO platform_admin;
+GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin;

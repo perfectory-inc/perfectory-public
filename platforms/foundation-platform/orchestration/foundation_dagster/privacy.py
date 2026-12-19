@@ -5,7 +5,8 @@ one daily asset, defined once the member service runs (member_api.service.desire
 day erases every one of them again, so a restored database or Zitadel loses what a leaving erased the first time the run
 follows the restore (the restore's runbook runs it before traffic comes back):
 
-1. the member API's `erase <member_id…>` as the erasure role foundation_member_erase: takes every id as left (it
+1. the member API's `erase <member_id…>` as the erasure role foundation_member_erase, deleting each one's data key
+   (member_api.contact_keys, so their contact opens in no backup either): takes every id as left (it
    appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
    line a member (`skipped: unknown` for an id the store never had), then ends the kinds the member store keeps after
    a leaving once past their days (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
@@ -88,10 +89,17 @@ def keep_arguments(days):
     return [argument for kind, count in sorted(days.items()) for argument in ("--keep", f"{kind}={count}")]
 
 
-def erase_members(members, url, days, run=subprocess.run):
-    """The member API's `erase` as the erasure role, ending each kept kind past its `days` ({kind: days}):
-    {member_id: its line}."""
-    env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url}
+def contact_keys(platform):
+    """Where the members' data keys are (contract member_api.contact_keys): erase deletes the erased members'."""
+    keys = platform["member_api"]["contact_keys"]
+    return f"s3://{keys['bucket']}/{keys['prefix']}"
+
+
+def erase_members(members, url, days, keys, run=subprocess.run):
+    """The member API's `erase` as the erasure role, deleting each member's data key at `keys` and ending each kept
+    kind past its `days` ({kind: days}): {member_id: its line}."""
+    env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url,
+           collect_lane.env_name("MEMBER_API_CONTACT_KEYS"): keys}
     done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", *keep_arguments(days), *members],
                env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
@@ -289,7 +297,7 @@ def definitions(platform=None, terms=None):
         now = datetime.datetime.now(datetime.timezone.utc)
         requests, results = ledger(s3, bucket, entries)
         lines = erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform),
-                              kept(terms, "member"))
+                              kept(terms, "member"), contact_keys(platform))
         erased = {member for member, line in lines.items() if "skipped" not in line}
         listing_url = database_url(session.client("secretsmanager"), platform, "listing_eraser")
         listing_days = kept(terms, "listing")
