@@ -10,3 +10,9 @@
 target
 **/.env
 **/.env.local
+# Tests and their runners stay out: `next build` type-checks every .ts it sees, and a test may reach past this context.
+apps/web/tests
+**/*.test.ts
+**/*.test.tsx
+apps/web/playwright*.ts
+apps/web/vitest.config.ts
