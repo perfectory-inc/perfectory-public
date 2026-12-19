@@ -34,9 +34,9 @@ def check(root: Path) -> list[str]:
     if not rows:
         errors.append(f"{LEDGER}: no rows")
     found = subprocess.run(["git", "-C", str(root), "grep", "-I", "-n", "-E", r"scale-ledger S[0-9]+", "--", ".",
-                            f":!{LEDGER}"], capture_output=True, text=True, encoding="utf-8", check=False)
+                            f":!{LEDGER}"], stdout=subprocess.PIPE, text=True, encoding="utf-8", check=False)
     if found.returncode not in (0, 1):
-        return errors + [f"git grep failed: {found.stderr.strip()}"]
+        return errors + [f"git grep failed (exit {found.returncode}); its own message is above"]
     for line in found.stdout.splitlines():
         for number in POINTER.findall(line):
             if number not in rows:

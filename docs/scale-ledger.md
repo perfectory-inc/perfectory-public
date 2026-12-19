@@ -17,7 +17,28 @@ last_reviewed: 2026-12-20
 - 새로 작게 고르는 것(코드의 `shortcut:` 주석 포함)이 생기면 줄을 더하고 그 자리에서 가리킨다.
 - 비용은 월 USD, 서울 리전 기준 대략값이다. 적은 날의 값이라 바꾸기 전에 다시 잰다.
 
-## 계산과 가용성
+## 출시 전에 해야 싼 것
+
+출시 뒤에 하면 데이터 이전, 무중단 전환, 옛 판 공존이 붙는 것과 출시가 곧 바꿀 때인 것.
+
+| 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
+|---|---|---|---|---|---|
+| S28 | 직원과 회원이 Zitadel 하나를 같이 쓴다(조직 분리는 진행 중) | 직원 신원 시스템을 따로(사내 IdP), 회원은 고객 신원 | 출시 전: 회원이 생긴 뒤 나누면 회원 신원을 옮기고 로그인을 다시 받아야 한다. 지금은 시험 계정뿐이다 | 미정 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
+| S31 | 메일은 SES SMTP IAM 사용자 키 하나, SES 샌드박스, DMARC p=none | 역할 기반 발송·키 교체, SES 운영 승인, DMARC 강제 | 출시 전: SES 운영 승인에 며칠 걸리고, 승인 전에는 회원에게 메일이 가지 않는다 | 0 | `platforms/foundation-platform/infra/aws-mail-root` |
+| S32 | Zitadel 마스터키의 AWS 밖 사본 없음 | 오프사이트 키 보관과 분기 복원 연습 | 출시 전: 실사용자가 생긴 뒤 키를 잃으면 모든 신원을 잃는다 | 약 1 | `platforms/foundation-platform/infra/aws/identity.tf` |
+| S72 | main 에 직접 push, PR·머지 큐·필수 검사 없음 | PR, 머지 큐, 필수 검사 | 출시 날: 그때부터 main 이 곧 운영이다 | 0 | `scripts/guard/public-github-policy.sh`, `platforms/foundation-platform/infra/aws-ci-root/roles.tf` |
+| S73 | 개발 프로세스가 운영 R2·카탈로그에 쓸 수 있다(`FOUNDATION_PLATFORM_PRELAUNCH_SHARED`) | 개발 버킷의 local 프로필 | 외부 출시 전: 출시 뒤에는 개발 쓰기가 운영 데이터를 바꾼다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs` |
+| S76 | 보존 기간이 모두 법무 확인 전 제안값 | 법무가 확정한 보존표 | 출시 전: 회원 데이터가 쌓인 뒤 기간이 바뀌면 이미 쌓인 것을 다시 지워야 한다 | 0 | `platforms/foundation-platform/config/privacy-retention.contract.json` |
+| S77 | 동의 문구가 비어 있다 | 게시한 약관 | 출시 전: 문구 없이는 동의를 받을 수 없다 | 0 | `platforms/foundation-platform/config/member-consent-terms.contract.json` |
+| S78 | 회원 연락처 KMS 키를 모두가 같이 쓴다(사람별 암호 삭제 안 됨, 백업은 1년 안에 만료) | 사람별·묶음별 키 | 출시 전: 연락처가 쌓인 뒤 키를 나누면 모두 다시 암호화해야 한다 | 키마다 1 | `platforms/foundation-platform/infra/aws/member-api.tf` |
+| S80 | 공짱 웹이 옛 매물 id(`lst_…`)를 아직 돌려준다 | 플랫폼 매물 id 하나 | 출시 전: 출시 뒤 바깥에 퍼진 옛 id 는 계속 받아야 한다(옛 판 공존) | 0 | `products/gongzzang/apps/web/lib/listings/schema.ts` |
+| S82 | 매물·회원 스키마가 한 DB 안에서 묶여 있다. 매물 쓰기·지우기는 `catalog.outbox_event`·`audit.append` 와 한 트랜잭션, 회원 읽기 감사·지우기·가져오기는 `audit.append` 와 한 트랜잭션이고, 회원 역할이 `catalog` 의 중개사 명부 두 표를 읽고, `catalog.outbox_event` 의 트리거가 `listing.listing_version` 을 읽는다. 스키마 사이 FK·조인은 없다(매물은 회원 id 를 HTTP 로 받는다) | 도메인마다 자기 스키마만 쓰고 다른 도메인은 id·API 로만 가리킨다: 도메인별 outbox, DB 마다 감사 사슬 구간(또는 감사도 outbox 로), 명부는 API 나 사본 | 출시 전: 지금은 약 3~4일 코드 작업(추정: outbox 1일, 감사 1~2일, 명부 0.5~1일), 출시 뒤에는 이중 쓰기와 무중단 이전이 붙어 몇 배다 | 0(작업만) | `platforms/foundation-platform/services/foundation-listing-api/src/write.rs`, `platforms/foundation-platform/services/foundation-member-api/src/erasure.rs`, `platforms/foundation-platform/infra/aws/foundation-runtime-grants-aws.sql` |
+
+## 나중에 해도 싼 것
+
+신호가 올 때 바꿔도 비용이 크게 늘지 않는 것.
+
+### 계산과 가용성
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
@@ -34,18 +55,18 @@ last_reviewed: 2026-12-20
 | S11 | 자동화 센서 300초 간격, 12월 말까지 일정·센서 모두 멈춤 | 데몬 크기에 맞춘 짧은 간격 | 신선도 요구가 하루보다 짧아질 때 | 데몬 크기에 따름 | `platforms/foundation-platform/config/aws-platform.contract.json` (`dagster.automation`) |
 | S12 | AI 노드는 물리 호스트 한 대(GPU 하나) | 여러 노드나 관리형 추론 | 모델이 그 호스트의 메모리·디스크에 안 맞을 때, 호스트 장애 | 미정 | `platforms/intelligence-platform/config/ai-node.contract.json` |
 
-## 데이터베이스
+### 데이터베이스
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
 | S13 | 플랫폼 DB 는 db.t4g.small 한 구역(단일 AZ, SLA 99.5%) | 다중 AZ(SLA 99.95%) | 유료 SLA, 단일 AZ 장애로 회원 경로가 멈춘 사고, 매물 쓰기가 매출에 묶일 때. 플랫폼 DB 먼저 | +37 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database`, `at_launch`), `platforms/foundation-platform/infra/aws/foundation-database.tf` |
 | S14 | 카탈로그 DB 도 db.t4g.small 단일 AZ | 다중 AZ(플랫폼 DB 다음) | S13 과 같음 | 39.85 → 79.70 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json`, `platforms/foundation-platform/infra/aws-lakekeeper/database.tf` |
 | S15 | 읽기 복제본 없음. 부하는 클래스를 한 단계씩 올려 받는다 | 읽기 복제본, t4g.medium → m7g.large | CPU 평균 70% 15분, CPU 크레딧 과금 3일 연속, 메모리 200 MB 미만, 연결 80% 넘음 | 클래스마다 약 2배 | `platforms/foundation-platform/infra/aws/dagster.tf` (RDS 경보) |
-| S16 | 한 RDS 에 Dagster·Bronze 원장·매물·회원·신원(Zitadel)·공짱이 같이 산다 | 업무별 인스턴스(공짱·회원 경로 분리) | 연결 압박, CPU 크레딧, 한 업무 때문에 다른 업무가 멈춘 사고 | 공짱 단독 t4g.micro 약 21 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.reason`, `database.connection_budget`) |
+| S16 | 한 RDS 에 Dagster·Bronze 원장·매물·회원·신원(Zitadel)·공짱이 같이 산다 | 업무별 인스턴스(공짱·회원 경로 분리) | 연결 압박, CPU 크레딧, 한 업무 때문에 다른 업무가 멈춘 사고. S82 를 먼저 끝내면 나누기는 DB 를 옮기는 일만 남는다 | 공짱 단독 t4g.micro 약 21 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.reason`, `database.connection_budget`) |
 | S17 | 연결 풀이 회원이 없다는 전제로 작다 | 회원 사용량으로 다시 잰 풀 | 출시 뒤 회원이 쓰기 시작할 때 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.connection_budget`) |
 | S18 | Performance Insights 7일(무료), 모니터링 60초 | 긴 보존과 세밀한 모니터링 | 사고 분석에 7일이 모자랄 때 | 소액 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.performance_insights_retention_days`) |
 
-## 네트워크와 앞문
+### 네트워크와 앞문
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
@@ -59,18 +80,15 @@ last_reviewed: 2026-12-20
 | S26 | 네이버 로그인 userinfo 를 Worker 가 표준 모양으로 바꿔 준다(임시) | 중간 변환 없이 신원 서버가 바로 받는 연동 | 신원 서버가 네이버를 직접 붙일 수 있을 때 | 0 | 없음(main 에 아직 없음) |
 | S27 | 공짱 웹이 Fargate 에서 돌고 응답이 NAT 를 지난다 | 엣지(Workers) 배포 | NAT 송신비가 커질 때(하루 1천 명에 약 3.8) | 사용량 비례 | `platforms/foundation-platform/infra/aws/gongzzang.tf` |
 
-## 신원
+### 신원
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S28 | 직원과 회원이 Zitadel 하나를 같이 쓴다(조직 분리는 진행 중) | 직원 신원 시스템을 따로(사내 IdP), 회원은 고객 신원 | 직원 수가 늘거나 보안 감사가 요구할 때 | 미정 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
 | S29 | 직원 MFA 강제 안 함, 외부 IdP 꺼짐, 비상 계정 없음 | MFA 강제, SSO, 비상(break-glass) 계정 | 모든 직원 계정에 2단계가 있을 때 | 0 | `platforms/identity-platform/config/staff-login-policy.v1.json` |
 | S30 | 관리·로그인 토큰이 오래 산다 | 짧은 수명과 자동 교체 | 직원 증가, 보안 감사 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`identity.zitadel`) |
-| S31 | 메일은 SES SMTP IAM 사용자 키 하나, SES 샌드박스, DMARC p=none | 역할 기반 발송·키 교체, SES 운영 승인, DMARC 강제 | 회원 메일을 실제로 보내기 시작할 때 | 0 | `platforms/foundation-platform/infra/aws-mail-root` |
-| S32 | Zitadel 마스터키의 AWS 밖 사본 없음 | 오프사이트 키 보관과 분기 복원 연습 | 실사용자 출시, 직원 추가, 서버 이전 전 | 약 1 | `platforms/foundation-platform/infra/aws/identity.tf` |
 | S33 | 직원 주체가 한 명이다 | 직원 디렉터리와 역할별 권한 | 직원을 들일 때 | 0 | `platforms/foundation-platform/config/ledger-dumps.contract.json` |
 
-## 세션, 검색, 서빙
+### 세션, 검색, 서빙
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
@@ -86,7 +104,7 @@ last_reviewed: 2026-12-20
 | S43 | 회원 서비스 수신함에 플랫폼 서비스 토큰이면 누구나 쓸 수 있다 | 신원 서버에 요청한 권한(capability) | 공짱 API 말고 다른 작성자가 생길 때 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/inbox.rs` |
 | S44 | 중개사 확인은 매일 받는 명부만 본다(하루 이틀 늦음) | 실시간 등록부를 함께 | 등록부 응답에 사무소 키가 실릴 때 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/lib.rs` |
 
-## 데이터 처리
+### 데이터 처리
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
@@ -100,7 +118,7 @@ last_reviewed: 2026-12-20
 | S52 | 이벤트 버스 없이 아웃박스 릴레이가 Dagster 자산 하나 | 관리형 이벤트 버스(EventBridge·MSK) | 이벤트 소비자가 생길 때 | 미정 | `platforms/foundation-platform/contracts/events/event-fabric-registry.v1.example.json` |
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구, 고아 파일 정리는 손으로 | 정기 고아 정리, 긴 창 | R2 에서 고아 정리를 한 번 검증한 뒤 | R2 바이트 | `platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json`, `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |
 
-## 백업과 복구
+### 백업과 복구
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
@@ -111,7 +129,7 @@ last_reviewed: 2026-12-20
 | S58 | 카탈로그 DB 는 35일 일 백업만(월 스냅샷·복원 연습 없음) | 월 1년 스냅샷과 복원 연습 | 승인 때 | 두 DB 약 4 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |
 | S59 | 고객 사진 사본은 하나(버전 30일, Object Lock·다른 리전 없음) | Object Lock, 다른 리전 사본 | 결정 때(지우기 규칙과 같이 봄) | 1 이하 | 없음(main 에 아직 없음) |
 
-## 보안과 감시
+### 보안과 감시
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
@@ -122,7 +140,7 @@ last_reviewed: 2026-12-20
 | S64 | Cloudflare 알림의 Slack 전달 보류 | 웹훅 비밀과 알림 자원 | 웹훅 비밀을 만들 때 | 0 | `platforms/foundation-platform/infra/cdn` |
 | S65 | 비밀은 한 번 넣고 자동 교체하지 않는다(지도 편집 키만 두 키 교체) | 자동 교체 | 감사 요구, 유출 의심 사고 | 비밀마다 0.40 | `platforms/foundation-platform/config/aws-platform.contract.json` (`collect.source_secrets_reason`) |
 
-## 비용과 운영
+### 비용과 운영
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
@@ -132,23 +150,12 @@ last_reviewed: 2026-12-20
 | S69 | 월 상한 500 USD 하나가 모든 크기 결정을 이끈다 | 서비스·환경별 예산과 비용 도구 | 매출이 생길 때 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`budget`) |
 | S70 | 운영 점검을 AWS CodeBuild 자가 러너로(GitHub Free 동시 작업 20개를 공개 CI 와 나눔) | 유료 플랜이나 전용 러너 | 큐 막힘이 다시 날 때 | 빌드 분당 0.00385 | `platforms/foundation-platform/config/aws-platform.contract.json` (`ci.check.runner`) |
 | S71 | GitHub Actions·캐시 예산 0 USD 고정 | 유료 분·큰 러너 | CI 대기가 일을 막을 때 | 사용량 비례 | `scripts/github/check-billing-budgets.sh` |
-| S72 | main 에 직접 push, PR·머지 큐·필수 검사 없음 | PR, 머지 큐, 필수 검사 | 출시 | 0 | `scripts/guard/public-github-policy.sh`, `platforms/foundation-platform/infra/aws-ci-root/roles.tf` |
-| S73 | 개발 프로세스가 운영 R2·카탈로그에 쓸 수 있다(`FOUNDATION_PLATFORM_PRELAUNCH_SHARED`) | 개발 버킷의 local 프로필 | 외부 출시 전 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs` |
 | S74 | 노트북 사전 검사는 바뀐 크레이트 하나만 clippy(빈 메모리 4 GB) | 전체 검사 | 개발 장비를 늘릴 때 | 0 | `scripts/ci/verify_change.py` |
 | S75 | 비싼 전국 실행은 사람이 비용을 승인하고, 레인 하나는 코드 판마다 하루 한 번 | 변경분만 자동 실행 | 1월 전국 실행 뒤 | run 마다 0.01~0.15 | `platforms/foundation-platform/config/aws-platform.contract.json` (`checks.launch`) |
 
-## 법과 개인정보
-
-| 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
-|---|---|---|---|---|---|
-| S76 | 보존 기간이 모두 법무 확인 전 제안값 | 법무가 확정한 보존표 | 법무 확인 | 0 | `platforms/foundation-platform/config/privacy-retention.contract.json` |
-| S77 | 동의 문구가 비어 있다 | 게시한 약관 | 문구 확정 | 0 | `platforms/foundation-platform/config/member-consent-terms.contract.json` |
-| S78 | 회원 연락처 KMS 키를 모두가 같이 쓴다(사람별 암호 삭제 안 됨, 백업은 1년 안에 만료) | 사람별·묶음별 키 | 법무나 더 엄격한 개인정보 규칙 | 키마다 1 | `platforms/foundation-platform/infra/aws/member-api.tf` |
-
-## 코드 속 지름길
+### 코드 속 지름길
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
 | S79 | 한 함수가 인자를 너무 많이 받는다(clippy 허용) | 구조체 | 둘째 호출자가 생길 때 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_stage.rs` |
-| S80 | 공짱 웹이 옛 매물 id(`lst_…`)를 아직 돌려준다 | 플랫폼 매물 id 하나 | 매물 쓰기가 플랫폼으로 옮겨 갈 때 | 0 | `products/gongzzang/apps/web/lib/listings/schema.ts` |
 | S81 | aqua 캐시에 올린 도구의 옛 판이 남는다 | 캐시 키를 올려 비움 | 캐시 예산 `max_mb` 경고 | 0 | `.github/workflows/monorepo-guard.yml` |
