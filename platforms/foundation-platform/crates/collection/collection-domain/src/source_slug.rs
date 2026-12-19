@@ -3,7 +3,7 @@
 //! `source_slug = providerid + "__" + dataset_slug` (FP-ADR-0014 D1/D3, root ADR-0626 rule 2).
 //!
 //! - The `providerid` is a fixed key of the naming registry (root ADR-0626 §3,
-//!   `config/naming.contract.json`, generated from `definitions/platform.definition.json`). It is
+//!   `config/naming.contract.json`, generated from `platform/definitions/platform.definition.json`). It is
 //!   never derived from a host name at run time: the catalog-native provider label (e.g.
 //!   `data.go.kr`) is one of the key's `domains`, an attribute. [`provider_id`] looks it up.
 //! - `dataset_slug` is the canonical *semantic* dataset identity in `snake_case` (e.g.

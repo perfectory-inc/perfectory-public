@@ -642,7 +642,7 @@ def kind(job_id, lane, job_list=None):
 
 # dagster-aws's per-run RunTask kwargs, laid over the launcher's own (0.29.27 ecs/launcher.py run_task_kwargs.update).
 RUN_TASK_KWARGS_TAG = "ecs/run_task_kwargs"
-# A job whose run commits as it goes (definitions/platform.definition.json commits_means): a run cut midway loses at
+# A job whose run commits as it goes (platform/definitions/platform.definition.json commits_means): a run cut midway loses at
 # most the unit in progress, so its load runs on Spot (run_tags; orchestration/tests/test_aws_run_capacity.py shows it).
 AS_IT_GOES = "as_it_goes"
 # Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0).

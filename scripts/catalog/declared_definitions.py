@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """One declared definition per dataset group; every listed artifact is generated from them (root ADR-0415).
 
-A definition file (`platforms/foundation-platform/definitions/<group>.definition.json`, schema
+A definition file (a dataset folder's `platforms/foundation-platform/datasets/<layer>/<name>/dataset.definition.json`,
+or `platforms/foundation-platform/platform/definitions/<group>.definition.json` for a group that is not a dataset; schema
 `scripts/catalog/definition.v1.schema.json`) holds every fact of one group of datasets: its
 pipeline-graph nodes (the Dagster asset keys), the graph edges into them (their `deps`), the jobs that
 materialize them (the systemd unit Dagster launches), and its by-PNU lane, published schemas and host
@@ -46,6 +47,8 @@ MAP = "docs/data-pipeline-map.md"
 ENDPOINTS = "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
 EXAMPLE = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json"
 DEFINITIONS = "platforms/foundation-platform/definitions"
+# The definitions that are not a dataset (repo overhaul v3): the platform file and the platform-wide groups.
+PLATFORM_DEFINITIONS = "platforms/foundation-platform/platform/definitions"
 # A dataset is a folder (repo overhaul v3): its definition is the folder's dataset.definition.json, its group the
 # file's `group`.
 DATASETS = "platforms/foundation-platform/datasets"
@@ -905,7 +908,8 @@ def write_definitions(directory, platform, definitions):
 def definition_files(root):
     """{group: path} of every group's definition file under `root`: `<group>.definition.json` in DEFINITIONS and each
     dataset folder's DATASET_FILE, named by its `group`."""
-    files = {path.name[: -len(SUFFIX)]: path for path in sorted((root / DEFINITIONS).glob(f"*{SUFFIX}"))
+    files = {path.name[: -len(SUFFIX)]: path
+             for path in sorted([*(root / DEFINITIONS).glob(f"*{SUFFIX}"), *(root / PLATFORM_DEFINITIONS).glob(f"*{SUFFIX}")])
              if path.name != PLATFORM_FILE}
     for path in sorted((root / DATASETS).rglob(DATASET_FILE)):
         group = read_json(path).get("group")
@@ -919,9 +923,9 @@ def definition_files(root):
 def read_definitions(directory):
     """The platform file and every group's definition: the definition files, then one per HUB family
     lane (`family_definitions`) from the family files of the same tree."""
-    platform = read_json(directory / PLATFORM_FILE)
-    definitions = {}
     root = directory.parents[len(pathlib.PurePosixPath(DEFINITIONS).parts) - 1]
+    platform = read_json(root / PLATFORM_DEFINITIONS / PLATFORM_FILE)
+    definitions = {}
     for group, path in definition_files(root).items():
         definition = read_json(path)
         definition.pop("$schema", None)
@@ -1136,7 +1140,7 @@ def with_generated(paths):
     paths = set(paths)
     generator = ("scripts/catalog/declared_definitions.py", "scripts/catalog/definition.v1.schema.json", AWS,
                  LISTING)
-    if any(path.startswith((DEFINITIONS + "/", DATASETS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
+    if any(path.startswith((DEFINITIONS + "/", PLATFORM_DEFINITIONS + "/", DATASETS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
         paths |= set(GENERATED)
     return paths
 
@@ -1210,8 +1214,12 @@ def show(root, rev, path):
         tree = pathlib.Path(scratch)
         directory = tree / DEFINITIONS
         directory.mkdir(parents=True)
+        (tree / PLATFORM_DEFINITIONS).mkdir(parents=True)
         for name, data in _files(root, rev, DEFINITIONS).items():
-            (directory / name).write_bytes(data)
+            # A commit before the platform definitions moved holds the platform file with the rest.
+            (tree / PLATFORM_DEFINITIONS / name if name == PLATFORM_FILE else directory / name).write_bytes(data)
+        for name, data in _files(root, rev, PLATFORM_DEFINITIONS).items():
+            (tree / PLATFORM_DEFINITIONS / name).write_bytes(data)
         for name, data in _files(root, rev, DATASETS, DATASET_FILE, recursive=True).items():
             (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
             (tree / DATASETS / name).write_bytes(data)

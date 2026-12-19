@@ -1,6 +1,6 @@
 # A photo's display sizes are made at the edge when it is viewed (root ADR-0634): Cloudflare's image
 # transformations on the zone of the photo hosts, from the stored original. Three things, all read from
-# the R2 connection contract's parcel_media.display (generated from definitions/platform.definition.json)
+# the R2 connection contract's parcel_media.display (generated from platform/definitions/platform.definition.json)
 # and never copied here:
 # - transformations on for the zone (they are off by default);
 # - the sources a transformation may read: the photo hosts only (the front door's origin of the catalog

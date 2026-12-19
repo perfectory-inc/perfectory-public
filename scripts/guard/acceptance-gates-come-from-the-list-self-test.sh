@@ -160,9 +160,9 @@ expect "$repo" fail 'no evaluatedBy file reads its argument "floor"'
 # Rule 4: a file that reads a serving SLO by its name is held to the same rule; a concurrency is no bound.
 serving() {
   local repo="$1"
-  mkdir -p "$repo/$area/definitions" "$repo/$area/crates/serving/src"
+  mkdir -p "$repo/$area/platform/definitions" "$repo/$area/crates/serving/src"
   printf '{"artifacts": {"platforms/foundation-platform/config/r2-connections.contract.json": {"by_pnu_lane_rule": {"latency_p95_max_ms": 700}, "section_packs": {"cutover_gate": {"load_test": {"max_in_flight": 64}}}}}}\n' \
-    >"$repo/$area/definitions/platform.definition.json"
+    >"$repo/$area/platform/definitions/platform.definition.json"
 }
 
 repo="$test_root/serving-constant"
