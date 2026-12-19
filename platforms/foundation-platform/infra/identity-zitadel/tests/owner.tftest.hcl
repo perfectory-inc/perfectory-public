@@ -33,6 +33,11 @@ variables {
   load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
   smtp_user             = "synthetic"
   smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
+  member_org_name       = "Members"
+  member_login_policy   = file("../../../identity-platform/config/member-login-policy.v1.json")
+  naver_userinfo_url    = "https://naver-userinfo.example.test/v1/nid/me"
+  # Google's client put, Kakao's half put, Naver's not: only Google is made.
+  member_idps = jsonencode({ google_client_id = "synthetic", google_client_secret = "synthetic", kakao_client_id = "synthetic" }) # gitleaks:allow (synthetic)
 }
 
 # As the first instance stores the owner: at the org's domain, nobody under the bare name.
@@ -89,4 +94,29 @@ run "no_owner_stops_the_plan" {
     values = { user_ids = [] }
   }
   expect_failures = [output.results, zitadel_user_grant.access_owner, zitadel_user_grant.platform_owner]
+}
+
+# The members' organization: its own policy open to registration and the providers whose clients are put, alone.
+run "a_provider_is_made_once_its_client_is_put" {
+  command = plan
+  override_data {
+    target = data.zitadel_human_users.owner
+    values = { user_ids = ["999999999999999999"] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_at_domain
+    values = { user_ids = [] }
+  }
+  assert {
+    condition     = keys(zitadel_org_idp_google.member) == ["google"] && length(zitadel_org_idp_oidc.member) == 0 && length(zitadel_org_idp_oauth.member) == 0
+    error_message = "a provider is made once both halves of its client are put, and no other"
+  }
+  assert {
+    condition     = zitadel_org_idp_google.member["google"].auto_linking == "AUTO_LINKING_OPTION_EMAIL" && zitadel_org_idp_google.member["google"].is_auto_creation
+    error_message = "Google links an account by its verified address and makes a user on the first sign-in"
+  }
+  assert {
+    condition     = zitadel_login_policy.members.allow_register && zitadel_login_policy.members.allow_external_idp && !zitadel_login_policy.staff.allow_register && !zitadel_login_policy.staff.allow_external_idp
+    error_message = "members register and use providers in their own organization; the staff's stays closed"
+  }
 }

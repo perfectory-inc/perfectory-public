@@ -9,6 +9,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.ZITADEL_ISSUER = "https://auth.gongzzang.test";
     process.env.ZITADEL_CLIENT_ID = "production-client";
     process.env.ZITADEL_AUDIENCE = "production-audience";
+    process.env.ZITADEL_ORGANIZATION_ID = "999999999999999901";
     process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
     process.env.DATABASE_URL =
       "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
@@ -27,8 +28,15 @@ describe("env schema (SP6-i extension)", () => {
       vi.stubEnv("NODE_ENV", originalNodeEnv);
     }
     delete process.env.INTERNAL_AUTH_SECRET;
+    delete process.env.ZITADEL_ORGANIZATION_ID;
     delete process.env.NEXT_PUBLIC_TILES_MANIFEST_URL;
     delete process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL;
+  });
+
+  it("refuses production without the members' organization", async () => {
+    setValidProductionEnv();
+    delete process.env.ZITADEL_ORGANIZATION_ID;
+    await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
 
   it("parses ZITADEL_* and DATABASE_URL when set", async () => {

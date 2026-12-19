@@ -101,6 +101,27 @@ variable "login_policy" {
   type        = string
 }
 
+variable "member_org_name" {
+  description = "The organization members sign in to, apart from staff (the contract's identity.zitadel.member_org)."
+  type        = string
+}
+
+variable "member_login_policy" {
+  description = "platforms/identity-platform/config/member-login-policy.v1.json, as read."
+  type        = string
+}
+
+variable "member_idps" {
+  description = "The owner's social providers' clients (the contract's identity.secrets.member_idps): <key>_client_id and <key>_client_secret, as JSON."
+  type        = string
+  sensitive   = true
+}
+
+variable "naver_userinfo_url" {
+  description = "Naver's flat user endpoint (the contract's identity.member_login.naver_userinfo, infra/identity-edge)."
+  type        = string
+}
+
 variable "principal_policy" {
   description = "platforms/identity-platform/config/workload-principal-policy.v1.json, as read."
   type        = string
@@ -385,6 +406,104 @@ resource "zitadel_login_policy" "staff" {
   multi_factors                 = ["MULTI_FACTOR_TYPE_U2F_WITH_VERIFICATION"]
 }
 
+# The members' organization (contract identity.member_login): its own login policy and social providers, so the staff
+# organization's stays closed. A member app asks for it by the scope urn:zitadel:iam:org:id:<id>, the results'
+# member_org_id. A provider is made once the owner's client for it is in the slot; its first, empty version makes none.
+resource "zitadel_org" "members" {
+  name = var.member_org_name
+}
+
+locals {
+  member_login     = jsondecode(var.member_login_policy)
+  member_providers = { for provider in local.member_login.providers : provider.key => provider }
+  member_clients   = jsondecode(var.member_idps)
+  # Whether a provider has its client: a plain bool (count and for_each take no sensitive value), never the value.
+  member_ready = { for key, _ in local.member_providers : key => nonsensitive(
+    try(local.member_clients["${key}_client_id"], "") != "" && try(local.member_clients["${key}_client_secret"], "") != ""
+  ) }
+  member_kind = { for kind in ["google", "oidc", "oauth"] : kind => {
+    for key, provider in local.member_providers : key => provider if provider.kind == kind && local.member_ready[key]
+  } }
+}
+
+# Every provider makes a Zitadel user on its first sign-in and keeps the profile fresh; one may also be linked to an
+# account by its owner. Linking by address is the policy file's, per provider.
+resource "zitadel_org_idp_google" "member" {
+  for_each            = local.member_kind.google
+  org_id              = zitadel_org.members.id
+  name                = each.value.name
+  client_id           = local.member_clients["${each.key}_client_id"]
+  client_secret       = local.member_clients["${each.key}_client_secret"]
+  scopes              = each.value.scopes
+  is_linking_allowed  = true
+  is_creation_allowed = true
+  is_auto_creation    = true
+  is_auto_update      = true
+  auto_linking        = each.value.auto_linking
+}
+
+resource "zitadel_org_idp_oidc" "member" {
+  for_each            = local.member_kind.oidc
+  org_id              = zitadel_org.members.id
+  name                = each.value.name
+  issuer              = each.value.issuer
+  client_id           = local.member_clients["${each.key}_client_id"]
+  client_secret       = local.member_clients["${each.key}_client_secret"]
+  scopes              = each.value.scopes
+  is_id_token_mapping = true
+  is_linking_allowed  = true
+  is_creation_allowed = true
+  is_auto_creation    = true
+  is_auto_update      = true
+  auto_linking        = each.value.auto_linking
+}
+
+resource "zitadel_org_idp_oauth" "member" {
+  for_each               = local.member_kind.oauth
+  org_id                 = zitadel_org.members.id
+  name                   = each.value.name
+  authorization_endpoint = each.value.authorization_endpoint
+  token_endpoint         = each.value.token_endpoint
+  user_endpoint          = var.naver_userinfo_url
+  id_attribute           = each.value.id_attribute
+  client_id              = local.member_clients["${each.key}_client_id"]
+  client_secret          = local.member_clients["${each.key}_client_secret"]
+  scopes                 = each.value.scopes
+  is_linking_allowed     = true
+  is_creation_allowed    = true
+  is_auto_creation       = true
+  is_auto_update         = true
+  auto_linking           = each.value.auto_linking
+}
+
+# The five decisions are the policy file's; every other field is the staff policy's (the v4.21.0 instance default).
+resource "zitadel_login_policy" "members" {
+  org_id                        = zitadel_org.members.id
+  user_login                    = local.member_login.allow_username_password
+  allow_register                = local.member_login.allow_register
+  allow_external_idp            = local.member_login.allow_external_idp
+  ignore_unknown_usernames      = local.member_login.ignore_unknown_usernames
+  force_mfa                     = local.member_login.force_mfa
+  force_mfa_local_only          = false
+  passwordless_type             = "PASSWORDLESS_TYPE_ALLOWED"
+  hide_password_reset           = false
+  default_redirect_uri          = ""
+  allow_domain_discovery        = true
+  password_check_lifetime       = "240h0m0s" # gitleaks:allow (a duration, not a password)
+  external_login_check_lifetime = "240h0m0s"
+  mfa_init_skip_lifetime        = "720h0m0s"
+  second_factor_check_lifetime  = "18h0m0s"
+  multi_factor_check_lifetime   = "12h0m0s"
+  second_factors                = ["SECOND_FACTOR_TYPE_OTP", "SECOND_FACTOR_TYPE_U2F"]
+  multi_factors                 = ["MULTI_FACTOR_TYPE_U2F_WITH_VERIFICATION"]
+
+  idps = concat(
+    [for idp in zitadel_org_idp_google.member : idp.id],
+    [for idp in zitadel_org_idp_oidc.member : idp.id],
+    [for idp in zitadel_org_idp_oauth.member : idp.id],
+  )
+}
+
 output "results" {
   sensitive = true
   precondition {
@@ -393,6 +512,7 @@ output "results" {
   }
   value = merge({
     project_id    = zitadel_project.platform.id
+    member_org_id = zitadel_org.members.id
     owner_subject = one(local.owner_ids)
     consoles = { for name, app in zitadel_application_oidc.console : name => {
       client_id     = app.client_id

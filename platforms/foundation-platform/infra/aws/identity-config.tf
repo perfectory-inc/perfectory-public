@@ -39,6 +39,9 @@ locals {
     { name = "TF_VAR_access", value = jsonencode(local.contract.staff.access) },
     { name = "TF_VAR_smtp", value = jsonencode(local.contract.identity.smtp) },
     { name = "TF_VAR_load_test", value = jsonencode(local.contract.identity.load_test) },
+    { name = "TF_VAR_member_org_name", value = local.zitadel.member_org },
+    { name = "TF_VAR_member_login_policy", value = file("${local.identity_platform}/config/member-login-policy.v1.json") },
+    { name = "TF_VAR_naver_userinfo_url", value = "https://${local.contract.identity.member_login.naver_userinfo.hostname}/v1/nid/me" },
   ]
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.
   identity_smtp_secret   = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.identity.smtp.secret}"
@@ -63,6 +66,25 @@ resource "aws_secretsmanager_secret_version" "identity_config" {
     for key in ["state_passphrase", "database"] : key => ephemeral.aws_secretsmanager_random_password.identity_config[key].random_password
   })
   secret_string_wo_version = 1
+}
+
+# The members' social providers' clients (contract identity.member_login): the owner's, put as <provider>_client_id and
+# <provider>_client_secret. This stack writes the first, empty version alone, so the task starts and makes no provider
+# until a client is put; it never writes or reads one. Only the versions' ids and stages are listed, never a value.
+resource "aws_secretsmanager_secret" "identity_member_idps" {
+  name        = local.identity.secrets.member_idps
+  description = "The members' social sign-in providers' clients (Google, Kakao, Naver), put by the owner; the identity config task reads them."
+}
+
+resource "aws_secretsmanager_secret_version" "identity_member_idps" {
+  secret_id                = aws_secretsmanager_secret.identity_member_idps.id
+  secret_string_wo         = "{}"
+  secret_string_wo_version = 1
+}
+
+data "aws_secretsmanager_secret_versions" "identity_member_idps" {
+  secret_id  = aws_secretsmanager_secret.identity_member_idps.id
+  depends_on = [aws_secretsmanager_secret_version.identity_member_idps]
 }
 
 resource "aws_secretsmanager_secret" "identity_results" {
@@ -246,13 +268,18 @@ resource "aws_ecs_task_definition" "identity_config" {
         "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json;",
         "tofu output -json load_clients > /results/load.json; tofu output -json member_import > /results/member_import.json",
       ])]
-      environment = local.identity_config_inputs
+      # The providers' clients' current version too: a put makes a new revision, and so a new run, and no service reads it.
+      environment = concat(local.identity_config_inputs, [{
+        name  = "MEMBER_IDPS_VERSION"
+        value = one([for version in data.aws_secretsmanager_secret_versions.identity_member_idps.versions : version.version_id if contains(version.version_stages, "AWSCURRENT")])
+      }])
       secrets = [
         { name = "TF_VAR_admin_token", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:admin::" },
         { name = "TF_VAR_state_passphrase", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:state_passphrase::" },
         { name = "DATABASE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:database::" },
         { name = "TF_VAR_smtp_user", valueFrom = "${local.identity_smtp_secret}:user::" },
         { name = "TF_VAR_smtp_password", valueFrom = "${local.identity_smtp_secret}:password::" },
+        { name = "TF_VAR_member_idps", valueFrom = aws_secretsmanager_secret.identity_member_idps.arn },
       ]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]

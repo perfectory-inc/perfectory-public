@@ -14,7 +14,13 @@ export async function POST(req: NextRequest) {
   const authUrl = buildAuthorizationUrl(as, {
     clientId: env.ZITADEL_CLIENT_ID,
     redirectUri: env.ZITADEL_REDIRECT_URI,
-    scope: "openid profile email offline_access",
+    // Zitadel's reserved scope picks the members' organization: its login policy, providers and registration.
+    scope: [
+      "openid profile email offline_access",
+      env.ZITADEL_ORGANIZATION_ID && `urn:zitadel:iam:org:id:${env.ZITADEL_ORGANIZATION_ID}`,
+    ]
+      .filter(Boolean)
+      .join(" "),
     code_challenge: pkce.code_challenge,
     state: pkce.state,
     nonce: pkce.nonce,

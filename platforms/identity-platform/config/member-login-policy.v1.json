@@ -1,0 +1,44 @@
+{
+  "schema_version": "identity-platform.member_login_policy.v1",
+  "description": "The members' organization's Zitadel login policy and identity providers (infra/identity-zitadel). The decision lives here and only here; each provider is made once the owner's client for it is in the contract's identity.secrets.member_idps.",
+  "allow_username_password": true,
+  "allow_username_password_reason": "A member may sign in with an e-mail and a password, beside the social providers (owner: Naver, Kakao, Google and e-mail).",
+  "allow_register": true,
+  "allow_register_reason": "Members register themselves; Zitadel verifies the e-mail address before the account is used. Who a member is (one person, one account) is the member service's, by the identity verification's CI.",
+  "allow_external_idp": true,
+  "allow_external_idp_reason": "The providers below.",
+  "ignore_unknown_usernames": true,
+  "ignore_unknown_usernames_reason": "The login screen does not reveal whether an account exists.",
+  "force_mfa": false,
+  "force_mfa_reason": "Members are not asked for a second factor; they may add one.",
+  "providers": [
+    {
+      "key": "google",
+      "kind": "google",
+      "name": "Google",
+      "scopes": ["openid", "profile", "email"],
+      "auto_linking": "AUTO_LINKING_OPTION_EMAIL",
+      "auto_linking_reason": "Google reports the address as verified: a member who signs in with Google whose address an account already holds is asked to link the two."
+    },
+    {
+      "key": "kakao",
+      "kind": "oidc",
+      "name": "Kakao",
+      "issuer": "https://kauth.kakao.com",
+      "scopes": ["openid"],
+      "auto_linking": "AUTO_LINKING_OPTION_UNSPECIFIED",
+      "auto_linking_reason": "Kakao's ID token has no email_verified claim (its discovery's claims_supported), so its address does not link an account. The consent items set in Kakao's console (account e-mail, nickname) are asked at the first login and ride in the ID token."
+    },
+    {
+      "key": "naver",
+      "kind": "oauth",
+      "name": "Naver",
+      "authorization_endpoint": "https://nid.naver.com/oauth2.0/authorize",
+      "token_endpoint": "https://nid.naver.com/oauth2.0/token",
+      "id_attribute": "id",
+      "scopes": [],
+      "auto_linking": "AUTO_LINKING_OPTION_UNSPECIFIED",
+      "auto_linking_reason": "Naver does not say the address is verified, so it does not link an account. Its user endpoint is the contract's identity.member_login.naver_userinfo, which answers Naver's profile flat (its id at the top)."
+    }
+  ]
+}

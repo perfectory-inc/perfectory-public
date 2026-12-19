@@ -193,6 +193,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:web::" },
         { name = "SESSION_SECRET", valueFrom = "${local.gongzzang_secret}:session_secret::" },
         { name = "ZITADEL_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.gongzzang.client_result}::" },
+        # The members' organization the sign-in asks for (contract identity.member_login).
+        { name = "ZITADEL_ORGANIZATION_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::" },
         { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
       ])
       dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]

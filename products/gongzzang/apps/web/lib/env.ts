@@ -162,6 +162,11 @@ const ServerEnvSchema = PublicEnvSchema.extend({
   ZITADEL_ISSUER: isProduction ? requiredProductionPublicUrl : requiredUrl,
   ZITADEL_CLIENT_ID: requiredZitadelIdentifier,
   ZITADEL_AUDIENCE: requiredZitadelIdentifier,
+  // The members' organization (identity results member_org_id): sign-in and registration use its policy and providers.
+  // A local Zitadel has none, so outside production it may be absent and the instance's default applies.
+  ZITADEL_ORGANIZATION_ID: isProduction
+    ? requiredZitadelIdentifier
+    : requiredZitadelIdentifier.optional(),
   ZITADEL_REDIRECT_URI: isProduction ? requiredProductionPublicUrl : requiredUrl,
   // The gongzzang database: sessions, denied tokens, refresh locks and rate windows (lib/session/db.ts).
   DATABASE_URL: isProduction ? requiredProductionDatabaseUrl : requiredUrl,
@@ -191,6 +196,7 @@ const parsed = Schema.safeParse({
   ZITADEL_ISSUER: process.env.ZITADEL_ISSUER,
   ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID,
   ZITADEL_AUDIENCE: process.env.ZITADEL_AUDIENCE,
+  ZITADEL_ORGANIZATION_ID: process.env.ZITADEL_ORGANIZATION_ID,
   ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI,
   DATABASE_URL: process.env.DATABASE_URL,
   SESSION_SECRET: process.env.SESSION_SECRET,

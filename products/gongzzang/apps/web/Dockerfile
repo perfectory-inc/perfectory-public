@@ -23,6 +23,7 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     ZITADEL_ISSUER=https://auth.gongzzang.invalid \
     ZITADEL_CLIENT_ID=image-build-client \
     ZITADEL_AUDIENCE=image-build-audience \
+    ZITADEL_ORGANIZATION_ID=image-build-organization \
     ZITADEL_REDIRECT_URI=https://gongzzang.invalid/api/auth/callback \
     DATABASE_URL=postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require \
     SESSION_SECRET=image-build-session-secret-32-bytes-ok \
