@@ -7,7 +7,7 @@
       "id": "media_reconcile",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The shared media store against its indexes (publisher reconcile-media): every Silver index that names a key of <object_prefix>/display/sha256/ (data-go-kr-onbid.contract.json media.reconcile.index_tables) and every listing version's photos (key_list_tables), read whole at their heads, and one listing of the store taken after them. A key an index names that the store lacks is a broken photo (its summary check missing); a stored object older than orphan_min_age_hours that no index names is an orphan (its summary check orphans). It starts after an index moved and writes nothing.",
+      "description": "The shared media store against its indexes (publisher reconcile-media): every Silver index that names a key of <object_prefix>/display/sha256/ (data-go-kr-onbid.contract.json media.reconcile.index_tables) and every listing version's photos (key_list_tables), read whole at their heads, and one listing of the store taken after them. A key an index names that the store lacks is a broken photo (its summary check missing); a stored object older than orphan_min_age_hours that no index names is an orphan (its summary check orphans). It starts after an index moved. Its one write: a key a retired list names (data-go-kr-onbid.contract.json media.reconcile.retired_key_list_tables, the old listing import's customer photos) is deleted from the store once no index names it and its copy is in moved_to (summary check retire_failed).",
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-photo-to-media-store-reconcile-alert",
         "silver-court-auction-item-photo-to-media-store-reconcile-alert",
@@ -18,7 +18,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Writes nothing: `unchanged` is its only outcome, and its findings are its summary checks."
+        "no_change_bound_reason": "Writes nothing but the retired deletes: `unchanged` unless it deleted one, and its findings are its summary checks."
       }
     }
   ],

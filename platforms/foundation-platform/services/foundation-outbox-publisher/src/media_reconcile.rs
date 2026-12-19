@@ -11,10 +11,15 @@
 //!   `orphan_min_age_hours`. A younger one's line may still be on its way to Silver: on 2026-10-26 a
 //!   collector stopped at its time limit after storing photos and before committing their lines.
 //!
+//! - retired: a key a table of `media.reconcile.retired_key_list_tables` names, whose objects left
+//!   this store for `moved_to` (the old listing import's customer photos, item 12). The run deletes
+//!   it from this public store once no index names it (a content key may be an auction photo's too)
+//!   and its copy is in `moved_to`; otherwise it keeps it and counts it as referenced.
+//!
 //! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
 //! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
-//! cannot be narrowed). It keeps nothing between runs and writes nothing: the outcome is `unchanged`,
-//! and the two counts are the lane's summary checks.
+//! cannot be narrowed). It keeps nothing between runs and writes nothing but the retired deletes: the
+//! outcome is `unchanged` unless it deleted one, and the counts are the lane's summary checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,11 +45,30 @@ struct Store {
     prefix: String,
     index_tables: Vec<String>,
     key_list_tables: BTreeMap<String, KeyList>,
+    retired_key_list_tables: BTreeMap<String, RetiredList>,
     orphan_min_age_hours: i64,
 }
 
-/// Where a table's rows list object keys: a JSON column and the path of the list in it.
+/// A key list whose keys left this store for `moved_to`.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct RetiredList {
+    column: String,
+    path: String,
+    moved_to: String,
+}
+
+impl RetiredList {
+    fn list(&self) -> KeyList {
+        KeyList {
+            column: self.column.clone(),
+            path: self.path.clone(),
+        }
+    }
+}
+
+/// Where a table's rows list object keys: a JSON column and the path of the list in it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct KeyList {
     column: String,
@@ -103,6 +127,8 @@ fn store() -> anyhow::Result<Store> {
         index_tables: Vec<String>,
         #[serde(default)]
         key_list_tables: BTreeMap<String, KeyList>,
+        #[serde(default)]
+        retired_key_list_tables: BTreeMap<String, RetiredList>,
         orphan_min_age_hours: i64,
     }
     let contract: Contract = serde_json::from_str(crate::data_go_kr_onbid_collect::CONTRACT_JSON)
@@ -119,6 +145,7 @@ fn store() -> anyhow::Result<Store> {
         ),
         index_tables: media.reconcile.index_tables,
         key_list_tables: media.reconcile.key_list_tables,
+        retired_key_list_tables: media.reconcile.retired_key_list_tables,
         orphan_min_age_hours: media.reconcile.orphan_min_age_hours,
     })
 }
@@ -149,6 +176,24 @@ fn listed_key(prefix: &str, key: &str) -> anyhow::Result<Option<String>> {
         .split_once('.')
         .with_context(|| format!("a listed key names no media key: {key:?}"))?;
     key_of(prefix, sha256, media_format).map(Some)
+}
+
+/// Of the keys retired lists name in this store (each with where it moved), the ones to delete: no
+/// index or key list names them and their copy is among `moved` under the same name. The rest are
+/// kept.
+fn retirable(
+    prefix: &str,
+    named: &BTreeMap<String, String>,
+    referenced: &BTreeSet<String>,
+    moved: &BTreeSet<String>,
+) -> (Vec<String>, Vec<String>) {
+    let (gone, kept): (Vec<_>, Vec<_>) = named.iter().partition(|(key, moved_to)| {
+        let name = key.strip_prefix(prefix).unwrap_or(key);
+        !referenced.contains(*key) && moved.contains(&format!("{moved_to}{name}"))
+    });
+    let keys =
+        |pairs: Vec<(&String, &String)>| pairs.into_iter().map(|(key, _)| key.clone()).collect();
+    (keys(gone), keys(kept))
 }
 
 /// What one listing says of the referenced keys.
@@ -209,10 +254,18 @@ pub async fn run() -> anyhow::Result<()> {
     let mut referenced = BTreeSet::new();
     let mut foreign = 0_usize;
     let mut tables = serde_json::Map::new();
+    // Keys of this store a retired list still names, each with where it moved.
+    let mut retired_named = BTreeMap::new();
+    let mut unread_indexes = 0_usize;
+    let retired = store
+        .retired_key_list_tables
+        .iter()
+        .map(|(table, retired)| (table, Some((retired.list(), Some(&retired.moved_to)))));
     let lists = store
         .key_list_tables
         .iter()
-        .map(|(table, list)| (table, Some(list)));
+        .map(|(table, list)| (table, Some((list.clone(), None))))
+        .chain(retired);
     for (table, list) in store
         .index_tables
         .iter()
@@ -224,6 +277,7 @@ pub async fn run() -> anyhow::Result<()> {
             .await?
             .flatten()
         else {
+            unread_indexes += usize::from(list.is_none());
             tables.insert(table.clone(), json!({"snapshot_id": null, "keys": 0}));
             continue;
         };
@@ -241,10 +295,14 @@ pub async fn run() -> anyhow::Result<()> {
                     Ok(())
                 },
             ),
-            Some(list) => reader.each_row(&list.query(&source)?, |row: ListedRow| {
+            Some((list, moved_to)) => reader.each_row(&list.query(&source)?, |row: ListedRow| {
                 match listed_key(&store.prefix, &row.key)? {
                     Some(key) => {
-                        referenced.insert(key);
+                        if let Some(to) = moved_to {
+                            retired_named.insert(key, to.clone());
+                        } else {
+                            referenced.insert(key);
+                        }
                         keys += 1;
                     }
                     None => foreign += 1,
@@ -264,8 +322,44 @@ pub async fn run() -> anyhow::Result<()> {
         .inventory_audit(R2InventoryRequest::new(Some(&store.prefix), Some(1000))?)
         .await
         .with_context(|| format!("failed to list {}", store.prefix))?;
+    let mut moved = BTreeSet::new();
+    for moved_to in retired_named.values().collect::<BTreeSet<_>>() {
+        let copies = objects
+            .inventory_audit(R2InventoryRequest::new(Some(moved_to), Some(1000))?)
+            .await
+            .with_context(|| format!("failed to list {moved_to}"))?;
+        moved.extend(copies.objects().iter().map(|object| object.key.clone()));
+    }
+    // An index without a snapshot named nothing this run, so none of its keys may be retired.
+    let (retire, kept) = if unread_indexes == 0 {
+        retirable(&store.prefix, &retired_named, &referenced, &moved)
+    } else {
+        (Vec::new(), retired_named.keys().cloned().collect())
+    };
+    referenced.extend(kept.iter().cloned());
+    let retire: BTreeSet<String> = retire.into_iter().collect();
+    let (gone, present): (Vec<_>, Vec<_>) = listing
+        .objects()
+        .iter()
+        .cloned()
+        .partition(|object| retire.contains(&object.key));
+    // A retired key is deleted only here: no index named it when they were read, and its copy is kept.
+    let (mut retired, mut retire_failed) = (Vec::new(), Vec::new());
+    if !gone.is_empty() {
+        let writer = R2ObjectStorage::from_env()
+            .context("retired keys are deleted with the lane's write pair")?;
+        for object in gone {
+            match writer.delete_object(&object.key).await {
+                Ok(()) => retired.push(object.key),
+                Err(error) => {
+                    eprintln!("media-reconcile: delete {}: {error}", object.key);
+                    retire_failed.push(object.key);
+                }
+            }
+        }
+    }
     let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
-    let verdict = compare(&referenced, listing.objects(), cutoff)?;
+    let verdict = compare(&referenced, &present, cutoff)?;
     let mut summary = json!({
         "prefix": store.prefix,
         "tables": tables,
@@ -280,12 +374,22 @@ pub async fn run() -> anyhow::Result<()> {
         "orphan_min_age_hours": store.orphan_min_age_hours,
         "missing_sample": verdict.missing.iter().take(SAMPLE).collect::<Vec<_>>(),
         "orphan_sample": verdict.orphans.iter().take(SAMPLE).collect::<Vec<_>>(),
+        "retired": retired.len(),
+        "retire_failed": retire_failed.len(),
+        "retire_kept": kept.len(),
+        "retired_sample": retired.iter().take(SAMPLE).collect::<Vec<_>>(),
+        "retire_failed_sample": retire_failed.iter().take(SAMPLE).collect::<Vec<_>>(),
     });
     if let (Some(version), JsonValue::Object(fields)) = (rebuild, &mut summary) {
         fields.insert(code_change::REBUILT_UNDER.to_owned(), json!(version));
     }
     println!("media-reconcile {summary}");
-    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
+    let outcome = if retired.is_empty() {
+        "unchanged"
+    } else {
+        "changed"
+    };
+    foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
     Ok(())
 }
 
@@ -317,12 +421,38 @@ mod tests {
             .contains(&"silver.onbid_real_estate_item_photo".to_owned()));
         assert_eq!(store.orphan_min_age_hours, 48);
         assert_eq!(
-            store.key_list_tables["silver.listing_version"],
-            KeyList {
+            store.retired_key_list_tables["silver.listing_version"],
+            RetiredList {
                 column: "listing_json".to_owned(),
-                path: "$.photos".to_owned()
+                path: "$.photos".to_owned(),
+                moved_to: "media/listing-photo/sha256/".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn a_retired_key_goes_only_when_no_index_names_it_and_its_copy_is_kept() {
+        let prefix = "media/display/sha256/";
+        let to = "media/listing-photo/sha256/".to_owned();
+        let moved_one = key_of(prefix, &hash('a'), "jpg").unwrap();
+        let shared = key_of(prefix, &hash('b'), "jpg").unwrap();
+        let unmoved = key_of(prefix, &hash('c'), "jpg").unwrap();
+        let other_format = key_of(prefix, &hash('d'), "png").unwrap();
+        let named = BTreeMap::from([
+            (moved_one.clone(), to.clone()),
+            (shared.clone(), to.clone()),
+            (unmoved.clone(), to.clone()),
+            (other_format.clone(), to.clone()),
+        ]);
+        let referenced = BTreeSet::from([shared.clone()]);
+        let moved = BTreeSet::from([
+            format!("{to}{}.jpg", hash('a')),
+            format!("{to}{}.jpg", hash('b')),
+            format!("{to}{}.jpg", hash('d')),
+        ]);
+        let (retire, kept) = retirable(prefix, &named, &referenced, &moved);
+        assert_eq!(retire, [moved_one]);
+        assert_eq!(kept, [shared, unmoved, other_format]);
     }
 
     #[test]

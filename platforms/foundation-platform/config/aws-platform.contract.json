@@ -1259,7 +1259,7 @@
         "reason": "Item 12: the second copy of the customers' listing photos (customer_photos). It lists the photo prefix with the read pair and the copy bucket with the task role, and copies each missing key, so a run that failed is caught up by the next. It starts after the listing versions moved (a photo is confirmed with its version): no run on a day no listing changed. An environment value starting with @ is a pointer collect_lane resolves (the bucket is said once, in customer_photos). small: one photo in memory at a time."
       },
       "media_reconcile": {
-        "$comment": "Coordinator 2026-12-19 (option B): the shared media store (data-go-kr-onbid.contract.json media: <object_prefix>/display/sha256/) against every table that names its keys (media.reconcile.index_tables and key_list_tables), read whole at their heads with the catalog's select and listed with the read pair on the store's prefix. It writes nothing; its findings are its summary checks. small: about 200,000 keys and as many listed objects, a few hundred list calls (R2 class A free tier).",
+        "$comment": "Coordinator 2026-12-19 (option B): the shared media store (data-go-kr-onbid.contract.json media: <object_prefix>/display/sha256/) against every table that names its keys (media.reconcile.index_tables and key_list_tables), read whole at their heads with the catalog's select and listed with the read pair on the store's prefix. It writes nothing; its findings are its summary checks. small: about 200,000 keys and as many listed objects, a few hundred list calls (R2 class A free tier). Its one write (item 12, coordinator 2026-12-20): it deletes from this public store a key a retired list names (the old listing import's customer photos) once no index names it and its copy is in moved_to, so it holds the write pair on media/display/ and reads moved_to.",
         "role": "media-reconcile",
         "command": "reconcile-media",
         "size": "small",
@@ -1268,10 +1268,11 @@
         "secrets": [],
         "environment": {},
         "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": ["media/display/"],
+        "write_prefixes": ["media/display/"],
+        "read_prefixes": ["media/display/", "media/listing-photo/sha256/"],
         "summary_checks": {
           "missing": {"field": "missing", "description": "Every media key a Silver index names is in the store: a missing one is a broken photo or attachment on a page. The run's summary names the first keys (missing_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
+          "retire_failed": {"field": "retire_failed", "description": "Every key a retired list names that the run chose to delete was deleted: a failed one is a customer photo still on the public store (media.reconcile.retired_key_list_tables, item 12); the next run tries it again. The run's summary names the first keys (retire_failed_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
           "orphans": {"field": "orphans", "description": "Every stored media object older than media.reconcile.orphan_min_age_hours is named by an index row: an orphan is storage nobody serves, a file whose Bronze line never landed (2026-10-26: a collector stopped at its time limit before its commit). The run's summary names the first keys (orphan_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
         }
       },
