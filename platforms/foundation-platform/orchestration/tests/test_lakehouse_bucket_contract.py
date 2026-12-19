@@ -67,7 +67,8 @@ class BucketLock(unittest.TestCase):
         # The stack puts the lock whole, so the recorded file is what the bucket holds after an apply.
         bronze = [rule for rule in LOCK["rules"] if rule["prefix"] == "bronze/" and rule["enabled"]]
         self.assertEqual(len(bronze), 1)
-        self.assertIn(bronze[0]["condition"]["type"], {"Age", "Date", "Indefinite"})
+        # The owner's rule: Bronze is never deleted or overwritten, by anyone, ever.
+        self.assertEqual(bronze[0]["condition"], {"type": "Indefinite"})
         stack = (ROOT / "infra" / "lakehouse-bucket" / "main.tf").read_text(encoding="utf-8")
         self.assertIn('resource "cloudflare_r2_bucket_lock" "lakehouse"', stack)
         self.assertIn("${local.bucket}.bucket-lock.json", stack)
