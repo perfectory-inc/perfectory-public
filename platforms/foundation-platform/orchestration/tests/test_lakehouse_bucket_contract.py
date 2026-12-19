@@ -74,5 +74,16 @@ class BucketLock(unittest.TestCase):
         self.assertIn("${local.bucket}.bucket-lock.json", stack)
 
 
+class TheRetiredBackupBucketAlone(unittest.TestCase):
+    def test_the_expire_everything_rule_can_reach_only_the_retired_host_s_backup_bucket(self):
+        # The stack names it by purpose; one bucket has it, and it is neither the lakehouse nor any data bucket.
+        recovery = [name for name, bucket in NAMING["buckets"].items() if bucket["purpose"] == "postgres-recovery"]
+        self.assertEqual(recovery, ["foundation-platform-postgres-recovery-prod"])
+        self.assertNotEqual(recovery[0], BUCKET)
+        stack = (ROOT / "infra" / "lakehouse-bucket" / "recovery-bucket.tf").read_text(encoding="utf-8")
+        self.assertIn('if bucket.purpose == "postgres-recovery"', stack)
+        self.assertEqual(stack.count("bucket_name = cloudflare_r2_bucket.recovery.name"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
