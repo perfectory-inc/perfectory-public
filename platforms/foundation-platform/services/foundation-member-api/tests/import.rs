@@ -32,7 +32,13 @@ async fn as_import_role(pool: &PgPool) -> anyhow::Result<PgPool> {
     )
     .execute(pool)
     .await?;
-    for grant in GRANTS
+    // Comments go first: one may hold a `;`.
+    let statements: String = GRANTS
+        .lines()
+        .map(|line| line.split("--").next().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for grant in statements
         .split(';')
         .filter(|statement| statement.contains("TO foundation_member_import"))
     {
