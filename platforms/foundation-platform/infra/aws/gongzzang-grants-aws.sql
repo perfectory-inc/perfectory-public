@@ -17,3 +17,8 @@ WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO gongzzang_app_writer;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON web_session, denied_token, single_flight_lock, rate_limit_window TO gongzzang_web;
+
+-- audit_log's retention: the days the privacy retention contract gives it (gongzzang.tf --set audit_log_keep_days), in a
+-- function only its owner, the migrator, may replace. The API keeps the months by them and cannot shorten them.
+SELECT format('CREATE OR REPLACE FUNCTION public.audit_log_keep_days() RETURNS integer LANGUAGE sql STABLE AS %L',
+              format('SELECT %s', :'audit_log_keep_days'::integer)) \gexec

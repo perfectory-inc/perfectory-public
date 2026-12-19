@@ -16,9 +16,6 @@ pub struct Settings {
     #[arg(long, env = "APP_ENV")]
     pub app_env: Option<String>,
     /// `true` turns on the dev verifier (refused in production).
-    /// Days `audit_log` keeps a month: the platform's privacy retention contract, through the deploy.
-    #[arg(long, env = "AUDIT_LOG_KEEP_DAYS")]
-    pub audit_log_keep_days: Option<i32>,
     #[arg(long, env = "AUTH_DEV_MODE")]
     pub auth_dev_mode: Option<String>,
     /// The front door's client address source (`axum_client_ip::ClientIpSource` variant name).

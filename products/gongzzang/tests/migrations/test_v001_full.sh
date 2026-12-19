@@ -134,8 +134,9 @@ if [ "$NON_UUID_PEOPLE" != "0" ]; then
   exit 1
 fi
 
-# audit_log keeps months: the months ahead exist, a month past retention leaves whole, nothing shorter than the
-# legal year is accepted, and a row is never deleted one by one.
+# audit_log keeps months: the months ahead exist, a month past retention leaves whole, the days are the rollout's
+# (gongzzang-grants-aws.sql replaces audit_log_keep_days() as its owner) and never the API's, and a row is never deleted
+# one by one.
 if ! sql_true "select 1 from pg_partitioned_table where partrelid = 'audit_log'::regclass;"; then
   echo "FAIL: audit_log must be partitioned by month" >&2
   exit 1
@@ -151,11 +152,27 @@ if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "delete from audit_log where id
   echo "FAIL: an audit_log row must never be deleted" >&2
   exit 1
 fi
-if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "select audit_log_keep_months(30);" >/dev/null 2>&1; then
-  echo "FAIL: audit_log_keep_months must refuse fewer than 365 days" >&2
+keep_days() {
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q \
+    -c "create or replace function audit_log_keep_days() returns integer language sql stable as 'select $1';"
+}
+DROPPED=$(psql "$DATABASE_URL" -t -A -c "select audit_log_keep_months();")
+if [ "$DROPPED" != "0" ] || ! sql_true "select 1 from pg_class where relname = 'audit_log_$OLD_MONTH';"; then
+  echo "FAIL: with no keep days set no audit_log month may leave" >&2
   exit 1
 fi
-DROPPED=$(psql "$DATABASE_URL" -t -A -c "select audit_log_keep_months(365);")
+if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "set role gongzzang_app_writer;" \
+  -c "create or replace function audit_log_keep_days() returns integer language sql stable as 'select 1';" >/dev/null 2>&1; then
+  echo "FAIL: the API's role must not set audit_log's keep days" >&2
+  exit 1
+fi
+keep_days 0
+if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "select audit_log_keep_months();" >/dev/null 2>&1; then
+  echo "FAIL: audit_log_keep_months must refuse a keep of zero days" >&2
+  exit 1
+fi
+keep_days 365
+DROPPED=$(psql "$DATABASE_URL" -q -t -A -c "set role gongzzang_app_writer;" -c "select audit_log_keep_months();")
 if [ "$DROPPED" != "1" ] || sql_true "select 1 from pg_class where relname = 'audit_log_$OLD_MONTH';"; then
   echo "FAIL: the month past retention must leave whole (dropped $DROPPED)" >&2
   exit 1

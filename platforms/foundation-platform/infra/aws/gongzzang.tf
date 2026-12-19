@@ -127,7 +127,8 @@ locals {
   gongzzang_token_file = "/tmp/foundation-workload-token"
   # The parcel-by-PNU edge the API reads parcel detail from: the connection contract's host, written nowhere else.
   gongzzang_catalog_edge = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).parcel_by_pnu_gateway.public_hostname
-  # How long audit_log keeps a month: the privacy retention contract's kind whose stores name it, written nowhere else.
+  # How long audit_log keeps a month: the privacy retention contract's kind whose stores name it, written nowhere else;
+  # the migrate task's grants step writes it into the database (gongzzang-grants-aws.sql), where the API cannot change it.
   gongzzang_retention_kinds = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).kinds
   gongzzang_audit_keep_days = one([for kind in local.gongzzang_retention_kinds : kind.days if contains(kind.stores, "gongzzang.audit_log")])
 }
@@ -163,7 +164,6 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL", value = "https://${local.gongzzang_catalog_edge}" },
         { name = "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE", value = local.gongzzang_token_file },
         { name = "LISTING_PHOTO_R2_BUCKET", value = local.gongzzang.listing_photo_bucket },
-        { name = "AUDIT_LOG_KEEP_DAYS", value = tostring(local.gongzzang_audit_keep_days) },
       ]
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:api::" },
@@ -277,7 +277,7 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
     # The migrator's password is alphanumeric, so it stands in the URL as it is.
     command = [step.sql == null
       ? "export DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/gongzzang-migrate"
-    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --set db_name=${local.gongzzang_database.name} --file -"]
+    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --set db_name=${local.gongzzang_database.name} --set audit_log_keep_days=${local.gongzzang_audit_keep_days} --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
       { name = "PGDATABASE", value = step.database },

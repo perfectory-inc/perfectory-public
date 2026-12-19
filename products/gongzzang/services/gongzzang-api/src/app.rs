@@ -80,13 +80,12 @@ async fn async_main() -> Result<(), StartupError> {
         ));
     // Expired sessions, denials, locks and rate windows read as absent; this deletes them. audit_log's months
     // exist before the first write (so a bad retention stops the start), and the sweep keeps them.
-    let audit_keep_days = startup::build_audit_log_keep_days(is_production)?;
-    session_store::keep_audit_months(&pool, audit_keep_days)
+    session_store::keep_audit_months(&pool)
         .await
         .map_err(|source| StartupError::AuditMonths {
             source: Box::new(source),
         })?;
-    tokio::spawn(session_store::sweep_expired(pool.clone(), audit_keep_days));
+    tokio::spawn(session_store::sweep_expired(pool.clone()));
 
     let auth_state = AuthState {
         verifier,
