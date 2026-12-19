@@ -343,6 +343,8 @@
         "platforms/foundation-platform/datasets/**",
         "platforms/foundation-platform/contracts/data/**",
         "platforms/foundation-platform/orchestration/dagster/**",
+        "platforms/foundation-platform/orchestration/dg.toml",
+        "platforms/foundation-platform/orchestration/foundation_dagster/**",
         "platforms/foundation-platform/orchestration/tests/**"
       ],
       "aws-images": [
@@ -356,6 +358,7 @@
         "platforms/identity-platform/services/identity-api/Dockerfile",
         "platforms/identity-platform/docker-compose.yml",
         "platforms/foundation-platform/orchestration/dagster/**",
+        "platforms/foundation-platform/orchestration/foundation_dagster/**",
         "platforms/foundation-platform/services/foundation-outbox-publisher/**"
       ],
       "supply-chain": [
