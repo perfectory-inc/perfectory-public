@@ -94,7 +94,10 @@ fn ledger_location(url: &str) -> anyhow::Result<(String, String)> {
 
 /// Appends `member_id`'s leaving unless the newest version left already: a copy of it with `left_at`.
 /// The version it appended, if it appended one.
-async fn append_leaving(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<i32>> {
+pub(crate) async fn append_leaving(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+) -> sqlx::Result<Option<i32>> {
     let newest: Option<(i32, bool)> = sqlx::query_as(
         "SELECT version, left_at IS NOT NULL FROM member.member_version WHERE member_id = $1 \
          ORDER BY version DESC LIMIT 1",

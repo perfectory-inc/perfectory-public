@@ -1,0 +1,29 @@
+{
+  "$comment": "One-off (one-off: 옛 공짱 회원 이전 완료): what the old Gongzzang members' import reads from the run's restored copy and what it drops (foundation-member-api import-gongzzang, src/import.rs). Each table it reads lists every column as mapped (read) or dropped (never read); a column neither names fails the run, so nothing new passes unseen. An active user (gz_core.users.active) becomes a person: their contact is the name their identity verification returned (else last_name then first_name), their e-mail, and the phone their verification confirmed; their CI is kept only as its HMAC (member.identity_verification); a marketing agreement (terms_types.marketing) is a consent to marketing_terms_id at the time they agreed. A user who is not active is not made, and one made before is recorded as leaving. Third-party consent is not moved (the old terms listed none of the new recipients), nor passwords (the copy holds none: the old sign-in lived elsewhere), office memberships (the sign-up joins the office the broker roster finds), bookmarks, notifications or push tokens. terms_types sorts every terms type the copy holds; a type it does not name fails the run.",
+  "tables": {
+    "gz_core.users": {
+      "mapped": ["id", "active", "first_name", "last_name", "email_address"],
+      "dropped": ["version", "created_at", "created_by", "last_modified_at", "last_modified_by", "username", "nickname", "timezone", "language_code", "profile_image_file_key", "realm", "pass_exempt"]
+    },
+    "gz_core.user_pass_verification": {
+      "mapped": ["user_id", "version", "ci", "verified_name", "phone_number", "verified_at"],
+      "dropped": ["di", "birth_date", "gender", "mobile_carrier", "nationality", "nice_response_no", "created_at", "created_by", "last_modified_at", "last_modified_by"]
+    },
+    "gz_core.user_terms_agreement": {
+      "mapped": ["user_id", "terms_version_id", "agreed_at"],
+      "dropped": ["id", "created_at", "created_by", "last_modified_at", "last_modified_by", "version", "agreed_by_type", "ip_address", "user_agent"]
+    },
+    "gz_core.terms_version": {
+      "mapped": ["id", "type"],
+      "dropped": ["created_at", "created_by", "last_modified_at", "last_modified_by", "version", "terms_version_code", "effective_date", "is_required", "content", "status", "is_major"]
+    }
+  },
+  "terms_types": {
+    "marketing": [],
+    "not_moved": []
+  },
+  "marketing_terms_id": "gongzzang-marketing-legacy",
+  "zitadel": {
+    "metadata_source": "gongzzang-import"
+  }
+}

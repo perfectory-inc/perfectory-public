@@ -54,6 +54,13 @@ impl Vault for TestVault {
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
         Ok(format!("lookup:{}", phone_digits(phone)).into_bytes())
     }
+    async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
+        let mut hmac = [0_u8; 32];
+        for (at, byte) in ci.bytes().enumerate() {
+            hmac[at % 32] ^= byte;
+        }
+        Ok(hmac.to_vec())
+    }
 }
 
 async fn roster_office(pool: &PgPool) -> TestResult<i64> {

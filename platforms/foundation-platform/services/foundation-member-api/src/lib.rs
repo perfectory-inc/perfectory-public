@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 mod consent;
 pub mod erasure;
+pub mod import;
 mod inbox;
 pub mod vault;
 
