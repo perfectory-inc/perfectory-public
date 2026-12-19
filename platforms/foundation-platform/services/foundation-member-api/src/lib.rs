@@ -28,7 +28,6 @@ use uuid::Uuid;
 
 mod consent;
 pub mod erasure;
-pub mod import;
 mod inbox;
 pub mod vault;
 
@@ -1067,13 +1066,13 @@ pub struct MemberApiSettings {
     #[arg(long = "oidc-audience", env = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", value_parser = non_blank)]
     pub oidc_audience: String,
     /// The KMS key a contact's columns are sealed with.
-    #[arg(long = "contact-key", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEY, value_parser = non_blank)]
+    #[arg(long = "contact-key", env = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value_parser = non_blank)]
     pub contact_key: String,
     /// The KMS HMAC key a phone is found by.
-    #[arg(long = "lookup-key", env = foundation_shared_kernel::settings::names::MEMBER_API_LOOKUP_KEY, value_parser = non_blank)]
+    #[arg(long = "lookup-key", env = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value_parser = non_blank)]
     pub lookup_key: String,
     /// The erasure ledger's request prefix (`s3://<bucket>/<prefix>/`).
-    #[arg(long = "erasure-ledger", env = foundation_shared_kernel::settings::names::MEMBER_API_ERASURE_LEDGER, value_parser = non_blank)]
+    #[arg(long = "erasure-ledger", env = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value_parser = non_blank)]
     pub erasure_ledger: String,
 }
 

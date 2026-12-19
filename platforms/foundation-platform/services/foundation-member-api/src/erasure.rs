@@ -94,10 +94,7 @@ fn ledger_location(url: &str) -> anyhow::Result<(String, String)> {
 
 /// Appends `member_id`'s leaving unless the newest version left already: a copy of it with `left_at`.
 /// The version it appended, if it appended one.
-pub(crate) async fn append_leaving(
-    tx: &mut PgConnection,
-    member_id: Uuid,
-) -> sqlx::Result<Option<i32>> {
+async fn append_leaving(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<i32>> {
     let newest: Option<(i32, bool)> = sqlx::query_as(
         "SELECT version, left_at IS NOT NULL FROM member.member_version WHERE member_id = $1 \
          ORDER BY version DESC LIMIT 1",
@@ -206,17 +203,6 @@ pub async fn erase(pool: &PgPool, members: &[Uuid]) -> anyhow::Result<Vec<Value>
             .execute(&mut *tx)
             .await?;
         }
-        // The CI's HMAC stays apart for the rejoin check (rejoin_check) before its verification goes.
-        sqlx::query(
-            "INSERT INTO member.left_identity (member_id, ci_hmac, left_at) \
-             SELECT v.member_id, v.ci_hmac, l.left_at FROM member.identity_verification v \
-             JOIN LATERAL (SELECT max(left_at) AS left_at FROM member.member_version WHERE member_id = $1) l ON true \
-             WHERE v.member_id = $1 AND l.left_at IS NOT NULL ON CONFLICT DO NOTHING",
-        )
-        .bind(member_id)
-        .execute(&mut *tx)
-        .await
-        .context("keeping the rejoin check")?;
         let mut deleted = serde_json::Map::new();
         // A notification's reads go before it; a notification the member caused goes with theirs.
         for (table, statement) in [
@@ -225,7 +211,6 @@ pub async fn erase(pool: &PgPool, members: &[Uuid]) -> anyhow::Result<Vec<Value>
             ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
             ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
             ("brokerage_membership_version", "DELETE FROM member.brokerage_membership_version WHERE member_id = $1"),
-            ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
             ("contact_version", "DELETE FROM member.contact_version WHERE member_id = $1 OR contact_id IN \
               (SELECT contact_id FROM member.member_version WHERE member_id = $1 AND contact_id IS NOT NULL)"),
         ] {

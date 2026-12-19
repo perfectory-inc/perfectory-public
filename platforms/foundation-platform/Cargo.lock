@@ -2811,7 +2811,6 @@ dependencies = [
  "foundation-identity-token",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
- "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sqlx",

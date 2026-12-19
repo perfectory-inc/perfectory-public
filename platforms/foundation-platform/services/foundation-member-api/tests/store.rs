@@ -54,13 +54,6 @@ impl Vault for TestVault {
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
         Ok(format!("lookup:{}", phone_digits(phone)).into_bytes())
     }
-    async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
-        let mut hmac = [0_u8; 32];
-        for (at, byte) in ci.bytes().enumerate() {
-            hmac[at % 32] ^= byte;
-        }
-        Ok(hmac.to_vec())
-    }
 }
 
 async fn roster_office(pool: &PgPool) -> TestResult<i64> {
@@ -570,15 +563,6 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .bind(caused)
             .execute(&pool)
             .await?;
-        // Each member's CI as its HMAC: two different 32-byte values.
-        sqlx::query(
-            "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at)
-             VALUES ($1, decode(repeat('ab', 32), 'hex'), now()), ($2, decode(repeat('cd', 32), 'hex'), now())",
-        )
-        .bind(leaving)
-        .bind(staying)
-        .execute(&pool)
-        .await?;
 
         erasure::left(&pool, leaving).await?;
         erasure::left(&pool, leaving).await?;
@@ -597,23 +581,16 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
-                    "brokerage_membership_version": 1, "identity_verification": 1, "contact_version": 1 } }),
+                    "brokerage_membership_version": 1, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
             ]
         );
         let left: i64 = sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM member.contact_version) + (SELECT count(*) FROM member.interest_version)
-                  + (SELECT count(*) FROM member.identity_verification)",
+            "SELECT (SELECT count(*) FROM member.contact_version) + (SELECT count(*) FROM member.interest_version)",
         )
         .fetch_one(&pool)
         .await?;
-        assert_eq!(left, 3, "the staying member keeps their contact, interest and verification");
-        let kept: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
-        )
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(kept, [(leaving, "ab".repeat(32))], "the leaving's CI HMAC stays for the rejoin check");
+        assert_eq!(left, 2, "the staying member keeps their contact and interest");
 
         // A restored store forgot the leaving: the run appends it again, and deletes nothing more the second time.
         sqlx::query("DELETE FROM member.member_version WHERE member_id = $1 AND version = 2")

@@ -874,12 +874,6 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                         extra[f"{lane['env_prefix']}_SOURCE_DATABASE_URL"] = source
                     result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
                                                   lambda argv, env: launch(argv, {**env, **extra}))
-                    if source is not None and "handoff" in lane:
-                        # The copy goes on to the task the lane hands it to (the member import), before it is deleted.
-                        restored_database.hand_off(
-                            platform, lane, source, context.log.info,
-                            boto3.client("secretsmanager", region_name=platform["region"]),
-                            boto3.client("stepfunctions", region_name=platform["region"]))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A lane whose command ran and said it waits is materialized at its unchanged version, as every run whose

@@ -18,7 +18,6 @@
 \getenv listing_password LISTING_PASSWORD
 \getenv member_password MEMBER_PASSWORD
 \getenv member_erase_password MEMBER_ERASE_PASSWORD
-\getenv member_import_password MEMBER_IMPORT_PASSWORD
 \getenv listing_eraser_password LISTING_ERASER_PASSWORD
 
 SELECT format('CREATE DATABASE %I', :'db_name')
@@ -80,12 +79,6 @@ SELECT 'CREATE ROLE foundation_member_erase'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member_erase') \gexec
 ALTER ROLE foundation_member_erase WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'member_erase_password';
 
--- The old Gongzzang members' import's login (contract database.foundation.member_import_username): adds the members it
--- maps (foundation-runtime-grants-aws.sql), no membership of any other role.
-SELECT 'CREATE ROLE foundation_member_import'
-WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member_import') \gexec
-ALTER ROLE foundation_member_import WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'member_import_password';
-
 -- The listing side of erasure (contract database.foundation.listing_eraser_username): closes a leaving owner's listings
 -- and purges closed ones (foundation-runtime-grants-aws.sql), no membership of any other role.
 SELECT 'CREATE ROLE foundation_listing_eraser'
@@ -113,7 +106,6 @@ GRANT CONNECT ON DATABASE :"db_name" TO foundation_operator_requests;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_member;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_member_erase;
-GRANT CONNECT ON DATABASE :"db_name" TO foundation_member_import;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing_eraser;
 GRANT CONNECT ON DATABASE :"db_name" TO dawneer_session;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

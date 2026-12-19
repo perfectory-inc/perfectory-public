@@ -126,21 +126,6 @@ data "aws_iam_policy_document" "member_contact_key" {
       values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.member_api.task.task_role}"]
     }
   }
-  # The old Gongzzang members' import seals the contacts it writes and opens them to compare (member-import.tf).
-  statement {
-    sid       = "TheMemberImportSealsAndOpens"
-    actions   = ["kms:Encrypt", "kms:Decrypt"]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["*"]
-    }
-    condition {
-      test     = "ArnEquals"
-      variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.contract.member_import.task_role}"]
-    }
-  }
 }
 
 resource "aws_kms_key" "member_contact" {
@@ -177,21 +162,6 @@ data "aws_iam_policy_document" "member_lookup_key" {
       test     = "ArnEquals"
       variable = "aws:PrincipalArn"
       values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.member_api.task.task_role}"]
-    }
-  }
-  # A CI is kept as its HMAC under this key too; the import makes its members' (member-import.tf).
-  statement {
-    sid       = "TheMemberImportKeepsACi"
-    actions   = ["kms:GenerateMac"]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["*"]
-    }
-    condition {
-      test     = "ArnEquals"
-      variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.contract.member_import.task_role}"]
     }
   }
 }

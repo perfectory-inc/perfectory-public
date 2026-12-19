@@ -64,28 +64,12 @@ GRANT USAGE ON SCHEMA member TO foundation_member_erase;
 GRANT SELECT ON TABLE member.member TO foundation_member_erase;
 GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
-    member.notification_read, member.brokerage_membership_version, member.identity_verification TO foundation_member_erase;
--- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
-GRANT INSERT ON TABLE member.left_identity TO foundation_member_erase;
+    member.notification_read, member.brokerage_membership_version TO foundation_member_erase;
 GRANT USAGE ON SCHEMA audit TO foundation_member_erase;
 GRANT EXECUTE ON FUNCTION
     audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_member_erase;
-
--- The old Gongzzang members' import (config/gongzzang-member-import.contract.json, one-off): it makes a member, its
--- version, contact, marketing consent and CI HMAC for each old member it maps, records which member it made, and on a
--- later run appends what changed or a leaving. It only adds rows, and a trigger holds it to the members it made
--- (member.import_writes_only_its_members); one audit event of source member_import a member it made or changed.
-GRANT USAGE ON SCHEMA member TO foundation_member_import;
-GRANT SELECT ON TABLE member.consent_terms TO foundation_member_import;
-GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, member.consent,
-    member.identity_verification, member.gongzzang_import TO foundation_member_import;
-GRANT USAGE ON SCHEMA audit TO foundation_member_import;
-GRANT EXECUTE ON FUNCTION
-    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
-    TO foundation_member_import;
 
 -- The listing side of erasure (config/privacy-retention.contract.json listing_advertisement): the listing API's
 -- erase-owner closes a leaving owner's listings with a version, its outbox event and one audit event of source erasure

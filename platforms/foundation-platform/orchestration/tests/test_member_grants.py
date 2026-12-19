@@ -1,7 +1,6 @@
 """Only the member service's role reaches the schema member, and it reaches nothing else but the broker roster (root
 ADR-0664 §4). The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
-else (config/privacy-retention.contract.json), and the old Gongzzang members' import's, which only adds the members it
-maps (config/gongzzang-member-import.contract.json).
+else (config/privacy-retention.contract.json).
 
 What failing this prevents: a lane run, the staff console or the listing service reading a person's
 name, e-mail or phone because a grant file or a migration gave its role a right on the member schema; or the member
@@ -24,23 +23,11 @@ ERASE_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_member_erase",
     "GRANT SELECT ON TABLE member.member TO foundation_member_erase",
     "GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase",
-    "GRANT INSERT ON TABLE member.left_identity TO foundation_member_erase",
     "GRANT USAGE ON SCHEMA audit TO foundation_member_erase",
     "GRANT EXECUTE ON FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
-    "member.notification_read, member.brokerage_membership_version, member.identity_verification TO foundation_member_erase",
-}
-IMPORT_ROLE = "foundation_member_import"
-# The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.
-IMPORT_GRANTS = {
-    "GRANT USAGE ON SCHEMA member TO foundation_member_import",
-    "GRANT SELECT ON TABLE member.consent_terms TO foundation_member_import",
-    "GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, member.consent, "
-    "member.identity_verification, member.gongzzang_import TO foundation_member_import",
-    "GRANT USAGE ON SCHEMA audit TO foundation_member_import",
-    "GRANT EXECUTE ON FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
-    "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_import",
+    "member.notification_read, member.brokerage_membership_version TO foundation_member_erase",
 }
 # What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster)
 # and the audit chain's door for its read audit.
@@ -70,7 +57,7 @@ def on_member(statement):
 class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
-            if on_member(statement) and grantees(statement) not in ({ERASE_ROLE}, {IMPORT_ROLE}):
+            if on_member(statement) and grantees(statement) != {ERASE_ROLE}:
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_never_rewrites(self):
@@ -81,10 +68,6 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_the_erasure_role_deletes_erasable_rows_and_holds_nothing_else(self):
         erase = {statement.rstrip(";") for _name, statement in statements() if ERASE_ROLE in grantees(statement)}
         self.assertEqual(erase, ERASE_GRANTS)
-
-    def test_the_import_role_adds_its_members_and_holds_nothing_else(self):
-        imported = {statement.rstrip(";") for _name, statement in statements() if IMPORT_ROLE in grantees(statement)}
-        self.assertEqual(imported, IMPORT_GRANTS)
 
     def test_the_member_role_is_granted_on_it(self):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}
