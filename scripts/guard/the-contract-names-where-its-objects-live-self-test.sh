@@ -18,7 +18,7 @@ PREFIX='work/somewhere'
 fixture() {
   local label="$1" declares="$2"
   local root="$test_root/$label"
-  local contracts="$root/platforms/foundation-platform/infra/lakehouse/contracts"
+  local contracts="$root/platforms/foundation-platform/datasets/silver/parcel-boundary"
   mkdir -p "$contracts"
   if [ "$declares" = "declares" ]; then
     cat >"$contracts/vworld-parcel-source-objects.json" <<JSON
