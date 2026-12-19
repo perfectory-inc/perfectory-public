@@ -65,7 +65,12 @@ git archive "$base" platforms/foundation-platform scripts | tar -x -C "$work/bas
 python3 "$work/base/scripts/catalog/declared_definitions.py" generate --root "$work/base" >/dev/null
 # Each tree's dg project where its dg.toml is (a move of the location moves it).
 project=platforms/foundation-platform/orchestration
-base_project="$(cd "$work/base" && dirname "$(ls $project/dg.toml $project/dagster/dg.toml 2>/dev/null | head -1)")"
+base_project=.
+for candidate in "$project/dagster" "$project"; do
+  if [ -f "$work/base/$candidate/dg.toml" ]; then
+    base_project="$candidate"
+  fi
+done
 # DAGSTER_HOME: without it `dg check defs` makes its instance a temporary directory in the working one, which is the
 # read-only repository here (main 2026-12-18: OSError read-only file system). PYTHONPATH=. : the project is not
 # installed (the images name its folder the same way), and dg imports its components module in its own process.
