@@ -6,7 +6,6 @@ use std::{
 
 use anyhow::{bail, Context};
 use chrono::{SecondsFormat, Utc};
-use foundation_outbox::object_storage::{R2KeyNamespace, R2ObjectStorageConfig};
 use lakehouse_infrastructure::{LakehouseCatalogConfig, LakehouseCatalogProvider};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
@@ -31,70 +30,12 @@ pub fn utc_now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true)
 }
 
-pub fn canonical_path(path: &Path) -> String {
-    fs::canonicalize(path)
-        .unwrap_or_else(|_| path.to_path_buf())
-        .display()
-        .to_string()
-}
-
 pub fn resolve_path(root: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
     } else {
         root.join(path)
     }
-}
-
-pub fn r2_config_from_env_file(path: &Path) -> anyhow::Result<R2ObjectStorageConfig> {
-    r2_config_from_env_file_with_credentials(
-        path,
-        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID,
-        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SECRET_ACCESS_KEY,
-    )
-}
-
-fn r2_config_from_env_file_with_credentials(
-    path: &Path,
-    access_key_env: &str,
-    secret_key_env: &str,
-) -> anyhow::Result<R2ObjectStorageConfig> {
-    if !path.is_file() {
-        bail!("Env file not found: {}", path.display());
-    }
-    let values = read_dotenv(path)?;
-    let endpoint = value_from_dotenv_or_env(
-        &values,
-        foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT,
-    )?
-    .map_or_else(
-        || {
-            required_value_from_dotenv_or_env(
-                &values,
-                foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ACCOUNT_ID,
-            )
-            .map(|account_id| format!("https://{account_id}.r2.cloudflarestorage.com"))
-        },
-        Ok,
-    )?;
-
-    Ok(R2ObjectStorageConfig {
-        bucket_name: required_value_from_dotenv_or_env(
-            &values,
-            foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET,
-        )?,
-        endpoint,
-        region: value_from_dotenv_or_env(
-            &values,
-            foundation_shared_kernel::settings::names::R2_LAKEHOUSE_REGION,
-        )?
-        .unwrap_or_else(|| "auto".to_owned()),
-        access_key_id: required_value_from_dotenv_or_env(&values, access_key_env)?,
-        secret_access_key: required_value_from_dotenv_or_env(&values, secret_key_env)?,
-        session_token: None,
-        credential_process: None,
-        namespace: R2KeyNamespace::from_env()?,
-    })
 }
 
 pub fn parcel_publication_evidence_database_url_from_env_file(

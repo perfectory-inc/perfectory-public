@@ -765,15 +765,6 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
 }
 
 #[test]
-fn verify_r2_cleanup_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "verify-r2-cleanup"])?,
-        Command::VerifyR2Cleanup
-    );
-    Ok(())
-}
-
-#[test]
 fn derivative_r2_preflight_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["foundation-outbox-publisher", "validate-tile-derivative-r2",])?,
@@ -839,24 +830,6 @@ fn industrial_complex_static_release_mutation_guard_proof_command_is_explicit() 
             "prove-industrial-complex-boundary-static-release-mutation-guards",
         ])?,
         Command::ProveIndustrialComplexBoundaryStaticReleaseMutationGuards
-    );
-    Ok(())
-}
-
-#[test]
-fn delete_r2_candidates_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "delete-r2-candidates"])?,
-        Command::DeleteR2Candidates
-    );
-    Ok(())
-}
-
-#[test]
-fn audit_r2_inventory_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "audit-r2-inventory"])?,
-        Command::AuditR2Inventory
     );
     Ok(())
 }

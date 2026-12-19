@@ -47,10 +47,6 @@ rules:
       # run under the lane's own collector-state/<lane>/ prefix, with the lane's vended credential; and the rollout's
       # ledger import (W109e) lists control/evidence/ledger_move/ with its own alias's read credential and hands
       # each key to the publisher. It is no lake read: the data goes through the publisher.
-      # The root ADR-0626 area mover (scripts/ops/r2_move.py) is an operator's tool, not a lane: it lists an area,
-      # copies its objects server-side by key (CopyObject, create-only), HEADs the copies and sets lifecycle
-      # rules; the only bytes it reads are the industrial complex index it rewrites and the hash samples of its
-      # verify. Its evidence lands in control/evidence/r2_move/.
       # The audit import (orchestration/foundation_dagster/audit.py, root ADR-0642 §2) reads no R2 at all: it lists and
       # gets the GitHub events the audit-events workflow wrote to the platform's AWS S3 audit bucket (github/ only,
       # its run role's one grant) and hands them to the publisher.
@@ -62,7 +58,6 @@ rules:
         - /platforms/foundation-platform/orchestration/foundation_dagster/collect_lane.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/audit.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/prod_check.py
-        - /platforms/foundation-platform/scripts/ops/r2_move.py
     pattern-either:
       - pattern: boto3.client("s3", ...)
       - pattern: boto3.resource("s3", ...)

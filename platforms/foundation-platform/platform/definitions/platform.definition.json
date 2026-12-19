@@ -1318,7 +1318,6 @@
       "lakehouse-quality-gate",
       "parcel-edition-readiness",
       "lakehouse-lineage-event",
-      "r2-inventory-audit",
       "lakehouse-slo-policy",
       "outbox-catalog-event-fanout",
       "event-fabric-registry",

@@ -166,11 +166,8 @@ use publisher_runtime::{parse_webhook_endpoint_specs, write_r2_smoke_metrics};
 use publisher_runtime::{run_publisher, run_publisher_once, run_r2_smoke};
 mod r2_billing_export_collect;
 mod r2_billing_usage_metrics;
-mod r2_cleanup_verify;
-use foundation_publisher_core::r2_command_support;
-mod r2_delete_candidates;
-mod r2_inventory_audit;
 use foundation_publisher_collection::rt_molit_real_transaction_collect;
+use foundation_publisher_core::r2_command_support;
 use foundation_publisher_core::r2_layout;
 use foundation_publisher_core::runtime_environment;
 use foundation_publisher_silver::remote_lakehouse_job;
@@ -222,8 +219,6 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// (`command_line::Table`).
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
-    #[command(name = "audit-r2-inventory")]
-    AuditR2Inventory,
     #[command(name = "build-industrial-complex-address-resolution")]
     BuildIndustrialComplexAddressResolution,
     #[command(name = "collect-code-go-kr-legal-dong")]
@@ -288,8 +283,6 @@ enum Command {
     CollectIndustrialComplexNoticeAttachments,
     #[command(name = "collect-industrial-land-sale-notices")]
     CollectIndustrialLandSaleNotices,
-    #[command(name = "delete-r2-candidates")]
-    DeleteR2Candidates,
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "stop-gold-panel-rebuild")]
@@ -567,8 +560,6 @@ enum Command {
     CheckLakehouseCatalogWrites,
     #[command(name = "reconcile-lakehouse-catalog")]
     ReconcileLakehouseCatalog,
-    #[command(name = "verify-r2-cleanup")]
-    VerifyR2Cleanup,
     #[command(name = "validate-tile-derivative-r2")]
     ValidateTileDerivativeR2,
     #[command(name = "rekey-bronze-epoch")]
@@ -795,7 +786,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         .init();
 
     let future: CommandFuture = match command {
-        Command::AuditR2Inventory => Box::pin(r2_inventory_audit::run()),
         Command::BuildIndustrialComplexAddressResolution => {
             Box::pin(async { industrial_complex_address_resolution_build::run() })
         }
@@ -852,7 +842,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectIndustrialLandSaleNotices => {
             Box::pin(industrial_land_sale_notice_collect::run())
         }
-        Command::DeleteR2Candidates => Box::pin(r2_delete_candidates::run()),
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }
@@ -1137,7 +1126,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::VerifyLakehouseRegistry => Box::pin(lakehouse_registry_control::verify()),
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
-        Command::VerifyR2Cleanup => Box::pin(async { r2_cleanup_verify::run() }),
         Command::RekeyBronzeEpoch => Box::pin(bronze_epoch::run()),
         Command::ExportBronzeLedgerRows => Box::pin(bronze_ledger_move::export()),
         Command::ImportBronzeLedgerRows => Box::pin(bronze_ledger_move::import()),

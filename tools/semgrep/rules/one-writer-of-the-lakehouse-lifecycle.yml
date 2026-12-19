@@ -3,10 +3,10 @@
 # API takes a bucket's list whole, so a second writer's PUT deletes the rules it did not send, and the
 # next apply deletes the second writer's rules in turn.
 #
-# Prevents: scripts/ops/r2_move.py wrote the list through the API beside a dashboard rule (root
-# ADR-0626 §6-2) until 2026-12-02; an OpenTofu stack owning the list next to it would have undone every
-# expiry r2_move added, or r2_move would have dropped the stack's rules. A change of the list is a change
-# of the contract now (r2_move expire edits it).
+# Prevents: the old area mover (scripts/ops/r2_move.py, gone 2026-12-19) wrote the list through the API
+# beside a dashboard rule (root ADR-0626 §6-2) until 2026-12-02; an OpenTofu stack owning the list next to it
+# would have undone every expiry it added, or it would have dropped the stack's rules. A change of the list is
+# an edit of the contract.
 rules:
   - id: one-writer-of-the-lakehouse-lifecycle
     languages: [regex]
