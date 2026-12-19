@@ -189,6 +189,31 @@ resource "aws_secretsmanager_secret_version" "foundation_member" {
   secret_string_wo_version = 1
 }
 
+# The erasure run's role (contract database.foundation.member_erase_*, config/privacy-retention.contract.json): deletes a
+# left member's erasable rows in the schema member and nothing else (foundation-runtime-grants-aws.sql).
+resource "aws_secretsmanager_secret" "foundation_member_erase" {
+  name        = local.foundation.member_erase_secret
+  description = "The foundation database's erasure role (deletes a left member's erasable rows only)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_member_erase" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_member_erase" {
+  secret_id = aws_secretsmanager_secret.foundation_member_erase.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.member_erase_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_member_erase.random_password
+  })
+  secret_string_wo_version = 1
+}
+
 # The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*, root
 # ADR-0282 2026-12-11 addendum): SELECT on catalog.operator_action alone. Only the code servers' execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_operator_requests" {
@@ -252,6 +277,7 @@ locals {
       aws_secretsmanager_secret.foundation_staff.arn,
       aws_secretsmanager_secret.foundation_listing.arn,
       aws_secretsmanager_secret.foundation_member.arn,
+      aws_secretsmanager_secret.foundation_member_erase.arn,
       aws_secretsmanager_secret.identity_database.arn,
       aws_secretsmanager_secret.identity_config.arn,
       aws_secretsmanager_secret.staff_session.arn,
@@ -340,6 +366,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "STAFF_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:password::" },
       { name = "LISTING_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" },
       { name = "MEMBER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member.arn}:password::" },
+      { name = "MEMBER_ERASE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member_erase.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
       ], [
@@ -359,6 +386,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.foundation_staff,
     aws_secretsmanager_secret_version.foundation_listing,
     aws_secretsmanager_secret_version.foundation_member,
+    aws_secretsmanager_secret_version.foundation_member_erase,
     aws_secretsmanager_secret_version.identity_database,
     aws_secretsmanager_secret_version.identity_config,
     aws_secretsmanager_secret_version.staff_session,
@@ -450,6 +478,7 @@ resource "terraform_data" "database_bootstrap" {
     staff_password     = aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version
     listing_password   = aws_secretsmanager_secret_version.foundation_listing.secret_string_wo_version
     member_password    = aws_secretsmanager_secret_version.foundation_member.secret_string_wo_version
+    erase_password     = aws_secretsmanager_secret_version.foundation_member_erase.secret_string_wo_version
     identity_password  = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
     config_password    = aws_secretsmanager_secret_version.identity_config.secret_string_wo_version
     session_password   = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version

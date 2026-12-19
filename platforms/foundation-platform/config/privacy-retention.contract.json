@@ -5,8 +5,9 @@
   "request_deadline_basis": "개인정보 보호법 제36조, 시행령 제43조: a request to delete is handled within 10 days.",
   "ledger": {
     "bucket_from": "audit.bucket",
-    "prefix": "privacy/erasure/",
-    "reason": "The audit bucket (versioned, private, never in a database backup): <member_id>.json is the request ({member_id, requested_at}, written create-only), <member_id>.done.json the run's result (when, and how many rows each store lost). Ids and counts only."
+    "requests_prefix": "privacy/erasure/requests/",
+    "results_prefix": "privacy/erasure/results/",
+    "reason": "The audit bucket (versioned, private, never in a database backup): requests_prefix<member_id>.json is the request ({member_id, requested_at}), which the member service only creates (If-None-Match); results_prefix<member_id>.json is the erasure run's result (when, and how many rows each store lost), which only the run's role writes. Ids and counts only."
   },
   "kinds": [
     {

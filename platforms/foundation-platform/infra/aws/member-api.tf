@@ -67,6 +67,32 @@ resource "aws_iam_role" "member_api" {
   permissions_boundary = local.workload_boundary
 }
 
+# A leaving is written to the erasure ledger (config/privacy-retention.contract.json ledger), outside every database
+# backup: the member task only creates a request there (If-None-Match: a request is never rewritten), reads nothing of
+# it back, and cannot write the run's results (results_prefix), which mark a leaving done.
+locals {
+  erasure_ledger = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).ledger
+}
+
+data "aws_iam_policy_document" "member_api" {
+  statement {
+    sid       = "RecordALeaving"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"]
+    condition {
+      test     = "StringEquals"
+      variable = "s3:if-none-match"
+      values   = ["*"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "member_api" {
+  name   = "member-api"
+  role   = aws_iam_role.member_api.id
+  policy = data.aws_iam_policy_document.member_api.json
+}
+
 locals {
   # What the account's root does with a key: administer it, never use it (as the audit witness key's, audit.tf).
   member_key_administration = ["kms:CancelKeyDeletion", "kms:CreateAlias", "kms:DeleteAlias", "kms:Describe*",
@@ -196,6 +222,7 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         { name = "AWS_REGION", value = local.contract.region },
       ]
       secrets = [

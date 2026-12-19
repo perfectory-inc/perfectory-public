@@ -1,5 +1,6 @@
 """Only the member service's role reaches the schema member, and it reaches nothing else but the broker roster (root
-ADR-0664 §4).
+ADR-0664 §4). The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
+else (config/privacy-retention.contract.json).
 
 What failing this prevents (root ADR-0001): a lane run, the staff console or the listing service reading a person's
 name, e-mail or phone because a grant file or a migration gave its role a right on the member schema; or the member
@@ -15,6 +16,14 @@ GRANT_FILES = [PLATFORM / "infra" / "compose" / "grant-foundation-runtime.sql",
                PLATFORM / "infra" / "aws" / "foundation-runtime-grants-aws.sql",
                *sorted((PLATFORM / "migrations").glob("*.sql"))]
 MEMBER_ROLE = "foundation_member"
+ERASE_ROLE = "foundation_member_erase"
+# The erasure run reads who left and deletes the rows of the kinds erased on leaving; it never adds or rewrites one.
+ERASE_GRANTS = {
+    "GRANT USAGE ON SCHEMA member TO foundation_member_erase",
+    "GRANT SELECT ON TABLE member.member, member.member_version TO foundation_member_erase",
+    "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
+    "member.notification_read, member.brokerage_membership_version TO foundation_member_erase",
+}
 # What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster)
 # and the audit chain's door for its read audit (ADR-0664 §5).
 OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member", "SCHEMA audit",
@@ -43,13 +52,17 @@ def on_member(statement):
 class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
-            if on_member(statement):
+            if on_member(statement) and grantees(statement) != {ERASE_ROLE}:
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_never_rewrites(self):
         for name, statement in statements():
-            if on_member(statement):
+            if on_member(statement) and grantees(statement) == {MEMBER_ROLE}:
                 self.assertRegex(statement, r"^GRANT (USAGE|SELECT|INSERT) ON ", f"{name}: {statement}")
+
+    def test_the_erasure_role_deletes_erasable_rows_and_holds_nothing_else(self):
+        erase = {statement.rstrip(";") for _name, statement in statements() if ERASE_ROLE in grantees(statement)}
+        self.assertEqual(erase, ERASE_GRANTS)
 
     def test_the_member_role_is_granted_on_it(self):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}
