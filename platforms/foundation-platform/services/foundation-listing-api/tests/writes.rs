@@ -1,7 +1,8 @@
 //! A listing's writes through the router on the migrated store (root ADR-0658 §5-§7, slice 4), with a stand-in token
 //! issuer and member service: a member creates a draft and owns it; a stranger sees none of it; a write names the
-//! version it changes; the owner submits, a reviewer publishes and only then the public reads it; a member of its
-//! office edits it while the published version stays shown; and every write is one audit event in its transaction.
+//! version it changes; the owner submits, a reviewer finds it waiting and publishes and only then the public reads
+//! it; a member of its office edits it while the published version stays shown; and every write is one audit event in
+//! its transaction.
 
 use std::sync::{Arc, OnceLock};
 
@@ -281,6 +282,16 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!(ask(&app, Method::POST, &publish, reviewer_t, Some("\"2\""), None).await?.0, StatusCode::CONFLICT);
         assert_eq!(ask(&app, Method::POST, &submit, owner_t, Some("\"2\""), None).await?.0, StatusCode::OK);
         assert_eq!(ask(&app, Method::POST, &publish, owner_t, Some("\"3\""), None).await?.0, StatusCode::FORBIDDEN);
+        // A reviewer finds it waiting, at the version a publish names; the owner reads no review list.
+        let mine_id = mine.trim_start_matches("/v1/listings/");
+        assert_eq!(ask(&app, Method::GET, "/v1/review/listings", owner_t, None, None).await?.0, StatusCode::FORBIDDEN);
+        assert_eq!(ask(&app, Method::GET, "/v1/review/listings?cursor=x", reviewer_t, None, None).await?.0, StatusCode::BAD_REQUEST);
+        let (listed, _, waiting) = ask(&app, Method::GET, "/v1/review/listings?limit=1", reviewer_t, None, None).await?;
+        assert_eq!(listed, StatusCode::OK);
+        assert_eq!(waiting["listings"].as_array().map(Vec::len), Some(1));
+        assert_eq!((waiting["listings"][0]["listing_id"].as_str(), &waiting["next_cursor"]), (Some(mine_id), &Value::Null));
+        let (_, _, waits) = ask(&app, Method::GET, &format!("/v1/review/listings/{mine_id}"), reviewer_t, None, None).await?;
+        assert_eq!((waits["status"].as_str(), waits["version"].as_i64()), (Some("in_review"), Some(3)));
         assert_eq!(
             ask(&app, Method::POST, &format!("{mine}:reject"), reviewer_t, Some("\"3\""), None).await?.0,
             StatusCode::UNPROCESSABLE_ENTITY

@@ -19,13 +19,15 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use foundation_identity_token::{IdentityTokenVerificationError, IdentityTokenVerifier};
+use foundation_identity_token::{
+    IdentityTokenVerificationError, IdentityTokenVerifier, VerifiedMember,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{append_in, held, AppState, Contract, Held};
+use crate::{append_in, held, in_review, AppState, Contract, Held};
 
 /// The fields the service sets on every version; a write's body cannot set them.
 const SERVER_FIELDS: [&str; 6] = [
@@ -291,7 +293,11 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
 }
 
-async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal> {
+/// The bearer token of `headers` and what it verifies as.
+async fn verified<'h>(
+    writes: &Writes,
+    headers: &'h HeaderMap,
+) -> Result<(&'h str, VerifiedMember), Refusal> {
     let token = bearer(headers).ok_or_else(|| StatusCode::UNAUTHORIZED.into_response())?;
     let verified = writes
         .verifier
@@ -306,6 +312,11 @@ async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal>
                 StatusCode::SERVICE_UNAVAILABLE.into_response()
             }
         })?;
+    Ok((token, verified))
+}
+
+async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal> {
+    let (token, verified) = verified(writes, headers).await?;
     let member = writes.members.member_id(token).await.map_err(unavailable)?;
     Ok(Caller {
         reviewer: !verified.roles.is_disjoint(&writes.lifecycle.reviewers),
@@ -364,6 +375,91 @@ fn if_match(headers: &HeaderMap) -> IfMatch {
         .and_then(|tag| tag.strip_suffix('"'))
         .and_then(|version| version.parse().ok())
         .map_or(IfMatch::Other, IfMatch::Version)
+}
+
+/// A read for review is a reviewer's: a token holding one of the contract's `reviewers` roles. It asks the member
+/// service nothing.
+async fn reviewer(state: &AppState, headers: &HeaderMap) -> Result<(), Refusal> {
+    let writes = writes(state)?;
+    let (_, verified) = verified(writes, headers).await?;
+    if verified.roles.is_disjoint(&writes.lifecycle.reviewers) {
+        return Err(status(
+            StatusCode::FORBIDDEN,
+            "only a reviewer reads listings for review",
+        ));
+    }
+    Ok(())
+}
+
+/// The page a review list asks for.
+#[derive(Debug, Deserialize)]
+pub struct ReviewPage {
+    limit: Option<i64>,
+    cursor: Option<String>,
+}
+
+/// The most listings one review page holds, and how many it holds unasked.
+const REVIEW_LIMIT: (i64, i64) = (200, 50);
+
+/// The key a review page starts after, `<microseconds>.<listing id>`, as the page before gave it.
+fn review_cursor(cursor: &str) -> Option<(i64, Uuid)> {
+    let (waited, id) = cursor.split_once('.')?;
+    Some((waited.parse().ok()?, id.parse().ok()?))
+}
+
+/// `GET /v1/review/listings`: the listings waiting for review, the longest waiting first. A listing's version is in its
+/// document; a publish or a reject names it in `If-Match`.
+pub async fn review_queue(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(page): Query<ReviewPage>,
+) -> Response {
+    if let Err(refusal) = reviewer(&state, &headers).await {
+        return refusal;
+    }
+    let limit = page.limit.unwrap_or(REVIEW_LIMIT.1);
+    if !(1..=REVIEW_LIMIT.0).contains(&limit) {
+        return status(StatusCode::BAD_REQUEST, "limit is 1 to 200");
+    }
+    let after = match page.cursor.as_deref().map(review_cursor) {
+        None => None,
+        Some(Some(after)) => Some(after),
+        Some(None) => return status(StatusCode::BAD_REQUEST, "cursor is one a page gave"),
+    };
+    match in_review(&state.pool, after, limit + 1).await {
+        Ok(mut rows) => {
+            let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+            rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            let next_cursor = more
+                .then(|| rows.last().map(|(_, waited, id)| format!("{waited}.{id}")))
+                .flatten();
+            let listings: Vec<Value> = rows.into_iter().map(|(document, _, _)| document).collect();
+            Json(json!({ "listings": listings, "next_cursor": next_cursor })).into_response()
+        }
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "the review list read failed");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
+/// `GET /v1/review/listings/{listing_id}`: a listing's newest version, whatever its status.
+pub async fn review_one(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(listing_id): Path<Uuid>,
+) -> Response {
+    if let Err(refusal) = reviewer(&state, &headers).await {
+        return refusal;
+    }
+    match held(&state.pool, listing_id).await {
+        Ok(Some(held)) => Json(held.document).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%listing_id, error = format!("{error:#}"), "a listing read failed");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
 }
 
 /// The tag of `version`.
@@ -854,6 +950,54 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
         operation["operationId"] = json!(format!("{action}Listing"));
         paths[format!("/v1/listings/{{listing_id}}:{action}")]["post"] = operation;
     }
+    review_operations(paths);
+}
+
+/// The reviewer's reads, for `operations`.
+fn review_operations(paths: &mut Value) {
+    let id = json!({ "name": "listing_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } });
+    let listing =
+        json!({ "application/json": { "schema": { "$ref": "#/components/schemas/Listing" } } });
+    let review = |extra: Value| {
+        let mut answers = json!({
+            "401": { "description": "로그인 토큰이 없거나 맞지 않다." },
+            "403": { "description": "검토자(역할 claim 의 Operator·Admin)가 아니다." },
+            "503": { "description": "토큰 발급자·저장소가 답하지 않았다." }
+        });
+        if let (Value::Object(answers), Value::Object(extra)) = (&mut answers, extra) {
+            answers.extend(extra);
+        }
+        answers
+    };
+    paths["/v1/review/listings"]["get"] = json!({
+        "operationId": "reviewListings",
+        "summary": "검토를 기다리는 매물: 매물마다 가장 새 판(검토 중), 오래 기다린 것부터. 게시·반려는 문서의 version 을 If-Match 에 \"<판>\" 으로 적는다.",
+        "security": [{ "member": [] }],
+        "parameters": [
+            { "name": "limit", "in": "query", "description": "한 쪽의 매물 수 (1~200, 기본 50).", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } },
+            { "name": "cursor", "in": "query", "description": "앞 쪽이 준 next_cursor.", "schema": { "type": "string" } }
+        ],
+        "responses": review(json!({
+            "200": { "description": "한 쪽.", "content": { "application/json": { "schema": {
+                "type": "object", "required": ["listings", "next_cursor"], "additionalProperties": false,
+                "properties": {
+                    "listings": { "type": "array", "items": { "$ref": "#/components/schemas/Listing" } },
+                    "next_cursor": { "type": ["string", "null"], "description": "다음 쪽의 cursor. 마지막 쪽이면 null." }
+                }
+            } } } },
+            "400": { "description": "limit 이나 cursor 가 맞지 않다." }
+        }))
+    });
+    paths["/v1/review/listings/{listing_id}"]["get"] = json!({
+        "operationId": "reviewListing",
+        "summary": "매물 하나의 가장 새 판, 상태와 상관없이.",
+        "security": [{ "member": [] }],
+        "parameters": [id],
+        "responses": review(json!({
+            "200": { "description": "가장 새 판.", "content": listing },
+            "404": { "description": "그런 매물이 없다." }
+        }))
+    });
 }
 
 #[cfg(test)]

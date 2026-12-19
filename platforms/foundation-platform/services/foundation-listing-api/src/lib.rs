@@ -203,6 +203,33 @@ pub async fn held(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Held
     )
 }
 
+/// The listings waiting for review: a page of at most `limit` after `after`.
+///
+/// Each one's newest version, in review, the longest waiting first, with the key the next page starts after (its
+/// `updated_at` in microseconds, its id).
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn in_review(
+    pool: &PgPool,
+    after: Option<(i64, Uuid)>,
+    limit: i64,
+) -> anyhow::Result<Vec<(Value, i64, Uuid)>> {
+    let query = concat!(
+        "SELECT ",
+        shaped!(),
+        ", waited, listing_id FROM (SELECT *, floor(extract(epoch FROM updated_at) * 1000000)::bigint AS waited \
+         FROM listing.listing_current WHERE status = 'in_review') AS waiting \
+         WHERE $1::bigint IS NULL OR (waited, listing_id) > ($1, $2) ORDER BY waited, listing_id LIMIT $3"
+    );
+    Ok(sqlx::query_as(query)
+        .bind(after.map(|(waited, _)| waited))
+        .bind(after.map(|(_, id)| id))
+        .bind(limit)
+        .fetch_all(pool)
+        .await?)
+}
+
 /// Appends `listing` in `connection` as its listing's next version with its event, held by `owner` and `brokerage`,
 /// after the contract checks it; `false` when its version is not one past its listing's newest.
 ///
@@ -273,6 +300,8 @@ pub fn router(state: AppState) -> Router {
             "/v1/listings/{listing_id}",
             get(listing).put(write::edit).post(write::act),
         )
+        .route("/v1/review/listings", get(write::review_queue))
+        .route("/v1/review/listings/{listing_id}", get(write::review_one))
         .with_state(state)
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
         .layer(axum::middleware::from_fn(
