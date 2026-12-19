@@ -9,7 +9,14 @@
 // 같이.
 
 export async function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs") await import("./lib/env");
+  // Next logs a failed register() as "Failed to prepare server" and keeps serving: a server without its settings
+  // exits here instead, naming them.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./lib/env").catch((error: unknown) => {
+      console.error(error);
+      process.exit(1);
+    });
+  }
   // The read-only preview (lib/preview.ts) has no collector. The flag is spelled out, not called, so
   // the bundler folds it and drops the SDK (gRPC included) to fit the free Worker size.
   if (
