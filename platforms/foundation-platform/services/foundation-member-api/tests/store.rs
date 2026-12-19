@@ -563,6 +563,15 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .bind(caused)
             .execute(&pool)
             .await?;
+        // Each member's CI as its HMAC: two different 32-byte values.
+        sqlx::query(
+            "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at)
+             VALUES ($1, decode(repeat('ab', 32), 'hex'), now()), ($2, decode(repeat('cd', 32), 'hex'), now())",
+        )
+        .bind(leaving)
+        .bind(staying)
+        .execute(&pool)
+        .await?;
 
         erasure::left(&pool, leaving).await?;
         erasure::left(&pool, leaving).await?;
@@ -581,16 +590,17 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
-                    "brokerage_membership_version": 1, "contact_version": 1 } }),
+                    "brokerage_membership_version": 1, "identity_verification": 1, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
             ]
         );
         let left: i64 = sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM member.contact_version) + (SELECT count(*) FROM member.interest_version)",
+            "SELECT (SELECT count(*) FROM member.contact_version) + (SELECT count(*) FROM member.interest_version)
+                  + (SELECT count(*) FROM member.identity_verification)",
         )
         .fetch_one(&pool)
         .await?;
-        assert_eq!(left, 2, "the staying member keeps their contact and interest");
+        assert_eq!(left, 3, "the staying member keeps their contact, interest and verification");
 
         // A restored store forgot the leaving: the run appends it again, and deletes nothing more the second time.
         sqlx::query("DELETE FROM member.member_version WHERE member_id = $1 AND version = 2")
