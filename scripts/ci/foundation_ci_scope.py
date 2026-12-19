@@ -101,10 +101,10 @@ REQUIRED_WITNESSES = {
     },
     "dagster-aws": {
         "runner": "scripts/verify/foundation-dagster-aws.sh",
-        "lock": "platforms/foundation-platform/orchestration/dagster/requirements-aws.txt",
-        "ci lock": "platforms/foundation-platform/orchestration/dagster/requirements-ci.txt",
+        "lock": "platforms/foundation-platform/orchestration/deploy/requirements-aws.txt",
+        "ci lock": "platforms/foundation-platform/orchestration/deploy/requirements-ci.txt",
         "dg project": "platforms/foundation-platform/orchestration/dg.toml",
-        "image": "platforms/foundation-platform/orchestration/dagster/Dockerfile.aws",
+        "image": "platforms/foundation-platform/orchestration/deploy/Dockerfile.aws",
     },
 }
 

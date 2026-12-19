@@ -25,7 +25,7 @@ and the read-only key pair, root ADR-0565), each table read at its `main` snapsh
 
 Each result is one Dagster Pipes `report_asset_check` line on stdout, the unit's journal; the op that
 ran the unit logs it as the evaluation of the check contract_checks.py declares from the same file
-(orchestration/dagster/run_jobs.py). Dagster's event log keeps every evaluation: that is the
+(orchestration/deploy/run_jobs.py). Dagster's event log keeps every evaluation: that is the
 append-only record of what was checked. The results went to DataHub's assertions until 2026-11-23, and
 DataHub held 35 of the contracts, so the others' results were only printed.
 
@@ -100,7 +100,7 @@ REGION_CODES_NAMED = 10
 REGION_TABLES_PER_RUN = 8
 PIPES_VERSION = "0.1"
 # The metadata key of a check run on its own in Dagster: a re-statement of the newest report
-# (orchestration/dagster/takeover_checks.py RESTATED_FROM), never published again as this run's.
+# (orchestration/deploy/takeover_checks.py RESTATED_FROM), never published again as this run's.
 RESTATED_FROM = "restated_from_run"
 # A lakehouse table's Dagster key is on the `iceberg` platform, any other on `perfectory`
 # (infra/datahub/dataset_names.py, observe_assets.asset_key).

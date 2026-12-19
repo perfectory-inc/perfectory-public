@@ -19,7 +19,7 @@ redact-logged-credentials.py). The shapes:
 Digests (`sha256:` and 40- or 64-hex commit and content hashes) are not masked: they are what an error is about.
 
 Stdlib only, one file: the host's release tree and the AWS code location both carry orchestration/dags (the deploy
-scripts put it on sys.path: scripts/deploy/job_orchestrator.py; orchestration/dagster/Dockerfile.aws copies
+scripts put it on sys.path: scripts/deploy/job_orchestrator.py; orchestration/deploy/Dockerfile.aws copies
 orchestration), and the repository's CI scripts import it by that path.
 """
 

@@ -1,6 +1,6 @@
 """Every table of the Lakekeeper catalog is maintained by Iceberg's own procedures, with the contract's values, in the
 contract's order, with vended credentials only (root ADR-0632; orchestration/foundation_dagster/maintenance.py, the Spark
-task's orchestration/dagster/maintenance/spark_maintenance.py).
+task's orchestration/deploy/maintenance/spark_maintenance.py).
 
 What failing this prevents (root ADR-0001): the state lakehouse-maintenance.contract.json was written against on
 2026-08-30, 3,160 data files of 5 MB on average, snapshots never expired and orphan cleanup never run, growing again
@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover - CI installs it
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 ROOT = PLATFORM.parents[1]
 AWS = PLATFORM / "orchestration" / "foundation_dagster"
-SPARK = PLATFORM / "orchestration" / "dagster" / "maintenance" / "spark_maintenance.py"
+SPARK = PLATFORM / "orchestration" / "deploy" / "maintenance" / "spark_maintenance.py"
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import maintenance  # noqa: E402
 
@@ -76,7 +76,7 @@ class TheContractIsTheOneSource(unittest.TestCase):
         self.assertEqual(set(steps), set(spark_program().STEPS))
 
     def test_the_image_is_the_pinned_stock_spark_with_the_contracts_iceberg_and_pipes_only(self):
-        dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.maintenance").read_text(encoding="utf-8")
+        dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.maintenance").read_text(encoding="utf-8")
         pins = json.loads((ROOT / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))
         image = "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu"
         self.assertIn(f"FROM {image}@{pins['container_images'][image]}\n", dockerfile)
@@ -84,10 +84,10 @@ class TheContractIsTheOneSource(unittest.TestCase):
         self.assertEqual(re.findall(r"https://repo1\.maven\.org/maven2/org/apache/iceberg/[^/]+/([^/]+)/", dockerfile),
                          [version, version])
         self.assertEqual(len(re.findall(r"ADD --checksum=sha256:[0-9a-f]{64}", dockerfile)), 2)
-        self.assertIn(f"COPY orchestration/dagster/maintenance/spark_maintenance.py {maintenance.SPARK_PROGRAM}\n",
+        self.assertIn(f"COPY orchestration/deploy/maintenance/spark_maintenance.py {maintenance.SPARK_PROGRAM}\n",
                       dockerfile)
-        lock = (PLATFORM / "orchestration" / "dagster" / "requirements-maintenance.in").read_text(encoding="utf-8")
-        aws = (PLATFORM / "orchestration" / "dagster" / "requirements-aws.in").read_text(encoding="utf-8")
+        lock = (PLATFORM / "orchestration" / "deploy" / "requirements-maintenance.in").read_text(encoding="utf-8")
+        aws = (PLATFORM / "orchestration" / "deploy" / "requirements-aws.in").read_text(encoding="utf-8")
         dagster_version = re.search(r"^dagster==(\S+)$", aws, re.MULTILINE).group(1)
         self.assertEqual(re.findall(r"^[a-z][\w-]*==\S+$", lock, re.MULTILINE), [f"dagster-pipes=={dagster_version}"])
 
@@ -134,7 +134,7 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         self.assertEqual(tags[collect_lane.KIND_TAG], maintenance.KIND)
         # One maintenance run at a time by its op's own Dagster pool, one slot like every pool (root ADR-0630 §3-§4: the
         # queue limits by no tag).
-        queue = (AWS.parent / "dagster" / "dagster.yaml").read_text(encoding="utf-8")
+        queue = (AWS.parent / "deploy" / "dagster.yaml").read_text(encoding="utf-8")
         self.assertIn("  pools:\n    granularity: run\n    default_limit: 1\n", queue, "one run a pool at a time")
         self.assertNotIn("tag_concurrency_limits", queue)
         source = (AWS / "maintenance.py").read_text(encoding="utf-8")

@@ -195,7 +195,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         self.assertTrue(self.module.touches({f"{TREE}/crates/x/src/lib.rs"}, runtime))
         self.assertTrue(self.module.touches({f"{TREE}/infra/lakehouse/contracts/hub-lane-family-a.v1.json"}, runtime))
         self.assertTrue(self.module.touches({"scripts/deploy/foundation-release-admission.py"}, runtime))
-        self.assertFalse(self.module.touches({f"{TREE}/orchestration/dagster/Dockerfile.maintenance"}, runtime))
+        self.assertFalse(self.module.touches({f"{TREE}/orchestration/deploy/Dockerfile.maintenance"}, runtime))
         self.assertFalse(self.module.touches({f"{TREE}/orchestration/foundation_dagster/definitions.py"},
                                              self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2])))
 
@@ -226,7 +226,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         record["images"]["runtime"]["source_commit"] = older
         # The maintenance program, which the code location's copy of orchestration/ holds too: the publisher and the
         # runtime are the release's, each under the commit it was signed for.
-        taken = self.taken({f"{TREE}/orchestration/dagster/maintenance/spark_maintenance.py"}, record)
+        taken = self.taken({f"{TREE}/orchestration/deploy/maintenance/spark_maintenance.py"}, record)
         self.assertEqual(sorted(taken), ["publisher", "runtime"])
         self.assertEqual(taken["publisher"]["source_commit"], "c" * 40)
         self.assertEqual(taken["runtime"]["source_commit"], older)
@@ -244,10 +244,10 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         # Root ADR-0662 §5: its Dockerfile, its lock and the training program; a crate or another image's file leaves it.
         record = {"source_commit": "c" * 40, "images": {"matching": {"tag": "t:m", "digest": "sha256:" + "5" * 64}}}
         for untouched in (f"{TREE}/crates/x/src/lib.rs", f"{TREE}/orchestration/foundation_dagster/maintenance.py",
-                          f"{TREE}/orchestration/dagster/requirements-maintenance.txt"):
+                          f"{TREE}/orchestration/deploy/requirements-maintenance.txt"):
             self.assertEqual(sorted(self.taken({untouched}, record)), ["matching"], untouched)
         for own in ("Dockerfile.matching", "requirements-matching.txt", "matching/train_masked_lots.py"):
-            self.assertEqual(self.taken({f"{TREE}/orchestration/dagster/{own}"}, record), {}, own)
+            self.assertEqual(self.taken({f"{TREE}/orchestration/deploy/{own}"}, record), {}, own)
 
     def test_with_no_base_record_or_answer_from_git_every_image_is_built(self) -> None:
         self.assertEqual(self.module.reusable(None, self.inputs(), Path(".")), {})

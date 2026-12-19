@@ -16,7 +16,7 @@
 //! `courtauction-go-kr-duckdb-summary-json {json}`.
 //!
 //! Before it, one Dagster Pipes `report_asset_check` line per table it appended to and result check
-//! (orchestration/dagster/load_checks.py; the op that ran the unit logs them): every object's rows
+//! (orchestration/deploy/load_checks.py; the op that ran the unit logs them): every object's rows
 //! were committed whole (`silver_load_rows`), repeat no key of the table's unique gate
 //! (`silver_load_key_unique`), and miss no required column (`silver_load_required_present`).
 

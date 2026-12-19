@@ -7,7 +7,7 @@ locals {
   # A task's program: the shared part common.py, made the module `common`; prod's read-only measurements measure.py,
   # made the module `measure`; and the task's steps (acceptance.py, or the Basin resolver basin.py), which import from
   # them and run. They are read from the release image, which carries this directory
-  # (orchestration/dagster/Dockerfile.aws): one ECS container definition holds at most 64 KiB, and acceptance.py with
+  # (orchestration/deploy/Dockerfile.aws): one ECS container definition holds at most 64 KiB, and acceptance.py with
   # measure.py inline grew past it (66,236 bytes refused, 2026-12-11, W121g). The loader is the entryPoint, which a
   # run's overrides cannot replace, and it pins each file's SHA-256: a file overridden at run time or an image of
   # another commit is refused, so the code a task runs is always its definition's. (The loader's text is part of each

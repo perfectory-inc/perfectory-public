@@ -10,12 +10,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-COPY orchestration/dagster/requirements-matching.txt /tmp/requirements.txt
+COPY orchestration/deploy/requirements-matching.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt \
     && useradd --uid 10001 --create-home matching
 
-COPY orchestration/dagster/matching/train_masked_lots.py /opt/matching/train_masked_lots.py
+COPY orchestration/deploy/matching/train_masked_lots.py /opt/matching/train_masked_lots.py
 
 USER matching
 WORKDIR /home/matching

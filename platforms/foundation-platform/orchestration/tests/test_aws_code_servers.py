@@ -12,7 +12,7 @@ import unittest
 import aws_stack
 from aws_stack import body, reaching, references, statements
 
-AWS = aws_stack.PLATFORM / "orchestration" / "dagster"
+AWS = aws_stack.PLATFORM / "orchestration" / "deploy"
 
 
 class EveryLocationIsItsOwnCodeServer(unittest.TestCase):
@@ -52,8 +52,8 @@ class EveryLocationIsItsOwnCodeServer(unittest.TestCase):
 
     def test_the_dagster_image_holds_the_workspace_where_the_service_reads_it(self):
         dockerfile = (AWS / "Dockerfile.aws-dagster").read_text(encoding="utf-8")
-        self.assertIn(f"COPY orchestration/dagster/workspace.yaml {self.dagster['workspace']}\n", dockerfile)
-        self.assertIn("COPY orchestration/dagster/dagster.yaml /opt/dagster/home/dagster.yaml\n", dockerfile)
+        self.assertIn(f"COPY orchestration/deploy/workspace.yaml {self.dagster['workspace']}\n", dockerfile)
+        self.assertIn("COPY orchestration/deploy/dagster.yaml /opt/dagster/home/dagster.yaml\n", dockerfile)
         self.assertNotIn("definitions", dockerfile.split("FROM", 1)[1].replace("definitions.py", ""),
                          "the Dagster image holds no location's code")
 

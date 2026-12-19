@@ -42,7 +42,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # Wheels only, every one checked against the lock's hashes for both platforms: nothing is compiled
 # or resolved here.
-COPY orchestration/dagster/requirements-aws.txt /tmp/requirements.txt
+COPY orchestration/deploy/requirements-aws.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt \
     && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dagster \
@@ -85,7 +85,7 @@ COPY crates/publisher/foundation-publisher-tiles/src /opt/foundation-platform/cu
 # container definition holds (2026-12-11, W121g).
 COPY infra/aws-lakekeeper/probes /opt/foundation-platform/current/infra/aws-lakekeeper/probes
 # The instance on AWS (root ADR-0616 A1): Postgres storage, EcsRunLauncher; the workspace is aws/workspace.yaml.
-COPY orchestration/dagster/dagster.yaml /opt/dagster/home/dagster.yaml
+COPY orchestration/deploy/dagster.yaml /opt/dagster/home/dagster.yaml
 
 ENV PATH="/opt/foundation-platform/release:${PATH}"
 USER dagster

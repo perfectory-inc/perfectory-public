@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the AWS code location's Dagster tests (platforms/foundation-platform/orchestration/tests/test_dagster_*.py)
 # with the Dagster the location runs: an image of the same Python base, installed from the location's CI lock
-# (orchestration/dagster/requirements-ci.txt: the hashed lock Dockerfile.aws installs, requirements-aws.txt, held as a
+# (orchestration/deploy/requirements-ci.txt: the hashed lock Dockerfile.aws installs, requirements-aws.txt, held as a
 # constraint, and the dg CLI the image has no use for). Then the location as a dg project (orchestration/dg.toml):
 # `dg check defs`, and what the change does to its definitions against its base (scripts/ci/dagster_defs_diff.py, a
 # review aid printed and added to the job summary; root ADR-0663 2026-12-18 revision). The default CI runner has no Dagster,
@@ -26,7 +26,7 @@ log="$work/tests.log"
 trap 'rm -rf "$work" 2>/dev/null || true' EXIT
 
 # The location image's own base, read from Dockerfile.aws so the two cannot drift.
-dagster_dir=platforms/foundation-platform/orchestration/dagster
+dagster_dir=platforms/foundation-platform/orchestration/deploy
 base="$(sed -n 's/^FROM \(python:[^ ]*\)$/\1/p' "$dagster_dir/Dockerfile.aws" | tail -1)"
 if [ -z "$base" ]; then
   echo "foundation-dagster-aws: no final python base in $dagster_dir/Dockerfile.aws" >&2
@@ -38,7 +38,7 @@ FROM $base
 COPY requirements-ci.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt && rm /tmp/requirements.txt
 DOCKERFILE
-docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./platforms/foundation-platform/orchestration/dagster
+docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./platforms/foundation-platform/orchestration/deploy
 echo "foundation-dagster-aws: image ready in ${SECONDS}s"
 status=0
 docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \

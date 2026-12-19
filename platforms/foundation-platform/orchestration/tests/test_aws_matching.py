@@ -28,7 +28,7 @@ from foundation_dagster import matching  # noqa: E402
 
 PLATFORM_CONTRACT = collect_lane.contract()
 spec = importlib.util.spec_from_file_location(
-    "train_masked_lots", PLATFORM / "orchestration" / "dagster" / "matching" / "train_masked_lots.py")
+    "train_masked_lots", PLATFORM / "orchestration" / "deploy" / "matching" / "train_masked_lots.py")
 train = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(train)
 TERRAFORM = (PLATFORM / "infra" / "aws" / "matching.tf").read_text(encoding="utf-8")

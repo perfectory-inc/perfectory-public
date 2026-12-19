@@ -3,7 +3,7 @@
 
 On the Lakekeeper catalog a lane may only read its inputs, so the build records its pins in its own commit
 (`foundation.source-iceberg-snapshots`) and the maintenance job, which expires the inputs, tags them first
-(orchestration/dagster/maintenance/spark_maintenance.py `input_pins`). This runs that step and Iceberg's own expiry
+(orchestration/deploy/maintenance/spark_maintenance.py `input_pins`). This runs that step and Iceberg's own expiry
 against the pinned runtime: the snapshot a consumer's base commit records survives, one no commit records goes, and
 an input tag of a consumer that no longer records it is dropped. A real local Iceberg catalog named as the job's; no
 R2. PNUs are synthetic.
@@ -16,7 +16,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-PROGRAM = Path(__file__).resolve().parents[4] / "orchestration" / "dagster" / "maintenance" / "spark_maintenance.py"
+PROGRAM = Path(__file__).resolve().parents[4] / "orchestration" / "deploy" / "maintenance" / "spark_maintenance.py"
 INPUT = "silver.synthetic_input"
 CONSUMER = "gold.synthetic_versions"
 GONE = "gold.synthetic_retired"

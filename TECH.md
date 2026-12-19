@@ -9,7 +9,7 @@
 |---|---|
 | Rust | 모든 백엔드 서비스, 수집기, 레이크하우스 발행기, 검증 도구(`tools/xtask`) |
 | TypeScript | 공짱 웹(Next.js·React), 더니어 웹(Vite·React), 엣지 Worker(Cloudflare Workers) |
-| Python | Dagster 오케스트레이션(`orchestration/dagster`), 생성기·가드·CI 스크립트 |
+| Python | Dagster 오케스트레이션(`orchestration/foundation_dagster`), 생성기·가드·CI 스크립트 |
 | SQL | 영역 DB 마이그레이션(PostgreSQL·PostGIS), DuckDB 변환 |
 | OpenTofu | AWS·Cloudflare 인프라(`infra/`) |
 

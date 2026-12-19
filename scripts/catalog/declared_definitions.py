@@ -104,7 +104,7 @@ SLOTS = {
 }
 SECTIONS = {slot[4]: name for name, slot in SLOTS.items()}
 # Sections no artifact holds: their one reader reads the definitions themselves. `asset_checks`: the
-# Dagster code location attaches each to its asset (orchestration/dagster/asset_checks.py, root ADR-0333 §8).
+# Dagster code location attaches each to its asset (orchestration/deploy/asset_checks.py, root ADR-0333 §8).
 READ_IN_PLACE = ("asset_checks",)
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own

@@ -46,7 +46,7 @@ use foundation_shared_kernel::settings;
 
 /// Packs re-read per section before a publish.
 const SAMPLES_PER_SECTION: usize = 16;
-/// The installed release the AWS run task carries (`orchestration/dagster/Dockerfile.aws`).
+/// The installed release the AWS run task carries (`orchestration/deploy/Dockerfile.aws`).
 const INSTALLED_RELEASE: &str = "/opt/foundation-platform/current";
 
 #[derive(Clone, Debug)]

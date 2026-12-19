@@ -12,15 +12,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DAGSTER_HOME=/opt/dagster/home
 
 # Wheels only, every one checked against the lock's hashes: the same lock as the code location's.
-COPY orchestration/dagster/requirements-aws.txt /tmp/requirements.txt
+COPY orchestration/deploy/requirements-aws.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt \
     && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dagster \
     && mkdir -p /opt/dagster/home \
     && chown dagster:dagster /opt/dagster/home
 
-COPY orchestration/dagster/dagster.yaml /opt/dagster/home/dagster.yaml
-COPY orchestration/dagster/workspace.yaml /opt/dagster/workspace.yaml
+COPY orchestration/deploy/dagster.yaml /opt/dagster/home/dagster.yaml
+COPY orchestration/deploy/workspace.yaml /opt/dagster/workspace.yaml
 
 USER dagster
 WORKDIR /opt/dagster

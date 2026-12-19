@@ -65,7 +65,7 @@ class SparkLedger(unittest.TestCase):
 
     def test_no_job_of_this_folder_stays_on_spark(self):
         # Spark's one standing role, table maintenance, is the AWS maintenance image's
-        # (orchestration/dagster/maintenance/spark_maintenance.py), outside this folder; the host's
+        # (orchestration/deploy/maintenance/spark_maintenance.py), outside this folder; the host's
         # lakehouse_maintenance.py went with the host (SSOT 18/19).
         staying = {name: entry["stays"] for name, entry in self.ledger.items() if "stays" in entry}
         self.assertEqual(staying, {})

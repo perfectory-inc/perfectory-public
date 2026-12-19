@@ -22,7 +22,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
 STACK = PLATFORM / "infra" / "aws"
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
-INSTANCE = PLATFORM / "orchestration" / "dagster" / "dagster.yaml"
+INSTANCE = PLATFORM / "orchestration" / "deploy" / "dagster.yaml"
 # A traversal: a root name, then `.name` or `[index]` steps (hclsyntax.ScopeTraversalExpr).
 TRAVERSAL = re.compile(r"(?<![\w.])((?:data\.)?[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*|\[[0-9]+\])+)")
 
@@ -78,7 +78,7 @@ def yaml_file(path: pathlib.Path) -> dict:
 
 
 def instance() -> dict:
-    """orchestration/dagster/dagster.yaml as YAML."""
+    """orchestration/deploy/dagster.yaml as YAML."""
     return yaml_file(INSTANCE)
 
 
