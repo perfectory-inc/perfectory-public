@@ -2,16 +2,20 @@
 //! (root ADR-0664 §3): a member reads their own card and offices, a left member reads as none, an
 //! office reads its name from the roster's current row, and a membership answers while it holds; a
 //! sign-in signs up once, and a member joins the office the roster finds them in, once. A member keeps and drops
-//! interests by adding versions, and reads, counts and marks the notifications a service sends them.
+//! interests by adding versions, and reads, counts and marks the notifications a service sends them. A contact's
+//! values are stored sealed to their column and contact, and a phone beside its lookup value.
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::BrokerVerifyQuery;
 use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
-    schema, Claim, MemberKind, NewContact, NewMember, NewNotification, Notified, PersonalReadError,
+    schema,
+    vault::{phone_digits, Vault},
+    Claim, MemberKind, NewContact, NewMember, NewNotification, Notified, PersonalReadError,
     Queries,
 };
 use sqlx::PgPool;
@@ -20,6 +24,35 @@ use uuid::Uuid;
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 const ROSTER_KEY: (&str, &str) = ("99999", "99999-2099-00001");
+
+/// A vault without KMS: a value sealed to its column and contact (its bytes flipped, so the store never holds the
+/// plaintext), which opens only for that column and contact.
+struct TestVault;
+
+fn sealed(column: &str, contact_id: Uuid, value: &str) -> Vec<u8> {
+    let mut sealed = format!("{column}:{contact_id}:").into_bytes();
+    sealed.extend(value.bytes().map(|byte| !byte));
+    sealed
+}
+
+#[async_trait]
+impl Vault for TestVault {
+    async fn seal(&self, column: &str, contact_id: Uuid, value: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(sealed(column, contact_id, value))
+    }
+
+    async fn open(&self, column: &str, contact_id: Uuid, sealed: &[u8]) -> anyhow::Result<String> {
+        let to = format!("{column}:{contact_id}:");
+        let value = sealed
+            .strip_prefix(to.as_bytes())
+            .ok_or_else(|| anyhow::anyhow!("sealed to another column or contact"))?;
+        Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
+    }
+
+    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(format!("lookup:{}", phone_digits(phone)).into_bytes())
+    }
+}
 
 async fn roster_office(pool: &PgPool) -> TestResult<i64> {
     let load: i64 = sqlx::query_scalar(
@@ -69,11 +102,14 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
         .execute(pool)
         .await?;
     sqlx::query(
-        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone)
-         VALUES ($1, 1, $2, '합성 회원', 'member@example.com', '010-0000-0000')",
+        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup)
+         VALUES ($1, 1, $2, $3, $4, $5, 'lookup:01000000000')",
     )
     .bind(contact_id)
     .bind(member_id)
+    .bind(sealed("name", contact_id, "합성 회원"))
+    .bind(sealed("email", contact_id, "member@example.com"))
+    .bind(sealed("phone", contact_id, "010-0000-0000"))
     .execute(pool)
     .await?;
     sqlx::query(
@@ -144,7 +180,7 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
         hold(&pool, office, member_id, 1, true).await?;
         // Without its audit event there is no answer: a login that may not write source member reads nothing.
         assert!(matches!(
-            queries.member(&pool, "synthetic-sub-1").await,
+            queries.member(&pool, &TestVault, "synthetic-sub-1").await,
             Err(PersonalReadError::Audit(_))
         ));
         // Now the test's login writes the member service's audit source here, as foundation_member does on AWS
@@ -156,16 +192,17 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
         .await?;
 
         let me = queries
-            .member(&pool, "synthetic-sub-1")
+            .member(&pool, &TestVault, "synthetic-sub-1")
             .await?
             .ok_or("no member")?;
         assert_eq!(me["member_id"], member_id.to_string());
         assert_eq!(me["kind"], "person");
         assert_eq!(me["contact"]["email"], "member@example.com");
+        assert_eq!(me["contact"]["name"], "합성 회원");
         assert_eq!(me["brokerages"][0]["brokerage_id"], office.to_string());
         assert_eq!(me["brokerages"][0]["role"], "broker");
-        assert!(queries.member(&pool, "synthetic-sub-left").await?.is_none());
-        assert!(queries.member(&pool, "no-such-sub").await?.is_none());
+        assert!(queries.member(&pool, &TestVault, "synthetic-sub-left").await?.is_none());
+        assert!(queries.member(&pool, &TestVault, "no-such-sub").await?.is_none());
         // One audit event for the one answer that held a person's values, naming the member, never a value.
         let audited: Vec<(String, String, String, serde_json::Value)> = sqlx::query_as(
             "SELECT action, actor_subject, object_id, after FROM audit.event WHERE source = 'member'",
@@ -236,13 +273,24 @@ async fn a_member_signs_up_once_and_joins_the_office_the_roster_finds_them_in() 
         };
 
         let me = queries
-            .sign_up(&pool, "synthetic-sub-1", &new)
+            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new)
             .await?
             .ok_or("no member")?;
         assert_eq!(me["kind"], "person");
         assert_eq!(me["contact"]["phone"], "010-0000-0000");
         assert_eq!(me["brokerages"], serde_json::json!([]));
-        assert!(queries.sign_up(&pool, "synthetic-sub-1", &new).await?.is_none());
+        assert!(queries
+            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new)
+            .await?
+            .is_none());
+        // Stored sealed to its contact, never as written; the phone beside the value it is found by.
+        let (contact_id, phone, lookup): (Uuid, Vec<u8>, Vec<u8>) = sqlx::query_as(
+            "SELECT contact_id, phone, phone_lookup FROM member.contact_version",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(phone, sealed("phone", contact_id, "010-0000-0000"));
+        assert_eq!(lookup, b"lookup:01000000000");
         assert_eq!(
             queries
                 .member_id(&pool, "synthetic-sub-1")
