@@ -93,6 +93,8 @@ resource "aws_db_instance" "catalog" {
   vpc_security_group_ids      = [aws_security_group.database.id]
   publicly_accessible         = false
   multi_az                    = local.own.multi_az
+  # Single-AZ, in the NAT's zone with the platform's database (platform contract network.egress.runs_zone_reason).
+  availability_zone = local.own.multi_az ? null : local.platform.network.egress.nat.zone
   # Automated backups are what point-in-time restore replays (to any second of the retention window).
   backup_retention_period    = local.own.backup_retention_days
   copy_tags_to_snapshot      = true
