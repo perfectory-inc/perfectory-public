@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Registers this host as the AI node, a Systems Manager hybrid node, once. It runs as root from
+# Registers this host as the AI node, a Systems Manager hybrid node, once (root ADR-0643). It runs as root from
 # stdin, the activation's two NAME=value lines exported before it in the same stream, so the code is on no command
 # line, screen or file. Needs an open activation (aws-platform.contract.json ai_node.registration_open_until). From
 # the laptop's Git Bash, after `aws sso login --profile perfectory-platform-prod-admin`:

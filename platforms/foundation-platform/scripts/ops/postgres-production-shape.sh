@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints config/postgres-production-shape.json for the running database: which
+# Prints config/postgres-production-shape.json for the running database (root ADR-0259 §8): which
 # tables hold rows, by name, no value. Read-only (`select exists` per table). Runs on the host as
 # any member of the docker group (the shape-ledger check job runs it as foundation-platform):
 #   bash scripts/ops/postgres-production-shape.sh > config/postgres-production-shape.json

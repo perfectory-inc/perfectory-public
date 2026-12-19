@@ -17,7 +17,7 @@ channel="${FOUNDATION_SOURCE_SWEEP_SLACK_CHANNEL:-#alerts}"
 result="$(systemctl show -p Result --value "${unit}" 2>/dev/null || true)"
 # The unit's Documentation= (its runbook), when it names one.
 runbook="$(systemctl show -p Documentation --value "${unit}" 2>/dev/null || true)"
-# Who acts on it: the unit file's X-Foundation-Owner=.
+# Who acts on it: the unit file's X-Foundation-Owner= (root ADR-0445).
 fragment="$(systemctl show -p FragmentPath --value "${unit}" 2>/dev/null || true)"
 owner="$( { [[ -n "${fragment}" ]] && sed -n 's/^X-Foundation-Owner=//p' "${fragment}" 2>/dev/null; } | sed -n 1p || true)"
 text="$(python3 - "${unit}" "${result:-unknown}" "$(hostname)" "${runbook}" "${owner}" <<'PY'
