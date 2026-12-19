@@ -1,10 +1,6 @@
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dagster"))
-
-import acceptance_gates  # noqa: E402
+from foundation_dagster import acceptance_gates
 
 
 class AcceptanceGatesTest(unittest.TestCase):

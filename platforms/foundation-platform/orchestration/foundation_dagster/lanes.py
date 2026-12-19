@@ -67,7 +67,6 @@ import os
 import pathlib
 import signal
 import subprocess
-import sys
 
 from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheckSeverity, AssetCheckSpec, AssetKey, MetadataValue,
                      AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
@@ -106,8 +105,7 @@ from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
 from foundation_dagster import tile_lane  # noqa: E402
-
-import acceptance_gates  # noqa: E402
+from foundation_dagster import acceptance_gates  # noqa: E402
 
 GROUP = "collect"
 READY = "ready"

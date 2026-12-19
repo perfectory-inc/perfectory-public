@@ -141,7 +141,7 @@ def publish(files: dict[str, str], now: datetime, previous: dict | None) -> tupl
 # their numbers and reasons in contracts/acceptance-gates.contract.json (root ADR-0647).
 CONTRACTS = "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 sys.path.append(str(Path(__file__).resolve().parent))
-sys.path.append(str(Path(__file__).resolve().parents[2] / "orchestration/dagster"))
+sys.path.append(str(Path(__file__).resolve().parents[2] / "orchestration/foundation_dagster"))
 import acceptance_gates  # noqa: E402
 import table_layout  # noqa: E402
 

@@ -4,7 +4,7 @@
 //! refuses data as one ODCS v3.1.0 `DataQuality` entry: what the gate measures, its numbers, and each
 //! number's unit and reason. A gate's code asks this module for its numbers by the gate's id and
 //! never writes one itself (`scripts/guard/acceptance-gates-come-from-the-list.sh`); the Python
-//! reader is `orchestration/dagster/acceptance_gates.py`, over the same list. The gate is still
+//! reader is `orchestration/foundation_dagster/acceptance_gates.py`, over the same list. The gate is still
 //! judged where it runs, before anything is written; only its numbers live in the list, with the
 //! tables it judges, on which the code locations declare its check (`crate::pipes::gate_verdict`).
 

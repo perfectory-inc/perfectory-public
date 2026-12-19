@@ -28,7 +28,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import acceptance_gates  # noqa: E402
+from foundation_dagster import acceptance_gates
 
 KEY = "table_key_unique"
 ROWS = "table_rows_by_sido"
