@@ -478,10 +478,11 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         self.assertEqual(set(self.acted_on("versions deploy")), listed)
         cloud = self.cloud()
         # The Workers a slot is minted for (collect.minted_source_secrets: the map-edit gateway's tokens, and the
-        # load-test tokens of the tile and by-PNU Workers, W139b) carry the slot versions on their message.
+        # load-test tokens of the tile and by-PNU Workers, W139b) carry the slot versions on their message; a slot
+        # another tree mints (minted_by) is not this deploy's.
         aws = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
         minting = {autodeploy._pointer(GATEWAYS, entry["gateway"])["worker_name"]
-                   for entry in aws["collect"]["minted_source_secrets"].values()}
+                   for entry in aws["collect"]["minted_source_secrets"].values() if "minted_by" not in entry}
         for name in listed - minting:
             self.assertEqual(cloud[name]["messages"][cloud[name]["serving"]], f"autodeploy {head}", name)
         for name in minting:
