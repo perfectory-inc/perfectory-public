@@ -2542,8 +2542,8 @@
       "legal_dong_code_changes": {
         "role": "collect-code-go-kr-legal-dong",
         "command": "collect-code-go-kr-legal-dong",
-        "beat": "code-go-kr-legal-dong.contract.json#/beat",
-        "freshness": "code-go-kr-legal-dong.contract.json#/projection/max_age_days",
+        "beat": "@datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json#/beat",
+        "freshness": "@datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json#/projection/max_age_days",
         "size": "small",
         "handover": "none",
         "secrets": [],

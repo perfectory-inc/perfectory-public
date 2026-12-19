@@ -4,6 +4,6 @@
 //! check reads how old a confirmed collection may be (`projection.max_age_days`). One embedding
 //! keeps both on the bytes of the same file.
 
-/// `infra/lakehouse/contracts/code-go-kr-legal-dong.contract.json`, as compiled in.
+/// `datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json`, as compiled in.
 pub const CONTRACT_JSON: &str =
-    include_str!("../../../../infra/lakehouse/contracts/code-go-kr-legal-dong.contract.json");
+    include_str!("../../../../datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json");
