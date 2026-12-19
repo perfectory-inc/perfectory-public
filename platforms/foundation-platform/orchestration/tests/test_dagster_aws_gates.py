@@ -91,7 +91,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
 
     def test_each_lane_table_carries_the_gates_the_list_names_it_for(self):
         module, _ = load()
-        import acceptance_gates
+        from foundation_dagster import acceptance_gates
 
         specs = {(spec.asset_key, spec.name): spec for definition in module.defs.assets
                  for spec in getattr(definition, "check_specs", ()) if spec.name in acceptance_gates.gates()}
@@ -258,7 +258,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
 
     def test_every_check_a_lane_declares_has_its_reporter(self):
         module, collect_lane = load()
-        import acceptance_gates
+        from foundation_dagster import acceptance_gates
 
         lanes = collect_lane.contract()["collect"]["lanes"]
         step = {module.READY, module.LOADED, module.COLLECTED, module.UNFETCHED, module.WITHIN_TIME_LIMIT,
@@ -318,7 +318,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         self.assertEqual(unreported, set())
 
     def test_the_pairing_s_gate_is_relayed_to_the_command_that_starts_its_rules(self):
-        import acceptance_gates
+        from foundation_dagster import acceptance_gates
 
         (rules,) = acceptance_gates.gate("legal_dong_pairing_land_polygons")["implementation"]["evaluatedBy"]
         self.assertTrue(reports(REPOSITORY / rules, "legal_dong_pairing_land_polygons"))
