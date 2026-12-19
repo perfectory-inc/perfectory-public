@@ -26,7 +26,7 @@ NOT_AN_AREA_LIST = {
     # no JSON parser to load the registry at run time) refuses a table that disagrees.
     "tools/xtask/src/main.rs",
     # Service identities that call Foundation, not the area set.
-    "platforms/foundation-platform/contracts/traffic-auth-policy-registry.v1.json",
+    "platforms/foundation-platform/contracts/security/traffic-auth-policy-registry.v1.json",
     # One line per Rust file that reads a file at compile time; the paths name
     # areas because the files live in them, and --write rewrites it from the tree.
     "tools/build-coupling/compile-time-reads.txt",
