@@ -138,7 +138,7 @@ data "aws_iam_policy_document" "ai_node" {
 resource "aws_iam_role" "ai_node" {
   name                 = local.ai_node.role
   path                 = local.ai_node.path
-  description          = "The AI node (ai-server) as a Systems Manager hybrid node: its agents' calls and its own parameters."
+  description          = "The AI node (ai-server) as a Systems Manager hybrid node: its agents' calls and its own parameters (root ADR-0643)."
   assume_role_policy   = data.aws_iam_policy_document.ai_node_trust.json
   permissions_boundary = aws_iam_policy.workload_boundary.arn
 }
@@ -146,7 +146,7 @@ resource "aws_iam_role" "ai_node" {
 resource "aws_iam_policy" "ai_node" {
   name        = local.ai_node.role
   path        = local.ai_node.path
-  description = "What the AI node may do."
+  description = "What the AI node may do (root ADR-0643)."
   policy      = data.aws_iam_policy_document.ai_node.json
 }
 
@@ -162,7 +162,7 @@ resource "aws_ssm_document" "ai_node_converge" {
   document_format = "JSON"
   content = jsonencode({
     schemaVersion = "2.2"
-    description   = "Runs the AI node's playbook of one commit of main."
+    description   = "Runs the AI node's playbook of one commit of main (root ADR-0643)."
     parameters = {
       commit = {
         type           = "String"
@@ -300,7 +300,7 @@ data "aws_iam_policy_document" "ai_node_guard" {
 resource "aws_iam_policy" "ai_node_guard" {
   name        = "${trim(local.ci.root.path, "/")}-ai-node-guard"
   path        = local.ci.root.path
-  description = "What no CI role may do to the AI node: no shell, no other document, its role to Systems Manager alone, never its gateway keys."
+  description = "What no CI role may do to the AI node: no shell, no other document, its role to Systems Manager alone, never its gateway keys (root ADR-0643)."
   policy      = data.aws_iam_policy_document.ai_node_guard.json
 }
 

@@ -47,7 +47,7 @@ data "aws_iam_policy_document" "check_trust" {
 resource "aws_iam_role" "check" {
   name                 = local.ci.check.role
   path                 = local.ci.path
-  description          = "Assumed by main of ${local.ci.check.repository.full_name}: starts the production check launcher and reads its runs and the check's log."
+  description          = "Assumed by main of ${local.ci.check.repository.full_name}: starts the production check launcher and reads its runs and the check's log (root ADR-0648)."
   assume_role_policy   = data.aws_iam_policy_document.check_trust.json
   max_session_duration = local.ci.check.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
@@ -97,7 +97,7 @@ data "aws_iam_policy_document" "check_guard" {
 resource "aws_iam_policy" "check_guard" {
   name        = "${trim(local.ci.root.path, "/")}-check-guard"
   path        = local.ci.root.path
-  description = "What the production checks' role can ever do: start the check launcher, read its runs, the check's log and the load test's files."
+  description = "What the production checks' role can ever do: start the check launcher, read its runs, the check's log and the load test's files (root ADR-0648, ADR-0649)."
   policy      = data.aws_iam_policy_document.check_guard.json
 }
 
