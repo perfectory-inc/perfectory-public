@@ -45,6 +45,11 @@ EXPECTED_TABLES=(
   featured_content
   system_alert
   listing_status_price_history
+  # Sessions, denied tokens, refresh locks and rate windows (owner decision 8: no Valkey).
+  web_session
+  denied_token
+  single_flight_lock
+  rate_limit_window
 )
 
 for t in "${EXPECTED_TABLES[@]}"; do

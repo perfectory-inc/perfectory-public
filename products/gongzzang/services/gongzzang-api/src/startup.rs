@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use axum_client_ip::ClientIpSource;
-use deadpool_redis::{Config as RedisCfg, Runtime as RedisRt};
 use parcel_lookup::{NoOpParcelInfoLookup, ParcelInfoLookup};
 use product_identity_infrastructure::jwks_cache::JwksCache;
 use product_identity_infrastructure::verifier::{JwtVerifier, Verifier};
@@ -31,8 +30,6 @@ pub enum StartupError {
         #[source]
         source: Box<reqwest::Error>,
     },
-    #[error("create Redis pool: {detail}")]
-    RedisPool { detail: String },
     #[error("bind API listener {addr}: {source}")]
     Bind {
         addr: String,
@@ -68,15 +65,6 @@ fn production_config_error(reason: impl Into<String>) -> StartupError {
     StartupError::ProductionConfig {
         reason: reason.into(),
     }
-}
-
-fn create_redis_pool(url: String) -> Result<Arc<deadpool_redis::Pool>, StartupError> {
-    let pool = RedisCfg::from_url(url)
-        .create_pool(Some(RedisRt::Tokio1))
-        .map_err(|source| StartupError::RedisPool {
-            detail: source.to_string(),
-        })?;
-    Ok(Arc::new(pool))
 }
 
 pub fn init_tracing() {
@@ -279,25 +267,6 @@ pub fn build_verifier(dev_mode: bool, is_production: bool) -> Result<Arc<Verifie
     Ok(Arc::new(Verifier::Real(JwtVerifier::new(
         issuer, audience, jwks,
     ))))
-}
-
-pub fn build_redis_pool_shared(
-    is_production: bool,
-) -> Result<Option<Arc<deadpool_redis::Pool>>, StartupError> {
-    let pool = optional_setting(Settings::from_env().redis_url)
-        .map(create_redis_pool)
-        .transpose()?;
-    if pool.is_none() {
-        if is_production {
-            return Err(production_config_error(
-                "REDIS_URL 미설정 — JTI denylist None = revoked token 통과 (fail-open). production 은 Redis 필수.",
-            ));
-        }
-        tracing::warn!(
-            "REDIS_URL not set — JTI denylist + readiness Redis check disabled (dev fail-open). production 은 fail-fast 차단됨."
-        );
-    }
-    Ok(pool)
 }
 
 /// The front door's client-address source (`http::client_address`).

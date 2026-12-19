@@ -64,20 +64,25 @@ jobs:
     timeout-minutes: 20
 
     services:
-      valkey:
-        image: valkey/valkey:8-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
-        ports: ["6379:6379"]
+      # The gongzzang database the web keeps its sessions in (lib/session/db.ts), migrated below.
+      postgres:
+        image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
+        env:
+          POSTGRES_USER: gongzzang
+          POSTGRES_PASSWORD: gongzzang-ci
+          POSTGRES_DB: gongzzang
+        ports: ["5432:5432"]
         options: >-
-          --health-cmd "valkey-cli ping"
+          --health-cmd "pg_isready -U gongzzang"
           --health-interval 5s
           --health-timeout 3s
-          --health-retries 5
+          --health-retries 10
 
     # Placeholder production-grade env so `next build` passes lib/env.ts validation
     # (https URLs, explicit secrets). Mirrors what the deleted graph-build
     # next_production_build rule injected via its `env = {...}` map.
     env:
-      REDIS_URL: redis://localhost:6379
+      DATABASE_URL: postgres://gongzzang:gongzzang-ci@localhost:5432/gongzzang
       GONGZZANG_API_URL: https://api.gongzzang.invalid
       NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: https://foundation-platform.gongzzang.invalid
       NAVER_MAPS_CLIENT_ID: ci-build-naver-client-id
@@ -137,23 +142,32 @@ jobs:
       # Before either lane runs, so a file no project collects is reported as
       # itself rather than as two green lanes (ADR-0011 남은 부채 2). Needs the
       # install above; `vitest list --static-parse` collects without importing, so
-      # this does not touch the Redis service.
+      # this does not touch the database service.
       - name: Vitest lane completeness
         run: bash scripts/ci/vitest-lane-completeness.sh
 
       - name: Unit tests
         run: pnpm turbo test
 
-      - name: Redis-backed integration tests
+      # gongzzang-api's migrations, in order, as its migrator applies them: the session tables are among them.
+      - name: Migrate the test database
+        shell: bash
+        run: |
+          set -euo pipefail
+          for migration in migrations/2*.sql; do
+            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$migration"
+          done
+
+      - name: Database-backed integration tests
         run: pnpm --filter=@gongzzang/web run test:integration
 
       - name: Build
         run: pnpm turbo build
         env:
           # next build runs in production mode; lib/env.ts requires a non-loopback
-          # rediss:// URL there. The job-level loopback REDIS_URL is for the unit
-          # tests (real redis service); override it for the production build only.
-          REDIS_URL: rediss://redis.gongzzang.invalid:6379
+          # postgres URL with an sslmode there. The job-level loopback DATABASE_URL is for
+          # the tests (the database service); override it for the production build only.
+          DATABASE_URL: postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require
 
       - name: Bundle size
         run: pnpm --filter=@gongzzang/web run test:bundle
@@ -211,7 +225,7 @@ jobs:
           ZITADEL_ISSUER: http://localhost:8443
           ZITADEL_CLIENT_ID: ci-placeholder
           ZITADEL_AUDIENCE: ci-placeholder
-          REDIS_URL: redis://localhost:6379
+          DATABASE_URL: postgres://gongzzang:gongzzang-ci@localhost:5432/gongzzang
           SESSION_SECRET: ci-test-secret-32-bytes-or-more-padding-padding
           INTERNAL_AUTH_SECRET: ci-e2e-internal-auth-secret-32-valid
           # Playwright runtime derives the local callback URL from its managed baseURL.

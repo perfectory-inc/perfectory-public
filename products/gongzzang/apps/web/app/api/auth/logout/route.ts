@@ -3,8 +3,7 @@ import { emitAuthEvent } from "@/lib/auth/internal-event";
 import { env } from "@/lib/env";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
-import { getRedis } from "@/lib/session/redis";
-import { takeSession } from "@/lib/session/store";
+import { denyToken, takeSession } from "@/lib/session/store";
 
 export async function POST(req: NextRequest) {
   const sid = req.cookies.get(SID_COOKIE_NAME)?.value;
@@ -28,7 +27,7 @@ export async function POST(req: NextRequest) {
 
   // JTI denylist 추가 (남은 access_token TTL 만큼). 세션은 이미 없어 새 refresh 가 시작될 수 없다.
   const remainingSec = Math.max(1, session.exp - Math.floor(Date.now() / 1000));
-  await getRedis().set(`jti:deny:${session.jti}`, "1", "EX", remainingSec);
+  await denyToken(session.jti, remainingSec);
 
   // audit_log emit — emitAuthEvent helper 가 X-Internal-Auth header + best-effort 처리.
   await emitAuthEvent("Logout", { user_sub: session.sub, jti: session.jti });
