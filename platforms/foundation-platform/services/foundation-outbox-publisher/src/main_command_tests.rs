@@ -1254,13 +1254,13 @@ fn real_estate_broker_member_export_command_is_explicit() -> anyhow::Result<()> 
 }
 
 #[test]
-fn juso_electronic_map_base_silver_handoff_command_is_explicit() -> anyhow::Result<()> {
+fn juso_road_address_silver_handoff_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
             "foundation-outbox-publisher",
-            "export-juso-electronic-map-base-silver-handoff"
+            "export-juso-road-address-silver-handoff"
         ])?,
-        Command::ExportJusoElectronicMapBaseSilverHandoff
+        Command::ExportJusoRoadAddressSilverHandoff
     );
     Ok(())
 }

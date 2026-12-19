@@ -32,7 +32,7 @@ fn load_local(connection: &Connection) -> anyhow::Result<()> {
         )
     };
     connection.execute_batch(&format!(
-        "CREATE TABLE search_complexes (complex_id VARCHAR, name VARCHAR, sido_code VARCHAR,            sigungu_code VARCHAR);          INSERT INTO search_complexes VALUES ('c1', '가상국가산업단지', '99', '99999'),            ('c2', '나상농공단지', '99', '99999'), ('c3', '', '99', '99999');          CREATE TABLE search_complex_shapes (complex_id VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_complex_shapes VALUES ('c1', {}, 4326);          CREATE TABLE search_region_shapes (scope_kind VARCHAR, canonical_code VARCHAR,            geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_region_shapes VALUES ('legal_dong', '9999910100', {}, 4326);          CREATE TABLE search_dongs (region_cd VARCHAR, full_name VARCHAR, status VARCHAR,            lowest_name VARCHAR);          INSERT INTO search_dongs VALUES ('9900000000', '가상도', '존재', '가상도'),            ('9999900000', '가상도 하나시', '존재', '하나시'),            ('9999910100', '가상도 하나시 둘동', '존재', '둘동'),            ('9999910121', '가상도 하나시 둘동 셋리', '존재', NULL),            ('9999910200', '가상도 하나시 옛동', '폐지', '옛동');          CREATE TABLE search_factories (pnu VARCHAR, factories_json VARCHAR, place_id VARCHAR);          INSERT INTO search_factories VALUES ('9999910100100010000',            '{{\"records\": [{{\"company_name\": \"가상공업\", \"complex_name\": \"가상국가산업단지\", \"products\": \"x\"}},              {{\"company_name\": \"가상공업 \", \"complex_name\": null, \"products\": \"y\"}},              {{\"company_name\": \"나상정밀\", \"complex_name\": null, \"products\": null}}]}}', 'P-1');          CREATE TABLE search_titles (pnu VARCHAR, road_address_raw VARCHAR);          INSERT INTO search_titles VALUES ('9999910100100010000', '가상도 하나시 가나대로 12'),            ('9999910100100020000', '가상도 하나시 가나대로 12-3'),            ('9999910100100030000', NULL), ('9999910100100040000', '가상도 하나시 둘동 7');",
+        "CREATE TABLE search_complexes (complex_id VARCHAR, name VARCHAR, sido_code VARCHAR,            sigungu_code VARCHAR);          INSERT INTO search_complexes VALUES ('c1', '가상국가산업단지', '99', '99999'),            ('c2', '나상농공단지', '99', '99999'), ('c3', '', '99', '99999');          CREATE TABLE search_complex_shapes (complex_id VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_complex_shapes VALUES ('c1', {}, 4326);          CREATE TABLE search_region_shapes (scope_kind VARCHAR, canonical_code VARCHAR,            geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_region_shapes VALUES ('legal_dong', '9999910100', {}, 4326);          CREATE TABLE search_dongs (region_cd VARCHAR, full_name VARCHAR, status VARCHAR,            lowest_name VARCHAR);          INSERT INTO search_dongs VALUES ('9900000000', '가상도', '존재', '가상도'),            ('9999900000', '가상도 하나시', '존재', '하나시'),            ('9999910100', '가상도 하나시 둘동', '존재', '둘동'),            ('9999910121', '가상도 하나시 둘동 셋리', '존재', NULL),            ('9999910200', '가상도 하나시 옛동', '폐지', '옛동');          CREATE TABLE search_factories (pnu VARCHAR, factories_json VARCHAR, place_id VARCHAR);          INSERT INTO search_factories VALUES ('9999910100100010000',            '{{\"records\": [{{\"company_name\": \"가상공업\", \"complex_name\": \"가상국가산업단지\", \"products\": \"x\"}},              {{\"company_name\": \"가상공업 \", \"complex_name\": null, \"products\": \"y\"}},              {{\"company_name\": \"나상정밀\", \"complex_name\": null, \"products\": null}}]}}', 'P-1');          CREATE TABLE search_roads (pnu VARCHAR, sigungu_code VARCHAR, road_name VARCHAR,            building_main_no INTEGER, building_sub_no INTEGER, underground BOOLEAN);          INSERT INTO search_roads VALUES ('9999910100100010000', '99999', '가나대로', 12, 0, false),            ('9999910100100020000', '99999', '가나대로', 12, 3, false),            ('9999910100100030000', '99999', '가나대로', 12, 0, true),            (NULL, '99999', '가나대로', 13, 0, false);",
         square(127.1232, 36.1232),
         square(127.1238, 36.1238),
     ))?;
@@ -90,8 +90,8 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
             "region:9999910121",
             "road:99999:가나대로",
         ],
-        "a complex with no name, a 법정동 no longer in force, a repeated company and a register \
-         address that names no road are left out"
+        "a complex with no name, a 법정동 no longer in force and a repeated company are left out, \
+         and a road is one name however many buildings stand on it"
     );
     let road: (String, String) = connection.query_row(
         "SELECT name, display_name FROM built WHERE kind = 'road'",
@@ -103,39 +103,20 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
         ("가나대로".to_owned(), "가상도 하나시 가나대로".to_owned())
     );
     let mut statement = connection.prepare(
-        "SELECT sigungu, road_name, main_no, sub_no, pnu FROM search_road_addresses('search_titles') \
-         ORDER BY pnu",
+        "SELECT concat_ws(' ', sigungu, road_name, main_no, sub_no, underground, pnu) \
+         FROM search_road_addresses('search_roads') ORDER BY pnu",
     )?;
     let numbers = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i32>(2)?,
-                row.get::<_, i32>(3)?,
-                row.get::<_, String>(4)?,
-            ))
-        })?
+        .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(
         numbers,
         [
-            (
-                "99999".to_owned(),
-                "가나대로".to_owned(),
-                12,
-                0,
-                "9999910100100010000".to_owned()
-            ),
-            (
-                "99999".to_owned(),
-                "가나대로".to_owned(),
-                12,
-                3,
-                "9999910100100020000".to_owned()
-            ),
+            "99999 가나대로 12 0 false 9999910100100010000",
+            "99999 가나대로 12 3 false 9999910100100020000",
+            "99999 가나대로 12 0 true 9999910100100030000",
         ],
-        "each building number names its parcel; a building with no number is 0"
+        "each building number names its parcel, 지하 kept apart; a building without a parcel is none"
     );
     let c1 = &found[0];
     assert_eq!(c1.2, r#"["가상공단","가상산단"]"#);

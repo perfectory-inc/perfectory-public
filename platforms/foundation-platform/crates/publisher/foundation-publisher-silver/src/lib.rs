@@ -305,7 +305,8 @@ pub mod row_account_count;
 )]
 pub mod land_use_silver_export;
 
-/// 주소정보 전자지도 base Silver handoff export: one kind's layer of one 시도 zip.
+/// 주소정보 전자지도 base road address Silver handoff export: one 시도 zip's buildings, run
+/// by the Silver refresh like the land CSV exports above.
 #[allow(
     clippy::nursery,
     clippy::pedantic,
@@ -314,7 +315,7 @@ pub mod land_use_silver_export;
     missing_docs
 )]
 #[cfg_attr(test, allow(clippy::panic, clippy::unwrap_used))]
-pub mod juso_electronic_map_base_silver_export;
+pub mod juso_road_address_silver_export;
 /// 용도지역지구 도형 Silver handoff export, run by the Silver refresh like the land
 /// CSV exports above.
 #[allow(

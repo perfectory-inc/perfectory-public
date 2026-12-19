@@ -106,21 +106,21 @@ struct RegionCopy {
     moves_table: String,
 }
 
-/// The building numbers of the roads the index names: the register's titles they are read from, and
-/// the copy's table.
+/// The building numbers of the roads the index names: the road address table they are read from,
+/// and the copy's table.
 #[derive(Debug, Deserialize)]
 struct RoadCopy {
-    titles: String,
+    addresses: String,
     table: String,
 }
 
 /// The snapshots the copy is written from: the registry's, the code-current table's and the
-/// register titles'.
+/// road addresses'.
 #[derive(Clone, Copy, Debug)]
 struct CopyHeads {
     registry: i64,
     codes: i64,
-    titles: i64,
+    addresses: i64,
 }
 
 /// What the sync index remembers: the table's commit the index holds, over which 시도.
@@ -297,9 +297,9 @@ fn removed_keys(
 /// renamed, so the service never opens half a file): of the registry at `head` and `scope`, the
 /// current parcel codes sorted by code, every place's current row and every version; of the
 /// index table's names already read (`search_versions`), the regions in force nationwide less the
-/// codes the code-current table at `codes_head` says moved, and those moves; of the register's
-/// titles at their head and `scope`, every building number of a road with the served parcel it stands
-/// on. Every current row is the table contract's rule.
+/// codes the code-current table at `codes_head` says moved, and those moves; of the road addresses
+/// at their head and `scope`, every building number of a road with the served parcel it stands on.
+/// Every current row is the table contract's rule.
 fn write_parcel_copy(
     connection: &Connection,
     contract: &IndexContract,
@@ -357,7 +357,7 @@ fn write_parcel_copy(
         )
         .replace(CURRENT_ROWS_SOURCE, "search_versions")
         .replace(CURRENT_ROWS_FILTER, &format!("kind = '{}'", regions.kind));
-    road_titles(connection, &contract.roads, heads.titles, scope)?;
+    road_addresses(connection, &contract.roads, heads.addresses, scope)?;
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
@@ -380,9 +380,9 @@ fn write_parcel_copy(
          CREATE TABLE parcel_copy.{moves_table} AS \
            SELECT * FROM serving_region_moves ORDER BY code; \
          CREATE TABLE parcel_copy.{roads_table} AS \
-           SELECT r.sigungu, r.road_name, r.main_no, r.sub_no, r.pnu, c.place_id \
-           FROM search_road_addresses('serving_road_titles') r JOIN parcel_copy.{table} c USING (pnu) \
-           ORDER BY r.sigungu, r.road_name, r.main_no, r.sub_no, r.pnu; \
+           SELECT r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu, c.place_id \
+           FROM search_road_addresses('serving_road_addresses') r JOIN parcel_copy.{table} c USING (pnu) \
+           ORDER BY r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu; \
          CREATE TABLE parcel_copy.{regions_table} AS \
            SELECT n.legal_dong_code AS code, n.name, n.display_name AS full_name, n.lat, n.lon \
            FROM ({names}) n \
@@ -410,25 +410,24 @@ fn write_parcel_copy(
     Ok(usize::try_from(rows)?)
 }
 
-/// Leaves `serving_road_titles`, the register titles' current rows at `head` with a road address, of
-/// `scope` (every 시도 when empty), and the macro that reads their road addresses
-/// (`search_road_addresses`).
-fn road_titles(
+/// Leaves `serving_road_addresses`, the road addresses' current rows at `head` of `scope` (every
+/// 시도 when empty), and the macro that reads them (`search_road_addresses`).
+fn road_addresses(
     connection: &Connection,
     roads: &RoadCopy,
     head: i64,
     scope: &[String],
 ) -> anyhow::Result<()> {
     let pinned = table_at(
-        &roads.titles,
+        &roads.addresses,
         lakehouse_infrastructure::SnapshotPin::head(head),
     )?;
-    let source = with_contract_columns(connection, table_contract(&roads.titles)?, &pinned)?;
+    let source = with_contract_columns(connection, table_contract(&roads.addresses)?, &pinned)?;
     let in_scope = if scope.is_empty() {
-        String::new()
+        "TRUE".to_owned()
     } else {
         format!(
-            " AND left(pnu, 2) IN ({})",
+            "left(pnu, 2) IN ({})",
             scope
                 .iter()
                 .map(|sido| format!("'{sido}'"))
@@ -436,19 +435,18 @@ fn road_titles(
                 .join(", ")
         )
     };
-    let current = table_contract(&roads.titles)?
+    let current = table_contract(&roads.addresses)?
         .current_rows_sql_template()
-        .with_context(|| format!("{} keeps no versions per key", roads.titles))?
-        .replace(CURRENT_ROWS_COLUMNS, "pnu, road_address_raw")
-        .replace(CURRENT_ROWS_SOURCE, &source)
+        .with_context(|| format!("{} keeps no versions per key", roads.addresses))?
         .replace(
-            CURRENT_ROWS_FILTER,
-            &format!("coalesce(road_address_raw, '') <> ''{in_scope}"),
-        );
-    let [values, address] = foundation_publisher_silver::search_name_stage::ADDRESS_SQL;
+            CURRENT_ROWS_COLUMNS,
+            "pnu, sigungu_code, road_name, building_main_no, building_sub_no, underground",
+        )
+        .replace(CURRENT_ROWS_SOURCE, &source)
+        .replace(CURRENT_ROWS_FILTER, &in_scope);
     connection.execute_batch(&format!(
-        "{values}\n{address}\n{roads_sql}\n\
-         CREATE OR REPLACE TEMP TABLE serving_road_titles AS {current};",
+        "{roads_sql}\n\
+         CREATE OR REPLACE TEMP TABLE serving_road_addresses AS {current};",
         roads_sql = foundation_publisher_silver::search_name_stage::ROADS_SQL,
     ))?;
     Ok(())
@@ -674,22 +672,22 @@ pub async fn run() -> anyhow::Result<()> {
                 .await?
                 .with_context(|| format!("{codes} does not exist"))?
                 .with_context(|| format!("{codes} holds no snapshot to copy region moves from"))?;
-            let titles = &contract.roads.titles;
-            let titles_head = catalog
+            let addresses = &contract.roads.addresses;
+            let addresses_head = catalog
                 .load_input_pin(
-                    foundation_publisher_core::lakehouse_catalog::contract_table(titles)?,
+                    foundation_publisher_core::lakehouse_catalog::contract_table(addresses)?,
                 )
                 .await?
-                .with_context(|| format!("{titles} does not exist"))?
+                .with_context(|| format!("{addresses} does not exist"))?
                 .with_context(|| {
-                    format!("{titles} holds no snapshot to copy road addresses from")
+                    format!("{addresses} holds no snapshot to copy road addresses from")
                 })?;
             Some((
                 dir.join(&contract.serving_files.parcels),
                 CopyHeads {
                     registry: registry_head,
                     codes: codes_head,
-                    titles: titles_head,
+                    addresses: addresses_head,
                 },
             ))
         }
@@ -793,7 +791,7 @@ mod tests {
     fn the_contract_reads() -> anyhow::Result<()> {
         let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)?;
         assert_eq!(contract.table, "gold.search_name");
-        assert_eq!(contract.roads.titles, "silver.building_register_title");
+        assert_eq!(contract.roads.addresses, "silver.juso_road_address");
         assert_ne!(contract.index, contract.next_index);
         Ok(())
     }

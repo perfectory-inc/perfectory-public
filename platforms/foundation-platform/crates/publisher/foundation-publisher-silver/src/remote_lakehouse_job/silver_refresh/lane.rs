@@ -150,6 +150,10 @@ const HAND_FILES: &[(&str, &str)] = &[
         "vworld-real-estate-broker-member-source-objects.json",
         include_str!("../../../../../../datasets/silver/real-estate-broker-member/vworld-real-estate-broker-member-source-objects.json"),
     ),
+    (
+        "juso-road-address-source-objects.json",
+        include_str!("../../../../../../datasets/silver/juso-road-address/juso-road-address-source-objects.json"),
+    ),
 ];
 
 /// One Silver table the refresh keeps current from its Bronze sources: hub.go.kr registers and
@@ -620,7 +624,8 @@ impl LaneContract {
                 "a land lane names one source and no roles or chunk size"
             );
             let source = block.source.context("a land lane states its source")?;
-            checked_slug(&source, "vworldkr__")?;
+            // VWorld's land files, and the juso base (one zip per 시도, read the same way).
+            checked_slug(&source, "vworldkr__").or_else(|_| checked_slug(&source, "jusogokr__"))?;
             let completeness = block
                 .completeness
                 .context("a land lane states its completeness")?;

@@ -35,6 +35,7 @@ mod hub_lane_family;
 mod industrial_complex_notice;
 mod industrial_land_sale_notice;
 mod intelligence_document;
+mod juso_road_address;
 mod land_characteristic;
 mod land_forest_ledger;
 mod land_ownership;
@@ -127,6 +128,7 @@ pub use intelligence_document::{
     GOLD_COMPLEX_DOCUMENT_FACTS, INTELLIGENCE_DOCUMENT_FACT, INTELLIGENCE_DOCUMENT_FACT_OUTCOME,
     INTELLIGENCE_DOCUMENT_TEXT_OUTCOME, INTELLIGENCE_DOCUMENT_TEXT_PAGE,
 };
+pub use juso_road_address::SILVER_JUSO_ROAD_ADDRESS;
 pub use lakehouse::{
     current_tables, industrial_complex_lakehouse_contract_by_table_name,
     industrial_complex_lakehouse_contracts, ComputedCurrentTable, CurrentRowsError,
