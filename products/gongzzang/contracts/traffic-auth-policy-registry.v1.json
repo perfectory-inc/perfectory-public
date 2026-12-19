@@ -1,11 +1,10 @@
 {
   "schema_version": "gongzzang.traffic_auth_policy_registry.v1",
   "platform_naming": {
-    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
-  "decision_sources": ["ADR-0658", "contracts/foundation-platform-boundary.v1.json", "FP-ADR-0008"],
+  "decision_sources": ["contracts/foundation-platform-boundary.v1.json"],
   "policy_principles": [
     "Policy definition is centralized in this registry; enforcement can happen at edge, proxy, API, mesh, and data layers.",
     "mTLS or service identity answers who may call; rate, concurrency, cache, and budget policies answer how much work the system may accept.",

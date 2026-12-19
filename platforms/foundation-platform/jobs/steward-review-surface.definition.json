@@ -20,7 +20,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0113"
+        "consoles/dawneer/server/src/relay.rs"
       ]
     }
   ]

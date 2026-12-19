@@ -1,20 +1,11 @@
 {
   "schema_version": "gongzzang.platform_integration.index.v1",
   "platform_naming": {
-    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
   "owner": "gongzzang",
   "status": "active",
-  "decision_sources": [
-    "GZ-ADR-0030",
-    "GZ-ADR-0034",
-    "GZ-ADR-0037",
-    "GZ-ADR-0038",
-    "GZ-ADR-0039",
-    "GZ-ADR-0028"
-  ],
   "components": [
     {
       "id": "platform_integration.route_exposure",

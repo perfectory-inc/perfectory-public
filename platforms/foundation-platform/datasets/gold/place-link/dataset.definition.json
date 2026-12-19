@@ -394,7 +394,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0646"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "건물 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
     },
@@ -404,7 +404,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0646"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "토지특성 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
     }

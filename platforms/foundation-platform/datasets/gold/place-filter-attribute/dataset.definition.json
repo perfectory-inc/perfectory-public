@@ -106,7 +106,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0658"
+        "platforms/foundation-platform/services/foundation-listing-api/src/copy.rs"
       ],
       "description": "매물 목록·개수의 장소 쪽 필터(지역·지목·면적·용도지역·공시지가)가 이 표의 현재 행에 place_id 로 조인한다."
     }

@@ -1,14 +1,12 @@
 {
   "schema_version": "gongzzang.platform_integration.lakehouse_registry_policy.v1",
   "platform_naming": {
-    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
   "owner": "gongzzang",
   "status": "active",
   "owner_service": "gongzzang",
-  "decision_sources": ["GZ-ADR-0039", "FP-ADR-0009"],
   "storage_namespaces": [
     {
       "id": "gongzzang_r2_production",
