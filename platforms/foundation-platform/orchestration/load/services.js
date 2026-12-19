@@ -1,0 +1,212 @@
+// Round 2 of the load test (config/load-test.contract.json, the flows whose script is this file): one AWS service a
+// scenario, read as its callers read it, on a step ramp whose break stage sets that service's cpu_target_percent
+// (aws-platform scaling). Every number and every host comes from the contracts: the API edge's hostname
+// (aws-platform api_edge), its load token's header (r2-connections visitor_rate_limit), the scenario's shape and the
+// SLO. Nothing a look asks is written here: boxes are drawn in the sampling box, names, places and tables are read
+// from what is served.
+//
+// The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) runs it as read-paths.js, with
+// LOAD_TOKENS (the API edge's token: the edge does not count the run) and, for the catalog flow, CATALOG_URI,
+// CATALOG_WAREHOUSE and CATALOG_TOKEN (the checks' reader principal). handleSummary writes the metrics, whether the SLO
+// held and each stage's window (UTC), which the runner prints, so the service's CPU over each window can be read.
+import exec from "k6/execution";
+import http from "k6/http";
+import { Counter, Rate, Trend } from "k6/metrics";
+import { group } from "k6";
+import { stageEnds as endsOf, stageNow } from "./stages.js";
+
+const load = JSON.parse(open("../../config/load-test.contract.json"));
+const platform = JSON.parse(open("../../config/aws-platform.contract.json"));
+const connections = JSON.parse(open("../../config/r2-connections.contract.json"));
+
+const SCENARIO = __ENV.SCENARIO;
+const scenario = load.scenarios[SCENARIO];
+if (scenario === undefined) throw new Error("SCENARIO is not one of the contract's scenarios");
+const flow = load.flows[scenario.flow];
+if (flow.script !== "services.js") throw new Error("the scenario's flow is not this script's");
+const kind = flow.kind;
+const slo = load.slo.kinds[kind];
+
+const api = "https://" + platform.api_edge.hostname;
+const apiHeaders = { Accept: "application/json" };
+const apiToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").api_edge;
+if (apiToken) apiHeaders[connections.visitor_rate_limit.load_token_header] = apiToken;
+const catalogHeaders = { Accept: "application/json", Authorization: "Bearer " + __ENV.CATALOG_TOKEN };
+
+const stageEnds = endsOf(scenario);
+const stepOk = new Rate("step_ok");
+const vusActive = new Trend("vus_active");
+const looksStarted = new Counter("looks_started");
+
+// The SLO and the abort, from the contract alone; per stage, each request kind's latency and failures and each step's
+// wall time, so the summary reads stage by stage (k6 sums a tag only for a sub-metric a threshold declares).
+const thresholds = {
+  http_req_failed: [{ threshold: "rate<" + load.slo.abort_error_rate, abortOnFail: true, delayAbortEval: load.slo.abort_after }],
+  ["http_req_duration{kind:" + kind + "}"]: ["p(95)<" + slo.p95_ms, "p(99)<" + slo.p99_ms],
+  ["http_req_failed{kind:" + kind + "}"]: ["rate<" + load.slo.error_rate],
+};
+for (const [stage] of stageEnds.entries()) {
+  thresholds["http_req_duration{kind:" + kind + ",stage:" + stage + "}"] = ["max>=0"];
+  thresholds["http_req_failed{kind:" + kind + ",stage:" + stage + "}"] = ["rate>=0"];
+  for (const name of Object.values(flow.steps)) {
+    thresholds["group_duration{group:::" + name + ",stage:" + stage + "}"] = ["max>=0"];
+    thresholds["step_ok{step:" + name + ",stage:" + stage + "}"] = ["rate>=0"];
+  }
+  thresholds["vus_active{stage:" + stage + "}"] = ["max>=0"];
+  thresholds["looks_started{stage:" + stage + "}"] = ["count>=0"];
+}
+
+const shape = Object.assign({}, scenario, { exec: scenario.flow });
+for (const own of ["round", "instances", "flow", "budget_requests"]) delete shape[own];
+
+export const options = {
+  scenarios: { [SCENARIO]: shape },
+  thresholds,
+  setupTimeout: "5m",
+  summaryTrendStats: ["avg", "min", "med", "p(90)", "p(95)", "p(99)", "max"],
+  userAgent: "perfectory-load-test/" + load.schema_version,
+  discardResponseBodies: true,
+};
+
+// This instance's share of the scenario's budget, in looks of the flow's mean size: past it the instance stops itself.
+const instances = Number(__ENV.INSTANCES || scenario.instances);
+const iterationCeiling = Math.floor((scenario.budget_requests / instances - flow.setup_requests) / flow.mean_requests_per_iteration);
+
+function begin() {
+  if (exec.instance.iterationsCompleted >= iterationCeiling) exec.test.abort("budget_requests reached");
+  exec.vu.metrics.tags.stage = stageNow(stageEnds);
+  vusActive.add(exec.instance.vusActive);
+  looksStarted.add(1);
+}
+
+function between(low, high) {
+  return low + Math.random() * (high - low);
+}
+
+function pick(list, count) {
+  const left = list.slice();
+  const chosen = [];
+  while (chosen.length < count && left.length > 0) chosen.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
+  return chosen;
+}
+
+// A request of this flow's kind (or a setup read, kind setup), its body kept only when the look reads it.
+function request(url, headers, what, read, setup) {
+  return ["GET", url, null, {
+    headers,
+    tags: { kind: setup ? "setup" : kind, name: what },
+    responseType: read ? "text" : "none",
+    redirects: 0,
+    responseCallback: http.expectedStatuses(...(setup ? [200] : slo.expected_statuses)),
+  }];
+}
+
+// One step of a look: its requests together, as one group, and whether every answer was an expected one.
+function step(name, requests) {
+  let answers = [];
+  group(name, () => {
+    answers = http.batch(requests);
+  });
+  stepOk.add(answers.every((answer) => slo.expected_statuses.indexOf(answer.status) >= 0), { step: name });
+  return answers;
+}
+
+function json(answer) {
+  try {
+    return answer.status === 200 && answer.body ? JSON.parse(answer.body) : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function read(url, headers, what) {
+  const [answer] = http.batch([request(url, headers, what, true, true)]);
+  const body = json(answer);
+  if (body === null) throw new Error(what + " answered " + answer.status);
+  return body;
+}
+
+export function setup() {
+  const data = {};
+  if (scenario.flow === "data_read") {
+    // The names and centres a look asks: the children of up to setup_parents top regions.
+    const top = read(api + "/v1/regions", apiHeaders, "setup regions").regions;
+    data.children = [];
+    for (const parent of pick(top, flow.setup_parents)) {
+      const children = read(api + "/v1/regions?parent=" + encodeURIComponent(parent.code), apiHeaders, "setup region children").regions;
+      for (const child of children) if (child.lat !== null && child.lon !== null) data.children.push({ code: child.code, name: child.name, lat: child.lat, lon: child.lon });
+    }
+    if (data.children.length === 0) throw new Error("no region has children with a centre");
+  }
+  if (scenario.flow === "catalog_read") {
+    // The tables a look loads: the tables of up to setup_namespaces of the warehouse's namespaces.
+    const base = __ENV.CATALOG_URI + "/v1/";
+    const prefix = read(base + "config?warehouse=" + encodeURIComponent(__ENV.CATALOG_WAREHOUSE), catalogHeaders, "setup config").overrides.prefix;
+    const namespaces = read(base + prefix + "/namespaces", catalogHeaders, "setup namespaces").namespaces;
+    data.tables = [];
+    for (const namespace of pick(namespaces, flow.setup_namespaces)) {
+      const path = base + prefix + "/namespaces/" + encodeURIComponent(namespace.join("\u001f")) + "/tables";
+      for (const table of read(path, catalogHeaders, "setup tables").identifiers) data.tables.push(path + "/" + encodeURIComponent(table.name));
+    }
+    if (data.tables.length === 0) throw new Error("the warehouse has no table");
+  }
+  data.started_ms = Date.now();
+  return data;
+}
+
+export function listing_read() {
+  begin();
+  const [west, south, east, north] = load.sampling.bbox;
+  const x = between(west, east - flow.bbox_degrees);
+  const y = between(south, north - flow.bbox_degrees);
+  const box = [x, y, x + flow.bbox_degrees, y + flow.bbox_degrees].map((value) => value.toFixed(4)).join(",");
+  const [page] = step(flow.steps.list, [request(api + "/v1/listings?bbox=" + box + "&limit=" + flow.page_limit, apiHeaders, "listings", true)]);
+  const listings = (json(page) || { listings: [] }).listings;
+  const chosen = pick(listings, flow.details_per_list);
+  if (chosen.length === 0) return;
+  step(flow.steps.detail, chosen.map((listing) => request(api + "/v1/listings/" + encodeURIComponent(listing.listing_id), apiHeaders, "listing")));
+}
+
+export function data_read(data) {
+  begin();
+  const [child] = pick(data.children, 1);
+  const query = "q=" + encodeURIComponent(child.name) + "&lat=" + child.lat + "&lon=" + child.lon + "&limit=" + flow.search_limit;
+  const [found] = step(flow.steps.search, [request(api + "/v1/search?" + query, apiHeaders, "search", true)]);
+  step(flow.steps.regions, [request(api + "/v1/regions?parent=" + encodeURIComponent(child.code), apiHeaders, "regions")]);
+  const answer = json(found) || { groups: [], lots: [] };
+  const places = answer.groups.flatMap((entry) => entry.hits).concat(answer.lots).map((hit) => hit.place_id).filter(Boolean);
+  const [place] = pick(places, 1);
+  if (place === undefined) return;
+  group(flow.steps.place, () => {
+    const [opened] = http.batch([request(api + "/v1/places/" + encodeURIComponent(place), apiHeaders, "place", true)]);
+    const code = (json(opened) || {}).current_code;
+    const answers = [opened];
+    if (/^\d{19}$/.test(code || "")) answers.push(http.batch([request(api + "/v1/places:lookup?pnu=" + code, apiHeaders, "lookup")])[0]);
+    stepOk.add(answers.every((each) => slo.expected_statuses.indexOf(each.status) >= 0), { step: flow.steps.place });
+  });
+}
+
+export function catalog_read(data) {
+  begin();
+  step(flow.steps.load, pick(data.tables, flow.tables_per_look).map((url) => request(url, catalogHeaders, "load table")));
+}
+
+export function handleSummary(data) {
+  const metrics = {};
+  let held = true;
+  for (const [name, metric] of Object.entries(data.metrics)) {
+    metrics[name] = { type: metric.type, values: metric.values, thresholds: metric.thresholds };
+    if (name.startsWith("http_req_") && metric.thresholds) {
+      for (const verdict of Object.values(metric.thresholds)) held = held && verdict.ok;
+    }
+  }
+  // Each stage's window from the setup's end, which is the scenario's start to within a look.
+  const started = (data.setup_data || {}).started_ms;
+  const stages = started === undefined ? null : stageEnds.map((end, at) => ({
+    stage: String(at),
+    from: new Date(started + (at === 0 ? 0 : stageEnds[at - 1]) * 1000).toISOString(),
+    to: new Date(started + end * 1000).toISOString(),
+  }));
+  const summary = { scenario: SCENARIO, slo_held: held, state: data.state, stages, metrics };
+  return { [__ENV.SUMMARY_PATH]: JSON.stringify(summary) };
+}

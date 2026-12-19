@@ -12,6 +12,7 @@ import exec from "k6/execution";
 import http from "k6/http";
 import { Counter, Rate, Trend } from "k6/metrics";
 import { group, sleep } from "k6";
+import { stageEnds as endsOf, stageNow as stageAt } from "./stages.js";
 
 const load = JSON.parse(open("../../config/load-test.contract.json"));
 const connections = JSON.parse(open("../../config/r2-connections.contract.json"));
@@ -34,7 +35,9 @@ const pageHost = doors.doors[load.tile_manifest.door].public_hostname;
 const tokens = JSON.parse(__ENV.LOAD_TOKENS || "{}");
 const tokenByHost = {};
 for (const gateway of Object.keys(tokens)) {
-  const block = gateway.split(".").reduce((at, key) => at[key], connections);
+  const block = gateway.split(".").reduce((at, key) => (at === undefined ? at : at[key]), connections);
+  // A token of a gateway these contracts do not hold (the API edge, services.js's) is not this script's.
+  if (block === undefined) continue;
   const door = Object.values(doors.doors).find((entry) => entry.gateway === gateway);
   for (const host of [block.public_hostname].concat(door ? [door.origin_hostname] : [])) tokenByHost[host] = tokens[gateway];
 }
@@ -93,34 +96,21 @@ const stepOk = new Rate("step_ok");
 const vusActive = new Trend("vus_active");
 const looksStarted = new Counter("looks_started");
 
-// A k6 duration ("1m", "15s", "1m30s", "500ms") in seconds.
-function seconds(text) {
-  const units = { ms: 0.001, s: 1, m: 60, h: 3600 };
-  let total = 0;
-  for (const [, value, unit] of String(text).matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)) total += Number(value) * units[unit];
-  return total;
-}
+// Where each stage ends, in seconds from the scenario's start (stages.js).
+const stageEnds = endsOf(scenario);
+const stageNow = () => stageAt(stageEnds);
 
-// Where each stage ends, in seconds from the scenario's start: one stage for a scenario of one rate.
-const stageEnds = [];
-for (const stage of scenario.stages || [{ duration: scenario.duration }]) stageEnds.push((stageEnds[stageEnds.length - 1] || 0) + seconds(stage.duration));
-
-function stageNow() {
-  const elapsed = (Date.now() - exec.scenario.startTime) / 1000;
-  const at = stageEnds.findIndex((end) => elapsed < end);
-  return String(at < 0 ? stageEnds.length - 1 : at);
-}
-
-// The SLO and the abort, from the contract alone.
+// The SLO and the abort, from the contract alone: the kinds of this script (round 2's are services.js's).
 const thresholds = {
   http_req_failed: [{ threshold: "rate<" + load.slo.abort_error_rate, abortOnFail: true, delayAbortEval: load.slo.abort_after }],
 };
-for (const [kind, slo] of Object.entries(load.slo.kinds)) {
+const ownKinds = Object.entries(load.slo.kinds).filter(([, slo]) => (slo.script || "read-paths.js") === "read-paths.js");
+for (const [kind, slo] of ownKinds) {
   thresholds["http_req_duration{kind:" + kind + "}"] = ["p(95)<" + slo.p95_ms, "p(99)<" + slo.p99_ms];
   thresholds["http_req_failed{kind:" + kind + "}"] = ["rate<" + load.slo.error_rate];
 }
 // Report-only sub-metrics: k6 sums a tag only for a sub-metric a threshold declares.
-const kinds = Object.keys(load.slo.kinds).concat(["sample"]);
+const kinds = ownKinds.map(([kind]) => kind).concat(["sample"]);
 const report = (tags) => { thresholds["edge_answers{" + tags + "}"] = ["count>=0"]; };
 for (const kind of kinds) {
   for (const cache of load.report.caches) report("kind:" + kind + ",cache:" + cache);

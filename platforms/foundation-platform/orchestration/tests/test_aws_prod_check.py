@@ -1197,6 +1197,30 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         self.assertEqual(lines[-2]["load_tokens"], [first])
         self.assertNotIn("synthetic-token-1", json.dumps(lines))
 
+    def test_a_round_two_flow_runs_its_own_script_and_the_catalog_flow_gets_the_reader_s_token_alone(self):
+        # Round 2: a flow names its script (flows.<flow>.script); the catalog flow reads as the checks' reader principal.
+        for name, scenario in self.LOAD["scenarios"].items():
+            flow = self.LOAD["flows"][scenario["flow"]]
+            self.assertTrue((prod_check.LOAD_SCRIPTS / flow.get("script", "read-paths.js")).is_file(), name)
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "listing_steps"}'], k6=fake)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(ran[0][-1], str(prod_check.LOAD_SCRIPTS / "services.js"))
+        self.assertNotIn("CATALOG_TOKEN", self.k6_env)
+        seen = []
+
+        def urlopen(request, timeout):
+            seen.append(request.full_url)
+            return Answer(json.dumps({"access_token": "tok-123"}).encode())
+
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "catalog_steps"}'], k6=fake, clients={"ssm": Ssm(CLIENT)}, urlopen=urlopen)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(seen, [CLIENT["token_uri"]])
+        self.assertEqual({key: self.k6_env[key] for key in ("CATALOG_URI", "CATALOG_WAREHOUSE", "CATALOG_TOKEN")},
+                         {"CATALOG_URI": CLIENT["catalog_uri"], "CATALOG_WAREHOUSE": "wh", "CATALOG_TOKEN": "tok-123"})
+        self.assertNotIn("tok-123", json.dumps(lines))
+
     def test_a_run_name_is_the_launcher_s_execution_name(self):
         for run_name in ("x", "prod-check-", "prod-check-1 x", "prod-check-1\nx", 5):
             fake, ran = self.k6()
@@ -1257,15 +1281,25 @@ class TheCatalogKnowsTheReader(unittest.TestCase):
         role = statements("data.aws_iam_policy_document.check_catalog", STACK)
         self.assertEqual(list(role), ["ReadItsCatalogClient"])
         self.assertEqual(role["ReadItsCatalogClient"]["actions"], ["ssm:GetParameters"])
-        self.assertEqual(role["ReadItsCatalogClient"]["resources"],
-                         '${concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)}')
+        self.assertEqual(role["ReadItsCatalogClient"]["resources"], "${local.check_catalog_client}")
+        self.assertIn('concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)',
+                      (STACK / "check.tf").read_text(encoding="utf-8"))
+        # Round 2's catalog flow: the load task reads the same client, and the key lets its role decrypt that one.
+        client = statements("data.aws_iam_policy_document.load", STACK)["ReadTheChecksCatalogClient"]
+        self.assertEqual((client["actions"], client["resources"]), (["ssm:GetParameters"], "${local.check_catalog_client}"))
+        self.assertIn('{ for name in keys(local.readers) : "load-${name}" => { role = "/${local.platform.checks.load.task_role}", principals = [name] } }',
+                      body("local.secret_readers", LAKEKEEPER))
 
     def test_the_catalog_admits_the_checks_group(self):
         group = body("data.aws_security_group.platform_checks", LAKEKEEPER)
         self.assertEqual((group["lifecycle"], group["name"]), ([{"enabled": "${length(local.readers) > 0}"}], "${local.platform.ci.check.task.security_group}"))
         self.assertEqual(body("aws_security_group.check", STACK)["name"], "${local.contract.ci.check.task.security_group}")
-        self.assertIn('length(local.readers) > 0 ? { checks = data.aws_security_group.platform_checks.id } : {}',
+        self.assertIn('length(local.readers) > 0 ? { checks = data.aws_security_group.platform_checks.id, load = data.aws_security_group.platform_load.id } : {}',
                       body("aws_vpc_security_group_ingress_rule.catalog", LAKEKEEPER)["for_each"])
+        load = body("aws_vpc_security_group_egress_rule.load_to_catalog", LAKEKEEPER)
+        self.assertEqual((load["security_group_id"], load["referenced_security_group_id"], load["lifecycle"]),
+                         ("${data.aws_security_group.platform_load.id}", "${aws_security_group.catalog.id}", [{"enabled": "${length(local.readers) > 0}"}]))
+        self.assertEqual(body("data.aws_security_group.platform_load", LAKEKEEPER)["name"], "${local.platform.checks.load.security_group}")
         egress = body("aws_vpc_security_group_egress_rule.checks_to_catalog", LAKEKEEPER)
         self.assertEqual((egress["from_port"], egress["referenced_security_group_id"], egress["lifecycle"]),
                          ("${local.catalog.port}", "${aws_security_group.catalog.id}", group["lifecycle"]))

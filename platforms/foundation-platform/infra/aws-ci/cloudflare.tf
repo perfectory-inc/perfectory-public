@@ -77,10 +77,12 @@ data "aws_iam_policy_document" "cloudflare" {
   # The source slots the Workers job mints (contract collect.minted_source_secrets; W135: the map-edit gateway's lane
   # writer token): it makes a value, puts it there and sets it on the Worker that checks it, and after that reads only
   # the slot's current version id (DescribeSecret), never a value. The ceiling's NoWorkloadData forbids that read
-  # anyway, as for the identity tunnel secret above.
+  # anyway, as for the identity tunnel secret above. infra/identity-edge mints the API edge's load token
+  # (minted_by) as an OpenTofu secret version, write-only, which the provider finds by its version ids (6.72.0
+  # secret_version.go findSecretVersionForExistence), never by reading the value.
   statement {
     sid       = "MintTheSlotsItSets"
-    actions   = ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"]
+    actions   = ["secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds", "secretsmanager:PutSecretValue"]
     resources = local.minted_slots
   }
   # The console's Access signs staff in through the Zitadel (contract staff.access, W130c): infra/identity-edge reads

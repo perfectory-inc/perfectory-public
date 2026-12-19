@@ -126,7 +126,7 @@ resource "aws_vpc_security_group_ingress_rule" "catalog" {
     { reconciler = aws_security_group.reconciler.id },
     local.acceptance ? { probes = aws_security_group.probe.id } : {},
     length(local.lane_principals) > 0 ? { lanes = data.aws_security_group.platform_tasks.id } : {},
-    length(local.readers) > 0 ? { checks = data.aws_security_group.platform_checks.id } : {},
+    length(local.readers) > 0 ? { checks = data.aws_security_group.platform_checks.id, load = data.aws_security_group.platform_load.id } : {},
   )
   security_group_id            = aws_security_group.catalog.id
   ip_protocol                  = "tcp"
@@ -150,6 +150,27 @@ resource "aws_vpc_security_group_egress_rule" "lanes_to_catalog" {
 # Out of the checks to the catalog's port: that group allows only TLS and the Dagster webserver otherwise.
 resource "aws_vpc_security_group_egress_rule" "checks_to_catalog" {
   security_group_id            = data.aws_security_group.platform_checks.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.catalog.port
+  to_port                      = local.catalog.port
+  referenced_security_group_id = aws_security_group.catalog.id
+  lifecycle {
+    enabled = length(local.readers) > 0
+  }
+}
+
+# The load test's instances (infra/aws check.tf load), whose catalog flow reads as the checks' reader: only while the
+# catalog has readers. Their group allows only HTTPS otherwise.
+data "aws_security_group" "platform_load" {
+  vpc_id = data.aws_vpc.platform.id
+  name   = local.platform.checks.load.security_group
+  lifecycle {
+    enabled = length(local.readers) > 0
+  }
+}
+
+resource "aws_vpc_security_group_egress_rule" "load_to_catalog" {
+  security_group_id            = data.aws_security_group.platform_load.id
   ip_protocol                  = "tcp"
   from_port                    = local.catalog.port
   to_port                      = local.catalog.port

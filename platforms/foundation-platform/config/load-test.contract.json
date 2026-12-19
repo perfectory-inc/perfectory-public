@@ -124,6 +124,52 @@
         "first": "spread documents (first read)"
       },
       "reason": "Root ADR-0651 (W142b, the coordinator's reconciliation 2026-12-15): the packs' cold read where the keys are the real cold case, every 시도 and every lane. A seed tile of the whole country's sampling (load.sampling.bbox), a parcel tile at zoom near it (jittered by jitter_tiles), and pnus_per_tile of its PNUs; each is read once through the parcel gateway behind the front door, on the panel path (request_path.prefix, what the cold flow reads) and on every lane in spread_lanes (each a lane the parcel gateway serves). Every answer is a panel answer under the panel SLO; the script also keeps each answer's own latency by lane (spread_ms). A bound of 1 + pnus_per_tile x (1 + spread_lanes), and the mean is the bound (a parcel tile nearly always has a PNU)."
+    },
+    "listing_read": {
+      "script": "services.js",
+      "service": "listing_api",
+      "kind": "listing",
+      "page_limit": 20,
+      "bbox_degrees": 0.25,
+      "details_per_list": 2,
+      "setup_requests": 0,
+      "max_requests_per_iteration": 3,
+      "mean_requests_per_iteration": 3,
+      "steps": {
+        "list": "listing list (bbox)",
+        "detail": "listing details"
+      },
+      "reason": "Round 2 (coordinator 2026-12-19: listings are read only here; their writes are the listing API's own functional test, thread 3 slice 4). A look lists the published listings in a box of bbox_degrees a side drawn inside the country's sampling box (load.sampling.bbox), page_limit a page, then opens up to details_per_list of the listings it got, through the API edge (aws-platform api_edge) with the load test's token, so the edge does not count the run. Nothing is written here: the box is drawn at run time and the ids are the answer's. A bound of 1 + details_per_list; the mean is the bound (an empty box asks less)."
+    },
+    "data_read": {
+      "script": "services.js",
+      "service": "data_api",
+      "kind": "data",
+      "search_limit": 5,
+      "setup_parents": 17,
+      "setup_requests": 18,
+      "max_requests_per_iteration": 4,
+      "mean_requests_per_iteration": 4,
+      "steps": {
+        "search": "name search",
+        "regions": "region children",
+        "place": "place and its PNU"
+      },
+      "reason": "Round 2: the data API's reads (docs/openapi/data.v1.json) through the API edge with the load test's token. Setup reads the top regions and the children of up to setup_parents of them (1 + setup_parents requests): the names and centres a look types and asks, drawn from what is served. A look searches a child region's name near its centre (search_limit a kind), lists that child's own children, opens a place a hit names and, when that place has a parcel code, looks the code up (places:lookup answers 303 or 301, not followed). A bound of 4; the mean is the bound."
+    },
+    "catalog_read": {
+      "script": "services.js",
+      "service": "lakekeeper catalog",
+      "kind": "catalog",
+      "tables_per_look": 3,
+      "setup_namespaces": 20,
+      "setup_requests": 22,
+      "max_requests_per_iteration": 3,
+      "mean_requests_per_iteration": 3,
+      "steps": {
+        "load": "table loads"
+      },
+      "reason": "Round 2: the Lakekeeper catalog as a lane reads it (Iceberg REST loadTable, no credential delegation), inside the VPC with the checks' reader principal (checks.catalog_principal; the runner mints its token as the check task does and the load role reads that client, infra/aws check.tf). Setup reads the catalog's config, its namespaces and the tables of up to setup_namespaces of them (2 + setup_namespaces requests); a look loads tables_per_look of those tables at random. A bound of tables_per_look; the mean is the bound."
     }
   },
   "slo": {
@@ -151,12 +197,40 @@
         "expected_statuses": [
           200
         ]
+      },
+      "listing": {
+        "script": "services.js",
+        "p95_ms": 300,
+        "p99_ms": 1000,
+        "expected_statuses": [
+          200
+        ]
+      },
+      "data": {
+        "script": "services.js",
+        "p95_ms": 300,
+        "p99_ms": 1000,
+        "expected_statuses": [
+          200,
+          301,
+          303,
+          404
+        ]
+      },
+      "catalog": {
+        "script": "services.js",
+        "p95_ms": 500,
+        "p99_ms": 1500,
+        "expected_statuses": [
+          200
+        ]
       }
     },
     "error_rate": 0.01,
     "abort_error_rate": 0.05,
     "abort_after": "30s",
-    "reason": "What a Korean visitor must get from the read paths, measured where the visitor stands (AWS Seoul, through the Seoul front door): a tile or a panel answer in 300 ms at p95 and a second at p99, a page in 1.5 s at p95 and 3 s at p99, at most 1% of answers outside each kind's expected statuses (a lane with no document for a PNU answers 404, which the panel shows as empty; an empty tile is 204). A test stops itself when more than abort_error_rate of every answer fails for abort_after (the ramp's break point). Round 1 sets these from the first measurements' order (the 2026-12-11 probe: a cold tile 1.2 s, a cached one tens of ms); a round that changes them changes them here, and CI and every round read the same numbers."
+    "reason": "What a Korean visitor must get from the read paths, measured where the visitor stands (AWS Seoul, through the Seoul front door): a tile or a panel answer in 300 ms at p95 and a second at p99, a page in 1.5 s at p95 and 3 s at p99, at most 1% of answers outside each kind's expected statuses (a lane with no document for a PNU answers 404, which the panel shows as empty; an empty tile is 204). A test stops itself when more than abort_error_rate of every answer fails for abort_after (the ramp's break point). Round 1 sets these from the first measurements' order (the 2026-12-11 probe: a cold tile 1.2 s, a cached one tens of ms); a round that changes them changes them here, and CI and every round read the same numbers.",
+    "services_reason": "Round 2's kinds (script services.js; read-paths.js holds only its own): a listing page or a listing, a data API answer (a place lookup is a 303 or 301 to the place, and a place nobody had is a 404), 300 ms at p95 and a second at p99, as round 1's panels; a catalog table load 500 ms at p95, the round 2 memo's proposal. The run reads the stage where one first fails (report.steps_reason): that stage's service CPU, less the headroom, is the service's cpu_target_percent (aws-platform scaling)."
   },
   "report": {
     "caches": [
@@ -383,14 +457,204 @@
       "duration": "5m",
       "preAllocatedVUs": 30,
       "maxVUs": 120
+    },
+    "listing_steps": {
+      "round": 2,
+      "instances": 1,
+      "flow": "listing_read",
+      "budget_requests": 70000,
+      "executor": "ramping-arrival-rate",
+      "startRate": 5,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 100,
+      "maxVUs": 800,
+      "stages": [
+        {
+          "target": 5,
+          "duration": "10s"
+        },
+        {
+          "target": 5,
+          "duration": "60s"
+        },
+        {
+          "target": 10,
+          "duration": "10s"
+        },
+        {
+          "target": 10,
+          "duration": "60s"
+        },
+        {
+          "target": 20,
+          "duration": "10s"
+        },
+        {
+          "target": 20,
+          "duration": "60s"
+        },
+        {
+          "target": 40,
+          "duration": "10s"
+        },
+        {
+          "target": 40,
+          "duration": "60s"
+        },
+        {
+          "target": 80,
+          "duration": "10s"
+        },
+        {
+          "target": 80,
+          "duration": "60s"
+        },
+        {
+          "target": 160,
+          "duration": "10s"
+        },
+        {
+          "target": 160,
+          "duration": "60s"
+        }
+      ]
+    },
+    "data_steps": {
+      "round": 2,
+      "instances": 1,
+      "flow": "data_read",
+      "budget_requests": 90000,
+      "executor": "ramping-arrival-rate",
+      "startRate": 5,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 100,
+      "maxVUs": 800,
+      "stages": [
+        {
+          "target": 5,
+          "duration": "10s"
+        },
+        {
+          "target": 5,
+          "duration": "60s"
+        },
+        {
+          "target": 10,
+          "duration": "10s"
+        },
+        {
+          "target": 10,
+          "duration": "60s"
+        },
+        {
+          "target": 20,
+          "duration": "10s"
+        },
+        {
+          "target": 20,
+          "duration": "60s"
+        },
+        {
+          "target": 40,
+          "duration": "10s"
+        },
+        {
+          "target": 40,
+          "duration": "60s"
+        },
+        {
+          "target": 80,
+          "duration": "10s"
+        },
+        {
+          "target": 80,
+          "duration": "60s"
+        },
+        {
+          "target": 160,
+          "duration": "10s"
+        },
+        {
+          "target": 160,
+          "duration": "60s"
+        }
+      ]
+    },
+    "catalog_steps": {
+      "round": 2,
+      "instances": 1,
+      "flow": "catalog_read",
+      "budget_requests": 70000,
+      "executor": "ramping-arrival-rate",
+      "startRate": 5,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 100,
+      "maxVUs": 800,
+      "stages": [
+        {
+          "target": 5,
+          "duration": "10s"
+        },
+        {
+          "target": 5,
+          "duration": "60s"
+        },
+        {
+          "target": 10,
+          "duration": "10s"
+        },
+        {
+          "target": 10,
+          "duration": "60s"
+        },
+        {
+          "target": 20,
+          "duration": "10s"
+        },
+        {
+          "target": 20,
+          "duration": "60s"
+        },
+        {
+          "target": 40,
+          "duration": "10s"
+        },
+        {
+          "target": 40,
+          "duration": "60s"
+        },
+        {
+          "target": 80,
+          "duration": "10s"
+        },
+        {
+          "target": 80,
+          "duration": "60s"
+        },
+        {
+          "target": 160,
+          "duration": "10s"
+        },
+        {
+          "target": 160,
+          "duration": "60s"
+        }
+      ]
     }
   },
-  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold (root ADR-0651, W142b) is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes.",
+  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold (root ADR-0651, W142b) is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read.",
   "cost": {
     "cap_usd": 10,
     "request_budget": 1900000,
     "worst_case_usd_per_million_requests": 4.96,
     "aws_usd_estimate": 0.25,
     "reason": "The owner's cap for all of round 1 (2026-12-11): Cloudflare Workers and R2, the front door and the AWS tasks. request_budget is the most every scenario together may send. Its worst case assumes no free tier is left anywhere: per million requests, CloudFront's Korean HTTPS requests 1.20 USD and its transfer 3.00 (an answer of 25 KB on average at 0.120 USD a GB; the 2026-12-11 probe's dense parcel tile was 42 KB gzip, a cached answer leaves brotli smaller), Workers requests 0.30 and CPU 0.10 (5 ms each at 0.02 USD per million ms), R2 Class B reads 0.36 (every request a read): 4.96 USD. 1.9 million requests are then 9.42 USD, and the tasks (Fargate Spot ARM in Seoul, about 4 task-hours of 4 vCPU and 8 GB, and their public IPv4 addresses) about 0.25: under the cap with nothing free. With the free tiers this month still has (Workers Paid's 10 million requests, R2's 10 million Class B reads, CloudFront's always-free 10 million requests and 1 TB), the expected cost is the tasks alone. Computed, not measured; the report restates it from what was billed."
+  },
+  "cost_round_2": {
+    "cap_usd": 10,
+    "request_budget": 300000,
+    "worst_case_usd_per_million_requests": 1.5,
+    "aws_usd_estimate": 1.0,
+    "reason": "The owner's cap for round 2 (coordinator 2026-12-19: 2 to 4 USD expected, 10 the cap, one run after the data API is on, from 2026-12-28). request_budget is the most round 2's scenarios together may send. Its worst case with no free tier left, per million requests: the API edge Worker's requests 0.30 and CPU 0.10, and the APIs' answers leaving through the NAT, 5 KB on average, 5 GB at 0.059 USD a GB processed and 0.126 out: 1.33, written 1.5; the catalog's loads stay inside the VPC. The AWS part: the load task, one hour of 4 vCPU and 8 GB on demand, and the services' scale-out while a step holds them over their target, about 1 USD. 0.3 million requests are then 0.45 USD with 1 USD of AWS. Computed, not measured."
   }
 }

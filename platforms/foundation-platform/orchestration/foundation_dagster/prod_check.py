@@ -144,7 +144,9 @@ RUNS_QUERY = """query Runs($filter: RunsFilter, $limit: Int) {
 QUERY_WAIT_SECONDS = 600
 DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
 LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
-LOAD_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "read-paths.js"
+LOAD_SCRIPTS = PLATFORM_ROOT / "orchestration" / "load"
+# Round 1's script, the one a flow without its own (flows.<flow>.script) runs.
+LOAD_SCRIPT = LOAD_SCRIPTS / "read-paths.js"
 # The areas r2-list reads (contract checks.r2_list.areas, the first its default), as the naming contract spells them.
 R2_LIST_PREFIXES = tuple(
     json.loads((PLATFORM_ROOT / "config" / "naming.contract.json").read_text(encoding="utf-8"))["areas"][area]["prefix"]
@@ -1216,7 +1218,14 @@ def load_test(args, context):
     if start_at > now:
         context.sleep(start_at - now)
     own, sequence = segment(instance, instances)
+    flow = load["flows"][load["scenarios"][name]["flow"]]
+    script = LOAD_SCRIPTS / flow["script"] if "script" in flow else LOAD_SCRIPT
     tokens = load_tokens(platform, context)
+    environment = {"LOAD_TOKENS": json.dumps(tokens)}
+    if load["scenarios"][name]["flow"] == "catalog_read":
+        # The catalog flow reads as the check task's reader principal (catalog_token); the token goes to k6 alone.
+        uri, warehouse, token = catalog_token(context)
+        environment |= {"CATALOG_URI": uri, "CATALOG_WAREHOUSE": warehouse, "CATALOG_TOKEN": token}
     with tempfile.TemporaryDirectory() as directory:
         summary = pathlib.Path(directory) / "summary.json"
         # Every sample as k6 takes it (its csv output, gzipped by the file's name), so an instance stopped part way
@@ -1227,10 +1236,9 @@ def load_test(args, context):
         command = ["k6", "run", "--quiet", "--no-color", "--no-usage-report", "--execution-segment", own,
                    "--execution-segment-sequence", sequence, "--out", f"csv={stream}", "-e", f"SCENARIO={name}",
                    "-e", f"INSTANCES={instances}", "-e", f"SUMMARY_PATH={summary}"]
-        command += [str(LOAD_SCRIPT)]
+        command += [str(script)]
         code, output, busiest = context.run(command, {"K6_WEB_DASHBOARD": "true", "K6_WEB_DASHBOARD_HOST": "127.0.0.1",
-                                                      "K6_WEB_DASHBOARD_EXPORT": str(dashboard),
-                                                      "LOAD_TOKENS": json.dumps(tokens)})
+                                                      "K6_WEB_DASHBOARD_EXPORT": str(dashboard), **environment})
         files = [(path.name, path) for path in (summary, stream, dashboard) if path.is_file()]
         keys, upload_error = upload(files, run, instance, platform, context) if run else ([], None)
         if code not in K6_ENDED or not summary.is_file():
@@ -1242,6 +1250,7 @@ def load_test(args, context):
     yield {"instance": instance, "scenario": name, "segment": own, "k6_exit": code, "ended": K6_ENDED[code],
            "slo_held": result["slo_held"], "duration_ms": result["state"].get("testRunDurationMs"), "cpu_busiest": busiest,
            "stream_bytes": streamed, "uploaded": keys, "upload_error": upload_error, "load_tokens": sorted(tokens),
+           "stages": result.get("stages"),
            "k6_log": output.strip().splitlines()[-K6_LOG_LINES:]}
 
 

@@ -76,11 +76,15 @@ resource "aws_iam_role" "check" {
 # The check task's own catalog identity (root ADR-0648 decision 6): its reader principal's client and the catalog's
 # address. The key's policy lets this role decrypt that one client secret, through SSM only (infra/aws-lakekeeper
 # parameters.tf secret_readers), so no kms grant is here.
+locals {
+  check_catalog_client = concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)
+}
+
 data "aws_iam_policy_document" "check_catalog" {
   statement {
     sid       = "ReadItsCatalogClient"
     actions   = ["ssm:GetParameters"]
-    resources = concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)
+    resources = local.check_catalog_client
   }
 }
 
@@ -253,8 +257,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "load_results" {
   }
 }
 
-# The load task's role: it puts its run's files under the results prefix and reads the Workers' load-test tokens
-# (checks.load.load_tokens, W139b), nothing else.
+# The load task's role: it puts its run's files under the results prefix, reads the Workers' load-test tokens
+# (checks.load.load_tokens, W139b) and, for round 2's catalog flow, the checks' reader client (as check_catalog; the
+# key's policy lets it decrypt that one secret through SSM, infra/aws-lakekeeper parameters.tf), nothing else.
 resource "aws_iam_role" "load" {
   name                 = local.contract.checks.load.task_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -271,6 +276,11 @@ data "aws_iam_policy_document" "load" {
     sid       = "ReadTheWorkersLoadTokens"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [for name in values(local.load.load_tokens) : aws_secretsmanager_secret.source[name].arn]
+  }
+  statement {
+    sid       = "ReadTheChecksCatalogClient"
+    actions   = ["ssm:GetParameters"]
+    resources = local.check_catalog_client
   }
 }
 

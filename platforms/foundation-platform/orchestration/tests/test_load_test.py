@@ -20,7 +20,9 @@ ROOT = PLATFORM.parents[1]
 LOAD = json.loads((PLATFORM / "config" / "load-test.contract.json").read_text(encoding="utf-8"))
 CONNECTIONS = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
 DOORS = json.loads((PLATFORM / "config" / "cdn-front-door.contract.json").read_text(encoding="utf-8"))
+PLATFORM_CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 SCRIPT = (PLATFORM / "orchestration" / "load" / "read-paths.js").read_text(encoding="utf-8")
+SCRIPTS = {name: (PLATFORM / "orchestration" / "load" / name).read_text(encoding="utf-8") for name in ("read-paths.js", "services.js", "stages.js")}
 UNITS = {"s": 1, "m": 60, "h": 3600}
 
 
@@ -42,9 +44,18 @@ def planned_iterations(scenario):
     return total
 
 
+def setup_requests(flow):
+    """A setup's reads: round 1's seed probes and manifest, or a round 2 flow's own count."""
+    return LOAD["flows"][flow].get("setup_requests", LOAD["sampling"]["max_probes"] + 1)
+
+
 def planned_requests(scenario):
-    setup = scenario["instances"] * (LOAD["sampling"]["max_probes"] + 1)
+    setup = scenario["instances"] * setup_requests(scenario["flow"])
     return planned_iterations(scenario) * LOAD["flows"][scenario["flow"]]["mean_requests_per_iteration"] + setup
+
+
+def cost_of(round_number):
+    return LOAD["cost"] if round_number == 1 else LOAD[f"cost_round_{round_number}"]
 
 
 class ThePlanFitsTheCap(unittest.TestCase):
@@ -53,18 +64,24 @@ class ThePlanFitsTheCap(unittest.TestCase):
             self.assertLessEqual(planned_requests(scenario), scenario["budget_requests"], name)
             self.assertIn(scenario["flow"], LOAD["flows"], name)
             self.assertGreaterEqual(scenario["instances"], 1, name)
-        self.assertLessEqual(sum(scenario["budget_requests"] for scenario in LOAD["scenarios"].values()), LOAD["cost"]["request_budget"])
+        # Each round's scenarios within that round's request budget (round 1 the cost block, round 2 cost_round_2).
+        rounds = {scenario.get("round", 1) for scenario in LOAD["scenarios"].values()}
+        self.assertEqual(rounds, {1, 2})
+        for round_number in rounds:
+            budgets = sum(scenario["budget_requests"] for scenario in LOAD["scenarios"].values() if scenario.get("round", 1) == round_number)
+            self.assertLessEqual(budgets, cost_of(round_number)["request_budget"], round_number)
 
     def test_the_worst_case_with_no_free_tier_fits_the_cap(self):
-        cost = LOAD["cost"]
-        worst = cost["request_budget"] / 1_000_000 * cost["worst_case_usd_per_million_requests"] + cost["aws_usd_estimate"]
-        self.assertLessEqual(worst, cost["cap_usd"])
+        for round_number in (1, 2):
+            cost = cost_of(round_number)
+            worst = cost["request_budget"] / 1_000_000 * cost["worst_case_usd_per_million_requests"] + cost["aws_usd_estimate"]
+            self.assertLessEqual(worst, cost["cap_usd"], round_number)
 
     def test_each_instance_s_share_leaves_it_iterations(self):
         # The script's per-instance ceiling: (budget / instances - setup) / mean looks, which must cover its plan.
         for name, scenario in LOAD["scenarios"].items():
             bound = LOAD["flows"][scenario["flow"]]["mean_requests_per_iteration"]
-            ceiling = (scenario["budget_requests"] / scenario["instances"] - LOAD["sampling"]["max_probes"] - 1) // bound
+            ceiling = (scenario["budget_requests"] / scenario["instances"] - setup_requests(scenario["flow"])) // bound
             self.assertGreaterEqual(ceiling * scenario["instances"], planned_iterations(scenario) - scenario["instances"], name)
 
 
@@ -103,25 +120,49 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         for name in ("vector_tile_gateway", "parcel_by_pnu_gateway", "building_by_pnu_gateway"):
             self.assertIn(f"connections.{name}", SCRIPT, name)
 
+    def test_round_two_s_flows_count_their_own_bounds_and_ask_the_contracts_services(self):
+        listing, data, catalog = (LOAD["flows"][name] for name in ("listing_read", "data_read", "catalog_read"))
+        self.assertEqual(1 + listing["details_per_list"], listing["max_requests_per_iteration"])
+        self.assertEqual(4, data["max_requests_per_iteration"])
+        self.assertEqual(catalog["tables_per_look"], catalog["max_requests_per_iteration"])
+        self.assertEqual((listing["setup_requests"], data["setup_requests"], catalog["setup_requests"]),
+                         (0, 1 + data["setup_parents"], 2 + catalog["setup_namespaces"]))
+        for flow in (listing, data, catalog):
+            self.assertEqual(flow["script"], "services.js")
+            self.assertEqual(flow["max_requests_per_iteration"], flow["mean_requests_per_iteration"])
+            self.assertEqual(LOAD["slo"]["kinds"][flow["kind"]]["script"], "services.js")
+        # The listing and data APIs are the API edge's (its token skips the edge's count: checks.load.load_tokens).
+        for flow in (listing, data):
+            self.assertIn(flow["service"], PLATFORM_CONTRACT["api_edge"]["apis"])
+        self.assertIn("api_edge", PLATFORM_CONTRACT["checks"]["load"]["load_tokens"])
+        self.assertIn("platform.api_edge.hostname", SCRIPTS["services.js"])
+        # Each round 2 scenario's steps are shorter than target tracking's scale-out: three one-minute points over target.
+        for scenario in LOAD["scenarios"].values():
+            if scenario.get("round", 1) == 2:
+                self.assertTrue(all(seconds(stage["duration"]) <= 60 for stage in scenario["stages"]))
+
     def test_the_slo_names_each_kind_the_flows_ask(self):
-        self.assertEqual(set(LOAD["slo"]["kinds"]), {"tile", "panel", "page"})
+        self.assertEqual({kind for kind, slo in LOAD["slo"]["kinds"].items() if "script" not in slo}, {"tile", "panel", "page"})
+        self.assertEqual({flow["kind"] for flow in LOAD["flows"].values() if "kind" in flow},
+                         {kind for kind, slo in LOAD["slo"]["kinds"].items() if slo.get("script") == "services.js"})
         for kind, slo in LOAD["slo"]["kinds"].items():
             self.assertLess(slo["p95_ms"], slo["p99_ms"], kind)
         self.assertLess(LOAD["slo"]["error_rate"], LOAD["slo"]["abort_error_rate"])
 
 
 class TheScriptHoldsNoNumbers(unittest.TestCase):
-    def test_no_threshold_or_shape_is_written_in_the_script(self):
+    def test_no_threshold_or_shape_is_written_in_the_scripts(self):
         # A threshold expression with a literal (p(95)<300, rate<0.01) or a shape key with a value is the contract's.
-        self.assertNotRegex(SCRIPT, r"p\(\d+\)\s*<\s*\d")
-        self.assertNotRegex(SCRIPT, r"rate\s*<\s*0?\.\d")
-        self.assertNotRegex(SCRIPT, r"\b(rate|duration|stages|preAllocatedVUs|maxVUs|target)\s*:\s*[\d\"\[]")
-        self.assertNotRegex(SCRIPT, r"\b\d{19}\b", "a PNU is drawn at run time, never written")
-        for flow in LOAD["flows"].values():
-            for name in flow["steps"].values():
-                self.assertNotIn(json.dumps(name), SCRIPT, "a step's group name is the contract's")
-        for host in ("perfectory.io", "https://tiles", "https://catalog"):
-            self.assertNotIn(host, SCRIPT.split("export const options")[1], host)
+        for script, text in SCRIPTS.items():
+            self.assertNotRegex(text, r"p\(\d+\)\s*<\s*\d", script)
+            self.assertNotRegex(text, r"rate\s*<\s*0?\.\d", script)
+            self.assertNotRegex(text, r"\b(rate|duration|stages|preAllocatedVUs|maxVUs|target)\s*:\s*[\d\"\[]", script)
+            self.assertNotRegex(text, r"\b\d{19}\b", "a PNU is drawn at run time, never written")
+            for flow in LOAD["flows"].values():
+                for name in flow["steps"].values():
+                    self.assertNotIn(json.dumps(name), text, "a step's group name is the contract's")
+            for host in ("perfectory.io", "https://tiles", "https://catalog", "https://api"):
+                self.assertNotIn(host, text, (script, host))
 
 
 class K6IsThePinnedImage(unittest.TestCase):
