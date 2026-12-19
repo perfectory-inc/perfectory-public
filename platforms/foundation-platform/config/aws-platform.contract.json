@@ -1802,11 +1802,6 @@
           "max_hours": 1,
           "hourly_usd": 0.21,
           "reason": "The old Gongzzang's database (prod-gongzzang-api-db, PostgreSQL 18.3, 1,000 GB allocated, in its account's private network), which no part of this platform may reach: the coordinator copied its snapshot under a key of its own (snapshot_key, alias gongzzang-member-export; the default aws/rds key cannot be shared) and shared both with this account (2026-12-18). The lane's role may restore that one snapshot, use that one key, and change and delete only the instances it restores (infra/aws/collect.tf). max_hours bounds a restored instance's life when its run could not delete it: three hours is the restore's wait, the read and room. hourly_usd: what the restored instance costs an hour (gp3 at the snapshot's 1,000 GB about 0.18 and the micro instance about 0.025, Seoul on-demand), which a person's launch adds to its task's price to bound the run (prod_check.whole_run_seconds). The lane's job is started by a person alone (started_by hand): a condition would ask again after each failed run, each restoring a database."
-        },
-        "handoff": {
-          "to": "member_import",
-          "database": "gongzzang_db",
-          "reason": "Once the command has reported the copy (names and counts only), the run hands the copy's members' database to the member import task (contract member_import, restored_database.hand_off): its address in that task's source secret, the import's state machine started and followed, the secret emptied however it ends, all before the copy is deleted."
         }
       },
       "listing_version_silver_load": {
