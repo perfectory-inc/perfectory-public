@@ -13,8 +13,12 @@ BEGIN
 END
 $$;
 
+-- The view is made again below in the same transaction, and only the member service, which ships with this, reads it.
+-- squawk-ignore ban-drop-view
 DROP VIEW member.contact_current;
 
+-- The table holds no value in these columns (the check above), so the rewrite is of no row anyone waits on.
+-- squawk-ignore changing-column-type
 ALTER TABLE member.contact_version
     ALTER COLUMN name TYPE bytea USING NULL,
     ALTER COLUMN email TYPE bytea USING NULL,

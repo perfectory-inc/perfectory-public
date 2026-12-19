@@ -113,8 +113,10 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
     def test_a_lane_role_cannot_decrypt_another_lane_s_parameter(self) -> None:
         found = {}
         for directory in (LAKEKEEPER, STACK):
+            # A key's own policy is not an IAM grant: the parameters' key here, and each other key's (its own use).
+            key_policies = {key["policy"][2:-len(".json}")] for key in aws_stack.stack(directory)["resource"].get("aws_kms_key", {}).values()}
             for address, block in aws_stack.blocks(directory):
-                if not address.startswith("data.aws_iam_policy_document.") or address.endswith(".parameters_key"):
+                if not address.startswith("data.aws_iam_policy_document.") or address in key_policies:
                     continue
                 if "kms:Decrypt" not in json.dumps(block):
                     continue
