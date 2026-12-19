@@ -61,7 +61,7 @@ impl CliFixture {
         let summary_path = root.join("summary.json");
         fs::write(&summary_path, serde_json::to_vec_pretty(&summary)?)?;
         let rules_path = repo_root
-            .join("docs")
+            .join("contracts")
             .join("data-quality")
             .join("lakehouse-quality-rules.v1.example.json");
         Ok(Self {
