@@ -82,10 +82,11 @@ data "aws_iam_policy_document" "cloudflare" {
   # the slot's current version id (DescribeSecret), never a value. The ceiling's NoWorkloadData forbids that read
   # anyway, as for the identity tunnel secret above. infra/identity-edge mints the API edge's load token
   # (minted_by) as an OpenTofu secret version, write-only, which the provider finds by its version ids (6.72.0
-  # secret_version.go findSecretVersionForExistence), never by reading the value.
+  # secret_version.go findSecretVersionForExistence), never by reading the value; its data source reads the slot's
+  # resource policy too (GetResourcePolicy), which is why the 12-19 cloudflare-apply of identity-edge was refused.
   statement {
     sid       = "MintTheSlotsItSets"
-    actions   = ["secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds", "secretsmanager:PutSecretValue"]
+    actions   = ["secretsmanager:DescribeSecret", "secretsmanager:GetResourcePolicy", "secretsmanager:ListSecretVersionIds", "secretsmanager:PutSecretValue"]
     resources = local.minted_slots
   }
   # The console's Access signs staff in through the Zitadel (contract staff.access, W130c): infra/identity-edge reads

@@ -1435,8 +1435,8 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertTrue(all(action.startswith("secretsmanager:") and "*" not in action for action in secret["actions"]))
         # W135: the source slots the Workers deploy mints, made and put, never read back (the ceiling's NoWorkloadData).
         minted = statements["MintTheSlotsItSets"]
-        self.assertEqual(sorted(minted["actions"]), ["secretsmanager:DescribeSecret", "secretsmanager:ListSecretVersionIds",
-                                                  "secretsmanager:PutSecretValue"])
+        self.assertEqual(sorted(minted["actions"]), ["secretsmanager:DescribeSecret", "secretsmanager:GetResourcePolicy",
+                                                  "secretsmanager:ListSecretVersionIds", "secretsmanager:PutSecretValue"])
         self.assertEqual(minted["resources"], "${local.minted_slots}")
         # W130c: the one value it reads, the console's Access client, the very slot the ceiling excepts.
         access = statements["ReadTheAccessClient"]
