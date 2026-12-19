@@ -27,6 +27,7 @@ use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 mod consent;
+pub mod erasure;
 mod inbox;
 pub mod vault;
 
@@ -669,13 +670,18 @@ pub struct AppState {
     pub broker: VerifyRealEstateBroker,
     /// Seals and opens a contact's values.
     pub vault: Arc<dyn Vault>,
+    /// Records a member's leaving before the store forgets them.
+    pub ledger: Arc<dyn erasure::ErasureLedger>,
 }
 
 /// The routes.
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/v1/members/me", get(me).post(sign_up))
+        .route(
+            "/v1/members/me",
+            get(me).post(sign_up).delete(erasure::leave),
+        )
         .route("/v1/members/me/id", get(me_id))
         .route("/v1/members/me/brokerages", post(claim))
         .route("/v1/members/me/interests", get(inbox::interests))
@@ -948,6 +954,17 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                         "409": { "description": "이 로그인의 회원이 이미 있다." },
                         "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다)." }
                     }
+                },
+                "delete": {
+                    "operationId": "leave",
+                    "summary": "탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 매일 삭제 run 이 지운다.",
+                    "security": [{ "memberToken": [] }],
+                    "responses": {
+                        "202": { "description": "탈퇴를 받았다. 지우기는 다음 삭제 run 에서 끝난다." },
+                        "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
+                        "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
+                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 삭제 원장에 쓰지 못했다(그러면 탈퇴 판도 쌓지 않는다)." }
+                    }
                 }
             },
             "/v1/members/me/id": {
@@ -1054,6 +1071,9 @@ pub struct MemberApiSettings {
     /// The KMS HMAC key a phone is found by.
     #[arg(long = "lookup-key", env = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value_parser = non_blank)]
     pub lookup_key: String,
+    /// The erasure ledger's request prefix (`s3://<bucket>/<prefix>/`).
+    #[arg(long = "erasure-ledger", env = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value_parser = non_blank)]
+    pub erasure_ledger: String,
 }
 
 /// Serves until the process is stopped.
@@ -1097,6 +1117,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
                 vault::KmsVault::new(settings.contact_key.clone(), settings.lookup_key.clone())
                     .await,
             ),
+            ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
         }),
     )
     .await?;

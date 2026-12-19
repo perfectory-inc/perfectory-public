@@ -4,7 +4,8 @@
 //! finds them in, once. A member keeps and drops interests by adding versions, and reads, counts and marks the
 //! notifications a service sends them. A contact's values are stored sealed to their column and contact, and a
 //! phone beside its lookup value. A member consents to the current terms version only, and a recipient sees the
-//! contacts of those whose consent to it stands.
+//! contacts of those whose consent to it stands. A leaving is appended once, and the erasure deletes what the
+//! member left, restores a leaving a restore lost, and deletes nothing more the second time.
 
 use std::sync::Arc;
 
@@ -14,7 +15,7 @@ use catalog_domain::real_estate_broker::BrokerVerifyQuery;
 use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
-    publish_terms, schema, terms,
+    erasure, publish_terms, schema, terms,
     vault::{phone_digits, Vault},
     Claim, Consented, MemberKind, NewConsent, NewContact, NewMember, NewNotification, Notified,
     PersonalReadError, Queries,
@@ -516,6 +517,97 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 4);
         let read = audited.iter().find(|(action, _)| action == "customer.read").ok_or("no read")?;
         assert_eq!(read.1["member_ids"], serde_json::json!([consenting.to_string()]));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -> TestResult {
+    run_in_disposable_database("member_erasure", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES
+             ('member', session_user, true), ('erasure', session_user, false)",
+        )
+        .execute(&pool)
+        .await?;
+        let leaving = member(&pool, "sub-leaving", false).await?;
+        let staying = member(&pool, "sub-staying", false).await?;
+        let office = brokerage(&pool, ("99999", "erase-0001")).await?;
+        hold(&pool, office, leaving, 1, true).await?;
+        sqlx::query(
+            "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active)
+             VALUES ($1, 'parcel', '9999910100100010000', 1, true), ($2, 'parcel', '9999910100100010000', 1, true)",
+        )
+        .bind(leaving)
+        .bind(staying)
+        .execute(&pool)
+        .await?;
+        // One notification to the leaving member (read), and one to the staying member that the leaving one caused.
+        let (received, caused) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, actor_member_id)
+             VALUES ($1, $3, 'listing_approved', 'listing', 'l-1', NULL),
+                    ($2, $4, 'listing_bookmarked', 'listing', 'l-2', $3)",
+        )
+        .bind(received)
+        .bind(caused)
+        .bind(leaving)
+        .bind(staying)
+        .execute(&pool)
+        .await?;
+        sqlx::query("INSERT INTO member.notification_read (notification_id) VALUES ($1), ($2)")
+            .bind(received)
+            .bind(caused)
+            .execute(&pool)
+            .await?;
+
+        erasure::left(&pool, leaving).await?;
+        erasure::left(&pool, leaving).await?;
+        let versions: Vec<(i32, bool)> = sqlx::query_as(
+            "SELECT version, left_at IS NOT NULL FROM member.member_version WHERE member_id = $1 ORDER BY version",
+        )
+        .bind(leaving)
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(versions, [(1, false), (2, true)], "a second leaving appends nothing");
+
+        let unknown = Uuid::now_v7();
+        let lines = erasure::erase(&pool, &[leaving, unknown, leaving]).await?;
+        assert_eq!(
+            lines,
+            [
+                serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
+                    "notification_read": 2, "notification": 2, "interest_version": 1,
+                    "brokerage_membership_version": 1, "contact_version": 1 } }),
+                serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
+            ]
+        );
+        let left: i64 = sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM member.contact_version) + (SELECT count(*) FROM member.interest_version)",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(left, 2, "the staying member keeps their contact and interest");
+
+        // A restored store forgot the leaving: the run appends it again, and deletes nothing more the second time.
+        sqlx::query("DELETE FROM member.member_version WHERE member_id = $1 AND version = 2")
+            .bind(leaving)
+            .execute(&pool)
+            .await?;
+        let lines = erasure::erase(&pool, &[leaving]).await?;
+        assert_eq!(lines[0]["left_at_restored"], serde_json::json!(true));
+        assert!(lines[0]["deleted"]
+            .as_object()
+            .is_some_and(|deleted| deleted.values().all(|rows| rows == 0)));
+        let events: Vec<String> = sqlx::query_scalar(
+            "SELECT source || ' ' || action FROM audit.event WHERE object_id = $1 ORDER BY seq",
+        )
+        .bind(leaving.to_string())
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(events, ["member member.withdraw", "erasure member.leave"]);
         Ok(())
     })
     .await

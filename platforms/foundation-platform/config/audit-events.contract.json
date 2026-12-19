@@ -44,6 +44,7 @@
     { "action": "member.create", "source": "member" },
     { "action": "member.consent", "source": "member" },
     { "action": "customer.read", "source": "member" },
+    { "action": "member.withdraw", "source": "member" },
     { "action": "listing.create", "source": "listing" },
     { "action": "listing.edit", "source": "listing" },
     { "action": "listing.submit", "source": "listing" },
