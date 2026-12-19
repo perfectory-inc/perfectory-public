@@ -230,7 +230,8 @@ class TheConsoleSignIn(unittest.TestCase):
         main = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "main.tf").read_text(encoding="utf-8")
         self.assertNotIn("zitadel_instance_trusted_domain", main)
         proof = main.split('resource "terraform_data" "console_sign_in_proof"', 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("for_each         = zitadel_application_oidc.console", proof)
+        # Every web app's sign-in: the staff consoles' and the member apps'.
+        self.assertIn("for_each         = merge(zitadel_application_oidc.console, zitadel_application_oidc.member)", proof)
         self.assertIn("plantimestamp()", proof)
         self.assertIn('https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT', proof)
         self.assertIn("location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=", proof)
