@@ -196,6 +196,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
         .with_state(state)
+        // The edge keeps each body and asks again with its tag (foundation_http_validators).
+        .layer(axum::middleware::from_fn(
+            foundation_http_validators::validate,
+        ))
 }
 
 /// The `OpenAPI` document of the routes (`docs/openapi/data.v1.json`, root ADR-0655 decision 7).

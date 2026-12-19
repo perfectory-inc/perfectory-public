@@ -67,3 +67,53 @@ test("the service's own redirect reaches the caller, pointed at the edge (places
     assert.equal(response.headers.get("set-cookie"), null);
   }
 });
+
+test("a kept body is asked again with its tag: unchanged costs the service no body, a new publish is a new page", async () => {
+  const kept = new Map();
+  const store = {
+    match: async (url) => kept.get(url)?.clone(),
+    put: async (url, response) => void kept.set(url, response),
+  };
+  const pending = [];
+  const later = (promise) => pending.push(promise);
+  let page = { tag: '"v1"', body: '{"listings":[1]}' };
+  const seen = [];
+  const service = async (request) => {
+    seen.push(request.headers.get("if-none-match"));
+    if (request.headers.get("if-none-match") === page.tag) {
+      return new Response(null, { status: 304, headers: { etag: page.tag, "set-cookie": "CF_Authorization=x" } });
+    }
+    return new Response(page.body, { status: 200, headers: { etag: page.tag, "cache-control": "no-cache", "set-cookie": "CF_Authorization=x" } });
+  };
+  const get = (headers = {}) =>
+    answer(new Request("https://api.example.test/v1/listings?limit=5", { headers }), env(), service, store, later);
+
+  const first = await get();
+  await Promise.all(pending);
+  assert.equal(await first.text(), '{"listings":[1]}');
+  assert.equal(first.headers.get("set-cookie"), null);
+  assert.equal(kept.get("https://listing.example.test/v1/listings?limit=5").headers.get("cache-control"), "max-age=86400");
+
+  const second = await get();
+  assert.equal(seen.at(-1), '"v1"');
+  assert.equal(second.status, 200);
+  assert.equal(await second.text(), '{"listings":[1]}');
+  assert.equal(second.headers.get("cache-control"), "no-cache");
+
+  const held = await get({ "if-none-match": '"v1"' });
+  assert.equal(held.status, 304);
+
+  page = { tag: '"v2"', body: '{"listings":[1,2]}' };
+  const published = await get();
+  assert.equal(published.status, 200);
+  assert.equal(await published.text(), '{"listings":[1,2]}');
+});
+
+test("an error is never kept", async () => {
+  const kept = new Map();
+  const store = { match: async (url) => kept.get(url), put: async (url, response) => void kept.set(url, response) };
+  const failing = async () => new Response("down", { status: 503, headers: { "cache-control": "no-store" } });
+  const response = await answer(new Request("https://api.example.test/v1/listings"), env(), failing, store);
+  assert.equal(response.status, 503);
+  assert.equal(kept.size, 0);
+});

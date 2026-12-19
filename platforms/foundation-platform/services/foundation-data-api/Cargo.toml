@@ -28,6 +28,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
 
+foundation-http-validators = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
 
