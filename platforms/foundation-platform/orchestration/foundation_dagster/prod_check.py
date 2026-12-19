@@ -149,6 +149,8 @@ LOAD_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "read-paths.js"
 R2_LIST_PREFIXES = tuple(
     json.loads((PLATFORM_ROOT / "config" / "naming.contract.json").read_text(encoding="utf-8"))["areas"][area]["prefix"]
     for area in json.loads(CONTRACT.read_text(encoding="utf-8"))["checks"]["r2_list"]["areas"])
+# The other buckets r2-list reads whole (contract checks.r2_list.whole_buckets; temporary, gone with the bucket).
+R2_LIST_WHOLE_BUCKETS = tuple(json.loads(CONTRACT.read_text(encoding="utf-8"))["checks"]["r2_list"].get("whole_buckets", []))
 # The launcher's execution name, which names a load test's results prefix (checks.load.results).
 RUN_NAME = re.compile(r"^prod-check-[0-9]{1,20}$")
 # How far from now the launcher's start_at may be: its delay is minutes, and a clock this far off is not one to trust.
@@ -1074,30 +1076,39 @@ def lake_snapshot(args, context):
                "committed_at": moment(snapshot["timestamp-ms"]), "summary": snapshot.get("summary") or {}}
 
 
-def r2_reader(context):
-    """(bucket, an S3 client of R2 as the serving area's reader): the vendor's read-only alias for the checks."""
+def r2_reader(context, whole_bucket=None):
+    """(bucket, an S3 client of R2 as the listed areas' reader, or as `whole_bucket`'s): the vendor's read-only alias
+    for the checks."""
     platform = context.contract
     alias = platform["checks"]["r2_list"]["vend_alias"]
     answer = context.client("lambda").invoke(
         FunctionName=f"{platform['tags']['project']}-r2-vend", Qualifier=alias,
         Payload=json.dumps({"call": "credentials", "lane": alias, "run_id": f"prod-check-{int(context.now())}"}).encode())
     vended = json.loads(answer["Payload"].read())
-    reader = vended.get("reader") if isinstance(vended, dict) else None
+    if not isinstance(vended, dict):
+        vended = {}
+    reader = vended.get("reader") if whole_bucket is None else (vended.get("whole_buckets") or {}).get(whole_bucket)
     if not reader:
         raise Unfinished(f"the vendor gave no reader: {vended.get('refused') or vended.get('inert') or 'no answer'}")
-    return vended["bucket"], context.r2(vended["account_id"], reader)
+    return whole_bucket or vended["bucket"], context.r2(vended["account_id"], reader)
 
 
 def r2_list(args, context):
-    prefix = args.get("prefix", R2_LIST_PREFIXES[0])
-    if not (isinstance(prefix, str) and LITERAL.fullmatch(prefix) and prefix.startswith(R2_LIST_PREFIXES) and ".." not in prefix):
+    whole = args.get("bucket")
+    if whole is not None and whole not in R2_LIST_WHOLE_BUCKETS:
+        raise Refused(f"bucket is one of {', '.join(R2_LIST_WHOLE_BUCKETS) or 'none'}, or left out for the lakehouse")
+    prefix = args.get("prefix", "" if whole else R2_LIST_PREFIXES[0])
+    if not (isinstance(prefix, str) and (prefix == "" and whole or LITERAL.fullmatch(prefix)) and ".." not in prefix
+            and (whole or prefix.startswith(R2_LIST_PREFIXES))):
         raise Refused(f"prefix is a key prefix under one of {', '.join(R2_LIST_PREFIXES)}")
     depth = bounded(args, "depth", 1, 6, 2)
     limit = bounded(args, "limit", 1, 1000, 200)
-    bucket, s3 = r2_reader(context)
-    groups = {}
+    bucket, s3 = r2_reader(context, whole)
+    groups, moments = {}, []
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
         for item in page.get("Contents", []):
+            if item.get("LastModified") is not None:
+                moments = [min([item["LastModified"], *moments[:1]]), max([item["LastModified"], *moments[1:]])]
             rest = item["Key"][len(prefix):].split("/")
             group = prefix + "/".join(rest[:depth]) + ("/" if len(rest) > depth else "")
             count, size = groups.get(group, (0, 0))
@@ -1105,7 +1116,8 @@ def r2_list(args, context):
     for group, (count, size) in sorted(groups.items(), key=lambda entry: (-entry[1][1], entry[0]))[:limit]:
         yield {"prefix": group, "objects": count, "bytes": size}
     yield {"prefix": prefix, "total": True, "groups": len(groups), "objects": sum(count for count, _ in groups.values()),
-           "bytes": sum(size for _, size in groups.values())}
+           "bytes": sum(size for _, size in groups.values()),
+           "oldest": str(moments[0]) if moments else None, "newest": str(moments[1]) if moments else None}
 
 
 def segment(instance, instances):
@@ -1247,7 +1259,7 @@ CHECKS = {
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "asset-checks": (asset_checks, ("table", "check", "limit")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
-    "r2-list": (r2_list, ("prefix", "depth", "limit")),
+    "r2-list": (r2_list, ("prefix", "depth", "limit", "bucket")),
     "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run")),
 }
 

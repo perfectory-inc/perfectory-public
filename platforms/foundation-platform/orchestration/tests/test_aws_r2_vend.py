@@ -34,7 +34,8 @@ LANES = {"writes": {"write_prefixes": ["bronze/source=a__list/", "onbid/media/",
          "tiles": {"write_prefixes": ["collector-state/tiles/"], "read_prefixes": [],
                    "tile_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"]},
          "bake": {"write_prefixes": ["serving/parcels/example/"], "read_prefixes": [], "basin_reads": True},
-         "other_bake": {"write_prefixes": ["serving/parcels/other/"], "read_prefixes": [], "basin_reads": True}}
+         "other_bake": {"write_prefixes": ["serving/parcels/other/"], "read_prefixes": [], "basin_reads": True},
+         "whole": {"write_prefixes": [], "read_prefixes": ["serving/"], "whole_buckets": ["old-backups"]}}
 # What the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/probes/basin.py): synthetic ids.
 SERVED = {"bake": {"table": "gold.example_versions", "snapshot": "101",
                    "prefix": "__r2_data_catalog/w-1/n-1/t-1/",
@@ -175,6 +176,24 @@ class ATileLaneGetsItsUnitOnTheTileBucket(unittest.TestCase):
                                                       Cloudflare(), tile_bucket=TILE_BUCKET))
         with self.assertRaises(vend.Refused):
             ask("tiles")
+
+
+class AWholeBucketIsReadOnlyAndNamed(unittest.TestCase):
+    """The production checks' r2-list reads the old backup bucket whole (temporary): read-only there, on the buckets
+    its lane names alone."""
+
+    def test_a_read_only_credential_on_each_named_bucket_whole(self):
+        cloudflare = Cloudflare()
+        answer = ask("whole", cloudflare=cloudflare)
+        own, whole = cloudflare.minted()
+        self.assertEqual((own["bucket"], own["permission"]), (BUCKET, "object-read-only"))
+        self.assertEqual(whole, {"bucket": "old-backups", "parentAccessKeyId": "token-id", "permission": "object-read-only",
+                                 "ttlSeconds": 3600})
+        self.assertIsNone(answer["writer"])
+        self.assertEqual(answer["whole_buckets"]["old-backups"]["expiration"], answer["expiration"])
+
+    def test_no_other_lane_gets_one(self):
+        self.assertNotIn("whole_buckets", ask("reads_only"))
 
 
 class TheVendorRefuses(unittest.TestCase):

@@ -18,6 +18,7 @@ read-only check of production runs as the check task, which only the launcher st
   decrypt, and admits from the checks' security group.
 """
 
+import datetime
 import io
 import json
 import os
@@ -982,7 +983,8 @@ class R2ListCountsTheServingArea(unittest.TestCase):
         self.assertEqual(lines[:-1], [{"prefix": "serving/a/v1/", "objects": 2, "bytes": 15},
                                       {"prefix": "serving/a/v2/", "objects": 1, "bytes": 7},
                                       {"prefix": "serving/b/index.json", "objects": 1, "bytes": 1},
-                                      {"prefix": "serving/", "total": True, "groups": 3, "objects": 4, "bytes": 23}])
+                                      {"prefix": "serving/", "total": True, "groups": 3, "objects": 4, "bytes": 23,
+                                       "oldest": None, "newest": None}])
         self.assertEqual(lines[-1], {"check": "r2-list", "ok": True, "rows": 4})
         alias = CHECKS["r2_list"]["vend_alias"]
         (asked,) = vendor.asked
@@ -1016,7 +1018,8 @@ class R2ListCountsTheServingArea(unittest.TestCase):
 
     def test_the_alias_reads_its_areas_alone_and_only_the_check_role_invokes_it(self):
         lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
-        self.assertIn("(local.check_r2_list) = { write_prefixes = [] read_prefixes = local.check_r2_list_prefixes }", lanes)
+        self.assertIn("(local.check_r2_list) = { write_prefixes = [] read_prefixes = local.check_r2_list_prefixes "
+                      "whole_buckets = local.contract.checks.r2_list.whole_buckets }", lanes)
         self.assertIn("local.contract.checks.r2_list.vend_alias", aws_stack.references(aws_stack.body("local.check_r2_list")))
         self.assertIn("local.contract.checks.r2_list.areas", aws_stack.references(aws_stack.body("local.check_r2_list_prefixes")))
         # Serving first (the default), then what a Deep Archive copy would hold; never control/ or work/.
@@ -1027,6 +1030,39 @@ class R2ListCountsTheServingArea(unittest.TestCase):
         self.assertEqual(role["AskTheVendorForTheListedAreasReader"]["resources"], ["${aws_lambda_alias.check_r2_list.arn}"])
         callers = [path.name for path in STACK.glob("*.tf") if "aws_lambda_alias.check_r2_list.arn" in path.read_text(encoding="utf-8")]
         self.assertEqual(callers, ["check.tf"])
+
+
+class R2ListReadsTheOldBackupBucketWhole(unittest.TestCase):
+    """Temporary (coordinator 2026-12-19): the old host's Postgres backup bucket, read whole before its deletion, and
+    no other bucket; it goes with the bucket."""
+
+    WHOLE = "foundation-platform-postgres-recovery-prod"
+
+    def test_the_named_bucket_is_listed_whole_with_its_own_reader_and_its_dates(self):
+        early = datetime.datetime(2026, 1, 2, tzinfo=datetime.timezone.utc)
+        late = datetime.datetime(2026, 7, 3, tzinfo=datetime.timezone.utc)
+        other = {"access_key_id": "AKIDOTHER", "secret_access_key": "other-s3cr3t", "session_token": "other-t0ken"}
+        r2 = R2([{"Contents": [{"Key": "base/1", "Size": 4, "LastModified": late},
+                               {"Key": "wal/2", "Size": 6, "LastModified": early}]}])
+        code, lines = run(["r2-list", json.dumps({"bucket": self.WHOLE, "depth": 1})],
+                          clients={"lambda": Lambda({**VENDED, "whole_buckets": {self.WHOLE: other}})}, r2=r2)
+        self.assertEqual(code, 0)
+        self.assertEqual(r2.listed, {"Bucket": self.WHOLE, "Prefix": ""})
+        self.assertEqual(r2.opened, ("acct", other))
+        self.assertEqual(lines[-2], {"prefix": "", "total": True, "groups": 2, "objects": 2, "bytes": 10,
+                                     "oldest": str(early), "newest": str(late)})
+        self.assertNotIn("other-s3cr3t", json.dumps(lines))
+
+    def test_no_other_bucket_and_a_vendor_without_its_reader_fails(self):
+        self.assertEqual(prod_check.R2_LIST_WHOLE_BUCKETS, (self.WHOLE,))
+        naming = json.loads((PLATFORM / "config" / "naming.contract.json").read_text(encoding="utf-8"))
+        self.assertIn(self.WHOLE, naming["buckets"])
+        self.assertIn("버킷 삭제 때 같이 제거", CHECKS["r2_list"]["whole_buckets_reason"])
+        for bucket in ("foundation-platform-lakehouse-prod", "lake", ""):
+            code, _ = run(["r2-list", json.dumps({"bucket": bucket})], clients={"lambda": Lambda(VENDED)}, r2=R2([]))
+            self.assertEqual(code, prod_check.REFUSED, bucket)
+        code, lines = run(["r2-list", json.dumps({"bucket": self.WHOLE})], clients={"lambda": Lambda(VENDED)}, r2=R2([]))
+        self.assertEqual(code, prod_check.FAILED)
 
 
 class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):

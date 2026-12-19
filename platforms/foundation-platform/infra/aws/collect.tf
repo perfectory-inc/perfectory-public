@@ -45,6 +45,7 @@ locals {
     (local.check_r2_list) = {
       write_prefixes = []
       read_prefixes  = local.check_r2_list_prefixes
+      whole_buckets  = local.contract.checks.r2_list.whole_buckets
     }
   })
   # A lane's work/<source>/ prefixes (contract collect.work_store): the ones it writes and the ones it only reads, in the
