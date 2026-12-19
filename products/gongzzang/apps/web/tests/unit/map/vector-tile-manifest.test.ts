@@ -8,6 +8,7 @@ import {
   resolveVectorTileRuntimeEnv,
   resolveVectorTileRuntimeManifestUrl,
 } from "@/lib/map/vector-tile-manifest";
+import platformHosts from "@/lib/platform-hosts.json";
 
 describe("foundation-platform vector tile runtime manifest consumer", () => {
   it("returns CSP origins for the Catalog and an environment's tile host", () => {
@@ -34,6 +35,15 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
     } finally {
       process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL = previous;
     }
+  });
+
+  it("reads the tile gateway's runtime manifest when no platform base is set", () => {
+    expect(resolveVectorTileRuntimeManifestUrl({})).toBe(
+      platformHosts.vector_tile_runtime_manifest,
+    );
+    expect(resolveVectorTileAllowedOrigins({})).toEqual([
+      new URL(platformHosts.vector_tile_runtime_manifest).origin,
+    ]);
   });
 
   it("dispatches the strict v2 runtime manifest without object-key substitution", () => {

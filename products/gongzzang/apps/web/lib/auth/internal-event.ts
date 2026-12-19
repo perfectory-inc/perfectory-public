@@ -17,7 +17,7 @@ export async function emitAuthEvent(
   payload: Record<string, unknown>,
 ): Promise<void> {
   try {
-    const res = await fetch(`${env.NEXT_PUBLIC_API_BASE_URL}/internal/auth/event`, {
+    const res = await fetch(`${env.GONGZZANG_API_URL}/internal/auth/event`, {
       method: "POST",
       headers: {
         "content-type": "application/json",

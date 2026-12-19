@@ -9,6 +9,7 @@
 // 같이.
 
 export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") await import("./lib/env");
   // The read-only preview (lib/preview.ts) has no collector. The flag is spelled out, not called, so
   // the bundler folds it and drops the SDK (gRPC included) to fit the free Worker size.
   if (

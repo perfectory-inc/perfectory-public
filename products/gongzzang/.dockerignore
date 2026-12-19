@@ -1,0 +1,12 @@
+# The web image's build context (apps/web/Dockerfile): the sources and the generated files, never what a build or an
+# install left behind.
+**/node_modules
+**/.next
+**/.turbo
+**/.open-next
+**/coverage
+**/test-results
+**/playwright-report
+target
+**/.env
+**/.env.local

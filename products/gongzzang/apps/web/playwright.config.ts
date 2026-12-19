@@ -30,9 +30,8 @@ export default defineConfig({
     reuseExistingServer: runtime.reuseExistingServer,
     timeout: 120000,
     env: {
-      NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080",
-      NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID:
-        process.env.NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID ?? "ci-e2e-naver-client",
+      GONGZZANG_API_URL: process.env.GONGZZANG_API_URL ?? "http://localhost:8080",
+      NAVER_MAPS_CLIENT_ID: process.env.NAVER_MAPS_CLIENT_ID ?? "ci-e2e-naver-client",
       NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL:
         process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL ?? "http://localhost:18082",
       ZITADEL_ISSUER: process.env.ZITADEL_ISSUER ?? "http://localhost:8443",

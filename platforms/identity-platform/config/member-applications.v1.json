@@ -1,0 +1,18 @@
+{
+  "schema_version": "identity-platform.member_applications.v1",
+  "description": "The OIDC web applications members (not staff) sign in through, each a public client with PKCE in the platform project: no client secret, roles asserted into the ID and access tokens. Each product reads its role keys from `urn:zitadel:iam:org:project:roles`; a role is granted per user (staff in Zitadel, a broker by its membership). The list lives here and only here.",
+  "roles": [
+    { "key": "Admin", "display": "Gongzzang admin" },
+    { "key": "Operator", "display": "Gongzzang operator" },
+    { "key": "Broker", "display": "Licensed real estate broker" }
+  ],
+  "applications": [
+    {
+      "name": "gongzzang",
+      "display": "Gongzzang web",
+      "redirect_uris": ["https://next.gongzzang.app/api/auth/callback", "https://gongzzang.app/api/auth/callback"],
+      "post_logout_redirect_uris": ["https://next.gongzzang.app/", "https://gongzzang.app/"],
+      "redirect_reason": "next.gongzzang.app is the check address until launch; gongzzang.app is the launch address, listed now so the switch is one address in the web's settings and no change here."
+    }
+  ]
+}

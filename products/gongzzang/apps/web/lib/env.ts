@@ -115,10 +115,12 @@ const requiredZitadelIdentifier = z
     message: "must be configured explicitly in production",
   });
 
-const publicApiBaseUrl = isProduction
-  ? requiredProductionPublicUrl
-  : requiredUrl.default("http://localhost:8080");
-const foundationPlatformBaseUrl = isProduction ? requiredProductionPublicUrl : optionalUrl;
+// The Gongzzang API, which only the server calls (the browser goes through /api/proxy): in the same task, so a
+// loopback http URL is right in production too.
+const gongzzangApiUrl = isProduction ? requiredUrl : requiredUrl.default("http://localhost:8080");
+// The preview serves the runtime manifest at its own origin; without one, the map reads the tile gateway's
+// (lib/map/vector-tile-manifest.ts).
+const foundationPlatformBaseUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
 const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
 // The R2 edge that serves pre-baked parcel-by-PNU JSON (root ADR-0096). Parcel detail reads
 // this directly, no server hop: the browser fetches the baked object through the thin
@@ -132,8 +134,6 @@ const platformServingUrl = (gateway: keyof typeof platformHosts.public) =>
 const parcelEdgeBaseUrl = platformServingUrl("parcel_by_pnu_gateway");
 
 const PublicEnvSchema = z.object({
-  NEXT_PUBLIC_API_BASE_URL: publicApiBaseUrl,
-  NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID: requiredPublicClientId,
   NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: foundationPlatformBaseUrl,
   NEXT_PUBLIC_TILES_MANIFEST_URL: tilesManifestUrl,
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: parcelEdgeBaseUrl,
@@ -153,6 +153,10 @@ const PublicEnvSchema = z.object({
  * Server-only schema. These values must never be read from browser code.
  */
 const ServerEnvSchema = PublicEnvSchema.extend({
+  GONGZZANG_API_URL: gongzzangApiUrl,
+  // Public (every page's map script carries it), but read at run time so one image serves every environment; the
+  // root layout renders per request.
+  NAVER_MAPS_CLIENT_ID: requiredPublicClientId,
   ZITADEL_ISSUER: isProduction ? requiredProductionPublicUrl : requiredUrl,
   ZITADEL_CLIENT_ID: requiredZitadelIdentifier,
   ZITADEL_AUDIENCE: requiredZitadelIdentifier,
@@ -171,8 +175,6 @@ const isServer = typeof window === "undefined";
 const Schema = isServer ? ServerEnvSchema : PublicEnvSchema;
 
 const parsed = Schema.safeParse({
-  NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
-  NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID: process.env.NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID,
   NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL,
   NEXT_PUBLIC_TILES_MANIFEST_URL: process.env.NEXT_PUBLIC_TILES_MANIFEST_URL,
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: process.env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL,
@@ -181,6 +183,8 @@ const parsed = Schema.safeParse({
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,
   NEXT_PUBLIC_RUM_SAMPLE_RATE: process.env.NEXT_PUBLIC_RUM_SAMPLE_RATE,
+  GONGZZANG_API_URL: process.env.GONGZZANG_API_URL,
+  NAVER_MAPS_CLIENT_ID: process.env.NAVER_MAPS_CLIENT_ID,
   ZITADEL_ISSUER: process.env.ZITADEL_ISSUER,
   ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID,
   ZITADEL_AUDIENCE: process.env.ZITADEL_AUDIENCE,

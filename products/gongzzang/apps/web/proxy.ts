@@ -243,8 +243,8 @@ function buildCspHeader(hostname: string, nonce: string): string {
   // the same list (lib/browser-data-origins.ts).
   const tileConnectSrc = ` ${connectSrcDataOrigins().filter(Boolean).join(" ")}`;
   const connectSrc = allowLocalHttpMapRuntime
-    ? `'self' ${env.NEXT_PUBLIC_API_BASE_URL} ${env.ZITADEL_ISSUER} http: https:${tileConnectSrc}`
-    : `'self' ${env.NEXT_PUBLIC_API_BASE_URL} ${env.ZITADEL_ISSUER} https://*.map.naver.com https://*.map.naver.net https://*.naver.com https://*.navercorp.com https://*.pstatic.net${tileConnectSrc}`;
+    ? `'self' ${env.ZITADEL_ISSUER} http: https:${tileConnectSrc}`
+    : `'self' ${env.ZITADEL_ISSUER} https://*.map.naver.com https://*.map.naver.net https://*.naver.com https://*.navercorp.com https://*.pstatic.net${tileConnectSrc}`;
 
   // Naver Maps gl 이 WebGL + eval 사용 → 'unsafe-eval' 필수.
   // 'unsafe-inline' 은 두지 않는다: nonce 가 있으면 CSP2+ 브라우저는 어차피 무시하고, nonce 없는 인라인 스크립트는 막혀야 한다.

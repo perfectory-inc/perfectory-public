@@ -172,6 +172,13 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         console = self.module.dockerfile_inputs("../../consoles/dawneer/Dockerfile", "../../consoles/dawneer")
         self.assertIn("consoles/dawneer/Dockerfile", console)
         self.assertTrue(all(".." not in path.split("/") for path in console), console)
+        # Gongzzang's API builds from the repository root: its inputs are repository paths, the root's ignore file too.
+        _, dockerfile, context, _ = self.module.GONGZZANG_BUILDS["gongzzang-api"]
+        api = self.module.dockerfile_inputs(dockerfile, context)
+        self.assertIn("platforms/foundation-platform/config/land-categories.contract.json", api)
+        self.assertIn(".dockerignore", api)
+        self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(f"{TREE}/{dockerfile}"))) for path in api))
+        self.assertTrue(all(part not in ("..", ".") for path in api for part in path.split("/")), api)
 
     """--base: an image whose inputs nothing touched since the newest release on the base's line is that release's;
     on a pull request the publisher and the runtime were 762 of the first check run's 893 seconds."""

@@ -19,7 +19,7 @@ ref=${1:-origin/main}
 max_gzip_kib=3072 # the free plan's compressed Worker size limit
 
 if [[ -z "${NAVER_MAPS_CLIENT_ID:-}" && -f "$repo/products/gongzzang/apps/web/.env.local" ]]; then
-  NAVER_MAPS_CLIENT_ID=$(sed -n 's/^NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID=//p' "$repo/products/gongzzang/apps/web/.env.local" | tr -d '\r')
+  NAVER_MAPS_CLIENT_ID=$(sed -n 's/^NAVER_MAPS_CLIENT_ID=//p' "$repo/products/gongzzang/apps/web/.env.local" | tr -d '\r')
 fi
 : "${NAVER_MAPS_CLIENT_ID:?set NAVER_MAPS_CLIENT_ID (the Naver Maps client id; public, shipped to browsers)}"
 
@@ -57,8 +57,8 @@ session_secret=$(random)
 internal_auth_secret=$(random)
 vars=(
   "NEXT_PUBLIC_GONGZZANG_READ_ONLY_PREVIEW=1"
-  "NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID=${NAVER_MAPS_CLIENT_ID}"
-  "NEXT_PUBLIC_API_BASE_URL=https://api.gongzzang-preview.invalid"
+  "NAVER_MAPS_CLIENT_ID=${NAVER_MAPS_CLIENT_ID}"
+  "GONGZZANG_API_URL=https://api.gongzzang-preview.invalid"
   "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL=${origin}"
   "NEXT_PUBLIC_PARCEL_EDGE_BASE_URL=${origin}/edge/parcels"
   "NEXT_PUBLIC_BUILDING_EDGE_BASE_URL=${origin}/edge/buildings"

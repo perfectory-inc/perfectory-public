@@ -63,7 +63,7 @@ export const api = ky.create({
  */
 export function createServerApi(authHeader?: string) {
   return ky.create({
-    prefix: env.NEXT_PUBLIC_API_BASE_URL,
+    prefix: env.GONGZZANG_API_URL,
     timeout: 10000,
     headers: authHeader ? { Authorization: authHeader } : {},
   });

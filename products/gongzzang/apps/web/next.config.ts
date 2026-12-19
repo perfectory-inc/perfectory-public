@@ -18,6 +18,8 @@ const productionHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The AWS image runs Next's own server from the traced output (apps/web/Dockerfile).
+  output: "standalone",
   // Naver Maps gl 이 React Strict Mode 의 이중 마운트와 호환 안 됨 (지도 이중 렌더링).
   reactStrictMode: false,
   transpilePackages: ["@gongzzang/api-types", "@gongzzang/ui"],

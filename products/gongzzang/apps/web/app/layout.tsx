@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "./globals.css";
@@ -22,6 +23,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Per request: the map client id is a run-time setting, never one a build bakes into a page.
+  await connection();
   const locale = await getLocale();
   const messages = await getMessages();
 
@@ -40,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* eslint-disable-next-line @next/next/no-sync-scripts */}
         <script
           type="text/javascript"
-          src={`https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=${env.NEXT_PUBLIC_NAVER_MAPS_CLIENT_ID}&submodules=gl,clustering`}
+          src={`https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=${env.NAVER_MAPS_CLIENT_ID}&submodules=gl,clustering`}
         />
       </head>
       <body>

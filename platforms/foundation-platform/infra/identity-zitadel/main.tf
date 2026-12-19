@@ -91,6 +91,11 @@ variable "console_applications" {
   type        = string
 }
 
+variable "member_applications" {
+  description = "platforms/identity-platform/config/member-applications.v1.json, as read."
+  type        = string
+}
+
 variable "login_policy" {
   description = "platforms/identity-platform/config/staff-login-policy.v1.json, as read."
   type        = string
@@ -140,6 +145,8 @@ provider "zitadel" {
 locals {
   # Only the consoles served at an https origin: a loopback one (dev_mode) is a data host's SSH-tunnel console.
   consoles   = { for app in jsondecode(var.console_applications).applications : app.name => app if !app.dev_mode }
+  members    = { for app in jsondecode(var.member_applications).applications : app.name => app }
+  roles      = { for role in jsondecode(var.member_applications).roles : role.key => role }
   login      = jsondecode(var.login_policy)
   principals = { for principal in jsondecode(var.principal_policy).principals : principal.service_slug => principal }
 }
@@ -181,9 +188,20 @@ locals {
   owner_found = "the owner's user name matches ${length(data.zitadel_human_users.owner.user_ids)} users bare and ${length(data.zitadel_human_users.owner_at_domain.user_ids)} at the org's primary domain, not exactly one"
 }
 
+# Role assertion puts a member's granted roles into the tokens (`urn:zitadel:iam:org:project:roles`) without the client
+# asking for a role scope; the check stays off, so a member with no role still signs in.
 resource "zitadel_project" "platform" {
-  org_id = local.org_id
-  name   = var.project_name
+  org_id                 = local.org_id
+  name                   = var.project_name
+  project_role_assertion = true
+}
+
+resource "zitadel_project_role" "member" {
+  for_each     = local.roles
+  org_id       = local.org_id
+  project_id   = zitadel_project.platform.id
+  role_key     = each.key
+  display_name = each.value.display
 }
 
 resource "zitadel_action" "principal_kind" {
@@ -224,17 +242,38 @@ resource "zitadel_application_oidc" "console" {
   dev_mode                  = false
 }
 
+# A member app is a public client: the browser's code flow with PKCE, no secret. Roles and the user's profile ride in the
+# ID token, which the web reads its session from, and the roles in the access token, which the product API checks.
+resource "zitadel_application_oidc" "member" {
+  for_each                    = local.members
+  org_id                      = local.org_id
+  project_id                  = zitadel_project.platform.id
+  name                        = each.key
+  redirect_uris               = each.value.redirect_uris
+  post_logout_redirect_uris   = each.value.post_logout_redirect_uris
+  response_types              = ["OIDC_RESPONSE_TYPE_CODE"]
+  grant_types                 = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"]
+  app_type                    = "OIDC_APP_TYPE_WEB"
+  auth_method_type            = "OIDC_AUTH_METHOD_TYPE_NONE"
+  access_token_type           = "OIDC_TOKEN_TYPE_JWT"
+  access_token_role_assertion = true
+  id_token_role_assertion     = true
+  id_token_userinfo_assertion = true
+  dev_mode                    = false
+}
+
 # The console's sign-in, walked without credentials each time the configuration runs (2026-12-11: a sign-in through the
 # console's old relay died after the authorize step, because Login V2's page was never relayed, while every check
 # stopped before it): the console app's authorize at the public issuer, as Dawneer's browser opens it, must be
 # redirected into the issuer's own login (Login V2, an authRequest) and that page must answer 2xx. Anything else fails
-# the configuration, and so the apply.
+# the configuration, and so the apply. Each member app's is walked the same way; a public client must send a PKCE
+# challenge, so every walk sends RFC 7636's example one (the walk stops at the login page and redeems no code).
 resource "terraform_data" "console_sign_in_proof" {
-  for_each         = zitadel_application_oidc.console
+  for_each         = merge(zitadel_application_oidc.console, zitadel_application_oidc.member)
   triggers_replace = [each.value.client_id, plantimestamp()]
   provisioner "local-exec" {
     interpreter = ["/bin/sh", "-c"]
-    command     = "out=$(wget -S -O /dev/null \"https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT\" 2>&1) || { printf '%s\\n' \"$out\" | grep -i -e 'HTTP/' -e 'location:' -e 'error'; exit 1; }; first=$(printf '%s\\n' \"$out\" | grep -i -m1 'location:'); printf '%s\\n' \"$first\" | grep -q -i -E \"location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=\" && echo \"identity config: the console's sign-in reaches the issuer's login page ($first)\""
+    command     = "out=$(wget -S -O /dev/null \"https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256\" 2>&1) || { printf '%s\\n' \"$out\" | grep -i -e 'HTTP/' -e 'location:' -e 'error'; exit 1; }; first=$(printf '%s\\n' \"$out\" | grep -i -m1 'location:'); printf '%s\\n' \"$first\" | grep -q -i -E \"location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=\" && echo \"identity config: the console's sign-in reaches the issuer's login page ($first)\""
     environment = {
       ISSUER   = var.issuer_host
       CLIENT   = each.value.client_id
@@ -349,6 +388,8 @@ output "results" {
     # secret's key by its top-level name only (valueFrom json-key), as the staff plane's console does (infra/aws staff.tf).
     { for name, app in zitadel_application_oidc.console : "${name}_client_id" => app.client_id },
     { for name, app in zitadel_application_oidc.console : "${name}_client_secret" => app.client_secret },
+    # A member app's client, likewise: an id only, a public client has no secret.
+    { for name, app in zitadel_application_oidc.member : "${name}_client_id" => app.client_id },
   )
 }
 

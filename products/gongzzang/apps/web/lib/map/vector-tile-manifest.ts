@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { components } from "@/lib/api/foundation-catalog.generated";
+import platformHosts from "@/lib/platform-hosts.json";
 
 type Contract = components["schemas"];
 type SameKeys<A, B> = [Exclude<keyof A, keyof B> | Exclude<keyof B, keyof A>] extends [never]
@@ -274,6 +275,10 @@ export function resolveVectorTileRuntimeEnv(): EnvLike {
   };
 }
 
+// The runtime manifest the tile gateway serves, which the map reads when no platform base names another (the preview
+// serves a copy at its own origin).
+const TILE_GATEWAY_RUNTIME_MANIFEST = platformHosts.vector_tile_runtime_manifest;
+
 export function resolveVectorTileAllowedOrigins(
   env: EnvLike = resolveVectorTileRuntimeEnv(),
 ): string[] {
@@ -281,7 +286,7 @@ export function resolveVectorTileAllowedOrigins(
   // where its tiles are only at run time, and connect-src is fixed before it (root ADR-0225).
   const urls = [
     nonempty(env.NEXT_PUBLIC_TILES_MANIFEST_URL),
-    nonempty(env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL),
+    resolveVectorTileRuntimeManifestUrl(env),
   ];
   const origins = new Set<string>();
   for (const url of urls) {
@@ -298,9 +303,9 @@ export function resolveVectorTileAllowedOrigins(
 /** Resolves the v2 Catalog runtime endpoint, the one manifest the map reads (root ADR-0225). */
 export function resolveVectorTileRuntimeManifestUrl(
   env: EnvLike = resolveVectorTileRuntimeEnv(),
-): string | undefined {
+): string {
   const foundationPlatformBase = nonempty(env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL);
-  if (!foundationPlatformBase) return undefined;
+  if (!foundationPlatformBase) return TILE_GATEWAY_RUNTIME_MANIFEST;
   const base = foundationPlatformBase.endsWith("/")
     ? foundationPlatformBase.slice(0, -1)
     : foundationPlatformBase;
@@ -314,11 +319,6 @@ export async function fetchVectorTileRuntimeManifest(
   options: { etag?: string; previous?: VectorTileRuntimeManifest; signal?: AbortSignal } = {},
 ): Promise<VectorTileRuntimeFetchResult> {
   const manifestUrl = resolveVectorTileRuntimeManifestUrl(env);
-  if (!manifestUrl) {
-    throw new Error(
-      "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL is required for the v2 vector manifest",
-    );
-  }
   const headers: Record<string, string> = { accept: "application/json" };
   if (options.etag) headers["if-none-match"] = options.etag;
   const response = await fetcher(manifestUrl, {

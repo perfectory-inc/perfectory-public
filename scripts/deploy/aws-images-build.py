@@ -136,7 +136,18 @@ IDENTITY_SERVICE = "identity-api"
 SERVICE_IMAGES = {
     "console": ("/usr/local/bin/dawneer-server", "--zitadel-issuer-url"),
     "identity": ("/usr/local/bin/identity-database-migrator", "<IDENTITY_MIGRATOR_DATABASE_URL>"),
+    "gongzzang-api": ("/usr/local/bin/gongzzang-api", "DATABASE_URL"),
+    # The web's instrumentation hook validates its settings at start (apps/web/lib/env.ts).
+    "gongzzang-web": ("/usr/local/bin/gongzzang-web", "Invalid environment variables"),
 }
+# The Gongzzang images (the platform account runs Gongzzang), relative to the platform tree: the API's context is the
+# repository root, because shared-kernel compiles in a platform contract.
+GONGZZANG_BUILDS = {
+    "gongzzang-api": ("gongzzang-api", "../../products/gongzzang/services/gongzzang-api/Dockerfile", "../..", {}),
+    "gongzzang-web": ("gongzzang-web", "../../products/gongzzang/apps/web/Dockerfile", "../../products/gongzzang", {}),
+}
+# A service image's start check ends here: one that serves instead of refusing must not hold the job until its timeout.
+START_TIMEOUT_SECONDS = 120
 # The contract's platform key for TARGET, as the publisher names its own (`<os>-<arch>` of the Rust target).
 TARGET_KEY = "linux-aarch64"
 # Every image check runs with no network and a host name that resolves: with --network none a container's own name
@@ -187,7 +198,7 @@ def dockerfile_inputs(dockerfile: str, context: str) -> list[str]:
     context's .dockerignore and BUILD_DEFINITIONS."""
     tree = PLATFORM_TREE.relative_to(ROOT).as_posix()
     base = posixpath.normpath(f"{tree}/{context}")
-    inputs = [posixpath.normpath(f"{tree}/{dockerfile}"), f"{base}/.dockerignore", *BUILD_DEFINITIONS]
+    inputs = [posixpath.normpath(f"{tree}/{dockerfile}"), posixpath.normpath(f"{base}/.dockerignore"), *BUILD_DEFINITIONS]
     text = (PLATFORM_TREE / dockerfile).read_text(encoding="utf-8").replace("\\\n", " ")
     for line in text.splitlines():
         words = line.split()
@@ -230,7 +241,8 @@ def identity_build() -> tuple[str, str, str, dict]:
 
 def service_builds(builds: list) -> dict[str, tuple]:
     """The record name of each service image -> its (name, dockerfile, context, build arguments)."""
-    return {"console": next(entry for entry in builds if entry[0] == CONSOLE_IMAGE), "identity": identity_build()}
+    return {"console": next(entry for entry in builds if entry[0] == CONSOLE_IMAGE), "identity": identity_build(),
+            **GONGZZANG_BUILDS}
 
 
 def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None) -> dict[str, list[str]]:
@@ -688,8 +700,13 @@ def service_starts(name: str, archive: Path, config: str) -> None:
     match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded {name} image is not {config}: {loaded.strip()}")
-    result = subprocess.run(["docker", "run", "--rm", *OFFLINE, "--entrypoint", entrypoint, config], cwd=PLATFORM_TREE,
-                            text=True, capture_output=True, check=False)
+    try:
+        result = subprocess.run(["docker", "run", "--rm", *OFFLINE, "--entrypoint", entrypoint, config],
+                                cwd=PLATFORM_TREE, text=True, capture_output=True, check=False,
+                                timeout=START_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"FAIL aws-images: the {name} image's {entrypoint} still ran after {START_TIMEOUT_SECONDS}s "
+                         "with no settings: it must refuse by the setting it lacks") from None
     if result.returncode == 0 or expected not in result.stderr + result.stdout:
         raise SystemExit(f"FAIL aws-images: the {name} image's {entrypoint} did not start as expected "
                          f"(exit {result.returncode}): {redact(result.stderr + result.stdout).strip()[-400:]}")

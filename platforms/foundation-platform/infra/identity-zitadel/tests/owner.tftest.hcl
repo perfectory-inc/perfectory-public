@@ -24,6 +24,7 @@ variables {
   project_name          = "platform"
   owner_username        = "owner"
   console_applications  = file("../../../identity-platform/config/staff-console-applications.v1.json")
+  member_applications   = file("../../../identity-platform/config/member-applications.v1.json")
   login_policy          = file("../../../identity-platform/config/staff-login-policy.v1.json")
   principal_policy      = file("../../../identity-platform/config/workload-principal-policy.v1.json")
   principal_kind_action = file("../../../identity-platform/infra/zitadel/actions/principal-kind.js")

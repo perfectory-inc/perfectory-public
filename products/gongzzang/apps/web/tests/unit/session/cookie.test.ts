@@ -5,7 +5,7 @@ describe("__Host- sid cookie helpers (production)", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.gongzzang.test");
+    vi.stubEnv("GONGZZANG_API_URL", "https://api.gongzzang.test");
     vi.stubEnv(
       "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL",
       "https://foundation-platform.gongzzang.test",
