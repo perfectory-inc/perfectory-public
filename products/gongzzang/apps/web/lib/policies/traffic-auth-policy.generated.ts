@@ -74,18 +74,7 @@ export const GENERATED_PAGE_ROUTE_POLICIES: readonly GeneratedPageRoutePolicy[] 
   {
     kind: "prefix",
     path: "/admin",
-    requiredRoles: ["Admin", "Broker", "Operator"],
-  },
-  {
-    kind: "exact",
-    pathSource: "ROUTES.listings.new",
-    requiredRoles: ["Broker"],
-  },
-  {
-    kind: "prefix_suffix",
-    prefixSource: "ROUTES.listings.index",
-    suffix: "/edit",
-    requiredRoles: ["Broker"],
+    requiredRoles: ["Admin", "Operator"],
   },
 ];
 
@@ -127,8 +116,8 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     kind: "exact",
     targetPath: "listings",
     methods: ["POST"],
-    exposureClass: "privileged",
-    requiredRoles: ["Broker"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
@@ -155,8 +144,8 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     kind: "template",
     targetPath: "listings/:id",
     methods: ["PATCH"],
-    exposureClass: "privileged",
-    requiredRoles: ["Broker"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
@@ -169,8 +158,8 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     kind: "template",
     targetPath: "listings/:id/submit-for-review",
     methods: ["POST"],
-    exposureClass: "privileged",
-    requiredRoles: ["Broker"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
@@ -183,8 +172,8 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     kind: "template",
     targetPath: "listings/:id/revise",
     methods: ["POST"],
-    exposureClass: "privileged",
-    requiredRoles: ["Broker"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
@@ -211,8 +200,8 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     kind: "template",
     targetPath: "listings/:id/photos",
     methods: ["POST"],
-    exposureClass: "privileged",
-    requiredRoles: ["Broker"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
@@ -239,8 +228,8 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     kind: "template",
     targetPath: "listings/:listing_id/photos/:photo_id",
     methods: ["DELETE"],
-    exposureClass: "privileged",
-    requiredRoles: ["Broker"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
@@ -253,8 +242,8 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     kind: "template",
     targetPath: "listings/:listing_id/photos/:photo_id/confirm",
     methods: ["POST"],
-    exposureClass: "privileged",
-    requiredRoles: ["Broker"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",

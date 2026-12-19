@@ -54,8 +54,6 @@ pub enum UserRole {
     Buyer,
     /// 매도자.
     Seller,
-    /// 공인중개사.
-    Broker,
     /// 시행사.
     Developer,
     /// 기업 사용자.
@@ -68,10 +66,9 @@ pub enum UserRole {
 
 impl UserRole {
     /// 모든 역할.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Buyer,
         Self::Seller,
-        Self::Broker,
         Self::Developer,
         Self::Enterprise,
         Self::Operator,
@@ -84,7 +81,6 @@ impl UserRole {
         match self {
             Self::Buyer => "Buyer",
             Self::Seller => "Seller",
-            Self::Broker => "Broker",
             Self::Developer => "Developer",
             Self::Enterprise => "Enterprise",
             Self::Operator => "Operator",
@@ -121,8 +117,10 @@ mod tests {
 
     #[test]
     fn a_role_is_read_from_its_key() {
-        assert_eq!(UserRole::from_key("Broker"), Some(UserRole::Broker));
-        assert_eq!(UserRole::from_key("broker"), None);
+        assert_eq!(UserRole::from_key("Operator"), Some(UserRole::Operator));
+        assert_eq!(UserRole::from_key("operator"), None);
+        // A broker is a member holding an office in the member service, not a token role.
+        assert_eq!(UserRole::from_key("Broker"), None);
         assert!(UserRole::ALL
             .iter()
             .all(|role| UserRole::from_key(role.as_str()) == Some(*role)));

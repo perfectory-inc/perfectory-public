@@ -99,19 +99,19 @@ mod tests {
     async fn middleware_rejects_matching_route_when_required_role_missing() {
         let state = BackendAuthorizationState::new(RoutePolicies::new(&[BackendRoutePolicy {
             method: "POST",
-            path: "/listings",
+            path: "/admin/listings/{id}/approve",
             rate: None,
-            required_roles: &[UserRole::Broker],
+            required_roles: &[UserRole::Admin, UserRole::Operator],
         }]));
         let app = Router::new()
-            .route("/listings", post(|| async { "ok" }))
+            .route("/admin/listings/{id}/approve", post(|| async { "ok" }))
             .layer(middleware::from_fn_with_state(state, enforce_backend_roles))
             .layer(middleware::from_fn(insert_auth));
 
         let response = app
             .oneshot(
                 Request::builder()
-                    .uri("/listings")
+                    .uri("/admin/listings/lst_1/approve")
                     .method("POST")
                     .body(Body::empty())
                     .unwrap(),

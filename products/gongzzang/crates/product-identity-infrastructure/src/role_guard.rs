@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn allows_one_of_multiple_roles() {
-        let auth = fixture(vec![UserRole::Buyer, UserRole::Seller, UserRole::Broker]);
+        let auth = fixture(vec![UserRole::Buyer, UserRole::Seller, UserRole::Operator]);
         assert!(require_role(&auth, UserRole::Seller).is_ok());
     }
 

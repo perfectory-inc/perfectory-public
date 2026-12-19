@@ -6,19 +6,18 @@ use axum::{Extension, Json};
 use chrono::Utc;
 use listing_domain::entity::ListingUpdate;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
-use product_identity_infrastructure::role_guard::require_role;
 use serde::{Deserialize, Serialize};
 use shared_kernel::area::AreaM2;
 use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::description::Description;
 use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
 use shared_kernel::listing_title::ListingTitle;
-use shared_kernel::member::UserRole;
 use shared_kernel::money::MoneyKrw;
 
 use crate::http::if_match::{parse_if_match_header, require_seen_version};
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
+use crate::routes::members::require_brokerage;
 
 use super::super::state::ListingsState;
 
@@ -68,7 +67,7 @@ pub struct UpdateListingResponse {
     pub version: i64,
 }
 
-/// `PATCH /listings/:id` — 매물 수정 (Broker + 소유자 전용, OCC `if-match`).
+/// `PATCH /listings/:id` — 매물 수정 (중개사무소 소속 + 소유자 전용, OCC `if-match`).
 ///
 /// 공개 중(`Active`)인 매물을 고치면 검토 대기(`PendingReview`)로 돌아가고, 판매 완료·만료 매물은
 /// 고칠 수 없어요(409 `immutable-state`) — 사장 결정 2026-12-03 (NV-12, `ListingStatus::after_content_edit`).
@@ -83,14 +82,7 @@ pub async fn patch_listing(
     headers: HeaderMap,
     Json(body): Json<UpdateListingRequest>,
 ) -> Result<Json<UpdateListingResponse>, ProblemResponse> {
-    require_role(&auth, UserRole::Broker).map_err(|_| {
-        problem(
-            "forbidden",
-            "broker 권한이 필요해요",
-            StatusCode::FORBIDDEN,
-            None,
-        )
-    })?;
+    require_brokerage(&state.members, &auth).await?;
 
     let listing_id = Id::<ListingIdMarker>::from_str(&id).map_err(|e| {
         problem(

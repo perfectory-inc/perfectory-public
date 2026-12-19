@@ -214,6 +214,41 @@ impl MemberApiClient {
         Ok(Some(Self::json::<MemberRef>(response).await?.member_id))
     }
 
+    /// The ids of the brokerages the member `token` signs in as belongs to; none when they have not
+    /// signed up. A broker is a member who holds an office here, not a role in the token.
+    ///
+    /// # Errors
+    /// The call failed or the token was refused.
+    pub async fn brokerages(&self, token: &str) -> Result<Vec<String>, MemberApiError> {
+        #[derive(Deserialize)]
+        struct Membership {
+            brokerage_id: String,
+        }
+        #[derive(Deserialize)]
+        struct Member {
+            brokerages: Vec<Membership>,
+        }
+        let response = self
+            .send(Call {
+                operation: "brokerages",
+                method: Method::GET,
+                path: "v1/members/me",
+                query: &[],
+                caller: Caller::Member(token),
+                body: None,
+            })
+            .await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        Ok(Self::json::<Member>(response)
+            .await?
+            .brokerages
+            .into_iter()
+            .map(|membership| membership.brokerage_id)
+            .collect())
+    }
+
     /// Signs the person `token` signs in as up, a person with their own contact; one who already is a member
     /// is left as they are.
     ///

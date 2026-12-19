@@ -6,13 +6,12 @@ use axum::{Extension, Json};
 use chrono::Utc;
 use listing_domain::entity::Listing;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
-use product_identity_infrastructure::role_guard::require_role;
 use serde::Serialize;
 use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
-use shared_kernel::member::UserRole;
 
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
+use crate::routes::members::require_brokerage;
 
 use super::super::state::ListingsState;
 
@@ -31,21 +30,14 @@ pub struct TransitionResponse {
     pub status: String,
 }
 
-/// `POST /listings/:id/submit-for-review` — Draft → `PendingReview` (Broker 전용).
+/// `POST /listings/:id/submit-for-review` — Draft → `PendingReview` (중개사무소 소속 전용).
 #[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn submit_for_review(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
     Path(id): Path<String>,
 ) -> Result<Json<TransitionResponse>, ProblemResponse> {
-    require_role(&auth, UserRole::Broker).map_err(|_| {
-        problem(
-            "forbidden",
-            "broker 권한이 필요해요",
-            StatusCode::FORBIDDEN,
-            None,
-        )
-    })?;
+    require_brokerage(&state.members, &auth).await?;
 
     let mut listing = load_listing_for_actor(&state, &auth, &id).await?;
     listing
@@ -65,21 +57,14 @@ pub async fn submit_for_review(
     }))
 }
 
-/// `POST /listings/:id/revise` — Rejected → Draft (Broker 전용).
+/// `POST /listings/:id/revise` — Rejected → Draft (중개사무소 소속 전용).
 #[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn revise(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
     Path(id): Path<String>,
 ) -> Result<Json<TransitionResponse>, ProblemResponse> {
-    require_role(&auth, UserRole::Broker).map_err(|_| {
-        problem(
-            "forbidden",
-            "broker 권한이 필요해요",
-            StatusCode::FORBIDDEN,
-            None,
-        )
-    })?;
+    require_brokerage(&state.members, &auth).await?;
 
     let mut listing = load_listing_for_actor(&state, &auth, &id).await?;
     listing

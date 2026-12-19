@@ -157,7 +157,7 @@ mod tests {
         let e = AuthEvent::RoleChanged {
             user_sub: "u".into(),
             prev_role: "Buyer".into(),
-            new_role: "Broker".into(),
+            new_role: "Operator".into(),
             invalidated_jti_count: 3,
         };
         assert_eq!(e.action(), "auth.role.changed");

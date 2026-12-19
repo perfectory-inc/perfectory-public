@@ -90,15 +90,9 @@ function resolveAuthPath(pathSource: string): string {
   }
 }
 
+// The registry declares no page path source now; a new one adds its case here.
 function resolvePagePathSource(pathSource: string): string {
-  switch (pathSource) {
-    case "ROUTES.listings.new":
-      return ROUTES.listings.new;
-    case "ROUTES.listings.index":
-      return ROUTES.listings.index;
-    default:
-      throw new Error(`Unknown page route policy path source: ${pathSource}`);
-  }
+  throw new Error(`Unknown page route policy path source: ${pathSource}`);
 }
 
 // The registry declares no public map route now; a new one adds its path source here.

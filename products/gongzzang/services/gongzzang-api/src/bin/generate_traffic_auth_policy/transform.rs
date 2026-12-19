@@ -191,7 +191,6 @@ pub fn key_strategy_to_rust(strategy: &str) -> Result<&'static str, String> {
 pub fn role_to_rust(role: &str) -> Result<&'static str, String> {
     match role {
         "Admin" => Ok("UserRole::Admin"),
-        "Broker" => Ok("UserRole::Broker"),
         "Buyer" => Ok("UserRole::Buyer"),
         "Developer" => Ok("UserRole::Developer"),
         "Enterprise" => Ok("UserRole::Enterprise"),

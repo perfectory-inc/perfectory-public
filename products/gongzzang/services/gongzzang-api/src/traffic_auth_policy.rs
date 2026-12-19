@@ -46,7 +46,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
-        required_roles: &[UserRole::Broker],
+        required_roles: &[],
     },
     BackendRoutePolicy {
         method: "GET",
@@ -70,7 +70,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
-        required_roles: &[UserRole::Broker],
+        required_roles: &[],
     },
     BackendRoutePolicy {
         method: "POST",
@@ -82,7 +82,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
-        required_roles: &[UserRole::Broker],
+        required_roles: &[],
     },
     BackendRoutePolicy {
         method: "POST",
@@ -94,7 +94,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
-        required_roles: &[UserRole::Broker],
+        required_roles: &[],
     },
     BackendRoutePolicy {
         method: "POST",
@@ -106,7 +106,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
-        required_roles: &[UserRole::Broker],
+        required_roles: &[],
     },
     BackendRoutePolicy {
         method: "GET",
@@ -130,7 +130,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
-        required_roles: &[UserRole::Broker],
+        required_roles: &[],
     },
     BackendRoutePolicy {
         method: "POST",
@@ -142,7 +142,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
-        required_roles: &[UserRole::Broker],
+        required_roles: &[],
     },
     BackendRoutePolicy {
         method: "POST",
