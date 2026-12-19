@@ -11,6 +11,8 @@ COPY packages/ui/package.json /app/packages/ui/
 COPY packages/api-types/package.json /app/packages/api-types/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@gongzzang/web..."
 COPY tsconfig.base.json /app/
+# packages/api-types imports the API contract straight from the service.
+COPY services/gongzzang-api/openapi.json /app/services/gongzzang-api/openapi.json
 COPY packages /app/packages
 COPY apps/web /app/apps/web
 # lib/env.ts validates at import, which `next build` does: placeholders of the production shape, none of them inlined
