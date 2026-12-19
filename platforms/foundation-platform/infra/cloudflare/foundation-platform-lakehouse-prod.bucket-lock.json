@@ -1,12 +1,11 @@
 {
   "rules": [
     {
-      "id": "bronze-raw-30-days",
+      "id": "bronze-raw-forever",
       "enabled": true,
       "prefix": "bronze/",
       "condition": {
-        "type": "Age",
-        "maxAgeSeconds": 2592000
+        "type": "Indefinite"
       }
     }
   ]
