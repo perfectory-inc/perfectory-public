@@ -20,6 +20,7 @@ if dagster is not None:
 NOW = datetime.datetime(2026, 12, 11, 9, 0, tzinfo=datetime.UTC)
 LATER = NOW + datetime.timedelta(minutes=5)
 EARLIER = NOW - datetime.timedelta(minutes=1)
+PLATFORM = {"dagster": {"automation": {"paused": False}}}
 
 
 def jobs(*names, partitions_def=None):
@@ -63,7 +64,7 @@ class RunNowRequests(unittest.TestCase):
                 return None, (NOW - datetime.timedelta(hours=1), "old")
             return [row("r1", "rt_molit_collect", LATER)], None
 
-        sensor = operator_requests.run_now_sensor({job.name: job}, read=read, now=lambda: NOW)
+        sensor = operator_requests.run_now_sensor({job.name: job}, PLATFORM, read=read, now=lambda: NOW)
         context = build_sensor_context()
         self.assertIsInstance(sensor(context), SkipReason)
         self.assertEqual(json.loads(context.cursor)[1], "old")
@@ -74,7 +75,7 @@ class RunNowRequests(unittest.TestCase):
 
     def test_only_lane_jobs_are_targets(self):
         jobs = [define_asset_job(name, selection=["some_asset"]) for name in ("a_job", "a_files_job", "a_inputs")]
-        [sensor] = operator_requests.sensors(jobs)
+        [sensor] = operator_requests.sensors(jobs, PLATFORM)
         self.assertEqual(sorted(target.job_name for target in sensor.targets), ["a_job"])
 
 

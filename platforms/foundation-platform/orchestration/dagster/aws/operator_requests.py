@@ -22,7 +22,9 @@ import datetime
 import json
 import os
 
-from dagster import DefaultSensorStatus, RunRequest, SensorEvaluationContext, SkipReason, sensor
+from dagster import RunRequest, SensorEvaluationContext, SkipReason, sensor
+
+import instigators
 
 SENSOR = "operator_run_now"
 REQUEST_TAG = "foundation/operator_request"
@@ -71,7 +73,7 @@ def decide(rows, jobs, now):
     return runs, skipped
 
 
-def run_now_sensor(jobs, read=None, now=None):
+def run_now_sensor(jobs, platform, read=None, now=None):
     """The sensor over the lane jobs `jobs` ({name: job}); `read` and `now` are the tests'."""
 
     def ledger(cursor):
@@ -85,7 +87,7 @@ def run_now_sensor(jobs, read=None, now=None):
     read = read or ledger
     clock = now or (lambda: datetime.datetime.now(datetime.UTC))
 
-    @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=DefaultSensorStatus.RUNNING,
+    @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=instigators.default_status(platform),
             minimum_interval_seconds=30)
     def operator_run_now(context: SensorEvaluationContext):
         if not context.cursor:
@@ -107,7 +109,7 @@ def run_now_sensor(jobs, read=None, now=None):
     return operator_run_now
 
 
-def sensors(jobs):
+def sensors(jobs, platform):
     """The sensor over the lane jobs of this location (`<job>_job`, by name), none when there is no lane job."""
     lane_jobs = {job.name: job for job in jobs if job.name.endswith("_job") and not job.name.endswith("_files_job")}
-    return [run_now_sensor(lane_jobs)] if lane_jobs else []
+    return [run_now_sensor(lane_jobs, platform)] if lane_jobs else []

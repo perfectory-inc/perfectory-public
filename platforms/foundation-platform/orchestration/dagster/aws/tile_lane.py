@@ -25,10 +25,11 @@ import subprocess
 
 from dagster import (AllPartitionMapping, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetDep, AssetKey,
                      AssetRecordsFilter, AutomationCondition, AutomationConditionSensorDefinition, DataVersion,
-                     DataVersionsByPartition, DefaultScheduleStatus, DefaultSensorStatus, DynamicPartitionsDefinition,
+                     DataVersionsByPartition, DefaultScheduleStatus, DynamicPartitionsDefinition,
                      MaterializeResult, ScheduleDefinition, asset, define_asset_job, observable_source_asset)
 
 import collect_lane
+import instigators
 import task_lane
 
 INPUTS, PARTITIONS, MERGED, RELEASE = "inputs", "partitions", "merged", "release"
@@ -250,7 +251,7 @@ def definitions(job_id, lane, platform, job_list, code_changed):
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(
         f"{job_id}_automation", target=[partitions_key, merged_key, release_key], run_tags=tags,
-        default_status=DefaultSensorStatus.RUNNING,
+        default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Bakes, merges and releases {unit(lane)} with the lane's run tags.")
     # Named as every lane's job (definitions.lane_job_name).
@@ -263,6 +264,6 @@ def definitions(job_id, lane, platform, job_list, code_changed):
     observe = define_asset_job(f"{job_id}_inputs", selection=[inputs_key], run_tags=tags,
                                description=f"Observes every prefix's input version of {unit(lane)}.")
     schedule = ScheduleDefinition(name=f"{job_id}_inputs", job=observe, cron_schedule=lane["tiles"]["inputs_cron"],
-                                  execution_timezone="UTC", default_status=DefaultScheduleStatus.RUNNING,
+                                  execution_timezone="UTC", default_status=instigators.default_status(platform, DefaultScheduleStatus),
                                   description=f"Observes {unit(lane)}'s inputs at the lane's tiles.inputs_cron.")
     return [inputs, partitions, merged, release], sensor, [job, observe], schedule

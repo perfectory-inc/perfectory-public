@@ -96,8 +96,10 @@ def environment(url):
 def definitions(collectors, condition, platform=None):
     """The relay asset downstream of `collectors` (asset keys), started by `condition`, and its automation sensor."""
     from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey,
-                         AutomationConditionSensorDefinition, DefaultSensorStatus, Definitions, MaterializeResult,
+                         AutomationConditionSensorDefinition, Definitions, MaterializeResult,
                          PipesSubprocessClient, asset)
+
+    import instigators
 
     platform = platform or collect_lane.contract()
     key = AssetKey(["outbox", "catalog"])
@@ -117,7 +119,7 @@ def definitions(collectors, condition, platform=None):
                              metadata={"why": why})])
 
     sensor = AutomationConditionSensorDefinition(
-        "outbox_automation", target=[key], run_tags=run_tags(platform), default_status=DefaultSensorStatus.RUNNING,
+        "outbox_automation", target=[key], run_tags=run_tags(platform), default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts the outbox relay when a collector's data version changes (ADR-0636) with its run's tags.")
     return Definitions(assets=[catalog_outbox], sensors=[sensor])

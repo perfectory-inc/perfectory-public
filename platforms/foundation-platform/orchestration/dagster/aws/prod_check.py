@@ -45,9 +45,10 @@ artifact, where a worker reads them with gh.
 - instigators (coordinator 2026-12-18): Dagster's schedules and sensors that can start a run, by their nature, not by a
   list of names: every schedule, and every sensor with a target (a job or an asset selection: the automation sensors).
   A sensor with none (the alarms, an observer, a sweep) starts no run and is never touched. `action` list (the
-  default) reads each one's state and its code default; stop stops each one running (December's pause: a sensor new
-  in code starts RUNNING and the next stop takes it too); start starts each one stopped (January's restart). Its
-  mutations (INSTIGATOR_MUTATIONS) are those four alone; with launch-run's, the only writes of this file.
+  default) reads each one's state and its code default; stop stops each one running; start starts each one stopped;
+  reset hands each one's state back to its code (dagster.automation.paused: STOPPED while December's pause holds), so
+  the commit that lowers the flag alone restarts them all. Its mutations (INSTIGATOR_MUTATIONS) are those six alone;
+  with launch-run's, the only writes of this file.
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
   estimated from its longest recent successful run (the owner's January list, 2026-12-17), and the preview of approving
   them all (coordinator 2026-12-19): the loads downstream of them, each lane's runs in Dagster's order, the totals and
@@ -662,7 +663,7 @@ INSTIGATORS_QUERY = """query Instigators {
     ... on PythonError { message }
   }
 }"""
-# The four mutations instigators sends, each with the field it answers in: start or stop one schedule or one sensor.
+# The six mutations instigators sends, each with the field it answers in: start, stop or reset one schedule or sensor.
 INSTIGATOR_MUTATIONS = {
     ("schedule", "start"): ("startSchedule", """mutation Start($selector: ScheduleSelector!) {
   startSchedule(scheduleSelector: $selector) {
@@ -688,8 +689,20 @@ INSTIGATOR_MUTATIONS = {
     ... on UnauthorizedError { message }
   }
 }"""),
+    ("schedule", "reset"): ("resetSchedule", """mutation Reset($selector: ScheduleSelector!) {
+  resetSchedule(scheduleSelector: $selector) {
+    __typename ... on ScheduleStateResult { scheduleState { status } } ... on PythonError { message }
+    ... on UnauthorizedError { message } ... on ScheduleNotFoundError { message }
+  }
+}"""),
+    ("sensor", "reset"): ("resetSensor", """mutation Reset($selector: SensorSelector!) {
+  resetSensor(sensorSelector: $selector) {
+    __typename ... on Sensor { sensorState { status } } ... on PythonError { message }
+    ... on UnauthorizedError { message } ... on SensorNotFoundError { message }
+  }
+}"""),
 }
-INSTIGATOR_ACTIONS = ("list", "stop", "start")
+INSTIGATOR_ACTIONS = ("list", "stop", "start", "reset")
 
 
 def instigator_states(context, url):
@@ -720,10 +733,11 @@ def instigators(args, context):
     if action not in INSTIGATOR_ACTIONS:
         raise Refused(f"action is one of {', '.join(INSTIGATOR_ACTIONS)}")
     url = webserver(context)
-    wanted = {"stop": "RUNNING", "start": "STOPPED"}.get(action)
+    # Reset takes each one whatever its state: a stored STOPPED reads the same as its code's STOPPED.
+    wanted = {"stop": ("RUNNING",), "start": ("STOPPED",), "reset": ("RUNNING", "STOPPED")}.get(action, ())
     for kind, name, where, state_id, status, default in sorted(runnable_instigators(context, url), key=lambda each: each[:2]):
         row = {"kind": kind, "name": name, "status": status, "default": default}
-        if status == wanted:
+        if status in wanted:
             variables = {"id": state_id} if action == "stop" else {"selector": {**where, f"{kind}Name": name}}
             field, text = INSTIGATOR_MUTATIONS[(kind, action)]
             answer = graphql(context, text, variables, url).get(field) or {}

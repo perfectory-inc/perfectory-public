@@ -292,8 +292,9 @@ def weekly(now):
 
 def definitions(platform=None):
     """The two audit assets and their automation sensor, or nothing while `audit.enabled` is false."""
-    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, DefaultSensorStatus,
-                         Definitions, MaterializeResult, asset)
+    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions, MaterializeResult, asset)
+
+    import instigators
 
     platform = platform or collect_lane.contract()
     audit = platform.get("audit") or {}
@@ -351,7 +352,7 @@ def definitions(platform=None):
 
     sensors = [AutomationConditionSensorDefinition(
         f"audit_{which}_automation", target=[key], run_tags=run_tags(platform, which),
-        default_status=DefaultSensorStatus.RUNNING,
+        default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts audit/{which} on its cron (root ADR-0642) with its run's role and size.")
         for which, key in (("import", import_key), ("digest", digest_key))]

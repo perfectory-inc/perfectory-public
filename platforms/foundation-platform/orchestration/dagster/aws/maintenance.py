@@ -165,8 +165,9 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark, materi
     """The maintenance of `tables`: the Lakekeeper tables a lane of this location writes (definitions.py), so no
     maintenance asset waits on a table whose lane is not here. Each waits on the assets that materialize its table
     (`materialized_by`): the table's own, or the slices of a lane cut into slices, whose keys are not its tables'."""
-    from dagster import (AssetSpec, AutomationCondition, AutomationConditionSensorDefinition, DefaultSensorStatus,
-                         Definitions, Failure, multi_asset)
+    from dagster import (AssetSpec, AutomationCondition, AutomationConditionSensorDefinition, Definitions, Failure, multi_asset)
+
+    import instigators
 
     platform = platform or collect_lane.contract()
     maintenance = maintenance or contract()
@@ -193,7 +194,7 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark, materi
 
     sensor = AutomationConditionSensorDefinition(
         "lakehouse_maintenance_automation", target=[spec.key for spec in specs], run_tags=run_tags(platform),
-        default_status=DefaultSensorStatus.RUNNING,
+        default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts each table's maintenance by its condition (ADR-0632) with its run's tags.")
     return Definitions(assets=[lakehouse_maintenance], sensors=[sensor])

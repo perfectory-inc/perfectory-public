@@ -408,7 +408,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [node]}}}).encode())
             field = next(field for field, text in prod_check.INSTIGATOR_MUTATIONS.values() if text == payload["query"])
             status = "STOPPED" if field.startswith("stop") else "RUNNING"
-            state = {"stopSensor": "instigationState", "startSensor": "sensorState"}.get(field, "scheduleState")
+            state = {"stopSensor": "instigationState", "startSensor": "sensorState", "resetSensor": "sensorState"}.get(
+                field, "scheduleState")
             return Answer(json.dumps({"data": {field: {"__typename": "Ok", state: {"status": status}}}}).encode())
 
         code, lines = run(["instigators", json.dumps({"action": action} if action else {})], clients={"ecs": Ecs()}, urlopen=urlopen)
@@ -429,6 +430,13 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual([payload["variables"] for payload in mutations], [
             {"selector": {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "sensorName": "lane_release"}}])
         self.assertEqual(lines[-1], {"check": "instigators", "ok": True, "rows": 3})
+        # Reset hands every one back to its code, whatever its state, by its selector; the alarm still untouched.
+        code, lines, mutations = self.instigators("reset")
+        self.assertEqual(code, 0)
+        self.assertEqual([(payload["query"].split("(")[0].split()[-1], payload["variables"]["selector"]) for payload in mutations], [
+            ("Reset", {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "scheduleName": "tiles_inputs"}),
+            ("Reset", {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "sensorName": "lane_automation"}),
+            ("Reset", {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "sensorName": "lane_release"})])
         self.assertEqual(self.instigators("delete")[0], 2)
         # Each text sends one mutation of its own kind, and the listing none.
         self.assertNotRegex(prod_check.INSTIGATORS_QUERY.lower(), r"mutation|subscription")

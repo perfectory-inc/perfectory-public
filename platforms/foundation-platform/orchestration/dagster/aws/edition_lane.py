@@ -19,12 +19,13 @@ import hashlib
 import json
 
 from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter, AutomationCondition,
-                     AutomationConditionSensorDefinition, DataVersion, DefaultSensorStatus, DynamicPartitionsDefinition,
+                     AutomationConditionSensorDefinition, DataVersion, DynamicPartitionsDefinition,
                      MaterializeResult, asset, define_asset_job)
 
 from dagster._core.definitions.data_version import CODE_VERSION_TAG
 
 import collect_lane
+import instigators
 
 EDITIONS, EXPORTS = "editions", "exports"
 # The metadata an export's materialization records: the rows it converted (None: a handoff was already there), its
@@ -176,7 +177,7 @@ def definitions(job_id, lane, platform, job_list, deps, versions, started, launc
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(
         f"{job_id}_editions_automation", target=[owed_key, export_key], run_tags=tags,
-        default_status=DefaultSensorStatus.RUNNING,
+        default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Lists {job_id}'s editions and exports each new one with the lane's run tags.")
     job = define_asset_job(f"{job_id}_exports_job", selection=[export_key], run_tags=tags,

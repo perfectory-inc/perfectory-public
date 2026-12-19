@@ -74,7 +74,7 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheck
                      AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
                      AutomationConditionSensorDefinition,
                      Backoff, BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion,
-                     DefaultSensorStatus, Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, Jitter,
+                     Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, Jitter,
                      MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy, RunRequest,
                      RunsFilter, SkipReason, TableColumn, TableColumnConstraints, TableSchema,
                      define_asset_job, multi_asset, multi_asset_check, open_pipes_session, sensor)
@@ -94,6 +94,7 @@ import alerts  # noqa: E402
 import audit  # noqa: E402
 import code_change  # noqa: E402
 import collect_lane  # noqa: E402
+import instigators  # noqa: E402
 import contract_rules  # noqa: E402
 import edition_lane  # noqa: E402
 import findings  # noqa: E402
@@ -1031,7 +1032,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = None if hand else AutomationConditionSensorDefinition(
-        f"{job_id}_automation", target=keys, run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
+        f"{job_id}_automation", target=keys, run_tags=tags, default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
     job = define_asset_job(lane_job_name(job_id), selection=keys, run_tags=tags, partitions_def=parts, description=(
@@ -1217,7 +1218,7 @@ def files_definitions(job_id, lane, platform, job_list):
 
     tags = collect_lane.files_run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(
-        f"{job_id}_files_automation", target=[key], run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
+        f"{job_id}_files_automation", target=[key], run_tags=tags, default_status=instigators.default_status(platform),
         emit_backfills=per_run is not None,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts the new files of {job_id} once its plan added them, with its run's tags.")
@@ -1289,7 +1290,7 @@ def release_sensor(loads, platform):
     """Asks again, once per release, for each load's tables stopped on a spent budget in a run of an earlier release
     (SPENT); `loads` is {job_id: (its tables, its job, whether it runs some of them alone: subsets)}. Dagster keeps a sensor's run keys, so a release asks a table
     once: a run of it that fails again spends the budget again and waits for the next release, its inputs or its code."""
-    @sensor(name=RELEASE_SENSOR, jobs=[job for _, job, _ in loads.values()], default_status=DefaultSensorStatus.RUNNING,
+    @sensor(name=RELEASE_SENSOR, jobs=[job for _, job, _ in loads.values()], default_status=instigators.default_status(platform),
             minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
             description="Asks again, once per release, for a load's tables stopped on a spent retry budget in a run of "
                         "an earlier release.")
@@ -1470,7 +1471,7 @@ def definitions():
     if any(restored_database.spec(lane) for lane in lanes.values()):
         sensors.append(restored_database.sweep_sensor(platform))
     # Root ADR-0282 2026-12-11 addendum: the console's run-now requests start the lane jobs here (operator_requests.py).
-    sensors.extend(operator_requests.sensors(jobs))
+    sensors.extend(operator_requests.sensors(jobs, platform))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=jobs, schedules=schedules)
     # Root ADR-0632: each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
