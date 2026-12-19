@@ -87,7 +87,10 @@ variable "state_kms_region" {
 locals {
   bucket   = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   contract = jsondecode(file("${path.module}/../../config/lakehouse-bucket.contract.json"))
-  rules    = local.contract.lifecycle.rules
+  # In id order: the R2 API answers the rules sorted by id and the provider compares the list by position, so any other
+  # order is a change in every plan (cloudflare/terraform-provider-cloudflare#7506, fixed after v5.30.0).
+  rules = [for id in sort([for rule in local.contract.lifecycle.rules : rule.id]) :
+  one([for rule in local.contract.lifecycle.rules : rule if rule.id == id])]
   # The bucket lock, in the API's own shape.
   lock = jsondecode(file("${path.module}/../cloudflare/${local.bucket}.bucket-lock.json"))
 }
@@ -151,6 +154,6 @@ resource "cloudflare_r2_bucket_lock" "lakehouse" {
 }
 
 output "lifecycle_rule_ids" {
-  description = "The rules the bucket holds after the apply, in the contract's order."
+  description = "The rules the bucket holds after the apply, in id order (as the API answers them)."
   value       = [for rule in local.rules : rule.id]
 }

@@ -45,6 +45,15 @@ class LifecycleList(unittest.TestCase):
             if "delete_after_seconds" in rule:
                 self.assertTrue(rule["prefix"].endswith("/"), f"{rule['id']}: a delete rule names a whole folder")
 
+    def test_the_rules_go_out_in_id_order_and_ids_sort_one_way(self):
+        # The API answers the rules sorted by id and the provider compares them by position
+        # (cloudflare/terraform-provider-cloudflare#7506): any other order is a change in every plan. Whether the API
+        # sorts with case is not documented, so no two ids may sort differently with and without it.
+        ids = [rule["id"] for rule in RULES]
+        self.assertEqual(sorted(ids), sorted(ids, key=str.lower))
+        text = (ROOT / "infra" / "lakehouse-bucket" / "main.tf").read_text(encoding="utf-8")
+        self.assertIn("sort([for rule in local.contract.lifecycle.rules : rule.id])", text)
+
     def test_no_delete_rule_reaches_a_kept_store(self):
         heads = kept_heads()
         self.assertIn("media/display/sha256/", heads)
