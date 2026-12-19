@@ -14,8 +14,8 @@
 
 locals {
   backup = local.contract.backup
-  # The catalog's database (infra/aws-lakekeeper database.tf) is backed up and drilled with the platform's: same plan,
-  # same vaults, same monthly restore test. Named, not looked up, so this stack plans before that one exists.
+  # The catalog's database (infra/aws-lakekeeper database.tf) is backed up and drilled with the platform's: its own
+  # plan (no Osaka copy), the same vault and the same monthly restore test. Named, not looked up, so this stack plans before that one exists.
   catalog_database     = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).databases.instance
   catalog_database_arn = "arn:aws:rds:${local.contract.region}:${local.contract.account.id}:db:${local.catalog_database.identifier}"
 }
@@ -80,9 +80,23 @@ resource "aws_backup_selection" "platform" {
   resources    = [aws_db_instance.platform.arn]
 }
 
+# The catalog's monthly snapshot, without the Osaka copy: the catalog is rebuilt from R2 (contract backup.catalog_plan).
+resource "aws_backup_plan" "catalog" {
+  name = local.backup.catalog_plan
+  rule {
+    rule_name                    = "monthly"
+    target_vault_name            = aws_backup_vault.platform.name
+    schedule                     = local.backup.monthly.schedule
+    schedule_expression_timezone = local.backup.timezone
+    lifecycle {
+      delete_after = local.backup.monthly.delete_after_days
+    }
+  }
+}
+
 resource "aws_backup_selection" "catalog" {
   name         = "catalog-database"
-  plan_id      = aws_backup_plan.platform.id
+  plan_id      = aws_backup_plan.catalog.id
   iam_role_arn = aws_iam_role.backup.arn
   resources    = [local.catalog_database_arn]
 }

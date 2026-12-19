@@ -108,6 +108,11 @@ class EveryDatabaseIsBackedUpAndDrilledMonthly(unittest.TestCase):
             self.assertEqual(found, {"${aws_db_instance.platform.arn}", catalog})
         named = aws_stack.stack()["locals"]["catalog_database_arn"]
         self.assertTrue(named.endswith(":db:${local.catalog_database.identifier}"), named)
+        # Only the platform's snapshot is copied to Osaka; the catalog is rebuilt from R2 (coordinator 2026-12-19).
+        self.assertEqual(resources["aws_backup_selection"]["catalog"]["plan_id"], "${aws_backup_plan.catalog.id}")
+        self.assertEqual(resources["aws_backup_selection"]["platform"]["plan_id"], "${aws_backup_plan.platform.id}")
+        self.assertNotIn("copy_action", json.dumps(resources["aws_backup_plan"]["catalog"]))
+        self.assertIn("copy_action", json.dumps(resources["aws_backup_plan"]["platform"]))
         restore = resources["aws_backup_restore_testing_selection"]["catalog"]["restore_metadata_overrides"]
         self.assertEqual(restore["dbInstanceClass"], "${local.catalog_database.instance_class}")
         # Each copy lands in a group no rule names, so no task reaches a restored database.
