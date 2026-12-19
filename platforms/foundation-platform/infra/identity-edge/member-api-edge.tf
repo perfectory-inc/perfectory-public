@@ -2,8 +2,9 @@
 # foundation-member-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
 # data API's (data-api-edge.tf). The member task (infra/aws member-api.tf) runs the connector.
 #
-# Until the API edge Worker serves the member routes (contract api_edge.apis), Access admits staff alone (the console's
-# policy): nothing of a person is served to the public before then.
+# Access admits staff (the console's policy) and the API edge Worker (api-edge.tf, its service token): the public reach
+# the hostname only through the Worker, which forwards a member's sign-in token and never keeps an answer to one. Every
+# route but GET /v1/brokerages/{id} still asks the service for a member's or a service's token.
 
 locals {
   member_api        = local.platform.member_api
@@ -41,7 +42,10 @@ resource "cloudflare_zero_trust_access_application" "member_api" {
   allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
   auto_redirect_to_identity = true
   app_launcher_visible      = false
-  policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
+  policies = [
+    { id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.api_edge.id, precedence = 2 },
+  ]
 }
 
 # Only once Access guards the hostname does the name resolve to the tunnel.

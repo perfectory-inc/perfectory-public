@@ -6,6 +6,8 @@ const env = (allowed = true) => ({
   ROUTES: [
     { origin: "listing.example.test", pattern: "^/v1/listings$", methods: ["GET"] },
     { origin: "listing.example.test", pattern: "^/v1/listings/[^/]+$", methods: ["GET"] },
+    { origin: "member.example.test", pattern: "^/v1/members/me/interests$", methods: ["GET"] },
+    { origin: "member.example.test", pattern: "^/v1/members/[^/]+/notifications$", methods: ["POST"] },
   ],
   ACCESS_CLIENT_ID: "id",
   ACCESS_CLIENT_SECRET: "secret",
@@ -115,5 +117,39 @@ test("an error is never kept", async () => {
   const failing = async () => new Response("down", { status: 503, headers: { "cache-control": "no-store" } });
   const response = await answer(new Request("https://api.example.test/v1/listings"), env(), failing, store);
   assert.equal(response.status, 503);
+  assert.equal(kept.size, 0);
+});
+
+test("a member's token and a write's body reach the service, and an answer to a token is never kept", async () => {
+  const kept = new Map();
+  const store = { match: async (url) => kept.get(url), put: async (url, response) => void kept.set(url, response) };
+  const seen = [];
+  const service = async (request) => {
+    seen.push({ token: request.headers.get("authorization"), type: request.headers.get("content-type"), body: await request.text() });
+    return new Response("[]", { status: 200, headers: { etag: '"me"' } });
+  };
+  const mine = await answer(
+    new Request("https://api.example.test/v1/members/me/interests", { headers: { authorization: "Bearer member" } }),
+    env(),
+    service,
+    store,
+  );
+  assert.equal(mine.status, 200);
+  assert.equal(kept.size, 0);
+  const sent = await answer(
+    new Request("https://api.example.test/v1/members/0193/notifications", {
+      method: "POST",
+      headers: { authorization: "Bearer service", "content-type": "application/json" },
+      body: '{"kind":"listing_approved"}',
+    }),
+    env(),
+    service,
+    store,
+  );
+  assert.equal(sent.status, 200);
+  assert.deepEqual(seen, [
+    { token: "Bearer member", type: null, body: "" },
+    { token: "Bearer service", type: "application/json", body: '{"kind":"listing_approved"}' },
+  ]);
   assert.equal(kept.size, 0);
 });

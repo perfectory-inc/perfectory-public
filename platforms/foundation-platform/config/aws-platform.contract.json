@@ -3270,7 +3270,7 @@
     "tunnel": "perfectory-member-api",
     "tunnel_secret": "perfectory-platform/member-api-tunnel",
     "hostname": "member-api.perfectory.io",
-    "reason": "Root ADR-0664 §9 slice 2: the domain-3 member API (services/foundation-member-api) is one always-on task of two containers, as the listing API's (listing_api): foundation-member-api on api_port (loopback; the code location's image) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). It reads the store as its own database role (database.foundation.member_username) and verifies members' tokens against the public issuer for the platform project (identity.secrets.results project_id). It reads no lakehouse table, so it has no catalog principal. Until the API edge Worker serves it, only staff reach its hostname (Access)."
+    "reason": "Root ADR-0664 §9 slice 2: the domain-3 member API (services/foundation-member-api) is one always-on task of two containers, as the listing API's (listing_api): foundation-member-api on api_port (loopback; the code location's image) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). It reads the store as its own database role (database.foundation.member_username) and verifies members' tokens against the public issuer for the platform project (identity.secrets.results project_id). It reads no lakehouse table, so it has no catalog principal. Access admits staff and the API edge Worker (api_edge.apis), which forwards a member's sign-in token and never keeps an answer to one."
   },
   "api_edge": {
     "worker": "perfectory-api-edge",
@@ -3278,7 +3278,8 @@
     "compatibility_date": "2026-04-26",
     "apis": {
       "listing_api": "docs/openapi/listing.v1.json",
-      "data_api": "docs/openapi/data.v1.json"
+      "data_api": "docs/openapi/data.v1.json",
+      "member_api": "docs/openapi/member.v1.json"
     },
     "rate_limit": {
       "namespace_id": "1005",

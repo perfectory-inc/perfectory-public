@@ -7,8 +7,11 @@
 // with its ETag every time: the service answers 304 with no body while it is unchanged
 // (crates/technical/foundation-http-validators), so AWS sends headers instead of the page, and a new publish is a new
 // tag at the next request. Nothing is purged and nothing stale is served.
+//
+// A member's own routes (the member API) carry their sign-in token: it and a write's body go to the service, and an
+// answer to a request that carries a token is never kept, so no one is served another person's page.
 
-const FORWARDED_HEADERS = ["accept", "if-none-match"];
+const FORWARDED_HEADERS = ["accept", "if-none-match", "authorization", "content-type"];
 
 /** The answer to `request`, asking a service's hostname with `send` (fetch), keeping GET bodies in `store` (a Cache)
  * through `later` (ctx.waitUntil). */
@@ -32,17 +35,20 @@ export async function answer(request, env, send, store = null, later = () => {})
     if (value) headers.set(name, value);
   }
   const target = `https://${route.origin}${url.pathname}${url.search}`;
-  const kept = request.method === "GET" && store ? await store.match(target) : undefined;
+  const shared = request.method === "GET" && !request.headers.has("authorization") ? store : null;
+  const kept = shared ? await shared.match(target) : undefined;
   if (kept?.headers.get("etag")) headers.set("if-none-match", kept.headers.get("etag"));
-  const upstream = await send(new Request(target, { method: request.method, headers, redirect: "manual" }));
+  // Read whole: a write's body is a small JSON document, and a buffer needs no streaming (duplex) mode.
+  const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+  const upstream = await send(new Request(target, { method: request.method, headers, body, redirect: "manual" }));
   if (upstream.status === 304 && kept) return conditional(request, kept);
-  if (upstream.status === 200 && request.method === "GET" && store && upstream.headers.get("etag")) {
+  if (upstream.status === 200 && shared && upstream.headers.get("etag")) {
     const response = new Response(upstream.body, upstream);
     response.headers.delete("set-cookie");
     // Kept a day; every use asks the service again first, so the day only bounds the cache's size.
     const copy = new Response(response.clone().body, response);
     copy.headers.set("cache-control", "max-age=86400");
-    later(store.put(target, copy));
+    later(shared.put(target, copy));
     return conditional(request, response);
   }
   const response = new Response(upstream.body, upstream);
