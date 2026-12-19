@@ -12,6 +12,7 @@ describe("__Host- sid cookie helpers (production)", () => {
     );
     vi.stubEnv("ZITADEL_ISSUER", "https://auth.gongzzang.test");
     vi.stubEnv("ZITADEL_CLIENT_ID", "production-client");
+    vi.stubEnv("ZITADEL_ORGANIZATION_ID", "production-organization");
     vi.stubEnv("ZITADEL_AUDIENCE", "production-audience");
     vi.stubEnv("ZITADEL_REDIRECT_URI", "https://gongzzang.test/api/auth/callback");
     vi.stubEnv(

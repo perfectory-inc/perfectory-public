@@ -88,6 +88,7 @@ jobs:
       NAVER_MAPS_CLIENT_ID: ci-build-naver-client-id
       ZITADEL_ISSUER: https://auth.gongzzang.invalid
       ZITADEL_CLIENT_ID: ci-production-client
+      ZITADEL_ORGANIZATION_ID: ci-production-organization
       ZITADEL_AUDIENCE: ci-production-audience
       ZITADEL_REDIRECT_URI: https://gongzzang.invalid/api/auth/callback
       SESSION_SECRET: ci-production-session-secret-32-valid-x
@@ -224,6 +225,7 @@ jobs:
           NAVER_MAPS_CLIENT_ID: ci-e2e-naver-client
           ZITADEL_ISSUER: http://localhost:8443
           ZITADEL_CLIENT_ID: ci-placeholder
+          ZITADEL_ORGANIZATION_ID: ci-placeholder
           ZITADEL_AUDIENCE: ci-placeholder
           DATABASE_URL: postgres://gongzzang:gongzzang-ci@localhost:5432/gongzzang
           SESSION_SECRET: ci-test-secret-32-bytes-or-more-padding-padding
