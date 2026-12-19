@@ -16,7 +16,6 @@ mod common;
 use chrono::Utc;
 use gongzzang_persistence::listing::PgListingRepository;
 use gongzzang_persistence::listing_report::PgListingReportRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use listing_domain::entity::Listing;
 use listing_domain::repository::ListingRepository;
 use listing_report_domain::entity::ListingReport;
@@ -24,43 +23,26 @@ use listing_report_domain::reason::ListingReportReason;
 use listing_report_domain::repository::ListingReportRepository;
 use shared_kernel::area::AreaM2;
 use shared_kernel::description::Description;
-use shared_kernel::email::Email;
-use shared_kernel::id::{Id, ListingMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker};
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::mutation::MutationContext;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
 use common::{setup_test_pool, test_ctx, truncate_all};
 
-/// `User` + `Listing` 시드 — `listing_report.listing_id` `FK` 충족.
-async fn seed_listing_with_owner(
-    pool: &sqlx::PgPool,
-    zsub: &str,
-    email: &str,
-) -> (Id<UserMarker>, Id<ListingMarker>) {
-    let user_repo = PgUserRepository::new(pool.clone());
+/// `Listing` 시드 (합성 회원 소유) — `listing_report.listing_id` `FK` 충족.
+async fn seed_listing_with_owner(pool: &sqlx::PgPool) -> (MemberId, Id<ListingMarker>) {
     let now = Utc::now();
-    let owner = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Owner",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let owner_id = owner.id.clone();
-    user_repo.save(&owner, test_ctx()).await.unwrap();
+    let owner_id = common::member();
 
     let listing_repo = PgListingRepository::new(pool.clone());
     let listing = Listing::try_new_draft(
         Id::new(),
-        owner_id.clone(),
+        owner_id,
         Pnu::try_new("9999900101100070000").unwrap(),
         ListingType::Factory,
         TransactionType::Sale,
@@ -79,35 +61,16 @@ async fn seed_listing_with_owner(
     (owner_id, listing_id)
 }
 
-/// `handler_id` `FK` 용 admin 사용자 시드.
-async fn seed_admin(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let admin = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Admin",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let admin_id = admin.id.clone();
-    repo.save(&admin, test_ctx()).await.unwrap();
-    admin_id
-}
-
 #[tokio::test]
 async fn save_inserts_report_audit_outbox_in_one_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-rep-1", "rep1@example.com").await;
+    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
     let repo = PgListingReportRepository::new(pool.clone());
 
     let report = ListingReport::try_new(
         listing_id,
-        Some(reporter_id.clone()),
+        Some(reporter_id),
         ListingReportReason::WrongPrice,
         Some("price way off".to_owned()),
         Utc::now(),
@@ -154,7 +117,7 @@ async fn save_inserts_report_audit_outbox_in_one_tx() {
 async fn save_with_anonymous_reporter() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (_, listing_id) = seed_listing_with_owner(&pool, "zsub-rep-2", "rep2@example.com").await;
+    let (_, listing_id) = seed_listing_with_owner(&pool).await;
     let repo = PgListingReportRepository::new(pool.clone());
 
     let report = ListingReport::try_new(
@@ -190,15 +153,14 @@ async fn save_with_anonymous_reporter() {
 async fn find_open_excludes_terminal_status() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-rep-3", "rep3@example.com").await;
-    let admin_id = seed_admin(&pool, "zsub-rep-3-admin", "rep3admin@example.com").await;
+    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let admin_id = common::member();
     let repo = PgListingReportRepository::new(pool.clone());
 
     // 1) 두 신고 INSERT — 둘 다 Open
     let mut r1 = ListingReport::try_new(
         listing_id.clone(),
-        Some(reporter_id.clone()),
+        Some(reporter_id),
         ListingReportReason::FakeListing,
         None,
         Utc::now(),
@@ -206,7 +168,7 @@ async fn find_open_excludes_terminal_status() {
     .expect("r1");
     let r2 = ListingReport::try_new(
         listing_id,
-        Some(reporter_id.clone()),
+        Some(reporter_id),
         ListingReportReason::Other,
         None,
         Utc::now(),
@@ -214,13 +176,13 @@ async fn find_open_excludes_terminal_status() {
     .expect("r2");
     repo.save(
         &r1,
-        MutationContext::new_user_action(reporter_id.clone(), "corr_01HXY8RRPT4F8S1L03", "create"),
+        MutationContext::new_user_action(reporter_id, "corr_01HXY8RRPT4F8S1L03", "create"),
     )
     .await
     .unwrap();
     repo.save(
         &r2,
-        MutationContext::new_user_action(reporter_id.clone(), "corr_01HXY8RRPT4F8S1L04", "create"),
+        MutationContext::new_user_action(reporter_id, "corr_01HXY8RRPT4F8S1L04", "create"),
     )
     .await
     .unwrap();
@@ -250,8 +212,7 @@ async fn find_open_excludes_terminal_status() {
 async fn find_by_listing_returns_all_reports() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-rep-4", "rep4@example.com").await;
+    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
     let repo = PgListingReportRepository::new(pool.clone());
 
     // 3가지 사유로 신고 3건
@@ -262,7 +223,7 @@ async fn find_by_listing_returns_all_reports() {
     ] {
         let report = ListingReport::try_new(
             listing_id.clone(),
-            Some(reporter_id.clone()),
+            Some(reporter_id),
             reason,
             None,
             Utc::now(),
@@ -270,11 +231,7 @@ async fn find_by_listing_returns_all_reports() {
         .expect("report");
         repo.save(
             &report,
-            MutationContext::new_user_action(
-                reporter_id.clone(),
-                "corr_01HXY8RRPT4F8S1L06",
-                "create",
-            ),
+            MutationContext::new_user_action(reporter_id, "corr_01HXY8RRPT4F8S1L06", "create"),
         )
         .await
         .unwrap();
@@ -294,9 +251,8 @@ async fn find_by_listing_returns_all_reports() {
 async fn every_status_and_its_handler_are_kept() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-rep-hist", "rephist@example.com").await;
-    let admin_id = seed_admin(&pool, "zsub-rep-hist-admin", "rephistadmin@example.com").await;
+    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let admin_id = common::member();
     let repo = PgListingReportRepository::new(pool.clone());
 
     let mut report = ListingReport::try_new(
@@ -309,17 +265,17 @@ async fn every_status_and_its_handler_are_kept() {
     .expect("report");
     repo.save(&report, test_ctx()).await.unwrap();
     report
-        .mark_investigating(admin_id.clone(), Utc::now())
+        .mark_investigating(admin_id, Utc::now())
         .expect("investigating");
     repo.save(&report, test_ctx()).await.unwrap();
     // Saving the same state again records nothing new.
     repo.save(&report, test_ctx()).await.unwrap();
     report
-        .mark_confirmed(admin_id.clone(), "verified".to_owned(), Utc::now())
+        .mark_confirmed(admin_id, "verified".to_owned(), Utc::now())
         .expect("confirmed");
     repo.save(&report, test_ctx()).await.unwrap();
 
-    let history: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+    let history: Vec<(String, Option<uuid::Uuid>, Option<String>)> = sqlx::query_as(
         "select status, handler_id, handler_note from listing_report_status_history \
          where report_id = $1 order by history_id",
     )
@@ -331,14 +287,10 @@ async fn every_status_and_its_handler_are_kept() {
         history,
         vec![
             ("open".to_owned(), None, None),
-            (
-                "investigating".to_owned(),
-                Some(admin_id.as_str().to_owned()),
-                None
-            ),
+            ("investigating".to_owned(), Some(admin_id.as_uuid()), None),
             (
                 "confirmed".to_owned(),
-                Some(admin_id.as_str().to_owned()),
+                Some(admin_id.as_uuid()),
                 Some("verified".to_owned())
             ),
         ]

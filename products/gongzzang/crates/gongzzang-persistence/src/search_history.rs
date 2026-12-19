@@ -12,11 +12,13 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use search_history_domain::entity::SearchHistory;
 use search_history_domain::repository::{RepoError, SearchHistoryRepository};
-use shared_kernel::id::{AuditLogMarker, Id, OutboxEventMarker, SearchHistoryMarker, UserMarker};
+use shared_kernel::id::{AuditLogMarker, Id, OutboxEventMarker, SearchHistoryMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use tracing::instrument;
+use uuid::Uuid;
 
 use crate::error_map::map_sqlx_err;
 
@@ -40,7 +42,7 @@ fn row_to_search_history(row: &PgRow) -> Result<SearchHistory, RepoError> {
     let id_str: String = row
         .try_get("id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let user_id_str: Option<String> = row
+    let user_id_str: Option<Uuid> = row
         .try_get("user_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let query: String = row
@@ -61,12 +63,7 @@ fn row_to_search_history(row: &PgRow) -> Result<SearchHistory, RepoError> {
 
     let id = Id::<SearchHistoryMarker>::try_from_str(id_str.trim())
         .map_err(|e| RepoError::Database(format!("malformed search_history id: {e}")))?;
-    let user_id = user_id_str
-        .map(|s| {
-            Id::<UserMarker>::try_from_str(s.trim())
-                .map_err(|e| RepoError::Database(format!("malformed user_id in DB: {e}")))
-        })
-        .transpose()?;
+    let user_id = user_id_str.map(MemberId::new);
     let result_count = u32::try_from(result_count_i64).unwrap_or(0);
 
     Ok(SearchHistory {
@@ -82,10 +79,10 @@ fn row_to_search_history(row: &PgRow) -> Result<SearchHistory, RepoError> {
 
 #[async_trait]
 impl SearchHistoryRepository for PgSearchHistoryRepository {
-    #[instrument(skip(self), fields(user_id = %user_id.as_str(), limit))]
+    #[instrument(skip(self), fields(user_id = %user_id.as_uuid(), limit))]
     async fn find_recent_by_user(
         &self,
-        user_id: &Id<UserMarker>,
+        user_id: &MemberId,
         limit: u32,
     ) -> Result<Vec<SearchHistory>, RepoError> {
         let sql = format!(
@@ -96,7 +93,7 @@ impl SearchHistoryRepository for PgSearchHistoryRepository {
              limit $2"
         );
         let rows = sqlx::query(&sql)
-            .bind(user_id.as_str())
+            .bind(user_id.as_uuid())
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await
@@ -125,7 +122,7 @@ impl SearchHistoryRepository for PgSearchHistoryRepository {
             ",
         )
         .bind(history.id.as_str())
-        .bind(history.user_id.as_ref().map(Id::as_str))
+        .bind(history.user_id.as_ref().map(MemberId::as_uuid))
         .bind(&history.query)
         .bind(&history.filters)
         .bind(result_count_i32)
@@ -206,7 +203,7 @@ async fn write_audit_log(
         ",
     )
     .bind(audit_id.as_str())
-    .bind(ctx.actor_id.as_ref().map(Id::as_str))
+    .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
     .bind(&ctx.action)
     .bind(resource_id)
     .bind(metadata)

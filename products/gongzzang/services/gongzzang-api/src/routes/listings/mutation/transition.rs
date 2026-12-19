@@ -9,7 +9,7 @@ use product_identity_infrastructure::middleware::AuthenticatedUser;
 use product_identity_infrastructure::role_guard::require_role;
 use serde::Serialize;
 use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
-use user_domain::entity::UserRole;
+use shared_kernel::member::UserRole;
 
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
@@ -32,7 +32,7 @@ pub struct TransitionResponse {
 }
 
 /// `POST /listings/:id/submit-for-review` — Draft → `PendingReview` (Broker 전용).
-#[tracing::instrument(skip(state, auth), fields(actor = %auth.user.id, listing_id = %id))]
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn submit_for_review(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -66,7 +66,7 @@ pub async fn submit_for_review(
 }
 
 /// `POST /listings/:id/revise` — Rejected → Draft (Broker 전용).
-#[tracing::instrument(skip(state, auth), fields(actor = %auth.user.id, listing_id = %id))]
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn revise(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -129,7 +129,7 @@ pub(in crate::routes::listings) async fn load_listing_for_actor(
                 None,
             )
         })?;
-    if listing.owner_id != auth.user.id {
+    if listing.owner_id != auth.member_id {
         return Err(problem(
             "forbidden",
             "본인 매물만 조작할 수 있어요",

@@ -1,5 +1,6 @@
 #![allow(clippy::needless_pass_by_value)]
 
+use shared_kernel::member::MemberId;
 use std::str::FromStr;
 
 use bigdecimal::BigDecimal;
@@ -86,7 +87,7 @@ async fn upsert_listing(
         ",
     )
     .bind(listing.id.as_str())
-    .bind(listing.owner_id.as_str())
+    .bind(listing.owner_id.as_uuid())
     .bind(listing.parcel_pnu.as_str())
     .bind(listing.listing_type.as_str())
     .bind(listing.transaction_type.as_str())
@@ -133,7 +134,7 @@ async fn insert_audit_log(
         ",
     )
     .bind(audit_id.as_str())
-    .bind(ctx.actor_id.as_ref().map(Id::as_str))
+    .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
     .bind(&ctx.action)
     .bind(listing.id.as_str())
     .bind(before_state)

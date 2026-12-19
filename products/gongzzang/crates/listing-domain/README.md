@@ -29,7 +29,7 @@ last_reviewed: 2026-11-11
 - `shared-kernel` (`Id`, `MoneyKrw`, `AreaM2`, `Pnu`, `ListingType`, `TransactionType`, `ListingStatus`,
   `ContactVisibility`, `ListingTitle`, `Description`, `LandUseType`, `Zoning`, `EupmyeondongCode`,
   `MutationContext`).
-- `user-domain` 에는 의존하지 *않아요*. `UserMarker` 는 `shared-kernel::id` 를 거쳐요.
+- 사람(주인)은 회원 서비스의 회원 id `shared-kernel::member::MemberId` 로만 가리켜요.
 
 ## 예시
 

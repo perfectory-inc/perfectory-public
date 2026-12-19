@@ -3,7 +3,7 @@
 
 use crate::backend_rate_limit::{BackendRateKeyStrategy, BackendRateRule};
 use crate::route_policy::BackendRoutePolicy;
-use user_domain::entity::UserRole;
+use shared_kernel::member::UserRole;
 
 pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     BackendRoutePolicy {
@@ -27,18 +27,6 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     BackendRoutePolicy {
         method: "GET",
         path: "/users/me",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/users/{id}",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,

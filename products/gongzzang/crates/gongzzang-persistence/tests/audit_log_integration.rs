@@ -153,20 +153,18 @@ async fn immutable_trigger_blocks_update_and_delete() {
 
 #[tokio::test]
 async fn find_by_actor_filters_by_since_and_limit() {
-    use shared_kernel::id::UserMarker;
-
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
     let repo = PgAuditLogRepository::new(pool);
 
-    let actor: Id<UserMarker> = Id::new();
-    let other_actor: Id<UserMarker> = Id::new();
+    let actor = common::member();
+    let other_actor = common::member();
     let now = Utc::now();
 
     // 같은 actor 의 로그 2건 (now)
     let log1 = AuditLog::try_new(
         Id::<AuditLogMarker>::new(),
-        Some(actor.clone()),
+        Some(actor),
         "create",
         "test_resource",
         "res-1",
@@ -180,7 +178,7 @@ async fn find_by_actor_filters_by_since_and_limit() {
     .expect("log1");
     let log2 = AuditLog::try_new(
         Id::<AuditLogMarker>::new(),
-        Some(actor.clone()),
+        Some(actor),
         "update",
         "test_resource",
         "res-1",
@@ -195,7 +193,7 @@ async fn find_by_actor_filters_by_since_and_limit() {
     // since 보다 이전 (1시간 전) — since 필터로 제외되어야
     let log_old = AuditLog::try_new(
         Id::<AuditLogMarker>::new(),
-        Some(actor.clone()),
+        Some(actor),
         "old",
         "test_resource",
         "res-1",

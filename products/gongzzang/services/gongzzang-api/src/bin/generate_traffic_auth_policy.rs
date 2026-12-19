@@ -159,7 +159,7 @@ fn render_traffic_auth_policy_rs(registry: &Registry) -> Result<String, String> 
         "use crate::backend_rate_limit::{BackendRateKeyStrategy, BackendRateRule};".to_string(),
     );
     lines.push("use crate::route_policy::BackendRoutePolicy;".to_string());
-    lines.push("use user_domain::entity::UserRole;".to_string());
+    lines.push("use shared_kernel::member::UserRole;".to_string());
     lines.push(String::new());
     lines.push("pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[".to_string());
     for route in &registry.backend_route_policies {

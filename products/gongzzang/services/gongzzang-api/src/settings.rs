@@ -27,6 +27,9 @@ pub struct Settings {
     /// Foundation Platform API, for the complex reader.
     #[arg(long, env = "FOUNDATION_PLATFORM_API_BASE_URL")]
     pub foundation_platform_api_base_url: Option<String>,
+    /// The platform member API (its public edge), where members' interests and notifications live.
+    #[arg(long, env = "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL")]
+    pub foundation_platform_member_api_base_url: Option<String>,
     /// Foundation Platform catalog edge, for the parcel lookup.
     #[arg(long, env = "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL")]
     pub foundation_platform_catalog_edge_base_url: Option<String>,

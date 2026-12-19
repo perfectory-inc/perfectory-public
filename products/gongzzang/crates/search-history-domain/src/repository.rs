@@ -4,7 +4,7 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::id::{Id, UserMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use thiserror::Error;
 
@@ -20,7 +20,7 @@ pub trait SearchHistoryRepository: Send + Sync {
     /// DB 통신 실패 시 [`RepoError::Database`].
     async fn find_recent_by_user(
         &self,
-        user_id: &Id<UserMarker>,
+        user_id: &MemberId,
         limit: u32,
     ) -> Result<Vec<SearchHistory>, RepoError>;
 

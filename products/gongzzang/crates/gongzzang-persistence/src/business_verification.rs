@@ -30,13 +30,13 @@ use business_verification_domain::repository::{BusinessVerificationRepository, R
 use business_verification_domain::status::BusinessVerificationStatus;
 use chrono::{DateTime, Utc};
 use shared_kernel::business_number::BusinessNumber;
-use shared_kernel::id::{
-    AuditLogMarker, BusinessVerificationMarker, Id, OutboxEventMarker, UserMarker,
-};
+use shared_kernel::id::{AuditLogMarker, BusinessVerificationMarker, Id, OutboxEventMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use tracing::instrument;
+use uuid::Uuid;
 
 use crate::error_map::map_sqlx_err;
 
@@ -75,7 +75,7 @@ fn row_to_business_verification(row: &PgRow) -> Result<BusinessVerification, Rep
     let id_str: String = row
         .try_get("id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let user_id_str: String = row
+    let user_id_str: Uuid = row
         .try_get("user_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let business_number_str: String = row
@@ -87,7 +87,7 @@ fn row_to_business_verification(row: &PgRow) -> Result<BusinessVerification, Rep
     let status_str: String = row
         .try_get("status")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let reviewer_id_str: Option<String> = row
+    let reviewer_id_str: Option<Uuid> = row
         .try_get("reviewer_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let reviewer_note: Option<String> = row
@@ -108,17 +108,11 @@ fn row_to_business_verification(row: &PgRow) -> Result<BusinessVerification, Rep
 
     let id = Id::<BusinessVerificationMarker>::try_from_str(id_str.trim())
         .map_err(|e| RepoError::Database(format!("malformed business_verification id: {e}")))?;
-    let user_id = Id::<UserMarker>::try_from_str(user_id_str.trim())
-        .map_err(|e| RepoError::Database(format!("malformed user_id: {e}")))?;
+    let user_id = MemberId::new(user_id_str);
     let business_number = BusinessNumber::try_new(&business_number_str)
         .map_err(|e| RepoError::Database(format!("malformed business_number in DB: {e}")))?;
     let status = parse_status(&status_str)?;
-    let reviewer_id = reviewer_id_str
-        .map(|s| {
-            Id::<UserMarker>::try_from_str(s.trim())
-                .map_err(|e| RepoError::Database(format!("malformed reviewer_id: {e}")))
-        })
-        .transpose()?;
+    let reviewer_id = reviewer_id_str.map(MemberId::new);
 
     // Entity-DB asymmetry — DB 미존재 컬럼 합성:
     //   reviewed_at 있으면 그것, 없으면 submitted_at.
@@ -206,11 +200,16 @@ impl BusinessVerificationRepository for PgBusinessVerificationRepository {
             ",
         )
         .bind(business_verification.id.as_str())
-        .bind(business_verification.user_id.as_str())
+        .bind(business_verification.user_id.as_uuid())
         .bind(business_verification.business_number.as_str())
         .bind(&business_verification.submitted_documents)
         .bind(business_verification.status.as_str())
-        .bind(business_verification.reviewer_id.as_ref().map(Id::as_str))
+        .bind(
+            business_verification
+                .reviewer_id
+                .as_ref()
+                .map(MemberId::as_uuid),
+        )
         .bind(business_verification.reviewer_note.as_deref())
         .bind(business_verification.submitted_at)
         .bind(business_verification.reviewed_at)
@@ -241,7 +240,7 @@ impl BusinessVerificationRepository for PgBusinessVerificationRepository {
             ",
         )
         .bind(audit_id.as_str())
-        .bind(ctx.actor_id.as_ref().map(Id::as_str))
+        .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
         .bind(&ctx.action)
         .bind(business_verification.id.as_str())
         .bind(&ctx.metadata)
@@ -316,10 +315,10 @@ impl BusinessVerificationRepository for PgBusinessVerificationRepository {
         rows.iter().map(row_to_business_verification).collect()
     }
 
-    #[instrument(skip(self), fields(user_id = %user_id.as_str()))]
+    #[instrument(skip(self), fields(user_id = %user_id.as_uuid()))]
     async fn find_by_user(
         &self,
-        user_id: &Id<UserMarker>,
+        user_id: &MemberId,
     ) -> Result<Vec<BusinessVerification>, RepoError> {
         // 최신 제출 순. user_id 인덱스가 조회를 지원한다.
         let sql = format!(
@@ -328,17 +327,17 @@ impl BusinessVerificationRepository for PgBusinessVerificationRepository {
              order by submitted_at desc"
         );
         let rows = sqlx::query(&sql)
-            .bind(user_id.as_str())
+            .bind(user_id.as_uuid())
             .fetch_all(&self.pool)
             .await
             .map_err(map_sqlx_err)?;
         rows.iter().map(row_to_business_verification).collect()
     }
 
-    #[instrument(skip(self), fields(user_id = %user_id.as_str()))]
+    #[instrument(skip(self), fields(user_id = %user_id.as_uuid()))]
     async fn find_verified_business(
         &self,
-        user_id: &Id<UserMarker>,
+        user_id: &MemberId,
     ) -> Result<Option<BusinessVerification>, RepoError> {
         let sql = format!(
             "select {BUSINESS_VERIFICATION_COLUMNS} from business_verification_queue \
@@ -347,7 +346,7 @@ impl BusinessVerificationRepository for PgBusinessVerificationRepository {
              limit 1"
         );
         let row = sqlx::query(&sql)
-            .bind(user_id.as_str())
+            .bind(user_id.as_uuid())
             .fetch_optional(&self.pool)
             .await
             .map_err(map_sqlx_err)?;

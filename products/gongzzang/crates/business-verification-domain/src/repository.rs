@@ -6,7 +6,8 @@
 #![allow(clippy::module_name_repetitions)]
 
 use async_trait::async_trait;
-use shared_kernel::id::{BusinessVerificationMarker, Id, UserMarker};
+use shared_kernel::id::{BusinessVerificationMarker, Id};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use thiserror::Error;
 
@@ -39,7 +40,7 @@ pub trait BusinessVerificationRepository: Send + Sync {
     /// DB 통신 실패 시 [`RepoError::Database`].
     async fn find_by_user(
         &self,
-        user_id: &Id<UserMarker>,
+        user_id: &MemberId,
     ) -> Result<Vec<BusinessVerification>, RepoError>;
 
     /// 사용자에게 지금 효력이 있는 사업자 인증 — 가장 최근에 승인된(`Approved`) 큐 항목.
@@ -50,7 +51,7 @@ pub trait BusinessVerificationRepository: Send + Sync {
     /// DB 통신 실패 시 [`RepoError::Database`].
     async fn find_verified_business(
         &self,
-        user_id: &Id<UserMarker>,
+        user_id: &MemberId,
     ) -> Result<Option<BusinessVerification>, RepoError>;
 
     /// 저장 (`INSERT` or `UPDATE`). Optimistic lock 충돌 시 [`RepoError::Conflict`].

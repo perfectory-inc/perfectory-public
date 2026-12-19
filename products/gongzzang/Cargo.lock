@@ -761,19 +761,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bookmark-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1500,7 +1487,6 @@ dependencies = [
  "aws-smithy-types",
  "axum",
  "axum-client-ip",
- "bookmark-domain",
  "chrono",
  "clap",
  "deadpool-redis",
@@ -1510,7 +1496,6 @@ dependencies = [
  "gongzzang-workspace-hack",
  "listing-domain",
  "listing-photo-domain",
- "notification-domain",
  "parcel-lookup",
  "product-identity-infrastructure",
  "reqwest 0.12.28",
@@ -1529,8 +1514,8 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ulid",
- "user-domain",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -1584,7 +1569,6 @@ dependencies = [
  "async-trait",
  "audit-log-domain",
  "bigdecimal",
- "bookmark-domain",
  "business-verification-domain",
  "chrono",
  "featured-content-domain",
@@ -1594,7 +1578,6 @@ dependencies = [
  "listing-photo-domain",
  "listing-report-domain",
  "listing-review-domain",
- "notification-domain",
  "outbox-event-domain",
  "search-history-domain",
  "serde_json",
@@ -1603,7 +1586,7 @@ dependencies = [
  "system-alert-domain",
  "tokio",
  "tracing",
- "user-domain",
+ "uuid",
 ]
 
 [[package]]
@@ -2437,19 +2420,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "notification-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2904,6 +2874,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "deadpool-redis",
+ "foundation-platform-client",
  "gongzzang-workspace-hack",
  "jsonwebtoken",
  "reqwest 0.12.28",
@@ -2915,7 +2886,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
- "user-domain",
+ "uuid",
 ]
 
 [[package]]
@@ -3768,6 +3739,7 @@ dependencies = [
  "thiserror 1.0.69",
  "ulid",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -4577,19 +4549,6 @@ name = "urlencoding"
 version = "2.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
-
-[[package]]
-name = "user-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
 
 [[package]]
 name = "utf8-zero"

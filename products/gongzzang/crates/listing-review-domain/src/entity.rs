@@ -5,7 +5,8 @@
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{Id, ListingMarker, ListingReviewMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker, ListingReviewMarker};
+use shared_kernel::member::MemberId;
 
 use crate::decision::ListingReviewDecision;
 use crate::errors::ListingReviewError;
@@ -33,7 +34,7 @@ pub struct ListingReview {
     /// 자동 검사 플래그 (`JSONB`, 예: `["suspected_duplicate", "price_anomaly"]`).
     pub auto_check_flags: Option<serde_json::Value>,
     /// 검토 어드민 (FK → `user.id`). 결정 전에는 `None`.
-    pub reviewer_id: Option<Id<UserMarker>>,
+    pub reviewer_id: Option<MemberId>,
     /// 검토 메모 (≤2000자). `reject` / `request_changes` 는 필수.
     pub reviewer_note: Option<String>,
     /// 결정. `None` = pending, `Some(_)` = terminal.
@@ -121,7 +122,7 @@ impl ListingReview {
     fn apply_decision(
         &mut self,
         decision: ListingReviewDecision,
-        reviewer: Id<UserMarker>,
+        reviewer: MemberId,
         note: Option<String>,
         at: DateTime<Utc>,
     ) -> Result<(), ListingReviewError> {
@@ -145,7 +146,7 @@ impl ListingReview {
     /// `note` 가 2000자 초과 시 [`ListingReviewError::ReviewerNoteTooLong`].
     pub fn decide_approve(
         &mut self,
-        reviewer: Id<UserMarker>,
+        reviewer: MemberId,
         note: Option<String>,
         at: DateTime<Utc>,
     ) -> Result<(), ListingReviewError> {
@@ -166,7 +167,7 @@ impl ListingReview {
     /// `note` 가 2000자 초과 시 [`ListingReviewError::ReviewerNoteTooLong`].
     pub fn decide_reject(
         &mut self,
-        reviewer: Id<UserMarker>,
+        reviewer: MemberId,
         note: String,
         at: DateTime<Utc>,
     ) -> Result<(), ListingReviewError> {
@@ -186,7 +187,7 @@ impl ListingReview {
     /// `note` 가 2000자 초과 시 [`ListingReviewError::ReviewerNoteTooLong`].
     pub fn decide_request_changes(
         &mut self,
-        reviewer: Id<UserMarker>,
+        reviewer: MemberId,
         note: String,
         at: DateTime<Utc>,
     ) -> Result<(), ListingReviewError> {

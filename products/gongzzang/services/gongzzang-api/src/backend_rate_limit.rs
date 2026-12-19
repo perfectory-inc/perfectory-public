@@ -279,11 +279,8 @@ mod tests {
     use axum::routing::get;
     use axum::Router;
     use axum_client_ip::ClientIpSource;
-    use chrono::Utc;
-    use shared_kernel::email::Email;
-    use shared_kernel::id::Id;
+
     use tower::ServiceExt;
-    use user_domain::entity::{User, UserKind};
 
     use super::*;
     use crate::route_policy::{BackendRoutePolicy, RoutePolicies};
@@ -296,15 +293,6 @@ mod tests {
     }
 
     fn test_auth(sub: &str) -> AuthenticatedUser {
-        let user = User::try_new(
-            Id::new(),
-            sub,
-            Email::try_new("rate@example.com").unwrap(),
-            "rate-user",
-            UserKind::Individual,
-            Utc::now(),
-        )
-        .unwrap();
         let claims = Claims {
             sub: sub.to_owned(),
             email: Some("rate@example.com".to_owned()),
@@ -315,8 +303,15 @@ mod tests {
             nbf: None,
             iss: "issuer".to_owned(),
             aud: Audience::Single("aud".to_owned()),
+            roles: Vec::new(),
         };
-        AuthenticatedUser { user, claims }
+        AuthenticatedUser {
+            member_id: shared_kernel::member::MemberId::from_u128(1),
+            token: product_identity_infrastructure::middleware::MemberToken(std::sync::Arc::from(
+                "test-token",
+            )),
+            claims,
+        }
     }
 
     const fn rate_policy(

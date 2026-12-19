@@ -39,12 +39,14 @@ use listing_review_domain::decision::ListingReviewDecision;
 use listing_review_domain::entity::ListingReview;
 use listing_review_domain::repository::{ListingReviewRepository, RepoError};
 use shared_kernel::id::{
-    AuditLogMarker, Id, ListingMarker, ListingReviewMarker, OutboxEventMarker, UserMarker,
+    AuditLogMarker, Id, ListingMarker, ListingReviewMarker, OutboxEventMarker,
 };
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use tracing::instrument;
+use uuid::Uuid;
 
 use crate::error_map::map_sqlx_err;
 
@@ -103,7 +105,7 @@ fn row_to_listing_review(row: &PgRow) -> Result<ListingReview, RepoError> {
     let auto_check_flags: Option<serde_json::Value> = row
         .try_get("auto_check_flags")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let reviewer_id_str: Option<String> = row
+    let reviewer_id_str: Option<Uuid> = row
         .try_get("reviewer_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let reviewer_note: Option<String> = row
@@ -133,12 +135,7 @@ fn row_to_listing_review(row: &PgRow) -> Result<ListingReview, RepoError> {
             })
         })
         .transpose()?;
-    let reviewer_id = reviewer_id_str
-        .map(|s| {
-            Id::<UserMarker>::try_from_str(s.trim())
-                .map_err(|e| RepoError::Database(format!("malformed reviewer_id: {e}")))
-        })
-        .transpose()?;
+    let reviewer_id = reviewer_id_str.map(MemberId::new);
     let decision = parse_decision(decision_str.as_deref())?;
 
     // Entity-DB asymmetry — DB 미존재 컬럼 합성:
@@ -229,7 +226,7 @@ impl ListingReviewRepository for PgListingReviewRepository {
         .bind(listing_review.submitted_at)
         .bind(auto_check_score_i32)
         .bind(listing_review.auto_check_flags.as_ref())
-        .bind(listing_review.reviewer_id.as_ref().map(Id::as_str))
+        .bind(listing_review.reviewer_id.as_ref().map(MemberId::as_uuid))
         .bind(listing_review.reviewer_note.as_deref())
         .bind(listing_review.decision.map(ListingReviewDecision::as_str))
         .bind(listing_review.decided_at)
@@ -260,7 +257,7 @@ impl ListingReviewRepository for PgListingReviewRepository {
             ",
         )
         .bind(audit_id.as_str())
-        .bind(ctx.actor_id.as_ref().map(Id::as_str))
+        .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
         .bind(&ctx.action)
         .bind(listing_review.id.as_str())
         .bind(&ctx.metadata)

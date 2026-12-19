@@ -6,12 +6,10 @@ use axum::routing::get;
 use axum::{middleware, Router};
 use gongzzang_persistence::listing::PgListingRepository;
 use gongzzang_persistence::listing_photo::PgListingPhotoRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use listing_domain::repository::ListingRepository;
 use listing_photo_domain::repository::ListingPhotoRepository;
 use product_identity_infrastructure::middleware::{auth_layer, AuthState};
 use tower_http::trace::TraceLayer;
-use user_domain::repository::UserRepository;
 
 use crate::backend_authorization::{enforce_backend_roles, BackendAuthorizationState};
 use crate::backend_rate_limit::{
@@ -46,11 +44,6 @@ async fn async_main() -> Result<(), StartupError> {
 
     let pool = connect_postgres(&database_url).await?;
 
-    let user_repo: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
-    let app_state = routes::users::UsersState {
-        user_repo: user_repo.clone(),
-    };
-
     let listing_repo: Arc<dyn ListingRepository> = Arc::new(PgListingRepository::new(pool.clone()));
     let photo_repo: Arc<dyn ListingPhotoRepository> =
         Arc::new(PgListingPhotoRepository::new(pool.clone()));
@@ -70,6 +63,7 @@ async fn async_main() -> Result<(), StartupError> {
     };
 
     let verifier = build_verifier(dev_mode, is_production)?;
+    let (members, member_directory) = startup::build_members(dev_mode)?;
     let redis_pool_shared = build_redis_pool_shared(is_production)?;
     let backend_rate_limiter: Arc<dyn backend_rate_limit::BackendRateLimiter> =
         if let Some(redis_pool) = &redis_pool_shared {
@@ -97,7 +91,7 @@ async fn async_main() -> Result<(), StartupError> {
 
     let auth_state = AuthState {
         verifier,
-        user_repo,
+        members: member_directory,
         jti_denylist,
         fail_closed_on_denylist_error: is_production,
     };
@@ -116,8 +110,6 @@ async fn async_main() -> Result<(), StartupError> {
     let public: Router<()> = routes::health::public_router(health_state, !is_production);
     let protected: Router<()> = Router::new()
         .route("/users/me", get(routes::users::me))
-        .route("/users/{id}", get(routes::users::get_user))
-        .with_state(app_state)
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),
             enforce_backend_roles,
@@ -201,22 +193,12 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
-    let notification_repo: Arc<dyn notification_domain::repository::NotificationRepository> =
-        Arc::new(
-            gongzzang_persistence::notification::PgNotificationRepository::new(
-                auth_event_state.pool.clone(),
-            ),
-        );
     let listing_repo_shared: Arc<dyn listing_domain::repository::ListingRepository> = Arc::new(
         gongzzang_persistence::listing::PgListingRepository::new(auth_event_state.pool.clone()),
     );
-    let bookmark_repo: Arc<dyn bookmark_domain::repository::BookmarkRepository> = Arc::new(
-        gongzzang_persistence::bookmark::PgBookmarkRepository::new(auth_event_state.pool.clone()),
-    );
     let bookmarks_state = routes::bookmarks::BookmarksState {
-        bookmark_repo,
+        members: members.clone(),
         listing_repo: listing_repo_shared.clone(),
-        notification_repo: notification_repo.clone(),
     };
     let bookmarks_router: Router<()> = Router::new()
         .route(
@@ -241,7 +223,7 @@ async fn async_main() -> Result<(), StartupError> {
 
     let admin_listings_state = routes::admin_listings::AdminListingsState {
         listing_repo: listing_repo_shared,
-        notification_repo: notification_repo.clone(),
+        members: members.clone(),
     };
     let admin_router: Router<()> = Router::new()
         .route(
@@ -266,7 +248,7 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
-    let notifications_state = routes::notifications::NotificationsState { notification_repo };
+    let notifications_state = routes::notifications::NotificationsState { members };
     let notifications_router: Router<()> = Router::new()
         .route(
             "/me/notifications",

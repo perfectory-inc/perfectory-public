@@ -31,10 +31,6 @@ pub struct ListingDetail {
     pub photos: Vec<ListingPhotoSummary>,
     /// View count from the `listing_view_event` log.
     pub view_count: i64,
-    /// Bookmark count from the bookmark relation.
-    pub bookmark_count: i64,
-    /// Whether the viewer bookmarked this listing.
-    pub is_bookmarked: bool,
 }
 
 /// Photo projection used by listing detail responses.

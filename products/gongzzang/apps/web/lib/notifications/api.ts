@@ -1,8 +1,8 @@
 /**
  * SP6-v: 알림 API client (zod schemas + fetch + mutations).
  *
- * Backend `notification_domain::kind::NotificationKind` 와 동기화 — utoipa
- * 자동 생성 (FU 55) 까지는 manual fork.
+ * 알림은 플랫폼 회원 서비스에 있고 공짱 API 가 이 모양으로 옮겨 줘요 — payload 에는 종류와 id 만 있어요
+ * (이름·제목·사유 없음, 카드는 기본 문구를 써요).
  */
 
 import { z } from "zod";

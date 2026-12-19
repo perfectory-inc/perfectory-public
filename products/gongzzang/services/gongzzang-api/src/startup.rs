@@ -13,7 +13,8 @@ use crate::http::client_address::{parse_client_ip_source, CLIENT_IP_SOURCE_ENV};
 use crate::photo_upload;
 use crate::routes;
 use crate::settings::Settings;
-use foundation_platform_client::FoundationServiceAuth;
+use foundation_platform_client::{FoundationServiceAuth, MemberApiClient};
+use product_identity_infrastructure::middleware::{DevMembers, MemberDirectory};
 
 /// Dev-only industrial-complex reader fallback.
 /// Production requires Foundation Platform Catalog because canonical industrial-complex data is
@@ -444,6 +445,44 @@ fn build_complex_reader_from_foundation_config(
         "complex_catalog: FOUNDATION_PLATFORM_API_BASE_URL missing - NoOp empty result (dev only)"
     );
     Ok(Arc::new(NoOpComplexCatalogReader))
+}
+
+/// The member API client, and who answers which member a sign-in token is: the member API, or the
+/// dev verifier's synthetic members. Without the member API a dev server still signs in, but has no
+/// bookmarks or notifications.
+///
+/// # Errors
+///
+/// Returns a startup error when a real verifier has no member API, or the member API endpoint or
+/// workload token fails validation.
+pub fn build_members(
+    dev_mode: bool,
+) -> Result<(routes::members::Members, Arc<dyn MemberDirectory>), StartupError> {
+    let settings = Settings::from_env();
+    let members = match optional_setting(settings.foundation_platform_member_api_base_url) {
+        Some(base_url) => {
+            let auth = build_foundation_service_auth(optional_setting(
+                settings.foundation_platform_workload_identity_token_file,
+            ))?;
+            let client = MemberApiClient::new(&base_url, auth).map_err(|error| {
+                production_config_error(format!(
+                    "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL invalid: {error}"
+                ))
+            })?;
+            Some(Arc::new(client))
+        }
+        None => None,
+    };
+    let directory: Arc<dyn MemberDirectory> = if dev_mode {
+        Arc::new(DevMembers)
+    } else {
+        members.clone().ok_or_else(|| {
+            production_config_error(
+                "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL must be set because a sign-in is a member of the platform member service",
+            )
+        })?
+    };
+    Ok((members, directory))
 }
 
 #[cfg(test)]

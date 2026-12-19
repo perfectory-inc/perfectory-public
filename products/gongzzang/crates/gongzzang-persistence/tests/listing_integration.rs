@@ -13,23 +13,20 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use gongzzang_persistence::listing::PgListingRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use listing_domain::entity::Listing;
 use listing_domain::repository::{ListingRepository, RepoError};
 use shared_kernel::area::AreaM2;
 use shared_kernel::description::Description;
 use shared_kernel::domain_event::DomainEvent;
-use shared_kernel::email::Email;
-use shared_kernel::id::{Id, UserMarker};
+use shared_kernel::id::Id;
 use shared_kernel::listing_status::ListingStatus;
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::mutation::MutationContext;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
 use common::{setup_test_pool, test_ctx, truncate_all};
 
@@ -57,24 +54,7 @@ impl DomainEvent for TestEvent {
     }
 }
 
-async fn seed_owner(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let owner = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Owner",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let owner_id = owner.id.clone();
-    repo.save(&owner, test_ctx()).await.unwrap();
-    owner_id
-}
-
-fn make_listing_sale(owner_id: Id<UserMarker>) -> Listing {
+fn make_listing_sale(owner_id: MemberId) -> Listing {
     let now = Utc::now();
     Listing::try_new_draft(
         Id::new(),
@@ -97,7 +77,7 @@ fn make_listing_sale(owner_id: Id<UserMarker>) -> Listing {
 async fn round_trip_listing_without_product_coordinate() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-1", "owner1@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool);
 
     let listing = make_listing_sale(owner);
@@ -105,7 +85,7 @@ async fn round_trip_listing_without_product_coordinate() {
 
     let fetched = repo.find(&listing.id).await.expect("find").expect("Some");
     assert_eq!(fetched.id.as_str(), listing.id.as_str());
-    assert_eq!(fetched.owner_id.as_str(), listing.owner_id.as_str());
+    assert_eq!(fetched.owner_id, listing.owner_id);
     assert_eq!(fetched.listing_type, ListingType::Factory);
     assert_eq!(fetched.transaction_type, TransactionType::Sale);
     assert_eq!(fetched.status, ListingStatus::Draft);
@@ -119,11 +99,11 @@ async fn round_trip_listing_without_product_coordinate() {
 async fn find_by_owner_returns_owner_listings() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-3", "owner3@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool);
 
-    let l1 = make_listing_sale(owner.clone());
-    let l2 = make_listing_sale(owner.clone());
+    let l1 = make_listing_sale(owner);
+    let l2 = make_listing_sale(owner);
     repo.save(&l1, test_ctx()).await.unwrap();
     repo.save(&l2, test_ctx()).await.unwrap();
 
@@ -135,10 +115,10 @@ async fn find_by_owner_returns_owner_listings() {
 async fn find_by_owner_with_status_filter() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-4", "owner4@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool);
 
-    let l1 = make_listing_sale(owner.clone());
+    let l1 = make_listing_sale(owner);
     repo.save(&l1, test_ctx()).await.unwrap();
 
     // Draft 만 있음.
@@ -169,7 +149,7 @@ async fn find_nonexistent_returns_none() {
 async fn occ_version_mismatch_returns_conflict() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-5", "owner5@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool);
 
     let mut listing = make_listing_sale(owner);
@@ -183,7 +163,7 @@ async fn occ_version_mismatch_returns_conflict() {
 async fn update_bumps_version() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-6", "owner6@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool);
 
     let mut listing = make_listing_sale(owner);
@@ -200,7 +180,7 @@ async fn update_bumps_version() {
 async fn save_monthly_rent_with_deposit_and_rent() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-7", "owner7@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool);
 
     let now = Utc::now();
@@ -233,10 +213,10 @@ async fn save_monthly_rent_with_deposit_and_rent() {
 async fn save_inserts_listing_audit_log_in_one_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-aud-1", "audl1@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
 
-    let listing = make_listing_sale(owner.clone());
+    let listing = make_listing_sale(owner);
     let ctx = MutationContext::new_user_action(owner, "corr-listing-aud-1", "create_listing");
     repo.save(&listing, ctx).await.expect("save");
 
@@ -261,10 +241,10 @@ async fn save_inserts_listing_audit_log_in_one_tx() {
 async fn save_listing_with_events_inserts_outbox_per_event() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-evt-1", "evtl1@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
 
-    let listing = make_listing_sale(owner.clone());
+    let listing = make_listing_sale(owner);
     let event1: Arc<dyn DomainEvent> = Arc::new(TestEvent {
         event_type: "listing.draft_created",
         aggregate_id: listing.id.as_str().to_owned(),
@@ -296,7 +276,7 @@ async fn save_listing_with_events_inserts_outbox_per_event() {
 async fn save_listing_system_action_records_null_actor() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-listing-sys-1", "sysl1@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
 
     let listing = make_listing_sale(owner);
@@ -321,10 +301,10 @@ async fn update_editable_fields_round_trip_persists_new_values_and_bumps_version
     use listing_domain::entity::ListingUpdate;
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-sp6iv-1", "sp6iv1@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
 
-    let mut listing = make_listing_sale(owner.clone());
+    let mut listing = make_listing_sale(owner);
     repo.save(&listing, test_ctx()).await.unwrap();
 
     // partial update — title + price.
@@ -350,12 +330,12 @@ async fn update_listing_records_update_listing_audit_action() {
     use listing_domain::entity::ListingUpdate;
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-sp6iv-2", "sp6iv2@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
 
-    let mut listing = make_listing_sale(owner.clone());
+    let mut listing = make_listing_sale(owner);
     let create_ctx =
-        MutationContext::new_user_action(owner.clone(), "corr-sp6iv-2-create", "create_listing");
+        MutationContext::new_user_action(owner, "corr-sp6iv-2-create", "create_listing");
     repo.save(&listing, create_ctx).await.unwrap();
 
     let update = ListingUpdate {
@@ -386,15 +366,14 @@ async fn update_listing_records_update_listing_audit_action() {
 async fn submit_for_review_records_state_transition_audit() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-sp6iv-3", "sp6iv3@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
 
-    let mut listing = make_listing_sale(owner.clone());
+    let mut listing = make_listing_sale(owner);
     repo.save(&listing, test_ctx()).await.unwrap();
 
     listing.submit_for_review(Utc::now()).unwrap();
-    let ctx =
-        MutationContext::new_user_action(owner.clone(), "corr-sp6iv-3-submit", "submit_for_review");
+    let ctx = MutationContext::new_user_action(owner, "corr-sp6iv-3-submit", "submit_for_review");
     repo.save(&listing, ctx).await.unwrap();
 
     let reloaded = repo.find(&listing.id).await.unwrap().unwrap();
@@ -417,10 +396,10 @@ async fn submit_for_review_records_state_transition_audit() {
 async fn revise_after_rejection_returns_to_draft_with_audit() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-sp6iv-4", "sp6iv4@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
 
-    let mut listing = make_listing_sale(owner.clone());
+    let mut listing = make_listing_sale(owner);
     repo.save(&listing, test_ctx()).await.unwrap();
 
     listing.submit_for_review(Utc::now()).unwrap();
@@ -561,7 +540,7 @@ async fn parcel_copy_records_its_foundation_source_and_an_unsourced_copy_is_refu
 
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-parcel-source", "parcel-source@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
     let listing = make_listing_sale(owner);
     repo.save(&listing, test_ctx()).await.unwrap();
@@ -619,7 +598,7 @@ async fn a_listing_copied_before_the_source_migration_still_saves() {
 
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-parcel-legacy", "parcel-legacy@example.com").await;
+    let owner = common::member();
     let repo = PgListingRepository::new(pool.clone());
     let mut listing = make_listing_sale(owner);
     repo.save(&listing, test_ctx()).await.unwrap();

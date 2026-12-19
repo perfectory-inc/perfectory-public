@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use chrono::Utc;
 use shared_kernel::id::{AuditLogMarker, Id, OutboxEventMarker, SystemAlertMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use system_alert_domain::repository::{RepoError, SystemAlertRepository};
 use system_alert_domain::SystemAlert;
@@ -48,7 +49,7 @@ impl SystemAlertRepository for PgSystemAlertRepository {
         .bind(alert.detail.as_deref())
         .bind(&alert.metadata)
         .bind(alert.acknowledged_at)
-        .bind(alert.acknowledged_by.as_ref().map(Id::as_str))
+        .bind(alert.acknowledged_by.as_ref().map(MemberId::as_uuid))
         .bind(alert.resolved_at)
         .bind(alert.created_at)
         .execute(&mut *tx)
@@ -68,7 +69,7 @@ impl SystemAlertRepository for PgSystemAlertRepository {
             ",
         )
         .bind(audit_id.as_str())
-        .bind(ctx.actor_id.as_ref().map(Id::as_str))
+        .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
         .bind(&ctx.action)
         .bind(alert.id.as_str())
         .bind(&ctx.metadata)

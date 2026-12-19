@@ -4,11 +4,12 @@
 
 use super::*;
 use chrono::Duration;
+use shared_kernel::member::MemberId;
 
 fn make_open(at: DateTime<Utc>) -> ListingReport {
     ListingReport::try_new(
         Id::new(),
-        Some(Id::<UserMarker>::new()),
+        Some(MemberId::from_u128(118)),
         ListingReportReason::FakeListing,
         Some("의심돼요".to_owned()),
         at,
@@ -73,10 +74,10 @@ fn try_new_with_anonymous_reporter() {
 #[test]
 fn try_new_with_named_reporter() {
     let now = Utc::now();
-    let reporter = Id::<UserMarker>::new();
+    let reporter = MemberId::from_u128(119);
     let r = ListingReport::try_new(
         Id::new(),
-        Some(reporter.clone()),
+        Some(reporter),
         ListingReportReason::WrongPrice,
         Some("실거래보다 30% 비싸요".to_owned()),
         now,
@@ -125,8 +126,8 @@ fn try_new_with_2001_char_detail_errors() {
 fn mark_investigating_happy_path() {
     let now = Utc::now();
     let mut r = make_open(now);
-    let handler = Id::<UserMarker>::new();
-    r.mark_investigating(handler.clone(), now + Duration::hours(1))
+    let handler = MemberId::from_u128(120);
+    r.mark_investigating(handler, now + Duration::hours(1))
         .expect("investigate ok");
     assert_eq!(r.status, ListingReportStatus::Investigating);
     assert_eq!(r.handler_id, Some(handler));
@@ -139,10 +140,10 @@ fn mark_investigating_happy_path() {
 fn mark_investigating_already_investigating_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_investigating(Id::new(), now + Duration::hours(1))
+    r.mark_investigating(MemberId::from_u128(526), now + Duration::hours(1))
         .expect("first ok");
     let err = r
-        .mark_investigating(Id::new(), now + Duration::hours(2))
+        .mark_investigating(MemberId::from_u128(525), now + Duration::hours(2))
         .unwrap_err();
     assert!(matches!(
         err,
@@ -156,10 +157,14 @@ fn mark_investigating_already_investigating_errors() {
 fn mark_investigating_already_confirmed_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_confirmed(Id::new(), "확정".to_owned(), now + Duration::hours(1))
-        .expect("confirmed ok");
+    r.mark_confirmed(
+        MemberId::from_u128(524),
+        "확정".to_owned(),
+        now + Duration::hours(1),
+    )
+    .expect("confirmed ok");
     let err = r
-        .mark_investigating(Id::new(), now + Duration::hours(2))
+        .mark_investigating(MemberId::from_u128(523), now + Duration::hours(2))
         .unwrap_err();
     assert!(matches!(
         err,
@@ -173,10 +178,14 @@ fn mark_investigating_already_confirmed_errors() {
 fn mark_investigating_already_dismissed_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_dismissed(Id::new(), "기각".to_owned(), now + Duration::hours(1))
-        .expect("dismissed ok");
+    r.mark_dismissed(
+        MemberId::from_u128(522),
+        "기각".to_owned(),
+        now + Duration::hours(1),
+    )
+    .expect("dismissed ok");
     let err = r
-        .mark_investigating(Id::new(), now + Duration::hours(2))
+        .mark_investigating(MemberId::from_u128(521), now + Duration::hours(2))
         .unwrap_err();
     assert!(matches!(
         err,
@@ -192,9 +201,9 @@ fn mark_investigating_already_dismissed_errors() {
 fn mark_confirmed_from_open_happy_path() {
     let now = Utc::now();
     let mut r = make_open(now);
-    let handler = Id::<UserMarker>::new();
+    let handler = MemberId::from_u128(121);
     let later = now + Duration::hours(2);
-    r.mark_confirmed(handler.clone(), "신고 확정해요".to_owned(), later)
+    r.mark_confirmed(handler, "신고 확정해요".to_owned(), later)
         .expect("confirmed ok");
     assert_eq!(r.status, ListingReportStatus::Confirmed);
     assert_eq!(r.handler_id, Some(handler));
@@ -208,10 +217,10 @@ fn mark_confirmed_from_open_happy_path() {
 fn mark_confirmed_from_investigating_happy_path() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_investigating(Id::new(), now + Duration::hours(1))
+    r.mark_investigating(MemberId::from_u128(520), now + Duration::hours(1))
         .expect("inv ok");
     let later = now + Duration::hours(3);
-    r.mark_confirmed(Id::new(), "조사 후 확정".to_owned(), later)
+    r.mark_confirmed(MemberId::from_u128(519), "조사 후 확정".to_owned(), later)
         .expect("confirmed ok");
     assert_eq!(r.status, ListingReportStatus::Confirmed);
     assert_eq!(r.handler_note.as_deref(), Some("조사 후 확정"));
@@ -222,10 +231,18 @@ fn mark_confirmed_from_investigating_happy_path() {
 fn mark_confirmed_already_confirmed_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_confirmed(Id::new(), "first".to_owned(), now + Duration::hours(1))
-        .expect("first ok");
+    r.mark_confirmed(
+        MemberId::from_u128(518),
+        "first".to_owned(),
+        now + Duration::hours(1),
+    )
+    .expect("first ok");
     let err = r
-        .mark_confirmed(Id::new(), "second".to_owned(), now + Duration::hours(2))
+        .mark_confirmed(
+            MemberId::from_u128(517),
+            "second".to_owned(),
+            now + Duration::hours(2),
+        )
         .unwrap_err();
     assert!(matches!(
         err,
@@ -239,10 +256,18 @@ fn mark_confirmed_already_confirmed_errors() {
 fn mark_confirmed_already_dismissed_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_dismissed(Id::new(), "dismiss".to_owned(), now + Duration::hours(1))
-        .expect("dismissed ok");
+    r.mark_dismissed(
+        MemberId::from_u128(516),
+        "dismiss".to_owned(),
+        now + Duration::hours(1),
+    )
+    .expect("dismissed ok");
     let err = r
-        .mark_confirmed(Id::new(), "confirm".to_owned(), now + Duration::hours(2))
+        .mark_confirmed(
+            MemberId::from_u128(515),
+            "confirm".to_owned(),
+            now + Duration::hours(2),
+        )
         .unwrap_err();
     assert!(matches!(
         err,
@@ -257,7 +282,11 @@ fn mark_confirmed_with_empty_note_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
     let err = r
-        .mark_confirmed(Id::new(), String::new(), now + Duration::hours(1))
+        .mark_confirmed(
+            MemberId::from_u128(514),
+            String::new(),
+            now + Duration::hours(1),
+        )
         .unwrap_err();
     assert!(matches!(err, ListingReportError::EmptyHandlerNote));
     assert!(r.is_pending());
@@ -269,7 +298,11 @@ fn mark_confirmed_with_whitespace_note_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
     let err = r
-        .mark_confirmed(Id::new(), "   \t\n".to_owned(), now + Duration::hours(1))
+        .mark_confirmed(
+            MemberId::from_u128(513),
+            "   \t\n".to_owned(),
+            now + Duration::hours(1),
+        )
         .unwrap_err();
     assert!(matches!(err, ListingReportError::EmptyHandlerNote));
     assert!(r.is_pending());
@@ -281,7 +314,7 @@ fn mark_confirmed_with_2001_char_note_errors() {
     let mut r = make_open(now);
     let too_long = "X".repeat(2001);
     let err = r
-        .mark_confirmed(Id::new(), too_long, now + Duration::hours(1))
+        .mark_confirmed(MemberId::from_u128(512), too_long, now + Duration::hours(1))
         .unwrap_err();
     assert!(matches!(
         err,
@@ -295,8 +328,12 @@ fn mark_confirmed_with_2000_char_note_accepted() {
     let now = Utc::now();
     let mut r = make_open(now);
     let exactly = "X".repeat(2000);
-    r.mark_confirmed(Id::new(), exactly.clone(), now + Duration::hours(1))
-        .expect("2000 ok");
+    r.mark_confirmed(
+        MemberId::from_u128(511),
+        exactly.clone(),
+        now + Duration::hours(1),
+    )
+    .expect("2000 ok");
     assert_eq!(r.handler_note.as_deref(), Some(exactly.as_str()));
 }
 
@@ -306,9 +343,9 @@ fn mark_confirmed_with_2000_char_note_accepted() {
 fn mark_dismissed_from_open_happy_path() {
     let now = Utc::now();
     let mut r = make_open(now);
-    let handler = Id::<UserMarker>::new();
+    let handler = MemberId::from_u128(122);
     let later = now + Duration::hours(2);
-    r.mark_dismissed(handler.clone(), "문제 없음".to_owned(), later)
+    r.mark_dismissed(handler, "문제 없음".to_owned(), later)
         .expect("dismiss ok");
     assert_eq!(r.status, ListingReportStatus::Dismissed);
     assert_eq!(r.handler_id, Some(handler));
@@ -321,10 +358,10 @@ fn mark_dismissed_from_open_happy_path() {
 fn mark_dismissed_from_investigating_happy_path() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_investigating(Id::new(), now + Duration::hours(1))
+    r.mark_investigating(MemberId::from_u128(510), now + Duration::hours(1))
         .expect("inv ok");
     let later = now + Duration::hours(3);
-    r.mark_dismissed(Id::new(), "조사 후 기각".to_owned(), later)
+    r.mark_dismissed(MemberId::from_u128(509), "조사 후 기각".to_owned(), later)
         .expect("dismiss ok");
     assert_eq!(r.status, ListingReportStatus::Dismissed);
     assert_eq!(r.handler_note.as_deref(), Some("조사 후 기각"));
@@ -334,10 +371,18 @@ fn mark_dismissed_from_investigating_happy_path() {
 fn mark_dismissed_already_terminal_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_confirmed(Id::new(), "confirmed".to_owned(), now + Duration::hours(1))
-        .expect("confirmed ok");
+    r.mark_confirmed(
+        MemberId::from_u128(508),
+        "confirmed".to_owned(),
+        now + Duration::hours(1),
+    )
+    .expect("confirmed ok");
     let err = r
-        .mark_dismissed(Id::new(), "dismiss".to_owned(), now + Duration::hours(2))
+        .mark_dismissed(
+            MemberId::from_u128(507),
+            "dismiss".to_owned(),
+            now + Duration::hours(2),
+        )
         .unwrap_err();
     assert!(matches!(
         err,
@@ -352,7 +397,11 @@ fn mark_dismissed_with_empty_note_errors() {
     let now = Utc::now();
     let mut r = make_open(now);
     let err = r
-        .mark_dismissed(Id::new(), String::new(), now + Duration::hours(1))
+        .mark_dismissed(
+            MemberId::from_u128(506),
+            String::new(),
+            now + Duration::hours(1),
+        )
         .unwrap_err();
     assert!(matches!(err, ListingReportError::EmptyHandlerNote));
     assert!(r.is_pending());
@@ -364,7 +413,7 @@ fn mark_dismissed_with_2001_char_note_errors() {
     let mut r = make_open(now);
     let too_long = "X".repeat(2001);
     let err = r
-        .mark_dismissed(Id::new(), too_long, now + Duration::hours(1))
+        .mark_dismissed(MemberId::from_u128(505), too_long, now + Duration::hours(1))
         .unwrap_err();
     assert!(matches!(
         err,
@@ -385,7 +434,7 @@ fn is_pending_true_for_open() {
 fn is_pending_false_for_investigating() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_investigating(Id::new(), now + Duration::hours(1))
+    r.mark_investigating(MemberId::from_u128(504), now + Duration::hours(1))
         .expect("inv ok");
     assert!(!r.is_pending());
     assert!(!r.is_resolved()); // not terminal yet
@@ -395,8 +444,12 @@ fn is_pending_false_for_investigating() {
 fn is_resolved_true_after_confirmed() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_confirmed(Id::new(), "ok".to_owned(), now + Duration::hours(1))
-        .expect("confirmed ok");
+    r.mark_confirmed(
+        MemberId::from_u128(503),
+        "ok".to_owned(),
+        now + Duration::hours(1),
+    )
+    .expect("confirmed ok");
     assert!(r.is_resolved());
     assert!(!r.is_pending());
 }
@@ -405,8 +458,12 @@ fn is_resolved_true_after_confirmed() {
 fn is_resolved_true_after_dismissed() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_dismissed(Id::new(), "ok".to_owned(), now + Duration::hours(1))
-        .expect("dismiss ok");
+    r.mark_dismissed(
+        MemberId::from_u128(502),
+        "ok".to_owned(),
+        now + Duration::hours(1),
+    )
+    .expect("dismiss ok");
     assert!(r.is_resolved());
 }
 
@@ -425,8 +482,12 @@ fn serde_roundtrip_open() {
 fn serde_roundtrip_confirmed() {
     let now = Utc::now();
     let mut r = make_open(now);
-    r.mark_confirmed(Id::new(), "확정".to_owned(), now + Duration::hours(1))
-        .expect("confirmed ok");
+    r.mark_confirmed(
+        MemberId::from_u128(501),
+        "확정".to_owned(),
+        now + Duration::hours(1),
+    )
+    .expect("confirmed ok");
     let json = serde_json::to_string(&r).expect("serialize");
     let back: ListingReport = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(r, back);

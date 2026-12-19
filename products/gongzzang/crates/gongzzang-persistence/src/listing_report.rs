@@ -19,7 +19,7 @@
 //!
 //! # Anonymous reporter
 //!
-//! `reporter_id` 는 `Option<Id<UserMarker>>` — `None` 이면 익명 신고로 기록돼요.
+//! `reporter_id` 는 `Option<MemberId>` — `None` 이면 익명 신고로 기록돼요.
 //! DB 에 `NULL` 로 들어가고, `find_*` 에서도 그대로 `None` 으로 복원돼요.
 
 #![allow(clippy::module_name_repetitions)]
@@ -31,12 +31,14 @@ use listing_report_domain::reason::ListingReportReason;
 use listing_report_domain::repository::{ListingReportRepository, RepoError};
 use listing_report_domain::status::ListingReportStatus;
 use shared_kernel::id::{
-    AuditLogMarker, Id, ListingMarker, ListingReportMarker, OutboxEventMarker, UserMarker,
+    AuditLogMarker, Id, ListingMarker, ListingReportMarker, OutboxEventMarker,
 };
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use tracing::instrument;
+use uuid::Uuid;
 
 use crate::error_map::map_sqlx_err;
 
@@ -78,7 +80,7 @@ fn row_to_report(row: &PgRow) -> Result<ListingReport, RepoError> {
     let listing_id_str: String = row
         .try_get("listing_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let reporter_id_str: Option<String> = row
+    let reporter_id_str: Option<Uuid> = row
         .try_get("reporter_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let reason_str: String = row
@@ -90,7 +92,7 @@ fn row_to_report(row: &PgRow) -> Result<ListingReport, RepoError> {
     let status_str: String = row
         .try_get("status")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let handler_id_str: Option<String> = row
+    let handler_id_str: Option<Uuid> = row
         .try_get("handler_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let handler_note: Option<String> = row
@@ -107,18 +109,8 @@ fn row_to_report(row: &PgRow) -> Result<ListingReport, RepoError> {
         .map_err(|e| RepoError::Database(format!("malformed listing_report id: {e}")))?;
     let listing_id = Id::<ListingMarker>::try_from_str(listing_id_str.trim())
         .map_err(|e| RepoError::Database(format!("malformed listing_id: {e}")))?;
-    let reporter_id = reporter_id_str
-        .map(|s| {
-            Id::<UserMarker>::try_from_str(s.trim())
-                .map_err(|e| RepoError::Database(format!("malformed reporter_id: {e}")))
-        })
-        .transpose()?;
-    let handler_id = handler_id_str
-        .map(|s| {
-            Id::<UserMarker>::try_from_str(s.trim())
-                .map_err(|e| RepoError::Database(format!("malformed handler_id: {e}")))
-        })
-        .transpose()?;
+    let reporter_id = reporter_id_str.map(MemberId::new);
+    let handler_id = handler_id_str.map(MemberId::new);
     let reason = parse_reason(&reason_str)?;
     let status = parse_status(&status_str)?;
 
@@ -186,11 +178,11 @@ impl ListingReportRepository for PgListingReportRepository {
         )
         .bind(report.id.as_str())
         .bind(report.listing_id.as_str())
-        .bind(report.reporter_id.as_ref().map(Id::as_str))
+        .bind(report.reporter_id.as_ref().map(MemberId::as_uuid))
         .bind(report.reason.as_db_str())
         .bind(report.detail.as_deref())
         .bind(report.status.as_db_str())
-        .bind(report.handler_id.as_ref().map(Id::as_str))
+        .bind(report.handler_id.as_ref().map(MemberId::as_uuid))
         .bind(report.handler_note.as_deref())
         .bind(report.created_at)
         .bind(report.resolved_at)
@@ -213,7 +205,7 @@ impl ListingReportRepository for PgListingReportRepository {
             ",
         )
         .bind(audit_id.as_str())
-        .bind(ctx.actor_id.as_ref().map(Id::as_str))
+        .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
         .bind(&ctx.action)
         .bind(report.id.as_str())
         .bind(&ctx.metadata)

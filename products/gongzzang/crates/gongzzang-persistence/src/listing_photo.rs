@@ -18,6 +18,7 @@ use listing_photo_domain::entity::ListingPhoto;
 use listing_photo_domain::repository::{ListingPhotoRepository, RepoError};
 use shared_kernel::id::{AuditLogMarker, Id, ListingMarker, ListingPhotoMarker, OutboxEventMarker};
 use shared_kernel::media::{MediaFormat, Sha256Hex};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
@@ -292,7 +293,7 @@ async fn write_audit_log(
         ",
     )
     .bind(audit_id.as_str())
-    .bind(ctx.actor_id.as_ref().map(Id::as_str))
+    .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
     .bind(&ctx.action)
     .bind(photo_id)
     .bind(&before_state)

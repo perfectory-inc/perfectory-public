@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{Id, SystemAlertMarker, UserMarker};
+use shared_kernel::id::{Id, SystemAlertMarker};
+use shared_kernel::member::MemberId;
 
 use crate::errors::SystemAlertError;
 use crate::severity::SystemAlertSeverity;
@@ -43,7 +44,7 @@ pub struct SystemAlert {
     /// acknowledge 시각 (`Some` 이면 acknowledge 됨).
     pub acknowledged_at: Option<DateTime<Utc>>,
     /// acknowledge 한 어드민 (`acknowledged_at` 와 동기).
-    pub acknowledged_by: Option<Id<UserMarker>>,
+    pub acknowledged_by: Option<MemberId>,
     /// resolve 시각 (`Some` 이면 resolve 됨).
     pub resolved_at: Option<DateTime<Utc>>,
     /// 알림 생성 시각.
@@ -101,9 +102,9 @@ impl SystemAlert {
     /// # Errors
     ///
     /// 이미 acknowledge 된 경우 [`SystemAlertError::AlreadyAcknowledged`]. (Idempotent X.)
-    pub fn acknowledge(
+    pub const fn acknowledge(
         &mut self,
-        by: Id<UserMarker>,
+        by: MemberId,
         at: DateTime<Utc>,
     ) -> Result<(), SystemAlertError> {
         if self.acknowledged_at.is_some() {
@@ -312,9 +313,9 @@ mod tests {
     fn acknowledge_happy_path() {
         let now = Utc::now();
         let mut a = make_alert(now);
-        let admin = Id::<UserMarker>::new();
+        let admin = MemberId::from_u128(126);
         let later = now + Duration::minutes(5);
-        a.acknowledge(admin.clone(), later).expect("ack ok");
+        a.acknowledge(admin, later).expect("ack ok");
         assert_eq!(a.acknowledged_at, Some(later));
         assert_eq!(a.acknowledged_by, Some(admin));
         assert!(a.is_acknowledged());
@@ -326,10 +327,10 @@ mod tests {
     fn acknowledge_already_errors() {
         let now = Utc::now();
         let mut a = make_alert(now);
-        a.acknowledge(Id::new(), now + Duration::minutes(1))
+        a.acknowledge(MemberId::from_u128(504), now + Duration::minutes(1))
             .expect("first ok");
         let err = a
-            .acknowledge(Id::new(), now + Duration::minutes(2))
+            .acknowledge(MemberId::from_u128(503), now + Duration::minutes(2))
             .unwrap_err();
         assert_eq!(err, SystemAlertError::AlreadyAcknowledged);
     }
@@ -353,7 +354,7 @@ mod tests {
     fn resolve_happy_path_after_ack() {
         let now = Utc::now();
         let mut a = make_alert(now);
-        a.acknowledge(Id::new(), now + Duration::minutes(1))
+        a.acknowledge(MemberId::from_u128(502), now + Duration::minutes(1))
             .expect("ack ok");
         a.resolve(now + Duration::minutes(5)).expect("resolve ok");
         assert!(a.is_acknowledged());
@@ -411,7 +412,7 @@ mod tests {
     fn serde_roundtrip_after_ack_and_resolve() {
         let now = Utc::now();
         let mut a = make_alert(now);
-        a.acknowledge(Id::new(), now + Duration::minutes(1))
+        a.acknowledge(MemberId::from_u128(501), now + Duration::minutes(1))
             .expect("ack ok");
         a.resolve(now + Duration::minutes(5)).expect("resolve ok");
         let json = serde_json::to_string(&a).expect("serialize");

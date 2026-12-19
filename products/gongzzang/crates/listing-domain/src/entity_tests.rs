@@ -9,10 +9,11 @@ use chrono::{DateTime, TimeZone, Utc};
 use shared_kernel::area::AreaM2;
 use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::description::Description;
-use shared_kernel::id::{Id, ListingMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker};
 use shared_kernel::listing_status::ListingStatus;
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
@@ -58,7 +59,7 @@ fn sample_monthly_rent() -> MoneyKrw {
 fn build_sale() -> Listing {
     Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(106),
         sample_pnu(),
         ListingType::Factory,
         TransactionType::Sale,
@@ -77,7 +78,7 @@ fn build_sale() -> Listing {
 fn build_monthly_rent() -> Listing {
     Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(107),
         sample_pnu(),
         ListingType::Warehouse,
         TransactionType::MonthlyRent,
@@ -96,7 +97,7 @@ fn build_monthly_rent() -> Listing {
 fn build_jeonse() -> Listing {
     Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(108),
         sample_pnu(),
         ListingType::Office,
         TransactionType::Jeonse,
@@ -143,7 +144,7 @@ fn jeonse_with_deposit_only_is_valid() {
 fn sale_with_deposit_some_is_rejected() {
     let err = Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(109),
         sample_pnu(),
         ListingType::Factory,
         TransactionType::Sale,
@@ -170,7 +171,7 @@ fn sale_with_deposit_some_is_rejected() {
 fn sale_with_monthly_rent_some_is_rejected() {
     let err = Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(110),
         sample_pnu(),
         ListingType::Factory,
         TransactionType::Sale,
@@ -196,7 +197,7 @@ fn sale_with_monthly_rent_some_is_rejected() {
 fn monthly_rent_without_deposit_is_rejected() {
     let err = Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(111),
         sample_pnu(),
         ListingType::Warehouse,
         TransactionType::MonthlyRent,
@@ -223,7 +224,7 @@ fn monthly_rent_without_deposit_is_rejected() {
 fn monthly_rent_without_monthly_rent_is_rejected() {
     let err = Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(112),
         sample_pnu(),
         ListingType::Warehouse,
         TransactionType::MonthlyRent,
@@ -249,7 +250,7 @@ fn monthly_rent_without_monthly_rent_is_rejected() {
 fn jeonse_without_deposit_is_rejected() {
     let err = Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(113),
         sample_pnu(),
         ListingType::Office,
         TransactionType::Jeonse,
@@ -276,7 +277,7 @@ fn jeonse_without_deposit_is_rejected() {
 fn jeonse_with_monthly_rent_some_is_rejected() {
     let err = Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(114),
         sample_pnu(),
         ListingType::Office,
         TransactionType::Jeonse,
@@ -323,7 +324,7 @@ fn draft_created_at_equals_updated_at_at_now() {
     let now = sample_now();
     let l = Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(115),
         sample_pnu(),
         ListingType::Factory,
         TransactionType::Sale,

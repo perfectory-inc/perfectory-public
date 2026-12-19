@@ -369,11 +369,8 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
     use axum::extract::{Path, State};
-    use chrono::Utc;
+
     use product_identity_infrastructure::claims::{Audience, Claims};
-    use shared_kernel::email::Email;
-    use shared_kernel::id::Id;
-    use user_domain::entity::{User, UserKind};
 
     use super::*;
 
@@ -433,17 +430,11 @@ mod tests {
     }
 
     fn authenticated_user() -> AuthenticatedUser {
-        let user = User::try_new(
-            Id::new(),
-            "complex-test-sub",
-            Email::try_new("complex@test.local").expect("email"),
-            "Complex Tester",
-            UserKind::Individual,
-            Utc::now(),
-        )
-        .expect("test user");
         AuthenticatedUser {
-            user,
+            member_id: shared_kernel::member::MemberId::from_u128(1),
+            token: product_identity_infrastructure::middleware::MemberToken(std::sync::Arc::from(
+                "test-token",
+            )),
             claims: Claims {
                 sub: "complex-test-sub".to_owned(),
                 email: Some("complex@test.local".to_owned()),
@@ -454,6 +445,7 @@ mod tests {
                 nbf: None,
                 iss: "test".to_owned(),
                 aud: Audience::Single("test".to_owned()),
+                roles: Vec::new(),
             },
         }
     }

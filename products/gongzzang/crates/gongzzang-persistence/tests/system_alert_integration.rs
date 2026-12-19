@@ -7,34 +7,12 @@ mod common;
 
 use chrono::Utc;
 use gongzzang_persistence::system_alert::PgSystemAlertRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use serde_json::json;
-use shared_kernel::email::Email;
-use shared_kernel::id::{Id, UserMarker};
 use shared_kernel::mutation::MutationContext;
 use system_alert_domain::repository::SystemAlertRepository;
 use system_alert_domain::{SystemAlert, SystemAlertSeverity};
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
-use common::{setup_test_pool, test_ctx, truncate_all};
-
-async fn seed_admin(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let admin = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Admin",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let admin_id = admin.id.clone();
-    repo.save(&admin, test_ctx()).await.unwrap();
-    admin_id
-}
+use common::{setup_test_pool, truncate_all};
 
 fn make_alert(severity: SystemAlertSeverity, source: &str) -> SystemAlert {
     SystemAlert::try_new(
@@ -52,7 +30,7 @@ fn make_alert(severity: SystemAlertSeverity, source: &str) -> SystemAlert {
 async fn save_records_system_alert_and_audit_metadata_in_one_transaction() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin = seed_admin(&pool, "zsub-alert-1", "alert1@example.com").await;
+    let admin = common::member();
     let repo = PgSystemAlertRepository::new(pool.clone());
     let alert = make_alert(SystemAlertSeverity::Error, "pipeline.parcel_sync");
     let metadata = json!({"reason": "vworld_timeout"});
@@ -83,7 +61,7 @@ async fn save_records_system_alert_and_audit_metadata_in_one_transaction() {
 async fn find_unacknowledged_excludes_acknowledged_and_orders_by_severity() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin = seed_admin(&pool, "zsub-alert-2", "alert2@example.com").await;
+    let admin = common::member();
     let repo = PgSystemAlertRepository::new(pool.clone());
 
     for severity in [
@@ -93,7 +71,7 @@ async fn find_unacknowledged_excludes_acknowledged_and_orders_by_severity() {
     ] {
         repo.save(
             &make_alert(severity, "test_source"),
-            MutationContext::new_user_action(admin.clone(), "corr_01HXY8RRPT4F8S1L06", "create"),
+            MutationContext::new_user_action(admin, "corr_01HXY8RRPT4F8S1L06", "create"),
         )
         .await
         .unwrap();
@@ -102,7 +80,7 @@ async fn find_unacknowledged_excludes_acknowledged_and_orders_by_severity() {
     sqlx::query(
         "update system_alert set acknowledged_at = now(), acknowledged_by = $1 where severity = 'info'",
     )
-    .bind(admin.as_str())
+    .bind(admin.as_uuid())
     .execute(&pool)
     .await
     .unwrap();
@@ -117,7 +95,7 @@ async fn find_unacknowledged_excludes_acknowledged_and_orders_by_severity() {
 async fn save_without_events_does_not_create_outbox_event() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin = seed_admin(&pool, "zsub-alert-3", "alert3@example.com").await;
+    let admin = common::member();
     let repo = PgSystemAlertRepository::new(pool.clone());
 
     repo.save(

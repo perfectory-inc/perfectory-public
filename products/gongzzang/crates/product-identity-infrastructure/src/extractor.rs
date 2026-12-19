@@ -31,26 +31,14 @@ where
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+    use std::sync::Arc;
+
     use axum::http::Request;
-    use chrono::Utc;
-    use shared_kernel::email::Email;
-    use shared_kernel::id::Id;
-    use user_domain::entity::{User, UserKind};
+    use shared_kernel::member::MemberId;
 
     use super::*;
     use crate::claims::{Audience, Claims};
-
-    fn sample_user() -> User {
-        User::try_new(
-            Id::new(),
-            "zitadel-sub-1",
-            Email::try_new("u@example.com").expect("email"),
-            "User One",
-            UserKind::Individual,
-            Utc::now(),
-        )
-        .expect("user")
-    }
+    use crate::middleware::MemberToken;
 
     fn sample_claims() -> Claims {
         Claims {
@@ -63,14 +51,16 @@ mod tests {
             nbf: None,
             iss: "issuer".to_owned(),
             aud: Audience::Single("aud".to_owned()),
+            roles: Vec::new(),
         }
     }
 
     #[tokio::test]
     async fn extracts_authenticated_user_from_extensions() {
         let injected = AuthenticatedUser {
-            user: sample_user(),
+            member_id: MemberId::new(uuid::Uuid::nil()),
             claims: sample_claims(),
+            token: MemberToken(Arc::from("t")),
         };
         let mut req = Request::builder().body(()).expect("req");
         req.extensions_mut().insert(injected.clone());

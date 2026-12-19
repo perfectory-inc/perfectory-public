@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{Id, SearchHistoryMarker, UserMarker};
+use shared_kernel::id::{Id, SearchHistoryMarker};
+use shared_kernel::member::MemberId;
 
 use crate::errors::SearchHistoryError;
 
@@ -14,7 +15,7 @@ pub struct SearchHistory {
     /// 식별자 (`srh_<26 ULID>`).
     pub id: Id<SearchHistoryMarker>,
     /// 사용자 ID. `None` = 비로그인 또는 가명화 후.
-    pub user_id: Option<Id<UserMarker>>,
+    pub user_id: Option<MemberId>,
     /// 검색어 (≤500자, 비어있지 않음).
     pub query: String,
     /// 필터 (`jsonb`).
@@ -39,7 +40,7 @@ impl SearchHistory {
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         id: Id<SearchHistoryMarker>,
-        user_id: Option<Id<UserMarker>>,
+        user_id: Option<MemberId>,
         query: &str,
         filters: serde_json::Value,
         result_count: u32,
@@ -78,7 +79,7 @@ impl SearchHistory {
     /// `PIPA` 가명화 — `user_id`를 `None`으로 설정해요.
     ///
     /// 90일 retention 워커가 호출. 사용자 mutation이 아닌 운영 op라 version bump 없어요.
-    pub fn pseudonymize(&mut self) {
+    pub const fn pseudonymize(&mut self) {
         self.user_id = None;
     }
 }
@@ -96,7 +97,7 @@ mod tests {
     fn happy_path_logged_in() {
         let sh = SearchHistory::try_new(
             Id::new(),
-            Some(Id::new()),
+            Some(MemberId::from_u128(507)),
             "성남 지식산업센터",
             sample_filters(),
             42,
@@ -128,7 +129,7 @@ mod tests {
     fn rejects_empty_query() {
         let err = SearchHistory::try_new(
             Id::new(),
-            Some(Id::new()),
+            Some(MemberId::from_u128(506)),
             "",
             sample_filters(),
             0,
@@ -143,7 +144,7 @@ mod tests {
     fn rejects_whitespace_only_query() {
         let err = SearchHistory::try_new(
             Id::new(),
-            Some(Id::new()),
+            Some(MemberId::from_u128(505)),
             "    ",
             sample_filters(),
             0,
@@ -159,7 +160,7 @@ mod tests {
         let long = "X".repeat(501);
         let err = SearchHistory::try_new(
             Id::new(),
-            Some(Id::new()),
+            Some(MemberId::from_u128(504)),
             &long,
             sample_filters(),
             0,
@@ -220,7 +221,7 @@ mod tests {
     fn pseudonymize_clears_user_id() {
         let mut sh = SearchHistory::try_new(
             Id::new(),
-            Some(Id::new()),
+            Some(MemberId::from_u128(503)),
             "성남 지식산업센터",
             sample_filters(),
             42,
@@ -237,7 +238,7 @@ mod tests {
     fn pseudonymize_preserves_other_fields() {
         let original = SearchHistory::try_new(
             Id::new(),
-            Some(Id::new()),
+            Some(MemberId::from_u128(502)),
             "공장 임대",
             sample_filters(),
             7,
@@ -277,7 +278,7 @@ mod tests {
     fn serde_roundtrip() {
         let sh = SearchHistory::try_new(
             Id::new(),
-            Some(Id::new()),
+            Some(MemberId::from_u128(501)),
             "성남 지식산업센터",
             sample_filters(),
             42,

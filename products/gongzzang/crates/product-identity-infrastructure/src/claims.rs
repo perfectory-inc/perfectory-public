@@ -1,6 +1,7 @@
-//! Zitadel `JWT` claims — `sub` / `email` / `name` / `exp` / `iss` / `aud` / `nbf`.
+//! Zitadel `JWT` claims — `sub` / `email` / `name` / `exp` / `iss` / `aud` / `nbf` / 프로젝트 역할.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use shared_kernel::member::UserRole;
 
 /// Zitadel `access_token` claims (`OIDC` 표준 + 일부 옵션).
 ///
@@ -29,6 +30,25 @@ pub struct Claims {
     pub iss: String,
     /// 대상 (단일 또는 배열).
     pub aud: Audience,
+    /// Zitadel 프로젝트 역할 (`urn:zitadel:iam:org:project:roles` 의 키). 모르는 키는 버려요.
+    #[serde(
+        default,
+        rename = "urn:zitadel:iam:org:project:roles",
+        deserialize_with = "role_keys",
+        skip_serializing
+    )]
+    pub roles: Vec<UserRole>,
+}
+
+/// `{ 역할키: { 조직id: 도메인 } }` 의 키 중 공짱 역할인 것.
+fn role_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<UserRole>, D::Error> {
+    let granted: Option<std::collections::BTreeMap<String, serde_json::Value>> =
+        Option::deserialize(deserializer)?;
+    Ok(granted
+        .into_iter()
+        .flatten()
+        .filter_map(|(key, _)| UserRole::from_key(&key))
+        .collect())
 }
 
 /// `aud` claim 은 `OIDC` 표준상 단일 문자열 또는 배열 모두 가능해요.
@@ -151,6 +171,7 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles: Vec::new(),
         };
         assert_eq!(c.effective_email(), Some("primary@example.com"));
     }
@@ -167,6 +188,7 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles: Vec::new(),
         };
         assert_eq!(c.effective_email(), Some("alice@example.com"));
     }
@@ -183,6 +205,7 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles: Vec::new(),
         };
         assert_eq!(c.effective_email(), None);
     }
@@ -199,6 +222,7 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles: Vec::new(),
         };
         assert_eq!(c.effective_display_name(), "Alice");
     }
@@ -215,6 +239,7 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles: Vec::new(),
         };
         assert_eq!(c.effective_display_name(), "alt");
     }
@@ -231,6 +256,7 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles: Vec::new(),
         };
         assert_eq!(c.effective_display_name(), "user-123");
     }
@@ -247,6 +273,7 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles: Vec::new(),
         };
         assert_eq!(c.effective_display_name(), "ab");
     }
@@ -263,6 +290,7 @@ mod tests {
             nbf: Some(900),
             iss: "http://i".into(),
             aud: Audience::Multiple(vec!["a".into(), "b".into()]),
+            roles: Vec::new(),
         };
         let json = serde_json::to_string(&c).expect("serialize");
         let back: Claims = serde_json::from_str(&json).expect("deserialize");

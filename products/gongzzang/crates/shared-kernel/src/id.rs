@@ -15,15 +15,8 @@ use ulid::Ulid;
 ///
 /// 각 BC는 고유 marker type을 선언하고 `IdPrefix`를 구현해요.
 pub trait IdPrefix {
-    /// 3자 prefix (예: `"usr"`, `"lst"`).
+    /// 3자 prefix (예: `"lst"`, `"ntf"`).
     const PREFIX: &'static str;
-}
-
-/// User aggregate ID marker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct UserMarker;
-impl IdPrefix for UserMarker {
-    const PREFIX: &'static str = "usr";
 }
 
 /// Listing aggregate ID marker.
@@ -40,13 +33,6 @@ impl IdPrefix for ListingPhotoMarker {
     const PREFIX: &'static str = "lph";
 }
 
-/// `BookmarkExternal` aggregate ID marker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BookmarkExternalMarker;
-impl IdPrefix for BookmarkExternalMarker {
-    const PREFIX: &'static str = "bme";
-}
-
 /// `SearchHistory` aggregate ID marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SearchHistoryMarker;
@@ -59,13 +45,6 @@ impl IdPrefix for SearchHistoryMarker {
 pub struct AnalysisReportMarker;
 impl IdPrefix for AnalysisReportMarker {
     const PREFIX: &'static str = "rpt";
-}
-
-/// `Notification` aggregate ID marker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct NotificationMarker;
-impl IdPrefix for NotificationMarker {
-    const PREFIX: &'static str = "ntf";
 }
 
 /// `AuditLog` aggregate ID marker.
@@ -157,16 +136,6 @@ impl IdPrefix for FeaturedContentMarker {
 pub struct SystemAlertMarker;
 impl IdPrefix for SystemAlertMarker {
     const PREFIX: &'static str = "sal";
-}
-
-/// `ExternalAccount` aggregate ID marker.
-///
-/// SP6-i: first sign-in 시 `zitadel` 행 자동 삽입.
-/// SP6-Social: kakao/naver/google federation 시 추가.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ExternalAccountMarker;
-impl IdPrefix for ExternalAccountMarker {
-    const PREFIX: &'static str = "ext";
 }
 
 /// 도메인 ID. 런타임은 30자 String, 타입은 phantom marker로 BC 구분.
@@ -282,10 +251,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn new_user_id_has_usr_prefix_and_total_30_chars() {
-        let id: Id<UserMarker> = Id::new();
+    fn new_listing_id_has_lst_prefix_and_total_30_chars() {
+        let id: Id<ListingMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("usr_"));
+        assert!(id.as_str().starts_with("lst_"));
     }
 
     #[test]
@@ -303,13 +272,6 @@ mod tests {
     }
 
     #[test]
-    fn new_bookmark_external_id_has_bme_prefix() {
-        let id: Id<BookmarkExternalMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("bme_"));
-    }
-
-    #[test]
     fn new_search_history_id_has_srh_prefix() {
         let id: Id<SearchHistoryMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
@@ -321,13 +283,6 @@ mod tests {
         let id: Id<AnalysisReportMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
         assert!(id.as_str().starts_with("rpt_"));
-    }
-
-    #[test]
-    fn new_notification_id_has_ntf_prefix() {
-        let id: Id<NotificationMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("ntf_"));
     }
 
     #[test]
@@ -387,71 +342,64 @@ mod tests {
     }
 
     #[test]
-    fn new_external_account_id_has_ext_prefix() {
-        let id: Id<ExternalAccountMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("ext_"));
-    }
-
-    #[test]
     fn two_new_ids_are_distinct() {
-        let a: Id<UserMarker> = Id::new();
-        let b: Id<UserMarker> = Id::new();
+        let a: Id<ListingMarker> = Id::new();
+        let b: Id<ListingMarker> = Id::new();
         assert_ne!(a.as_str(), b.as_str());
     }
 
     #[test]
     fn parse_valid_id_roundtrips() {
         // 30 chars: 3 prefix + 1 underscore + 26 ULID base32 (Crockford alphabet).
-        let raw = "usr_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+        let raw = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
         assert_eq!(raw.len(), 30);
-        let id = Id::<UserMarker>::try_from_str(raw).expect("valid format + valid ULID");
+        let id = Id::<ListingMarker>::try_from_str(raw).expect("valid format + valid ULID");
         assert_eq!(id.as_str(), raw);
     }
 
     #[test]
     fn parse_wrong_prefix_fails() {
         let raw = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
-        let err = Id::<UserMarker>::try_from_str(raw).unwrap_err();
+        let err = Id::<ListingMarker>::try_from_str(raw).unwrap_err();
         assert!(matches!(err, IdError::WrongPrefix { .. }));
     }
 
     #[test]
     fn parse_wrong_length_fails() {
-        let err = Id::<UserMarker>::try_from_str("usr_short").unwrap_err();
+        let err = Id::<ListingMarker>::try_from_str("lst_short").unwrap_err();
         assert!(matches!(err, IdError::InvalidLength { actual: 9 }));
     }
 
     #[test]
     fn parse_invalid_ulid_body_fails() {
         // Right length and prefix, but `~` is not valid Crockford base32.
-        let raw = "usr_~~~~~~~~~~~~~~~~~~~~~~~~~~";
+        let raw = "lst_~~~~~~~~~~~~~~~~~~~~~~~~~~";
         assert_eq!(raw.len(), 30);
-        let err = Id::<UserMarker>::try_from_str(raw).unwrap_err();
+        let err = Id::<ListingMarker>::try_from_str(raw).unwrap_err();
         assert!(matches!(err, IdError::InvalidUlid));
     }
 
     #[test]
     fn parse_no_delimiter_fails() {
         // Length=30, prefix-like start, but no '_' anywhere.
-        let raw = "usrXX01HXY3NK0Z9F6S1B2C3D4E5F6";
+        let raw = "lstXX01HXY3NK0Z9F6S1B2C3D4E5F6";
         assert_eq!(raw.len(), 30);
-        let err = Id::<UserMarker>::try_from_str(raw).unwrap_err();
+        let err = Id::<ListingMarker>::try_from_str(raw).unwrap_err();
         assert!(matches!(err, IdError::MissingDelimiter));
     }
 
     #[test]
     fn display_renders_inner() {
         use std::str::FromStr;
-        let raw = "usr_01HXY3NK0Z9F6S1B2C3D4E5F6G";
-        let id = Id::<UserMarker>::from_str(raw).expect("valid");
+        let raw = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+        let id = Id::<ListingMarker>::from_str(raw).expect("valid");
         assert_eq!(format!("{id}"), raw);
     }
 
     #[test]
     fn into_inner_yields_owned_string() {
-        let raw = "usr_01HXY3NK0Z9F6S1B2C3D4E5F6G";
-        let id = Id::<UserMarker>::try_from_str(raw).expect("valid");
+        let raw = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+        let id = Id::<ListingMarker>::try_from_str(raw).expect("valid");
         let owned: String = id.into_inner();
         assert_eq!(owned, raw);
     }

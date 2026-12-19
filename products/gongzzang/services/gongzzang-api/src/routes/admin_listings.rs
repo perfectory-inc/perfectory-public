@@ -1,8 +1,7 @@
 //! `/admin/listings/:id/{approve,reject}` 핸들러 (SP6-v).
 //!
-//! Admin / Operator 전용 매물 승인/반려. 도메인 transition 후 broker 에게
-//! `listing_approved` / `listing_rejected` notification INSERT (best-effort
-//! multi-tx — spec § 5).
+//! Admin / Operator 전용 매물 승인/반려. 도메인 transition 후 매물 주인에게 회원 서비스로
+//! `listing_approved` / `listing_rejected` 알림을 보내요 (덤 — 실패해도 승인/반려는 그대로).
 
 use std::str::FromStr;
 use std::sync::Arc;
@@ -12,15 +11,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use chrono::Utc;
 use listing_domain::repository::ListingRepository;
-use notification_domain::entity::Notification;
-use notification_domain::kind::NotificationKind;
-use notification_domain::repository::NotificationRepository;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 use product_identity_infrastructure::role_guard::require_one_of_roles;
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, NotificationMarker};
-use user_domain::entity::UserRole;
+use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
+use shared_kernel::member::UserRole;
 
+use super::members::{tell_listing_owner, Members};
 use crate::http::if_match::{parse_if_match_header, require_seen_version};
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
@@ -30,8 +27,8 @@ use crate::http::problem::{from_listing_error, from_listing_repo_error, problem,
 pub struct AdminListingsState {
     /// `Listing` 저장소.
     pub listing_repo: Arc<dyn ListingRepository>,
-    /// `Notification` 저장소 — 승인/반려 알림 INSERT.
-    pub notification_repo: Arc<dyn NotificationRepository>,
+    /// 회원 서비스 — 매물 주인에게 승인/반려를 알려요.
+    pub members: Members,
 }
 
 /// 상태 전이 응답 (이미 listings.rs 의 `TransitionResponse` 와 shape 동일하지만
@@ -52,8 +49,8 @@ pub struct AdminTransitionResponse {
 /// 2. listing find, `if-match` 가 관리자가 검토한 version 과 같아야 해요 — 검토 대기 중 고친 매물은
 ///    본 적 없는 내용으로 승인되지 않아요 (NV-12) — + `Listing::approve(now)` (도메인 가드: `PendingReview` only)
 /// 3. `listing_repo.save` (audit + outbox 같은 tx)
-/// 4. notification.insert (`listing_approved`, broker 수신, best-effort)
-#[tracing::instrument(skip(state, auth, headers), fields(actor = %auth.user.id, listing_id = %id))]
+/// 4. 회원 서비스로 `listing_approved` 알림 (덤)
+#[tracing::instrument(skip(state, auth, headers), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn approve_listing(
     State(state): State<AdminListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -85,21 +82,15 @@ pub async fn approve_listing(
             from_listing_repo_error(&e)
         })?;
 
-    // best-effort notification (multi-tx, spec § 5 — single-tx 는 SP6-v-2)
-    let notif = Notification::new(
-        Id::<NotificationMarker>::new(),
-        listing.owner_id.clone(),
-        NotificationKind::ListingApproved,
-        serde_json::json!({
-            "listing_id": listing.id.as_str(),
-            "title": listing.title.as_str(),
-        }),
-        now,
-    );
-    let notif_ctx = http_user_action(&auth, "notify_listing_approved");
-    if let Err(e) = state.notification_repo.insert(&notif, notif_ctx).await {
-        tracing::warn!(error = %e, "notification insert failed — proceeding (best-effort)");
-    }
+    // 알림은 덤 — 실패해도 승인은 그대로예요.
+    tell_listing_owner(
+        &state.members,
+        listing.owner_id,
+        "listing_approved",
+        &listing.id,
+        None,
+    )
+    .await;
 
     Ok(Json(AdminTransitionResponse {
         id: listing.id.as_str().to_owned(),
@@ -117,9 +108,9 @@ pub struct RejectListingRequest {
 
 /// `POST /admin/listings/:id/reject` — 매물 반려 (Admin / Operator 전용).
 ///
-/// reason 은 notification.payload 에 보존 — broker 가 알림 클릭 시 표시. `if-match` 는 검토한 version
+/// reason 은 감사 기록에 남아요 (알림에는 종류와 id 만). `if-match` 는 검토한 version
 /// (승인과 같은 까닭, NV-12).
-#[tracing::instrument(skip(state, auth, headers, body), fields(actor = %auth.user.id, listing_id = %id))]
+#[tracing::instrument(skip(state, auth, headers, body), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn reject_listing(
     State(state): State<AdminListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -155,28 +146,26 @@ pub async fn reject_listing(
 
     state
         .listing_repo
-        .save(&listing, http_user_action(&auth, "reject_listing"))
+        .save(
+            &listing,
+            // 알림에는 id 만 실어요 — 사유는 감사 기록에 남아요.
+            http_user_action(&auth, "reject_listing")
+                .with_metadata(serde_json::json!({ "reason": reason })),
+        )
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "listing save (reject) failed");
             from_listing_repo_error(&e)
         })?;
 
-    let notif = Notification::new(
-        Id::<NotificationMarker>::new(),
-        listing.owner_id.clone(),
-        NotificationKind::ListingRejected,
-        serde_json::json!({
-            "listing_id": listing.id.as_str(),
-            "title": listing.title.as_str(),
-            "reason": reason,
-        }),
-        now,
-    );
-    let notif_ctx = http_user_action(&auth, "notify_listing_rejected");
-    if let Err(e) = state.notification_repo.insert(&notif, notif_ctx).await {
-        tracing::warn!(error = %e, "notification insert failed — proceeding (best-effort)");
-    }
+    tell_listing_owner(
+        &state.members,
+        listing.owner_id,
+        "listing_rejected",
+        &listing.id,
+        None,
+    )
+    .await;
 
     Ok(Json(AdminTransitionResponse {
         id: listing.id.as_str().to_owned(),

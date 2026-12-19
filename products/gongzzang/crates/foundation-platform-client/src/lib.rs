@@ -6,6 +6,7 @@ use std::sync::Arc;
 use thiserror::Error;
 
 mod catalog;
+mod member;
 
 pub use catalog::{
     CatalogComplexListQuery, CatalogIndustrialComplexGoldPointer,
@@ -15,6 +16,10 @@ pub use catalog::{
     CatalogParcelTransferEvent, CatalogParcelZoning, FoundationCatalogClient,
     FoundationCatalogClientConfigError, FoundationCatalogClientRequestError,
     FoundationCatalogHttpError,
+};
+pub use member::{
+    MemberApiClient, MemberApiConfigError, MemberApiError, MemberApiHttpError, MemberInterest,
+    MemberNotification, NewMemberNotification,
 };
 
 /// Parses and validates a Foundation Platform endpoint URL.

@@ -7,7 +7,8 @@ use chrono::{DateTime, Utc};
 use listing_domain::entity::Listing;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 use serde::Serialize;
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 
 use crate::http::problem::{from_listing_repo_error, problem, ProblemResponse};
@@ -46,10 +47,6 @@ pub struct ListingDetailResponse {
     pub contact_visibility: String,
     /// 조회수.
     pub view_count: i64,
-    /// 즐겨찾기 수 (JOIN COUNT).
-    pub bookmark_count: i64,
-    /// 본 viewer 가 즐겨찾기 한 매물인지.
-    pub is_bookmarked: bool,
     /// version.
     pub version: i64,
     /// 등록일.
@@ -92,7 +89,7 @@ pub struct PhotoResponse {
 ///
 /// 본인 매물 아니면 조회 이벤트 1건 기록 (best-effort).
 #[allow(clippy::too_many_lines)]
-#[tracing::instrument(skip(state, auth), fields(actor = %auth.user.id, listing_id = %id))]
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn get_listing_detail(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -109,7 +106,7 @@ pub async fn get_listing_detail(
 
     let detail = state
         .listing_repo
-        .find_detail_by_id(&listing_id, &auth.user.id)
+        .find_detail_by_id(&listing_id)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "listing detail find failed");
@@ -125,7 +122,7 @@ pub async fn get_listing_detail(
         })?;
 
     // RBAC: 비공개 상태는 owner only — 비owner = 404 (존재 leak X).
-    if !can_view(&detail.listing, &auth.user.id) {
+    if !can_view(&detail.listing, &auth.member_id) {
         return Err(problem(
             "not-found",
             "매물을 찾을 수 없어요",
@@ -135,7 +132,7 @@ pub async fn get_listing_detail(
     }
 
     // 조회 이벤트: 본인 매물 X (자기 조회 노이즈 차단). best-effort.
-    if detail.listing.owner_id != auth.user.id {
+    if detail.listing.owner_id != auth.member_id {
         if let Err(e) = state.listing_repo.record_view(&listing_id).await {
             tracing::warn!(error = %e, "view event write failed — proceeding");
         }
@@ -146,7 +143,7 @@ pub async fn get_listing_detail(
 
 /// 비공개 상태 RBAC. `Draft` / `PendingReview` / `Rejected` / `Archived` 는
 /// owner only — 비owner 진입은 404.
-fn can_view(listing: &Listing, viewer_id: &Id<UserMarker>) -> bool {
+fn can_view(listing: &Listing, viewer_id: &MemberId) -> bool {
     use shared_kernel::listing_status::ListingStatus;
     matches!(
         listing.status,
@@ -159,7 +156,7 @@ fn detail_to_response(detail: listing_domain::repository::ListingDetail) -> List
     let l = detail.listing;
     ListingDetailResponse {
         id: l.id.as_str().to_owned(),
-        owner_id: l.owner_id.as_str().to_owned(),
+        owner_id: l.owner_id.to_string(),
         parcel_pnu: l.parcel_pnu.as_str().to_owned(),
         listing_type: l.listing_type.as_str().to_owned(),
         transaction_type: l.transaction_type.as_str().to_owned(),
@@ -172,8 +169,6 @@ fn detail_to_response(detail: listing_domain::repository::ListingDetail) -> List
         status: l.status.as_str().to_owned(),
         contact_visibility: l.contact_visibility.as_str().to_owned(),
         view_count: detail.view_count,
-        bookmark_count: detail.bookmark_count,
-        is_bookmarked: detail.is_bookmarked,
         version: l.version,
         created_at: l.created_at,
         updated_at: l.updated_at,

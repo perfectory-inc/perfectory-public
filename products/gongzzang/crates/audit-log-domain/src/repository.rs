@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::id::{Id, UserMarker};
+use shared_kernel::member::MemberId;
 use thiserror::Error;
 
 use crate::entity::AuditLog;
@@ -48,7 +48,7 @@ pub trait AuditLogRepository: Send + Sync {
     /// `DB` 통신 실패 시 [`RepoError::Database`].
     async fn find_by_actor(
         &self,
-        actor_id: &Id<UserMarker>,
+        actor_id: &MemberId,
         since: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<AuditLog>, RepoError>;

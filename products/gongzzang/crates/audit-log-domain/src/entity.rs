@@ -7,7 +7,8 @@ use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{AuditLogMarker, Id, UserMarker};
+use shared_kernel::id::{AuditLogMarker, Id};
+use shared_kernel::member::MemberId;
 
 use crate::errors::AuditLogError;
 
@@ -30,7 +31,7 @@ pub struct AuditLog {
     /// 식별자 (`aud_<26 ULID>`).
     pub id: Id<AuditLogMarker>,
     /// 행위자 — `None` 이면 시스템 행위.
-    pub actor_id: Option<Id<UserMarker>>,
+    pub actor_id: Option<MemberId>,
     /// 행위 식별 문자열 (≤100자, 비어있지 않음).
     pub action: String,
     /// 대상 리소스 종류 (≤50자, 비어있지 않음).
@@ -70,7 +71,7 @@ impl AuditLog {
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         id: Id<AuditLogMarker>,
-        actor_id: Option<Id<UserMarker>>,
+        actor_id: Option<MemberId>,
         action: &str,
         resource_kind: &str,
         resource_id: &str,

@@ -13,8 +13,8 @@ use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::description::Description;
 use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
 use shared_kernel::listing_title::ListingTitle;
+use shared_kernel::member::UserRole;
 use shared_kernel::money::MoneyKrw;
-use user_domain::entity::UserRole;
 
 use crate::http::if_match::{parse_if_match_header, require_seen_version};
 use crate::http::mutation_ctx::http_user_action;
@@ -75,7 +75,7 @@ pub struct UpdateListingResponse {
 ///
 /// `if-match` header 가 stale 이면 409 — 도메인 메서드 가 version bump 후
 /// `repo.save` 가 DB OCC 로 다시 검증 (이중 가드).
-#[tracing::instrument(skip(state, auth, headers, body), fields(actor = %auth.user.id, listing_id = %id))]
+#[tracing::instrument(skip(state, auth, headers, body), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn patch_listing(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -119,7 +119,7 @@ pub async fn patch_listing(
             )
         })?;
 
-    if listing.owner_id != auth.user.id {
+    if listing.owner_id != auth.member_id {
         return Err(problem(
             "forbidden",
             "본인 매물만 수정할 수 있어요",

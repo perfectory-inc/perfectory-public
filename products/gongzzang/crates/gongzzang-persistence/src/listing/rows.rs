@@ -6,12 +6,14 @@ use listing_domain::entity::Listing;
 use listing_domain::repository::RepoError;
 use shared_kernel::area::AreaM2;
 use shared_kernel::description::Description;
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
 use shared_kernel::listing_title::ListingTitle;
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::pnu::Pnu;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
+use uuid::Uuid;
 
 /// All `listing` aggregate columns.
 pub(super) const LISTING_FULL_COLUMNS: &str =
@@ -32,7 +34,7 @@ pub(super) fn row_to_listing(row: &PgRow) -> Result<Listing, RepoError> {
 
 struct ListingDbRow {
     id_str: String,
-    owner_id_str: String,
+    owner_id_str: Uuid,
     parcel_pnu_str: String,
     listing_type_str: String,
     transaction_type_str: String,
@@ -76,8 +78,7 @@ impl ListingDbRow {
     fn into_listing(self) -> Result<Listing, RepoError> {
         let id = Id::<ListingIdMarker>::try_from_str(&self.id_str)
             .map_err(|e| RepoError::Database(format!("malformed listing id in DB: {e}")))?;
-        let owner_id = Id::<UserMarker>::try_from_str(&self.owner_id_str)
-            .map_err(|e| RepoError::Database(format!("malformed owner_id in DB: {e}")))?;
+        let owner_id = MemberId::new(self.owner_id_str);
         let parcel_pnu = Pnu::try_new(&self.parcel_pnu_str)
             .map_err(|e| RepoError::Database(format!("malformed pnu in DB: {e}")))?;
         let listing_type = parse_db_enum(&self.listing_type_str, "listing_type")?;

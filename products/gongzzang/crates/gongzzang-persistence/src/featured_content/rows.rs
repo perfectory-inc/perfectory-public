@@ -3,9 +3,11 @@ use featured_content_domain::repository::RepoError;
 use featured_content_domain::{
     FeaturedContent, FeaturedContentFeatureKind, FeaturedContentTargetKind,
 };
-use shared_kernel::id::{FeaturedContentMarker, Id, UserMarker};
+use shared_kernel::id::{FeaturedContentMarker, Id};
+use shared_kernel::member::MemberId;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
+use uuid::Uuid;
 
 pub(super) const COLUMNS: &str = "id, target_kind, target_id, feature_kind, weight, \
     starts_at, ends_at, purchased_by, impression_count, click_count, created_at";
@@ -30,7 +32,7 @@ pub(super) fn row_to_featured(row: &PgRow) -> Result<FeaturedContent, RepoError>
     let feature_kind: String = row
         .try_get("feature_kind")
         .map_err(|error| RepoError::Database(error.to_string()))?;
-    let purchased_by: Option<String> = row
+    let purchased_by: Option<Uuid> = row
         .try_get("purchased_by")
         .map_err(|error| RepoError::Database(error.to_string()))?;
 
@@ -52,13 +54,7 @@ pub(super) fn row_to_featured(row: &PgRow) -> Result<FeaturedContent, RepoError>
         ends_at: row
             .try_get::<DateTime<Utc>, _>("ends_at")
             .map_err(|error| RepoError::Database(error.to_string()))?,
-        purchased_by: purchased_by
-            .map(|value| {
-                Id::<UserMarker>::try_from_str(value.trim()).map_err(|error| {
-                    RepoError::Database(format!("malformed purchased_by: {error}"))
-                })
-            })
-            .transpose()?,
+        purchased_by: purchased_by.map(MemberId::new),
         impression_count: row
             .try_get("impression_count")
             .map_err(|error| RepoError::Database(error.to_string()))?,

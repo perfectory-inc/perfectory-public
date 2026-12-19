@@ -3,7 +3,8 @@
 #![allow(clippy::module_name_repetitions)]
 
 use async_trait::async_trait;
-use shared_kernel::id::{AnalysisReportMarker, Id, UserMarker};
+use shared_kernel::id::{AnalysisReportMarker, Id};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use thiserror::Error;
 
@@ -29,7 +30,7 @@ pub trait AnalysisReportRepository: Send + Sync {
     /// DB 통신 실패 시 [`RepoError::Database`].
     async fn find_by_user(
         &self,
-        user_id: &Id<UserMarker>,
+        user_id: &MemberId,
         limit: u32,
     ) -> Result<Vec<AnalysisReport>, RepoError>;
 

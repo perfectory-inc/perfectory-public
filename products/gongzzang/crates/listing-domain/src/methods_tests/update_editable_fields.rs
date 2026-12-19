@@ -1,10 +1,11 @@
 use shared_kernel::area::AreaM2;
 use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::description::Description;
-use shared_kernel::id::{Id, ListingMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker};
 use shared_kernel::listing_status::ListingStatus;
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
@@ -136,7 +137,7 @@ fn update_editable_fields_clearing_deposit_on_jeonse_returns_mismatch() {
     // Jeonse 매물 = deposit 필수. 그 deposit 를 clear 시도 → 거부.
     let mut l = Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(117),
         Pnu::try_new("9999900101100010000").unwrap(),
         ListingType::Factory,
         TransactionType::Jeonse,

@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use featured_content_domain::repository::{FeaturedContentRepository, RepoError};
 use featured_content_domain::{FeaturedContent, FeaturedContentFeatureKind};
 use shared_kernel::id::{AuditLogMarker, FeaturedContentMarker, Id, OutboxEventMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use tracing::instrument;
 
@@ -54,7 +55,12 @@ impl FeaturedContentRepository for PgFeaturedContentRepository {
         .bind(featured_content.weight)
         .bind(featured_content.starts_at)
         .bind(featured_content.ends_at)
-        .bind(featured_content.purchased_by.as_ref().map(Id::as_str))
+        .bind(
+            featured_content
+                .purchased_by
+                .as_ref()
+                .map(MemberId::as_uuid),
+        )
         .bind(featured_content.impression_count)
         .bind(featured_content.click_count)
         .bind(featured_content.created_at)
@@ -75,7 +81,7 @@ impl FeaturedContentRepository for PgFeaturedContentRepository {
             ",
         )
         .bind(audit_id.as_str())
-        .bind(ctx.actor_id.as_ref().map(Id::as_str))
+        .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
         .bind(&ctx.action)
         .bind(featured_content.id.as_str())
         .bind(&ctx.metadata)

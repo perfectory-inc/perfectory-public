@@ -11,6 +11,9 @@
 )]
 #![cfg(feature = "integration")]
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -33,7 +36,7 @@ pub async fn setup_test_pool() -> PgPool {
 /// `UPDATE`/`DELETE` 만 차단하고 `TRUNCATE` (DDL) 는 통과해요.
 pub async fn truncate_all(pool: &PgPool) {
     sqlx::query(
-        r#"truncate "user", listing, listing_photo, listing_photo_content_address, audit_log, outbox_event, admin_action, business_verification_queue, listing_review_queue, listing_report, featured_content, system_alert, bookmark_listing, bookmark_external, search_history, analysis_report, notification cascade"#,
+        r"truncate listing, listing_photo, listing_photo_content_address, audit_log, outbox_event, admin_action, business_verification_queue, listing_review_queue, listing_report, featured_content, system_alert, search_history, analysis_report cascade",
     )
     .execute(pool)
     .await
@@ -47,4 +50,10 @@ pub async fn truncate_all(pool: &PgPool) {
 #[must_use]
 pub fn test_ctx() -> MutationContext {
     MutationContext::new_system_action("test-seed", "create")
+}
+
+/// 합성 회원 id — 공짱은 회원을 두지 않고 회원 서비스의 id 만 적어요 (FK 없음).
+pub fn member() -> MemberId {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    MemberId::from_u128(u128::from(NEXT.fetch_add(1, Ordering::Relaxed)))
 }

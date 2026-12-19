@@ -9,12 +9,14 @@
 
 use std::net::IpAddr;
 use std::str::FromStr;
+use uuid::Uuid;
 
 use async_trait::async_trait;
 use audit_log_domain::entity::AuditLog;
 use audit_log_domain::repository::{AuditLogRepository, RepoError};
 use chrono::{DateTime, Utc};
-use shared_kernel::id::{AuditLogMarker, Id, UserMarker};
+use shared_kernel::id::{AuditLogMarker, Id};
+use shared_kernel::member::MemberId;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use tracing::instrument;
@@ -53,7 +55,7 @@ fn row_to_audit_log(row: &PgRow) -> Result<AuditLog, RepoError> {
     let id_str: String = row
         .try_get("id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let actor_id_str: Option<String> = row
+    let actor_id_str: Option<Uuid> = row
         .try_get("actor_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let action: String = row
@@ -86,12 +88,7 @@ fn row_to_audit_log(row: &PgRow) -> Result<AuditLog, RepoError> {
 
     let id = Id::<AuditLogMarker>::try_from_str(&id_str)
         .map_err(|e| RepoError::Database(format!("malformed audit_log id: {e}")))?;
-    let actor_id = actor_id_str
-        .map(|s| {
-            Id::<UserMarker>::try_from_str(&s)
-                .map_err(|e| RepoError::Database(format!("malformed actor_id: {e}")))
-        })
-        .transpose()?;
+    let actor_id = actor_id_str.map(MemberId::new);
     let ip_address = ip_text
         .as_deref()
         .map(|s| {
@@ -131,7 +128,7 @@ impl AuditLogRepository for PgAuditLogRepository {
             ",
         )
         .bind(log.id.as_str())
-        .bind(log.actor_id.as_ref().map(Id::as_str))
+        .bind(log.actor_id.as_ref().map(MemberId::as_uuid))
         .bind(&log.action)
         .bind(&log.resource_kind)
         .bind(&log.resource_id)
@@ -174,10 +171,10 @@ impl AuditLogRepository for PgAuditLogRepository {
         rows.iter().map(row_to_audit_log).collect()
     }
 
-    #[instrument(skip(self), fields(actor_id = %actor_id.as_str(), limit))]
+    #[instrument(skip(self), fields(actor_id = %actor_id.as_uuid(), limit))]
     async fn find_by_actor(
         &self,
-        actor_id: &Id<UserMarker>,
+        actor_id: &MemberId,
         since: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<AuditLog>, RepoError> {
@@ -188,7 +185,7 @@ impl AuditLogRepository for PgAuditLogRepository {
              limit $3"
         );
         let rows = sqlx::query(&sql)
-            .bind(actor_id.as_str())
+            .bind(actor_id.as_uuid())
             .bind(since)
             .bind(i64::from(limit))
             .fetch_all(&self.pool)

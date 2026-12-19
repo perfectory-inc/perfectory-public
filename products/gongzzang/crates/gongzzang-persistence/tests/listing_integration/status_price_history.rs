@@ -8,13 +8,13 @@ use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::money::MoneyKrw;
 
 use super::common::{setup_test_pool, test_ctx, truncate_all};
-use super::{make_listing_sale, seed_owner};
+use super::make_listing_sale;
 
 #[tokio::test]
 async fn each_status_or_price_change_appends_one_row_and_nothing_else_does() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-history-1", "history1@example.com").await;
+    let owner = super::common::member();
     let repo = PgListingRepository::new(pool.clone());
 
     let mut listing = make_listing_sale(owner);
@@ -68,7 +68,7 @@ async fn each_status_or_price_change_appends_one_row_and_nothing_else_does() {
 async fn history_rows_cannot_be_rewritten() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner = seed_owner(&pool, "zsub-history-2", "history2@example.com").await;
+    let owner = super::common::member();
     let repo = PgListingRepository::new(pool.clone());
     repo.save(&make_listing_sale(owner), test_ctx())
         .await

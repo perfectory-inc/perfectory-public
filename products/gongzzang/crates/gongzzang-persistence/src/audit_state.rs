@@ -20,26 +20,9 @@ use sqlx::{Postgres, Row, Transaction};
 
 use crate::error_map::map_sqlx_err;
 use analysis_report_domain::repository::RepoError as AnalysisReportRepoError;
-use bookmark_domain::repository::RepoError as BookmarkRepoError;
 use listing_domain::repository::RepoError as ListingRepoError;
 use listing_photo_domain::repository::RepoError as ListingPhotoRepoError;
-use shared_kernel::id::{
-    AnalysisReportMarker, BookmarkExternalMarker, Id, ListingMarker, ListingPhotoMarker, UserMarker,
-};
-use user_domain::repository::RepoError as UserRepoError;
-
-/// `User` row → JSON.
-pub async fn read_user_json(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &Id<UserMarker>,
-) -> Result<Option<Value>, UserRepoError> {
-    let row = sqlx::query(r#"select to_jsonb(t.*) as snap from "user" t where id = $1"#)
-        .bind(id.as_str())
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(map_sqlx_err::<UserRepoError>)?;
-    Ok(row.and_then(|r| r.try_get::<Option<Value>, _>("snap").ok().flatten()))
-}
+use shared_kernel::id::{AnalysisReportMarker, Id, ListingMarker, ListingPhotoMarker};
 
 /// `Listing` row → JSON.
 pub async fn read_listing_json(
@@ -64,37 +47,6 @@ pub async fn read_listing_photo_json(
         .fetch_optional(&mut **tx)
         .await
         .map_err(map_sqlx_err::<ListingPhotoRepoError>)?;
-    Ok(row.and_then(|r| r.try_get::<Option<Value>, _>("snap").ok().flatten()))
-}
-
-/// `BookmarkListing` row → JSON (composite PK `(user_id, listing_id)`).
-pub async fn read_bookmark_listing_json(
-    tx: &mut Transaction<'_, Postgres>,
-    user_id: &Id<UserMarker>,
-    listing_id: &Id<ListingMarker>,
-) -> Result<Option<Value>, BookmarkRepoError> {
-    let row = sqlx::query(
-        "select to_jsonb(t.*) as snap from bookmark_listing t \
-         where user_id = $1 and listing_id = $2",
-    )
-    .bind(user_id.as_str())
-    .bind(listing_id.as_str())
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(map_sqlx_err::<BookmarkRepoError>)?;
-    Ok(row.and_then(|r| r.try_get::<Option<Value>, _>("snap").ok().flatten()))
-}
-
-/// `BookmarkExternal` row → JSON (단일 PK).
-pub async fn read_bookmark_external_json(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &Id<BookmarkExternalMarker>,
-) -> Result<Option<Value>, BookmarkRepoError> {
-    let row = sqlx::query("select to_jsonb(t.*) as snap from bookmark_external t where id = $1")
-        .bind(id.as_str())
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(map_sqlx_err::<BookmarkRepoError>)?;
     Ok(row.and_then(|r| r.try_get::<Option<Value>, _>("snap").ok().flatten()))
 }
 

@@ -12,13 +12,14 @@ use serde::{Deserialize, Serialize};
 use shared_kernel::area::AreaM2;
 use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::description::Description;
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
+use shared_kernel::member::MemberId;
+use shared_kernel::member::UserRole;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
-use user_domain::entity::UserRole;
 
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
@@ -65,7 +66,7 @@ pub struct CreateListingResponse {
 /// `actor_id == owner_id` (인증 사용자 = 소유자). `MutationContext::new_user_action`
 /// 으로 `audit_log` + outbox row 자동 INSERT.
 #[allow(clippy::too_many_lines)]
-#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.user.id))]
+#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
 pub async fn create_listing(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -80,7 +81,7 @@ pub async fn create_listing(
         )
     })?;
 
-    let listing = build_draft_from_request(&body, auth.user.id.clone(), Utc::now())?;
+    let listing = build_draft_from_request(&body, auth.member_id, Utc::now())?;
     let ctx = http_user_action(&auth, "create_listing");
 
     state.listing_repo.save(&listing, ctx).await.map_err(|e| {
@@ -176,7 +177,7 @@ async fn populate_parcel_denormalize(state: &ListingsState, listing: &Listing) {
 #[allow(clippy::too_many_lines)] // 14 필드 변환 each with own ProblemDetails — 분해 시 중복 boilerplate.
 fn build_draft_from_request(
     body: &CreateListingRequest,
-    owner_id: Id<UserMarker>,
+    owner_id: MemberId,
     now: DateTime<Utc>,
 ) -> Result<Listing, ProblemResponse> {
     let pnu = Pnu::try_new(&body.parcel_pnu).map_err(|e| {

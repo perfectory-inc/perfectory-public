@@ -239,6 +239,7 @@ impl Verifier {
             nbf: None,
             iss: "dev-mode".to_owned(),
             aud: crate::claims::Audience::Single("dev-mode".to_owned()),
+            roles: Vec::new(),
         })
     }
 }

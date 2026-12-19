@@ -5,73 +5,29 @@
 
 mod common;
 
-use chrono::Utc;
-use gongzzang_persistence::user::PgUserRepository;
-use shared_kernel::email::Email;
-use shared_kernel::id::Id;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::{RepoError, UserRepository};
+use gongzzang_persistence::error_map::map_sqlx_err;
+use listing_domain::repository::RepoError;
 
-use common::{setup_test_pool, test_ctx, truncate_all};
+use common::setup_test_pool;
 
 #[tokio::test]
-async fn unique_violation_zitadel_sub_maps_to_conflict() {
+async fn unique_violation_maps_to_conflict() {
     let pool = setup_test_pool().await;
-    truncate_all(&pool).await;
-    let repo = PgUserRepository::new(pool);
-
-    let now = Utc::now();
-    let u1 = User::try_new(
-        Id::new(),
-        "same-zsub",
-        Email::try_new("a@x.com").unwrap(),
-        "User1",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let u2 = User::try_new(
-        Id::new(),
-        "same-zsub", // 같은 zitadel_sub — `UNIQUE` 위반
-        Email::try_new("b@x.com").unwrap(),
-        "User2",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-
-    repo.save(&u1, test_ctx()).await.expect("first save");
-    let err = repo.save(&u2, test_ctx()).await.unwrap_err();
-    assert!(matches!(err, RepoError::Conflict));
-}
-
-#[tokio::test]
-async fn unique_violation_email_maps_to_conflict() {
-    let pool = setup_test_pool().await;
-    truncate_all(&pool).await;
-    let repo = PgUserRepository::new(pool);
-
-    let now = Utc::now();
-    let u1 = User::try_new(
-        Id::new(),
-        "zsub-1",
-        Email::try_new("dup@x.com").unwrap(),
-        "User1",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let u2 = User::try_new(
-        Id::new(),
-        "zsub-2",
-        Email::try_new("dup@x.com").unwrap(), // 같은 email — `UNIQUE`
-        "User2",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-
-    repo.save(&u1, test_ctx()).await.expect("first save");
-    let err = repo.save(&u2, test_ctx()).await.unwrap_err();
-    assert!(matches!(err, RepoError::Conflict));
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("create temp table unique_probe (k int primary key) on commit drop")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("insert into unique_probe values (1)")
+        .execute(&mut *tx)
+        .await
+        .expect("first insert");
+    let err = sqlx::query("insert into unique_probe values (1)")
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        map_sqlx_err::<RepoError>(err),
+        RepoError::Conflict
+    ));
 }

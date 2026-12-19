@@ -43,4 +43,4 @@ last_reviewed: 2026-11-05
 
 ## 의존
 
-- `shared-kernel` (`Id`, `UserMarker`, `BusinessVerificationMarker`, `BusinessNumber`, `MutationContext`).
+- `shared-kernel` (`Id`, `member::MemberId`, `BusinessVerificationMarker`, `BusinessNumber`, `MutationContext`).

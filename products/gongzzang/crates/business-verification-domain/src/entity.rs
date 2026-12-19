@@ -6,7 +6,8 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::business_number::BusinessNumber;
-use shared_kernel::id::{BusinessVerificationMarker, Id, UserMarker};
+use shared_kernel::id::{BusinessVerificationMarker, Id};
+use shared_kernel::member::MemberId;
 
 use crate::errors::BusinessVerificationError;
 use crate::status::BusinessVerificationStatus;
@@ -24,7 +25,7 @@ pub struct BusinessVerification {
     /// 식별자 (`business_verification_<26 ULID>`).
     pub id: Id<BusinessVerificationMarker>,
     /// 제출 사용자 (FK → `user.id`).
-    pub user_id: Id<UserMarker>,
+    pub user_id: MemberId,
     /// 사업자등록번호.
     pub business_number: BusinessNumber,
     /// 제출 문서 R2 keys (`JSONB`).
@@ -32,7 +33,7 @@ pub struct BusinessVerification {
     /// 현재 상태.
     pub status: BusinessVerificationStatus,
     /// 검토 어드민 (FK → `user.id`). 검토 전에는 `None`.
-    pub reviewer_id: Option<Id<UserMarker>>,
+    pub reviewer_id: Option<MemberId>,
     /// 검토 메모 (≤2000자). `reject` / `request_more_info` 는 필수.
     pub reviewer_note: Option<String>,
     /// 제출 시각.
@@ -55,7 +56,7 @@ impl BusinessVerification {
     #[must_use]
     pub fn try_new_pending(
         id: Id<BusinessVerificationMarker>,
-        user_id: Id<UserMarker>,
+        user_id: MemberId,
         business_number: BusinessNumber,
         submitted_documents: serde_json::Value,
         submitted_at: DateTime<Utc>,
@@ -127,7 +128,7 @@ impl BusinessVerification {
     /// `note` 가 2000자 초과 시 [`BusinessVerificationError::ReviewerNoteTooLong`].
     pub fn approve(
         &mut self,
-        reviewer: Id<UserMarker>,
+        reviewer: MemberId,
         note: Option<String>,
         at: DateTime<Utc>,
     ) -> Result<(), BusinessVerificationError> {
@@ -148,7 +149,7 @@ impl BusinessVerification {
     /// `note` 가 2000자 초과 시 [`BusinessVerificationError::ReviewerNoteTooLong`].
     pub fn reject(
         &mut self,
-        reviewer: Id<UserMarker>,
+        reviewer: MemberId,
         note: String,
         at: DateTime<Utc>,
     ) -> Result<(), BusinessVerificationError> {
@@ -169,7 +170,7 @@ impl BusinessVerification {
     /// `note` 가 2000자 초과 시 [`BusinessVerificationError::ReviewerNoteTooLong`].
     pub fn request_more_info(
         &mut self,
-        reviewer: Id<UserMarker>,
+        reviewer: MemberId,
         note: String,
         at: DateTime<Utc>,
     ) -> Result<(), BusinessVerificationError> {
@@ -191,7 +192,7 @@ impl BusinessVerification {
     /// `note` 가 2000자 초과 시 [`BusinessVerificationError::ReviewerNoteTooLong`].
     pub fn revoke(
         &mut self,
-        reviewer: Id<UserMarker>,
+        reviewer: MemberId,
         note: String,
         at: DateTime<Utc>,
     ) -> Result<(), BusinessVerificationError> {

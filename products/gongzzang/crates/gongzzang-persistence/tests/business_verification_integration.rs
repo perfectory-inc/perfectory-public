@@ -23,16 +23,13 @@ use business_verification_domain::repository::{
 };
 use chrono::{DateTime, Utc};
 use gongzzang_persistence::business_verification::PgBusinessVerificationRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use shared_kernel::business_number::BusinessNumber;
 use shared_kernel::domain_event::DomainEvent;
-use shared_kernel::email::Email;
-use shared_kernel::id::{BusinessVerificationMarker, Id, UserMarker};
+use shared_kernel::id::{BusinessVerificationMarker, Id};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
-use common::{setup_test_pool, test_ctx, truncate_all};
+use common::{setup_test_pool, truncate_all};
 
 /// 테스트용 단순 도메인 이벤트.
 #[derive(Debug)]
@@ -58,25 +55,7 @@ impl DomainEvent for TestEvent {
     }
 }
 
-/// 사용자 1명 시드 후 `id` 반환.
-async fn seed_user(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let user = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "User",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let user_id = user.id.clone();
-    repo.save(&user, test_ctx()).await.unwrap();
-    user_id
-}
-
-fn make_business_verification(user_id: Id<UserMarker>) -> BusinessVerification {
+fn make_business_verification(user_id: MemberId) -> BusinessVerification {
     let now = Utc::now();
     BusinessVerification::try_new_pending(
         Id::<BusinessVerificationMarker>::new(),
@@ -92,10 +71,10 @@ fn make_business_verification(user_id: Id<UserMarker>) -> BusinessVerification {
 async fn save_inserts_business_verification_audit_outbox_in_one_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-business_verification-1", "bvq1@example.com").await;
+    let user_id = common::member();
     let repo = PgBusinessVerificationRepository::new(pool.clone());
 
-    let business_verification = make_business_verification(user_id.clone());
+    let business_verification = make_business_verification(user_id);
     let ctx = MutationContext::new_user_action(user_id, "corr_01HXY3NK0Z9F6S1B6", "create");
     repo.save(&business_verification, ctx).await.expect("save");
 
@@ -139,15 +118,15 @@ async fn save_inserts_business_verification_audit_outbox_in_one_tx() {
 async fn save_with_events_creates_outbox_in_same_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-business_verification-2", "bvq2@example.com").await;
+    let user_id = common::member();
     let repo = PgBusinessVerificationRepository::new(pool.clone());
 
-    let business_verification = make_business_verification(user_id.clone());
+    let business_verification = make_business_verification(user_id);
 
     let event1: Arc<dyn DomainEvent> = Arc::new(TestEvent {
         event_type: "business_verification.submitted",
         aggregate_id: business_verification.id.as_str().to_owned(),
-        payload: serde_json::json!({"user_id": user_id.as_str()}),
+        payload: serde_json::json!({"user_id": user_id}),
         occurred_at: Utc::now(),
     });
     let event2: Arc<dyn DomainEvent> = Arc::new(TestEvent {
@@ -184,12 +163,12 @@ async fn save_with_events_creates_outbox_in_same_tx() {
 async fn occ_version_mismatch_rolls_back_audit_log() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-business_verification-3", "bvq3@example.com").await;
+    let user_id = common::member();
     let repo = PgBusinessVerificationRepository::new(pool.clone());
 
     // 1) 첫 INSERT — version=1, audit_log 1
-    let mut business_verification = make_business_verification(user_id.clone());
-    let ctx = MutationContext::new_user_action(user_id.clone(), "corr_01HXY3NK0Z9F6S1B8", "create");
+    let mut business_verification = make_business_verification(user_id);
+    let ctx = MutationContext::new_user_action(user_id, "corr_01HXY3NK0Z9F6S1B8", "create");
     repo.save(&business_verification, ctx).await.unwrap();
 
     let initial_audit: (i64,) = sqlx::query_as(
@@ -229,7 +208,7 @@ async fn occ_version_mismatch_rolls_back_audit_log() {
 async fn save_system_action_records_null_actor() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-business_verification-4", "bvq4@example.com").await;
+    let user_id = common::member();
     let repo = PgBusinessVerificationRepository::new(pool.clone());
 
     let business_verification = make_business_verification(user_id);
@@ -249,19 +228,14 @@ async fn save_system_action_records_null_actor() {
 async fn update_bumps_version_in_db() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-business_verification-5", "bvq5@example.com").await;
+    let user_id = common::member();
     // approve 의 reviewer_id 는 user FK — admin 도 함께 시드해야 FK 통과
-    let admin_id = seed_user(
-        &pool,
-        "zsub-business_verification-5-admin",
-        "bvq5admin@example.com",
-    )
-    .await;
+    let admin_id = common::member();
     let repo = PgBusinessVerificationRepository::new(pool.clone());
 
     // 1) 첫 INSERT — version=1
-    let mut business_verification = make_business_verification(user_id.clone());
-    let ctx = MutationContext::new_user_action(user_id.clone(), "corr_01HXY3NK0Z9F6S1BB", "create");
+    let mut business_verification = make_business_verification(user_id);
+    let ctx = MutationContext::new_user_action(user_id, "corr_01HXY3NK0Z9F6S1BB", "create");
     repo.save(&business_verification, ctx).await.unwrap();
 
     let v_after_insert: i64 =

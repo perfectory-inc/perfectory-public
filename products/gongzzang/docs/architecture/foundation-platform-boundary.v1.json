@@ -83,6 +83,7 @@
     "required_http_env": [
       "FOUNDATION_PLATFORM_API_BASE_URL",
       "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL",
+      "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL",
       "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL"
     ],
     "required_service_auth_env": ["FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE"],
@@ -109,27 +110,12 @@
       "classification": "product_domain"
     },
     {
-      "path": "crates/user-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/bookmark-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
       "path": "crates/search-history-domain",
       "owner": "gongzzang",
       "classification": "product_domain"
     },
     {
       "path": "crates/analysis-report-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/notification-domain",
       "owner": "gongzzang",
       "classification": "product_domain"
     },

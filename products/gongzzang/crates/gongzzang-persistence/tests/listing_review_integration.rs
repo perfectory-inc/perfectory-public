@@ -16,7 +16,6 @@ mod common;
 use chrono::Utc;
 use gongzzang_persistence::listing::PgListingRepository;
 use gongzzang_persistence::listing_review::PgListingReviewRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use listing_domain::entity::Listing;
 use listing_domain::repository::ListingRepository;
 use listing_review_domain::decision::ListingReviewDecision;
@@ -26,43 +25,26 @@ use listing_review_domain::repository::{
 };
 use shared_kernel::area::AreaM2;
 use shared_kernel::description::Description;
-use shared_kernel::email::Email;
-use shared_kernel::id::{Id, ListingMarker, ListingReviewMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker, ListingReviewMarker};
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::mutation::MutationContext;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
 use common::{setup_test_pool, test_ctx, truncate_all};
 
-/// `User` + `Listing` 시드 — `listing_review_queue.listing_id` `FK` 충족.
-async fn seed_listing_with_owner(
-    pool: &sqlx::PgPool,
-    zsub: &str,
-    email: &str,
-) -> (Id<UserMarker>, Id<ListingMarker>) {
-    let user_repo = PgUserRepository::new(pool.clone());
+/// `Listing` 시드 (합성 회원 소유) — `listing_review_queue.listing_id` `FK` 충족.
+async fn seed_listing_with_owner(pool: &sqlx::PgPool) -> (MemberId, Id<ListingMarker>) {
     let now = Utc::now();
-    let owner = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Owner",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let owner_id = owner.id.clone();
-    user_repo.save(&owner, test_ctx()).await.unwrap();
+    let owner_id = common::member();
 
     let listing_repo = PgListingRepository::new(pool.clone());
     let listing = Listing::try_new_draft(
         Id::new(),
-        owner_id.clone(),
+        owner_id,
         Pnu::try_new("9999900101100070000").unwrap(),
         ListingType::Factory,
         TransactionType::Sale,
@@ -81,24 +63,6 @@ async fn seed_listing_with_owner(
     (owner_id, listing_id)
 }
 
-/// `reviewer_id` `FK` 용 admin 사용자 시드.
-async fn seed_admin(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let admin = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Admin",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let admin_id = admin.id.clone();
-    repo.save(&admin, test_ctx()).await.unwrap();
-    admin_id
-}
-
 fn make_listing_review(listing_id: Id<ListingMarker>) -> ListingReview {
     let now = Utc::now();
     ListingReview::try_new_pending(
@@ -115,8 +79,7 @@ fn make_listing_review(listing_id: Id<ListingMarker>) -> ListingReview {
 async fn save_inserts_listing_review_audit_outbox_in_one_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (owner_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-listing_review-1", "lrq1@example.com").await;
+    let (owner_id, listing_id) = seed_listing_with_owner(&pool).await;
     let repo = PgListingReviewRepository::new(pool.clone());
 
     let listing_review = make_listing_review(listing_id);
@@ -162,14 +125,12 @@ async fn save_inserts_listing_review_audit_outbox_in_one_tx() {
 async fn occ_version_mismatch_rolls_back_audit_log() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (owner_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-listing_review-2", "lrq2@example.com").await;
+    let (owner_id, listing_id) = seed_listing_with_owner(&pool).await;
     let repo = PgListingReviewRepository::new(pool.clone());
 
     // 1) 첫 INSERT — version=1, audit_log 1
     let mut listing_review = make_listing_review(listing_id);
-    let ctx =
-        MutationContext::new_user_action(owner_id.clone(), "corr_01HXY3NK0Z9F6S1L02", "create");
+    let ctx = MutationContext::new_user_action(owner_id, "corr_01HXY3NK0Z9F6S1L02", "create");
     repo.save(&listing_review, ctx).await.unwrap();
 
     let initial_audit: (i64,) =
@@ -206,25 +167,18 @@ async fn occ_version_mismatch_rolls_back_audit_log() {
 async fn save_with_decision_approve_persists() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (owner_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-listing_review-3", "lrq3@example.com").await;
-    let admin_id = seed_admin(
-        &pool,
-        "zsub-listing_review-3-admin",
-        "lrq3admin@example.com",
-    )
-    .await;
+    let (owner_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let admin_id = common::member();
     let repo = PgListingReviewRepository::new(pool.clone());
 
     // 1) 첫 INSERT — version=1
     let mut listing_review = make_listing_review(listing_id);
-    let ctx =
-        MutationContext::new_user_action(owner_id.clone(), "corr_01HXY3NK0Z9F6S1L04", "create");
+    let ctx = MutationContext::new_user_action(owner_id, "corr_01HXY3NK0Z9F6S1L04", "create");
     repo.save(&listing_review, ctx).await.unwrap();
 
     // 2) 도메인 메서드 decide_approve — entity 가 version 을 1 → 2 로 bump
     listing_review
-        .decide_approve(admin_id.clone(), Some("looks good".to_owned()), Utc::now())
+        .decide_approve(admin_id, Some("looks good".to_owned()), Utc::now())
         .expect("approve");
     assert_eq!(listing_review.version, 2);
     assert_eq!(
@@ -255,20 +209,13 @@ async fn save_with_decision_approve_persists() {
 async fn find_pending_excludes_decided() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (owner_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-listing_review-4", "lrq4@example.com").await;
-    let admin_id = seed_admin(
-        &pool,
-        "zsub-listing_review-4-admin",
-        "lrq4admin@example.com",
-    )
-    .await;
+    let (owner_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let admin_id = common::member();
     let repo = PgListingReviewRepository::new(pool.clone());
 
     // 1) pending 상태 INSERT
     let mut listing_review = make_listing_review(listing_id);
-    let ctx =
-        MutationContext::new_user_action(owner_id.clone(), "corr_01HXY3NK0Z9F6S1L06", "create");
+    let ctx = MutationContext::new_user_action(owner_id, "corr_01HXY3NK0Z9F6S1L06", "create");
     repo.save(&listing_review, ctx).await.unwrap();
 
     let pending_before = repo.find_pending(10).await.unwrap();
@@ -292,8 +239,7 @@ async fn find_pending_excludes_decided() {
 async fn find_by_listing_returns_listing_review() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (owner_id, listing_id) =
-        seed_listing_with_owner(&pool, "zsub-listing_review-5", "lrq5@example.com").await;
+    let (owner_id, listing_id) = seed_listing_with_owner(&pool).await;
     let repo = PgListingReviewRepository::new(pool.clone());
 
     let listing_review = make_listing_review(listing_id.clone());

@@ -51,7 +51,7 @@ monorepo_root="$(cd "$repo_root/../.." && pwd)"
 (cd "$monorepo_root" && cargo xtask integration gongzzang postgres)
 
 PGPASSWORD="${POSTGRES_PASSWORD:-ci_only_changeme}" psql -h localhost -U "${POSTGRES_USER:-gongzzang}" -d "${POSTGRES_DB:-gongzzang}" \
-  -c 'truncate "user", listing, listing_photo cascade;'
+  -c 'truncate listing, listing_photo cascade;'
 
 cargo build --package gongzzang-api --release
 
@@ -109,16 +109,11 @@ response="$(curl -sf -H "Authorization: Bearer $token" http://localhost:8080/use
   exit 1
 }
 user_id="$(printf '%s' "$response" | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")"
-zsub="$(printf '%s' "$response" | python3 -c "import json,sys;print(json.load(sys.stdin)['zitadel_sub'])")"
 if [ -z "$user_id" ]; then
   printf 'FAIL: no id\n' >&2
   exit 1
 fi
-if [ "$zsub" != "test-user-1" ]; then
-  printf 'FAIL: zitadel_sub mismatch: %s\n' "$zsub" >&2
-  exit 1
-fi
-printf 'PASS: first sign-in id=%s sub=%s\n' "$user_id" "$zsub"
+printf 'PASS: first sign-in member id=%s\n' "$user_id"
 
 response="$(curl -sf -H "Authorization: Bearer $token" http://localhost:8080/users/me)"
 user_id_2="$(printf '%s' "$response" | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")"
@@ -126,23 +121,13 @@ if [ "$user_id_2" != "$user_id" ]; then
   printf 'FAIL: duplicate user first=%s second=%s\n' "$user_id" "$user_id_2" >&2
   exit 1
 fi
-row_count="$(PGPASSWORD="${POSTGRES_PASSWORD:-ci_only_changeme}" psql -h localhost -U "${POSTGRES_USER:-gongzzang}" -d "${POSTGRES_DB:-gongzzang}" -t -A -c 'select count(*) from "user";')"
-if [ "$row_count" != "1" ]; then
-  printf 'FAIL: expected 1 user row, got %s\n' "$row_count" >&2
-  exit 1
-fi
-printf 'PASS: same id, 1 user row\n'
+printf 'PASS: same token, same member id\n'
 
 token_2="DEV.test-user-2"
 response="$(curl -sf -H "Authorization: Bearer $token_2" http://localhost:8080/users/me)"
 user_id_3="$(printf '%s' "$response" | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")"
 if [ "$user_id_3" = "$user_id" ]; then
-  printf 'FAIL: different sub should create different user\n' >&2
+  printf 'FAIL: different sub should be a different member\n' >&2
   exit 1
 fi
-row_count="$(PGPASSWORD="${POSTGRES_PASSWORD:-ci_only_changeme}" psql -h localhost -U "${POSTGRES_USER:-gongzzang}" -d "${POSTGRES_DB:-gongzzang}" -t -A -c 'select count(*) from "user";')"
-if [ "$row_count" != "2" ]; then
-  printf 'FAIL: expected 2 user rows, got %s\n' "$row_count" >&2
-  exit 1
-fi
-printf 'PASS: different sub creates different user, 2 rows\n'
+printf 'PASS: different sub is a different member\n'

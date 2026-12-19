@@ -18,11 +18,13 @@ use admin_action_domain::entity::AdminAction;
 use admin_action_domain::repository::{AdminActionRepository, RepoError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::id::{AdminActionMarker, AuditLogMarker, Id, OutboxEventMarker, UserMarker};
+use shared_kernel::id::{AdminActionMarker, AuditLogMarker, Id, OutboxEventMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use tracing::instrument;
+use uuid::Uuid;
 
 use crate::error_map::map_sqlx_err;
 
@@ -52,7 +54,7 @@ fn row_to_admin_action(row: &PgRow) -> Result<AdminAction, RepoError> {
     let id_str: String = row
         .try_get("id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let admin_id_str: String = row
+    let admin_id_str: Uuid = row
         .try_get("admin_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let action_kind: String = row
@@ -76,8 +78,7 @@ fn row_to_admin_action(row: &PgRow) -> Result<AdminAction, RepoError> {
 
     let id = Id::<AdminActionMarker>::try_from_str(id_str.trim())
         .map_err(|e| RepoError::Database(format!("malformed admin_action id: {e}")))?;
-    let admin_id = Id::<UserMarker>::try_from_str(admin_id_str.trim())
-        .map_err(|e| RepoError::Database(format!("malformed admin_id: {e}")))?;
+    let admin_id = MemberId::new(admin_id_str);
 
     AdminAction::try_new(
         id,
@@ -130,7 +131,7 @@ impl AdminActionRepository for PgAdminActionRepository {
             ",
         )
         .bind(action.id.as_str())
-        .bind(action.admin_id.as_str())
+        .bind(action.admin_id.as_uuid())
         .bind(&action.action_kind)
         .bind(&action.target_kind)
         .bind(&action.target_id)
@@ -156,7 +157,7 @@ impl AdminActionRepository for PgAdminActionRepository {
             ",
         )
         .bind(audit_id.as_str())
-        .bind(ctx.actor_id.as_ref().map(Id::as_str))
+        .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
         .bind(&ctx.action)
         .bind(action.id.as_str())
         .bind(&ctx.metadata)
@@ -196,10 +197,10 @@ impl AdminActionRepository for PgAdminActionRepository {
         Ok(())
     }
 
-    #[instrument(skip(self), fields(admin_id = %admin_id.as_str(), limit))]
+    #[instrument(skip(self), fields(admin_id = %admin_id.as_uuid(), limit))]
     async fn find_by_admin(
         &self,
-        admin_id: &Id<UserMarker>,
+        admin_id: &MemberId,
         since: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<AdminAction>, RepoError> {
@@ -210,7 +211,7 @@ impl AdminActionRepository for PgAdminActionRepository {
              limit $3"
         );
         let rows = sqlx::query(&sql)
-            .bind(admin_id.as_str())
+            .bind(admin_id.as_uuid())
             .bind(since)
             .bind(i64::from(limit))
             .fetch_all(&self.pool)

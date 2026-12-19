@@ -39,4 +39,4 @@ last_reviewed: 2026-11-11
 
 ## 의존
 
-- `shared-kernel` (`Id`, `UserMarker`, `ListingMarker`, `ListingReviewMarker`, `MutationContext`).
+- `shared-kernel` (`Id`, `member::MemberId`, `ListingMarker`, `ListingReviewMarker`, `MutationContext`).

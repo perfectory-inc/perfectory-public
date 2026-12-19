@@ -2,6 +2,8 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+use shared_kernel::member::MemberId;
+
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use super::*;
@@ -22,7 +24,7 @@ fn make_full(
 ) -> Result<AuditLog, AuditLogError> {
     AuditLog::try_new(
         Id::new(),
-        Some(Id::new()),
+        Some(MemberId::from_u128(506)),
         action,
         resource_kind,
         resource_id,
@@ -140,7 +142,7 @@ fn rejects_user_agent_over_500_chars() {
     let long_ua = "X".repeat(501);
     let err = AuditLog::try_new(
         Id::new(),
-        Some(Id::new()),
+        Some(MemberId::from_u128(505)),
         "listing.published",
         "listing",
         "lst_x",
@@ -224,7 +226,7 @@ fn ip_address_v4_preserved() {
     let v4 = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 42));
     let log = AuditLog::try_new(
         Id::new(),
-        Some(Id::new()),
+        Some(MemberId::from_u128(504)),
         "user.login",
         "user",
         "usr_x",
@@ -244,7 +246,7 @@ fn ip_address_v6_preserved() {
     let v6 = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1));
     let log = AuditLog::try_new(
         Id::new(),
-        Some(Id::new()),
+        Some(MemberId::from_u128(503)),
         "user.login",
         "user",
         "usr_x",
@@ -284,7 +286,7 @@ fn before_after_state_jsonb_roundtrip() {
     let after = serde_json::json!({"price": 200, "status": "published", "extra": [1, 2, 3]});
     let log = AuditLog::try_new(
         Id::new(),
-        Some(Id::new()),
+        Some(MemberId::from_u128(502)),
         "listing.update",
         "listing",
         "lst_x",
@@ -335,7 +337,7 @@ fn boundary_user_agent_exactly_500_chars_accepted() {
     let exactly = "X".repeat(500);
     let log = AuditLog::try_new(
         Id::new(),
-        Some(Id::new()),
+        Some(MemberId::from_u128(501)),
         "user.login",
         "user",
         "usr_x",

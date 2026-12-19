@@ -5,8 +5,9 @@
 #![allow(clippy::module_name_repetitions)]
 
 use async_trait::async_trait;
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
 use shared_kernel::listing_status::ListingStatus;
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use thiserror::Error;
 
@@ -33,7 +34,7 @@ pub trait ListingRepository: Send + Sync {
     /// Returns [`RepoError::Database`] when the backing repository fails.
     async fn find_by_owner(
         &self,
-        owner_id: &Id<UserMarker>,
+        owner_id: &MemberId,
         status: Option<ListingStatus>,
     ) -> Result<Vec<Listing>, RepoError>;
 
@@ -53,7 +54,6 @@ pub trait ListingRepository: Send + Sync {
     async fn find_detail_by_id(
         &self,
         id: &Id<ListingIdMarker>,
-        viewer_user_id: &Id<UserMarker>,
     ) -> Result<Option<ListingDetail>, RepoError>;
 
     /// Append one view event for the listing. Views are counted by readers, never stored on

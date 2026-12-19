@@ -1,9 +1,11 @@
 use chrono::{DateTime, Utc};
-use shared_kernel::id::{Id, SystemAlertMarker, UserMarker};
+use shared_kernel::id::{Id, SystemAlertMarker};
+use shared_kernel::member::MemberId;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
 use system_alert_domain::repository::RepoError;
 use system_alert_domain::{SystemAlert, SystemAlertSeverity};
+use uuid::Uuid;
 
 pub(super) const COLUMNS: &str = "id, severity, source, title, detail, metadata, \
     acknowledged_at, acknowledged_by, resolved_at, created_at";
@@ -20,7 +22,7 @@ pub(super) fn row_to_alert(row: &PgRow) -> Result<SystemAlert, RepoError> {
     let severity: String = row
         .try_get("severity")
         .map_err(|error| RepoError::Database(error.to_string()))?;
-    let acknowledged_by: Option<String> = row
+    let acknowledged_by: Option<Uuid> = row
         .try_get("acknowledged_by")
         .map_err(|error| RepoError::Database(error.to_string()))?;
 
@@ -43,13 +45,7 @@ pub(super) fn row_to_alert(row: &PgRow) -> Result<SystemAlert, RepoError> {
         acknowledged_at: row
             .try_get::<Option<DateTime<Utc>>, _>("acknowledged_at")
             .map_err(|error| RepoError::Database(error.to_string()))?,
-        acknowledged_by: acknowledged_by
-            .map(|value| {
-                Id::<UserMarker>::try_from_str(value.trim()).map_err(|error| {
-                    RepoError::Database(format!("malformed acknowledged_by: {error}"))
-                })
-            })
-            .transpose()?,
+        acknowledged_by: acknowledged_by.map(MemberId::new),
         resolved_at: row
             .try_get::<Option<DateTime<Utc>>, _>("resolved_at")
             .map_err(|error| RepoError::Database(error.to_string()))?,

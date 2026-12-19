@@ -6,7 +6,7 @@
 //!
 //! - **4-status workflow**: `Open` → `Investigating` → `Confirmed` / `Dismissed`.
 //! - **No OCC**: admin 신고 처리는 동시 충돌이 드물어 `version` 컬럼이 없어요.
-//! - **익명 허용**: `reporter_id` 는 `NULL` 가능 (`Option<Id<UserMarker>>`).
+//! - **익명 허용**: `reporter_id` 는 `NULL` 가능 (`Option<MemberId>`).
 //! - **6 reasons**: `FakeListing`, `WrongPrice`, `WrongLocation`,
 //!   `InappropriateContent`, `Spam`, `Other`.
 //! - **handler 메모 필수**: `mark_confirmed` / `mark_dismissed` 는 trim 후 비어있으면 거부.

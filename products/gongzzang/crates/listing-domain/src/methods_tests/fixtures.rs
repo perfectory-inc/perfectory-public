@@ -1,9 +1,10 @@
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use shared_kernel::area::AreaM2;
 use shared_kernel::description::Description;
-use shared_kernel::id::{Id, ListingMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker};
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
@@ -22,7 +23,7 @@ pub(super) fn later(secs: i64) -> DateTime<Utc> {
 pub(super) fn sample_draft(now: DateTime<Utc>) -> Listing {
     Listing::try_new_draft(
         Id::<ListingMarker>::new(),
-        Id::<UserMarker>::new(),
+        MemberId::from_u128(116),
         Pnu::try_new("9999900101100010000").expect("pnu"),
         ListingType::Factory,
         TransactionType::Sale,

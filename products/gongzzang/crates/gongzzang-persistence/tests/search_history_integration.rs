@@ -13,44 +13,23 @@ mod common;
 
 use chrono::{Duration, Utc};
 use gongzzang_persistence::search_history::PgSearchHistoryRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use search_history_domain::entity::SearchHistory;
 use search_history_domain::repository::SearchHistoryRepository;
-use shared_kernel::email::Email;
-use shared_kernel::id::{Id, SearchHistoryMarker, UserMarker};
+use shared_kernel::id::{Id, SearchHistoryMarker};
 use shared_kernel::mutation::MutationContext;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
 use common::{setup_test_pool, test_ctx, truncate_all};
-
-async fn seed_user(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let user = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Searcher",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let user_id = user.id.clone();
-    repo.save(&user, test_ctx()).await.unwrap();
-    user_id
-}
 
 #[tokio::test]
 async fn insert_round_trip_with_audit() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-sh-1", "sh1@example.com").await;
+    let user_id = common::member();
     let repo = PgSearchHistoryRepository::new(pool.clone());
 
     let history = SearchHistory::try_new(
         Id::<SearchHistoryMarker>::new(),
-        Some(user_id.clone()),
+        Some(user_id),
         "성남 지식산업센터",
         serde_json::json!({"region": "성남시"}),
         42,
@@ -59,7 +38,7 @@ async fn insert_round_trip_with_audit() {
     )
     .expect("history");
     let history_id = history.id.clone();
-    let ctx = MutationContext::new_user_action(user_id.clone(), "corr-sh-1", "search");
+    let ctx = MutationContext::new_user_action(user_id, "corr-sh-1", "search");
     repo.insert(&history, ctx).await.expect("insert");
 
     let recent = repo.find_recent_by_user(&user_id, 10).await.expect("find");
@@ -111,7 +90,7 @@ async fn insert_anonymous_user_id_null() {
 async fn pseudonymize_older_than_clears_user_id_in_bulk() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-sh-3", "sh3@example.com").await;
+    let user_id = common::member();
     let repo = PgSearchHistoryRepository::new(pool.clone());
 
     let now = Utc::now();
@@ -121,7 +100,7 @@ async fn pseudonymize_older_than_clears_user_id_in_bulk() {
     for i in 0..2 {
         let h = SearchHistory::try_new(
             Id::<SearchHistoryMarker>::new(),
-            Some(user_id.clone()),
+            Some(user_id),
             &format!("old query {i}"),
             serde_json::json!({}),
             0,
@@ -135,7 +114,7 @@ async fn pseudonymize_older_than_clears_user_id_in_bulk() {
     // 최신 row 1개 — pseudonymize 영향 없어야
     let recent = SearchHistory::try_new(
         Id::<SearchHistoryMarker>::new(),
-        Some(user_id.clone()),
+        Some(user_id),
         "recent query",
         serde_json::json!({}),
         0,
@@ -157,7 +136,7 @@ async fn pseudonymize_older_than_clears_user_id_in_bulk() {
     // 최신 row 의 user_id 는 보존
     let still_attributed: (i64,) =
         sqlx::query_as("select count(*) from search_history where user_id = $1")
-            .bind(user_id.as_str())
+            .bind(user_id.as_uuid())
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -179,7 +158,7 @@ async fn pseudonymize_older_than_clears_user_id_in_bulk() {
 async fn pseudonymize_metadata_contains_rows_pseudonymized() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-sh-4", "sh4@example.com").await;
+    let user_id = common::member();
     let repo = PgSearchHistoryRepository::new(pool.clone());
 
     let old_at = Utc::now() - Duration::days(120);

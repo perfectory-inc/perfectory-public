@@ -22,7 +22,7 @@ const UA_MAX_LEN: usize = 500;
 
 /// HTTP 요청 → `MutationContext::new_user_action(actor_id, correlation_id, action)`.
 ///
-/// `actor_id` = `auth.user.id` (인증 통과한 사용자 ID).
+/// `actor_id` = `auth.member_id` (인증 통과한 사용자 ID).
 /// `correlation_id` = `cor_<ULID>` 자동 생성.
 ///
 /// **SP-Obs T3**: 신규 `MutationContextBuilder` extractor 가 더 풍부한 컨텍스트
@@ -32,7 +32,7 @@ const UA_MAX_LEN: usize = 500;
 #[allow(dead_code)]
 pub fn http_user_action(auth: &AuthenticatedUser, action: &str) -> MutationContext {
     let cor_id = format!("cor_{}", Ulid::new());
-    MutationContext::new_user_action(auth.user.id.clone(), cor_id, action)
+    MutationContext::new_user_action(auth.member_id, cor_id, action)
 }
 
 /// HTTP 요청 → `MutationContext` 구축 extractor (SP-Obs T3).
@@ -74,7 +74,7 @@ impl MutationContextBuilder {
     #[must_use]
     #[allow(dead_code)]
     pub fn build(self, action: &str) -> MutationContext {
-        MutationContext::new_user_action(self.auth.user.id, self.correlation_id, action)
+        MutationContext::new_user_action(self.auth.member_id, self.correlation_id, action)
             .with_client_info_optional(self.client_ip, self.user_agent)
     }
 }
@@ -139,29 +139,10 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use super::*;
-    use chrono::Utc;
+
     use product_identity_infrastructure::claims::{Audience, Claims};
-    use shared_kernel::email::Email;
-    use shared_kernel::id::Id;
-    use user_domain::entity::{User, UserKind};
 
     fn fixture_auth() -> AuthenticatedUser {
-        let email = Email::try_new("a@b.com").expect("email");
-        let user = User::try_new_full(
-            Id::new(),
-            "sub-1",
-            email,
-            None,
-            "alice",
-            UserKind::Individual,
-            None,
-            None,
-            vec![],
-            None,
-            None,
-            Utc::now(),
-        )
-        .expect("user");
         let claims = Claims {
             sub: "sub-1".into(),
             email: Some("a@b.com".into()),
@@ -172,19 +153,22 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles: Vec::new(),
         };
-        AuthenticatedUser { user, claims }
+        AuthenticatedUser {
+            member_id: shared_kernel::member::MemberId::from_u128(1),
+            token: product_identity_infrastructure::middleware::MemberToken(std::sync::Arc::from(
+                "test-token",
+            )),
+            claims,
+        }
     }
 
     #[test]
     fn http_user_action_sets_actor_to_user_id() {
         let auth = fixture_auth();
-        let user_id = auth.user.id.clone();
         let ctx = http_user_action(&auth, "create_listing");
-        assert_eq!(
-            ctx.actor_id.as_ref().map(Id::as_str),
-            Some(user_id.as_str())
-        );
+        assert_eq!(ctx.actor_id, Some(auth.member_id));
         assert_eq!(ctx.action, "create_listing");
     }
 

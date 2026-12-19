@@ -5,7 +5,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{Id, ListingMarker, ListingReportMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker, ListingReportMarker};
+use shared_kernel::member::MemberId;
 
 use crate::errors::ListingReportError;
 use crate::reason::ListingReportReason;
@@ -27,7 +28,7 @@ pub struct ListingReport {
     /// 신고 대상 매물 (FK → `listing.id`).
     pub listing_id: Id<ListingMarker>,
     /// 신고자 (FK → `user.id`). `None` = 익명.
-    pub reporter_id: Option<Id<UserMarker>>,
+    pub reporter_id: Option<MemberId>,
     /// 신고 사유 (6값).
     pub reason: ListingReportReason,
     /// 신고 상세 설명 (≤2000자, 선택).
@@ -35,7 +36,7 @@ pub struct ListingReport {
     /// 처리 상태 (4값). 기본 `Open`.
     pub status: ListingReportStatus,
     /// 처리 어드민 (FK → `user.id`). 미배정이면 `None`.
-    pub handler_id: Option<Id<UserMarker>>,
+    pub handler_id: Option<MemberId>,
     /// 처리 메모 (≤2000자). `Confirmed` / `Dismissed` 시 필수.
     pub handler_note: Option<String>,
     /// 신고 접수 시각.
@@ -55,7 +56,7 @@ impl ListingReport {
     /// `detail` 이 `Some` 이고 2000자 초과 시 [`ListingReportError::DetailTooLong`].
     pub fn try_new(
         listing_id: Id<ListingMarker>,
-        reporter_id: Option<Id<UserMarker>>,
+        reporter_id: Option<MemberId>,
         reason: ListingReportReason,
         detail: Option<String>,
         created_at: DateTime<Utc>,
@@ -104,9 +105,9 @@ impl ListingReport {
     /// # Errors
     ///
     /// `Open` 이 아닌 모든 상태에서 [`ListingReportError::InvalidTransition`].
-    pub fn mark_investigating(
+    pub const fn mark_investigating(
         &mut self,
-        handler_id: Id<UserMarker>,
+        handler_id: MemberId,
         _at: DateTime<Utc>,
     ) -> Result<(), ListingReportError> {
         // `_at` 은 spec 워크플로우 일관성을 위해 받지만 `Investigating` 은 terminal 이
@@ -131,7 +132,7 @@ impl ListingReport {
     /// - `note` 가 2000자 초과 시 [`ListingReportError::HandlerNoteTooLong`].
     pub fn mark_confirmed(
         &mut self,
-        handler_id: Id<UserMarker>,
+        handler_id: MemberId,
         note: String,
         at: DateTime<Utc>,
     ) -> Result<(), ListingReportError> {
@@ -150,7 +151,7 @@ impl ListingReport {
     /// - `note` 가 2000자 초과 시 [`ListingReportError::HandlerNoteTooLong`].
     pub fn mark_dismissed(
         &mut self,
-        handler_id: Id<UserMarker>,
+        handler_id: MemberId,
         note: String,
         at: DateTime<Utc>,
     ) -> Result<(), ListingReportError> {
@@ -163,7 +164,7 @@ impl ListingReport {
     fn apply_terminal(
         &mut self,
         next: ListingReportStatus,
-        handler_id: Id<UserMarker>,
+        handler_id: MemberId,
         note: Option<String>,
         at: DateTime<Utc>,
     ) -> Result<(), ListingReportError> {

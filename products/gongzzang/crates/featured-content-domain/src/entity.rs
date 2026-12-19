@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{FeaturedContentMarker, Id, UserMarker};
+use shared_kernel::id::{FeaturedContentMarker, Id};
+use shared_kernel::member::MemberId;
 
 use crate::errors::FeaturedContentError;
 use crate::feature_kind::FeaturedContentFeatureKind;
@@ -41,7 +42,7 @@ pub struct FeaturedContent {
     /// 노출 종료 (`V003_03`: `> starts_at`).
     pub ends_at: DateTime<Utc>,
     /// 결제한 사용자 (FK → `user.id`). Phase 2+ 결제 연동 전엔 `None`.
-    pub purchased_by: Option<Id<UserMarker>>,
+    pub purchased_by: Option<MemberId>,
     /// 노출(`impression`) 누적 카운트 (`>=0`, saturating).
     pub impression_count: i64,
     /// 클릭 누적 카운트 (`>=0`, saturating).
@@ -68,7 +69,7 @@ impl FeaturedContent {
         weight: i32,
         starts_at: DateTime<Utc>,
         ends_at: DateTime<Utc>,
-        purchased_by: Option<Id<UserMarker>>,
+        purchased_by: Option<MemberId>,
         created_at: DateTime<Utc>,
     ) -> Result<Self, FeaturedContentError> {
         let trimmed = target_id.trim().to_owned();
@@ -421,7 +422,7 @@ mod tests {
     #[test]
     fn serde_roundtrip_with_purchaser() {
         let now = Utc::now();
-        let buyer = Id::<UserMarker>::new();
+        let buyer = MemberId::from_u128(105);
         let fc = FeaturedContent::try_new(
             FeaturedContentTargetKind::IndustrialComplex,
             "idc-001",
@@ -429,7 +430,7 @@ mod tests {
             10,
             now,
             now + Duration::days(7),
-            Some(buyer.clone()),
+            Some(buyer),
             now,
         )
         .expect("ok");

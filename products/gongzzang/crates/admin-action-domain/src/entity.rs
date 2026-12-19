@@ -5,7 +5,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{AdminActionMarker, Id, UserMarker};
+use shared_kernel::id::{AdminActionMarker, Id};
+use shared_kernel::member::MemberId;
 
 use crate::errors::AdminActionError;
 
@@ -27,7 +28,7 @@ pub struct AdminAction {
     /// 식별자 (`ada_<26 ULID>`).
     pub id: Id<AdminActionMarker>,
     /// 어드민 사용자 (FK → `user.id`).
-    pub admin_id: Id<UserMarker>,
+    pub admin_id: MemberId,
     /// 액션 종류 (≤50자, 비어있지 않음). 예: `verify_business`, `approve_listing`.
     pub action_kind: String,
     /// 대상 리소스 종류 (≤30자). `target_id` 와 동시에 `Some`/`None`.
@@ -59,7 +60,7 @@ impl AdminAction {
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         id: Id<AdminActionMarker>,
-        admin_id: Id<UserMarker>,
+        admin_id: MemberId,
         action_kind: &str,
         target_kind: Option<&str>,
         target_id: Option<&str>,
@@ -151,7 +152,7 @@ mod tests {
     ) -> Result<AdminAction, AdminActionError> {
         AdminAction::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(504),
             action_kind,
             target_kind,
             target_id,
@@ -299,7 +300,7 @@ mod tests {
         });
         let action = AdminAction::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(503),
             "approve_listing",
             Some("listing"),
             Some("lst_x"),
@@ -381,7 +382,7 @@ mod tests {
         let now = Utc::now();
         let action = AdminAction::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(502),
             "approve_listing",
             None,
             None,
@@ -397,7 +398,7 @@ mod tests {
     fn empty_payload_object_accepted() {
         let action = AdminAction::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(501),
             "approve_listing",
             None,
             None,

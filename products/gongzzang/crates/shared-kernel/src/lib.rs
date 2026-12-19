@@ -25,6 +25,7 @@ pub mod listing_status;
 pub mod listing_title;
 pub mod listing_type;
 pub mod media;
+pub mod member;
 pub mod money;
 pub mod mutation;
 pub mod phone_kr;

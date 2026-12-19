@@ -18,15 +18,12 @@ use admin_action_domain::entity::AdminAction;
 use admin_action_domain::repository::AdminActionRepository;
 use chrono::{DateTime, Utc};
 use gongzzang_persistence::admin_action::PgAdminActionRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use shared_kernel::domain_event::DomainEvent;
-use shared_kernel::email::Email;
-use shared_kernel::id::{AdminActionMarker, Id, UserMarker};
+use shared_kernel::id::{AdminActionMarker, Id};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
-use common::{setup_test_pool, test_ctx, truncate_all};
+use common::{setup_test_pool, truncate_all};
 
 /// 테스트용 단순 도메인 이벤트.
 #[derive(Debug)]
@@ -52,25 +49,7 @@ impl DomainEvent for TestEvent {
     }
 }
 
-/// admin 사용자 1명 시드 후 `id` 반환.
-async fn seed_admin(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let admin = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Admin",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let admin_id = admin.id.clone();
-    repo.save(&admin, test_ctx()).await.unwrap();
-    admin_id
-}
-
-fn make_action(admin_id: Id<UserMarker>, kind: &str) -> AdminAction {
+fn make_action(admin_id: MemberId, kind: &str) -> AdminAction {
     AdminAction::try_new(
         Id::<AdminActionMarker>::new(),
         admin_id,
@@ -88,10 +67,10 @@ fn make_action(admin_id: Id<UserMarker>, kind: &str) -> AdminAction {
 async fn insert_creates_admin_action_and_audit_log_in_one_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin_id = seed_admin(&pool, "zsub-aa-1", "admin1@example.com").await;
+    let admin_id = common::member();
     let repo = PgAdminActionRepository::new(pool.clone());
 
-    let action = make_action(admin_id.clone(), "verify_business");
+    let action = make_action(admin_id, "verify_business");
     let ctx = MutationContext::new_user_action(admin_id, "corr_01HXY3NK0Z9F6S1B2", "create");
     repo.insert(&action, ctx).await.expect("insert");
 
@@ -125,10 +104,10 @@ async fn insert_creates_admin_action_and_audit_log_in_one_tx() {
 async fn insert_with_events_creates_outbox_in_same_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin_id = seed_admin(&pool, "zsub-aa-2", "admin2@example.com").await;
+    let admin_id = common::member();
     let repo = PgAdminActionRepository::new(pool.clone());
 
-    let action = make_action(admin_id.clone(), "approve_listing");
+    let action = make_action(admin_id, "approve_listing");
 
     let event1: Arc<dyn DomainEvent> = Arc::new(TestEvent {
         event_type: "admin.listing_approved",
@@ -188,7 +167,7 @@ async fn insert_with_events_creates_outbox_in_same_tx() {
 async fn insert_system_action_records_null_actor() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin_id = seed_admin(&pool, "zsub-aa-3", "admin3@example.com").await;
+    let admin_id = common::member();
     let repo = PgAdminActionRepository::new(pool.clone());
 
     let action = make_action(admin_id, "system_purge");
@@ -209,10 +188,10 @@ async fn insert_system_action_records_null_actor() {
 async fn insert_with_metadata_writes_to_after_state() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin_id = seed_admin(&pool, "zsub-aa-4", "admin4@example.com").await;
+    let admin_id = common::member();
     let repo = PgAdminActionRepository::new(pool.clone());
 
-    let action = make_action(admin_id.clone(), "verify_business");
+    let action = make_action(admin_id, "verify_business");
     let ctx = MutationContext::new_user_action(admin_id, "corr_01HXY3NK0Z9F6S1B5", "create")
         .with_metadata(serde_json::json!({"verification_id": "v-123"}));
     repo.insert(&action, ctx).await.expect("insert");

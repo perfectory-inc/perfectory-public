@@ -7,7 +7,7 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::id::{Id, UserMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use thiserror::Error;
 
@@ -35,7 +35,7 @@ pub trait AdminActionRepository: Send + Sync {
     /// DB 통신 실패 시 [`RepoError::Database`].
     async fn find_by_admin(
         &self,
-        admin_id: &Id<UserMarker>,
+        admin_id: &MemberId,
         since: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<AdminAction>, RepoError>;

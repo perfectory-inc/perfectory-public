@@ -12,7 +12,6 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use gongzzang_persistence::listing::PgListingRepository;
 use gongzzang_persistence::listing_photo::PgListingPhotoRepository;
-use gongzzang_persistence::user::PgUserRepository;
 use listing_domain::entity::Listing;
 use listing_domain::repository::ListingRepository;
 use listing_photo_domain::entity::ListingPhoto;
@@ -20,7 +19,6 @@ use listing_photo_domain::repository::{ListingPhotoRepository, RepoError};
 use shared_kernel::area::AreaM2;
 use shared_kernel::description::Description;
 use shared_kernel::domain_event::DomainEvent;
-use shared_kernel::email::Email;
 use shared_kernel::id::{Id, ListingMarker, ListingPhotoMarker};
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
@@ -29,8 +27,6 @@ use shared_kernel::money::MoneyKrw;
 use shared_kernel::mutation::MutationContext;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
 use common::{setup_test_pool, test_ctx, truncate_all};
 
@@ -58,21 +54,10 @@ impl DomainEvent for TestEvent {
     }
 }
 
-/// `User` + `Listing` 시드 — `listing_photo` 의 `FK` 충족.
-async fn seed_listing(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<ListingMarker> {
-    let user_repo = PgUserRepository::new(pool.clone());
+/// `Listing` 시드 (합성 회원 소유) — `listing_photo` 의 `FK` 충족.
+async fn seed_listing(pool: &sqlx::PgPool) -> Id<ListingMarker> {
     let now = Utc::now();
-    let owner = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Owner",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let owner_id = owner.id.clone();
-    user_repo.save(&owner, test_ctx()).await.unwrap();
+    let owner_id = common::member();
 
     let listing_repo = PgListingRepository::new(pool.clone());
     let listing = Listing::try_new_draft(
@@ -135,7 +120,7 @@ fn make_pending_photo(listing_id: Id<ListingMarker>, order: i32) -> ListingPhoto
 async fn round_trip_via_find_by_listing() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-1", "photo1@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool.clone());
 
     let photo = make_photo(listing_id.clone(), 0);
@@ -156,7 +141,7 @@ async fn round_trip_via_find_by_listing() {
 async fn find_by_listing_orders_by_display_order_asc() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-2", "photo2@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool);
 
     repo.save(&make_photo(listing_id.clone(), 2), test_ctx())
@@ -180,7 +165,7 @@ async fn find_by_listing_orders_by_display_order_asc() {
 async fn soft_deleted_photo_excluded_from_find() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-3", "photo3@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool.clone());
 
     let photo = make_photo(listing_id.clone(), 0);
@@ -200,7 +185,7 @@ async fn soft_deleted_photo_excluded_from_find() {
 async fn pending_upload_photo_excluded_from_find_by_listing() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-pending-1", "pending1@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool);
 
     let confirmed = make_photo(listing_id.clone(), 0);
@@ -218,7 +203,7 @@ async fn pending_upload_photo_excluded_from_find_by_listing() {
 async fn find_returns_pending_photo_for_upload_confirmation() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-pending-2", "pending2@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool);
 
     let pending = make_pending_photo(listing_id, 0);
@@ -233,7 +218,7 @@ async fn find_returns_pending_photo_for_upload_confirmation() {
 async fn save_updates_upload_confirmation_metadata() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-pending-3", "pending3@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool);
 
     let mut pending = make_pending_photo(listing_id, 0);
@@ -258,7 +243,7 @@ async fn save_updates_upload_confirmation_metadata() {
 async fn delete_removes_photo() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-4", "photo4@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool);
 
     let photo = make_photo(listing_id.clone(), 0);
@@ -277,7 +262,7 @@ async fn delete_nonexistent_returns_not_found() {
     truncate_all(&pool).await;
     let repo = PgListingPhotoRepository::new(pool.clone());
     let id: Id<ListingPhotoMarker> = Id::new();
-    let listing_id = seed_listing(&pool, "zsub-photo-missing", "missing@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let err = repo.delete(&id, &listing_id, test_ctx()).await.unwrap_err();
     assert!(matches!(err, RepoError::NotFound));
 }
@@ -286,8 +271,8 @@ async fn delete_nonexistent_returns_not_found() {
 async fn delete_rejects_photo_from_a_different_listing() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let owner_listing_id = seed_listing(&pool, "zsub-photo-owner", "owner@example.com").await;
-    let other_listing_id = seed_listing(&pool, "zsub-photo-other", "other@example.com").await;
+    let owner_listing_id = seed_listing(&pool).await;
+    let other_listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool);
 
     let photo = make_photo(owner_listing_id.clone(), 0);
@@ -308,7 +293,7 @@ async fn delete_rejects_photo_from_a_different_listing() {
 async fn cascade_delete_on_listing_removal() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-5", "photo5@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool.clone());
 
     let photo = make_photo(listing_id.clone(), 0);
@@ -331,7 +316,7 @@ async fn cascade_delete_on_listing_removal() {
 async fn save_inserts_photo_audit_log_in_one_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-aud-1", "phaud1@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool.clone());
 
     let photo = make_photo(listing_id.clone(), 0);
@@ -353,7 +338,7 @@ async fn save_inserts_photo_audit_log_in_one_tx() {
 async fn save_photo_with_events_inserts_outbox_per_event() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-evt-1", "phevt1@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool.clone());
 
     let photo = make_photo(listing_id, 0);
@@ -388,7 +373,7 @@ async fn save_photo_with_events_inserts_outbox_per_event() {
 async fn delete_photo_audit_logs_with_action_delete() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-del-1", "phdel1@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool.clone());
 
     let photo = make_photo(listing_id.clone(), 0);
@@ -416,7 +401,7 @@ async fn delete_photo_audit_logs_with_action_delete() {
 async fn an_id_key_photo_reads_its_hash_from_the_append_only_mapping() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let listing_id = seed_listing(&pool, "zsub-photo-map", "photomap@example.com").await;
+    let listing_id = seed_listing(&pool).await;
     let repo = PgListingPhotoRepository::new(pool.clone());
     let photo = make_photo(listing_id.clone(), 0);
     repo.save(&photo, test_ctx()).await.expect("save");

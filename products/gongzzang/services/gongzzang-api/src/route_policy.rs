@@ -16,7 +16,7 @@ use std::sync::Arc;
 use axum::extract::MatchedPath;
 use axum::http::{Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
-use user_domain::entity::UserRole;
+use shared_kernel::member::UserRole;
 
 use crate::backend_rate_limit::BackendRateRule;
 use crate::http::problem::problem;

@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 use shared_kernel::area::AreaM2;
 use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::description::Description;
-use shared_kernel::id::{Id, ListingMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker};
 use shared_kernel::listing_status::ListingStatus;
 use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
+use shared_kernel::member::MemberId;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::pnu::Pnu;
 use shared_kernel::transaction_type::TransactionType;
@@ -21,7 +22,7 @@ pub struct Listing {
     /// `lst_<26 ULID>` 형식 ID.
     pub id: Id<ListingMarker>,
     /// 소유자 (`User` Aggregate FK).
-    pub owner_id: Id<UserMarker>,
+    pub owner_id: MemberId,
     /// 필지 `PNU` (R2의 `Parcel`과 매핑 — `FK` 아님).
     pub parcel_pnu: Pnu,
     /// 매물 유형 (`factory`/`warehouse`/...).
@@ -68,7 +69,7 @@ impl Listing {
     #[allow(clippy::too_many_arguments)] // 의도된 풀 생성자
     pub fn try_new_draft(
         id: Id<ListingMarker>,
-        owner_id: Id<UserMarker>,
+        owner_id: MemberId,
         parcel_pnu: Pnu,
         listing_type: ListingType,
         transaction_type: TransactionType,

@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use super::*;
+use shared_kernel::member::MemberId;
 
 fn sample_flags() -> serde_json::Value {
     serde_json::json!(["suspected_duplicate", "price_anomaly"])
@@ -118,7 +119,7 @@ fn is_pending_false_after_approve() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(1))
+        .decide_approve(MemberId::from_u128(520), None, now + Duration::hours(1))
         .expect("approve ok");
     assert!(!listing_review.is_pending());
 }
@@ -129,10 +130,10 @@ fn is_pending_false_after_approve() {
 fn approve_happy_path_records_reviewer_and_decision() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
-    let reviewer = Id::<UserMarker>::new();
+    let reviewer = MemberId::from_u128(123);
     let later = now + Duration::hours(1);
     listing_review
-        .decide_approve(reviewer.clone(), Some("OK".to_owned()), later)
+        .decide_approve(reviewer, Some("OK".to_owned()), later)
         .expect("approve ok");
     assert_eq!(
         listing_review.decision,
@@ -150,7 +151,7 @@ fn approve_bumps_version() {
     let mut listing_review = make_pending(now);
     let v0 = listing_review.version;
     listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(1))
+        .decide_approve(MemberId::from_u128(519), None, now + Duration::hours(1))
         .expect("approve ok");
     assert_eq!(listing_review.version, v0 + 1);
 }
@@ -160,7 +161,7 @@ fn approve_accepts_none_note() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(1))
+        .decide_approve(MemberId::from_u128(518), None, now + Duration::hours(1))
         .expect("approve with none note ok");
     assert_eq!(
         listing_review.decision,
@@ -175,10 +176,10 @@ fn approve_accepts_none_note() {
 fn reject_happy_path_records_note() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
-    let reviewer = Id::<UserMarker>::new();
+    let reviewer = MemberId::from_u128(124);
     let later = now + Duration::hours(2);
     listing_review
-        .decide_reject(reviewer.clone(), "허위 매물 의심돼요".to_owned(), later)
+        .decide_reject(reviewer, "허위 매물 의심돼요".to_owned(), later)
         .expect("reject ok");
     assert_eq!(listing_review.decision, Some(ListingReviewDecision::Reject));
     assert_eq!(listing_review.reviewer_id, Some(reviewer));
@@ -195,7 +196,11 @@ fn reject_without_note_errors() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     let err = listing_review
-        .decide_reject(Id::new(), String::new(), now + Duration::hours(1))
+        .decide_reject(
+            MemberId::from_u128(517),
+            String::new(),
+            now + Duration::hours(1),
+        )
         .unwrap_err();
     assert!(matches!(
         err,
@@ -211,7 +216,11 @@ fn reject_with_whitespace_only_note_errors() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     let err = listing_review
-        .decide_reject(Id::new(), "   ".to_owned(), now + Duration::hours(1))
+        .decide_reject(
+            MemberId::from_u128(516),
+            "   ".to_owned(),
+            now + Duration::hours(1),
+        )
         .unwrap_err();
     assert!(matches!(
         err,
@@ -225,10 +234,10 @@ fn reject_with_whitespace_only_note_errors() {
 fn request_changes_happy_path() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
-    let reviewer = Id::<UserMarker>::new();
+    let reviewer = MemberId::from_u128(125);
     let later = now + Duration::hours(3);
     listing_review
-        .decide_request_changes(reviewer.clone(), "사진 다시 올려 주세요".to_owned(), later)
+        .decide_request_changes(reviewer, "사진 다시 올려 주세요".to_owned(), later)
         .expect("request_changes ok");
     assert_eq!(
         listing_review.decision,
@@ -248,7 +257,11 @@ fn request_changes_without_note_errors() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     let err = listing_review
-        .decide_request_changes(Id::new(), String::new(), now + Duration::hours(1))
+        .decide_request_changes(
+            MemberId::from_u128(515),
+            String::new(),
+            now + Duration::hours(1),
+        )
         .unwrap_err();
     assert!(matches!(
         err,
@@ -266,10 +279,14 @@ fn approved_cannot_be_decided_again_to_reject() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(1))
+        .decide_approve(MemberId::from_u128(514), None, now + Duration::hours(1))
         .expect("approve ok");
     let err = listing_review
-        .decide_reject(Id::new(), "too late".to_owned(), now + Duration::hours(2))
+        .decide_reject(
+            MemberId::from_u128(513),
+            "too late".to_owned(),
+            now + Duration::hours(2),
+        )
         .unwrap_err();
     assert!(matches!(err, ListingReviewError::AlreadyDecided));
     assert_eq!(
@@ -283,10 +300,14 @@ fn approved_cannot_be_decided_again_to_request_changes() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(1))
+        .decide_approve(MemberId::from_u128(512), None, now + Duration::hours(1))
         .expect("approve ok");
     let err = listing_review
-        .decide_request_changes(Id::new(), "more".to_owned(), now + Duration::hours(2))
+        .decide_request_changes(
+            MemberId::from_u128(511),
+            "more".to_owned(),
+            now + Duration::hours(2),
+        )
         .unwrap_err();
     assert!(matches!(err, ListingReviewError::AlreadyDecided));
 }
@@ -296,10 +317,14 @@ fn rejected_cannot_be_decided_again_to_approve() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     listing_review
-        .decide_reject(Id::new(), "no good".to_owned(), now + Duration::hours(1))
+        .decide_reject(
+            MemberId::from_u128(510),
+            "no good".to_owned(),
+            now + Duration::hours(1),
+        )
         .expect("reject ok");
     let err = listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(2))
+        .decide_approve(MemberId::from_u128(509), None, now + Duration::hours(2))
         .unwrap_err();
     assert!(matches!(err, ListingReviewError::AlreadyDecided));
 }
@@ -309,10 +334,10 @@ fn approved_cannot_be_approved_again() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(1))
+        .decide_approve(MemberId::from_u128(508), None, now + Duration::hours(1))
         .expect("approve ok");
     let err = listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(2))
+        .decide_approve(MemberId::from_u128(507), None, now + Duration::hours(2))
         .unwrap_err();
     assert!(matches!(err, ListingReviewError::AlreadyDecided));
 }
@@ -322,10 +347,14 @@ fn request_changes_cannot_be_decided_again() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     listing_review
-        .decide_request_changes(Id::new(), "fix it".to_owned(), now + Duration::hours(1))
+        .decide_request_changes(
+            MemberId::from_u128(506),
+            "fix it".to_owned(),
+            now + Duration::hours(1),
+        )
         .expect("rc ok");
     let err = listing_review
-        .decide_approve(Id::new(), None, now + Duration::hours(2))
+        .decide_approve(MemberId::from_u128(505), None, now + Duration::hours(2))
         .unwrap_err();
     assert!(matches!(err, ListingReviewError::AlreadyDecided));
 }
@@ -338,7 +367,11 @@ fn reject_with_2000_char_note_accepted() {
     let mut listing_review = make_pending(now);
     let exactly = "X".repeat(2000);
     listing_review
-        .decide_reject(Id::new(), exactly.clone(), now + Duration::hours(1))
+        .decide_reject(
+            MemberId::from_u128(504),
+            exactly.clone(),
+            now + Duration::hours(1),
+        )
         .expect("2000 ok");
     assert_eq!(
         listing_review.reviewer_note.as_deref(),
@@ -352,7 +385,7 @@ fn reject_with_2001_char_note_errors() {
     let mut listing_review = make_pending(now);
     let too_long = "X".repeat(2001);
     let err = listing_review
-        .decide_reject(Id::new(), too_long, now + Duration::hours(1))
+        .decide_reject(MemberId::from_u128(503), too_long, now + Duration::hours(1))
         .unwrap_err();
     assert!(matches!(
         err,
@@ -368,7 +401,11 @@ fn approve_with_2001_char_note_errors() {
     let mut listing_review = make_pending(now);
     let too_long = "X".repeat(2001);
     let err = listing_review
-        .decide_approve(Id::new(), Some(too_long), now + Duration::hours(1))
+        .decide_approve(
+            MemberId::from_u128(502),
+            Some(too_long),
+            now + Duration::hours(1),
+        )
         .unwrap_err();
     assert!(matches!(
         err,
@@ -393,7 +430,11 @@ fn serde_roundtrip_approved() {
     let now = Utc::now();
     let mut listing_review = make_pending(now);
     listing_review
-        .decide_approve(Id::new(), Some("OK".to_owned()), now + Duration::hours(1))
+        .decide_approve(
+            MemberId::from_u128(501),
+            Some("OK".to_owned()),
+            now + Duration::hours(1),
+        )
         .expect("approve ok");
     let json = serde_json::to_string(&listing_review).expect("serialize");
     let back: ListingReview = serde_json::from_str(&json).expect("deserialize");

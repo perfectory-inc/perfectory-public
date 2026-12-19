@@ -354,15 +354,6 @@
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.backend.users_by_id",
-      "path": "/users/:id",
-      "methods": ["GET"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
       "id": "gongzzang.backend.listings_create",
       "path": "/listings",
       "methods": ["POST"],

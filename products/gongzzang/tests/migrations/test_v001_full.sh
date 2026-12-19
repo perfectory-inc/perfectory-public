@@ -28,16 +28,12 @@ sql_true() {
 "$SQLX_BIN" migrate run --source migrations
 
 EXPECTED_TABLES=(
-  "user"
   listing
   listing_photo
   listing_photo_content_address
   listing_view_event
-  bookmark_listing
-  bookmark_external
   search_history
   analysis_report
-  notification
   audit_log
   outbox_event
   admin_action
@@ -49,7 +45,6 @@ EXPECTED_TABLES=(
   featured_content
   system_alert
   listing_status_price_history
-  external_account
 )
 
 for t in "${EXPECTED_TABLES[@]}"; do
@@ -60,6 +55,11 @@ for t in "${EXPECTED_TABLES[@]}"; do
 done
 
 FORBIDDEN_TABLES=(
+  "user"
+  bookmark_listing
+  bookmark_external
+  notification
+  external_account
   api_health_check
   parcel_external_data
   pipeline_run
@@ -68,7 +68,7 @@ FORBIDDEN_TABLES=(
 
 for t in "${FORBIDDEN_TABLES[@]}"; do
   if sql_true "select 1 from pg_tables where schemaname='public' and tablename='$t';"; then
-    echo "FAIL: Foundation-owned table must not exist in the Gongzzang database: $t" >&2
+    echo "FAIL: Foundation-owned table (or a person table the member service owns) must not exist in the Gongzzang database: $t" >&2
     exit 1
   fi
 done
@@ -129,16 +129,10 @@ if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::re
   exit 1
 fi
 
-if ! sql_true "select 1 from pg_constraint where conrelid='\"user\"'::regclass and conname='user_roles_valid_chk';"; then
-  echo "FAIL: user_roles_valid_chk missing (V003_05)" >&2
-  exit 1
-fi
-
-# W125 (security audit run-1 §5.3): a listing_bookmarked notification is stored once per
-# recipient, listing and bookmarker, so repeated bookmark saves cannot fill another user's inbox.
-NTF_BOOKMARKED_ONCE_IDX=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_indexes where schemaname='public' and tablename='notification' and indexname='notification_listing_bookmarked_once_idx' and indexdef like 'CREATE UNIQUE INDEX%' and indexdef like '%WHERE%listing_bookmarked%';")
-if [ "$NTF_BOOKMARKED_ONCE_IDX" != "1" ]; then
-  echo "FAIL: notification_listing_bookmarked_once_idx (unique, partial on kind) missing" >&2
+# People are the member service's member_id (uuid, no FK); gongzzang keeps no person table.
+NON_UUID_PEOPLE=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and (table_name, column_name) in (('listing','owner_id'),('admin_action','admin_id'),('audit_log','actor_id'),('listing_report','handler_id'),('search_history','user_id')) and data_type <> 'uuid';")
+if [ "$NON_UUID_PEOPLE" != "0" ]; then
+  echo "FAIL: person columns must be uuid member ids, $NON_UUID_PEOPLE are not" >&2
   exit 1
 fi
 

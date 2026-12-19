@@ -18,4 +18,4 @@ last_reviewed: 2026-11-05
 
 ## 의존
 
-- `shared-kernel` (`Id`, `UserMarker`, `SystemAlertMarker`, `MutationContext`).
+- `shared-kernel` (`Id`, `member::MemberId`, `SystemAlertMarker`, `MutationContext`).

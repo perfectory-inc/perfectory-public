@@ -15,34 +15,14 @@ use analysis_report_domain::entity::AnalysisReport;
 use analysis_report_domain::repository::{AnalysisReportRepository, RepoError as ArRepoError};
 use chrono::Utc;
 use gongzzang_persistence::analysis_report::PgAnalysisReportRepository;
-use gongzzang_persistence::user::PgUserRepository;
-use shared_kernel::email::Email;
-use shared_kernel::id::{AnalysisReportMarker, Id, UserMarker};
+use shared_kernel::id::{AnalysisReportMarker, Id};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use shared_kernel::pnu::Pnu;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
 use common::{setup_test_pool, test_ctx, truncate_all};
 
-async fn seed_user(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let user = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Analyst",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let user_id = user.id.clone();
-    repo.save(&user, test_ctx()).await.unwrap();
-    user_id
-}
-
-fn make_report(user_id: Id<UserMarker>, title: &str) -> AnalysisReport {
+fn make_report(user_id: MemberId, title: &str) -> AnalysisReport {
     AnalysisReport::try_new(
         Id::<AnalysisReportMarker>::new(),
         user_id,
@@ -61,11 +41,11 @@ fn make_report(user_id: Id<UserMarker>, title: &str) -> AnalysisReport {
 async fn round_trip_with_target_pnus() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-ar-1", "ar1@example.com").await;
+    let user_id = common::member();
     let repo = PgAnalysisReportRepository::new(pool.clone());
 
-    let report = make_report(user_id.clone(), "성남 후보지 분석");
-    let ctx = MutationContext::new_user_action(user_id.clone(), "corr-ar-1", "create_report");
+    let report = make_report(user_id, "성남 후보지 분석");
+    let ctx = MutationContext::new_user_action(user_id, "corr-ar-1", "create_report");
     repo.save(&report, ctx).await.expect("save");
 
     let fetched = repo
@@ -93,7 +73,7 @@ async fn round_trip_with_target_pnus() {
 async fn save_update_bumps_version() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-ar-2", "ar2@example.com").await;
+    let user_id = common::member();
     let repo = PgAnalysisReportRepository::new(pool);
 
     let mut report = make_report(user_id, "원래 제목");
@@ -112,7 +92,7 @@ async fn save_update_bumps_version() {
 async fn save_occ_conflict_returns_error() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-ar-3", "ar3@example.com").await;
+    let user_id = common::member();
     let repo = PgAnalysisReportRepository::new(pool);
 
     let mut report = make_report(user_id, "OCC test");
@@ -128,10 +108,10 @@ async fn save_occ_conflict_returns_error() {
 async fn delete_removes_report_and_audits() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-ar-4", "ar4@example.com").await;
+    let user_id = common::member();
     let repo = PgAnalysisReportRepository::new(pool.clone());
 
-    let report = make_report(user_id.clone(), "to delete");
+    let report = make_report(user_id, "to delete");
     repo.save(&report, test_ctx()).await.expect("save");
 
     let delete_ctx = MutationContext::new_user_action(user_id, "corr-ar-del", "delete");
@@ -167,16 +147,16 @@ async fn delete_nonexistent_returns_not_found() {
 async fn find_by_user_returns_user_reports() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let user_id = seed_user(&pool, "zsub-ar-6", "ar6@example.com").await;
+    let user_id = common::member();
     let repo = PgAnalysisReportRepository::new(pool);
 
-    repo.save(&make_report(user_id.clone(), "r1"), test_ctx())
+    repo.save(&make_report(user_id, "r1"), test_ctx())
         .await
         .unwrap();
-    repo.save(&make_report(user_id.clone(), "r2"), test_ctx())
+    repo.save(&make_report(user_id, "r2"), test_ctx())
         .await
         .unwrap();
-    repo.save(&make_report(user_id.clone(), "r3"), test_ctx())
+    repo.save(&make_report(user_id, "r3"), test_ctx())
         .await
         .unwrap();
 

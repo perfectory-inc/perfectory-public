@@ -1,24 +1,24 @@
 //! 역할 가드 — `require_role` helper.
 
-use user_domain::entity::UserRole;
+use shared_kernel::member::UserRole;
 
 use crate::errors::AuthError;
 use crate::middleware::AuthenticatedUser;
 
-/// `auth.user.roles` 가 `role` 을 포함하는지 확인.
+/// `auth.claims.roles` 가 `role` 을 포함하는지 확인.
 ///
 /// # Errors
 ///
 /// 미포함 → [`AuthError::InsufficientRole`].
 pub fn require_role(auth: &AuthenticatedUser, role: UserRole) -> Result<(), AuthError> {
-    if auth.user.roles.contains(&role) {
+    if auth.claims.roles.contains(&role) {
         Ok(())
     } else {
         Err(AuthError::InsufficientRole)
     }
 }
 
-/// `auth.user.roles` 가 `roles` 중 *하나라도* 포함하는지 확인 (OR 매칭, SP6-v).
+/// `auth.claims.roles` 가 `roles` 중 *하나라도* 포함하는지 확인 (OR 매칭, SP6-v).
 ///
 /// admin 또는 operator 등 *복수 권한 OR* 가 필요할 때 사용. 모두 통과 (AND)
 /// 가 필요하면 `require_role` 을 N번 호출.
@@ -27,7 +27,7 @@ pub fn require_role(auth: &AuthenticatedUser, role: UserRole) -> Result<(), Auth
 ///
 /// 어느 것도 미포함 → [`AuthError::InsufficientRole`].
 pub fn require_one_of_roles(auth: &AuthenticatedUser, roles: &[UserRole]) -> Result<(), AuthError> {
-    if roles.iter().any(|r| auth.user.roles.contains(r)) {
+    if roles.iter().any(|r| auth.claims.roles.contains(r)) {
         Ok(())
     } else {
         Err(AuthError::InsufficientRole)
@@ -38,34 +38,18 @@ pub fn require_one_of_roles(auth: &AuthenticatedUser, roles: &[UserRole]) -> Res
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+    use std::sync::Arc;
+
     use super::*;
-    use chrono::Utc;
-    use shared_kernel::email::Email;
-    use shared_kernel::id::Id;
-    use user_domain::entity::{User, UserKind, UserRole};
+    use shared_kernel::member::MemberId;
 
     use crate::claims::{Audience, Claims};
+    use crate::middleware::MemberToken;
 
     fn fixture(roles: Vec<UserRole>) -> AuthenticatedUser {
-        let email = Email::try_new("a@b.com").expect("email");
-        let user = User::try_new_full(
-            Id::new(),
-            "sub-1",
-            email,
-            None,
-            "alice",
-            UserKind::Individual,
-            None,
-            None,
-            roles,
-            None,
-            None,
-            Utc::now(),
-        )
-        .expect("user");
         let claims = Claims {
             sub: "sub-1".into(),
-            email: Some("a@b.com".into()),
+            email: Some("a@example.com".into()),
             name: Some("alice".into()),
             preferred_username: None,
             jti: "j1".into(),
@@ -73,8 +57,13 @@ mod tests {
             nbf: None,
             iss: "i".into(),
             aud: Audience::Single("a".into()),
+            roles,
         };
-        AuthenticatedUser { user, claims }
+        AuthenticatedUser {
+            member_id: MemberId::new(uuid::Uuid::nil()),
+            claims,
+            token: MemberToken(Arc::from("t")),
+        }
     }
 
     #[test]

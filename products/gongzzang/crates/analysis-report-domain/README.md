@@ -21,4 +21,4 @@ last_reviewed: 2026-11-05
 
 ## 의존
 
-- `shared-kernel` (`Id`, `UserMarker`, `AnalysisReportMarker`, `Pnu`, `MutationContext`).
+- `shared-kernel` (`Id`, `member::MemberId`, `AnalysisReportMarker`, `Pnu`, `MutationContext`).

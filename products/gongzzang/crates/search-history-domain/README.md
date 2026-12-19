@@ -22,4 +22,4 @@ last_reviewed: 2026-11-05
 
 ## 의존
 
-- `shared-kernel` (`Id`, `UserMarker`, `SearchHistoryMarker`, `MutationContext`).
+- `shared-kernel` (`Id`, `member::MemberId`, `SearchHistoryMarker`, `MutationContext`).

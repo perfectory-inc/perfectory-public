@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::domain_event::DomainEvent;
-use crate::id::{Id, UserMarker};
+use crate::member::MemberId;
 
 /// 모든 mutation 의 audit/outbox 컨텍스트.
 ///
@@ -20,7 +20,7 @@ use crate::id::{Id, UserMarker};
 #[derive(Debug, Clone)]
 pub struct MutationContext {
     /// 누가 (`None` = system action — pipeline scheduler 등).
-    pub actor_id: Option<Id<UserMarker>>,
+    pub actor_id: Option<MemberId>,
     /// `HTTP` 요청 `ID` 또는 pipeline run `ID` (구조적 로그 / `Tempo` 연결).
     pub correlation_id: String,
     /// 도메인 의미 (예: `"create"`, `"update"`, `"approve"`, `"reject"`,
@@ -42,7 +42,7 @@ impl MutationContext {
     /// 인증된 사용자가 일으킨 mutation.
     #[must_use]
     pub fn new_user_action(
-        actor_id: Id<UserMarker>,
+        actor_id: MemberId,
         correlation_id: impl Into<String>,
         action: impl Into<String>,
     ) -> Self {
@@ -125,9 +125,9 @@ mod tests {
 
     #[test]
     fn new_user_action_sets_actor() {
-        let actor: Id<UserMarker> = Id::new();
-        let ctx = MutationContext::new_user_action(actor.clone(), "req-1", "approve");
-        assert_eq!(ctx.actor_id.as_ref().map(Id::as_str), Some(actor.as_str()));
+        let actor = MemberId::from_u128(1);
+        let ctx = MutationContext::new_user_action(actor, "req-1", "approve");
+        assert_eq!(ctx.actor_id, Some(actor));
         assert_eq!(ctx.correlation_id, "req-1");
         assert_eq!(ctx.action, "approve");
         assert!(ctx.events.is_empty());

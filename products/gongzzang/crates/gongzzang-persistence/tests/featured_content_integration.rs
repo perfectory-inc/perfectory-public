@@ -11,31 +11,9 @@ use featured_content_domain::{
     FeaturedContent, FeaturedContentFeatureKind, FeaturedContentTargetKind,
 };
 use gongzzang_persistence::featured_content::PgFeaturedContentRepository;
-use gongzzang_persistence::user::PgUserRepository;
-use shared_kernel::email::Email;
-use shared_kernel::id::{Id, UserMarker};
 use shared_kernel::mutation::MutationContext;
-use user_domain::entity::{User, UserKind};
-use user_domain::repository::UserRepository;
 
-use common::{setup_test_pool, test_ctx, truncate_all};
-
-async fn seed_admin(pool: &sqlx::PgPool, zsub: &str, email: &str) -> Id<UserMarker> {
-    let repo = PgUserRepository::new(pool.clone());
-    let now = Utc::now();
-    let admin = User::try_new(
-        Id::new(),
-        zsub,
-        Email::try_new(email).unwrap(),
-        "Admin",
-        UserKind::Individual,
-        now,
-    )
-    .unwrap();
-    let admin_id = admin.id.clone();
-    repo.save(&admin, test_ctx()).await.unwrap();
-    admin_id
-}
+use common::{setup_test_pool, truncate_all};
 
 fn make_featured(
     target_id: &str,
@@ -63,7 +41,7 @@ fn make_featured(
 async fn save_inserts_featured_content_and_audit_in_one_transaction() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin = seed_admin(&pool, "zsub-featured-1", "featured1@example.com").await;
+    let admin = common::member();
     let repo = PgFeaturedContentRepository::new(pool.clone());
     let featured_content = make_featured(
         "lst_test123",
@@ -109,7 +87,7 @@ async fn save_inserts_featured_content_and_audit_in_one_transaction() {
 async fn find_active_filters_by_time_window_and_feature_kind() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin = seed_admin(&pool, "zsub-featured-2", "featured2@example.com").await;
+    let admin = common::member();
     let repo = PgFeaturedContentRepository::new(pool);
 
     for featured_content in [
@@ -137,7 +115,7 @@ async fn find_active_filters_by_time_window_and_feature_kind() {
     ] {
         repo.save(
             &featured_content,
-            MutationContext::new_user_action(admin.clone(), "corr_01HXY8RRPT4F8S1L02", "create"),
+            MutationContext::new_user_action(admin, "corr_01HXY8RRPT4F8S1L02", "create"),
         )
         .await
         .unwrap();
@@ -156,7 +134,7 @@ async fn find_active_filters_by_time_window_and_feature_kind() {
 async fn industrial_complex_target_accepts_only_lakehouse_complex_id() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let admin = seed_admin(&pool, "zsub-featured-ic", "featured-ic@example.com").await;
+    let admin = common::member();
     let repo = PgFeaturedContentRepository::new(pool);
     let now = Utc::now();
     let complex = |target_id: &str| {
@@ -172,8 +150,7 @@ async fn industrial_complex_target_accepts_only_lakehouse_complex_id() {
         )
         .expect("valid featured content")
     };
-    let ctx =
-        || MutationContext::new_user_action(admin.clone(), "corr_01HXY8RRPT4F8S1L03", "create");
+    let ctx = || MutationContext::new_user_action(admin, "corr_01HXY8RRPT4F8S1L03", "create");
 
     repo.save(&complex("00000000-0000-5000-8000-000000000001"), ctx())
         .await

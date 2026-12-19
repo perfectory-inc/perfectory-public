@@ -5,8 +5,9 @@ use listing_domain::entity::Listing;
 use listing_domain::repository::{
     ListingDetail, ListingParcelDenormalize, ListingRepository, RepoError,
 };
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
 use shared_kernel::listing_status::ListingStatus;
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use tracing::instrument;
 
@@ -27,10 +28,10 @@ impl ListingRepository for PgListingRepository {
         row.as_ref().map(row_to_listing).transpose()
     }
 
-    #[instrument(skip(self), fields(owner_id = %owner_id.as_str()))]
+    #[instrument(skip(self), fields(owner_id = %owner_id.as_uuid()))]
     async fn find_by_owner(
         &self,
-        owner_id: &Id<UserMarker>,
+        owner_id: &MemberId,
         status: Option<ListingStatus>,
     ) -> Result<Vec<Listing>, RepoError> {
         let rows = if let Some(s) = status {
@@ -39,7 +40,7 @@ impl ListingRepository for PgListingRepository {
                  where owner_id = $1 and status = $2 order by created_at desc"
             );
             sqlx::query(&sql)
-                .bind(owner_id.as_str())
+                .bind(owner_id.as_uuid())
                 .bind(s.as_str())
                 .fetch_all(&self.pool)
                 .await
@@ -50,7 +51,7 @@ impl ListingRepository for PgListingRepository {
                  where owner_id = $1 order by created_at desc"
             );
             sqlx::query(&sql)
-                .bind(owner_id.as_str())
+                .bind(owner_id.as_uuid())
                 .fetch_all(&self.pool)
                 .await
                 .map_err(map_sqlx_err)?
@@ -69,16 +70,12 @@ impl ListingRepository for PgListingRepository {
         persistence::save(&self.pool, listing, ctx).await
     }
 
-    #[instrument(skip(self), fields(
-        listing_id = %id.as_str(),
-        viewer = %viewer_user_id.as_str(),
-    ))]
+    #[instrument(skip(self), fields(listing_id = %id.as_str()))]
     async fn find_detail_by_id(
         &self,
         id: &Id<ListingIdMarker>,
-        viewer_user_id: &Id<UserMarker>,
     ) -> Result<Option<ListingDetail>, RepoError> {
-        detail::find_detail_by_id(&self.pool, id, viewer_user_id).await
+        detail::find_detail_by_id(&self.pool, id).await
     }
 
     #[instrument(skip(self), fields(listing_id = %id.as_str()))]

@@ -37,7 +37,7 @@ pub async fn enforce_backend_roles(
     };
     if required_roles
         .iter()
-        .any(|role| auth.user.roles.contains(role))
+        .any(|role| auth.claims.roles.contains(role))
     {
         next.run(req).await
     } else {
@@ -54,13 +54,12 @@ mod tests {
     use axum::middleware;
     use axum::routing::post;
     use axum::Router;
-    use chrono::Utc;
+
     use product_identity_infrastructure::claims::{Audience, Claims};
     use product_identity_infrastructure::middleware::AuthenticatedUser;
-    use shared_kernel::email::Email;
-    use shared_kernel::id::Id;
+
+    use shared_kernel::member::UserRole;
     use tower::ServiceExt;
-    use user_domain::entity::{User, UserKind, UserRole};
 
     use super::*;
     use crate::route_policy::BackendRoutePolicy;
@@ -75,21 +74,6 @@ mod tests {
     }
 
     fn test_auth(roles: Vec<UserRole>) -> AuthenticatedUser {
-        let user = User::try_new_full(
-            Id::new(),
-            "sub-role-1",
-            Email::try_new("role@example.com").unwrap(),
-            None,
-            "role-user",
-            UserKind::Individual,
-            None,
-            None,
-            roles,
-            None,
-            None,
-            Utc::now(),
-        )
-        .unwrap();
         let claims = Claims {
             sub: "sub-role-1".to_owned(),
             email: Some("role@example.com".to_owned()),
@@ -100,8 +84,15 @@ mod tests {
             nbf: None,
             iss: "issuer".to_owned(),
             aud: Audience::Single("aud".to_owned()),
+            roles,
         };
-        AuthenticatedUser { user, claims }
+        AuthenticatedUser {
+            member_id: shared_kernel::member::MemberId::from_u128(1),
+            token: product_identity_infrastructure::middleware::MemberToken(std::sync::Arc::from(
+                "test-token",
+            )),
+            claims,
+        }
     }
 
     #[tokio::test]

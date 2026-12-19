@@ -10,9 +10,10 @@ use listing_photo_domain::entity::ListingPhoto;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 use product_identity_infrastructure::role_guard::require_role;
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, ListingPhotoMarker, UserMarker};
+use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, ListingPhotoMarker};
 use shared_kernel::media::{content_addressed_key, Sha256Hex, LISTING_PHOTO_MEDIA_PREFIX};
-use user_domain::entity::UserRole;
+use shared_kernel::member::MemberId;
+use shared_kernel::member::UserRole;
 
 use crate::http::mutation_ctx::http_user_action;
 use crate::http::problem::{from_listing_error, from_listing_repo_error, problem, ProblemResponse};
@@ -73,7 +74,7 @@ pub struct ConfirmPhotoUploadResponse {
 
 /// `POST /listings/:id/photos` — pre-signed URL 발급 (Broker + 소유자 전용).
 #[allow(clippy::too_many_lines)]
-#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.user.id, listing_id = %id))]
+#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id, listing_id = %id))]
 pub async fn request_photo_upload(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -244,7 +245,7 @@ fn photo_upload_problem(error: &PhotoUploadUrlError) -> ProblemResponse {
 
 /// `GET /listings/:listing_id/photos/:photo_id` redirects to a short-lived R2 signed URL of the
 /// stored file. A listing photo is private, so no display size is made of it (root ADR-0634 §6).
-#[tracing::instrument(skip(state, auth), fields(actor = %auth.user.id, listing_id = %listing_id, photo_id = %photo_id))]
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %listing_id, photo_id = %photo_id))]
 pub async fn get_photo_download_redirect(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -274,7 +275,7 @@ pub async fn get_photo_download_redirect(
                 None,
             )
         })?;
-    if !can_view_photo(&listing, &auth.user.id) {
+    if !can_view_photo(&listing, &auth.member_id) {
         return Err(problem(
             "not-found",
             "매물을 찾을 수 없어요",
@@ -328,7 +329,7 @@ pub async fn get_photo_download_redirect(
 }
 
 /// `POST /listings/:listing_id/photos/:photo_id/confirm` verifies R2 object presence.
-#[tracing::instrument(skip(state, auth), fields(actor = %auth.user.id, listing_id = %listing_id, photo_id = %photo_id))]
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %listing_id, photo_id = %photo_id))]
 pub async fn confirm_photo_upload(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
@@ -464,7 +465,7 @@ fn photo_download_problem(error: &PhotoDownloadUrlError) -> ProblemResponse {
     )
 }
 
-fn can_view_photo(listing: &Listing, viewer_id: &Id<UserMarker>) -> bool {
+fn can_view_photo(listing: &Listing, viewer_id: &MemberId) -> bool {
     use shared_kernel::listing_status::ListingStatus;
     matches!(
         listing.status,
@@ -496,7 +497,7 @@ fn photo_repo_problem(error: &listing_photo_domain::repository::RepoError) -> Pr
 }
 
 /// `DELETE /listings/:id/photos/:photo_id` soft-deletes a listing photo.
-#[tracing::instrument(skip(state, auth), fields(actor = %auth.user.id, listing_id = %listing_id, photo_id = %photo_id))]
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id, listing_id = %listing_id, photo_id = %photo_id))]
 pub async fn delete_photo(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,

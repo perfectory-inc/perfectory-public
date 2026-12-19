@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{AnalysisReportMarker, Id, UserMarker};
+use shared_kernel::id::{AnalysisReportMarker, Id};
+use shared_kernel::member::MemberId;
 use shared_kernel::pnu::Pnu;
 
 use crate::errors::AnalysisReportError;
@@ -25,7 +26,7 @@ pub struct AnalysisReport {
     /// 식별자 (`rpt_<26 ULID>`).
     pub id: Id<AnalysisReportMarker>,
     /// 소유자.
-    pub user_id: Id<UserMarker>,
+    pub user_id: MemberId,
     /// 제목 (≤200자, trim 후 비어있지 않음).
     pub title: String,
     /// 분석 대상 필지 (≥1, ≤50).
@@ -52,7 +53,7 @@ impl AnalysisReport {
     #[allow(clippy::too_many_arguments)] // 의도된 풀 생성자 (clippy.toml threshold = 5)
     pub fn try_new(
         id: Id<AnalysisReportMarker>,
-        user_id: Id<UserMarker>,
+        user_id: MemberId,
         title: &str,
         target_pnus: Vec<Pnu>,
         snapshot: serde_json::Value,
@@ -143,7 +144,7 @@ mod tests {
         let now = Utc::now();
         let r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(515),
             "성남 후보지 분석",
             vec![sample_pnu()],
             sample_snapshot(),
@@ -161,7 +162,7 @@ mod tests {
         let pnus: Vec<Pnu> = (0..50).map(sample_pnu_n).collect();
         let r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(514),
             "50개 필지 비교",
             pnus,
             sample_snapshot(),
@@ -175,7 +176,7 @@ mod tests {
     fn rejects_empty_title() {
         let err = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(513),
             "",
             vec![sample_pnu()],
             sample_snapshot(),
@@ -189,7 +190,7 @@ mod tests {
     fn rejects_whitespace_only_title() {
         let err = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(512),
             "    ",
             vec![sample_pnu()],
             sample_snapshot(),
@@ -203,7 +204,7 @@ mod tests {
     fn title_is_trimmed() {
         let r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(511),
             "   리포트   ",
             vec![sample_pnu()],
             sample_snapshot(),
@@ -218,7 +219,7 @@ mod tests {
         let long = "X".repeat(201);
         let err = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(510),
             &long,
             vec![sample_pnu()],
             sample_snapshot(),
@@ -233,7 +234,7 @@ mod tests {
         let exactly = "X".repeat(200);
         let r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(509),
             &exactly,
             vec![sample_pnu()],
             sample_snapshot(),
@@ -247,7 +248,7 @@ mod tests {
     fn rejects_empty_target_pnus() {
         let err = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(508),
             "리포트",
             vec![],
             sample_snapshot(),
@@ -262,7 +263,7 @@ mod tests {
         let pnus: Vec<Pnu> = (0..51).map(sample_pnu_n).collect();
         let err = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(507),
             "리포트",
             pnus,
             sample_snapshot(),
@@ -277,7 +278,7 @@ mod tests {
         let t0 = Utc::now();
         let mut r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(506),
             "원래 제목",
             vec![sample_pnu()],
             sample_snapshot(),
@@ -296,7 +297,7 @@ mod tests {
     fn rename_rejects_invalid_title() {
         let mut r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(505),
             "원래 제목",
             vec![sample_pnu()],
             sample_snapshot(),
@@ -316,7 +317,7 @@ mod tests {
     fn rename_rejects_too_long_title() {
         let mut r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(504),
             "원래 제목",
             vec![sample_pnu()],
             sample_snapshot(),
@@ -333,7 +334,7 @@ mod tests {
         let t0 = Utc::now();
         let mut r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(503),
             "리포트",
             vec![sample_pnu()],
             serde_json::json!({"v": 1}),
@@ -353,7 +354,7 @@ mod tests {
         let now = Utc::now();
         let r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(502),
             "리포트",
             vec![sample_pnu()],
             sample_snapshot(),
@@ -369,7 +370,7 @@ mod tests {
     fn serde_roundtrip() {
         let r = AnalysisReport::try_new(
             Id::new(),
-            Id::new(),
+            MemberId::from_u128(501),
             "리포트",
             vec![sample_pnu(), sample_pnu_n(2)],
             sample_snapshot(),

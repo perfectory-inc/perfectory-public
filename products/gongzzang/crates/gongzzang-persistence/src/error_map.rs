@@ -39,16 +39,6 @@ pub fn map_sqlx_err<E: MapFromSqlx>(e: SqlxError) -> E {
     E::database(e.to_string())
 }
 
-// User domain RepoError
-impl MapFromSqlx for user_domain::repository::RepoError {
-    fn conflict() -> Self {
-        Self::Conflict
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
 // Listing domain RepoError
 impl MapFromSqlx for listing_domain::repository::RepoError {
     fn conflict() -> Self {
@@ -151,17 +141,6 @@ impl MapFromSqlx for system_alert_domain::repository::RepoError {
     }
 }
 
-// `Bookmark` domain `RepoError` — no `Conflict` variant (UPSERT 패턴)
-impl MapFromSqlx for bookmark_domain::repository::RepoError {
-    fn conflict() -> Self {
-        // unique violation 은 UPSERT 로 처리되므로 정상 흐름엔 도달 안 함.
-        Self::Database("unexpected conflict in bookmark".to_owned())
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
 // `SearchHistory` domain `RepoError` — no `Conflict` variant (insert-only)
 impl MapFromSqlx for search_history_domain::repository::RepoError {
     fn conflict() -> Self {
@@ -182,16 +161,6 @@ impl MapFromSqlx for analysis_report_domain::repository::RepoError {
     }
 }
 
-// `Notification` domain `RepoError` — no `Conflict` variant (mark_read 멱등)
-impl MapFromSqlx for notification_domain::repository::RepoError {
-    fn conflict() -> Self {
-        Self::Database("unexpected conflict in notification".to_owned())
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
@@ -204,9 +173,9 @@ mod tests {
     fn io_error_maps_to_database() {
         let io = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "test");
         let e = SqlxError::Io(io);
-        let err: user_domain::repository::RepoError = map_sqlx_err(e);
+        let err: listing_domain::repository::RepoError = map_sqlx_err(e);
         match err {
-            user_domain::repository::RepoError::Database(s) => {
+            listing_domain::repository::RepoError::Database(s) => {
                 assert!(s.contains("test") || s.contains("ConnectionRefused"));
             }
             _ => panic!("expected Database variant"),

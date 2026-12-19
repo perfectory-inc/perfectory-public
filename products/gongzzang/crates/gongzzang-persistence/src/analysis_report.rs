@@ -9,12 +9,14 @@ use analysis_report_domain::entity::AnalysisReport;
 use analysis_report_domain::repository::{AnalysisReportRepository, RepoError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::id::{AnalysisReportMarker, AuditLogMarker, Id, OutboxEventMarker, UserMarker};
+use shared_kernel::id::{AnalysisReportMarker, AuditLogMarker, Id, OutboxEventMarker};
+use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use shared_kernel::pnu::Pnu;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use tracing::instrument;
+use uuid::Uuid;
 
 use crate::error_map::map_sqlx_err;
 
@@ -38,7 +40,7 @@ fn row_to_analysis_report(row: &PgRow) -> Result<AnalysisReport, RepoError> {
     let id_str: String = row
         .try_get("id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let user_id_str: String = row
+    let user_id_str: Uuid = row
         .try_get("user_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let title: String = row
@@ -62,8 +64,7 @@ fn row_to_analysis_report(row: &PgRow) -> Result<AnalysisReport, RepoError> {
 
     let id = Id::<AnalysisReportMarker>::try_from_str(id_str.trim())
         .map_err(|e| RepoError::Database(format!("malformed analysis_report id: {e}")))?;
-    let user_id = Id::<UserMarker>::try_from_str(user_id_str.trim())
-        .map_err(|e| RepoError::Database(format!("malformed user_id in DB: {e}")))?;
+    let user_id = MemberId::new(user_id_str);
 
     let mut target_pnus = Vec::with_capacity(target_pnu_strs.len());
     for s in target_pnu_strs {
@@ -100,10 +101,10 @@ impl AnalysisReportRepository for PgAnalysisReportRepository {
         row.as_ref().map(row_to_analysis_report).transpose()
     }
 
-    #[instrument(skip(self), fields(user_id = %user_id.as_str(), limit))]
+    #[instrument(skip(self), fields(user_id = %user_id.as_uuid(), limit))]
     async fn find_by_user(
         &self,
-        user_id: &Id<UserMarker>,
+        user_id: &MemberId,
         limit: u32,
     ) -> Result<Vec<AnalysisReport>, RepoError> {
         let sql = format!(
@@ -113,7 +114,7 @@ impl AnalysisReportRepository for PgAnalysisReportRepository {
              limit $2"
         );
         let rows = sqlx::query(&sql)
-            .bind(user_id.as_str())
+            .bind(user_id.as_uuid())
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await
@@ -157,7 +158,7 @@ impl AnalysisReportRepository for PgAnalysisReportRepository {
             ",
         )
         .bind(report.id.as_str())
-        .bind(report.user_id.as_str())
+        .bind(report.user_id.as_uuid())
         .bind(&report.title)
         .bind(&pnu_strs)
         .bind(&report.snapshot)
@@ -242,7 +243,7 @@ async fn write_audit_log(
         ",
     )
     .bind(audit_id.as_str())
-    .bind(ctx.actor_id.as_ref().map(Id::as_str))
+    .bind(ctx.actor_id.as_ref().map(MemberId::as_uuid))
     .bind(&ctx.action)
     .bind(resource_id)
     .bind(&before_state)
