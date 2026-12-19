@@ -15,8 +15,6 @@ use std::collections::BTreeMap;
 use anyhow::Context;
 use foundation_shared_kernel::settings;
 use serde_json::{json, Value};
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use std::str::FromStr;
 
 /// Where the run's restored copy answers.
 const SOURCE: &str = "FOUNDATION_PLATFORM_GONGZZANG_MEMBER_IMPORT_SOURCE_DATABASE_URL";
@@ -64,12 +62,35 @@ pub fn report(
     json!({ "databases": databases, "tables": tables })
 }
 
+/// `url` naming `database` in place of its own: the restored copy's address is
+/// `postgres://user:password@host:port/<database>?<options>`, its user and password percent-encoded.
+fn within_database(url: &str, database: &str) -> String {
+    let (address, options) = url
+        .split_once('?')
+        .map_or((url, None), |(a, o)| (a, Some(o)));
+    let host = address.rsplit_once('/').map_or(address, |(host, _)| host);
+    let name: String = database
+        .bytes()
+        .map(|byte| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-' | b'.' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect();
+    options.map_or_else(
+        || format!("{host}/{name}"),
+        |options| format!("{host}/{name}?{options}"),
+    )
+}
+
 /// Reports the restored copy's schema.
 ///
 /// # Errors
 /// The copy's address is not given, it does not connect, or its catalog cannot be read.
 pub async fn run() -> anyhow::Result<()> {
-    let pool = foundation_publisher_core::ledger_pool::connect(&settings::required(SOURCE)?)
+    let source = settings::required(SOURCE)?;
+    let pool = foundation_publisher_core::ledger_pool::connect(&source)
         .await
         .context("the restored copy of the old Gongzzang database does not connect")?;
     let databases: Vec<String> = sqlx::query_scalar(
@@ -82,12 +103,12 @@ pub async fn run() -> anyhow::Result<()> {
     // tables named `database.schema.table`. RDS's own database refuses every connection.
     let (mut columns, mut estimates) = (Vec::new(), Vec::new());
     for database in databases.iter().filter(|name| name.as_str() != "rdsadmin") {
-        let options = PgConnectOptions::from_str(&settings::required(SOURCE)?)?.database(database);
-        let pool = PgPoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await
-            .with_context(|| format!("the restored copy's database {database} does not connect"))?;
+        let pool =
+            foundation_publisher_core::ledger_pool::connect(&within_database(&source, database))
+                .await
+                .with_context(|| {
+                    format!("the restored copy's database {database} does not connect")
+                })?;
         let within = |schema: String| format!("{database}.{schema}");
         let found: Vec<(String, String, String, String)> =
             sqlx::query_as(COLUMNS).fetch_all(&pool).await?;
@@ -141,6 +162,19 @@ mod tests {
                     "public.office": { "columns": [["id", "bigint"]], "estimated_rows": null }
                 }
             })
+        );
+    }
+
+    #[test]
+    fn a_database_is_named_in_place_of_the_address_s_own() {
+        let url = "postgres://user:p%2Fw@db.example.com:5432/postgres?sslmode=require";
+        assert_eq!(
+            super::within_database(url, "gongzzang_db"),
+            "postgres://user:p%2Fw@db.example.com:5432/gongzzang_db?sslmode=require"
+        );
+        assert_eq!(
+            super::within_database("postgres://u:p@h:1/postgres", "a b"),
+            "postgres://u:p@h:1/a%20b"
         );
     }
 }
