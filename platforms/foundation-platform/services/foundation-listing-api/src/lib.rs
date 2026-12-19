@@ -179,6 +179,8 @@ pub struct Held {
     pub owner: Option<Uuid>,
     /// The office it is listed by.
     pub brokerage: Option<Uuid>,
+    /// The contract `$id` it was written under.
+    pub contract: String,
 }
 
 /// The newest version of `listing_id` with its owner and office, or `None`.
@@ -189,17 +191,18 @@ pub async fn held(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Held
     let query = concat!(
         "SELECT ",
         shaped!(),
-        ", owner_member_id, brokerage_id FROM listing.listing_current WHERE listing_id = $1"
+        ", owner_member_id, brokerage_id, contract FROM listing.listing_current WHERE listing_id = $1"
     );
     Ok(
-        sqlx::query_as::<_, (Value, Option<Uuid>, Option<Uuid>)>(query)
+        sqlx::query_as::<_, (Value, Option<Uuid>, Option<Uuid>, String)>(query)
             .bind(listing_id)
             .fetch_optional(pool)
             .await?
-            .map(|(document, owner, brokerage)| Held {
+            .map(|(document, owner, brokerage, contract)| Held {
                 document,
                 owner,
                 brokerage,
+                contract,
             }),
     )
 }
@@ -231,8 +234,10 @@ pub async fn in_review(
         .await?)
 }
 
-/// Appends `listing` in `connection` as its listing's next version with its event, held by `owner` and `brokerage`,
-/// after the contract checks it; `false` when its version is not one past its listing's newest.
+/// Appends `listing` in `connection` as its listing's next version with its event, after the contract checks it.
+///
+/// It is held by `owner` and `brokerage`, and records `recorded` as its contract (an erasure keeps the closed
+/// version's), this contract's `$id` when `None`; `false` when its version is not one past its listing's newest.
 ///
 /// # Errors
 /// The listing breaks the contract, or the store refuses the write.
@@ -242,6 +247,7 @@ pub async fn append_in(
     listing: &Value,
     owner: Option<Uuid>,
     brokerage: Option<Uuid>,
+    recorded: Option<&str>,
 ) -> anyhow::Result<bool> {
     let violations = contract.violations(listing);
     if !violations.is_empty() {
@@ -252,7 +258,7 @@ pub async fn append_in(
         .bind(COLUMNS.as_slice())
         .bind(Uuid::now_v7())
         .bind(VERSION_APPENDED)
-        .bind(&contract.id)
+        .bind(recorded.unwrap_or(&contract.id))
         .bind(owner)
         .bind(brokerage)
         .execute(connection)
@@ -267,7 +273,16 @@ pub async fn append_in(
 /// The listing breaks the contract, its version is not one past its listing's newest, or the store
 /// refuses the write.
 pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyhow::Result<()> {
-    if !append_in(&mut *pool.acquire().await?, contract, listing, None, None).await? {
+    if !append_in(
+        &mut *pool.acquire().await?,
+        contract,
+        listing,
+        None,
+        None,
+        None,
+    )
+    .await?
+    {
         bail!(
             "listing {} version {} is not one past its newest version",
             listing["listing_id"],
