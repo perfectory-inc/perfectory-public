@@ -52,7 +52,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The summary with the lane's `findings` (orchestration/dagster/aws/findings.py): the base pins
+/// The summary with the lane's `findings` (orchestration/foundation_dagster/findings.py): the base pins
 /// its inputs no longer held (`lost_base_pins`, root ADR-0624 addendum 2026-12-10), none from a
 /// build that reads no base side. The shared check `base_pins_held` judges them, so a lost pin is
 /// the lane's incident and not only a line of its summary.

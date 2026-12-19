@@ -13,15 +13,13 @@ import hashlib
 import json
 import pathlib
 import re
-import sys
 import unittest
 
 import aws_stack
 from aws_stack import body, naming, references, statements
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import collect_lane  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 TOKEN = "aws_secretsmanager_secret.r2_mint_token"
 VENDOR = ["aws_lambda_function.r2_vend", "aws_secretsmanager_secret_policy.r2_mint_token",
           "data.aws_iam_policy_document.r2_vend"]

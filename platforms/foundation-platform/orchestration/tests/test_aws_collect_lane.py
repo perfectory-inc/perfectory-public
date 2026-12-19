@@ -33,9 +33,8 @@ import unittest
 from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import collect_lane  # noqa: E402
-import job_code_version  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import job_code_version  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 LANES = CONTRACT["collect"]["lanes"]
@@ -1236,7 +1235,7 @@ class ADeclaredRebuild(unittest.TestCase):
             self.assertEqual(collect_lane.asset_code_version(lane, table),
                              collect_lane.code_version(lane, rebuild="2099-01-01"))
             self.assertEqual(collect_lane.asset_code_version(lane, bronze), collect_lane.code_version(lane))
-        source = (collect_lane.PLATFORM_ROOT / "orchestration" / "dagster" / "aws" / "definitions.py").read_text(
+        source = (collect_lane.PLATFORM_ROOT / "orchestration" / "foundation_dagster" / "definitions.py").read_text(
             encoding="utf-8")
         self.assertNotIn("collect_lane.code_version(", source, "both read collect_lane.asset_code_version")
         # The spec, the re-derivation, and a lane by edition's editions (lane_code_version, W144: a rebuilt table lists
@@ -1288,7 +1287,7 @@ class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
         self.assertIn("tiles", warned[0])
 
     def test_a_task_lane_answer_carries_its_task_s_peak_and_the_largest_of_its_tasks(self):
-        import task_lane
+        from foundation_dagster import task_lane
 
         one = task_lane.answer("x", [{"outcome": "changed", "seconds": 1.0, "ran": True, "summary": {},
                                       "peak_rss_kib": 2048}], 4096)

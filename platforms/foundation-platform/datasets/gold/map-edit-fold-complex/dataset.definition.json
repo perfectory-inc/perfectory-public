@@ -103,7 +103,7 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/tile_assets.rs",
-        "platforms/foundation-platform/orchestration/dagster/aws/tile_lane.py"
+        "platforms/foundation-platform/orchestration/foundation_dagster/tile_lane.py"
       ],
       "description": "AWS 타일 레인 complex_tile_bake 가 머리의 현재 행 전체를 한 접두(all)로 굽고, 머리의 내용 지문을 입력 버전으로 본다(루트 ADR-0618 덧붙임 6)."
     },

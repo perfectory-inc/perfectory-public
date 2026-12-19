@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write GitHub's record of merged pull requests and AWS applies for the audit chain (root ADR-0642 §2).
 
-The audit chain's importer runs on AWS (audit/import, orchestration/dagster/aws/audit.py) and holds no GitHub
+The audit chain's importer runs on AWS (audit/import, orchestration/foundation_dagster/audit.py) and holds no GitHub
 credential. This runs in GitHub Actions (.github/workflows/audit-events.yml), reads with the workflow's own token and
 writes as its own role (perfectory-ci-audit, not the apply role whose runs it records) through GitHub's OIDC (no stored
 key), one object per event under the contract's audit.github_prefix of audit.bucket (config/aws-platform.contract.json):

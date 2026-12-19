@@ -56,7 +56,7 @@ resource "aws_vpc_security_group_egress_rule" "code_servers" {
 }
 
 # What a code server does with AWS: its sensors publish metadata-only notifications to the alarm topic
-# (orchestration/dagster/aws/alerts.py), and the sweep deletes a database restored for a lane's run whose expiry passed
+# (orchestration/foundation_dagster/alerts.py), and the sweep deletes a database restored for a lane's run whose expiry passed
 # (restored_database_sweep, root ADR-0664 §7). Nothing else; no run carries this role.
 resource "aws_iam_role" "code_server" {
   name                 = "${local.project}-code-server"
@@ -70,7 +70,7 @@ data "aws_iam_policy_document" "code_server" {
     actions   = ["sns:Publish"]
     resources = [aws_sns_topic.alarms.arn]
   }
-  # The sweep of restored databases (orchestration/dagster/aws/restored_database.py): it lists the instances and
+  # The sweep of restored databases (orchestration/foundation_dagster/restored_database.py): it lists the instances and
   # deletes only those under the restored prefix; which have expired is their tag's to say.
   dynamic "statement" {
     for_each = length(local.restored_lanes) > 0 ? [1] : []

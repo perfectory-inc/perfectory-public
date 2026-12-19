@@ -23,7 +23,7 @@ import re
 import subprocess
 import tempfile
 
-import collect_lane
+from foundation_dagster import collect_lane
 
 KIND = "audit"
 COSIGN = "/usr/local/bin/cosign"
@@ -294,7 +294,7 @@ def definitions(platform=None):
     """The two audit assets and their automation sensor, or nothing while `audit.enabled` is false."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions, MaterializeResult, asset)
 
-    import instigators
+    from foundation_dagster import instigators
 
     platform = platform or collect_lane.contract()
     audit = platform.get("audit") or {}

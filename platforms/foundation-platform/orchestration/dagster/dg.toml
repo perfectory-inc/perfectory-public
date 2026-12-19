@@ -1,9 +1,0 @@
-# The AWS code location as a dg project, for the dg CLI in CI only (requirements-ci.in; the image has no dg):
-# scripts/verify/foundation-dagster-aws.sh runs `dg check defs` and `dg list defs` here. The location keeps loading
-# aws/definitions.py (workspace.yaml); the package move (foundation_dagster, one ContractLanes component) is root
-# ADR-0663's 2026-12-18 revision.
-directory_type = "project"
-
-[project]
-root_module = "aws"
-code_location_target_module = "aws.definitions"

@@ -3,7 +3,7 @@
 //! A lane's runs and their state are Dagster's own screen; this lists only what the job list
 //! declares. A run-now is a row of the append-only ledger `catalog.operator_action`, under a staff
 //! identity: the AWS code location's sensor `operator_run_now`
-//! (`orchestration/dagster/aws/operator_requests.py`) starts `<lane_id>_job` once for it.
+//! (`orchestration/foundation_dagster/operator_requests.py`) starts `<lane_id>_job` once for it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

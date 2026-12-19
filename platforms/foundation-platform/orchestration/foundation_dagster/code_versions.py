@@ -42,10 +42,9 @@ import tarfile
 import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import job_code_version  # noqa: E402
+from foundation_dagster import job_code_version  # noqa: E402
 
-PLATFORM_ROOT = HERE.parents[2]
+PLATFORM_ROOT = HERE.parents[1]
 CONTRACT = "config/aws-platform.contract.json"
 MAIN = "services/foundation-outbox-publisher/src/main.rs"
 ENTRY_CRATE = "services/foundation-outbox-publisher"

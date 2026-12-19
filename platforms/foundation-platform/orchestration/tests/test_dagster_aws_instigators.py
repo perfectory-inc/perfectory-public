@@ -2,11 +2,8 @@
 with a target, starts STOPPED while it holds and RUNNING once it is lowered; an alarm, an observer or a sweep starts no
 run and runs either way. aws/definitions.py loaded as test_dagster_aws_collectors loads it; skips without Dagster."""
 
-import pathlib
-import sys
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_dagster_aws_collectors as collectors  # noqa: E402
 
 dagster = collectors.dagster

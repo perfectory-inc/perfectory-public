@@ -14,15 +14,13 @@ Read from the stack, the instance and the contract as their parsers read them (a
 import json
 import pathlib
 import re
-import sys
 import unittest
 
 import aws_stack
 from aws_stack import body
 
-AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
-sys.path.insert(0, str(AWS))
-import collect_lane  # noqa: E402
+AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
+from foundation_dagster import collect_lane  # noqa: E402
 
 STRATEGY = aws_stack.contract()["ecs"]["run_capacity_provider_strategy"]
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]

@@ -3,7 +3,7 @@
 # more (its script is gone). What is left is the key's deletion, behind one gate:
 #
 # The task runs its own Zitadel (as the config task, identity-config.tf: nothing else in the VPC reaches Zitadel's port)
-# and `signed-in` (the code location's image, orchestration/dagster/aws/owner_password.py), which asks that Zitadel's
+# and `signed-in` (the code location's image, orchestration/foundation_dagster/owner_password.py), which asks that Zitadel's
 # event store for the owner's newest user.human.password.check.succeeded and fails without one (fail closed). Only
 # after it exits 0 does the same step schedule the key's deletion (7 days, cancellable in that window) and delete its
 # alias, as the applier (infra/aws-ci apply.tf KeepTheProjectsKeys, NameTheProjectsKeys). OpenTofu forgets the key and
@@ -59,7 +59,7 @@ resource "aws_ecs_task_definition" "owner_password" {
       name      = "signed-in"
       image     = var.dagster_image
       essential = true
-      command   = ["python", "orchestration/dagster/aws/owner_password.py", "signed-in"]
+      command   = ["python", "orchestration/foundation_dagster/owner_password.py", "signed-in"]
       environment = [
         { name = "ZITADEL_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
         { name = "ISSUER_HOST", value = local.identity_issuer.host },

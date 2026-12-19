@@ -2,7 +2,7 @@
 # Runs the AWS code location's Dagster tests (platforms/foundation-platform/orchestration/tests/test_dagster_*.py)
 # with the Dagster the location runs: an image of the same Python base, installed from the location's CI lock
 # (orchestration/dagster/requirements-ci.txt: the hashed lock Dockerfile.aws installs, requirements-aws.txt, held as a
-# constraint, and the dg CLI the image has no use for). Then the location as a dg project (orchestration/dagster/dg.toml):
+# constraint, and the dg CLI the image has no use for). Then the location as a dg project (orchestration/dg.toml):
 # `dg check defs`, and what the change does to its definitions against its base (scripts/ci/dagster_defs_diff.py, a
 # review aid printed and added to the job summary; root ADR-0663 2026-12-18 revision). The default CI runner has no Dagster,
 # so those tests skip there ("requires dagster ..."); here the repository is mounted read-only and a test that still
@@ -42,7 +42,7 @@ docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dock
 echo "foundation-dagster-aws: image ready in ${SECONDS}s"
 status=0
 docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
-  -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp foundation-dagster-aws-tests:local \
+  -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp foundation-dagster-aws-tests:local \
   python -m unittest discover -v -s orchestration/tests -p 'test_dagster_*.py' >"$log" 2>&1 || status=$?
 grep -v -E ' - dagster - (INFO|DEBUG) - ' "$log" | grep -v -E '^\s*$' || true
 if ((status)); then
@@ -63,7 +63,9 @@ fi
 mkdir -p "$work/base" "$work/out"
 git archive "$base" platforms/foundation-platform scripts | tar -x -C "$work/base"
 python3 "$work/base/scripts/catalog/declared_definitions.py" generate --root "$work/base" >/dev/null
-cp "$dagster_dir/dg.toml" "$work/base/$dagster_dir/dg.toml"
+# Each tree's dg project where its dg.toml is (a move of the location moves it).
+project=platforms/foundation-platform/orchestration
+base_project="$(cd "$work/base" && dirname "$(ls $project/dg.toml $project/dagster/dg.toml 2>/dev/null | head -1)")"
 # DAGSTER_HOME: without it `dg check defs` makes its instance a temporary directory in the working one, which is the
 # read-only repository here (main 2026-12-18: OSError read-only file system).
 dg_run() {
@@ -73,12 +75,12 @@ dg_run() {
 }
 # The code versions and default statuses dg does not list come from the head's script, run in each tree.
 listed="python /repo/scripts/ci/dagster_defs_diff.py list ."
-dg_run "cd /repo/$dagster_dir && dg check defs --use-active-venv && dg list defs --json >/out/head.json && $listed >/out/head-list.json"
+dg_run "cd /repo/$project && dg check defs --use-active-venv && dg list defs --json >/out/head.json && $listed >/out/head-list.json"
 same=()
 if [ "${DEFS_SAME:-}" = 1 ]; then
   same=(--same)
 fi
-if dg_run "cd /base/$dagster_dir && dg list defs --json >/out/base.json && $listed >/out/base-list.json"; then
+if dg_run "cd /base/$base_project && dg list defs --json >/out/base.json && $listed >/out/base-list.json"; then
   python3 scripts/ci/dagster_defs_diff.py "${same[@]}" "$work/out/base.json" "$work/out/head.json" \
     "$work/out/base-list.json" "$work/out/head-list.json" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 elif [ "${DEFS_SAME:-}" = 1 ]; then

@@ -1,5 +1,5 @@
 """Every Lakekeeper table carries three checks after each load (scripts/ops/data-quality-check.py check_table_health,
-orchestration/dagster/table_health.py, root ADR-0609 addendum 2026-12-15): one current row per key, no 시도 losing its
+orchestration/foundation_dagster/table_health.py, root ADR-0609 addendum 2026-12-15): one current row per key, no 시도 losing its
 rows, and the resolver's placed and inferred rows not worsening. The SQL runs here on DuckDB over synthetic rows (PNUs in the
 repository-reserved 99999 range, 시도 codes 98 and 97 in their own column): the lakehouse is a fake of `lakehouse-query`, Dagster's previous evaluation a fake of its event log.
 """

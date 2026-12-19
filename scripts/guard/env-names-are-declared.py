@@ -19,7 +19,7 @@ import sys
 AREA = "platforms/foundation-platform"
 CONTRACT = f"{AREA}/config/environment-variable-naming.contract.json"
 LITERAL = re.compile(r'(?<!\\)"(FOUNDATION_PLATFORM_[A-Z0-9_]+)"')
-NO_COPIES_PY = f"{AREA}/orchestration/dagster/aws/"
+NO_COPIES_PY = f"{AREA}/orchestration/foundation_dagster/"
 
 
 def is_test(path: str) -> bool:

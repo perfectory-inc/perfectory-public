@@ -9,11 +9,8 @@ is not installed.
 """
 
 import datetime
-import pathlib
-import sys
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_dagster_aws_collectors as collectors  # noqa: E402
 
 dagster = collectors.dagster

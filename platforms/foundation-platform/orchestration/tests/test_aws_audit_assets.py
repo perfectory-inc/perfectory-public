@@ -1,4 +1,4 @@
-"""The audit chain's AWS assets (root ADR-0642; orchestration/dagster/aws/audit.py): what a CloudTrail record and a
+"""The audit chain's AWS assets (root ADR-0642; orchestration/foundation_dagster/audit.py): what a CloudTrail record and a
 GitHub event become, that the platform's own work is left out, and that a digest the witness could not sign stays
 pending.
 
@@ -12,14 +12,12 @@ import datetime
 import json
 import pathlib
 import re
-import sys
 import tempfile
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import audit  # noqa: E402
-import collect_lane  # noqa: E402
+from foundation_dagster import audit  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 CI_PATHS = {CONTRACT["ci"]["path"], CONTRACT["ci"]["root"]["path"]}

@@ -69,15 +69,14 @@ import typing
 import urllib.parse
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "redaction"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "redaction"))
 from redact import redact  # noqa: E402
 
 # Each lane's Rust version (root ADR-0653), beside this file.
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import catalog_tokens  # noqa: E402
-import code_versions  # noqa: E402
+from foundation_dagster import catalog_tokens  # noqa: E402
+from foundation_dagster import code_versions  # noqa: E402
 
-PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
+PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENV_NAMING = PLATFORM_ROOT / "config" / "environment-variable-naming.contract.json"
 
 
@@ -210,11 +209,8 @@ def description(job_id, lane, job_list=None):
 
 
 def _beside(module):
-    """A module of this directory's (job_code_version), imported by name."""
-    here = str(pathlib.Path(__file__).resolve().parent)
-    if here not in sys.path:
-        sys.path.insert(0, here)
-    return importlib.import_module(module)
+    """A module of this package's (job_code_version), imported by name."""
+    return importlib.import_module(f"{__package__ or 'foundation_dagster'}.{module}")
 
 
 def lanes_here(platform=None):

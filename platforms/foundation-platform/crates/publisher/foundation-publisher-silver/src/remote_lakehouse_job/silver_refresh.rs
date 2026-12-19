@@ -62,14 +62,14 @@ const STATE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR";
 const RELEASE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_RELEASE_ROOT";
 /// Decide, report, and do nothing else.
 const PLAN_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_PLAN";
-/// A land lane's step ([`LandStep`]): `editions`, `export` or `commit` (orchestration/dagster/aws/edition_lane.py).
+/// A land lane's step ([`LandStep`]): `editions`, `export` or `commit` (orchestration/foundation_dagster/edition_lane.py).
 const STEP_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_STEP";
 /// The edition an export step exports: its Dagster partition.
 const EDITION_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_EDITION";
 /// The editions a commit step may commit: `{edition: rows or null}`, each exported partition's materialization.
 const EXPORTED_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_EXPORTED";
 /// The tables Dagster selected for this run (comma-separated), set when it asks for some of a lane's tables:
-/// the family runs only the members that write them (orchestration/dagster/aws/definitions.py, W121g).
+/// the family runs only the members that write them (orchestration/foundation_dagster/definitions.py, W121g).
 const SELECTED_TABLES_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_SELECTED_TABLES";
 /// A run's time limit: the compare buckets' deadline counts against it (root ADR-0318). The host unit that held it
 /// as its `TimeoutStartSec` left with the host (W136, 2026-12-15); the AWS lane runs under it.
@@ -306,7 +306,7 @@ async fn lakehouse_catalog() -> anyhow::Result<IcebergRestCatalog> {
         .context("cannot build the Iceberg catalog client")
 }
 
-/// What a land lane's run does, which Dagster names (root ADR-0652, orchestration/dagster/aws/edition_lane.py): list
+/// What a land lane's run does, which Dagster names (root ADR-0652, orchestration/foundation_dagster/edition_lane.py): list
 /// the editions the table lacks, export one of them, or commit the exported ones in order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum LandStep {

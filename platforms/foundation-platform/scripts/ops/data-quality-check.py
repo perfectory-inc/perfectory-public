@@ -65,11 +65,11 @@ import yaml
 import internal_http  # beside this file: the daily jobs' one retry for the services they call
 
 # The one reading of the contracts' rules, which the code locations declare their checks from too (root ADR-0609 §2).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "dagster"))
-from contract_rules import (ALLOWED_VALUES, COLUMNS_PRESENT, KEY_UNIQUE, PNU, REGION_CODES_PAIRED,  # noqa: E402,F401
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration"))
+from foundation_dagster.contract_rules import (ALLOWED_VALUES, COLUMNS_PRESENT, KEY_UNIQUE, PNU, REGION_CODES_PAIRED,  # noqa: E402,F401
                             RESOLUTION, ROWS_BY_SIDO, allowed_values_check, has_region_rule, health_rules,
                             is_allowed_values)
-import table_health  # noqa: E402  (the checks every table carries, root ADR-0609 addendum 2026-12-15)
+from foundation_dagster import table_health  # noqa: E402  (the checks every table carries, root ADR-0609 addendum 2026-12-15)
 
 RELEASE = pathlib.Path(os.environ.get("FOUNDATION_DATA_QUALITY_RELEASE", "/opt/foundation-platform/current"))
 CONTRACTS = RELEASE / "contracts" / "data"

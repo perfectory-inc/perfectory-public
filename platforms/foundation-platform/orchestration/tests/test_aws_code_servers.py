@@ -35,7 +35,7 @@ class EveryLocationIsItsOwnCodeServer(unittest.TestCase):
         self.assertEqual(rule["referenced_security_group_id"], "${aws_security_group.tasks.id}", "nothing from outside the group")
 
     def test_the_workspace_lists_exactly_the_contracts_locations(self):
-        servers = [entry["grpc_server"] for entry in aws_stack.yaml_file(AWS / "aws" / "workspace.yaml")["load_from"]]
+        servers = [entry["grpc_server"] for entry in aws_stack.yaml_file(AWS / "workspace.yaml")["load_from"]]
         self.assertEqual(sorted((server["location_name"], server["host"], server["port"]) for server in servers),
                          sorted((name, f"{name}.{self.dagster['namespace']}", location["port"])
                                 for name, location in self.locations.items()))
@@ -52,8 +52,8 @@ class EveryLocationIsItsOwnCodeServer(unittest.TestCase):
 
     def test_the_dagster_image_holds_the_workspace_where_the_service_reads_it(self):
         dockerfile = (AWS / "Dockerfile.aws-dagster").read_text(encoding="utf-8")
-        self.assertIn(f"COPY orchestration/dagster/aws/workspace.yaml {self.dagster['workspace']}\n", dockerfile)
-        self.assertIn("COPY orchestration/dagster/aws/dagster.yaml /opt/dagster/home/dagster.yaml\n", dockerfile)
+        self.assertIn(f"COPY orchestration/dagster/workspace.yaml {self.dagster['workspace']}\n", dockerfile)
+        self.assertIn("COPY orchestration/dagster/dagster.yaml /opt/dagster/home/dagster.yaml\n", dockerfile)
         self.assertNotIn("definitions", dockerfile.split("FROM", 1)[1].replace("definitions.py", ""),
                          "the Dagster image holds no location's code")
 

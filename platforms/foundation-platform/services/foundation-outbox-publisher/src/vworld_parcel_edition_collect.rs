@@ -231,7 +231,7 @@ pub(crate) async fn cycle(
 }
 
 /// The served edition against the newest one the contract and its accepted objects hold (root ADR-0490 §7), for the
-/// `served_edition_current` check (orchestration/dagster/aws/findings.py): the host's readiness job raised it as
+/// `served_edition_current` check (orchestration/foundation_dagster/findings.py): the host's readiness job raised it as
 /// `FoundationParcelServedEditionBehind` until the host retired (2026-12-17). The wait counts from the newest edition's
 /// `extracted_on.latest`, the day the provider finished it; the bound is `readiness.max_served_lag_days`.
 pub(crate) fn edition_lag(contract: &Value, now: DateTime<Utc>) -> anyhow::Result<EditionLag> {

@@ -1,4 +1,4 @@
-"""A Silver lane by edition (orchestration/dagster/aws/edition_lane.py, root ADR-0652, W144).
+"""A Silver lane by edition (orchestration/foundation_dagster/edition_lane.py, root ADR-0652, W144).
 
 A lane whose source comes in editions (config/aws-platform.contract.json collect.lanes.<id>.editions: the VWorld land
 lanes) is three steps of one command: its editions (the ones its table lacks), each edition's export as a dynamic
@@ -20,9 +20,8 @@ except ImportError:  # pragma: no cover - the CI image has it
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "tests"))
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 
-import collect_lane  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 JOB_ID = "silver_refresh_land_use_plan"
@@ -35,7 +34,7 @@ class ALaneByEdition(unittest.TestCase):
         from test_dagster_aws_collectors import load
 
         cls.module, cls.collect_lane = load()
-        import edition_lane
+        from foundation_dagster import edition_lane
 
         cls.edition_lane = edition_lane
         cls.lane = cls.collect_lane.contract()["collect"]["lanes"][JOB_ID]

@@ -1,5 +1,5 @@
 # The tiles task image (W135; root ADR-0618 §4 as the coordinator decided it on 2026-12-09): the map tile bakes run in an
-# ECS task of their own that their lane's run starts through Dagster Pipes (orchestration/dagster/aws/task_lane.py, as
+# ECS task of their own that their lane's run starts through Dagster Pipes (orchestration/foundation_dagster/task_lane.py, as
 # the RAON archives' task), so no code server stays on for GDAL and tippecanoe and no other lane's image carries them.
 # The task holds the lane's whole command (the contract's collect.lanes.<id>.task): the publisher, its DuckDB extension
 # files, GDAL and tippecanoe, which the bake runs installed (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TOOLS=installed, not
@@ -41,10 +41,10 @@ RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin lane
 ENV FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TOOLS=installed \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/opt/lane \
+    PYTHONPATH=/opt/lane:/opt/foundation-platform/current/orchestration \
     PATH="/opt/foundation-platform/release:${PATH}"
 USER lane
 WORKDIR /opt/foundation-platform/current
 # The run gives the task its command (task_lane.lane_task_params).
 ENTRYPOINT []
-CMD ["/usr/bin/python3", "/opt/foundation-platform/current/orchestration/dagster/aws/task_lane.py"]
+CMD ["/usr/bin/python3", "/opt/foundation-platform/current/orchestration/foundation_dagster/task_lane.py"]

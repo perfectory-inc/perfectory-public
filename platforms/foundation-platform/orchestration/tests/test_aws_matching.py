@@ -1,4 +1,4 @@
-"""The masked-lot models' training on AWS (root ADR-0662 §5; orchestration/dagster/aws/matching.py, infra/aws
+"""The masked-lot models' training on AWS (root ADR-0662 §5; orchestration/foundation_dagster/matching.py, infra/aws
 matching.tf): three hand-launched assets, a task per 시도 whose export container feeds its training container through
 the task's own volume, and nothing written to object storage.
 
@@ -14,7 +14,6 @@ import importlib.util
 import json
 import pathlib
 import re
-import sys
 import unittest
 
 try:
@@ -23,10 +22,9 @@ except ImportError:  # pragma: no cover - CI installs it
     dagster = None
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
-AWS = PLATFORM / "orchestration" / "dagster" / "aws"
-sys.path.insert(0, str(AWS))
-import collect_lane  # noqa: E402
-import matching  # noqa: E402
+AWS = PLATFORM / "orchestration" / "foundation_dagster"
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import matching  # noqa: E402
 
 PLATFORM_CONTRACT = collect_lane.contract()
 spec = importlib.util.spec_from_file_location(

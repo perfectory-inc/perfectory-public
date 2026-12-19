@@ -115,7 +115,7 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
         [python] = {lane["files"]["task"]["python"] for lane in lanes["collect"]["lanes"].values()
                     if "task" in lane.get("files", {})}
         stubs = {"boto3": types.SimpleNamespace(__version__="stub"), "dagster_pipes": types.ModuleType("dagster_pipes")}
-        with mock.patch.dict(sys.modules, stubs), mock.patch.object(sys, "executable", python),                 mock.patch.object(sys, "path", [str(ROOT / TREE / "orchestration" / "dagster" / "aws"), *sys.path]),                 mock.patch("os.access", return_value=True) as access, mock.patch("subprocess.run"),                 redirect_stdout(io.StringIO()):
+        with mock.patch.dict(sys.modules, stubs), mock.patch.object(sys, "executable", python),                 mock.patch.object(sys, "path", [str(ROOT / TREE / "orchestration"), *sys.path]),                 mock.patch("os.access", return_value=True) as access, mock.patch("subprocess.run"),                 redirect_stdout(io.StringIO()):
             exec(compile(self.module.RAON_CHECK, "RAON_CHECK", "exec"), {})
         self.assertIn(mock.call(lanes["collect"]["lanes"]["vworld_dataset_sweep"]["files"]["task"]["environment"]
                                 ["BATCH_ENTRYPOINT"], os.X_OK), access.call_args_list)
@@ -196,7 +196,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         self.assertTrue(self.module.touches({f"{TREE}/infra/lakehouse/contracts/hub-lane-family-a.v1.json"}, runtime))
         self.assertTrue(self.module.touches({"scripts/deploy/foundation-release-admission.py"}, runtime))
         self.assertFalse(self.module.touches({f"{TREE}/orchestration/dagster/Dockerfile.maintenance"}, runtime))
-        self.assertFalse(self.module.touches({f"{TREE}/orchestration/dagster/aws/definitions.py"},
+        self.assertFalse(self.module.touches({f"{TREE}/orchestration/foundation_dagster/definitions.py"},
                                              self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2])))
 
     def test_the_raon_image_is_rebuilt_whenever_the_publisher_it_carries_is(self) -> None:
@@ -243,7 +243,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
     def test_the_matching_image_is_built_only_when_its_own_files_change(self) -> None:
         # Root ADR-0662 §5: its Dockerfile, its lock and the training program; a crate or another image's file leaves it.
         record = {"source_commit": "c" * 40, "images": {"matching": {"tag": "t:m", "digest": "sha256:" + "5" * 64}}}
-        for untouched in (f"{TREE}/crates/x/src/lib.rs", f"{TREE}/orchestration/dagster/aws/maintenance.py",
+        for untouched in (f"{TREE}/crates/x/src/lib.rs", f"{TREE}/orchestration/foundation_dagster/maintenance.py",
                           f"{TREE}/orchestration/dagster/requirements-maintenance.txt"):
             self.assertEqual(sorted(self.taken({untouched}, record)), ["matching"], untouched)
         for own in ("Dockerfile.matching", "requirements-matching.txt", "matching/train_masked_lots.py"):

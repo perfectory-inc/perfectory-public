@@ -1,5 +1,5 @@
 """Every table of the Lakekeeper catalog is maintained by Iceberg's own procedures, with the contract's values, in the
-contract's order, with vended credentials only (root ADR-0632; orchestration/dagster/aws/maintenance.py, the Spark
+contract's order, with vended credentials only (root ADR-0632; orchestration/foundation_dagster/maintenance.py, the Spark
 task's orchestration/dagster/maintenance/spark_maintenance.py).
 
 What failing this prevents (root ADR-0001): the state lakehouse-maintenance.contract.json was written against on
@@ -15,7 +15,6 @@ import importlib.util
 import json
 import pathlib
 import re
-import sys
 import types
 import unittest
 
@@ -26,11 +25,10 @@ except ImportError:  # pragma: no cover - CI installs it
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 ROOT = PLATFORM.parents[1]
-AWS = PLATFORM / "orchestration" / "dagster" / "aws"
+AWS = PLATFORM / "orchestration" / "foundation_dagster"
 SPARK = PLATFORM / "orchestration" / "dagster" / "maintenance" / "spark_maintenance.py"
-sys.path.insert(0, str(AWS))
-import collect_lane  # noqa: E402
-import maintenance  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import maintenance  # noqa: E402
 
 CONTRACT = maintenance.contract()
 PLATFORM_CONTRACT = collect_lane.contract()
@@ -136,7 +134,7 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         self.assertEqual(tags[collect_lane.KIND_TAG], maintenance.KIND)
         # One maintenance run at a time by its op's own Dagster pool, one slot like every pool (root ADR-0630 §3-§4: the
         # queue limits by no tag).
-        queue = (AWS / "dagster.yaml").read_text(encoding="utf-8")
+        queue = (AWS.parent / "dagster" / "dagster.yaml").read_text(encoding="utf-8")
         self.assertIn("  pools:\n    granularity: run\n    default_limit: 1\n", queue, "one run a pool at a time")
         self.assertNotIn("tag_concurrency_limits", queue)
         source = (AWS / "maintenance.py").read_text(encoding="utf-8")

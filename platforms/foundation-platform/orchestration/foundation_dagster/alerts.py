@@ -59,10 +59,10 @@ from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_C
 # Dagster's own clock: what it stamps events with, and what its tests freeze (dagster._core.test_utils.freeze_time).
 from dagster._time import get_current_timestamp
 
-import code_change
-import collect_lane
-import findings
-import sido_partitions
+from foundation_dagster import code_change
+from foundation_dagster import collect_lane
+from foundation_dagster import findings
+from foundation_dagster import sido_partitions
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
 LOCATION = "foundation-aws"

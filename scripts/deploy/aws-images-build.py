@@ -123,7 +123,7 @@ AGENT_PACKAGES = PLATFORM_TREE / "config" / "provider-agent-packages.contract.js
 DAGSTER_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-dagster"
 # Everything the Dagster image is made of (paths in the platform tree): its tag is a hash of these bytes.
 DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/dagster/requirements-aws.txt",
-                  "orchestration/dagster/aws/dagster.yaml", "orchestration/dagster/aws/workspace.yaml")
+                  "orchestration/dagster/dagster.yaml", "orchestration/dagster/workspace.yaml")
 # The release's compose image that carries the migrator (foundation-release-build.py compose_builds).
 RUNTIME_IMAGE = "foundation-platform-runtime"
 # The staff console (the release's compose image) and the identity runtime (identity-api, its migrator and provisioner;
@@ -445,8 +445,9 @@ def matching_loads(archive: Path, config: str) -> None:
 # checks them again before each run), the publisher starts, and the lane runner's Python has its packages.
 TILES_CHECK = """
 import json, subprocess, sys
-sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/aws")
-import boto3, dagster_pipes, collect_lane, task_lane
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
+import boto3, dagster_pipes
+from foundation_dagster import collect_lane, task_lane
 for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
     if "task" in lane:
         assert lane["task"]["python"] == sys.executable, (job_id, sys.executable)
@@ -486,8 +487,9 @@ def raon_build_args() -> dict[str, str]:
 # where the lane's command finds them, and the lane runner's own Python loads the lane, its task and Pipes.
 RAON_CHECK = """
 import os, subprocess, sys
-sys.path.insert(0, "/opt/foundation-platform/current/orchestration/dagster/aws")
-import boto3, dagster_pipes, collect_lane, task_lane
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
+import boto3, dagster_pipes
+from foundation_dagster import collect_lane, task_lane
 
 # The RAON task is a files task; a lane whose whole run is a task (the tile bakes) runs in the tiles image (TILES_CHECK).
 for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():

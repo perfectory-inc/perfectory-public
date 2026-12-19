@@ -1,15 +1,13 @@
-"""The January run's preview (orchestration/dagster/aws/january_preview.py, coordinator 2026-12-19): the lanes approving
+"""The January run's preview (orchestration/foundation_dagster/january_preview.py, coordinator 2026-12-19): the lanes approving
 the code-changed ones starts, each one's runs in Dagster's order, and the sensors a change of names would move."""
 
 from __future__ import annotations
 
 import pathlib
-import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import january_preview  # noqa: E402
+from foundation_dagster import january_preview  # noqa: E402
 
 
 def node(path, lane, *reads):

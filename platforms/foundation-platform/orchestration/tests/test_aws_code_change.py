@@ -6,14 +6,12 @@ import collections
 import json
 import pathlib
 import re
-import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
-import code_change  # noqa: E402
-import code_versions  # noqa: E402
-import collect_lane  # noqa: E402
+from foundation_dagster import code_change  # noqa: E402
+from foundation_dagster import code_versions  # noqa: E402
+from foundation_dagster import collect_lane  # noqa: E402
 
 PART = "crates/publisher/foundation-publisher-core/src/code_change.rs"
 # A command decides with the shared part: it asks what a version owes or whether a build moved, or reads the version a

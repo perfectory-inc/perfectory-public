@@ -7,7 +7,7 @@
 # audit.record_move are there):
 #
 # 1. `fetch` (the code location's image; the task's role invokes only the ledger import's alias of the credential vendor,
-#    read-only on the exports) copies the export into the task's volume (orchestration/dagster/aws/ledger_dump.py);
+#    read-only on the exports) copies the export into the task's volume (orchestration/foundation_dagster/ledger_dump.py);
 # 2. `restore` (Postgres's image, as the migrator, which owns the tables) restores it in one transaction into an empty
 #    chain, with the tables' own triggers off while the host's rows go in (their snapshots are the host cluster's), then
 #    records the move (audit.record_move: the epoch's last digest and seq, refused unless every row is digested and
@@ -65,7 +65,7 @@ resource "aws_ecs_task_definition" "audit_ledger" {
       essential = false
       # The task's volume belongs to root.
       user             = "0"
-      command          = ["python", "orchestration/dagster/aws/ledger_dump.py", "fetch", "audit-ledger", coalesce(local.audit_ledger_export, "unset"), coalesce(local.audit_ledger_sha256, "unset"), "/move"]
+      command          = ["python", "orchestration/foundation_dagster/ledger_dump.py", "fetch", "audit-ledger", coalesce(local.audit_ledger_export, "unset"), coalesce(local.audit_ledger_sha256, "unset"), "/move"]
       environment      = [{ name = "AWS_REGION", value = local.contract.region }]
       mountPoints      = [{ sourceVolume = local.audit_ledger_volume, containerPath = "/move" }]
       logConfiguration = local.audit_ledger_logs

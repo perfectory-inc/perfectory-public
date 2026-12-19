@@ -4,7 +4,7 @@
 // and cdn-front-door.contract.json own them). No PNU or tile is written here: setup draws them from what is
 // served (the runtime manifest and the parcel tiles).
 //
-// The check runner (orchestration/dagster/aws/prod_check.py, check load-test) runs it as
+// The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) runs it as
 //   k6 run -e SCENARIO=<name> -e SUMMARY_PATH=<file> --execution-segment <i/n:(i+1)/n> read-paths.js
 // once per instance; k6 divides the scenario's rates and VUs among the segments. handleSummary writes the
 // metrics, their thresholds and whether the SLO held to SUMMARY_PATH, which the runner prints as JSON lines.

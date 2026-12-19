@@ -1,5 +1,5 @@
 # The masked-lot models' training (root ADR-0662 §5). The AWS code location's matching assets
-# (orchestration/dagster/aws/matching.py) run only when prod-check launch-training launches them, a 시도 at a time, each
+# (orchestration/foundation_dagster/matching.py) run only when prod-check launch-training launches them, a 시도 at a time, each
 # as a small run of that location with the matching role; the run starts one task of the task definition below through
 # Dagster Pipes and waits for it. Two
 # containers share the task's own volume: `export` (the code location's image) writes one 시도's scoring pairs with the
