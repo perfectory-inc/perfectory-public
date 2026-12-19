@@ -125,6 +125,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/review/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 검토를 기다리는 매물: 매물마다 가장 새 판(검토 중), 오래 기다린 것부터. 게시·반려는 문서의 version 을 If-Match 에 "<판>" 으로 적는다. */
+        get: operations["reviewListings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/listings/{listing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 매물 하나의 가장 새 판, 상태와 상관없이. */
+        get: operations["reviewListing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1058,6 +1092,113 @@ export interface operations {
                 content?: never;
             };
             /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reviewListings: {
+        parameters: {
+            query?: {
+                /** @description 한 쪽의 매물 수 (1~200, 기본 50). */
+                limit?: number;
+                /** @description 앞 쪽이 준 next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        listings: components["schemas"]["Listing"][];
+                        /** @description 다음 쪽의 cursor. 마지막 쪽이면 null. */
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            /** @description limit 이나 cursor 가 맞지 않다. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 검토자(역할 claim 의 Operator·Admin)가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reviewListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 가장 새 판. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 검토자(역할 claim 의 Operator·Admin)가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·저장소가 답하지 않았다. */
             503: {
                 headers: {
                     [name: string]: unknown;
