@@ -56,13 +56,13 @@ class OneCopyAtLaunch(unittest.TestCase):
         prod = contract()
         for service in ("catalog", "authz"):
             scaling = prod[service]["scaling"]
-            self.assertEqual(set(scaling), {"min_tasks", "max_tasks", "cpu_target_percent"}, service)
+            self.assertEqual(set(scaling), {"min_tasks", "max_tasks"}, service)
             self.assertLess(scaling["min_tasks"], scaling["max_tasks"], service)
         text = (STACK / "autoscaling.tf").read_text(encoding="utf-8")
         for needed in ("(aws_ecs_service.catalog.name) = local.catalog.scaling",
                        "(aws_ecs_service.authz.name)   = local.authz.scaling",
                        "min_capacity       = each.value.min_tasks", "max_capacity       = each.value.max_tasks",
-                       'policy_type        = "TargetTrackingScaling"', "target_value       = each.value.cpu_target_percent",
+                       'policy_type        = "TargetTrackingScaling"', "target_value       = lookup(each.value, \"cpu_target_percent\", local.platform.scaling.cpu_target_percent)",
                        "local.platform.scaling.scale_out_cooldown_seconds",
                        "local.platform.scaling.scale_in_cooldown_seconds", '"ECSServiceAverageCPUUtilization"'):
             self.assertIn(needed, text)

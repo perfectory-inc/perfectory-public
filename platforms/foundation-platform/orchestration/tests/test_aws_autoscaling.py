@@ -29,11 +29,15 @@ class CountFollowsTheLoad(unittest.TestCase):
     def test_each_scaling_is_bounded_and_aims_below_saturation(self):
         self.assertEqual(sorted(SCALED), ["dagster-webserver", "perfectory-platform-identity", "perfectory-platform-listing-api"])
         for name, scaling in SCALED.items():
-            self.assertEqual(set(scaling), {"min_tasks", "max_tasks", "cpu_target_percent"}, name)
+            # Bounds only; the target is the contract's one, overridden only with a measured reason.
+            self.assertIn(set(scaling), ({"min_tasks", "max_tasks"}, {"min_tasks", "max_tasks", "cpu_target_percent", "cpu_target_reason"}), name)
             self.assertLessEqual(1, scaling["min_tasks"], name)
             self.assertLess(scaling["min_tasks"], scaling["max_tasks"], name)
-            self.assertLess(0, scaling["cpu_target_percent"], name)
-            self.assertLess(scaling["cpu_target_percent"], 100, name)
+        target = CONTRACT["scaling"]["cpu_target_percent"]
+        self.assertLess(0, target)
+        self.assertLess(target, 100)
+        # Until the load test measures each service's break point, the one value says it is temporary.
+        self.assertIn("임시, 부하 시험 전", CONTRACT["scaling"]["cpu_target_reason"])
         self.assertNotIn("scaling", CONTRACT["dagster"]["services"]["daemon"], "a deployment has one daemon")
         # The index lane writes the one engine its Cloud Map name finds: a second data API task would serve a stale index.
         self.assertNotIn("scaling", CONTRACT["data_api"]["service"])
@@ -59,7 +63,7 @@ class CountFollowsTheLoad(unittest.TestCase):
         self.assertEqual(policy["for_each"], "${local.scaled_services}")
         self.assertEqual(policy["policy_type"], "TargetTrackingScaling")
         [tracking] = policy["target_tracking_scaling_policy_configuration"]
-        self.assertEqual(tracking["target_value"], "${each.value.cpu_target_percent}")
+        self.assertEqual(tracking["target_value"], '${lookup(each.value, "cpu_target_percent", local.contract.scaling.cpu_target_percent)}')
         self.assertEqual(tracking["scale_out_cooldown"], "${local.contract.scaling.scale_out_cooldown_seconds}")
         self.assertEqual(tracking["scale_in_cooldown"], "${local.contract.scaling.scale_in_cooldown_seconds}")
         self.assertEqual(tracking["predefined_metric_specification"], [{"predefined_metric_type": "ECSServiceAverageCPUUtilization"}])

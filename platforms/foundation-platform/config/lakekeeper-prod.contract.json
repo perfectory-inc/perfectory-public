@@ -16,7 +16,7 @@
   "log_retention_days": 365,
   "log_retention_reason": "The catalog's log is its audit record (root ADR-0624 decision 10-3: Lakekeeper's log and snapshot summaries go to CloudWatch), kept one year.",
   "catalog": {
-    "scaling": { "min_tasks": 1, "max_tasks": 2, "cpu_target_percent": 60 },
+    "scaling": { "min_tasks": 1, "max_tasks": 2 },
     "cpu": 256,
     "memory": 512,
     "port": 8181,
@@ -25,7 +25,7 @@
     "reason": "Lakekeeper v0.15.3 (the version contract's quay.io/lakekeeper/catalog; v0.15.2's breaking change is S3 remote signing's object tags and copies, which no writer here uses: every engine takes vended R2 credentials and sets no s3.write.tags or s3.delete.tags). One task, at launch too (owner 2026-12-02 and 2026-12-19: launch is one copy of everything, like the Single-AZ instance); scaling adds one under load. A deploy starts the new task before it stops the old one (minimum healthy 100 %, maximum 200 %, catalog.tf), so a deploy has no gap; a task that dies leaves one until ECS has started its replacement, about a minute. Sized from dev's measurements: memory at most about 18 MB and CPU at most 21 % of 0.25 vCPU (root ADR-0624 §8). Pools as dev's (2 and 2, never a write pool of 1, which deadlocks warehouse creation): each task has a catalog and a secrets pool, so at most 2 x (2 + 2) = 8 connections per task, 16 at scaling's two tasks (max_tasks), 32 while a rolling deploy doubles them. Measured in prod 2026-12-11 (W140b, prod-check service-metrics, AWS/ECS hourly Maximum since 2026-11-27): CPU at most 32 % of 0.25 vCPU and memory at most 9 % of 0.5 GB, so this, Fargate's least size, stays."
   },
   "authz": {
-    "scaling": { "min_tasks": 1, "max_tasks": 2, "cpu_target_percent": 60 },
+    "scaling": { "min_tasks": 1, "max_tasks": 2 },
     "cpu": 1024,
     "memory": 2048,
     "grpc_port": 8081,

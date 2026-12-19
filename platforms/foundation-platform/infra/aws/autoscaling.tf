@@ -48,7 +48,8 @@ resource "aws_appautoscaling_policy" "service_cpu" {
     replace_triggered_by = [aws_appautoscaling_target.service[each.key]]
   }
   target_tracking_scaling_policy_configuration {
-    target_value       = each.value.cpu_target_percent
+    # The contract's one target; an entry overrides it only with its own measured reason (contract scaling).
+    target_value       = lookup(each.value, "cpu_target_percent", local.contract.scaling.cpu_target_percent)
     scale_out_cooldown = local.contract.scaling.scale_out_cooldown_seconds
     scale_in_cooldown  = local.contract.scaling.scale_in_cooldown_seconds
     predefined_metric_specification {

@@ -1,6 +1,6 @@
 # The catalog's services scale their count the platform's way (infra/aws autoscaling.tf; coordinator 2026-12-19): ECS
 # Service Auto Scaling target tracking on average CPU, each between the min_tasks and max_tasks of its contract entry's
-# scaling at its cpu_target_percent, with the platform contract's cooldowns (aws-platform.contract.json scaling).
+# scaling, at the platform contract's one cpu_target_percent and cooldowns (aws-platform.contract.json scaling).
 
 locals {
   scaled_services = {
@@ -30,7 +30,7 @@ resource "aws_appautoscaling_policy" "service_cpu" {
     replace_triggered_by = [aws_appautoscaling_target.service[each.key]]
   }
   target_tracking_scaling_policy_configuration {
-    target_value       = each.value.cpu_target_percent
+    target_value       = lookup(each.value, "cpu_target_percent", local.platform.scaling.cpu_target_percent)
     scale_out_cooldown = local.platform.scaling.scale_out_cooldown_seconds
     scale_in_cooldown  = local.platform.scaling.scale_in_cooldown_seconds
     predefined_metric_specification {
