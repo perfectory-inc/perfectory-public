@@ -39,6 +39,13 @@
       "stores": ["member.consent"]
     },
     {
+      "kind": "rejoin_check",
+      "on_leave": "keep",
+      "days": 365,
+      "basis": "재가입 제한·부정이용 방지 (owner 2026-12-20), with the member's consent at sign-up and the privacy policy's notice: a leaving does not reset a sign-up benefit or a sanction. Only the HMAC of the identity verification's CI and the benefit and sanction flags, never the CI itself, a name or a contact; a rejoining finds the same HMAC. The period is temporary until legal review.",
+      "stores": ["member.left_identity"]
+    },
+    {
       "kind": "listing_advertisement",
       "on_leave": "keep",
       "days": 183,
