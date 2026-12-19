@@ -1,8 +1,8 @@
 # Backups and the monthly restore drill (owner 2026-12-04, W127 plan §10 Q5; W130; contract backup.reason).
 #
 # Daily: the platform database's automated backups at database.backup_retention_days (dagster.tf), with
-# point-in-time recovery over the same days. Monthly: this AWS Backup plan, a snapshot into this Region's vault and a
-# copy of it into the vault of contract backup.copy_region, each kept backup.monthly.delete_after_days. The drill:
+# point-in-time recovery over the same days. Monthly: this AWS Backup plan, a snapshot into this Region's vault kept
+# backup.monthly.delete_after_days; no copy in another Region (owner 2026-12-19). The drill:
 # AWS Backup restore testing restores the latest monthly snapshot as a new instance in the database's own subnet
 # group and security group, and deletes it when the restore completes. A job that fails tells the alarm topic.
 #
@@ -18,11 +18,6 @@ locals {
 
 resource "aws_backup_vault" "platform" {
   name = local.backup.vault
-}
-
-resource "aws_backup_vault" "copy" {
-  region = local.backup.copy_region
-  name   = local.backup.copy_vault
 }
 
 data "aws_iam_policy_document" "backup_assume" {
@@ -59,12 +54,6 @@ resource "aws_backup_plan" "platform" {
     schedule_expression_timezone = local.backup.timezone
     lifecycle {
       delete_after = local.backup.monthly.delete_after_days
-    }
-    copy_action {
-      destination_vault_arn = aws_backup_vault.copy.arn
-      lifecycle {
-        delete_after = local.backup.monthly.delete_after_days
-      }
     }
   }
 }
@@ -104,14 +93,14 @@ resource "aws_backup_restore_testing_selection" "platform" {
   validation_window_hours = local.backup.restore_test.validation_window_hours
 }
 
-# A backup, copy or restore job that ends badly tells the alarm topic, as a Chatbot custom notification published with
+# A backup or restore job that ends badly tells the alarm topic, as a Chatbot custom notification published with
 # the role that publishes the alarms' OK (dagster.tf alarm_ok: sns:Publish on the topic only).
 resource "aws_cloudwatch_event_rule" "backup_failed" {
   name        = "${local.project}-backup-failed"
   description = "An AWS Backup job of the platform that failed (contract backup.failed_states)."
   event_pattern = jsonencode({
     source        = ["aws.backup"]
-    "detail-type" = ["Backup Job State Change", "Copy Job State Change", "Restore Job State Change"]
+    "detail-type" = ["Backup Job State Change", "Restore Job State Change"]
     detail        = { state = local.backup.failed_states }
   })
 }
