@@ -1,8 +1,6 @@
 """The AWS code location (root ADR-0616 A1-A3; ADR-0623): Dagster on ECS, and the collectors that have moved in.
 
-The ai-server location (../definitions.py) observes Airflow and starts host units through the forced command;
-none of that is ported (root ADR-0616 §0), so it is never loaded here. Every collector here is made by one factory
-from its lane in the contract (collect.lanes); collect_lane.py runs it:
+Every collector here is made by one factory from its lane in the contract (collect.lanes); collect_lane.py runs it:
 
 - it starts by its condition, never by a plain schedule: the tick of the beat its source contract declares, kept
   until it is handled, and only when no run of it is in progress (ADR-0623 §1); a load (`started_by: inputs`, a
