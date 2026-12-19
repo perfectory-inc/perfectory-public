@@ -18,6 +18,7 @@ export function ListingMap() {
   // The map's box `[west, south, east, north]`, set each time the map comes to rest.
   const [box, setBox] = useState<[number, number, number, number] | null>(null);
   const filters = useListingsStore((state) => state.filters);
+  const mapFocus = useListingsStore((state) => state.mapFocus);
   const { push: pushPanel } = usePanelStack();
   // The map-construction effect must not depend on pushPanel's identity: pushing a panel
   // changes the URL, the URL remakes pushPanel, and an effect keyed on it tears the whole
@@ -42,6 +43,12 @@ export function ListingMap() {
       | undefined;
     source?.setData?.(points);
   }, [mapboxInstance, points]);
+
+  // A search result with no panel of its own (a region) moves the map to it.
+  useEffect(() => {
+    if (!mapFocus || !mapRef.current) return;
+    mapRef.current.morph(new naver.maps.LatLng(mapFocus.lat, mapFocus.lon), 15);
+  }, [mapFocus]);
 
   useEffect(() => {
     let cancelled = false;

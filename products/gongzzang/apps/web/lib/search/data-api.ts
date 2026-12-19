@@ -1,0 +1,67 @@
+import type { components } from "@/lib/api/foundation-data.generated";
+import { env } from "@/lib/env";
+import { LAKEHOUSE_COMPLEX_ID_PATTERN, PNU_PATTERN } from "@/lib/identity/patterns";
+import type { PanelStackEntry } from "@/lib/panel/types";
+import platformHosts from "@/lib/platform-hosts.json";
+
+// The platform's data API, area 1 (root ADR-0657): text search and places, typed from its OpenAPI document
+// (pnpm api:generate), read through the API edge like the listings.
+export type SearchResponse = components["schemas"]["SearchResponse"];
+export type NameHit = components["schemas"]["NameHit"];
+export type LotHit = components["schemas"]["LotHit"];
+export type Place = components["schemas"]["Place"];
+
+/** Whether the data API runs (the platform contract's task count): until it does, nothing asks it. */
+export const DATA_API_SERVING: boolean = platformHosts.serving.data_api;
+
+const base = () => env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "");
+
+/** The names and lot-number parcels `q` finds. */
+export async function fetchSearch(q: string, signal?: AbortSignal): Promise<SearchResponse> {
+  const url = new URL(`${base()}/v1/search`);
+  url.searchParams.set("q", q);
+  const response = await fetch(url, { signal, headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error(`search failed: ${response.status}`);
+  return (await response.json()) as SearchResponse;
+}
+
+/** One place: its current code (a parcel's PNU) among the rest. */
+export async function fetchPlace(placeId: string, signal?: AbortSignal): Promise<Place> {
+  const response = await fetch(`${base()}/v1/places/${encodeURIComponent(placeId)}`, {
+    signal,
+    headers: { accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`place read failed: ${response.status}`);
+  return (await response.json()) as Place;
+}
+
+/** What choosing a result does: open a panel, read its place first, or move the map. */
+export type HitTarget =
+  | { panel: PanelStackEntry }
+  | { place: string }
+  | { focus: { lat: number; lon: number } }
+  | null;
+
+export function lotTarget(hit: LotHit): HitTarget {
+  return PNU_PATTERN.test(hit.pnu)
+    ? { panel: { kind: "parcel", id: hit.pnu, view: "summary" } }
+    : null;
+}
+
+/** A complex opens its panel; a name on a place opens that place's parcel; any other name moves the map to it. */
+export function nameTarget(hit: NameHit): HitTarget {
+  if (hit.complex_id && LAKEHOUSE_COMPLEX_ID_PATTERN.test(hit.complex_id)) {
+    return { panel: { kind: "complex", id: hit.complex_id, view: "summary" } };
+  }
+  if (hit.place_id) return { place: hit.place_id };
+  if (hit.lat != null && hit.lon != null) return { focus: { lat: hit.lat, lon: hit.lon } };
+  return null;
+}
+
+/** The parcel panel of a place, or null when it has no current parcel code. */
+export function placeTarget(place: Place): HitTarget {
+  const pnu = place.current_code;
+  return pnu && PNU_PATTERN.test(pnu)
+    ? { panel: { kind: "parcel", id: pnu, view: "summary" } }
+    : null;
+}
