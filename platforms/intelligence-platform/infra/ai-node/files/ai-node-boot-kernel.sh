@@ -17,8 +17,7 @@
 #   ai-node-boot-kernel.sh check KERNEL     exit 0 only when KERNEL is installed, in GRUB's menu, with the module
 #   ai-node-boot-kernel.sh try KERNEL       check KERNEL, then boot it once (grub-reboot); the saved entry stays
 #
-# The node's playbook takes it over once Systems Manager runs it (W133); its copy,
-# platforms/intelligence-platform/infra/ai-node/files/ai-node-boot-kernel.sh, is held equal by a test.
+# The node's playbook runs it once Systems Manager runs the play (W133).
 # Prints one line; a test points the paths at its own tree (AI_NODE_BOOT_ROOT) and its own commands (PATH).
 set -Eeuo pipefail
 

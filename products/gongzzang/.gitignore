@@ -74,9 +74,6 @@ login-*.png
 .tmp/
 .wrangler/
 
-# === 학습용 외부 레포 (빌드 제외) ===
-reference/*/
-!reference/README.md
 
 # === 로컬 MCP 빌드 ===
 .mcp-local/

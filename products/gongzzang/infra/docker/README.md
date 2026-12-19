@@ -16,25 +16,25 @@ last_reviewed: 2026-11-05
 - `.env` 파일을 만들어 주세요. `.env.example`을 복사하면 돼요. `POSTGRES_PASSWORD`는 필수예요.
 
 ```bash
-cp infrastructure/docker/.env.example infrastructure/docker/.env
+cp infra/docker/.env.example infra/docker/.env
 ```
 
 ## 기동
 
 ```bash
-docker compose -f infrastructure/docker/docker-compose.yml --env-file infrastructure/docker/.env up -d
+docker compose -f infra/docker/docker-compose.yml --env-file infra/docker/.env up -d
 ```
 
 ## 중지
 
 ```bash
-docker compose -f infrastructure/docker/docker-compose.yml down
+docker compose -f infra/docker/docker-compose.yml down
 ```
 
 ## 데이터 초기화 (볼륨까지 삭제)
 
 ```bash
-docker compose -f infrastructure/docker/docker-compose.yml down -v
+docker compose -f infra/docker/docker-compose.yml down -v
 ```
 
 ## 접속
@@ -46,7 +46,7 @@ docker exec -it gongzzang-postgres psql -U gongzzang
 ## 헬스체크
 
 ```bash
-docker compose -f infrastructure/docker/docker-compose.yml ps
+docker compose -f infra/docker/docker-compose.yml ps
 ```
 
 `postgres` 서비스가 `healthy`로 보이면 정상이에요.

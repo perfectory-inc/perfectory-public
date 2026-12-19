@@ -69,7 +69,7 @@ bash scripts/sqlx-migrate.sh
 
 사전 조건:
 
-- Docker Compose 기동 (`infrastructure/docker/`)
+- Docker Compose 기동 (`infra/docker/`)
 - sqlx-cli 설치 — CI와 같은 버전·feature로 설치해요. 정본은 루트
   `.github/workflows/gongzzang-db-migrations.yml`의 "Install sqlx-cli + postgres client" 단계예요.
 
