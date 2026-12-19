@@ -72,6 +72,9 @@ data "aws_iam_policy_document" "cloudflare" {
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.tunnel_secret}-*",
       # The member API's tunnel (root ADR-0664 §9: contract member_api.tunnel_secret; infra/aws member-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.member_api.tunnel_secret}-*",
+      # The Access service token the listing API shows the member API's edge (contract listing_api.member_access_secret;
+      # infra/identity-edge listing-api-edge.tf makes it, write-only; infra/aws listing-api.tf injects it).
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.member_access_secret}-*",
     ]
   }
   # The source slots the Workers job mints (contract collect.minted_source_secrets; W135: the map-edit gateway's lane
