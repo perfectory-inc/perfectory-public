@@ -110,15 +110,37 @@ class EveryDatabaseIsBackedUpAndDrilledMonthly(unittest.TestCase):
         self.assertTrue(named.endswith(":db:${local.catalog_database.identifier}"), named)
         restore = resources["aws_backup_restore_testing_selection"]["catalog"]["restore_metadata_overrides"]
         self.assertEqual(restore["dbInstanceClass"], "${local.catalog_database.instance_class}")
-        # Each copy lands in a group no rule names, so no task reaches a restored database.
+        # Each copy lands in a group of its own, which only the content check reaches, on Postgres' port.
         for selection in resources["aws_backup_restore_testing_selection"].values():
             self.assertEqual(selection["restore_metadata_overrides"]["vpcSecurityGroupIds"],
                              "${jsonencode([aws_security_group.restore_drill.id])}")
         rules = {address: value for address, value in aws_stack.blocks()
                  if address.startswith(("aws_vpc_security_group_ingress_rule.", "aws_vpc_security_group_egress_rule."))}
-        self.assertFalse([address for address, value in rules.items() if "restore_drill" in json.dumps(value)])
+        self.assertEqual(
+            sorted(address for address, value in rules.items() if "restore_drill" in json.dumps(value)),
+            ["aws_vpc_security_group_egress_rule.restore_validation_copy",
+             "aws_vpc_security_group_ingress_rule.restore_drill_from_validation"])
+        way_in = rules["aws_vpc_security_group_ingress_rule.restore_drill_from_validation"]
+        self.assertEqual((way_in["from_port"], way_in["to_port"], way_in["referenced_security_group_id"]),
+                         (5432, 5432, "${aws_security_group.restore_validation.id}"))
         self.assertNotIn("ingress", resources["aws_security_group"]["restore_drill"])
         self.assertNotIn("egress", resources["aws_security_group"]["restore_drill"])
+
+
+class EveryDrillIsCheckedAndEveryFailureHeard(unittest.TestCase):
+    def test_a_completed_restore_test_starts_the_check_and_a_failed_restore_is_heard(self) -> None:
+        resources = aws_stack.stack()["resource"]
+        rule = resources["aws_cloudwatch_event_rule"]["restore_completed"]["event_pattern"]
+        # A restore job's event names its state status (AWS Backup's restore testing validation guide).
+        for needed in ('"Restore Job State Change"', 'status', '"COMPLETED"', 'restoreTestingPlanArn',
+                       'aws_backup_restore_testing_plan.platform.arn'):
+            self.assertIn(needed, rule)
+        target = resources["aws_cloudwatch_event_target"]["restore_completed"]
+        self.assertEqual(target["arn"], "${aws_sfn_state_machine.restore_validation.arn}")
+        failed = resources["aws_cloudwatch_event_rule"]["backup_failed"]["for_each"]
+        self.assertEqual(failed, {"backup": "state", "restore": "status"})
+        expected = aws_stack.stack()["locals"]["restore_expected_databases"]
+        self.assertEqual(len(expected), 2)
 
 
 if __name__ == "__main__":
