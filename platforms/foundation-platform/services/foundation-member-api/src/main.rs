@@ -40,7 +40,11 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Command::ImportGongzzang(settings)) => {
             let report = foundation_member_api::import::run(&settings).await?;
-            println!("{}", serde_json::to_string(&report)?);
+            writeln!(
+                std::io::stdout().lock(),
+                "{}",
+                serde_json::to_string(&report)?
+            )?;
             Ok(())
         }
         None => {
