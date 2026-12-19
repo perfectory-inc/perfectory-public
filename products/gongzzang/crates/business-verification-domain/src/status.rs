@@ -1,7 +1,7 @@
 //! `BusinessVerificationStatus` — 사업자 인증 큐 상태 + 상태 전이 머신.
 //!
 //! `business_verification_queue.status` `CHECK` enum 5값:
-//! `pending`, `approved`, `rejected`, `needs_more_info`, `revoked` (root ADR-0258).
+//! `pending`, `approved`, `rejected`, `needs_more_info`, `revoked`.
 //!
 //! 상태 전이 규칙:
 //!

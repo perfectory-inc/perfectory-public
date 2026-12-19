@@ -1,5 +1,5 @@
 """The data-quality job counts the Silver rows under an abolished 법정동 code that has no pair
-(scripts/ops/data-quality-check.py `contract_region_codes_paired`, root ADR-0609 §2, ADR-0145).
+(scripts/ops/data-quality-check.py `contract_region_codes_paired`).
 
 A Gold reader translates a code only through a pair of `silver.legal_dong_code_change`, so a row
 under an abolished code with none reaches no served parcel. The incident replayed here: the change

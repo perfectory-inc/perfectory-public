@@ -1,4 +1,4 @@
-//! The derivation's rows under rules v3 (root ADR-0645 §3 and its 2026-12-09 addendum), on one
+//! The derivation's rows under rules v3, on one
 //! synthetic group, with every link method in force.
 //!
 //! `fixtures/inputs.json` is a synthetic group (every PNU under sido `99`, 시군구 `999`): both
@@ -223,7 +223,7 @@ fn the_staged_rows_are_the_reviewed_rows_of_the_fixture() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// The earliest pair's window opens at the start of the history (root ADR-0645 §3): the conversion
+/// The earliest pair's window opens at the start of the history: the conversion
 /// dated before the window links too, and the run is another one.
 #[test]
 fn the_earliest_pair_also_reads_the_links_dated_before_its_window() -> anyhow::Result<()> {
@@ -317,7 +317,7 @@ fn relation_lines(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<Vec
     Ok(lines)
 }
 
-// The relation lines are read through their contract's own current-rows query (root ADR-0564 §4),
+// The relation lines are read through their contract's own current-rows query,
 // never a copy of it: a key's newest build is current, and a key whose newest row is a removal marker
 // has none.
 #[test]
@@ -383,7 +383,7 @@ fn the_relation_read_is_its_contracts_current_rows_in_the_groups_sido() -> anyho
 fn the_contract_declares_known_methods_each_as_its_own_kind() -> anyhow::Result<()> {
     let methods = link_methods()?;
     assert!(!methods.is_empty());
-    // The place lines (root ADR-0646 §2.3) move neither the lineage's methods nor its rules version.
+    // The place lines move neither the lineage's methods nor its rules version.
     assert_eq!(
         rules_version(&methods),
         "parcel-lineage.v3+code_change_official.1,registration_conversion.1,jibun_change.1,\
@@ -453,7 +453,7 @@ fn a_method_turned_off_makes_no_link_and_other_rules() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Official first (root ADR-0645 §3): an official link takes a parcel, at either end, from an
+/// Official first: an official link takes a parcel, at either end, from an
 /// inferred one, and the summary counts the inferred links it overruled.
 #[test]
 fn an_official_link_overrules_an_inferred_one_at_either_end() -> anyhow::Result<()> {

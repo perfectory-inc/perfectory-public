@@ -1,5 +1,5 @@
 """The Lakekeeper principals' clients as SSM parameters under one customer managed key (W128 L2; infra/aws-lakekeeper
-parameters.tf, root ADR-0624's 2026-12-04 note), against the readers in both stacks and the lane code.
+parameters.tf), against the readers in both stacks and the lane code.
 
 - the key's policy hands the run roles' decryption (every lane's and the maintenance Spark task's) to IAM, through SSM
   only, and names the few other readers (the reconciler, CI) with the client secrets they decrypt; its size does not
@@ -103,7 +103,7 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
         # W135: a task lane's own task reads its lane's catalog client, as the lane's run role does.
         "data.aws_iam_policy_document.task_lane": "${local.lakekeeper_parameters}/principal/${statement.value}/client_secret",
         "data.aws_iam_policy_document.maintenance_spark_execution": '${local.maintenance_client["client_secret"]}',
-        # Root ADR-0662 §5: the matching task injects its own principal's client, as the maintenance task does.
+        # The matching task injects its own principal's client, as the maintenance task does.
         "data.aws_iam_policy_document.matching_execution":
             '${local.matching_catalog["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET"]}',
     }

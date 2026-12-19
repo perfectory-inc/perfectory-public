@@ -1,4 +1,4 @@
--- The relation lines of the land movement history (root ADR-0645 §2): one row per current event
+-- The relation lines of the land movement history: one row per current event
 -- whose reason sentence names the other parcel of an official link, read from its fixed form.
 --   10  "산 12-3번에서 등록전환"        registration_conversion_from: the 임야대장 lot it came from
 --   11  "12-3번으로 등록전환되어 말소"    registration_conversion_to: the 토지대장 lot it became
@@ -6,7 +6,7 @@
 -- The other parcel is in the same 법정동: its PNU is the row's 법정동 code, the ledger digit (2 for
 -- 산, else 1) and the 본번·부번 padded to four digits. A sentence of another form, or a 본번 of 0
 -- or a number past four digits, is `unparsed`: kept with its sentence, counted per reason code, never
--- guessed. Split and merge sentences are not read (their links are shelved, root ADR-0645 §8).
+-- guessed. Split and merge sentences are not read (their links are shelved).
 -- Parameters, each named in braces where it is used: history (the history at its pin, in its
 -- contract's columns), history_removal and removal (the history's and this table's removal
 -- columns, each from its contract: silver_changes::removal_column), history_current (the history contract's current-row query over

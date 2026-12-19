@@ -86,7 +86,7 @@ async fn register_complex_requires_bearer_token() -> Result<(), Box<dyn Error>> 
 }
 
 /// The catalog reads over `catalog.parcel`, `catalog.building` and `catalog.building_unit` are
-/// retired (root ADR-0194 §2): the R2 edge serves those facts, and the tables are dropped once no
+/// retired: the R2 edge serves those facts, and the tables are dropped once no
 /// release reads them. A route coming back would read a table that is gone, so each must stay 404.
 #[tokio::test]
 async fn retired_postgres_copy_routes_are_not_mounted() -> Result<(), Box<dyn Error>> {

@@ -65,7 +65,7 @@ def load_unit(table_name: str) -> dict[str, Any]:
     The re-run guard used to assume every table identified its loads by `source_record_id`. On
     2026-09-01 the six live tables used three different things — an object key, a collection run,
     and nothing at all — so read as one shape, five of the six recorded no identity the guard
-    could use (root ADR-0069). It is read from the contract rather than guessed, and a table that
+    could use. It is read from the contract rather than guessed, and a table that
     does not declare it is an error here rather than a silent default.
     """
     contract = load_lakehouse_contract(table_name)
@@ -248,7 +248,7 @@ def string_column_names(contract: dict[str, Any]) -> tuple[str, ...]:
     An optional string column may be null, but it may never be the empty string: null says the
     source did not state a value and ``""`` says it stated nothing, which is the same claim with the
     absence hidden. Jobs gate every string column on emptiness and only the required ones on
-    nullity (root ADR-0035).
+    nullity.
     """
 
     return tuple(
@@ -282,7 +282,7 @@ class CurrentRowLatest:
 
     key: tuple[str, ...]
     newest_first: tuple[str, ...]
-    # The column whose value REMOVED marks the key as gone from its source (root ADR-0275).
+    # The column whose value REMOVED marks the key as gone from its source.
     removal_column: str | None = None
     # Whether every row tying on `newest_first` is current: a key's version is a set of rows.
     keep_ties: bool = False
@@ -295,7 +295,7 @@ ROW_VERSION_KINDS = ("replaced", "latest_per_key", "editions", "events", "unwrit
 
 
 def row_versions(contract: dict[str, Any]) -> dict[str, Any]:
-    """How the table's rows pile up (root ADR-0286): required on every contract, and naming only the
+    """How the table's rows pile up: required on every contract, and naming only the
     table's own columns. ``latest_per_key`` details are ``current_row_latest``."""
 
     table = contract.get("table_name")
@@ -322,7 +322,7 @@ def row_versions(contract: dict[str, Any]) -> dict[str, Any]:
 
 
 # What a replaced Gold's table of appended row versions is named before its component switches to the
-# Lakekeeper catalog; after it, its contract's `twin` names it (root ADR-0626 rule 7). The Python twin of
+# Lakekeeper catalog; after it, its contract's `twin` names it. The Python twin of
 # the Rust `gold_versions_table::versions_table_name`; only `versions_table_name` writes it.
 # names-are-declared-once: the one pre-switch form of a versions table's name.
 _PRE_SWITCH_SUFFIX = "_versions"
@@ -364,10 +364,10 @@ WRITE_INTENTS = ("append", "replace", "record", "rewrite")
 
 
 class WriteRefused(ValueError):
-    """The table's contract does not allow this write (root ADR-0286)."""
+    """The table's contract does not allow this write."""
 
 
-# A Gold's change record, `gold.<t>__changes` (root ADR-0191, ADR-0347 §4): the keys each commit of
+# A Gold's change record, `gold.<t>__changes`: the keys each commit of
 # `gold.<t>` changed, one appended step per commit. It has no table contract of its own; its shape is
 # fixed by the Gold it records, so it is declared here once.
 CHANGE_RECORD_SUFFIX = "__changes"
@@ -444,7 +444,7 @@ def admit_write(contract_table: str, intent: str, *, target: str | None = None, 
 
 
 def current_row_latest(contract: dict[str, Any]) -> CurrentRowLatest | None:
-    """The contract's newest-per-key rule (root ADR-0267), or ``None`` for an unversioned table."""
+    """The contract's newest-per-key rule, or ``None`` for an unversioned table."""
 
     table = contract.get("table_name")
     if "current_row_latest" not in contract:
@@ -509,7 +509,7 @@ WRITE_DISTRIBUTION_MODES = ("hash", "range")
 DISTRIBUTION_MODE_PROPERTY = "write.distribution-mode"
 # Iceberg does not fall back to write.distribution-mode for a copy-on-write MERGE on a partitioned
 # table: unset, it hash-clusters by partition, which with one source_snapshot_id value scatters
-# every PNU over every file (root ADR-0307). The incremental Gold rebuild commits by MERGE.
+# every PNU over every file. The incremental Gold rebuild commits by MERGE.
 MERGE_DISTRIBUTION_MODE_PROPERTY = "write.merge.distribution-mode"
 # Iceberg's Spark table reports its sort order under this reserved property, one
 # "<term> <ASC|DESC> <NULLS FIRST|NULLS LAST>" per field, comma separated.
@@ -521,7 +521,7 @@ def write_distribution_mode(contract: dict[str, Any]) -> str:
 
     ``range`` means the table's Iceberg sort order is the contract's ``sort_order`` and writes
     range-partition by it, so each data file holds one contiguous slice and a reader can skip
-    files by the leading sort column's bounds (root ADR-0164).
+    files by the leading sort column's bounds.
     """
 
     value = contract.get("write_distribution")
@@ -570,7 +570,7 @@ def write_order_drift(
 
 def missing_partition_fields(contract: dict[str, Any], partitions: tuple[str, ...]) -> tuple[str, ...]:
     """The contract's partition fields the live spec lacks. Never the other way: a field the live
-    spec has and the contract does not is left alone, so evolving a spec only ever adds (root ADR-0316)."""
+    spec has and the contract does not is left alone, so evolving a spec only ever adds."""
 
     live = {field.replace(" ", "") for field in partitions}
     return tuple(field for field in partition_spec(contract) if field.replace(" ", "") not in live)

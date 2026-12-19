@@ -1,4 +1,4 @@
-//! Every contract says how its rows pile up, in terms of its own columns (root ADR-0286).
+//! Every contract says how its rows pile up, in terms of its own columns.
 
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, industrial_complex_lakehouse_contracts,
@@ -143,7 +143,7 @@ fn two_editions_tied_on_the_order_are_refused_and_the_factory_orders_by_its_day(
         ADMIN.newest_edition_rows(&tied),
         Err(NewestEditionError::Tied { .. })
     ));
-    // An older 기준일 loaded later does not outrank a newer one (root ADR-0328).
+    // An older 기준일 loaded later does not outrank a newer one.
     let older_loaded_later = [
         row("20990630", "2099-12-31T00:00:00Z"),
         row("20991231", "2099-07-01T00:00:00Z"),
@@ -159,7 +159,7 @@ fn two_editions_tied_on_the_order_are_refused_and_the_factory_orders_by_its_day(
     );
 }
 
-/// Root ADR-0318 §8: the official parcel-number history appends only the events the table does not
+/// The official parcel-number history appends only the events the table does not
 /// hold, so a 시도's newest file holds a few rows. Read as editions (its declaration until
 /// 2026-11-20) the second load hid the first: in production 1,669 of the pairing window's 3,702
 /// links, in 7 시도, after the 2026-11-15 load.
@@ -215,7 +215,7 @@ fn a_load_of_the_parcel_number_history_that_appends_a_few_rows_hides_none_of_the
     ));
 }
 
-/// Root ADR-0564 §4: the SQL twin of the newest edition exists exactly for the tables read by
+/// The SQL twin of the newest edition exists exactly for the tables read by
 /// their newest edition, and chooses the edition before the caller's filter (the factories read
 /// it in `DuckDB`; `factory_kind_stage` holds it to `newest_edition_rows` on rows).
 #[test]

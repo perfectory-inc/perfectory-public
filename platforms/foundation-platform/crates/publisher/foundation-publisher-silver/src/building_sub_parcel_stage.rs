@@ -1,18 +1,18 @@
-//! The parcel sub-parcel kind's Gold in `DuckDB` (root ADR-0395, ADR-0399, ADR-0564 §6).
+//! The parcel sub-parcel kind's Gold in `DuckDB`.
 //!
 //! It carries the rules of the Spark job `building_sub_parcel_silver_to_gold.py`, which it replaced
 //! when the lane was taken over.
 //!
-//! A 부속지번 row ties two parcels: the register's own 대지 (`pnu`) and another parcel its building
-//! also stands on (`sub_pnu`). A PNU's document reads the same rows from both ends:
-//! `on_other_parcels` (registers whose 대지 is this parcel, with the other parcel each also stands on)
-//! and `from_other_parcels` (registers whose 대지 is another parcel and whose building also stands
-//! here). Each entry is the register (관리건축물대장PK, 대장종류명), the other parcel's PNU and its
-//! 지번 as the provider wrote it (시군구-법정동-대지구분-번-지; a 시군구 the crosswalk refused leaves
-//! the PNU null and the 지번 shown), at most [`ENTRY_BOUND`] of each, newest register key first; the
-//! document counts every distinct entry. A row naming the parcel itself as its other parcel is not a
-//! link. Both PNUs of a row under a renumbered code are read under the served code (root ADR-0329
-//! §3); only PNUs of the served parcel edition have a document (ADR-0292).
+//! A 부속지번 row ties two parcels: the register's own 대지 (`pnu`) and another parcel its building also
+//! stands on (`sub_pnu`). A PNU's document reads the same rows from both ends: `on_other_parcels`
+//! (registers whose 대지 is this parcel, with the other parcel each also stands on) and
+//! `from_other_parcels` (registers whose 대지 is another parcel and whose building also stands here).
+//! Each entry is the register (관리건축물대장PK, 대장종류명), the other parcel's PNU and its 지번 as the provider
+//! wrote it (시군구-법정동-대지구분-번-지; a 시군구 the crosswalk refused leaves the PNU null and the 지번 shown), at
+//! most [`ENTRY_BOUND`] of each, newest register key first; the document counts every distinct
+//! entry. A row naming the parcel itself as its other parcel is not a link. Both PNUs of a row under
+//! a renumbered code are read under the served code; only PNUs of the served parcel edition have a
+//! document.
 //!
 //! The rows are read once into two row sets, one per direction, each on the parcel it serves: a
 //! link's `from_other` entry lies in its 부속 지번's 시도, which need not be its 대지's

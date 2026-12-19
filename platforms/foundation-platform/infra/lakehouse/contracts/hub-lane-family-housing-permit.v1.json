@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "$comment": "건축HUB 주택인허가 대용량 파일의 계열 레인(루트 ADR-0551). 항목 하나가 Silver 레인 하나다: id 가 레인·systemd 인스턴스, hubgokr__<id> 가 Bronze 원천, silver.<id> 가 표, export-<id>-silver-handoff 가 내보내기다. 표 계약·원천 계약은 lakehouse-domain hub_lane_family 가, 작업·그래프는 scripts/catalog/declared_definitions.py 가 이 파일에서 짓는다.",
+  "$comment": "건축HUB 주택인허가 대용량 파일의 계열 레인. 항목 하나가 Silver 레인 하나다: id 가 레인·systemd 인스턴스, hubgokr__<id> 가 Bronze 원천, silver.<id> 가 표, export-<id>-silver-handoff 가 내보내기다. 표 계약·원천 계약은 lakehouse-domain hub_lane_family 가, 작업·그래프는 scripts/catalog/declared_definitions.py 가 이 파일에서 짓는다.",
   "decision": "ADR-0551",
-  "field_layout_authority": "공공데이터포털 국토교통부_건축HUB_주택인허가정보 서비스(data.go.kr 15136560, HsPmsHubService)의 작업별 응답 항목와 2026-10 판 실측의 교차 확인. 대용량 파일은 PK 들·대지위치·(PK 와 특수지명 사이 항목)·지번 다섯·특수지명·블록·로트 순이고 나머지는 명세 순서다(ADR-0551 §3).",
+  "field_layout_authority": "공공데이터포털 국토교통부_건축HUB_주택인허가정보 서비스(data.go.kr 15136560, HsPmsHubService)의 작업별 응답 항목와 2026-10 판 실측의 교차 확인. 대용량 파일은 PK 들·대지위치·(PK 와 특수지명 사이 항목)·지번 다섯·특수지명·블록·로트 순이고 나머지는 명세 순서다.",
   "measured_at_utc": "2026-11-12",
   "defaults": {
     "rows_per_part": 1000000,
@@ -15,27 +15,27 @@
       "memory_measured": "2026-11-21, building-register-units. Under 16G: three runs, export 6m47s-7m00s CPU and about 10 minutes of wall time, `memory peak` 13.3-13.4G. Under the 8G this cap was for one day: one run, 61 minutes (17:37:58-18:39:25Z), 10m35s CPU, `memory peak` 7.2G - the export child held 6.68G resident and the cgroup sat at MemoryHigh with 18,933 `high` events and no OOM kill: throttled, not killed. journal `memory peak` 2026-10-18..11-08, 84 runs under 16G: highest 15,668M on 2026-10-20 (building-register-unit-areas). The other lanes measured on the DuckDB path the same day: 0.3G-7.1G.",
       "memory_headroom_why": "A measured working point, not 1.5 x a peak: the export sizes its workers to three quarters of what its cgroup has left, so its peak follows the cap, but about 7G of it does not shrink - at 8G nothing was left for it to work in. 16G is the cap under which the largest export is measured to finish in ten minutes. One number for all 54 lanes, because they share one unit template: it over-reserves for the small lanes (1-7G), and a request per lane comes with the Dagster resource tags that replace this admission (root ADR-0583 follow-up).",
       "disk_max": "2G",
-      "disk_measured": "silver-refresh.sh reports in the unit's journal 2026-10-12..11-26 (read 2026-11-26): staged_bytes at most 17559468 for a release of 12869572 rows. Computed from it: 3x for the release copy and the stage database beside the staged files (they are not logged), at least 2G. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
+      "disk_measured": "silver-refresh.sh reports in the unit's journal 2026-10-12..11-26 (read 2026-11-26): staged_bytes at most 17559468 for a release of 12869572 rows. Computed from it: 3x for the release copy and the stage database beside the staged files (they are not logged), at least 2G. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes; a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
       "priority_weight": 4,
       "enabled_since": "2026-11-13T03:00:00Z",
       "first_run_cap_seconds": 8100,
-      "first_run_basis": "computed, about 2.5x the measured neighbours on the same template unit (root ADR-0386): silver_refresh_building_permit_basis_outline 357 s for a 438 MB release, _parking 251 s for 59 MB, _demolition_loss 161 s for 15 MB, interpolated by release size, at least 600 s",
+      "first_run_basis": "computed, about 2.5x the measured neighbours on the same template unit: silver_refresh_building_permit_basis_outline 357 s for a 438 MB release, _parking 251 s for 59 MB, _demolition_loss 161 s for 15 MB, interpolated by release size, at least 600 s",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; this lane has not run yet, so its first change is its first load (root ADR-0551).)"
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; this lane has not run yet, so its first change is its first load.)"
       },
-      "pnu_resolution": "pnu composed at Silver by the Rust hub export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; parcels since merged, split or recoded reach their place through the one place-id bridge (root ADR-0646: the PNU as the source gave it, then the bridge to place_id), not resolved once at load"
+      "pnu_resolution": "pnu composed at Silver by the Rust hub export (export-*-silver-handoff, standard_pnu_from_hub_register_codes), not a raw provider code; parcels since merged, split or recoded reach their place through the one place-id bridge (the PNU as the source gave it, then the bridge to place_id), not resolved once at load"
     }
   },
   "lanes": {
     "housing-permit-act-outline": {
       "title": "주택인허가 행위개요",
-      "description": "주택인허가 행위개요: 원문 42칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 37개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 행위개요: 원문 42칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 37개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_12.txt",
       "column_count": 42,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 17,260,175 바이트, 멤버 mart_jty_12.txt 98,211,020 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 364,778 줄, 42칸 364,778 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 364,691. 칸 0 채움 364,778·서로 다른 값 355,859 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 358,947. 칸 배치는 OpenAPI getHpActOulnInfo 의 항목 42개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 17,260,175 바이트, 멤버 mart_jty_12.txt 98,211,020 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 364,778 줄, 42칸 364,778 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 364,691. 칸 0 채움 364,778·서로 다른 값 355,859 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 358,947. 칸 배치는 OpenAPI getHpActOulnInfo 의 항목 42개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 17.3 MB in the Bronze ledger (2026-11-12)"
@@ -44,7 +44,7 @@
         "mgm_hsrgst_pk": [0, "관리주택대장PK 원문 (OpenAPI mgmHsrgstPk); 2026-10 판 364,778 행 중 364,778 행만 채워졌고 서로 다른 값 355,859 개라 행을 가르지 못한다"],
         "sigungu_cd": [2, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [3, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [5, "번 원문 (OpenAPI bun)"],
         "bubeon": [6, "지 원문 (OpenAPI ji)"],
         "act_gb": [10, "행위구분 원문 (OpenAPI actGb)"],
@@ -82,12 +82,12 @@
     },
     "housing-permit-act-unit-exclusive-common-area": {
       "title": "주택인허가 행위호전유공용면적",
-      "description": "주택인허가 행위호전유공용면적: 원문 26칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 21개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 행위호전유공용면적: 원문 26칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 21개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_08.txt",
       "column_count": 26,
       "key": "column",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,674,842 바이트, 멤버 mart_jty_08.txt 77,497,160 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 357,518 줄, 26칸 357,518 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 357,518. 칸 0 채움 357,518·서로 다른 값 357,518 → 키는 칸 0(mgmt_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 325,441. 칸 배치는 OpenAPI getHpHoExposPubuseAreaInfo 의 항목 26개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,674,842 바이트, 멤버 mart_jty_08.txt 77,497,160 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 357,518 줄, 26칸 357,518 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 357,518. 칸 0 채움 357,518·서로 다른 값 357,518 → 키는 칸 0(mgmt_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 325,441. 칸 배치는 OpenAPI getHpHoExposPubuseAreaInfo 의 항목 26개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 4.7 MB in the Bronze ledger (2026-11-12)"
@@ -97,7 +97,7 @@
         "mgm_ho_detl_pk": [1, "관리호별명세PK 원문 (OpenAPI mgmHoDetlPk)"],
         "sigungu_cd": [3, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [4, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [6, "번 원문 (OpenAPI bun)"],
         "bubeon": [7, "지 원문 (OpenAPI ji)"],
         "pngtyp_gb_nm": [11, "평형구분명 원문 (OpenAPI pngtypGbNm)"],
@@ -118,12 +118,12 @@
     },
     "housing-permit-ancillary-facility": {
       "title": "주택인허가 부대시설",
-      "description": "주택인허가 부대시설: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 18개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 부대시설: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 18개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_05.txt",
       "column_count": 24,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 8,118,736 바이트, 멤버 mart_jty_05.txt 55,103,281 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 269,622 줄, 24칸 269,622 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 266,957. 칸 0 채움 269,622·서로 다른 값 76,491 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 254,794. 칸 배치는 OpenAPI getHpSbsdFcInfo 의 항목 24개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 8,118,736 바이트, 멤버 mart_jty_05.txt 55,103,281 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 269,622 줄, 24칸 269,622 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 266,957. 칸 0 채움 269,622·서로 다른 값 76,491 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 254,794. 칸 배치는 OpenAPI getHpSbsdFcInfo 의 항목 24개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 8.1 MB in the Bronze ledger (2026-11-12)"
@@ -132,7 +132,7 @@
         "mgm_hsrgst_pk": [0, "관리주택대장PK 원문 (OpenAPI mgmHsrgstPk); 2026-10 판 269,622 행 중 269,622 행만 채워졌고 서로 다른 값 76,491 개라 행을 가르지 못한다"],
         "sigungu_cd": [3, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [4, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [6, "번 원문 (OpenAPI bun)"],
         "bubeon": [7, "지 원문 (OpenAPI ji)"],
         "sbsdfc_kind_cd": [11, "부대시설종류코드 원문 (OpenAPI sbsdfcKindCd)"],
@@ -151,12 +151,12 @@
     },
     "housing-permit-annex-parking": {
       "title": "주택인허가 부설주차장",
-      "description": "주택인허가 부설주차장: 원문 15칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 10개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 부설주차장: 원문 15칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 10개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_09.txt",
       "column_count": 15,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 73,357 바이트, 멤버 mart_jty_09.txt 704,647 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 6,745 줄, 15칸 6,745 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 3,774. 칸 0 채움 6,745·서로 다른 값 3,632 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 6,688. 칸 배치는 OpenAPI getHpAtchPklotInfo 의 항목 15개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 73,357 바이트, 멤버 mart_jty_09.txt 704,647 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 6,745 줄, 15칸 6,745 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 3,774. 칸 0 채움 6,745·서로 다른 값 3,632 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 6,688. 칸 배치는 OpenAPI getHpAtchPklotInfo 의 항목 15개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 0.1 MB in the Bronze ledger (2026-11-12)"
@@ -166,7 +166,7 @@
         "hjdong_cd": [2, "행정동코드 원문 (OpenAPI hjdongCd)"],
         "sigungu_cd": [3, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [4, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [6, "번 원문 (OpenAPI bun)"],
         "bubeon": [7, "지 원문 (OpenAPI ji)"],
         "jimok_cd": [11, "지목코드 원문 (OpenAPI jimokCd)"],
@@ -176,12 +176,12 @@
     },
     "housing-permit-building-outline": {
       "title": "주택인허가 동별개요",
-      "description": "주택인허가 동별개요: 원문 47칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 41개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 동별개요: 원문 47칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 41개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_02.txt",
       "column_count": 47,
       "key": "column",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 13,290,130 바이트, 멤버 mart_jty_02.txt 123,410,370 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 390,049 줄, 47칸 390,025 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 390,049. 칸 0 채움 390,025·서로 다른 값 390,025 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 383,121. 칸 배치는 OpenAPI getHpDongOulnInfo 의 항목 47개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 24 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 47칸이다 → broken_lines",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 13,290,130 바이트, 멤버 mart_jty_02.txt 123,410,370 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 390,049 줄, 47칸 390,025 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 390,049. 칸 0 채움 390,025·서로 다른 값 390,025 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 383,121. 칸 배치는 OpenAPI getHpDongOulnInfo 의 항목 47개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 24 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 47칸이다 → broken_lines",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 13.3 MB in the Bronze ledger (2026-11-12)"
@@ -191,7 +191,7 @@
         "mgm_hsrgst_pk": [1, "관리주택대장PK 원문 (OpenAPI mgmHsrgstPk)"],
         "sigungu_cd": [4, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [5, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [7, "번 원문 (OpenAPI bun)"],
         "bubeon": [8, "지 원문 (OpenAPI ji)"],
         "main_atch_gb_cd": [12, "주부속구분코드 원문 (OpenAPI mainAtchGbCd)"],
@@ -235,12 +235,12 @@
     },
     "housing-permit-district-zone": {
       "title": "주택인허가 지역지구구역",
-      "description": "주택인허가 지역지구구역: 원문 19칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 지역지구구역: 원문 19칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_14.txt",
       "column_count": 19,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 764,365 바이트, 멤버 mart_jty_14.txt 16,622,921 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 97,535 줄, 19칸 97,535 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 49,320. 칸 0 채움 97,288·서로 다른 값 22,003 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 96,722. 칸 배치는 OpenAPI getHpJijiguInfo 의 항목 19개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 764,365 바이트, 멤버 mart_jty_14.txt 16,622,921 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 97,535 줄, 19칸 97,535 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 49,320. 칸 0 채움 97,288·서로 다른 값 22,003 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 96,722. 칸 배치는 OpenAPI getHpJijiguInfo 의 항목 19개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 0.8 MB in the Bronze ledger (2026-11-12)"
@@ -249,7 +249,7 @@
         "mgm_hsrgst_pk": [0, "관리주택대장PK 원문 (OpenAPI mgmHsrgstPk); 2026-10 판 97,535 행 중 97,288 행만 채워졌고 서로 다른 값 22,003 개라 행을 가르지 못한다"],
         "sigungu_cd": [2, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [3, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [5, "번 원문 (OpenAPI bun)"],
         "bubeon": [6, "지 원문 (OpenAPI ji)"],
         "jijigu_gb_cd": [10, "지역지구구역구분코드 원문 (OpenAPI jijiguGbCd)"],
@@ -264,12 +264,12 @@
     },
     "housing-permit-exclusive-common-area": {
       "title": "주택인허가 전유공용면적",
-      "description": "주택인허가 전유공용면적: 원문 25칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 7개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 전유공용면적: 원문 25칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 7개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_13.txt",
       "column_count": 25,
       "key": "column",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 16,491,187 바이트, 멤버 mart_jty_13.txt 256,813,160 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 1,099,965 줄, 25칸 1,099,965 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 1,099,965. 칸 0 채움 1,099,965·서로 다른 값 1,099,965 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 860,858. 칸 배치는 OpenAPI getHpExposPubuseAreaInfo 의 항목 25개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(25)가 명세 항목 수와 달라 모양이 확인한 칸 7개만 이름을 붙이고 나머지는 raw_columns 로 둔다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 16,491,187 바이트, 멤버 mart_jty_13.txt 256,813,160 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 1,099,965 줄, 25칸 1,099,965 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 1,099,965. 칸 0 채움 1,099,965·서로 다른 값 1,099,965 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 860,858. 칸 배치는 OpenAPI getHpExposPubuseAreaInfo 의 항목 25개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(25)가 명세 항목 수와 달라 모양이 확인한 칸 7개만 이름을 붙이고 나머지는 raw_columns 로 둔다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 16.5 MB in the Bronze ledger (2026-11-12)"
@@ -279,19 +279,19 @@
         "mgm_type_ouln_pk": [1, "관리형별개요PK 원문 (OpenAPI mgmTypeOulnPk)"],
         "sigungu_cd": [4, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [5, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [7, "번 원문 (OpenAPI bun)"],
         "bubeon": [8, "지 원문 (OpenAPI ji)"]
       }
     },
     "housing-permit-floor-overview": {
       "title": "주택인허가 층별개요",
-      "description": "주택인허가 층별개요: 원문 20칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 층별개요: 원문 20칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_03.txt",
       "column_count": 20,
       "key": "column",
       "bucket_prefix_length": 2,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 41,690,123 바이트, 멤버 mart_jty_03.txt 651,815,745 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 3,335,950 줄, 20칸 3,335,898 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 3,335,950. 칸 0 채움 3,335,898·서로 다른 값 3,335,898 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 3,253,486. 칸 배치는 OpenAPI getHpFlrOulnInfo 의 항목 20개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 52 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 20칸이다 → broken_lines",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 41,690,123 바이트, 멤버 mart_jty_03.txt 651,815,745 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 3,335,950 줄, 20칸 3,335,898 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 3,335,950. 칸 0 채움 3,335,898·서로 다른 값 3,335,898 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 3,253,486. 칸 배치는 OpenAPI getHpFlrOulnInfo 의 항목 20개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 52 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 20칸이다 → broken_lines",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 41.7 MB in the Bronze ledger (2026-11-12)"
@@ -301,7 +301,7 @@
         "mgm_dong_ouln_pk": [1, "관리동별개요PK 원문 (OpenAPI mgmDongOulnPk)"],
         "sigungu_cd": [4, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [5, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [7, "번 원문 (OpenAPI bun)"],
         "bubeon": [8, "지 원문 (OpenAPI ji)"],
         "dong_nm": [12, "동명칭 원문 (OpenAPI dongNm)"],
@@ -318,12 +318,12 @@
     },
     "housing-permit-managed-communal-ancillary-welfare-facility": {
       "title": "주택인허가 관리공동부대복리시설",
-      "description": "주택인허가 관리공동부대복리시설: 원문 30칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 25개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 관리공동부대복리시설: 원문 30칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 25개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_11.txt",
       "column_count": 30,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 225,055 바이트, 멤버 mart_jty_11.txt 1,454,036 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 10,910 줄, 30칸 10,910 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 10,582. 칸 0 채움 10,910·서로 다른 값 10,394 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 10,411. 칸 배치는 OpenAPI getHpMgmCoopSbsdWlfarFcInfo 의 항목 30개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 225,055 바이트, 멤버 mart_jty_11.txt 1,454,036 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 10,910 줄, 30칸 10,910 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 10,582. 칸 0 채움 10,910·서로 다른 값 10,394 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 10,411. 칸 배치는 OpenAPI getHpMgmCoopSbsdWlfarFcInfo 의 항목 30개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 0.2 MB in the Bronze ledger (2026-11-12)"
@@ -332,7 +332,7 @@
         "mgm_coophsrgst_pk": [0, "관리공동주택대장PK 원문 (OpenAPI mgmCoophsrgstPk); 2026-10 판 10,910 행 중 10,910 행만 채워졌고 서로 다른 값 10,394 개라 행을 가르지 못한다"],
         "sigungu_cd": [2, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [3, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [5, "번 원문 (OpenAPI bun)"],
         "bubeon": [6, "지 원문 (OpenAPI ji)"],
         "grnd_pklot_utcnt": [10, "지상주차장대수(대) 원문 (OpenAPI grndPklotUtcnt)"],
@@ -358,12 +358,12 @@
     },
     "housing-permit-managed-communal-type-outline": {
       "title": "주택인허가 관리공동형별개요",
-      "description": "주택인허가 관리공동형별개요: 원문 44칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 11개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 관리공동형별개요: 원문 44칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 11개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_10.txt",
       "column_count": 44,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,226,540 바이트, 멤버 mart_jty_10.txt 85,161,172 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 290,488 줄, 44칸 290,488 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 290,060. 칸 0 채움 290,488·서로 다른 값 18,980 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 286,912. 칸 배치는 OpenAPI getHpMgmCoopTpOulnInfo 의 항목 44개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(44)가 명세 항목 수와 달라 모양이 확인한 칸 11개만 이름을 붙이고 나머지는 raw_columns 로 둔다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,226,540 바이트, 멤버 mart_jty_10.txt 85,161,172 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 290,488 줄, 44칸 290,488 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 290,060. 칸 0 채움 290,488·서로 다른 값 18,980 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 286,912. 칸 배치는 OpenAPI getHpMgmCoopTpOulnInfo 의 항목 44개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(44)가 명세 항목 수와 달라 모양이 확인한 칸 11개만 이름을 붙이고 나머지는 raw_columns 로 둔다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 4.2 MB in the Bronze ledger (2026-11-12)"
@@ -372,7 +372,7 @@
         "mgm_coophsrgst_pk": [0, "관리공동주택대장PK 원문 (OpenAPI mgmCoophsrgstPk); 2026-10 판 290,488 행 중 290,488 행만 채워졌고 서로 다른 값 18,980 개라 행을 가르지 못한다"],
         "sigungu_cd": [2, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [3, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [5, "번 원문 (OpenAPI bun)"],
         "bubeon": [6, "지 원문 (OpenAPI ji)"],
         "type_gb": [10, "형별구분 원문 (OpenAPI typeGb)"],
@@ -384,12 +384,12 @@
     },
     "housing-permit-parking": {
       "title": "주택인허가 주차장",
-      "description": "주택인허가 주차장: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 19개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 주차장: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 19개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_07.txt",
       "column_count": 24,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 1,171,933 바이트, 멤버 mart_jty_07.txt 7,809,003 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 59,356 줄, 24칸 59,356 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 59,354. 칸 0 채움 59,356·서로 다른 값 59,348 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 53,866. 칸 배치는 OpenAPI getHpPklotInfo 의 항목 24개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 1,171,933 바이트, 멤버 mart_jty_07.txt 7,809,003 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 59,356 줄, 24칸 59,356 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 59,354. 칸 0 채움 59,356·서로 다른 값 59,348 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 53,866. 칸 배치는 OpenAPI getHpPklotInfo 의 항목 24개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 1.2 MB in the Bronze ledger (2026-11-12)"
@@ -398,7 +398,7 @@
         "mgm_hsrgst_pk": [0, "관리주택대장PK 원문 (OpenAPI mgmHsrgstPk); 2026-10 판 59,356 행 중 59,356 행만 채워졌고 서로 다른 값 59,348 개라 행을 가르지 못한다"],
         "sigungu_cd": [2, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [3, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [4, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [5, "번 원문 (OpenAPI bun)"],
         "bubeon": [6, "지 원문 (OpenAPI ji)"],
         "indr_auto_utcnt": [10, "옥내자주식대수(대) 원문 (OpenAPI indrAutoUtcnt)"],
@@ -418,12 +418,12 @@
     },
     "housing-permit-sewage-facility": {
       "title": "주택인허가 오수정화시설",
-      "description": "주택인허가 오수정화시설: 원문 20칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 15개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 오수정화시설: 원문 20칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 15개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_06.txt",
       "column_count": 20,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 664,730 바이트, 멤버 mart_jty_06.txt 7,855,583 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 55,385 줄, 20칸 55,385 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 34,532. 칸 0 채움 55,138·서로 다른 값 27,614 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 54,847. 칸 배치는 OpenAPI getHpWclfInfo 의 항목 20개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 664,730 바이트, 멤버 mart_jty_06.txt 7,855,583 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 55,385 줄, 20칸 55,385 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 34,532. 칸 0 채움 55,138·서로 다른 값 27,614 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 54,847. 칸 배치는 OpenAPI getHpWclfInfo 의 항목 20개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 0.7 MB in the Bronze ledger (2026-11-12)"
@@ -433,7 +433,7 @@
         "hjdong_cd": [2, "행정동코드 원문 (OpenAPI hjdongCd)"],
         "sigungu_cd": [3, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [4, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [6, "번 원문 (OpenAPI bun)"],
         "bubeon": [7, "지 원문 (OpenAPI ji)"],
         "repr_yn": [11, "대표여부 원문 (OpenAPI reprYn)"],
@@ -448,12 +448,12 @@
     },
     "housing-permit-site-location": {
       "title": "주택인허가 대지위치",
-      "description": "주택인허가 대지위치: 원문 21칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 대지위치: 원문 21칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_15.txt",
       "column_count": 21,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 10,275,133 바이트, 멤버 mart_jty_15.txt 106,343,649 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 859,775 줄, 21칸 859,775 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 780,775. 칸 0 채움 859,775·서로 다른 값 381,655 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 797,657. 칸 배치는 OpenAPI getHpPlatPlcInfo 의 항목 21개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 1, 2 은 모양이 명세 순서와 서로 바뀌어 있어 모양대로 붙였다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 10,275,133 바이트, 멤버 mart_jty_15.txt 106,343,649 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 859,775 줄, 21칸 859,775 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 780,775. 칸 0 채움 859,775·서로 다른 값 381,655 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 797,657. 칸 배치는 OpenAPI getHpPlatPlcInfo 의 항목 21개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 1, 2 은 모양이 명세 순서와 서로 바뀌어 있어 모양대로 붙였다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 10.3 MB in the Bronze ledger (2026-11-12)"
@@ -464,7 +464,7 @@
         "hjdong_cd": [3, "행정동코드 원문 (OpenAPI hjdongCd)"],
         "sigungu_cd": [4, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [5, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [7, "번 원문 (OpenAPI bun)"],
         "bubeon": [8, "지 원문 (OpenAPI ji)"],
         "jimok_cd": [12, "지목코드 원문 (OpenAPI jimokCd)"],
@@ -479,12 +479,12 @@
     },
     "housing-permit-unit-outline": {
       "title": "주택인허가 호별개요",
-      "description": "주택인허가 호별개요: 원문 22칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 호별개요: 원문 22칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_04.txt",
       "column_count": 22,
       "key": "column",
       "bucket_prefix_length": 2,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 73,977,091 바이트, 멤버 mart_jty_04.txt 1,211,990,843 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 6,774,826 줄, 22칸 6,774,822 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 6,774,826. 칸 0 채움 6,774,822·서로 다른 값 6,774,822 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 6,715,613. 칸 배치는 OpenAPI getHpHoOulnInfo 의 항목 22개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 4 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 22칸이다 → broken_lines",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 73,977,091 바이트, 멤버 mart_jty_04.txt 1,211,990,843 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 6,774,826 줄, 22칸 6,774,822 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 6,774,826. 칸 0 채움 6,774,822·서로 다른 값 6,774,822 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 6,715,613. 칸 배치는 OpenAPI getHpHoOulnInfo 의 항목 22개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 4 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 22칸이다 → broken_lines",
       "first_run": {
         "estimate_seconds": 640,
         "release": "this lane's newest release is 74.0 MB in the Bronze ledger (2026-11-12)"
@@ -494,7 +494,7 @@
         "mgm_dong_ouln_pk": [1, "관리동별개요PK 원문 (OpenAPI mgmDongOulnPk)"],
         "sigungu_cd": [4, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [5, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [7, "번 원문 (OpenAPI bun)"],
         "bubeon": [8, "지 원문 (OpenAPI ji)"],
         "dong_nm": [12, "동명칭 원문 (OpenAPI dongNm)"],
@@ -513,12 +513,12 @@
     },
     "housing-permit-welfare-sale-facility": {
       "title": "주택인허가 복리분양시설",
-      "description": "주택인허가 복리분양시설: 원문 29칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 23개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고(루트 ADR-0551), 코드 변경은 장소 등록부의 다리 한 곳이 따라간다(루트 ADR-0646).",
+      "description": "주택인허가 복리분양시설: 원문 29칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 23개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_16.txt",
       "column_count": 29,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 3,227,724 바이트, 멤버 mart_jty_16.txt 27,187,821 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 135,551 줄, 29칸 135,551 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 134,100. 칸 0 채움 135,551·서로 다른 값 38,577 → 키는 행 글자의 SHA-256(row_key, ADR-0397). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 128,673. 칸 배치는 OpenAPI getHpWlfarLotouFcInfo 의 항목 29개를 대용량 파일 순서 규칙(ADR-0551 §3)으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 3,227,724 바이트, 멤버 mart_jty_16.txt 27,187,821 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 135,551 줄, 29칸 135,551 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 134,100. 칸 0 채움 135,551·서로 다른 값 38,577 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 128,673. 칸 배치는 OpenAPI getHpWlfarLotouFcInfo 의 항목 29개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 3.2 MB in the Bronze ledger (2026-11-12)"
@@ -527,7 +527,7 @@
         "mgm_hsrgst_pk": [0, "관리주택대장PK 원문 (OpenAPI mgmHsrgstPk); 2026-10 판 135,551 행 중 135,551 행만 채워졌고 서로 다른 값 38,577 개라 행을 가르지 못한다"],
         "sigungu_cd": [3, "시군구코드 (OpenAPI sigunguCd)"],
         "bjdong_cd": [4, "법정동코드 (OpenAPI bjdongCd)"],
-        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023) (OpenAPI platGbCd)"],
+        "san_gubun": [5, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [6, "번 원문 (OpenAPI bun)"],
         "bubeon": [7, "지 원문 (OpenAPI ji)"],
         "wlfar_lotou_fc_kind_cd": [11, "복리분양시설종류코드 원문 (OpenAPI wlfarLotouFcKindCd)"],

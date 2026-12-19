@@ -1,4 +1,4 @@
-"""The maintenance job keeps the input snapshots a versions build recorded, and only those (root ADR-0624 P4, revision
+"""The maintenance job keeps the input snapshots a versions build recorded, and only those (revision
 2026-12-05; W129).
 
 On the Lakekeeper catalog a lane may only read its inputs, so the build records its pins in its own commit

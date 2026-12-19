@@ -1,7 +1,7 @@
 //! The parcel nearby kind's Gold in `DuckDB` inside the publisher.
 //!
 //! Root ADR-0465, ADR-0559, ADR-0564 §9 turn 2; on the shared Gold versions driver
-//! (`kind_versions_build`, root ADR-0615 §7).
+//! (`kind_versions_build`).
 //!
 //! What is near each served parcel, from its boundary's centroid: the nearest 공항, 철도역,
 //! 도시철도역, 초중등학교 and 대학 with the distance on the WGS84 spheroid, the 상가(상권) stores in the
@@ -21,9 +21,9 @@
 //! searched over the national facilities, so a part needs no other part's rows. A partial run
 //! rebuilds the parcels whose centroid or place id changed (the shared comparison of the two reads)
 //! and those near a cell whose store count moved ([`KindVersionsStage::changed_keys_sql`]); a commit
-//! that only store counts changed is recorded as such ([`KindVersionsStage::change_explanation`],
-//! root ADR-0596). Nationally 39,861,511 parcels took 445.6 s with a 5.01 GiB peak a 시도 at a time
-//! (W81b, 2026-11-13, 4 threads, a 5 GB `DuckDB` limit).
+//! that only store counts changed is recorded as such ([`KindVersionsStage::change_explanation`]).
+//! Nationally 39,861,511 parcels took 445.6 s with a 5.01 GiB peak a 시도 at a time (W81b, 2026-11-13,
+//! 4 threads, a 5 GB `DuckDB` limit).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Instant;
@@ -38,7 +38,7 @@ use crate::kind_versions_stage::{
     elapsed, spool_by_sido, ChangeExplanation, KindVersionsStage, RowSet, BASE_SUFFIX,
 };
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -63,7 +63,7 @@ pub const HIGHWAY_SOURCE: lakehouse_domain::TableName =
 /// The code change table: a code under a reorganization is read under the served code.
 pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
-/// Each parcel's stable place id (root ADR-0483).
+/// Each parcel's stable place id.
 pub use crate::place_id_join::BRIDGE_SOURCE;
 
 /// A point file: its table, the document key, its latitude and longitude headers, and its
@@ -132,7 +132,7 @@ pub const STORE_H3_RESOLUTION: u8 = 9;
 pub const STORE_H3_RING: u8 = 2;
 /// At most this many highway access points are listed (the total is always given).
 pub const RECORD_BOUND: u32 = 20;
-/// The document field a store-only commit may change, and nothing else (root ADR-0596).
+/// The document field a store-only commit may change, and nothing else.
 pub const STORE_COUNT_FIELD: &str = "commercial_store_count";
 /// The mainland, Jeju, Ulleung and Dokdo, with margin (degrees): a coordinate outside it, or not a
 /// number, is the source's error and not a candidate.
@@ -171,7 +171,7 @@ const NEAR_MOVED_STORES_SQL: &str = "SELECT p.pnu \
     FROM read_parquet('@dir@/parcels/*/*.parquet', hive_partitioning = false) p \
     JOIN nearby_store_buckets_moved b \
       ON CAST(floor(p.lon / {fine}) AS BIGINT) = b.fx AND CAST(floor(p.lat / {fine}) AS BIGINT) = b.fy";
-/// What a store-only commit gathers of each 시도 (root ADR-0596): its changed rows that differ from
+/// What a store-only commit gathers of each 시도: its changed rows that differ from
 /// the head's in more than [`STORE_COUNT_FIELD`], and the points of its changed parcels.
 const STORE_ONLY_SETUP_SQL: &str = "\
 CREATE OR REPLACE TABLE nearby_store_only_breaks (n BIGINT); \
@@ -282,7 +282,7 @@ impl Source<'_> {
     }
 
     /// The reference `DuckDB` reads `table` through for its current rows: its current table at the
-    /// snapshot the run pinned beside the table's (root ADR-0656 §7: under the current table's
+    /// snapshot the run pinned beside the table's (under the current table's
     /// name, where it stood at the table's pin), else the table at its pin ([`Self::of`]) when it
     /// keeps no versions per key.
     ///
@@ -356,12 +356,12 @@ fn field(header: &str) -> anyhow::Result<String> {
     ))
 }
 
-/// The current rows of `table` at `pin`, projecting `columns`, by its contract's one rendering
-/// (root ADR-0564 §4), built once into the temporary table `into`; returns the query that reads it.
+/// The current rows of `table` at `pin`, projecting `columns`, by its contract's one rendering,
+/// built once into the temporary table `into`; returns the query that reads it.
 ///
 /// The pinned table is read once: a table that must not tie is refused, on `into`, when two current
 /// rows of a key do. Until 2026-11-19 the tie check rendered the rule a second time and the first
-/// production run read every such input from R2 twice (46 minutes of a one-hour start, root ADR-0564).
+/// production run read every such input from R2 twice (46 minutes of a one-hour start).
 pub(crate) fn current_rows(
     connection: &Connection,
     source: &Source<'_>,
@@ -750,7 +750,7 @@ fn points_outside(
     Ok(outside)
 }
 
-/// Why a commit that only the stores moved is the stores' doing, or `None` (root ADR-0596).
+/// Why a commit that only the stores moved is the stores' doing, or `None`.
 ///
 /// It is when no key came or went, the located stores did not fall to none or move by more than `max_loss` of the
 /// base's (a broken or emptied store file would otherwise move every count), every changed row
@@ -931,7 +931,7 @@ pub fn build(
         .with_context(|| "DuckDB failed to assemble the documents")?;
     let after = count(connection, "SELECT count(*) FROM built")?;
     let parcels = count(connection, "SELECT count(*) FROM sp")?;
-    // Root ADR-0272: every served parcel has the section.
+    // Every served parcel has the section.
     ensure!(
         after - before == parcels,
         "{parcels} served parcels but {} documents",

@@ -345,7 +345,7 @@ fn pages_of(bytes: &[Vec<u8>]) -> anyhow::Result<Vec<BuildingByPnuPage>> {
         .collect()
 }
 
-/// Root ADR-0325: a cut at any page target keeps document order, keeps every page within the
+/// A cut at any page target keeps document order, keeps every page within the
 /// target, and joins back into the same bytes, also across a building cut between pages.
 #[test]
 fn pages_join_back_into_the_document_they_cut() -> anyhow::Result<()> {
@@ -377,7 +377,7 @@ fn pages_join_back_into_the_document_they_cut() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Root ADR-0325: pages that are not one document's 1..n in order are refused, never joined.
+/// Pages that are not one document's 1..n in order are refused, never joined.
 #[test]
 fn pages_of_another_document_or_order_are_refused() -> anyhow::Result<()> {
     let document = document_with_approvals(
@@ -397,7 +397,7 @@ fn pages_of_another_document_or_order_are_refused() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The 2026-10-28 stop (root ADR-0325): a document whose member passes what one request may
+/// The 2026-10-28 stop: a document whose member passes what one request may
 /// copy is served as pages, each within the target; one that fits stays whole, byte for byte;
 /// one with a single unit too large for any page is withheld instead of failing the bake.
 #[test]

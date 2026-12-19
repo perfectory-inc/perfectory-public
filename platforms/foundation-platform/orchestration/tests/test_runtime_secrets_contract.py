@@ -1,5 +1,5 @@
-"""One contract for the host environment files every unit and operator run loads (root ADR-0153,
-scripts/deploy/runtime_secrets.py, config/runtime-secrets.contract.json).
+"""One contract for the host environment files every unit and operator run loads
+(scripts/deploy/runtime_secrets.py, config/runtime-secrets.contract.json).
 
 The repository half runs on a copy of this tree with one defect planted at a time: each is a way
 the files and the scripts' needs drifted apart before, and each must be refused. The
@@ -93,8 +93,8 @@ class TheRepository(unittest.TestCase):
     def test_a_unit_that_reads_bronze_back_gets_the_reader_pair_alone(self):
         contract = runtime_secrets.load(planted_tree(self))
         reader = contract.groups["lakehouse-reader"]
-        # The read-only pair is its only credential; the bucket and endpoint it fills are settings
-        # (root ADR-0565), so a unit that only reads never loads a file that holds a writer token.
+        # The read-only pair is its only credential; the bucket and endpoint it fills are
+        # settings, so a unit that only reads never loads a file that holds a writer token.
         self.assertEqual({name for name in reader.holds if runtime_secrets.not_a_setting(name, contract.tokens)},
                          {READER, READER_SECRET})
         self.assertEqual(reader.holds - {READER, READER_SECRET}, reader.fills)
@@ -105,7 +105,7 @@ class TheRepository(unittest.TestCase):
 
 
 class CloudflareTokens(unittest.TestCase):
-    """Root ADR-0247: a credential's variable names are derived from its token's name."""
+    """a credential's variable names are derived from its token's name."""
 
     def test_the_names_are_derived_from_the_token_name(self):
         self.assertEqual(runtime_secrets.derived_names("foundation-platform-lakehouse-catalog-writer-prod", "api_token"),
@@ -307,7 +307,7 @@ class TheHost(unittest.TestCase):
         self.assertEqual(runtime_secrets.rename(self.area, self.root), [], "a second run changes nothing")
 
     def test_fill_gives_a_read_only_group_the_settings_another_group_already_holds(self):
-        # Root ADR-0565: the shape check reads the lakehouse with the read-only key pair and needs the
+        # The shape check reads the lakehouse with the read-only key pair and needs the
         # bucket and its endpoint, which only files that also hold a writer token held before.
         bucket, endpoint = "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET", "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT"
         self.assertEqual(self.contract.groups["lakehouse-reader"].fills, {bucket, endpoint})
@@ -455,7 +455,7 @@ class TheHost(unittest.TestCase):
                 self.assertEqual(copy.stat().st_mode & 0o777, 0o600)
 
     def test_set_refuses_a_name_the_group_does_not_hold(self):
-        """A group never gets a credential it does not hold (root ADR-0247)."""
+        """A group never gets a credential it does not hold."""
         writer = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN"
         with self.assertRaisesRegex(runtime_secrets.ContractError, writer):
             runtime_secrets.set_names(self.area, "vworld-live", self.source(f"{writer}=planted-writer\n"), self.root)

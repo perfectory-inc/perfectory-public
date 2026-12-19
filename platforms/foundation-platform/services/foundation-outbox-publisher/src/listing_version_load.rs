@@ -1,4 +1,4 @@
-//! `run-listing-version-load`: the AWS lane `listing_version_silver_load` (root ADR-0658 §1, slice 2).
+//! `run-listing-version-load`: the AWS lane `listing_version_silver_load` (slice 2).
 //!
 //! The listing store writes each version with its outbox event `listing.version.appended.v1`, which
 //! carries the whole version, so this load reads the events and never the store's tables. The
@@ -6,7 +6,7 @@
 //! version the table holds under another event is refused, since both are append-only. Events stay in
 //! the outbox after the relay delivers them (nothing prunes it), so a run sees every version.
 //!
-//! A code change derives every version once more (root ADR-0120: a changed derivation appends the
+//! A code change derives every version once more (a changed derivation appends the
 //! same source once more under its label): the event log is the one input `code_change::owed`
 //! judges, recorded under each code version once, and a reader takes each version's newest load.
 

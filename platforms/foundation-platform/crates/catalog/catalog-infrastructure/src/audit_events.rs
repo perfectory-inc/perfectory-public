@@ -1,8 +1,8 @@
-//! The Postgres audit record, `audit.event` (root ADR-0569 §2, §3; ADR-0584).
+//! The Postgres audit record, `audit.event`.
 //!
 //! Reads are plain `SELECT`s the API role is granted; the one write is `audit.append`, which the
 //! database answers for: it refuses a source this role may not write. A write takes no lock, so
-//! nothing here waits for one (root ADR-0584 §1).
+//! nothing here waits for one.
 
 use async_trait::async_trait;
 use catalog_application::ports::{
@@ -145,7 +145,7 @@ fn select_events(filter: &AuditEventFilter) -> QueryBuilder<'static, Postgres> {
     }
     if let Some(after) = &filter.after_snapshot {
         // The rows the cursor's snapshot did not see: the same rule as a digest's range, so a row
-        // committed after a later one is still found (root ADR-0584 §3).
+        // committed after a later one is still found.
         query
             .push(" AND NOT pg_visible_in_snapshot(txid, ")
             .push_bind(after.clone())

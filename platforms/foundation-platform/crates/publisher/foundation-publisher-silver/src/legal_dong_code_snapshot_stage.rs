@@ -1,5 +1,5 @@
 //! One snapshot of the official 법정동 code list for `silver.legal_dong_code`, on
-//! `DuckDB` (root ADR-0143 §2, ADR-0559).
+//! `DuckDB`.
 //!
 //! It was the Spark job `legal_dong_code_snapshot_to_reference.py` and the full-table reader of
 //! `code_go_kr_legal_dong.py`. The daily collector lands the code.go.kr 전체 표 response in Bronze;
@@ -44,7 +44,7 @@ pub const CODE_GO_KR_TABLE_PREFIX: &str = "bronze/source=codegokr__legal_dong_co
 /// The prefixes a code.go.kr snapshot's `source_record_id` starts with.
 ///
 /// The source's own, and those of the ids it had before the Bronze epoch renamed it
-/// (`codegokr__legal_dong_code_table`, root ADR-0626 §4), which the rows loaded before the epoch
+/// (`codegokr__legal_dong_code_table`), which the rows loaded before the epoch
 /// keep until the table is rebuilt from Bronze.
 #[must_use]
 pub fn code_go_kr_table_prefixes() -> Vec<String> {
@@ -343,7 +343,7 @@ fn real_day(text: &str) -> bool {
     text.len() == 8 && digits(text) && NaiveDate::parse_from_str(text, "%Y%m%d").is_ok()
 }
 
-/// The acceptance gate the full table's size is judged by (`acceptance-gates.contract.json`, root ADR-0647).
+/// The acceptance gate the full table's size is judged by (`acceptance-gates.contract.json`).
 pub const SIZE_GATE: &str = "legal_dong_full_table_size";
 
 /// The source contract's full-table part: its headers, status words and empty-result text, and the
@@ -492,7 +492,7 @@ impl FullTableContract {
 
     /// Refuses an empty full table, or one shrunk from the previous one past the gate's share, and
     /// reports the verdict with the table's rows as [`TABLE`]'s check of the gate
-    /// (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5), so every run measures it again.
+    /// (`pipes::gate_verdict`), so every run measures it again.
     ///
     /// The table lists abolished codes too, so it only grows: a smaller one is a broken response.
     /// With no previous table only an empty one is refused (its fixed floor, 53,403 rows measured
@@ -536,7 +536,7 @@ impl FullTableContract {
 /// The digest a collection compares tables by (`code_go_kr_legal_dong._rows_digest`).
 ///
 /// sha256 of the rows as the host's Python wrote them: `json.dumps(rows, ensure_ascii=False,
-/// sort_keys=True)` over one object per code with every column (root ADR-0322 §2).
+/// sort_keys=True)` over one object per code with every column.
 ///
 /// Two copies of the table never share their bytes (each response carries the time it was made), so
 /// a collection compares its rows. The host's `accepted.json` holds this digest of the table it last

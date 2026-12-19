@@ -1,7 +1,7 @@
 //! What the scheduled parcel lineage derivation derives, and what it already holds.
 //!
 //! Every consecutive pair of the parcel editions the source contract holds, one derivation per
-//! sido group, each derived once (root ADR-0113 §1, ADR-0148). It was the Spark job
+//! sido group, each derived once. It was the Spark job
 //! `parcel_lineage_scheduled.py`; the rules of one derivation are `parcel_lineage_stage`.
 //!
 //! A prefix both editions hold is its own group; the prefixes only one edition holds (a sido
@@ -9,11 +9,11 @@
 //! other. A group is held when the latest run marker of its later sido (`silver.parcel_lineage_run`,
 //! written after the run's rows) names the rules version, unless official evidence changed after
 //! that run: a 동 pair of the group was withdrawn, or the number change history gained a record dated in its
-//! window (root ADR-0329 §3 and its revision 2026-11-25). Then that group alone is derived again.
+//! window. Then that group alone is derived again.
 //!
 //! A group is derived with the link methods that reach it ([`methods_reaching`]), and its rows name
 //! them with their versions: a change to one method in the contract derives again only the groups
-//! that method reaches (root ADR-0645, 2026-12-09 addendum).
+//! that method reaches.
 
 use std::collections::BTreeSet;
 
@@ -32,7 +32,7 @@ pub const BOUNDARIES_TABLE: lakehouse_domain::TableName =
 /// The code change table.
 pub const CODE_CHANGE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
-/// The relation lines of the land movement history (root ADR-0645 §2).
+/// The relation lines of the land movement history.
 pub const RELATION_TABLE: &str = lakehouse_domain::SILVER_LAND_TRANSFER_RELATION
     .table_name
     .as_str();
@@ -54,7 +54,7 @@ pub struct Edition {
 /// Each edition `contract` holds with the one after it, oldest first.
 ///
 /// `contract` is the source contract as its readers read it, with the editions the collector
-/// accepted laid over it (`vworld_parcel_editions::with_accepted`, root ADR-0635).
+/// accepted laid over it (`vworld_parcel_editions::with_accepted`).
 ///
 /// # Errors
 /// Returns an error when the contract names no prefix or editions, or an edition is not named
@@ -211,7 +211,7 @@ pub fn superseded_since(
 /// To the whole second: the newest `ingested_at_utc` of a lot-level, dated, unquarantined row of
 /// the pinned table whose old PNU lies in the group's earlier sido and whose date lies in its
 /// window (from the start of the history for the earliest pair), or `None`. The provider publishes a
-/// renumber months late, after its group was derived (root ADR-0329 §3, revision 2026-11-25).
+/// renumber months late, after its group was derived.
 ///
 /// # Errors
 /// Returns an error when a date is not `YYYY-MM-DD` or the snapshot cannot be read.
@@ -296,7 +296,7 @@ pub struct MethodSources<'a> {
 /// for the method, never less, so a method that does not reach the group changes none of its rows.
 /// The group is derived with these methods alone and its rows name them with their versions
 /// (`parcel_lineage_stage::rules_version`): a change to one method derives again only the groups it
-/// reaches (root ADR-0645, 2026-12-09 addendum). The boundaries are not read.
+/// reaches. The boundaries are not read.
 ///
 /// # Errors
 /// Returns an error when a date is not `YYYY-MM-DD` or a snapshot cannot be read.

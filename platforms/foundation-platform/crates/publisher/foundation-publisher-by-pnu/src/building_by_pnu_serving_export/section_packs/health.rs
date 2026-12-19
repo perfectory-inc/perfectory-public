@@ -1,8 +1,8 @@
-//! `check-building-gateway-version-health`: one canary step's verdict (root ADR-0151 §7, contract
+//! `check-building-gateway-version-health`: one canary step's verdict (contract
 //! `section_packs.canary`), read from pinned synthetic reads and Cloudflare analytics.
 //!
 //! A step first reads `canary.synthetic_load` gate-sample PNUs from the live Worker (its front
-//! door's origin hostname when one stands before it, root ADR-0461) at each of
+//! door's origin hostname when one stands before it) at each of
 //! its two versions, pinned with Cloudflare's `Cloudflare-Workers-Version-Overrides` header: before
 //! launch the live hostname carries almost no traffic, so a 1% step would never count enough real
 //! requests on the new version. Both versions read the same PNUs, drawn by the new version
@@ -24,7 +24,7 @@
 //! invocation), which is why the pinned reads count each version's answers themselves and the zone
 //! is read too. The zone is required: a step whose 5xx cannot be counted is not judged. Whether the
 //! reads reached the new version is counted from the answers themselves, each naming the version
-//! that produced it (root ADR-0157): Workers analytics is sampled and minutes late (2026-10-06: 137
+//! that produced it: Workers analytics is sampled and minutes late (2026-10-06: 137
 //! of 300 pinned answers counted when the wait ran out), so it judges CPU, cut-offs and errors only,
 //! and must have counted a share of the answers first. A pin the platform did not honour (a version
 //! outside the current deployment) shows as too few answers naming the new version. Read-only towards R2 and the Worker; exits non-zero on any breach, which the
@@ -312,7 +312,7 @@ pub async fn check(
         }
         None => None,
     };
-    // Behind the Seoul front door (root ADR-0461) the zone sees the public name until the switch
+    // Behind the Seoul front door the zone sees the public name until the switch
     // and the origin name after it (CloudFront's fetches and the pinned reads land there), so both
     // are counted.
     let mut host_statuses = BTreeMap::new();

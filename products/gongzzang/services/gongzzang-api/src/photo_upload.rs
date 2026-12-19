@@ -79,7 +79,7 @@ fn require_setting(
 pub struct PhotoUploadUrlRequest {
     pub r2_key: String,
     pub content_type: MediaFormat,
-    /// The sha256 the client declared for a content-addressed upload (root ADR-0427): the PUT is
+    /// The sha256 the client declared for a content-addressed upload: the PUT is
     /// signed with `x-amz-checksum-sha256`, so the store refuses bytes that are not those.
     pub content_sha256: Option<Sha256Hex>,
 }

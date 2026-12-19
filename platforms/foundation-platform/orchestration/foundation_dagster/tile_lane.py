@@ -60,7 +60,7 @@ def keys(lane):
 
 
 def prefixes(job_id):
-    """The unit's prefixes: one dynamic partition per 시도 the served head holds (only added, ADR-0618 §2)."""
+    """The unit's prefixes: one dynamic partition per 시도 the served head holds (only added)."""
     return DynamicPartitionsDefinition(name=f"{job_id}_prefixes")
 
 
@@ -120,7 +120,7 @@ def compact(value):
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
-# What a prefix keeps beside its archive and the handoff its step writes (root ADR-0618 addendum 9): their digest is the
+# What a prefix keeps beside its archive and the handoff its step writes: their digest is the
 # prefixes' code version, so a release that changes either re-materializes every prefix (code_changed) and none is left
 # under a name or a summary the merge no longer reads (#2370 renamed the summary; zoning's merge then refused every
 # night, 2026-12-12 to 14, as no prefix of it ran again). A cached archive is not baked again: its side files are written
@@ -199,7 +199,7 @@ def definitions(job_id, lane, platform, job_list, code_changed):
     @asset(key=partitions_key, partitions_def=partitions_def, group_name=GROUP, deps=[inputs_key],
            kinds={"pmtiles"}, automation_condition=partition_condition(lane, code_changed),
            code_version=collect_lane.files_version(PARTITION_SHAPE),
-           description="One prefix's archive, cached on R2 by its rows and the recipe (root ADR-0618 §3).")
+           description="One prefix's archive, cached on R2 by its rows and the recipe.")
     def partitions(context):
         outcome, partition, facts = run_task(context, "partition", prefix=context.partition_key)
         if partition.get("prefix") != context.partition_key or not partition.get("key"):
@@ -214,8 +214,8 @@ def definitions(job_id, lane, platform, job_list, code_changed):
            automation_condition=downstream_condition(lane),
            check_specs=[AssetCheckSpec(GATED, asset=merged_key, blocking=True, description=(
                "Every gate of a release passed over the merge, and every prefix was baked at the served head's "
-               "version (root ADR-0618 §2)."))],
-           description="The prefixes' archives merged and gated for the served head (root ADR-0618 §2).")
+               "version."))],
+           description="The prefixes' archives merged and gated for the served head.")
     def merged(context):
         wanted = context.instance.get_dynamic_partitions(partitions_def.name)
         listed = latest_partitions(context, lane, wanted)
@@ -237,7 +237,7 @@ def definitions(job_id, lane, platform, job_list, code_changed):
 
     @asset(key=release_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), deps=[merged_key],
            kinds={"pmtiles"}, automation_condition=downstream_condition(lane),
-           description="The gated merge published as the unit's release (root ADR-0618 §2).")
+           description="The gated merge published as the unit's release.")
     def release(context):
         records = context.instance.fetch_materializations(merged_key, limit=1).records
         metadata = records[0].asset_materialization.metadata if records else {}

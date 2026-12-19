@@ -6,7 +6,7 @@
     {
       "id": "by_pnu_court_auction_bake",
       "dagster_group": "gold",
-      "description": "Reflect each new Gold snapshot of gold.parcel_court_auction (the own-producer court-auction kind, root ADR-0287, ADR-0353) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-court-auction), as section packs (root ADR-0147, ADR-0193 §9), exactly as by_pnu_public_auction_bake does for its lane: a change set decides a create-only patch, a reflect-only manifest or a full new generation. Its own job and asset (root ADR-0303, ADR-0333). Until the operator's first cut-over of the lane (its pack-only gate) a run is `nothing to do`. Started when gold_court_auction_rebuild commits a new snapshot, by the asset reconciler (asset_reconcile) when that event was lost, and at 11:05 as the fallback (root ADR-0171), apart from the 10:15, 10:45 and 10:55 bakes so no two clock starts crowd the host at once; each run's containers are its own one-offs (scripts/guard/batch-containers-are-run-scoped.sh). It does not take turns. Two slots and the lane-bake template's MemoryMax=5G (its instance, root ADR-0418 §8b), the ownership bake's bound and for the same reason: two slots so it never runs beside both the panel bake and the public-auction bake (14 + 5 + 5 = 24g would exceed the host budget, root ADR-0138). Its Gold is the parcels with an item in progress, about 40,000 small documents (2026-10-19 Silver: 37,922 items with a PNU).",
+      "description": "Reflect each new Gold snapshot of gold.parcel_court_auction (the own-producer court-auction kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-court-auction), as section packs, exactly as by_pnu_public_auction_bake does for its lane: a change set decides a create-only patch, a reflect-only manifest or a full new generation. Its own job and asset. Until the operator's first cut-over of the lane (its pack-only gate) a run is `nothing to do`. Started when gold_court_auction_rebuild commits a new snapshot, by the asset reconciler (asset_reconcile) when that event was lost, and at 11:05 as the fallback, apart from the 10:15, 10:45 and 10:55 bakes so no two clock starts crowd the host at once; each run's containers are its own one-offs (scripts/guard/batch-containers-are-run-scoped.sh). It does not take turns. Two slots and the lane-bake template's MemoryMax=5G (its instance), the ownership bake's bound and for the same reason: two slots so it never runs beside both the panel bake and the public-auction bake (14 + 5 + 5 = 24g would exceed the host budget). Its Gold is the parcels with an item in progress, about 40,000 small documents (2026-10-19 Silver: 37,922 items with a PNU).",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-parcel-court-auction-to-parcel-court-auction-by-pnu-section-packs"
@@ -14,14 +14,14 @@
       "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "4G"
     },
     {
       "id": "gold_court_auction_versions_build",
       "dagster_group": "gold",
-      "description": "경매 kind Gold as a table of appended row versions (root ADR-0287, ADR-0353, ADR-0540, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-court-auction → publisher build-parcel-court-auction-versions, DuckDB inside the publisher, court_kind_stage): the items in progress as of the build's instant (the site's flag, a sale date on or after that day, not removed), soonest sale first, each with its case's photos and its detail (the 물건상세 and case documents, each code with the site's name), and each parcel's 매각결과 (newest first, at most 50 within 64 KiB, with their total), placed as the 공매 rounds are (auction_placement_stage). Built whole every run (root ADR-0326) and only the PNUs whose digest changed are appended. Since B5 of the Basin move (W136) it is gold.parcel_court_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
+      "description": "경매 kind Gold as a table of appended row versions (ADR-0540, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-court-auction → publisher build-parcel-court-auction-versions, DuckDB inside the publisher, court_kind_stage): the items in progress as of the build's instant (the site's flag, a sale date on or after that day, not removed), soonest sale first, each with its case's photos and its detail (the 물건상세 and case documents, each code with the site's name), and each parcel's 매각결과 (newest first, at most 50 within 64 KiB, with their total), placed as the 공매 rounds are (auction_placement_stage). Built whole every run and only the PNUs whose digest changed are appended. Since B5 of the Basin move (W136) it is gold.parcel_court_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-court-auction-item-to-gold-parcel-court-auction",
@@ -66,7 +66,7 @@
       "id": "parcel-court-auction-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 법원경매 by-PNU 묶음 파일",
-      "description": "gold.parcel_court_auction 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/court-auction/by-pnu/ 경로로 서빙한다(루트 ADR-0193, ADR-0287, ADR-0353). 자기 굽기 작업(by_pnu_court_auction_bake)이 돈다(루트 ADR-0303). 첫 발행은 운영자의 묶음 전용 관문을 거친다.",
+      "description": "gold.parcel_court_auction 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/court-auction/by-pnu/ 경로로 서빙한다. 자기 굽기 작업(by_pnu_court_auction_bake)이 돈다. 첫 발행은 운영자의 묶음 전용 관문을 거친다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -79,7 +79,7 @@
       "id": "gold-parcel-court-auction",
       "type": "gold_table",
       "title": "필지 경매 by-PNU 표(판을 쌓는 표)",
-      "description": "루트 ADR-0353 의 경매 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_court_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 진행 중인 물건이 실리므로, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(루트 ADR-0564 §6-4, B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
+      "description": "루트 ADR-0353 의 경매 by-PNU 표를 판을 쌓는 표로: gold.parcel_court_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 진행 중인 물건이 실리므로, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -109,7 +109,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "매각결과의 현재 행: 필지마다 최근 매각기일 순 50 건까지(64 KiB 안), 총수와 함께(루트 ADR-0454)."
+      "description": "매각결과의 현재 행: 필지마다 최근 매각기일 순 50 건까지(64 KiB 안), 총수와 함께."
     },
     {
       "from": "silver-court-auction-item-photo",
@@ -129,7 +129,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "공통코드: 문서의 코드마다 사이트의 이름을 곁에(루트 ADR-0540 §5)."
+      "description": "공통코드: 문서의 코드마다 사이트의 이름을 곁에."
     },
     {
       "from": "silver-court-auction-case",
@@ -309,7 +309,7 @@
       "via": [
         "ADR-0575"
       ],
-      "description": "계획: 매각공고의 머리(장소·시각·담당계 전화)를 회차 상세에 싣는다(루트 ADR-0575 §6). 지금은 어느 빌드도 이 표를 읽지 않는다 — 옛 Spark Gold 도 공고 줄(sale_notice_item)만 읽었다. 싣거나 적재를 멈출지는 정리 원장의 한 줄이다(W136)."
+      "description": "계획: 매각공고의 머리(장소·시각·담당계 전화)를 회차 상세에 싣는다. 지금은 어느 빌드도 이 표를 읽지 않는다 — 옛 Spark Gold 도 공고 줄(sale_notice_item)만 읽었다. 싣거나 적재를 멈출지는 정리 원장의 한 줄이다(W136)."
     },
     {
       "from": "silver-court-auction-dividend-notice",
@@ -329,7 +329,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "서빙 필지판의 PNU: 물건이 그 PNU 에 있으면 그 PNU 에 싣는다(루트 ADR-0292)."
+      "description": "서빙 필지판의 PNU: 물건이 그 PNU 에 있으면 그 PNU 에 싣는다."
     },
     {
       "from": "silver-parcel-lineage",
@@ -339,7 +339,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "폐쇄된 PNU 의 물건을 현재 후속 필지와 병합된 필지로 옮긴다(lineage_carry_stage, 루트 ADR-0113 §6); 길이 없으면 세되 싣지 않는다."
+      "description": "폐쇄된 PNU 의 물건을 현재 후속 필지와 병합된 필지로 옮긴다(lineage_carry_stage); 길이 없으면 세되 싣지 않는다."
     },
     {
       "from": "silver-parcel-lineage-run",
@@ -349,7 +349,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임)."
+      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage)."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -359,7 +359,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "위치 PNU 의 코드를 현재 코드로, 서빙판이 옛 코드를 쥔 필지는 옛 형태로 찾는다(루트 ADR-0329 §3, ADR-0482 §1)."
+      "description": "위치 PNU 의 코드를 현재 코드로, 서빙판이 옛 코드를 쥔 필지는 옛 형태로 찾는다."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -379,7 +379,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "행마다 그 필지의 place_id(루트 ADR-0483)."
+      "description": "행마다 그 필지의 place_id."
     },
     {
       "from": "gold-parcel-court-auction",
@@ -432,7 +432,7 @@
         {
           "name": "web",
           "at": "products/gongzzang/apps/web/lib/api/court-auction.generated.ts",
-          "reason": "the 경매 panel, its items in progress and its 매각결과 (root ADR-0454): generated from this list and the subject's current revision (pnpm gen:schemas); each item's 물건상세 (root ADR-0540): 사건·매각물건명세서·기일내역·목록내역·제시외건물·감정평가요항표; the names the site gives their codes (기일결과 매각·유찰, 기일종류, 목록구분, 물건종류, 입찰구분, 감정요항표 항목; root ADR-0540 §5); the case's 관련사건·당사자·목록별 종국결과·현황조사서·감정평가 (root ADR-0540 §1); the 감정평가서 PDF (root ADR-0540 §1); the case's 문건·송달, never a name (root ADR-0575 §5); the newest 현황조사 round's 임대차관계, never a name (root ADR-0575 §6); the 매각공고's 정정·취소·변경 of the item (root ADR-0575 §6); the case's 배당요구종기공고 (root ADR-0575 §6)",
+          "reason": "the 경매 panel, its items in progress and its 매각결과: generated from this list and the subject's current revision (pnpm gen:schemas); each item's 물건상세: 사건·매각물건명세서·기일내역·목록내역·제시외건물·감정평가요항표; the names the site gives their codes (기일결과 매각·유찰, 기일종류, 목록구분, 물건종류, 입찰구분, 감정요항표 항목); the case's 관련사건·당사자·목록별 종국결과·현황조사서·감정평가; the 감정평가서 PDF; the case's 문건·송달, never a name; the newest 현황조사 round's 임대차관계, never a name; the 매각공고's 정정·취소·변경 of the item; the case's 배당요구종기공고",
           "reads": [
             {
               "path": "schema_version",

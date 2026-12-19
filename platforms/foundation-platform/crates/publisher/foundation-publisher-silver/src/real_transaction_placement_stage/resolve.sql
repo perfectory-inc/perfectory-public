@@ -1,4 +1,4 @@
--- Each deal's source PNU carried to the CURRENT parcel (root ADR-0288 §1, ADR-0482 §1): the rules of
+-- Each deal's source PNU carried to the CURRENT parcel: the rules of
 -- `place_identity_resolver.resolve(…, keep_candidate=True)` and `held_forms`.
 --
 -- `deals` (deals.sql), `crosswalk` (old_code → current_code, `place_identity_stage` reference.sql `place_remap`),

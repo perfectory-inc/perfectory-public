@@ -61,7 +61,7 @@ def fact_rows(contract: dict, sha: str, facts: list[Fact], at: str) -> list[dict
 
 
 def needs_vision(fact: Fact, methods: dict[int, str]) -> bool:
-    """An OCR'd value with no table total behind it (ADR-0477 §5: OCR numbers were 85 % right)."""
+    """An OCR'd value with no table total behind it (OCR numbers were 85 % right)."""
     return methods[fact.page_number] == "ocr" and fact.check != "table_total"
 
 

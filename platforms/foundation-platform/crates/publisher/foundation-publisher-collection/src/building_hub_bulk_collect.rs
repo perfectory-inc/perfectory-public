@@ -1,5 +1,5 @@
 //! The hub.go.kr bulk collection of one job, as the job's AWS lane runs it: two commands, whose
-//! files are the lane's Dagster partitions (root ADR-0623, 2026-12-03 W101e note; they replace the
+//! files are the lane's Dagster partitions (they replace the
 //! JobBus's lease and attempts).
 //!
 //! An endpoint of the catalog that names its `own_job` is collected by that job alone, beside the
@@ -40,7 +40,7 @@ use crate::building_hub_bulk_ingest::{
     BuildingHubBulkCollectionJobEvidence,
 };
 
-/// The settings of the HUB bulk lane's two commands (root ADR-0410 R1).
+/// The settings of the HUB bulk lane's two commands.
 ///
 /// The plan and the ingest read their own beside them.
 #[derive(clap::Args, Clone, Debug)]

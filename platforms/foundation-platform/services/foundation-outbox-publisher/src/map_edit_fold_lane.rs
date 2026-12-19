@@ -1,11 +1,11 @@
 //! `run-map-edit-fold`: the AWS lanes `map_edit_stale` (step `stale`) and `map_edit_ledger` (step `ledger`),
-//! each over both polygon units, one writer each of its table (root ADR-0112 §7·§9, ADR-0621, ADR-0618
-//! addendum 6). It was the host's `map-edit-fold.sh` up to its Spark job; the served edition is the unit's
-//! versions build (`run-gold-versions`), the tiles its tile lane.
+//! each over both polygon units, one writer each of its table. It was the host's `map-edit-fold.sh` up to
+//! its Spark job; the served edition is the unit's versions build (`run-gold-versions`), the tiles its tile
+//! lane.
 //!
 //! 1. Outcomes (`stale`): the edits of the unit's served versions table at its head, judged as that head was built
 //!    (the pins its commit records, [`map_edit_fold_stage::judge`]); an edit whose outcome changed since
-//!    `gold.map_edit_stale` last recorded it gets one row there (root ADR-0621 §5); while the lane's code
+//!    `gold.map_edit_stale` last recorded it gets one row there; while the lane's code
 //!    moved (`code_change::whole`), every edit does, its outcome judged by the new code. The newly stale ones
 //!    are the run's `newly_stale`, which the lane's check reports.
 //!
@@ -13,7 +13,7 @@
 //! 2. Edits (`ledger`): the store's unfolded edits in the unit's Silver CRS ([`map_edit_handoff_export::unfolded`]);
 //!    the ones `silver.map_edit_ledger` does not hold yet are pinned (the release each was saved over →
 //!    that release's served snapshot → the Silver snapshot it was built from → the target's checksum
-//!    there, root ADR-0621 §3) and appended once each, in one commit. An edit ledgered under the same
+//!    there) and appended once each, in one commit. An edit ledgered under the same
 //!    `change_seq` with other content is refused: the ledger is append-only.
 //!
 //! The served build follows the ledger (its input), the tile lane the served build; the tile release
@@ -79,7 +79,7 @@ fn unit(name: &str) -> anyhow::Result<Unit> {
             silver: industrial_complex_boundary_served_stage::SILVER.as_str(),
             load: industrial_complex_boundary_served_stage::load,
         },
-        // Parcels fold in their own tile lane's prefixes (root ADR-0133).
+        // Parcels fold in their own tile lane's prefixes.
         other => bail!("{other:?} is not a polygon unit the fold lane folds"),
     })
 }

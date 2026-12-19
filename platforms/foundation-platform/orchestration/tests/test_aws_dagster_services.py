@@ -7,8 +7,8 @@ webserver that died stopped the daemon with it, and every deploy, which stops th
 down too. Dagster 1.13 (deploying-dagster-as-a-service): a deployment may run several webservers and a single
 daemon.
 
-Every always-on service is named before it outgrows its task (root ADR-0574 §5, contract alarms.near_limit):
-on ai-server foundation-api sat at its memory cap for two weeks and was killed 69 times (root ADR-0573), and the
+Every always-on service is named before it outgrows its task (contract alarms.near_limit):
+on ai-server foundation-api sat at its memory cap for two weeks and was killed 69 times, and the
 daemon stood at 379 of its 384 MiB on 2026-11-19. On AWS the sizes are Fargate's smallest, and the daemon's
 CPU grows with every lane's sensors.
 

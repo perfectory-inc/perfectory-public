@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The cadastral parcel editions the source contract names (root ADR-0067, ADR-0148).
+"""The cadastral parcel editions the source contract names.
 
 `vworld-parcel-source-objects.json` lists, per provider edition (`YYYYMM`), the Bronze objects
 that hold it, when the provider extracted it, and where its converted handoffs live. Everything
@@ -46,7 +46,7 @@ def contract_path() -> Path:
 
 
 def load(path: Path | None = None, ledger: Path | None = None) -> dict[str, Any]:
-    """The contract with the host's promotions ledger laid over it (root ADR-0490 §5), checked.
+    """The contract with the host's promotions ledger laid over it, checked.
 
     `ledger` defaults to `host_ledger_path`: on the host and in its Spark containers the file the
     readiness judgement appends a granted promotion to; elsewhere (CI, a laptop) none, and the
@@ -60,7 +60,7 @@ def load(path: Path | None = None, ledger: Path | None = None) -> dict[str, Any]
     return contract
 
 
-# The host's promotions ledger (root ADR-0490 §5): one promotion per line, appended by
+# The host's promotions ledger: one promotion per line, appended by
 # `parcel_edition_readiness.py grant`, never rewritten. The variable names another file (the tests').
 LEDGER_ENV = "VWORLD_PARCEL_PROMOTIONS_LEDGER"
 
@@ -171,7 +171,7 @@ def validate(contract: Mapping[str, Any]) -> None:
         # Every 시도 a province object covers must have its 시군구 objects: a province without them is
         # a gap in the covering that loads. The reverse need not hold: the provider serves its
         # largest province files only through its download agent (RAON), which the scheduled
-        # collection does not drive, and the province covering is never loaded (root ADR-0148).
+        # collection does not drive, and the province covering is never loaded.
         if not covered["sigungu"] or not covered["sido"] <= covered["sigungu"]:
             raise EditionError(f"edition {name}: its sido objects cover {sorted(covered['sido'])} and its sigungu objects "
                                f"{sorted(covered['sigungu'])}; every province needs its districts")
@@ -192,7 +192,7 @@ def validate_promotions(contract: Mapping[str, Any]) -> None:
     if not 0 < float(gate.get("max_row_loss_fraction", 0)) < 1 or float(gate.get("max_report_age_hours", 0)) <= 0:
         raise EditionError("the source contract's readiness names max_row_loss_fraction (0..1) and max_report_age_hours")
     if float(gate.get("max_served_lag_days", 0)) <= 0 or not gate.get("max_served_lag_days_reason"):
-        raise EditionError("the source contract's readiness names max_served_lag_days and why (root ADR-0490 §7)")
+        raise EditionError("the source contract's readiness names max_served_lag_days and why")
     ledger = contract.get("promotions")
     if not isinstance(ledger, list) or not ledger:
         raise EditionError("the source contract holds no promotions ledger; served_edition is set only by a promotion")
@@ -209,7 +209,7 @@ def validate_promotions(contract: Mapping[str, Any]) -> None:
                 raise EditionError(f"promotion {index} ({name}) does not follow promotion {index - 1}: the ledger only grows")
         readiness = entry.get("readiness")
         if entry.get("rollback_of") is not None:
-            # A rollback (root ADR-0490 §7) returns to the edition served before the promotion whose first
+            # A rollback returns to the edition served before the promotion whose first
             # publish failed; it carries why, not a readiness, since that edition was served already.
             undone = previous or {}
             if (index == 0 or entry.get("rollback_of") != undone.get("promoted_at_utc")
@@ -219,7 +219,7 @@ def validate_promotions(contract: Mapping[str, Any]) -> None:
         elif readiness is None:
             if index != 0 or at[:10] >= READINESS_GATED_FROM:
                 raise EditionError(f"promotion {index} ({name}) carries no readiness; only the first, before "
-                                   f"{READINESS_GATED_FROM}, may (root ADR-0291 §4)")
+                                   f"{READINESS_GATED_FROM}, may")
         elif sorted((readiness.get("stages") or {})) != sorted(PROMOTION_STAGES) or not readiness.get("contract_sha256"):
             raise EditionError(f"promotion {index} ({name}) does not carry the readiness it passed")
         previous = entry
@@ -260,7 +260,7 @@ def add_reader_flag(parser: argparse.ArgumentParser) -> None:
 
 
 def served_reader_id(given: str | None, allow_other: bool, flag: str, contract: Mapping[str, Any] | None = None) -> str:
-    """The `source_snapshot_id` a parcel reader reads (ADR-0148 §1): the served edition's when none is
+    """The `source_snapshot_id` a parcel reader reads: the served edition's when none is
     given. A typed id that is not the served edition's is refused unless `allow_other`: a typo, the other
     spelling or last month's edition would otherwise build the map's tables from parcels the map does
     not serve."""
@@ -307,7 +307,7 @@ def edition_of_snapshot_id(contract: Mapping[str, Any], value: str) -> str:
 def snapshot_ids_through(contract: Mapping[str, Any], value: str) -> list[str]:
     """The snapshot ids of the edition `value` names and of every edition before it, oldest first: what
     a reader of an append-only table that registers editions in turn folds "as of" that edition
-    (`silver.parcel_registry`, root ADR-0490 §4a). Editions order as their YYYYMM names."""
+    (`silver.parcel_registry`). Editions order as their YYYYMM names."""
 
     name = edition_of_snapshot_id(contract, value)
     return [snapshot_id(contract, n) for n in names(contract) if n <= name]
@@ -316,8 +316,8 @@ def snapshot_ids_through(contract: Mapping[str, Any], value: str) -> list[str]:
 def included_since(contract: Mapping[str, Any]) -> dict[str, str]:
     """snapshot id -> the promotion (`promoted_at_utc`) since which the served edition's "as of" read
     (`snapshot_ids_through`) holds that edition, for every edition it holds now. A row registered
-    before then reaches the served edition's readers only then (root ADR-0490 §4a): the place-id
-    release counts it as new from that instant. A rollback (ADR-0490 §7) drops a newer edition out of
+    before then reaches the served edition's readers only then: the place-id
+    release counts it as new from that instant. A rollback drops a newer edition out of
     the read, and a later promotion includes it again from its own instant."""
 
     since: dict[str, str] = {}
@@ -334,7 +334,7 @@ def included_since(contract: Mapping[str, Any]) -> dict[str, str]:
 
 
 def candidate(contract: Mapping[str, Any], report: Mapping[str, Any] | None) -> str | None:
-    """The edition readiness names as the next to serve (root ADR-0490 §4): the newest edition newer than
+    """The edition readiness names as the next to serve: the newest edition newer than
     the served one whose source and Silver passed and whose rehearsal has not (`first_failing_stage`
     `rehearsal` in the readiness report). None without a report or such an edition."""
 
@@ -561,7 +561,7 @@ def propose(contract: Mapping[str, Any], name: str, measured: Sequence[Mapping[s
         "extracted_on": {"earliest": min(dates), "latest": max(dates)},
         "handoff_prefix": prefix,
         # The proposal is the measurement: the readiness check's source stage reads this date, and an
-        # entry without it never reached ready (202610, collected 2026-10-15, root ADR-0380).
+        # entry without it never reached ready (202610, collected 2026-10-15).
         "measured_at_utc": (measured_on or datetime.now(timezone.utc).date()).isoformat(),
         "how_measured": ("Each object's ZIP central directory was read by ranged request "
                          "(vworld_parcel_edition_members.py); the region code is the .shp member's, the "

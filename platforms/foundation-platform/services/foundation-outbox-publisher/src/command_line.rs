@@ -1,4 +1,4 @@
-//! The publisher's command line, parsed by clap (root ADR-0410 R1, W126).
+//! The publisher's command line, parsed by clap.
 //!
 //! Every command takes its settings from the environment, so a command line is one word, or none
 //! (`run`). `describe-requirements` and `describe-checks` take the commands they describe. A command
@@ -88,7 +88,7 @@ impl<T: Spelled> Subcommand for Table<T> {
     }
 }
 
-/// A HUB family lane's Silver export, `export-<lane>-silver-handoff` (root ADR-0551), by its lane id.
+/// A HUB family lane's Silver export, `export-<lane>-silver-handoff`, by its lane id.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HubFamilyExport(pub &'static str);
 
@@ -115,7 +115,7 @@ impl Spelled for KindVersions {
     }
 }
 
-/// The section pack commands (root ADR-0190). A contract that cannot be read names none, and the
+/// The section pack commands. A contract that cannot be read names none, and the
 /// pack commands' own runs report it.
 impl Spelled for PackCommand {
     fn table() -> Vec<(String, Self)> {

@@ -1,9 +1,9 @@
 """The audit chain's AWS parts are made dark and hold only what root ADR-0642 gives them (infra/aws audit.tf, the
 contract's audit block, .github/workflows/audit-events.yml).
 
-What failing this prevents (root ADR-0001): a witness key any role of the account could sign with (a forged witness of
+What failing this prevents: a witness key any role of the account could sign with (a forged witness of
 a rewritten chain), an import role that reads more of the audit bucket than GitHub's events, and a writer that writes
-where the importer does not read. The assets themselves come with the code PR (root ADR-0642, Consequences).
+where the importer does not read. The assets themselves come with the code PR (Consequences).
 """
 
 import fnmatch
@@ -58,7 +58,7 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
                          ["${aws_s3_bucket.audit.arn}/${local.contract.audit.github_prefix}*"])
 
     def test_both_runs_read_the_audit_writers_secret_and_not_the_runtime_roles(self):
-        # audit.append checks session_user; RDS's master cannot SET SESSION AUTHORIZATION (root ADR-0642 §4).
+        # audit.append checks session_user; RDS's master cannot SET SESSION AUTHORIZATION.
         for document in ("audit_import", "audit_digest"):
             policy = aws_stack.statements(f"data.aws_iam_policy_document.{document}")
             self.assertEqual(policy["ReadTheDatabaseRole"]["resources"],
@@ -70,7 +70,7 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
                       "PASSWORD :'audit_importer_password';", bootstrap)
 
     def test_the_writer_is_its_own_role_and_only_adds_events(self):
-        # Root ADR-0642's 2026-12-09 addendum: the GitHub events are written by perfectory-ci-audit, which only its own
+        # The GitHub events are written by perfectory-ci-audit, which only its own
         # environment on main assumes; create-only (If-None-Match), no delete, no lifecycle, no bucket setting.
         ci_stack = PLATFORM / "infra" / "aws-ci"
         writer = aws_stack.statements("data.aws_iam_policy_document.audit", ci_stack)
@@ -99,7 +99,7 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         # The provider finds a bucket by HeadBucket, which needs s3:ListBucket on it with no prefix; without it the
         # refresh read the bucket as gone and every apply after the first created it again (409, 2026-12-09).
         # Both roles read through AWS's ReadOnlyAccess (s3:List*), attached by the fixed layer, whose floor refuses no
-        # bucket listing (root ADR-0627 덧붙임 2026-12-09: infra/aws-ci-root reads.tf).
+        # bucket listing (infra/aws-ci-root reads.tf).
         root = PLATFORM / "infra" / "aws-ci-root"
         self.assertEqual(aws_stack.body("local.read_roles", root),
                          {"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}"})

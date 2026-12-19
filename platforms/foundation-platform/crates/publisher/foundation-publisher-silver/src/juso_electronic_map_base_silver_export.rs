@@ -1,5 +1,4 @@
-//! 주소정보 전자지도 base: one kind's layer of one 시도 zip to a Silver JSONL handoff (root ADR-0494
-//! §6).
+//! 주소정보 전자지도 base: one kind's layer of one 시도 zip to a Silver JSONL handoff.
 //!
 //! The base lands once per 시도 zip in Bronze (`jusogokr__electronic_map_base`); each zip holds the
 //! layers of every kind in one `<시도코드>/` folder. This export opens only the members of the one
@@ -10,7 +9,7 @@
 //! reprojected to EPSG:4326 by the shared reader and written as WKB hex. Every DBF column is kept
 //! under its provider name in lower case, beside the row's key (`base.keys`, else the kind's
 //! linkage key) and its legal-code column, kept as the layer gave it: a code change reaches it
-//! through the one place-id bridge (root ADR-0646). A key that repeats within the layer fails the export:
+//! through the one place-id bridge. A key that repeats within the layer fails the export:
 //! the replay of the daily changes is keyed by it.
 
 use std::{
@@ -215,7 +214,7 @@ impl ExportConfig {
         })
     }
 
-    /// The object this run opened (root ADR-0068: derived, never passed).
+    /// The object this run opened (derived, never passed).
     fn source_record_id(&self) -> String {
         match &self.input {
             InputSource::R2Object(key) => key.clone(),

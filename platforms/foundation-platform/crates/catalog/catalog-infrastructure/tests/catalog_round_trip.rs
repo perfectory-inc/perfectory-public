@@ -105,7 +105,7 @@ async fn rollback_path_official_code_conflict_leaves_no_partial_state() {
     uow.create_complex(&first).await.expect("first create");
 
     // 2) 같은 official_complex_code 로 두 번째 시도 — ComplexOfficialCodeConflict 로 실패해야 함.
-    //    id 는 코드에서 파생되므로(root ADR-0250) 같은 코드의 두 번째 산단은 같은 id 를 갖는다.
+    //    id 는 코드에서 파생되므로 같은 코드의 두 번째 산단은 같은 id 를 갖는다.
     let mut conflict = sample_complex();
     conflict
         .official_complex_code
@@ -326,7 +326,7 @@ async fn upsert_by_official_code_allows_multiple_complexes_in_same_bjdong() {
 }
 
 /// A complex whose source resolved no legal-dong code must survive a round trip as `None` rather
-/// than being rejected by the write path or read back as an invented value (root ADR-0040).
+/// than being rejected by the write path or read back as an invented value.
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
 async fn upsert_by_official_code_stores_a_complex_without_a_legal_dong_code() {

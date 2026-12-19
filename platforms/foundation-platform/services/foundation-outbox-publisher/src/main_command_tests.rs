@@ -268,8 +268,8 @@ fn load_data_go_kr_onbid_silver_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The collecting half of the industrial land sale notice lane (root ADR-0603); its Silver half is
-/// a contract entry of the file data part (root ADR-0654).
+/// The collecting half of the industrial land sale notice lane; its Silver half is
+/// a contract entry of the file data part.
 #[test]
 fn industrial_land_sale_notice_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -938,7 +938,7 @@ fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Resu
     Ok(())
 }
 
-/// The producer of `serving/parcels/by-pnu/v{generation}/{pnu}.json` (root ADR-0096). Without an
+/// The producer of `serving/parcels/by-pnu/v{generation}/{pnu}.json`. Without an
 /// explicit spelling the manifest publisher could point at a generation nobody had baked.
 #[test]
 fn export_parcel_by_pnu_serving_command_is_explicit() -> anyhow::Result<()> {
@@ -952,8 +952,8 @@ fn export_parcel_by_pnu_serving_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The probe's takeover step asks the publisher to compare a takeover's documents (root ADR-0564
-/// §6-5, 2026-12-10 addendum (a)).
+/// The probe's takeover step asks the publisher to compare a takeover's documents (2026-12-10
+/// addendum (a)).
 #[test]
 fn compare_takeover_documents_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -963,7 +963,7 @@ fn compare_takeover_documents_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The scheduled by-PNU bakes ask these before scanning anything (root ADR-0122).
+/// The scheduled by-PNU bakes ask these before scanning anything.
 #[test]
 fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -983,7 +983,7 @@ fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The operator's verified re-base of the parcel lane (root ADR-0146 §1).
+/// The operator's verified re-base of the parcel lane.
 #[test]
 fn verify_parcel_by_pnu_serving_rebase_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -996,7 +996,7 @@ fn verify_parcel_by_pnu_serving_rebase_command_is_explicit() -> anyhow::Result<(
     Ok(())
 }
 
-/// The pointer that pins the served generation (root ADR-0096); publishing it is a separate
+/// The pointer that pins the served generation; publishing it is a separate
 /// command so a half-run export cannot leave the gateway aimed at a partial bake.
 #[test]
 fn publish_parcel_by_pnu_serving_manifest_command_is_explicit() -> anyhow::Result<()> {
@@ -1063,7 +1063,7 @@ fn industrial_complex_address_source_commands_are_explicit() -> anyhow::Result<(
     Ok(())
 }
 
-/// The 법정동 code change source collector (root ADR-0143): one subcommand, two stages by env.
+/// The 법정동 code change source collector: one subcommand, two stages by env.
 #[test]
 fn code_go_kr_legal_dong_collect_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -1076,7 +1076,7 @@ fn code_go_kr_legal_dong_collect_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The Onbid public-auction collector (root ADR-0280): one subcommand, every due API in one run.
+/// The Onbid public-auction collector: one subcommand, every due API in one run.
 #[test]
 fn data_go_kr_onbid_collect_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -1098,7 +1098,7 @@ fn rt_molit_real_transaction_collect_command_is_explicit() -> anyhow::Result<()>
     Ok(())
 }
 
-/// The data.go.kr file-data collector (root ADR-0280, ADR-0401).
+/// The data.go.kr file-data collector.
 #[test]
 fn data_go_kr_file_data_collect_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -1111,7 +1111,7 @@ fn data_go_kr_file_data_collect_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The 주소정보 전자지도 daily-change collector (root ADR-0475).
+/// The 주소정보 전자지도 daily-change collector.
 #[test]
 fn juso_electronic_map_collect_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -1121,7 +1121,7 @@ fn juso_electronic_map_collect_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The Silver load plan: what a table still owes from its Bronze sources, read from R2 (ADR-0280).
+/// The Silver load plan: what a table still owes from its Bronze sources, read from R2.
 #[test]
 fn plan_silver_load_objects_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -1131,7 +1131,7 @@ fn plan_silver_load_objects_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The media store against its Silver indexes, the lane media_reconcile (root ADR-0387).
+/// The media store against its Silver indexes, the lane media_reconcile.
 #[test]
 fn reconcile_media_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -1141,7 +1141,7 @@ fn reconcile_media_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The court auction list collector (root ADR-0280, ADR-0281).
+/// The court auction list collector.
 #[test]
 fn courtauction_go_kr_collect_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -1158,7 +1158,7 @@ fn courtauction_go_kr_collect_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The producer of `serving/buildings/by-pnu/v{generation}/{pnu}.json` (root ADR-0100). Without an
+/// The producer of `serving/buildings/by-pnu/v{generation}/{pnu}.json`. Without an
 /// explicit spelling the manifest publisher could point at a generation nobody had baked.
 #[test]
 fn export_building_by_pnu_serving_command_is_explicit() -> anyhow::Result<()> {
@@ -1172,7 +1172,7 @@ fn export_building_by_pnu_serving_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The pointer that pins the served generation (root ADR-0100); publishing it is a separate
+/// The pointer that pins the served generation; publishing it is a separate
 /// command so a half-run export cannot leave the gateway aimed at a partial bake.
 #[test]
 fn publish_building_by_pnu_serving_manifest_command_is_explicit() -> anyhow::Result<()> {
@@ -1202,7 +1202,7 @@ fn every_silver_refresh_lane_exports_through_a_publisher_command() -> anyhow::Re
 
 #[test]
 fn the_retired_catalog_loaders_are_not_commands() {
-    // ADR-0194 §4: nothing writes catalog.parcel, catalog.building or catalog.building_unit.
+    // Nothing writes catalog.parcel, catalog.building or catalog.building_unit.
     for retired in [
         "load-parcel-catalog-projection",
         "load-building-catalog-projection",
@@ -1213,7 +1213,7 @@ fn the_retired_catalog_loaders_are_not_commands() {
     }
 }
 
-/// No ladder is made any more (root ADR-0634): the backlog command is gone.
+/// No ladder is made any more: the backlog command is gone.
 #[test]
 fn the_ladder_backlog_is_not_a_command() {
     assert!(parse_command(["publisher", "media-ladder-backlog"]).is_err());

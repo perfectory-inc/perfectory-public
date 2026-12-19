@@ -1,4 +1,4 @@
-"""The console's run-now requests on AWS (root ADR-0282 2026-12-11 addendum, W130d), in this code location.
+"""The console's run-now requests on AWS, in this code location.
 
 foundation-api records an operator's run_now in the append-only ledger catalog.operator_action, under a staff identity
 with a reason and a ten-minute expiry; on AWS that row is the request (it writes no file: there is no switch directory).

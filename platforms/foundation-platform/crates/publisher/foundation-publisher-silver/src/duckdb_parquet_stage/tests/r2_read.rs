@@ -1,4 +1,4 @@
-//! A stage's reads of R2 retry with the engine contract's numbers (root ADR-0102), through
+//! A stage's reads of R2 retry with the engine contract's numbers, through
 //! httpfs's own settings: the contract is the one place they are written.
 
 use super::super::r2_read_settings;

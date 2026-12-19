@@ -1,4 +1,4 @@
-//! Bake, gate and upload one archive: what a lakehouse bake and a unit's birth (root ADR-0374)
+//! Bake, gate and upload one archive: what a lakehouse bake and a unit's birth
 //! share once the handoff is prepared.
 
 use super::*;
@@ -8,7 +8,7 @@ use foundation_outbox::object_storage::{
 };
 
 /// What the bake produced before anything is written: the archive, the maxzoom id gate (the SHA-256
-/// of its id hashes and the sub-pixel ids it allowed to be missing, ADR-0262), and — when the active release came from another oven — the first-release equivalence
+/// of its id hashes and the sub-pixel ids it allowed to be missing), and — when the active release came from another oven — the first-release equivalence
 /// outcome with the file its whole evidence was written to.
 pub(super) struct Gated {
     pub(super) archive: PathBuf,
@@ -56,8 +56,8 @@ pub(super) async fn bake_and_gate(
     .await
 }
 
-/// How the gate names the served ids the maxzoom tiles miss (ADR-0262): from the handoff's rows, or
-/// from what each prefix's own gate found (root ADR-0618 §2).
+/// How the gate names the served ids the maxzoom tiles miss: from the handoff's rows, or
+/// from what each prefix's own gate found.
 pub(super) type Classify = Box<dyn FnOnce(&[u128]) -> anyhow::Result<Missing> + Send>;
 
 /// Every gate over an archive already built: the tile byte budget, the maxzoom id gate and — when
@@ -137,7 +137,7 @@ pub(super) async fn gate_built(
     })
 }
 
-/// ADR-0253: bakes and gates the snapshot like a bake, then stops — no build row, no upload, no
+/// Bakes and gates the snapshot like a bake, then stops — no build row, no upload, no
 /// promotion, no fold — and prints what a person needs before the contract serves the edition.
 pub(super) async fn rehearse(
     config: &Config,
@@ -205,7 +205,7 @@ pub(super) fn ensure_comparable(
 }
 
 /// What one upload is: its preallocated identities, the evidence kind and the build it belongs to
-/// (none for a unit's birth, root ADR-0374), and what its archive is gated against.
+/// (none for a unit's birth), and what its archive is gated against.
 pub(super) struct Upload<'a> {
     pub(super) label: String,
     pub(super) release_id: VectorTileReleaseId,
@@ -395,8 +395,8 @@ where
             .map_err(anyhow::Error::msg)?,
             idempotency_key: config.build_idempotency_key.clone(),
             operator_staff_id: config.operator_staff_id,
-            // ADR-0133 §5: the parcels bake binds the Silver snapshot it read. The matching
-            // verdict that once had to pass first is shelved (root ADR-0645 §8).
+            // The parcels bake binds the Silver snapshot it read. The matching
+            // verdict that once had to pass first is shelved.
             silver_source: summary.bound_silver_snapshot().map(|snapshot| {
                 catalog_application::ports::LakehouseBakeSilverSource {
                     source_snapshot_id: snapshot.to_owned(),

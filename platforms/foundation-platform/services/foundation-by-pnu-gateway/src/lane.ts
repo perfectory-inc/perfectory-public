@@ -1,9 +1,9 @@
 import connectionContract from "../../../config/r2-connections.contract.json";
 
-/// The by-PNU lane this build serves, fixed when the Worker is bundled (root ADR-0160): Wrangler's
+/// The by-PNU lane this build serves, fixed when the Worker is bundled: Wrangler's
 /// `define` in `wrangler.<lane>.jsonc`, vitest's in `vitest.config.ts`. One source serves every
 /// lane; the Workers differ only in the contract block they read: the parcel and building blocks,
-/// or a pack-only lane of the contract's `by_pnu_lanes` written whole (root ADR-0190).
+/// or a pack-only lane of the contract's `by_pnu_lanes` written whole.
 declare const __FOUNDATION_BY_PNU_LANE__: string;
 
 export const LANE = __FOUNDATION_BY_PNU_LANE__;
@@ -21,7 +21,7 @@ function laneBlock(lane: string): Gateway {
   if (typeof block !== "object" || block === null || "host" in block) {
     throw new Error(`the contract names no by-PNU lane ${lane} with a Worker of its own`);
   }
-  // This Worker has no object path (root ADR-0274): a lane that is not pack-only cannot be built.
+  // This Worker has no object path: a lane that is not pack-only cannot be built.
   if (!("pack_only" in block) || block.pack_only !== true) {
     throw new Error(`the contract's by-PNU lane ${lane} is not pack_only; this Worker serves section packs only`);
   }
@@ -32,8 +32,8 @@ function laneBlock(lane: string): Gateway {
 /// the same for every lane it serves (bindings, CORS, caching, version header).
 export const policy = laneBlock(LANE);
 /// The pack format this Worker reads: format 1, keyed by the 19-digit PNU, and format 2 for a lane
-/// whose key has a suffix (root ADR-0204). The contract's `by_pnu_section_packs` already states the
-/// place-keyed format the bake writes (root ADR-0646 §6.3, PR 6). This Worker moves to it in January,
+/// whose key has a suffix. The contract's `by_pnu_section_packs` already states the
+/// place-keyed format the bake writes (PR 6). This Worker moves to it in January,
 /// after the nationwide bake has published that format everywhere: publish first, then the Worker.
 /// Until then the served packs are format 1, and this is the one place that says so (cleanup ledger).
 export const packPolicy = {
@@ -42,11 +42,11 @@ export const packPolicy = {
   wide_key_format_version: 2,
   max_key_bytes: 64,
 };
-/// The contract's index sections (the parcel lane's `places`, root ADR-0646 §6.2) come with the
+/// The contract's index sections (the parcel lane's `places`) come with the
 /// January Worker; the format 1 packs served until then hold documents only.
 const indexSections: readonly string[] =
   (policy.section_packs as { index_sections?: readonly string[] }).index_sections ?? [];
-/// The lane's section packs (root ADR-0147, ADR-0151).
+/// The lane's section packs.
 export const lanePacks = {
   ...policy.section_packs,
   sections: policy.section_packs.sections.filter((section) => !indexSections.includes(section)),
@@ -55,7 +55,7 @@ export const lanePacks = {
 export const cacheOrigin = `https://${policy.worker_name}.invalid`;
 
 /// What differs between the lanes one Worker serves: its own, and every `by_pnu_lanes` entry that
-/// names this Worker's block as its `host` (root ADR-0193 §4).
+/// names this Worker's block as its `host`.
 export interface ServedLane {
   name: string;
   /// The manifest's `unit`, as the publisher writes it (`ByPnuLane::unit`).
@@ -64,13 +64,13 @@ export interface ServedLane {
   capabilities: string;
   acceptedQueries: readonly string[];
   manifestObject: string;
-  /// Where the publisher keeps every manifest it replaced (a preview reads one state, root ADR-0274 §5).
+  /// Where the publisher keeps every manifest it replaced (a preview reads one state).
   manifestHistoryDir: string;
   packRoot: string;
   /// Prefixed to every served-state fingerprint, so two lanes' edge copies never share a key. The
   /// Worker's own lane keeps the bare fingerprint (and the edge copies it already has).
   cacheScope: string;
-  /// A lane keyed narrower than a PNU (root ADR-0204, contract `document_key_suffix`): what follows
+  /// A lane keyed narrower than a PNU (contract `document_key_suffix`): what follows
   /// the PNU in its key, requested as `<prefix><pnu>/<suffix>`. `null` for a lane keyed by PNU.
   keySuffix: RegExp | null;
 }
@@ -92,7 +92,7 @@ function withKind(path: string, segment: string, kind: string): string {
   return parts.join("/");
 }
 
-/// The paths of a lane derived from `host` (root ADR-0193 §4; the publisher's `resolve_lane_entry`).
+/// The paths of a lane derived from `host` (the publisher's `resolve_lane_entry`).
 export function resolveLane(name: string, host: Gateway, kind: string, keySuffix: RegExp | null = null): ServedLane {
   return {
     name,

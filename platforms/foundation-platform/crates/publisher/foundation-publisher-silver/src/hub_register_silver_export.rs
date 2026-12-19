@@ -1,4 +1,4 @@
-//! Shared bounded HUB register handoff engine (root ADR-0092/0094).
+//! Shared bounded HUB register handoff engine.
 
 #[cfg(test)]
 mod annex_parking_tests;
@@ -160,7 +160,7 @@ struct Report {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     extra_pnu_ok: BTreeMap<String, u64>,
     parts: Vec<Part>,
-    /// Where the 시군구 crosswalk came from (root ADR-0143 §5); empty for a crosswalk built in code.
+    /// Where the 시군구 crosswalk came from; empty for a crosswalk built in code.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     sigungu_crosswalk: BTreeMap<String, String>,
 }
@@ -225,8 +225,8 @@ const fn is_zero(value: &u64) -> bool {
 /// Exports one national ZIP of the layout's source with bounded input/output memory.
 ///
 /// Which ZIP is the caller's: `{env}_INPUT_OBJECT_KEY` with the size the Bronze ledger records
-/// for it in `{env}_INPUT_OBJECT_BYTES`. The Silver refresh passes the newest complete release
-/// (root ADR-0169); a manual run passes the ledger row it means.
+/// for it in `{env}_INPUT_OBJECT_BYTES`. The Silver refresh passes the newest complete
+/// release; a manual run passes the ledger row it means.
 ///
 /// # Errors
 /// Fails on invalid configuration, changed source layout/integrity or publication errors.
@@ -629,7 +629,7 @@ fn mapping_select(
             )
         };
         // standard_pnu_from_hub_register_codes_via: a placeholder, a part that is not its digits,
-        // or a 대지구분 other than 대지 (0) and 산 (1) composes none (ADR 0023, ADR-0142).
+        // or a 대지구분 other than 대지 (0) and 산 (1) composes none.
         Ok(format!(
             "CASE WHEN regexp_full_match({sigungu}, '[0-9]{{5}}') \
              AND regexp_full_match({bjdong}, '[0-9]{{5}}') \
@@ -640,7 +640,7 @@ fn mapping_select(
              || lpad({bon}, 4, '0') || lpad({bu}, 4, '0') END"
         ))
     };
-    // A linked layout composes no PNU (root ADR-0404).
+    // A linked layout composes no PNU.
     if layout.parcel_link.is_none() {
         columns.push(format!("{} AS pnu", compose(PRIMARY_PNU)?));
     }

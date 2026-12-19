@@ -140,7 +140,7 @@ describe("real transaction edge", () => {
     expect(isInferred(null)).toBe(false);
   });
 
-  it("carries a scored deal's tier, accuracy and bundle as the API serves them (root ADR-0662)", async () => {
+  it("carries a scored deal's tier, accuracy and bundle as the API serves them", async () => {
     const neighbour = "9999900000100050001";
     const scored = document();
     scored.real_transaction.transactions = [
@@ -168,7 +168,7 @@ describe("real transaction edge", () => {
     expect(lotOfPnu("9999900000203000000")).toBe("산 300");
   });
 
-  it("groups the categories not held whole by the month each is held from (root ADR-0479)", async () => {
+  it("groups the categories not held whole by the month each is held from", async () => {
     const coverage = [
       { dataset_slug: "real_transaction_apartment_trade", from_month: "2097-11" },
       { dataset_slug: "real_transaction_apartment_rent", from_month: null },

@@ -1,7 +1,7 @@
-# The production shape ledger's bucket as code (root ADR-0476): the R2 bucket the host's shape ledger
+# The production shape ledger's bucket as code: the R2 bucket the host's shape ledger
 # check publishes production's table shapes to, the lock rules that make its objects and heads'
 # history append-only, and the custom domain CI reads it through anonymously. GitHub Actions applies
-# it (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py, root ADR-0637) with the
+# it (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py) with the
 # edge apply token; nobody clicks through the dashboard. The bucket name and the public origin are read
 # from the R2 connection contract (generated from platform/definitions/platform.definition.json).
 
@@ -25,11 +25,10 @@ terraform {
     skip_metadata_api_check     = true
     skip_s3_checksum            = true
   }
-  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state, root
-  # ADR-0637): the role perfectory-ci-cloudflare and the SSO admin read it, and no passphrase exists. The
-  # host's apply rewrote the state with the key once (W123 P4a, the passphrase as the fallback); the
-  # fallback is gone since. The key provider and method names are kept: a renamed one cannot read what
-  # it wrote.
+  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state): the
+  # role perfectory-ci-cloudflare and the SSO admin read it, and no passphrase exists. The host's apply
+  # rewrote the state with the key once (W123 P4a, the passphrase as the fallback); the fallback is gone
+  # since. The key provider and method names are kept: a renamed one cannot read what it wrote.
   encryption {
     # Each data key is bound to this stack (KMS encryption context, shown in CloudTrail): a state of another edge
     # stack under the same key does not decrypt here. The method edge (the old name, no context) reads a state
@@ -81,7 +80,7 @@ variable "state_kms_region" {
 }
 
 locals {
-  # Of that generated, often changing contract only these two are the ledger's input (root ADR-0476).
+  # Of that generated, often changing contract only these two are the ledger's input.
   ledger          = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.shape_ledger.expected_values
   bucket          = local.ledger.FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_BUCKET
   public_base_url = local.ledger.FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_PUBLIC_BASE_URL
@@ -105,7 +104,7 @@ resource "cloudflare_r2_bucket" "ledger" {
   location = "apac"
 }
 
-# Append-only (root ADR-0476 §2): a shape object and a head's history entry can be neither replaced
+# Append-only: a shape object and a head's history entry can be neither replaced
 # nor deleted, by anyone, ever. The heads shape-ledger/latest.json and parcel-editions/latest.json are
 # the keys outside the rules.
 resource "cloudflare_r2_bucket_lock" "ledger" {
@@ -124,7 +123,7 @@ resource "cloudflare_r2_bucket_lock" "ledger" {
       enabled   = true
       condition = { type = "Indefinite" }
     },
-    # Root ADR-0490 §5: the copies of the host promotions ledger CI reads, and their heads' history.
+    # The copies of the host promotions ledger CI reads, and their heads' history.
     {
       id        = "promotions ledgers are kept forever"
       prefix    = "parcel-editions/objects/"

@@ -1,4 +1,4 @@
-//! The AWS sources of the audit chain (root ADR-0642 §2), handed over as one file.
+//! The AWS sources of the audit chain, handed over as one file.
 //!
 //! The AWS import asset reads CloudTrail's record of changes (source `aws`) and the merged pull
 //! requests and deploys the audit-events workflow wrote (`github`, `deploy`), and writes them as one
@@ -38,7 +38,7 @@ pub(crate) struct FileEvent {
     applied_via_ref: String,
     result: String,
     error: Option<String>,
-    /// The pull request the event belongs to: its change id is that PR's (ADR-0569 §2).
+    /// The pull request the event belongs to: its change id is that PR's.
     pull_request: Option<u64>,
 }
 

@@ -1,9 +1,9 @@
-//! What a prefix keeps on R2 beside its archive, and under which names (root ADR-0618 §3): the cache's
+//! What a prefix keeps on R2 beside its archive, and under which names: the cache's
 //! keys, the id file and the gate the merge reads, and the served summary of the prefix's rows at its
 //! snapshot. This file and the handoff's (`foundation-outbox-publisher` `served_handoff.rs`) are the
 //! tile lanes' prefix shape: their digest is the prefixes' Dagster code version
 //! (`tile_lane.PARTITION_SHAPE`), so a release that changes either re-materializes every prefix, and
-//! none is left under a name or a summary the merge no longer reads (root ADR-0618 addendum 9).
+//! none is left under a name or a summary the merge no longer reads.
 
 use super::*;
 
@@ -12,13 +12,13 @@ pub(super) const IDS: &str = ".ids";
 /// The suffix of a prefix's own gate beside its archive.
 pub(super) const GATE: &str = ".gate.json";
 
-/// The R2 root of a unit's cached prefix archives and merged archives (root ADR-0618 §3). Never
+/// The R2 root of a unit's cached prefix archives and merged archives. Never
 /// served: the Worker reads only release keys.
 pub(super) const CACHE_ROOT: &str = "tiles";
 
 /// Where the served summary of `partition`'s rows at its snapshot is kept: beside the archive, one
 /// per snapshot, as the same rows (one archive) may be served by many. The name is the one handoff
-/// shape's (root ADR-0618 addendum 8): a summary kept under another name is never read.
+/// shape's: a summary kept under another name is never read.
 pub(super) fn summary_key(partition: &Partition) -> anyhow::Result<String> {
     ensure!(
         !partition.snapshot.is_empty()
@@ -42,7 +42,7 @@ pub(super) struct PartitionGate {
     pub(super) columns: Vec<String>,
     /// The bake recipe (`bake_inputs`) the archive was baked under.
     pub(super) recipe_inputs: String,
-    /// The served ids the maxzoom tiles may miss: sub-pixel at `render_max_zoom` (ADR-0262).
+    /// The served ids the maxzoom tiles may miss: sub-pixel at `render_max_zoom`.
     pub(super) subpixel: Vec<String>,
 }
 
@@ -62,7 +62,7 @@ pub(super) fn sibling(key: &str, suffix: &str) -> String {
 }
 
 /// The cached archive of `prefix`: named after the SHA-256 of its served CSV and the recipe, so a
-/// prefix whose rows and recipe did not move names the archive already there (root ADR-0618 §3).
+/// prefix whose rows and recipe did not move names the archive already there.
 pub(super) fn partition_key(
     unit: &str,
     prefix: &str,

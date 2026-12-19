@@ -1,8 +1,8 @@
 """The weight fetcher keeps weights off the HDD and keeps only verified bytes; the evaluation scores
-citations and values as written (root ADR-0478).
+citations and values as written.
 
 What real incident does failing prevent? 2026-09-19 a 23 GB model was pulled to /data, the HDD
-(/data/ollama-models, ITP-ADR-0006), where every load reads at HDD speed; and gemma2:9b put a 2019
+(/data/ollama-models), where every load reads at HDD speed; and gemma2:9b put a 2019
 date in place of the changed one, which only a check against the document shows.
 """
 

@@ -1,5 +1,5 @@
 //! `export-gold-versions-change-set`: the change set a by-PNU bake reflects between two snapshots of
-//! a table of appended row versions (root ADR-0564 §5).
+//! a table of appended row versions.
 //!
 //! The keys that changed between the reflected snapshot and the new one are the keys of the rows
 //! whose `version_seq` is above the reflected snapshot's and at most the new one's; each key's
@@ -12,7 +12,7 @@
 //! (the reflected snapshot is not in `main`'s lineage any more), `not_a_delta` (more than the
 //! contract's `max_delta_fraction` changed and nothing moved that explains it) or `explained_full`
 //! (one rule, SSOT item 22: the code version, the bake's document schema revision or the input
-//! snapshots the two commits record moved; root ADR-0346 addendum 2026-12-16). The bake maps the
+//! snapshots the two commits record moved). The bake maps the
 //! verdict to the delta job's exit codes.
 
 use std::{
@@ -129,7 +129,7 @@ pub(crate) fn inputs_moved(
     (!moved.is_empty()).then(|| format!("the inputs moved: {}", moved.join(", ")))
 }
 
-/// The one rule over the bound (SSOT item 22, root ADR-0346 addendum 2026-12-16): a Gold's rows follow from its
+/// The one rule over the bound (SSOT item 22): a Gold's rows follow from its
 /// code version, the bake's document schema revision and its input snapshots, so a change set over the bound is
 /// explained exactly when one of the three moved; all three the same and the rows changed is drift.
 const RULE: [&str; 3] = ["code_version", "document_schema", "input_snapshots"];
@@ -154,7 +154,7 @@ pub(crate) fn verdict(
     }
 }
 
-/// The SQL of a row's document key (root ADR-0204): its PNU, or its PNU followed by the column the
+/// The SQL of a row's document key: its PNU, or its PNU followed by the column the
 /// lane that bakes `table` suffixes its keys with (the unit price lane's building id). The table's
 /// row key must be exactly that: a key the documents do not carry could not be patched.
 ///
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn a_document_key_is_the_pnu_and_the_lane_s_key_suffix() -> anyhow::Result<()> {
-        // The unit price lane's documents are keyed by PNU and building id (root ADR-0204): its change
+        // The unit price lane's documents are keyed by PNU and building id: its change
         // set names those keys, as the Spark delta job did (by_pnu_panel_delta KEY_SUFFIX_COLUMNS).
         assert_eq!(document_key("gold.parcel_profile", &["pnu"])?, "pnu");
         assert_eq!(

@@ -1,10 +1,10 @@
-//! A versioned table's current table, `<table>__current` (root ADR-0656, SSOT item 2).
+//! A versioned table's current table, `<table>__current` (SSOT item 2).
 //!
 //! A [`LakehouseRowVersions::LatestPerKey`](super::LakehouseRowVersions::LatestPerKey) table keeps
 //! every version of a key, and the contract's rule picks the current ones. Its current table holds
 //! the rows the rule picks, kept by the commit that appends the versions for the keys it touched,
 //! so a reader reads them and never ranks the history again. It is the parent's companion
-//! (`__current`, root ADR-0626 rule 7): the same columns and layout, made by the reconciler from
+//! (`__current`): the same columns and layout, made by the reconciler from
 //! this contract, written by the parent's lane.
 
 use super::{
@@ -17,13 +17,13 @@ pub const CURRENT_TABLE_SUFFIX: &str = "__current";
 
 /// The property of a current table that names the snapshot of its parent its rows stand at.
 ///
-/// Root ADR-0656: the commit that follows the parent sets it, and a reader pins the current table
+/// The commit that follows the parent sets it, and a reader pins the current table
 /// only where it stands at the snapshot the reader pins the parent to.
 pub const CURRENT_OF_PROPERTY: &str = "foundation.current-of-snapshot";
 
 /// The property of a current table that names its own snapshot the follow left.
 ///
-/// Root ADR-0656: set with [`CURRENT_OF_PROPERTY`] in one commit: a reader pins exactly that snapshot, so a
+/// Set with [`CURRENT_OF_PROPERTY`] in one commit: a reader pins exactly that snapshot, so a
 /// follow that has written its rows and not yet marked them is never read as the older parent's.
 pub const CURRENT_SNAPSHOT_PROPERTY: &str = "foundation.current-snapshot";
 

@@ -1,9 +1,9 @@
-# The AWS Dagster image (root ADR-0616 §1, §2-2): the webserver and the daemon of the always-on service
+# The AWS Dagster image: the webserver and the daemon of the always-on service
 # (infra/aws/dagster.tf). It holds Dagster and its AWS libraries, the instance (aws/dagster.yaml) and the
 # workspace (aws/workspace.yaml) and no location's code: each code location is a gRPC code server of its own
 # image (Dockerfile.aws, infra/aws/code-servers.tf). The release workflow tags it by a hash of exactly these
 # inputs and builds it only when that tag is not there yet (scripts/deploy/aws-images-build.py), so its digest
-# and the service stay put across code releases. linux/arm64 only: only AWS runs it (root ADR-0620).
+# and the service stay put across code releases. linux/arm64 only: only AWS runs it.
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

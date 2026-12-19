@@ -42,8 +42,8 @@ struct UnitAreaExportConfig {
     max_rows: Option<usize>,
     output_format: OutputFormat,
     chunk_rows: Option<usize>,
-    /// `r2-parts`: the lane's handoff prefix, where the parts and their manifest go (root
-    /// ADR-0391 addendum); `chunk_rows` is then the rows of one part.
+    /// `r2-parts`: the lane's handoff prefix, where the parts and their manifest go;
+    /// `chunk_rows` is then the rows of one part.
     output_object_prefix: Option<String>,
 }
 
@@ -61,7 +61,7 @@ struct UnitAreaExportReport {
 enum OutputFormat {
     Jsonl,
     Parquet,
-    /// Parquet parts under an R2 manifest, loaded part by part (root ADR-0391 addendum).
+    /// Parquet parts under an R2 manifest, loaded part by part.
     R2Parts,
 }
 
@@ -111,7 +111,7 @@ fn export_handoff_via(
     open: OpenSink<'_>,
 ) -> anyhow::Result<UnitAreaExportReport> {
     let object_path = locate_source_object(config)?;
-    // The rows are valid from the first of the provider month (root ADR-0128); the file must be
+    // The rows are valid from the first of the provider month; the file must be
     // one that month exported (`hub_provider_release`).
     crate::hub_provider_release::ProviderRelease::of_paths_in(
         crate::hub_provider_release::ProviderMonth::from_valid_from(config.valid_from_utc)?,
@@ -146,7 +146,7 @@ fn export_handoff_via(
     let mut reason_counts = BTreeMap::<String, u64>::new();
     let mut area_kind_counts = BTreeMap::<String, u64>::new();
 
-    // Pass 1 ranks every row's natural key over the whole release (root ADR-0331): a unit's rows
+    // Pass 1 ranks every row's natural key over the whole release: a unit's rows
     // are not always adjacent (718,460 of 19,855,147 registers in the 2026-10 file), so a row's
     // occurrence among the rows sharing its identity needs the whole file. 20 bytes a row.
     let mut ranks = Vec::new();
@@ -538,7 +538,7 @@ impl SilverRowWriter<'_> {
             return writer.write_rows(rows);
         }
         for row in rows {
-            // A release written whole is one part, named by its run (root ADR-0391 addendum).
+            // A release written whole is one part, named by its run.
             let line =
                 building_register_unit_area_silver_part_row_to_jsonl(row, &row.source_snapshot_id)
                     .context("failed to serialize building-register unit-area Silver row")?;
@@ -806,7 +806,7 @@ mod tests {
         );
         assert!(!config.output_path.exists());
 
-        // The export day posing as validity is refused (root ADR-0128).
+        // The export day posing as validity is refused.
         config.valid_from_utc = DateTime::parse_from_rfc3339("2099-12-31T00:00:00Z")?.to_utc();
         let error = export_handoff(&config).expect_err("mid-month validity must fail");
         assert!(
@@ -818,7 +818,7 @@ mod tests {
         Ok(())
     }
 
-    /// Root ADR-0391 addendum: the release goes out as Parquet parts under a manifest the hub
+    /// The release goes out as Parquet parts under a manifest the hub
     /// part lanes load and resume, every row naming its part, the last part the only short one.
     #[test]
     fn exports_parts_under_a_manifest_the_part_lanes_load() -> anyhow::Result<()> {
@@ -1014,7 +1014,7 @@ mod tests {
         let first_batch = read_first_parquet_batch(&output_dir.join("part-000001.parquet"))?;
         assert_eq!(first_batch.num_rows(), 2);
         assert_eq!(first_batch.schema().field(0).name(), "area_row_id");
-        // 표준 PNU (허브 대지구분 0 → 표준 1) + 내부 조인 키는 허브 조립 유지 (ADR 0023).
+        // 표준 PNU (허브 대지구분 0 → 표준 1) + 내부 조인 키는 허브 조립 유지.
         assert_eq!(string_value(&first_batch, "pnu", 0)?, "9999900301101710000");
         assert_eq!(
             string_value(&first_batch, "register_parcel_key", 0)?,

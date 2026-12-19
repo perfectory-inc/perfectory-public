@@ -28,7 +28,7 @@ LANE_COMMANDS = {
     "collect-data-go-kr-rtms": {f"{SERVICE}/data_go_kr_rtms_collect.rs": {"connect"}},
     "collect-industrial-land-sale-notices": {f"{SERVICE}/industrial_land_sale_notice_collect.rs": {"connect"}},
     "collect-industrial-complex-notice-attachments": {f"{SERVICE}/industrial_complex_notice_collect.rs": {"connect"}},
-    # Its children open the steward database one step at a time (root ADR-0635).
+    # Its children open the steward database one step at a time.
     "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
                                 f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},
     # The edition's file ingest (a child process) writes config.max_in_flight files at a time.
@@ -58,9 +58,9 @@ LANE_COMMANDS = {
     "collect-vworld-raon-archives": {f"{SERVICE}/vworld_dataset_sweep_collect.rs": {"connect", "connect_concurrent"},
                                      f"{COLLECTION}/vworld_dataset_file_ingest/sweep_plan.rs": {"connect"},
                                      f"{COLLECTION}/provider_acquisition_import.rs": {"connect"}},
-    # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane, root ADR-0635 §2).
+    # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane).
     "run-silver-refresh": {f"{SILVER}/remote_lakehouse_job/silver_refresh.rs": {"connect"}},
-    # The root switch's loads (root ADR-0635 §2): each plans its owed objects from the Bronze ledger once a pass
+    # The root switch's loads: each plans its owed objects from the Bronze ledger once a pass
     # (silver_load_lane::run_passes, plan-silver-load-objects' own code), then loads with DuckDB.
     "run-court-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-onbid-public-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
@@ -70,16 +70,16 @@ LANE_COMMANDS = {
     "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # The industrial-complex canonical load reads its Gold through the catalog and writes the AWS ledger (W130).
     "load-industrial-complex-canonical": {f"{SERVICE}/industrial_complex_canonical_load.rs": {"connect"}},
-    # The broker roster load reads its Silver through the catalog and writes the AWS ledger (root ADR-0550 addendum).
+    # The broker roster load reads its Silver through the catalog and writes the AWS ledger.
     "load-real-estate-broker-lookup": {f"{SERVICE}/real_estate_broker_lookup_load.rs": {"connect"}},
-    # The one-off listing import writes the listing store through the listing API's own append (root ADR-0658 §9).
+    # The one-off listing import writes the listing store through the listing API's own append.
     "import-gongzzang-listings": {f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
-    # The one-off member import reads the copy restored for its run (not the ledger), one step at a time (root ADR-0664 §7).
+    # The one-off member import reads the copy restored for its run (not the ledger), one step at a time.
     "import-gongzzang-members": {f"{SERVICE}/gongzzang_member_import.rs": {"connect"}},
     # The listing versions' Silver load reads the store's outbox events, one query, and commits to the catalog
     # (root ADR-0658 slice 2).
     "run-listing-version-load": {f"{SERVICE}/listing_version_load.rs": {"connect"}},
-    # It reads the accepted editions, not the ledger (ADR-0148): no database work.
+    # It reads the accepted editions, not the ledger: no database work.
     "run-parcel-boundaries-silver": {},
     # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.
     "run-parcel-registry": {},
@@ -88,19 +88,19 @@ LANE_COMMANDS = {
     "run-complex-boundary-release": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # The edits' served releases are read from the publication ledger, one step at a time (W135).
     "run-map-edit-fold": {f"{SERVICE}/map_edit_handoff_export.rs": {"connect"}},
-    # A Gold of row versions reads its inputs through the catalog and commits there (root ADR-0635, B5): no database work.
+    # A Gold of row versions reads its inputs through the catalog and commits there (B5): no database work.
     "run-gold-versions": {},
-    # A computed current table from its inputs at their heads (root ADR-0656): the catalog only, no database.
+    # A computed current table from its inputs at their heads: the catalog only, no database.
     "run-computed-current-table": {},
-    # A by-PNU bake reads its Gold through the catalog and writes serving objects (root ADR-0635, B5): no database work.
+    # A by-PNU bake reads its Gold through the catalog and writes serving objects (B5): no database work.
     "run-by-pnu-bake": {},
-    # The search name index sync reads gold.search_name through the catalog and writes Meilisearch (ADR-0657 §2): no
+    # The search name index sync reads gold.search_name through the catalog and writes Meilisearch: no
     # database work.
     "sync-search-names": {},
     "reconcile-media": {},
     # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
     "export-industrial-complex-gold-profiles": {},
-    # A tile step (root ADR-0618 §2, W135): a prefix's bake and the merge read the active release, the release writes
+    # A tile step: a prefix's bake and the merge read the active release, the release writes
     # its build, result and promotion, each one step at a time.
     "run-tile-step": {"crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs": {"connect"}},
 }

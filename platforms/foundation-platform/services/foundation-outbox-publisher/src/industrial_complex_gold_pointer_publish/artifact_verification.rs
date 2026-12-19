@@ -181,7 +181,7 @@ impl VerifiedGoldProfileArtifact {
 pub(crate) struct PointerPublication {
     /// Active version observed before this publication, for stale-write detection.
     pub(crate) expected_current_version: Option<String>,
-    /// Address template consumers substitute this pointer's object keys into (root ADR-0037).
+    /// Address template consumers substitute this pointer's object keys into.
     pub(crate) profile_url_template: String,
     /// Optional spatial locator object key.
     pub(crate) spatial_locator_object_key: Option<String>,
@@ -195,7 +195,7 @@ pub(crate) struct PointerPublication {
     pub(crate) source_snapshot_id: String,
     /// Gold Iceberg snapshot the artifact was scanned from.
     pub(crate) iceberg_snapshot_id: String,
-    /// Complexes the profile document describes; always one (root ADR-0036 decision 4).
+    /// Complexes the profile document describes; always one.
     pub(crate) profile_row_count: u64,
     /// Optional spatial locator size in bytes.
     pub(crate) spatial_locator_size_bytes: Option<u64>,

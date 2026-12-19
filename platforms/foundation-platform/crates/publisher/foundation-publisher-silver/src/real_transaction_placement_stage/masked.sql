@@ -1,6 +1,6 @@
 -- The deals whose lot the provider masked (`3**`), as the inference reads them: the rules of
 -- `masked_deals` in `real_transaction_silver_to_gold.py`. 지분 거래 are left out: their area is the
--- share's, not the parcel's (root ADR-0351 §1). `lot_low`..`lot_high` is the 본번 range the mask
+-- share's, not the parcel's. `lot_low`..`lot_high` is the 본번 range the mask
 -- allows (`3**` 300–399); `zone` is the provider's 용도지역 in the land register's words.
 CREATE OR REPLACE TABLE masked_all AS
 WITH lots AS (

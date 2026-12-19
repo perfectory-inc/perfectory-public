@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every Onbid API field is carried to the screen or says why not (root ADR-0340). The rule and the
+# Every Onbid API field is carried to the screen or says why not. The rule and the
 # incident it prevents live in the Python checker; this wrapper only finds Python.
 set -euo pipefail
 

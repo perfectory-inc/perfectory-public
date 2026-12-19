@@ -1,4 +1,4 @@
-"""Each AWS lane's code version, from the Rust it runs (root ADR-0653; owner 10-31: all data follows code changes).
+"""Each AWS lane's code version, from the Rust it runs (owner 10-31: all data follows code changes).
 
     python3 code_versions.py --write <path>     every lane's version and parts as JSON (the release image bakes it)
     python3 code_versions.py --explain <lane>   one lane's parts: the files and declared versions its version digests
@@ -19,7 +19,7 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   (owner 10-31) without a raise;
 - its data files: the release files the lane is given (platform_files), a contract counted without its row-neutral
   fields (job_code_version._lane_digest), digested where the lane runs (collect_lane.code_version). A contract an entry
-  include_str!s counts the same way, so rewording a reason or a $comment re-runs no lane (root ADR-0663).
+  include_str!s counts the same way, so rewording a reason or a $comment re-runs no lane.
 
 Shared Rust that declares nothing is plumbing (commits, memory, retries) and moves no version. A plumbing change that
 changes output anyway is caught in CI by the lanes' fixture outputs: the digest of each lane's expected-row fixtures
@@ -401,7 +401,7 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
     entries = []
     for each in found["entry"]:
         if not (platform / each).is_file():
-            raise FileNotFoundError(f"{each}, an entry of a lane, is not in {platform} (root ADR-0653)")
+            raise FileNotFoundError(f"{each}, an entry of a lane, is not in {platform}")
         # A contract it include_str!s counts without its row-neutral fields, as a lane's platform_files do.
         entries.append(hashlib.sha256(layout_free(_code(platform, each)).encode()).hexdigest() if each.endswith(".rs")
                        else job_code_version._lane_digest(platform, each))
@@ -485,7 +485,7 @@ def fixture_verdicts(was: dict, now: dict, platform: pathlib.Path = PLATFORM_ROO
             declared = sorted(parts(platform, lanes(platform)[name])["declared"])
             verdicts.append(f"{name}: its fixture outputs changed and its code version did not. Raise CODE_VERSION in "
                             f"the shared module whose change moved them (one of {', '.join(declared) or 'none yet'}), "
-                            "or declare one in the module you changed (root ADR-0653)")
+                            "or declare one in the module you changed")
     return verdicts
 
 
@@ -543,7 +543,7 @@ def of(lane: dict) -> str:
         return found
     if not (PLATFORM_ROOT / MAIN).is_file():
         raise FileNotFoundError(f"{BAKED} has no version of this lane and {MAIN} is not here to compute it from "
-                                "(root ADR-0653)")
+                                "")
     return rust_version(PLATFORM_ROOT, lane)
 
 

@@ -1,21 +1,19 @@
-//! The 국토교통부 실거래가 Silver load, in `DuckDB` inside the publisher (root ADR-0348, ADR-0349, ADR-0559,
-//! ADR-0616 §3-1).
+//! The 국토교통부 실거래가 Silver load, in `DuckDB` inside the publisher.
 //!
 //! It reads the data.go.kr RTMS API Bronze only (`datagokr__<kind>`, one object of raw pages per kind and 계약
-//! 달, nationwide and whole; root ADR-0348 addendum 2026-12-09, owner: the rt.molit bulk exports stay in Bronze and
+//! 달, nationwide and whole, owner: the rt.molit bulk exports stay in Bronze and
 //! leave the Silver plan):
 //!
 //! - `api_pages` reads every item of every page into one record, its fields named by the export's headers
-//!   through the RTMS contract's `silver.fields`, and `names.sql` gives every row its name (root ADR-0349 §2): the
-//!   sha256 of its fields less the row number and the columns filled in after the fact, plus its rank among rows
-//!   of the same name. An item that is not a row of this month is rejected with its Bronze reference (root
-//!   ADR-0364);
+//!   through the RTMS contract's `silver.fields`, and `names.sql` gives every row its name: the sha256 of its
+//!   fields less the row number and the columns filled in after the fact, plus its rank among rows of the same
+//!   name. An item that is not a row of this month is rejected with its Bronze reference;
 //! - `lots.sql` reads each row's 법정동 from its full address and the source PNU of an unmasked lot;
-//!   `real_transaction_placement_stage`'s `resolve.sql` (the one place-identity resolver's rules,
-//!   root ADR-0288 §1) carries it to the current parcel of the served edition;
+//!   `real_transaction_placement_stage`'s `resolve.sql` (the one place-identity resolver's rules)
+//!   carries it to the current parcel of the served edition;
 //! - the month is compared with its own current rows (`silver_changes::removal_changes_within`): a
 //!   new or changed name is appended, a current name the object no longer holds gets a removal
-//!   marker. A cancellation is a changed row, never a removal (root ADR-0349 §3-§4).
+//!   marker. A cancellation is a changed row, never a removal.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -35,7 +33,7 @@ pub use api_pages::{ApiFieldMap, API_SOURCE_PREFIX};
 
 /// The table the load appends to.
 pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_REAL_TRANSACTION.table_name;
-/// The lines an export carried that are not loaded, each with its Bronze reference (root ADR-0364).
+/// The lines an export carried that are not loaded, each with its Bronze reference.
 pub const REJECTED_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_REAL_TRANSACTION_REJECTED.table_name;
 use crate::silver_load_plan::PLAN_SCHEMA;
@@ -45,9 +43,9 @@ const LOTS_SQL: &str = include_str!("rt_molit_silver_stage/lots.sql");
 const COLUMNS_SQL: &str = include_str!("rt_molit_silver_stage/columns.sql");
 const NAMES_SQL: &str = include_str!("rt_molit_silver_stage/names.sql");
 /// The acceptance gate the link bound is: its minimum sample of unmasked lots, with its reason, is the
-/// gate's in `acceptance-gates.contract.json` (root ADR-0647), which the Python load reads too.
+/// gate's in `acceptance-gates.contract.json`, which the Python load reads too.
 pub const LINK_GATE: &str = "real_transaction_unmasked_lot_link";
-/// The reasons a row names no lot, so it is not a lot the link bound counts (root ADR-0469).
+/// The reasons a row names no lot, so it is not a lot the link bound counts.
 pub const NOT_A_LOT: [&str; 4] = ["jibun_masked", "no_jibun", "block_lot", "provisional_lot"];
 
 /// `rt-molit-real-transaction.contract.json`, as far as the load reads it.
@@ -59,11 +57,11 @@ pub struct RtMolitSource {
     pub mutable_columns: Vec<String>,
     /// The datasets the collector lands.
     pub datasets: BTreeSet<String>,
-    /// The share of an export's lines above which it is quarantined whole (root ADR-0364).
+    /// The share of an export's lines above which it is quarantined whole.
     pub max_rejected_share: f64,
     /// The share of unmasked lots without a current parcel above which a load fails after loading.
     pub max_unmasked_unresolved_share: f64,
-    /// A dataset's own bound, where the contract measured one (root ADR-0469).
+    /// A dataset's own bound, where the contract measured one.
     pub max_unmasked_unresolved_share_by_dataset: BTreeMap<String, f64>,
     /// After this many seconds a run starts no further object.
     pub run_time_budget_seconds: f64,
@@ -121,7 +119,7 @@ impl RtMolitSource {
         })
     }
 
-    /// The Bronze source slugs the load plans: the RTMS API's object of each dataset (root ADR-0348 addendum).
+    /// The Bronze source slugs the load plans: the RTMS API's object of each dataset.
     #[must_use]
     pub fn source_slugs(&self) -> Vec<String> {
         self.datasets
@@ -203,12 +201,12 @@ pub fn planned_objects(
                 .as_str()
                 .context("a planned object has no key")?;
             let slug = entry["source_slug"].as_str().unwrap_or_default();
-            // Root ADR-0348 addendum 2026-12-09: the RTMS API objects only; the bulk exports stay in Bronze.
+            // The RTMS API objects only; the bulk exports stay in Bronze.
             let dataset = slug
                 .strip_prefix(API_SOURCE_PREFIX)
                 .filter(|dataset| source.api_fields.kinds().contains(dataset))
                 .with_context(|| format!("{key}: {slug} is not a 실거래 source this load reads"))?;
-            // When the export landed: its ledger row's creation (root ADR-0348 §5; a key that names
+            // When the export landed: its ledger row's creation (a key that names
             // its bytes names no run).
             let landed = crate::silver_load_plan::landed_at(entry)?;
             let local = entry["local_path"]
@@ -233,7 +231,7 @@ pub fn planned_objects(
     Ok(objects)
 }
 
-/// Why an export is quarantined whole, or `None` when its accepted rows load (root ADR-0364).
+/// Why an export is quarantined whole, or `None` when its accepted rows load.
 ///
 /// Refused outright, or more of its lines rejected than the contract allows: a mixed export, where
 /// what passed the line checks is not trusted either; the collector asks the month again.
@@ -359,7 +357,7 @@ pub struct Pins {
     pub dong_names: i64,
     /// `silver.parcel_boundary`.
     pub parcels: i64,
-    /// `silver.parcel_boundary.source_snapshot_id` of the served edition (root ADR-0291 §5).
+    /// `silver.parcel_boundary.source_snapshot_id` of the served edition.
     pub served_snapshot_id: String,
 }
 
@@ -529,7 +527,7 @@ pub fn stage_export(
                 .join(", ")
         ))?;
     } else {
-        // A quarantined export stages none of its rows (root ADR-0364).
+        // A quarantined export stages none of its rows.
         let keep = if quarantined.is_some() {
             "WHERE false"
         } else {
@@ -638,7 +636,7 @@ pub struct ParcelsRead {
 /// Reads, once a run, the served parcels the staged exports can ask about, as `parcels`.
 ///
 /// The exports are `rt_deals_0..objects`; each source PNU is asked under its current code and
-/// under the earlier forms of that code the served edition may still hold (root ADR-0482 §1).
+/// under the earlier forms of that code the served edition may still hold.
 ///
 /// 2026-10-31: read again per object, the parcels were most of each object's 1-3 minutes and a run
 /// of 60 objects outlived its unit's 40 minutes, every hour.
@@ -712,7 +710,7 @@ pub(crate) fn read_parcels_from(
     })
 }
 
-/// Whether a staged row is an unmasked lot (root ADR-0349 §6): a lot the provider did not mask, so the row could name
+/// Whether a staged row is an unmasked lot: a lot the provider did not mask, so the row could name
 /// its parcel. Its reason is no "not a lot" one, and its 지번 carries no `*`: a row whose 법정동 was not found keeps
 /// that reason before its lot's own, and its masked 지번 is still no lot (W121g, 2026-12-08: the 단독·다가구 전월세
 /// exports' 51 to 100 rows of a month with a 법정동 not found, all masked, read as unmasked lots that linked none,
@@ -840,8 +838,8 @@ pub fn place_export(
 /// Builds `rt_changes` from `rt_staged`: what the month's export changes.
 ///
 /// The month's new or changed names and a removal marker per current name the export no longer
-/// holds, compared with that month's current rows at `head` only (an export is the whole month,
-/// root ADR-0349 §3). Returns (rows, of them markers).
+/// holds, compared with that month's current rows at `head` only (an export is the whole
+/// month). Returns (rows, of them markers).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure, or a load identity that holds a quote.

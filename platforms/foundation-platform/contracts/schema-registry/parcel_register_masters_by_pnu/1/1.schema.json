@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_register_masters_by_pnu",
-  "description": "A parcel's 건축물대장 총괄표제부 as 건축HUB lists them (root ADR-0357, ADR-0450): the current site rows (one per 관리건축물대장PK) on the parcel, newest first by the latest of 사용승인일, 착공일 and 허가일, each in the provider's words, at most 50; register_master_total counts them all.",
+  "description": "A parcel's 건축물대장 총괄표제부 as 건축HUB lists them: the current site rows (one per 관리건축물대장PK) on the parcel, newest first by the latest of 사용승인일, 착공일 and 허가일, each in the provider's words, at most 50; register_master_total counts them all.",
   "type": "object",
   "properties": {
     "schema_version": {

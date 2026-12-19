@@ -1,10 +1,10 @@
-//! The plan `plan-silver-load-objects` writes, as every Silver stage reads it (root ADR-0280, amended
+//! The plan `plan-silver-load-objects` writes, as every Silver stage reads it (amended
 //! 2026-11-28 by root ADR-0626 §4).
 //!
 //! The planner takes each owed object from the Bronze ledger, so an entry carries what the ledger
 //! knows of it: `collected_at`, when its collector's run collected it, and `landed_at`, when its row
 //! was written. A stage reads a time from the entry, never from the key: a key names a provider file
-//! and its bytes, and carries no run stamp (root ADR-0626 rule 5, G5).
+//! and its bytes, and carries no run stamp (G5).
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -37,7 +37,7 @@ pub fn snapshot_id(entry: &Value) -> anyhow::Result<String> {
         .to_string())
 }
 
-/// When a planned object landed: its ledger row's creation, which a re-key keeps (root ADR-0626 §4).
+/// When a planned object landed: its ledger row's creation, which a re-key keeps.
 ///
 /// # Errors
 /// An entry without a readable `landed_at`.

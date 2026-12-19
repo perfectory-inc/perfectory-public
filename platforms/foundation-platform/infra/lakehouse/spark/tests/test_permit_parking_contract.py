@@ -1,4 +1,4 @@
-"""The HUB 건축인허가 주차장 lane keys each permit by 관리허가대장PK and keeps its raw row (root ADR-0402)."""
+"""The HUB 건축인허가 주차장 lane keys each permit by 관리허가대장PK and keeps its raw row."""
 
 import json
 from pathlib import Path

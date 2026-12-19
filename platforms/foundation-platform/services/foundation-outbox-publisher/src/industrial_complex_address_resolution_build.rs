@@ -1,6 +1,6 @@
 //! Builds the injected address resolution the industrial-complex Bronze JSONL producer requires.
 //!
-//! Root ADR-0033 made the address an injected input and nothing produced it: the only run that
+//! The address was an injected input and nothing produced it: the only run that
 //! existed used synthetic addresses. This command is that producer. It reads Bronze objects and one
 //! district authority, applies the three resolution rules in
 //! [`lakehouse_application::industrial_complex_address_resolution_plan`], and writes the resolution
@@ -485,8 +485,7 @@ fn write_resolution_jsonl(
         });
         // The code and its granularity travel together or not at all. A complex no rule could give
         // a code is written with neither key rather than with an empty string, so a reader has to
-        // decide what to do about an absent code instead of silently accepting a blank one
-        // (root ADR-0035).
+        // decide what to do about an absent code instead of silently accepting a blank one.
         if let ResolvedAdministrativeCode::Sourced { code, granularity } =
             &resolution.administrative_code
         {
@@ -548,7 +547,7 @@ fn summary_json(
     let missing_administrative_codes = resolution.missing_administrative_codes();
     if !missing_administrative_codes.is_empty() {
         // Not a failure and not a silent pass: these complexes are exported with `null` region
-        // columns, and the artifact names every one of them (root ADR-0035).
+        // columns, and the artifact names every one of them.
         evidence_limitations.push("some_complexes_have_no_administrative_code_only_address_text");
     }
     json!({

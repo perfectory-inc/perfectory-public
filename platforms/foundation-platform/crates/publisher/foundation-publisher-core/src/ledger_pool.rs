@@ -1,4 +1,4 @@
-//! The publisher's Postgres pool, sized by `config/ledger-database.contract.json` (root ADR-0630 §5): a run holds the
+//! The publisher's Postgres pool, sized by `config/ledger-database.contract.json`: a run holds the
 //! connections its database work uses, not sqlx's default of ten. Every collection lane's command makes its pool
 //! here, so the run queue can count a lane's connections from the contract.
 
@@ -68,7 +68,7 @@ pub fn concurrent_connections(width: usize) -> anyhow::Result<u32> {
         .clamp(pool.sequential, pool.concurrent_max))
 }
 
-/// The ledger a command opens (`DATABASE_URL`, root ADR-0410 R1).
+/// The ledger a command opens (`DATABASE_URL`).
 ///
 /// Declared once for every command that reads it; optional to clap, because a dry run opens none, and
 /// required by [`Self::url`].

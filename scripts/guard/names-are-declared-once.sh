@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A table name written in code is one the contracts or the naming registry's rename work list declare
-# (root ADR-0626 §7, G4). The rule and the incident it prevents live in the Python checker; this wrapper
+# (G4). The rule and the incident it prevents live in the Python checker; this wrapper
 # only finds Python.
 set -euo pipefail
 

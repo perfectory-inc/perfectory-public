@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Say which security alerts are open on main, by source and severity (root ADR-0278, 2026-12-04 덧붙임, W123o).
+"""Say which security alerts are open on main, by source and severity.
 
   security_alerts.py      (GH_TOKEN, GITHUB_REPOSITORY)
 
 The job's verdict, in the shape scripts/ci/ci_alert.py reads (like main_health.py and repository_drift.py):
 green when nothing is open; otherwise it fails with a `security-alert-count` annotation and one
 `security-alert` annotation per source that has something open. security-alerts.yml then tells Slack
-#alerts once per change. The sources are the three the data host's service checks read (root ADR-0278)
-until the host stopped relaying CI verdicts (W123, root ADR-0616):
+#alerts once per change. The sources are the three the data host's service checks read
+until the host stopped relaying CI verdicts:
 
 - dependabot: the open Dependabot alerts, counted by their advisory's severity (the workflow token's
   `vulnerability-alerts: read`);
 - code-scanning: the open code scanning alerts on main, counted by their rule's security severity, else its
   severity: CodeQL's (codeql.yml) and the OSV scan's (dependency-advisories.yml), `security-events: read`;
 - cargo-advisories: the advisories `Cargo advisories` (dependency-advisories.yml) names in `advisory`
-  annotations in main's newest whole-tree run with a verdict (the nightly or a manual run, root ADR-0628).
+  annotations in main's newest whole-tree run with a verdict (the nightly or a manual run).
   cargo-deny also refuses RustSec's unmaintained and unsound notices (deny.toml), which GitHub's advisory
   database, and so Dependabot, does not carry.
 
@@ -46,7 +46,7 @@ SEVERITIES = ("critical", "high", "medium", "low", "error", "warning", "note")
 CARGO_WORKFLOW = "dependency-advisories.yml"
 CARGO_JOB = "Cargo advisories"
 ADVISORY_TITLE = "advisory"
-# The runs that scan the whole tree (root ADR-0628); a push's run judges only its own change.
+# The runs that scan the whole tree; a push's run judges only its own change.
 WHOLE_TREE_EVENTS = ("schedule", "workflow_dispatch")
 # Runs looked at for a verdict: a nightly that failed before the check spoke says nothing.
 RUNS_READ = 3

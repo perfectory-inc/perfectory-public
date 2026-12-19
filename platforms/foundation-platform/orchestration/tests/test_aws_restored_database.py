@@ -1,6 +1,6 @@
-"""A lane's restored database lives exactly as long as its run (root ADR-0664 §7, restored_database.py).
+"""A lane's restored database lives exactly as long as its run (restored_database.py).
 
-What failing this prevents (root ADR-0001): a restored copy of another account's database (1 TB of storage, about 0.2
+What failing this prevents: a restored copy of another account's database (1 TB of storage, about 0.2
 USD an hour, and personal data) left running after its run failed or was killed; and a password or address in a log.
 """
 

@@ -1,5 +1,5 @@
 //! A client whose table loads come from a `TableMetadataSource` (the Lakekeeper catalog through
-//! iceberg-catalog-rest, root ADR-0624 P6) reads them as it reads its own HTTP answers, and makes no
+//! iceberg-catalog-rest) reads them as it reads its own HTTP answers, and makes no
 //! HTTP call of its own.
 
 use std::{error::Error, sync::Arc};

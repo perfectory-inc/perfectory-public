@@ -35,7 +35,7 @@ fn the_contract_names_the_twelve_datasets_by_their_codes() {
     for name in &contract.plan.priority {
         assert!(contract.datasets.contains_key(name), "{name}");
     }
-    // ADR-0283: the User-Agent names us; it never pretends to be a browser.
+    // The User-Agent names us; it never pretends to be a browser.
     assert!(contract.user_agent.starts_with("perfectory-foundation-"));
     assert!(!contract.user_agent.contains("Mozilla"));
     // The provider allows 100 downloads a day; our bound stays under it.
@@ -69,7 +69,7 @@ fn a_new_state_owes_the_recent_months_first_then_every_datasets_recent_history_m
             expect(Stage::Recent, "real_transaction_apartment_trade", "202610"),
             expect(Stage::Recent, "real_transaction_apartment_trade", "202609"),
             expect(Stage::Recent, "real_transaction_apartment_trade", "202608"),
-            // Root ADR-0479: within the recent history a month of every dataset comes before any
+            // Within the recent history a month of every dataset comes before any
             // dataset's older month; the priority only breaks the tie within a month.
             expect(
                 history("2026-07"),
@@ -173,7 +173,7 @@ fn the_history_older_than_the_recent_months_goes_by_priority_each_newest_month_f
 
 #[test]
 fn the_recent_history_reaches_the_deepest_window_the_document_computes_from() {
-    // Root ADR-0479: the lane's first publish waits for these months, and the 공장창고 comparables
+    // The lane's first publish waits for these months, and the 공장창고 comparables
     // read 36 months (COMPARABLE_MONTHS, real_transaction_silver_to_gold.py).
     assert!(source_contract().unwrap().plan.recent_history_months >= 36);
 }
@@ -209,7 +209,7 @@ fn a_completed_month_is_asked_again_on_its_tiers_schedule_and_never_after_the_la
 
 #[test]
 fn the_last_tier_reaches_the_latest_measured_cancellation() {
-    // Root ADR-0348 §3: cancellations measured up to 442 days after the contract.
+    // Cancellations measured up to 442 days after the contract.
     let contract = source_contract().unwrap();
     let last = contract.plan.refresh_tiers.last().unwrap();
     assert!(i64::from(last.max_age_months) * 30 >= 442);
@@ -274,7 +274,7 @@ fn june() -> RtMolitRealTransactionExportRequest {
 
 #[test]
 fn an_export_is_believed_only_when_it_holds_what_was_asked() {
-    // root ADR-0364: the 2026-10-30 export carried another export's rows after its own.
+    // the 2026-10-30 export carried another export's rows after its own.
     let request = june();
     let good = export(
         "2098-06-01 ~ 2098-06-30",
@@ -342,7 +342,7 @@ fn the_collector_source_uses_no_disguise() {
 
 #[test]
 fn a_month_stored_before_the_check_is_owed_again_at_once_whatever_its_age() {
-    // root ADR-0364: the 2026-10-30 exports were stored without export_problem, some mixed.
+    // the 2026-10-30 exports were stored without export_problem, some mixed.
     let name = "real_transaction_industrial_trade";
     let contract = contract_with(&[(name, "2024-01")]);
     let now = at("2026-10-30T17:00:00Z");
@@ -368,7 +368,7 @@ fn a_month_stored_before_the_check_is_owed_again_at_once_whatever_its_age() {
 
 #[test]
 fn a_refusal_waits_longer_each_time_in_a_row_and_an_answer_resets_it() {
-    // Root ADR-0446: the old collector wrote refused.json and every later run failed until a
+    // The old collector wrote refused.json and every later run failed until a
     // person removed it (court auction 2026-11-06..08 held the same way).
     let manners = source_contract().unwrap().manners;
     let waits = manners.refusal_waits_seconds.clone();

@@ -44,7 +44,7 @@ pub trait BusinessVerificationRepository: Send + Sync {
     ) -> Result<Vec<BusinessVerification>, RepoError>;
 
     /// 사용자에게 지금 효력이 있는 사업자 인증 — 가장 최근에 승인된(`Approved`) 큐 항목.
-    /// 취소(`Revoked`)·거부된 항목은 효력이 없어요. 사업자 인증의 유일한 출처예요 (root ADR-0258).
+    /// 취소(`Revoked`)·거부된 항목은 효력이 없어요. 사업자 인증의 유일한 출처예요.
     ///
     /// # Errors
     ///

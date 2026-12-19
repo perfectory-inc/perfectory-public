@@ -1,8 +1,8 @@
-//! The newest complete release of a lane, read from the Bronze ledger (root ADR-0169 §2).
+//! The newest complete release of a lane, read from the Bronze ledger.
 //!
 //! A hub.go.kr release is one provider month exported on one day; what that means for a file
 //! name, a ledger month and `valid_from` is defined once, in `hub_provider_release`. FLOOR picks
-//! its pair the same way (`latest_complete_bronze_month_candidates`, root ADR-0128).
+//! its pair the same way (`latest_complete_bronze_month_candidates`).
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hub_provider_release::{ProviderMonth, ProviderRelease};
@@ -86,7 +86,7 @@ impl Release {
     }
 
     /// The one object of a release of a one-source lane, whatever the contract names its role:
-    /// the part lanes' manifest is keyed by it (`unit_area` and `source` both, root ADR-0391).
+    /// the part lanes' manifest is keyed by it (`unit_area` and `source` both).
     pub(in crate::remote_lakehouse_job) fn sole_object(&self) -> anyhow::Result<&LedgerObject> {
         match self.objects.values().collect::<Vec<_>>().as_slice() {
             [only] => Ok(only),
@@ -158,9 +158,9 @@ pub(in crate::remote_lakehouse_job) fn select(
 }
 
 /// Every complete release, oldest first: what a lane loads, each newer than the newest its table holds, one commit
-/// each, so a rebuilt table replays the history the ledger holds and a held one takes the month after (root ADR-0169
-/// §2, coordinator 2026-12-04: the owner's rule is append-only for all data). Each is chosen and checked as [`select`]
-/// says; the incomplete months newer than the last complete one are named in its `skipped_incomplete`.
+/// each, so a rebuilt table replays the history the ledger holds and a held one takes the month after (coordinator
+/// 2026-12-04: the owner's rule is append-only for all data). Each is chosen and checked as [`select`] says; the
+/// incomplete months newer than the last complete one are named in its `skipped_incomplete`.
 ///
 /// # Errors
 /// No month is complete, or a complete month's objects are ambiguous or not one release.
@@ -212,7 +212,7 @@ pub(in crate::remote_lakehouse_job) fn select_all(
 /// later; the same or no update date is refused (the land lanes use the same rule, `land.rs`).
 /// Every object of a one-role lane as its own release, oldest ledger month first, then by key:
 /// the order they were published, so a later publication of a usage month loads after the earlier
-/// one and its edition is not older (root ADR-0396). A run loads the first not yet in the table.
+/// one and its edition is not older. A run loads the first not yet in the table.
 pub(in crate::remote_lakehouse_job) fn select_each(
     roles: &BTreeMap<String, String>,
     ledger: &[LedgerObject],
@@ -247,7 +247,7 @@ pub(in crate::remote_lakehouse_job) fn select_each(
 /// date. Two at that date are refused, since nothing says which the provider meant, unless they
 /// hold the same bytes (the ledger's size and SHA-256): one file the provider listed under two
 /// names is one object, and the first key is loaded (2026-12-10: two objects of land_use_plan region
-/// 50 of 2026-04-09; root ADR-0169 2026-12-11 addendum).
+/// 50 of 2026-04-09).
 ///
 /// # Errors
 /// Refuses a tie of different bytes.

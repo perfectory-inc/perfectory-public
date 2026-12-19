@@ -54,7 +54,7 @@ export const Invalid = () => <p>{Boundary.componentDidCatch}</p>;
 // ruleid: error-boundaries-come-from-suspensive
 Legacy.prototype.componentDidCatch = () => undefined;
 
-// The declared limit (ADR-0027 §2): a computed lifecycle name passes.
+// The declared limit: a computed lifecycle name passes.
 export class ComputedMember extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
 

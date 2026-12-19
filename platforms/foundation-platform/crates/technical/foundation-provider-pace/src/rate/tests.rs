@@ -190,7 +190,7 @@ fn the_backoff_is_exponential_capped_and_honours_retry_after() {
 
 #[test]
 fn each_operation_of_a_shared_rate_keeps_its_429s_and_the_fields_that_led_to_them() {
-    // Root ADR-0629, addendum 2026-12-04: the key's one rate named no API, so the gateway's penalty
+    // The key's one rate named no API, so the gateway's penalty
     // could not be timed per API.
     let rate = ProviderRate::new("key");
     let fields = |remaining| {
@@ -236,7 +236,7 @@ fn each_operation_of_a_shared_rate_keeps_its_429s_and_the_fields_that_led_to_the
 
 #[test]
 fn after_a_throttle_the_rate_holds_below_it_and_never_probes_up() {
-    // Root ADR-0629, addendum 2026-12-04 f: data.go.kr answers a rate past ~35/s with a block of a minute
+    // data.go.kr answers a rate past ~35/s with a block of a minute
     // (land_trade, 2026-12-04: 38 answers at 40/s, then 429 for 60 s), so each upward probe costs that minute.
     let limiter = ClientRateLimiter::new(0.0);
     let (at, _) = send_at_ten_a_second(&limiter, 0.0, 5);
@@ -260,7 +260,7 @@ const fn limit(per_second: u64) -> QuotaFields {
 
 #[test]
 fn a_stated_limit_caps_the_rate_below_it_from_the_next_request() {
-    // Root ADR-0629, addendum 2026-12-05 g: data.go.kr states `X-RateLimit-Limit 35` on each API's answers and
+    // data.go.kr states `X-RateLimit-Limit 35` on each API's answers and
     // blocks the API for a minute past about 38 a second; the rate never probes past 0.7 of the stated limit.
     let fast = ClientRateLimiter::new(0.0);
     fast.cap(0.0, 35.0);

@@ -1,5 +1,5 @@
 //! Named `AL_D161` CSV attributes: one row per co-owner of a parcel, and per unit of a collective
-//! building on it (root ADR-0360). The file names no person; land category, area and price stay
+//! building on it. The file names no person; land category, area and price stay
 //! with the lanes that own them (토지특성, 개별공시지가).
 
 use crate::lakehouse::{
@@ -53,11 +53,11 @@ const SILVER_LAND_OWNERSHIP_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0311); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     text("row_state", false),
 ];
 
-/// Ownership facts per parcel without a second parcel geometry (root ADR-0360).
+/// Ownership facts per parcel without a second parcel geometry.
 pub const SILVER_LAND_OWNERSHIP: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.land_ownership"),
     layer: LakehouseLayer::Silver,
@@ -65,11 +65,11 @@ pub const SILVER_LAND_OWNERSHIP: LakehouseTableContract = LakehouseTableContract
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     // A parcel's owners are one version: a release appends every row of a parcel whose owners
-    // changed and a removal marker per vanished parcel (root ADR-0275, ADR-0311), as the land-use
+    // changed and a removal marker per vanished parcel, as the land-use
     // plan lane keys its many designations by the parcel.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["pnu"],
-        // Then the commit instant: a vintage loaded again outranks its earlier load (ADR-0328).
+        // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: true,

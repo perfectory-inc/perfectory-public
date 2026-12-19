@@ -1,4 +1,4 @@
--- How the provider's export columns become Silver columns (root ADR-0349 §2), once a run: the rules of
+-- How the provider's export columns become Silver columns, once a run: the rules of
 -- `rt_molit_real_transaction.py` (`COLUMNS`, `AREAS`, `LAND_CONTRACT_AREA`, `KNOWN_ELSEWHERE` and the
 -- readers `text_or_none`, `amount`, `decimal`, `day`).
 --

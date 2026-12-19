@@ -267,7 +267,7 @@ async fn apply_runtime_grants(
 }
 
 /// One account belongs to at most one staff member at any instant, records are only appended,
-/// and each record has its outbox event (root ADR-0569).
+/// and each record has its outbox event.
 async fn assert_external_account_contract(
     admin_pool: &PgPool,
     api_pool: &PgPool,

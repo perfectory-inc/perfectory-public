@@ -1,7 +1,7 @@
 name: dependency-advisories
 # A RUSTSEC advisory or a yank reaches main without a commit. This daily run finds it before an
-# unrelated pull request does (root ADR-0271): the check names each one in an `advisory` annotation,
-# and security-alerts.yml carries it to Slack #alerts (root ADR-0278, the cargo-advisories source). It gates no pull request. The fixes themselves arrive as Renovate pull requests
+# unrelated pull request does: the check names each one in an `advisory` annotation,
+# and security-alerts.yml carries it to Slack #alerts (the cargo-advisories source). It gates no pull request. The fixes themselves arrive as Renovate pull requests
 # (.github/renovate.json).
 on:
   schedule:
@@ -19,7 +19,7 @@ jobs:
     name: Cargo advisories
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Whether main has advisories, for the Renovate pulse (root ADR-0570): the check step's own outcome,
+    # Whether main has advisories, for the Renovate pulse: the check step's own outcome,
     # not the job's (a failed setup is not an advisory).
     outputs:
       advisories: ${{ steps.workspaces.outcome }}
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       # A run that fails before the check still uploads a (empty) summary.
@@ -57,13 +57,13 @@ jobs:
         run: bash scripts/ci/cargo-advisories.sh check target/supply-chain/cargo-advisories.md
       - name: Upload supply-chain artifacts
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin, ADR 0028)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
         with:
           name: cargo-advisories
           path: target/supply-chain/
           if-no-files-found: error
           retention-days: 7
-  # Root ADR-0414 (revision 2026-11-25): every advisory on main, filed as a code scanning alert in the
+  # Every advisory on main, filed as a code scanning alert in the
   # repository's Security tab by the same pinned OSV-Scanner the gate runs. It gates nothing: a pull
   # request fails only on what its own lockfile changes bring, and the fixes arrive as Renovate pull
   # requests. A scan that does not complete fails the job; findings do not.
@@ -85,7 +85,7 @@ jobs:
         with:
           sarif_file: target/supply-chain/osv.sarif
           category: osv-scanner
-  # Root ADR-0570: the repository against tools/github (the part the workflow token can read) and
+  # The repository against tools/github (the part the workflow token can read) and
   # Renovate's pulse while main has advisories. The job fails on drift or silence and names each
   # finding in a `repository-drift` annotation; when that verdict changes, `repository-alert` tells
   # Slack #alerts through the platform's alarm topic (scripts/ci/ci_alert.py, W123). A run that cannot

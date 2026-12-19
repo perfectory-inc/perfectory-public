@@ -1,4 +1,4 @@
-"""The files of a lane that run in an ECS task of their own (root ADR-0170, 2026-12-03 W123h note): the contract's
+"""The files of a lane that run in an ECS task of their own: the contract's
 `collect.lanes.<id>.files.task`. The one there is the V-World sweep's: its RAON selection archives, on X86_64 because
 the vendor's RAON K agent is amd64 only. The lane stays one writer per source (coordinator 2026-12-03 option B): one
 plan adds those files with the others, and only their step runs elsewhere. The contract names that one step off
@@ -120,7 +120,7 @@ def lane_task_params(lane, job_id, run_id, network, environment):
 
 def version_environment(lane):
     """The lane's code version (collect_lane.code_version) as the task's environment: the task's image (the tile tools,
-    RAON's) holds no baked versions (code_versions.BAKED), so the run, whose image does, gives it (root ADR-0653)."""
+    RAON's) holds no baked versions (code_versions.BAKED), so the run, whose image does, gives it."""
     return [{"name": collect_lane.CODE_VERSION_ENV, "value": collect_lane.code_version(lane)}]
 
 

@@ -1,4 +1,4 @@
-# The domain-3 member API's edge (root ADR-0664 §9; contract member_api): its tunnel, the tunnel's routes to
+# The domain-3 member API's edge (contract member_api): its tunnel, the tunnel's routes to
 # foundation-member-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
 # data API's (data-api-edge.tf). The member task (infra/aws member-api.tf) runs the connector.
 #
@@ -10,7 +10,7 @@
 locals {
   member_api        = local.platform.member_api
   member_api_origin = "http://127.0.0.1:${local.member_api.service.api_port}"
-  # The routes are the OpenAPI document's (one definition, generated from the service, root ADR-0664 §2): each path's
+  # The routes are the OpenAPI document's (one definition, generated from the service): each path's
   # first segment after /v1/. Every other path is 404.
   member_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../docs/openapi/member.v1.json")).paths) : regex("^/v1/([a-z]+)", path)[0]])
   member_api_path   = "^/v1/(${join("|", local.member_api_routes)})([/:].*)?$"
@@ -58,7 +58,7 @@ resource "cloudflare_dns_record" "member_api" {
   content    = "${cloudflare_zero_trust_tunnel_cloudflared.member_api.id}.cfargotunnel.com"
   proxied    = true
   ttl        = 1
-  comment    = "Member API tunnel (root ADR-0664 §9)"
+  comment    = "Member API tunnel"
   depends_on = [cloudflare_zero_trust_access_application.member_api]
 }
 

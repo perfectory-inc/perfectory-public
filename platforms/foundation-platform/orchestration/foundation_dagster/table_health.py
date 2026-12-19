@@ -1,4 +1,4 @@
-"""The checks every Lakekeeper table carries after each load, whatever its source (root ADR-0609 addendum 2026-12-15).
+"""The checks every Lakekeeper table carries after each load, whatever its source.
 
 The owner's word of 2026-12-15 retired the old-against-new comparison (T17) as a gate: what AWS writes is the record.
 In its place every table is held, after each load that changed it, to three checks its data contract declares
@@ -17,7 +17,7 @@ In its place every table is held, after each load that changed it, to three chec
   did: the method list's names) and a sample of its unplaced rows, shown, not judged.
 
 The previous evaluation is Dagster's own (the check's metadata in its event log; no second store), as
-place_identity_checks.py first read it. Every number is the acceptance gates' list's (root ADR-0647): `table_key_unique`,
+place_identity_checks.py first read it. Every number is the acceptance gates' list's: `table_key_unique`,
 `table_rows_by_sido`, `parcel_source_resolution`. Plain Python: the quality job runs it on the AWS code location
 (scripts/ops/data-quality-check.py, from aws/collect_lane.contract_checks) and the host's checks import it.
 """
@@ -36,7 +36,7 @@ RESOLUTION = "parcel_source_resolution"
 # The group of a table with no code column, and of a row whose code is empty.
 WHOLE = "all"
 NONE = "none"
-# The method kind of a place the resolver inferred (root ADR-0646 §2: `official` or `inferred`).
+# The method kind of a place the resolver inferred (`official` or `inferred`).
 INFERRED = "inferred"
 # Duplicated keys named in a failure. acceptance-gates: a sample size of a message, not a bound.
 SAMPLE = 5

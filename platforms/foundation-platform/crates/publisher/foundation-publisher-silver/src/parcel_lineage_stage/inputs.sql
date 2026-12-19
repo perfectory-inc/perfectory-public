@@ -1,12 +1,12 @@
--- The inputs of one lineage group, read once from the pinned snapshots of the lakehouse
--- (root ADR-0113 §1): `derive.sql` reads only these tables.
+-- The inputs of one lineage group, read once from the pinned snapshots of the lakehouse:
+-- `derive.sql` reads only these tables.
 -- Parameters: {boundaries_from}, {boundaries_to}, {code_changes}, {number_changes} (each table
 -- at its pinned snapshot, from `duckdb_parquet_stage::table_at_in`), {from_snapshot_id}, {to_snapshot_id}
 -- (parcel editions), {from_sido}, {to_sido}: `pnu` predicates, {from_old_pnu}: the same
 -- as {from_sido} on `old_pnu`. A predicate is a range per sido prefix, so
 -- the scan skips the files of every other sido by their bounds; `substr(pnu, 1, 2) IN (…)` reads
 -- the whole edition. {relations}: the relation lines' current rows at their pin in every sido of the
--- group (`relation_rows`, root ADR-0645 §2).
+-- group (`relation_rows`).
 
 CREATE OR REPLACE TEMP TABLE before_raw AS
 SELECT DISTINCT pnu FROM {boundaries_from}
@@ -28,7 +28,7 @@ CREATE OR REPLACE TEMP TABLE relation_lines AS {relations};
 
 -- The provider's official old -> new PNU records (VWorld 30527) whose old parcel lies in the earlier
 -- edition's sido. The table is events: a load appends only the events it does not hold, so every
--- row is read, never one file (its canonical reader `official_links`, root ADR-0318 §8);
+-- row is read, never one file (its canonical reader `official_links`);
 -- `derive.sql` keeps the ones the rules admit.
 CREATE OR REPLACE TEMP TABLE number_changes AS
 SELECT DISTINCT old_pnu, new_pnu, is_dong_level, reason_code, changed_on, quarantine_reason

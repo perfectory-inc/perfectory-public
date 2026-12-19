@@ -12,8 +12,8 @@ import { onbidMediaSrc, parcelMediaStore } from "@/lib/api/public-auction";
 import { formatPriceKrw } from "@/lib/listings/format";
 
 /** The parcel's 법원경매 (court auctions) as a category page: one card per item in progress, then
- * the parcel's 매각결과 (root ADR-0454), newest first.
- * No source line on screen; `source_attribution` stays in the document (root ADR-0428). */
+ * the parcel's 매각결과, newest first.
+ * No source line on screen; `source_attribution` stays in the document. */
 export function ParcelCourtAuctionCard({ data }: { data: CourtAuction }) {
   const t = useTranslations("panels.parcel.courtAuction");
   const results = data.sale_results ?? [];
@@ -78,7 +78,7 @@ function ItemList({ t, items }: { t: Translate; items: Item[] }) {
           </div>
           <Rows rows={rows} />
           {detail && <RoundDetail t={t} detail={detail} />}
-          {/* 경매 photos are in the 공매 store, resized at the edge the same way (root ADR-0384, ADR-0634). */}
+          {/* 경매 photos are in the 공매 store, resized at the edge the same way. */}
           {photos && (
             <PhotoGrid
               store={parcelMediaStore()}
@@ -123,7 +123,7 @@ function present(pairs: [string, string | number | null | undefined][]): [string
   );
 }
 
-/** An item's 물건상세 (root ADR-0540): its case, its 매각물건명세서, 기일내역, 목록내역, 제시외건물 and
+/** An item's 물건상세: its case, its 매각물건명세서, 기일내역, 목록내역, 제시외건물 and
  * 감정평가요항표, in the site's words; a code shows the name the site gives it (its 공통코드, §5).
  * Names of people are not in the document. */
 function RoundDetail({ t, detail }: { t: Translate; detail: Detail }) {
@@ -263,7 +263,7 @@ function RoundDetail({ t, detail }: { t: Translate; detail: Detail }) {
               [t("detail.opinion"), detail.appraisal.opinion],
             ])}
           />
-          {/* The 감정평가서 PDF sits once in the shared store the parcel edge serves (root ADR-0540 §1). */}
+          {/* The 감정평가서 PDF sits once in the shared store the parcel edge serves. */}
           {detail.appraisal.report && (
             <a
               href={onbidMediaSrc(detail.appraisal.report)}
@@ -296,7 +296,7 @@ function RoundDetail({ t, detail }: { t: Translate; detail: Detail }) {
   );
 }
 
-/** The case's 문건처리내역 and 송달내역 (root ADR-0575 §5). */
+/** The case's 문건처리내역 and 송달내역. */
 function FilingSections({ t, detail }: { t: Translate; detail: Detail }) {
   return (
     <>
@@ -350,7 +350,7 @@ function FilingSections({ t, detail }: { t: Translate; detail: Detail }) {
   );
 }
 
-/** The case's 문건·송달 (root ADR-0575 §5) as the site's table: date, what, result. The site masks
+/** The case's 문건·송달 as the site's table: date, what, result. The site masks
  * the names in the text; the document keeps only the role and kind around them. */
 function DatedList({
   t,
@@ -389,8 +389,8 @@ function DatedList({
 
 type Survey = NonNullable<Detail["survey"]>;
 
-/** The case's newest 현황조사서 (root ADR-0540 §1): when it was surveyed, the possession and lease
- * narrative, each 목록's possession and its 임대차관계 (root ADR-0575 §6), names masked or absent. */
+/** The case's newest 현황조사서: when it was surveyed, the possession and lease
+ * narrative, each 목록's possession and its 임대차관계, names masked or absent. */
 function SurveySection({ t, survey }: { t: Translate; survey: Survey }) {
   const surveyed = (survey.surveyed_raw ?? "")
     .split("^")

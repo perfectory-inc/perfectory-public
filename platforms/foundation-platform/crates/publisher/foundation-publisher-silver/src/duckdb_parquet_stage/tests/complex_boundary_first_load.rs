@@ -1,12 +1,12 @@
-//! The industrial-complex boundary Silver table's first load (root ADR-0389). It moved from the host's
-//! Spark job to the publisher's `DuckDB` load on AWS in the polygon edit-folding switch (W135, root
-//! ADR-0618 addendum 6), so it needs the first append into its empty table that the first-load case
-//! table names: a real Iceberg table of its contract, made by `empty_table` on the library's
-//! `MemoryCatalogBuilder` over local files, and a first commit with no parent.
+//! The industrial-complex boundary Silver table's first load. It moved from the host's Spark job to
+//! the publisher's `DuckDB` load on AWS in the polygon edit-folding switch, so it needs the first
+//! append into its empty table that the first-load case table names: a real Iceberg table of its
+//! contract, made by `empty_table` on the library's `MemoryCatalogBuilder` over local files, and a
+//! first commit with no parent.
 
 use super::*;
 
-/// The industrial-complex boundary Silver load's first file into its empty table (root ADR-0389), as
+/// The industrial-complex boundary Silver load's first file into its empty table, as
 /// `run-complex-boundary-release` appends it on AWS (W135).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_complex_boundary_file_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {

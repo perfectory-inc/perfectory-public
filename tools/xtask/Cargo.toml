@@ -1,4 +1,4 @@
-# Monorepo verification SSOT (ADR-0004). Standalone workspace: not a member of any
+# Monorepo verification SSOT. Standalone workspace: not a member of any
 # area workspace, so it neither pulls them in nor is pulled in. Uses the root
 # rust-toolchain.toml pin like everything else. Dependency-free (std only) per the
 # cargo-xtask discipline (needs nothing but cargo + rustc).

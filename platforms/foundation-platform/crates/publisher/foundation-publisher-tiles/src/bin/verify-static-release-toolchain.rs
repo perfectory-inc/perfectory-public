@@ -1,4 +1,4 @@
-//! The static-release toolchain check on its own (root ADR-0581).
+//! The static-release toolchain check on its own.
 //!
 //! `foundation-outbox-publisher verify-static-release-toolchain` runs the same
 //! [`static_release_toolchain::verify`]. The Windows CI gate needs only this crate, and building

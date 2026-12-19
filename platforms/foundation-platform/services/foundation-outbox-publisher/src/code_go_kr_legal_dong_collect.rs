@@ -1,27 +1,26 @@
-//! code.go.kr 법정동 전체 표, Bronze collection (root ADR-0143; the notice board is dropped by
-//! ADR-0144).
+//! code.go.kr 법정동 전체 표, Bronze collection (the notice board is dropped).
 //!
-//! `code.go.kr` (행정표준코드관리시스템) is a registered provider (the naming registry, root ADR-0626; before it
-//! ADR-0032), so the response lands as a Bronze object with a canonical `source_slug`, a `sha256`,
+//! `code.go.kr` (행정표준코드관리시스템) is a registered provider (the naming registry),
+//! so the response lands as a Bronze object with a canonical `source_slug`, a `sha256`,
 //! a `catalog.bronze_object` ledger row and the write-once `CreateOnly` policy of the
 //! [`BronzeCommitter`]. Nothing here reads the response beyond its HTTP status: the parser lives in
 //! `infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py`, and a response it cannot read stops the
-//! load there (ADR-0143 §6).
+//! load there.
 //!
 //! One run sends two requests: the table's form page (for the session cookie) and the table itself
 //! (`legal_dong_code`): every code, current and abolished, with its parent, 생성일 and 폐지일.
 //! Only downloaded data is a source. The site's 코드변경안내 notice board is not read at all: change
-//! pairs come from the table's dates and the parcel snapshots (ADR-0144). The endpoint and the form
+//! pairs come from the table's dates and the parcel snapshots. The endpoint and the form
 //! fields come from `code-go-kr-legal-dong.contract.json`, the same file the parser reads. There is
-//! no fixed spacing: the site's answers set the pace (root ADR-0629, `ProviderRate`).
+//! no fixed spacing: the site's answers set the pace (`ProviderRate`).
 //!
 //! A run writes `..._OUTPUT_DIR/manifest.json` naming the object (role, Bronze key, sha256, size)
 //! and a local copy of its bytes under `objects/` (the manifest names it relative to itself), which
 //! the handoff and the Spark load read and check against the sha256. A dry run (no
 //! `..._LIVE_WRITE=1`) writes the same files and commits nothing.
 //!
-//! With `..._CHANGED_SINCE=<YYYY-MM-DD>` the run is the changed-since probe instead (root
-//! ADR-0322 §2): the same form narrowed by the site's 변경기간 filter to the codes created or
+//! With `..._CHANGED_SINCE=<YYYY-MM-DD>` the run is the changed-since probe instead:
+//! the same form narrowed by the site's 변경기간 filter to the codes created or
 //! abolished from that day on, about 70 KB instead of 58 MB. A probe is always a dry run (its
 //! manifest role is `changed_since_probe`); the job decides from it whether the table is needed.
 //!
@@ -29,7 +28,7 @@
 //! table only when the probe cannot confirm the accepted one, and Bronze only when the table's rows
 //! changed, deciding from `accepted.json` in that directory as the host's job decided from its own
 //! (its script with `code_go_kr_legal_dong.py`). It is the command of the AWS lane, an AWS-only job
-//! since 2026-12-02 (root ADR-0623 note), which first started from the state the host copy published.
+//! since 2026-12-02, which first started from the state the host copy published.
 //! It writes Bronze and its ledger row only: the host copy's pending-load handoff ended with it, and
 //! the load reads Bronze once root PR-B moves it.
 
@@ -68,7 +67,7 @@ use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
 use outbound_http_infrastructure::{slow_down_of_transport, ProviderRate};
 
-/// Catalog-native provider label. `provider_id` derives `codegokr` from it (root ADR-0032).
+/// Catalog-native provider label. `provider_id` derives `codegokr` from it.
 const PROVIDER: &str = "code.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_CODE_GO_KR_LEGAL_DONG";
 const MANIFEST_SCHEMA: &str = "foundation-platform.code_go_kr_legal_dong_collect.v2";
@@ -81,7 +80,7 @@ pub(crate) const OPERATION: &str = "regCodeL";
 const DATASET_NAME: &str = "행정표준코드 법정동 전체 표";
 /// The manifest's name for the object, which the handoff reads.
 const MANIFEST_ROLE: &str = "full_table";
-/// The manifest's name for a changed-since probe's response (root ADR-0322 §2).
+/// The manifest's name for a changed-since probe's response.
 const PROBE_MANIFEST_ROLE: &str = "changed_since_probe";
 
 #[derive(Deserialize)]
@@ -119,7 +118,7 @@ fn source_contract() -> anyhow::Result<SourceContract> {
 
 struct CollectConfig {
     base_uri: String,
-    /// code.go.kr's adaptive rate (root ADR-0629).
+    /// code.go.kr's adaptive rate.
     rate: ProviderRate,
     live_write: bool,
     output_dir: PathBuf,
@@ -264,10 +263,9 @@ fn request_form(
     Ok(form.into_iter().collect())
 }
 
-/// The provider file id of the table. The key adds the table's checksum (root ADR-0152), so a
+/// The provider file id of the table. The key adds the table's checksum, so a
 /// changed table is a new object and the same table again (a same-day retry) is the one it already
-/// is; when a run took it is its ledger row's `collected_at`, never a part of the key (root ADR-0626
-/// rule 5).
+/// is; when a run took it is its ledger row's `collected_at`, never a part of the key.
 pub(crate) const TABLE_FILE_ID: &str = "regcode";
 
 /// The provider file id of a changed-since probe: never a Bronze object, named apart from the table.

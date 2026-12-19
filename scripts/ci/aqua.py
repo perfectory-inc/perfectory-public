@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the pinned aqua against this repository's aqua.yaml (root ADR-0197, its 2026-12-18 aqua addendum).
+"""Run the pinned aqua against this repository's aqua.yaml (its 2026-12-18 aqua addendum).
 
   aqua.py exec -- <tool> [args]    run a CLI tool aqua.yaml pins; aqua installs it on first use
   aqua.py install [<tool> ...]     install every tool for this platform, or the ones named

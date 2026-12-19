@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Production's table shapes, captured and published where CI reads them (root ADR-0259 §5, ADR-0476).
+"""Production's table shapes, captured and published where CI reads them.
 
 CI gates every pull request on two ledgers: the lakehouse's (lakehouse-production-shape.json) and
 Postgres's (postgres-production-shape.json). This job captures both, read-only, right after each
@@ -14,14 +14,14 @@ pair and when production last confirmed it, and shape-ledger/history/ keeps ever
 changed. The writer key is minted per run by the unit's root ExecStartPre (shape-ledger-writer-key.py):
 read and write under shape-ledger/ of that bucket only, for 20 minutes.
 
-A run that cannot publish waits (root ADR-0260); with nothing published for 48 hours
+A run that cannot publish waits; with nothing published for 48 hours
 (first-unpublished.json) it fails and alerts, since CI is then judging against an older production.
 How production moved since the last capture is named, never failed: it is what CI reads next. The
 fresh captures also stay in /var/lib/foundation-shape-ledger/ (the unit's StateDirectory), which the
 deploy's lakehouse-migrate step reads (config/deploy-steps.contract.json reverify).
 
 It also reads, from the same metadata tables and no data file, how each table its readers prune by
-key is laid out and was last written (root ADR-0314): a one-region read that opens most of the
+key is laid out and was last written: a one-region read that opens most of the
 table's files, or a commit that added far more of its bytes than the share of keys it says it
 changed, fails the run at once. A rewrite that does not say what it changed is named.
 """
@@ -66,7 +66,7 @@ def load_capture():
     return release_module("lakehouse_production_shape", "lakehouse-production-shape.py")
 
 
-# The ledger bucket (root ADR-0476): each shape, the head and the heads' history.
+# The ledger bucket: each shape, the head and the heads' history.
 OBJECTS = "shape-ledger/objects/"
 HEAD = "shape-ledger/latest.json"
 HISTORY = "shape-ledger/history/"
@@ -134,11 +134,11 @@ def publish(files: dict[str, str], now: datetime, previous: dict | None) -> tupl
             head, written)
 
 
-# Layout and write amplification (root ADR-0314 §3, §4). A table its readers prune by key is one
-# whose contract writes it range-distributed by its sort order: the leading sort column is its
-# cluster key. The layout measure is the one lakehouse_maintenance re-sorts a table on (root
-# ADR-0344 §5), table_layout.py beside this script; both bounds are acceptance gates,
-# their numbers and reasons in contracts/acceptance-gates.contract.json (root ADR-0647).
+# Layout and write amplification. A table its readers prune by key is one whose contract
+# writes it range-distributed by its sort order: the leading sort column is its cluster key.
+# The layout measure is the one lakehouse_maintenance re-sorts a table on, table_layout.py
+# beside this script; both bounds are acceptance gates, their numbers and reasons in
+# contracts/acceptance-gates.contract.json.
 CONTRACTS = "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 sys.path.append(str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[2] / "orchestration/foundation_dagster"))
@@ -152,10 +152,10 @@ region_read_share = table_layout.region_read_share
 # table's bytes; the share is floored, so a small table or change is not judged on noise.
 AMPLIFICATION = acceptance_gates.threshold("write_amplification", "bytes_per_key_share")
 KEY_SHARE_FLOOR = acceptance_gates.argument("write_amplification", "key_share_floor")
-# The commit's own count of the keys it changed, a snapshot summary property its writer sets
-# (root ADR-0314 §4); a commit that lacks it cannot be judged and is named instead.
+# The commit's own count of the keys it changed, a snapshot summary property its writer
+# sets; a commit that lacks it cannot be judged and is named instead.
 KEYS_CHANGED = "foundation.keys-changed"
-# A derived change log beside its table (root ADR-0191 §1): exempt from the layout judgment.
+# A derived change log beside its table: exempt from the layout judgment.
 CHANGE_LOG_SUFFIX = "__changes"
 
 
@@ -183,7 +183,7 @@ def layout_findings(table: str, key: str, bounds: list[tuple[str, str]], summary
     """(failures, notes) for one clustered table: its files' key ranges, and its last data commit
     (`summary` and Iceberg `operation`, None for a table with no commit after its first).
 
-    A whole `overwrite` is the full rebuild, a declared exception (root ADR-0314): it says how many
+    A whole `overwrite` is the full rebuild, a declared exception: it says how many
     keys it changed since root ADR-0347, and the check names that share instead of failing it."""
     failures, notes = [], []
     share, limit = region_read_share(bounds, REGION_DIGITS[key]), table_layout.read_share_limit(len(bounds))
@@ -209,7 +209,7 @@ def layout_findings(table: str, key: str, bounds: list[tuple[str, str]], summary
 def layout(answers: dict, commits: dict, contracts: dict, lakehouse: dict) -> tuple[list[str], list[str]]:
     """(failures, notes) for every clustered table production holds rows in, from what its manifests
     and metadata say (lakehouse-production-shape.py capture_with_files: each file's key bounds, the
-    last data commit); no data file is read and no engine runs (root ADR-0565)."""
+    last data commit); no data file is read and no engine runs."""
     failures, notes = [], []
     for table, key in clustered_tables(contracts).items():
         shape = lakehouse["tables"].get(table)
@@ -229,7 +229,7 @@ FIRST_UNPUBLISHED = "first-unpublished.json"
 
 def verdict(now: datetime, first_unpublished: datetime, why: str) -> tuple[str, int]:
     """The outcome line and exit code of a run that could not publish, with none published since
-    `first_unpublished` (root ADR-0260): waiting, then failed once CI has judged pull requests
+    `first_unpublished`: waiting, then failed once CI has judged pull requests
     against an older production for 48 hours."""
     hours = (now - first_unpublished).total_seconds() / 3600
     since = first_unpublished.strftime("%Y-%m-%dT%H:%MZ")
@@ -260,7 +260,7 @@ def read_state(name: str) -> dict | None:
 
 
 def outcome(now: datetime, published: bool, written: bool, said: str, misplaced: list[str]) -> tuple[str, int]:
-    """The run's last line and exit code (root ADR-0260)."""
+    """The run's last line and exit code."""
     first_unpublished = first_unpublished_at(now, published)
     if first_unpublished is None:
         line, status = f"foundation-job-outcome {'changed' if written else 'unchanged'}", 0
@@ -269,7 +269,7 @@ def outcome(now: datetime, published: bool, written: bool, said: str, misplaced:
     if misplaced:
         # A layout finding fails the run at once; the 48 hours do not apply to it.
         line = (f"foundation-job-outcome failed {len(misplaced)} tables are laid out or written against their "
-                f"cluster key (root ADR-0314)" + ("" if first_unpublished is None else f"; {said}"))
+                f"cluster key" + ("" if first_unpublished is None else f"; {said}"))
         status = 1
     return line, status
 

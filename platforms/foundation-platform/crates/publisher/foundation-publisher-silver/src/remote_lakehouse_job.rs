@@ -1,11 +1,10 @@
-//! The lakehouse jobs the publisher drives on the data server: the Silver refresh lanes (root
-//! ADR-0169) and the cleanup each unit's `ExecStopPost` runs. The FLOOR cycle that ran here (root
-//! ADR-0128, ADR-0338) is gone: the floor Silver loads as the AWS silver-refresh lane
-//! `building-register-floor` (root ADR-0635 2026-12-10 addendum).
+//! The lakehouse jobs the publisher drives on the data server: the Silver refresh lanes and the
+//! cleanup each unit's `ExecStopPost` runs. The FLOOR cycle that ran here is gone: the floor
+//! Silver loads as the AWS silver-refresh lane `building-register-floor`.
 
 use anyhow::bail;
 
-/// The version of the rows the Silver refresh lanes shape (root ADR-0653).
+/// The version of the rows the Silver refresh lanes shape.
 ///
 /// Raise it in the change that changes a row any of them writes. The lanes this module runs count
 /// it, not its every byte, so a change of the shared runner (memory, retries, cleanup) re-runs
@@ -19,32 +18,32 @@ pub use invocation_cleanup::{ONEOFF_LABEL, PROJECT_LABEL};
 mod silver_refresh;
 
 /// The compare append a lane's release takes, for a job that composes its release from other
-/// tables (root ADR-0317 2026-12-10: the unit prices).
+/// tables (the unit prices).
 pub use silver_refresh::duckdb_release::{
     append_release, CompareTarget, Release as CompareRelease, ReleaseAppend,
 };
 pub use silver_refresh::export_commands as silver_refresh_export_commands;
 
 /// `ExecStopPost` of foundation-gold-panel-rebuild.service: remove the Spark container a
-/// timed-out or killed run left behind (root ADR-0139).
+/// timed-out or killed run left behind.
 pub fn stop_gold_panel_rebuild() -> anyhow::Result<()> {
     invocation_cleanup::run(invocation_cleanup::Job::GoldPanelRebuild)
 }
 
 /// `ExecStopPost` of foundation-lakehouse-maintenance.service: remove the Spark container a
-/// timed-out or killed run left behind (root ADR-0238).
+/// timed-out or killed run left behind.
 pub fn stop_lakehouse_maintenance() -> anyhow::Result<()> {
     invocation_cleanup::run(invocation_cleanup::Job::LakehouseMaintenance)
 }
 
 /// `ExecStopPost` of foundation-parcel-tile-bake@.service: remove the Spark container a timed-out
-/// or killed bake left behind (root ADR-0133 §7).
+/// or killed bake left behind.
 pub fn stop_parcel_tile_bake() -> anyhow::Result<()> {
     invocation_cleanup::run(invocation_cleanup::Job::ParcelTileBake)
 }
 
 /// A Silver lane's AWS run: refresh one Silver lane from the newest complete release in the Bronze
-/// ledger, or report it unchanged (root ADR-0169).
+/// ledger, or report it unchanged.
 pub async fn run_silver_refresh() -> anyhow::Result<()> {
     silver_refresh::run().await
 }

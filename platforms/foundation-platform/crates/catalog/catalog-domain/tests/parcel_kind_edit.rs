@@ -2,7 +2,7 @@
 //!
 //! `catalog.parcel.kind_changed.v1` declares `previous_kind` required. Every parcel loaded from
 //! the canonical boundary source starts without a kind — the vocabulary describes land use inside
-//! an industrial complex and a person decides it (root ADR-0070) — so the first staff edit has no
+//! an industrial complex and a person decides it — so the first staff edit has no
 //! previous value to report. Reporting one would mean inventing it.
 
 use catalog_domain::{Parcel, ParcelKind, ParcelKindEdit};

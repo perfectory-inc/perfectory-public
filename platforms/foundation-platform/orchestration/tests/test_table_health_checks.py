@@ -1,5 +1,5 @@
 """Every Lakekeeper table carries three checks after each load (scripts/ops/data-quality-check.py check_table_health,
-orchestration/foundation_dagster/table_health.py, root ADR-0609 addendum 2026-12-15): one current row per key, no 시도 losing its
+orchestration/foundation_dagster/table_health.py): one current row per key, no 시도 losing its
 rows, and the resolver's placed and inferred rows not worsening. The SQL runs here on DuckDB over synthetic rows (PNUs in the
 repository-reserved 99999 range, 시도 codes 98 and 97 in their own column): the lakehouse is a fake of `lakehouse-query`, Dagster's previous evaluation a fake of its event log.
 """
@@ -207,7 +207,7 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual(restated["contract_key_unique"][:2], (False, "ERROR"))
 
     def test_a_versioned_table_is_counted_over_its_current_rows_in_one_statement(self):
-        # Root ADR-0656 §7: a versioned table is read through its current table, never ranked over its history in
+        # A versioned table is read through its current table, never ranked over its history in
         # buckets (#2511, which a 15.2 GiB spill of silver.building_register_unit_area made, 2026-12-16, is gone).
         rows = [(f"99999{i:014d}", "v2", "official", "land", "current") for i in range(200)]
         rows += [(f"99999{i:014d}", "v1", "official", "land", "current") for i in range(200)]
@@ -223,7 +223,7 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual(json.loads(found["contract_rows_by_sido"][2]["rows_by_group"]), {"99": 201})
 
     def test_a_table_whose_current_table_is_not_built_is_held_not_failed(self):
-        # Root ADR-0656 §8: until the owner's approved national run builds it, a check judges nothing and raises no
+        # Until the owner's approved national run builds it, a check judges nothing and raises no
         # alarm (alerts.NOT_JUDGED), as a load Dagster holds.
         why = "current-table-unbuilt silver.example__current (table silver.example snapshot 7)"
         found, _ = self.run_checks([], [KEYED, ROWS], template=RANKED, held=why)

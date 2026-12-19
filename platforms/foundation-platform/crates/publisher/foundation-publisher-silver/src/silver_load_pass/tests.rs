@@ -242,7 +242,7 @@ fn a_table_keeping_ties_folds_only_equal_rows() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The commit takes one value of an identity partition per file (root ADR-0560 §2).
+/// The commit takes one value of an identity partition per file.
 #[test]
 fn an_identity_partitioned_table_gets_one_file_set_per_value() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;

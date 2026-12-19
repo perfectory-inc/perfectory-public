@@ -21,7 +21,7 @@ RESOLVED_ELSEWHERE = "source-courtauction-go-kr-to-silver-court-auction-sale-res
 
 
 def strip_resolver(graph: dict) -> None:
-    """Take the place-identity resolver off a parcel edge the place-link engine does not place (경매 매각결과, ADR-0288 §1)."""
+    """Take the place-identity resolver off a parcel edge the place-link engine does not place (경매 매각결과)."""
     edge = next(e for e in graph["edges"] if e["id"] == RESOLVED_ELSEWHERE)
     edge["via"] = [step for step in edge["via"]
                    if "place_identity_resolver" not in step and "place_identity_stage" not in step and "address_pnu" not in step]
@@ -30,7 +30,7 @@ def strip_resolver(graph: dict) -> None:
 def drop_pnu_resolution(graph: dict) -> None:
     """A Rust-resolved parcel edge loses its declared exemption: it must still be rejected, even
     though its silver table has no pnu_basis/`*_pnu_raw` column the old heuristic keyed on — this is
-    the stronger invariant (every pnu-bearing silver source must resolve, ADR-0288 §1)."""
+    the stronger invariant (every pnu-bearing silver source must resolve)."""
     next(e for e in graph["edges"] if e.get("pnu_resolution")).pop("pnu_resolution")
 
 
@@ -46,13 +46,13 @@ def pnu_resolution_off_a_parcel_edge(graph: dict) -> None:
 
 
 def exempt_an_engine_placed_source(graph: dict) -> None:
-    """A source the place-link engine places keeps an exemption (root ADR-0646 §1.1): the bridge places
+    """A source the place-link engine places keeps an exemption: the bridge places
     it, so the exemption is a stale rule."""
     next(e for e in graph["edges"] if e["to"] == "silver-land-use-plan" and e["from"].startswith("source-"))["pnu_resolution"] = "x"
 
 
 def drop_place_id_bridge_edge(graph: dict) -> None:
-    """A parcel source Gold stops reading the place-id bridge (root ADR-0483)."""
+    """A parcel source Gold stops reading the place-id bridge."""
     graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-id-bridge-to-gold-parcel-court-auction"]
 
 
@@ -106,7 +106,7 @@ def main() -> None:
             ("unknown node type", "unknown node type", lambda g: g["nodes"][0].update(type="invented_type")),
             ("mismatched table binding", "runtime binding disagrees", lambda g: next(n for n in g["nodes"] if n["type"] == "silver_table")["runtime_bindings"][0].update(value="silver.wrong_table")),
             ("invented contract-only lane", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(status="contract_only")),
-            # Root ADR-0564 §6-4: a table its lane took over has no producer and no reader left.
+            # A table its lane took over has no producer and no reader left.
             ("a lane into a replaced table", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(unscheduled="replaced")),
             # §6-5: only the takeover's read may leave a replaced table; any other reader is invented.
             ("a replaced table's reader that is no takeover", "invented lane", lambda g: next(
@@ -122,7 +122,7 @@ def main() -> None:
             check(label, diagnostic)
         write_json(root / GRAPH, baseline)
 
-        # Root ADR-0483: a parcel source's Gold that loses its place_id column is refused.
+        # A parcel source's Gold that loses its place_id column is refused.
         contracts = load_json(root / CONTRACTS)
         court = contracts["contracts"]["gold.parcel_court_auction"]
         court["columns"] = [c for c in court["columns"] if c["name"] != "place_id"]
@@ -138,7 +138,7 @@ def main() -> None:
         check("(a) new endpoint owner group", "source groups")
         shutil.copyfile(ROOT / ENDPOINTS, root / ENDPOINTS)
 
-        # Root ADR-0400: a not-collected endpoint names a true reason (the ADR-0355 §6 false signal).
+        # A not-collected endpoint names a true reason (the ADR-0355 §6 false signal).
         def decision_case(label: str, diagnostic: str, mutate) -> None:
             doc = load_json(ROOT / ENDPOINTS)
             mutate(doc["endpoints"])
@@ -173,7 +173,7 @@ def main() -> None:
         check("(c) new migration owner table", "serving tables")
         migration.write_text('-- CREATE TABLE catalog.comment_only (id integer);\n/* CREATE TABLE catalog.comment_too (id integer); */\n', encoding="utf-8", newline="")
         check("comments are not tables")
-        # A serving copy created and later dropped (ADR-0108) nets to absent and stays
+        # A serving copy created and later dropped nets to absent and stays
         # consistent with the graph, which never listed it.
         migration.write_text('CREATE TABLE catalog.retired_copy (id integer);\n'
                              'DROP TABLE IF EXISTS catalog.retired_copy;\n', encoding="utf-8", newline="")

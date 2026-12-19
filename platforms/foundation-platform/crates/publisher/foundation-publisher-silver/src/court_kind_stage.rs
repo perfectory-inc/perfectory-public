@@ -1,23 +1,23 @@
 //! The 경매 (court auction) by-PNU kind's Gold in `DuckDB`.
 //!
-//! The twin of `court_auction_silver_to_gold.py` (root ADR-0280, ADR-0287, ADR-0353, ADR-0540,
-//! ADR-0564 §6) in the form its contract describes, not Spark's bytes (coordinator, 2026-11-22: the
-//! takeover verdict compares the documents as values and the switch re-bakes the lane once).
+//! The twin of `court_auction_silver_to_gold.py` in the form its contract describes, not Spark's
+//! bytes (coordinator, 2026-11-22: the takeover verdict compares the documents as values and the
+//! switch re-bakes the lane once).
 //!
 //! A PNU's document carries the items in progress as of the build (the site's in-progress flag, a
-//! sale date on or after the build's day, not removed; root ADR-0287 §7), soonest sale first, each
-//! with its case's photos and its `detail` (the 물건상세's documents and the case's own, root
-//! ADR-0540 §4-§5, each code with the site's name beside it); and the parcel's 매각결과 (root
-//! ADR-0454), newest sale first, at most [`SALE_RESULT_BOUND`] within [`SALE_RESULT_BYTES`], with
-//! their total. The items take the rest of the document ceiling (256 KiB less an envelope). Where a
-//! row is served is `auction_placement_stage`'s (the 공매 Gold places the same way); each Gold row
-//! carries its parcel's place id.
+//! sale date on or after the build's day, not removed), soonest sale first, each with its case's
+//! photos and its `detail` (the 물건상세's documents and the case's own, root ADR-0540 §4-§5, each code
+//! with the site's name beside it); and the parcel's 매각결과, newest sale first, at most
+//! [`SALE_RESULT_BOUND`] within [`SALE_RESULT_BYTES`], with their total. The items take the rest of
+//! the document ceiling (256 KiB less an envelope). Where a row is served is
+//! `auction_placement_stage`'s (the 공매 Gold places the same way); each Gold row carries its
+//! parcel's place id.
 //!
 //! The document's shape is the schema registry's current revision of the subject
 //! (`parcel_court_auction_by_pnu`): every field it names is read from the Silver column of that name
 //! (or the code name `with_names` gave it), so a document holds exactly the registry's fields.
 //!
-//! The kind is built whole on every run from one read of its inputs (root ADR-0326): time closes
+//! The kind is built whole on every run from one read of its inputs: time closes
 //! items with no input moving. The publisher appends only the PNUs whose digest changed.
 
 use std::collections::BTreeMap;
@@ -63,7 +63,7 @@ pub const SCHEMA: &str = include_str!(
 const SOURCE_CONTRACT: &str = include_str!(
     "../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
 );
-/// One document's ceiling (root ADR-0193) and the envelope it keeps for the rest.
+/// One document's ceiling and the envelope it keeps for the rest.
 pub const DOCUMENT_BYTE_LIMIT: u64 = 256 * 1024;
 /// What the document keeps of its ceiling for its envelope.
 pub const DOCUMENT_ENVELOPE_BYTES: u64 = 1024;
@@ -73,7 +73,7 @@ pub const SALE_RESULT_BYTES: u64 = 64 * 1024;
 pub const SALE_RESULT_BOUND: u64 = 50;
 /// The source a served row comes from.
 pub const SOURCE_DATASETS: [&str; 1] = ["courtauction.go.kr"];
-/// 공공저작물 출처 표시 (저작권법 제24조의2, root ADR-0281 §6): a consumer of these rows names it.
+/// 공공저작물 출처 표시 (저작권법 제24조의2): a consumer of these rows names it.
 pub const SOURCE_ATTRIBUTION: &str = "대한민국법원 법원경매정보";
 /// The site's in-progress flag of an item served.
 const IN_PROGRESS: &str = "Y";
@@ -219,7 +219,7 @@ fn names(field: &Value) -> anyhow::Result<Vec<String>> {
 
 /// Each code column a 공통코드 group names (the source contract's `common_codes.groups[].names`),
 /// by table: `(column, system, owner, group)`. Its name is served beside it as `<column less
-/// _code>_name` (`court_auction_silver_to_gold.with_names`, root ADR-0540 §5).
+/// _code>_name` (`court_auction_silver_to_gold.with_names`).
 fn named_codes() -> anyhow::Result<BTreeMap<String, Vec<NamedCode>>> {
     let contract: Value = serde_json::from_str(SOURCE_CONTRACT)?;
     let mut out: BTreeMap<String, Vec<NamedCode>> = BTreeMap::new();
@@ -613,7 +613,7 @@ fn entry(kind: &str, table: &str) -> anyhow::Result<String> {
 }
 
 /// The current rows of a document table at `source` into `into`: its newest edition per group, or
-/// its newest version per key (the contract's one rendering, root ADR-0564 §4).
+/// its newest version per key (the contract's one rendering).
 fn load_document(
     connection: &Connection,
     source: &Source<'_>,
@@ -687,7 +687,7 @@ impl KindVersionsStage for CourtAuctionKind {
     }
 
     // The documents are the placed rounds and sale results as of the build: a PNU whose rounds
-    // closed with no sale result leaves by rule (root ADR-0272 addendum).
+    // closed with no sale result leaves by rule.
     fn result_checks(&self) -> Vec<ResultCheck> {
         vec![input_pnus_check(ENTRIES, self.section_column())]
     }
@@ -828,10 +828,7 @@ impl KindVersionsStage for CourtAuctionKind {
             is_plain(source_snapshot_id) && is_plain(published_at_utc),
             "the stamps {source_snapshot_id:?} and {published_at_utc:?} are not plain ids"
         );
-        ensure!(
-            all,
-            "the 경매 kind is built whole on every run (root ADR-0326)"
-        );
+        ensure!(all, "the 경매 kind is built whole on every run");
         let datasets = format!(
             "[{}]",
             SOURCE_DATASETS

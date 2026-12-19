@@ -1,4 +1,4 @@
-//! The views of `silver.legal_dong_code_change` a `DuckDB` stage reads (root ADR-0145, ADR-0329).
+//! The views of `silver.legal_dong_code_change` a `DuckDB` stage reads.
 //!
 //! The SQL twins of `legal_dong_code_change_views.py`: every stage that reads the code change
 //! table runs these texts, so the rule of which pairs are in force and which codes a renumbering
@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -88,12 +88,12 @@ pub fn code_current_compute() -> String {
 
 /// The kind of a row that records a pair.
 pub const PAIR: &str = "pair";
-/// The kind of a row that withdraws a recorded pair (root ADR-0329 §1).
+/// The kind of a row that withdraws a recorded pair.
 pub const SUPERSESSION: &str = "supersession";
 /// The source prefix of a person's pair: no supersession withdraws it.
 pub const STEWARD_SOURCE: &str = "steward:";
 
-/// A row of `silver.legal_dong_code_change` (root ADR-0145): blank codes and fields are null.
+/// A row of `silver.legal_dong_code_change`: blank codes and fields are null.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ChangeRow {
     /// `kind|source|old|new`: a row is recorded once by it.
@@ -166,7 +166,7 @@ pub struct PairInForce {
 ///
 /// For a stage whose connection holds another `code_changes` or `pair_rows` (the versions build keeps
 /// its own; the resolver reads its own pin). The text is the one file, so the rule of which pairs are
-/// in force stays written once (root ADR-0329 §1; W146: three stages had copied it).
+/// in force stays written once (W146: three stages had copied it).
 #[must_use]
 pub fn pair_rows_sql(input: &str, output: &str) -> String {
     PAIR_ROWS_SQL

@@ -98,7 +98,7 @@ fn an_id_is_never_given_to_two_dongs() -> anyhow::Result<()> {
 #[test]
 fn an_id_a_superseded_pair_gave_to_the_wrong_dong_moves_to_the_dong_in_force() -> anyhow::Result<()>
 {
-    // Root ADR-0329 §3: the place's id went to 10300 through a pair official evidence later withdrew.
+    // The place's id went to 10300 through a pair official evidence later withdrew.
     let place = administrative_unit_id("9999910100");
     let previous = map(&[
         ("9999910300", &place),

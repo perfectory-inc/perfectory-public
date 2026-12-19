@@ -1,20 +1,20 @@
-//! Loads the broker sign-up roster from Silver, by changed office only (root ADR-0550 §2).
+//! Loads the broker sign-up roster from Silver, by changed office only.
 //!
 //! The changed offices are the keys of the Silver rows at or after the last load's watermark, read
 //! at one pinned snapshot of each table; their current rows come from the contract's newest-per-key
 //! rule, rendered by `LakehouseCurrentRowLatest::current_rows_sql`. Each batch of offices is
 //! one transaction that retires their roster rows, inserts their current rows and records the
 //! batch; the last batch completes the load. A run stopped at its limit keeps its batches and the
-//! next run goes on with the offices they did not hold (root ADR-0457). The first load has no
+//! next run goes on with the offices they did not hold. The first load has no
 //! watermark and reads every office: the declared exception.
 //!
-//! The Silver tables are read by the publisher's own `DuckDB` (root ADR-0559, ADR-0565) at the snapshot
+//! The Silver tables are read by the publisher's own `DuckDB` at the snapshot
 //! the catalog's REST history names as `main`'s head, through the AWS lane's Lakekeeper client and the
 //! read credential the catalog vends (`LakehouseReader`). Measured 2026-11-18 on the host against Trino at
 //! the same pinned snapshots: the same 106,319 current offices and 178,973 current members, the same
 //! changed-key counts (content digests equal), 4-5 s against Trino's 2 s.
 //!
-//! It runs as the AWS lane `real_estate_broker_lookup_load` (root ADR-0550 2026-12-11 addendum) and writes
+//! It runs as the AWS lane `real_estate_broker_lookup_load` and writes
 //! the roster in the AWS ledger, which it fills from Silver by its own first load: the roster is not the
 //! record, the Silver tables are. Its result is the run's outcome (`changed`, `unchanged`, or `waiting`
 //! while a broker Silver table holds no snapshot yet) with the load's counts as its summary.
@@ -40,7 +40,7 @@ const WORK_ENV: &str = "FOUNDATION_PLATFORM_REAL_ESTATE_BROKER_LOOKUP_WORK";
 /// Changed offices per query, so one statement stays a few tens of kilobytes.
 const KEYS_PER_QUERY: usize = 500;
 /// Offices per committed batch: the first load's 106,429 offices are six batches, and a run stopped
-/// at its limit keeps every batch it committed (root ADR-0457).
+/// at its limit keeps every batch it committed.
 const OFFICES_PER_BATCH: usize = 20_000;
 /// The watermark of a load that has not completed once: every Silver row is at or after it.
 const UNLOADED_WATERMARK: &str = "1970-01-01 00:00:00";

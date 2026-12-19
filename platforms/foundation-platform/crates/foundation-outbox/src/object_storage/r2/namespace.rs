@@ -1,4 +1,4 @@
-//! The staging key namespace of the lakehouse bucket (root ADR-0177).
+//! The staging key namespace of the lakehouse bucket.
 //!
 //! Staging uses the production bucket and the production credentials, isolated by name: every
 //! object a staging process touches lives under [`STAGING_KEY_PREFIX`]. The switch is the one
@@ -138,7 +138,7 @@ impl R2KeyNamespace {
         if key.starts_with(STAGING_KEY_PREFIX) {
             return Err(PublishError::Infrastructure(format!(
                 "R2 key {key:?} names the staging prefix itself; keys are logical and the namespace \
-                 alone adds {STAGING_KEY_PREFIX} (root ADR-0177)"
+                 alone adds {STAGING_KEY_PREFIX}"
             )));
         }
         Ok(match self {
@@ -277,14 +277,14 @@ impl R2KeyNamespace {
                     Ok(())
                 } else {
                     Err(format!(
-                        "staging refuses R2 request {method} {path}: outside {STAGING_KEY_PREFIX} (root ADR-0177)"
+                        "staging refuses R2 request {method} {path}: outside {STAGING_KEY_PREFIX}"
                     ))
                 }
             }
             Self::Production => {
                 if key.is_some_and(staged) || source.as_deref().is_some_and(staged) {
                     Err(format!(
-                        "production refuses R2 request {method} {path}: inside {STAGING_KEY_PREFIX} (root ADR-0177)"
+                        "production refuses R2 request {method} {path}: inside {STAGING_KEY_PREFIX}"
                     ))
                 } else {
                     Ok(())
@@ -294,7 +294,7 @@ impl R2KeyNamespace {
     }
 }
 
-/// A request this client refuses to send (root ADR-0177). It surfaces from the SDK as a
+/// A request this client refuses to send. It surfaces from the SDK as a
 /// `dispatch failure`, like a lost connection; the retry policies find it in the error's source
 /// chain and never ask again (`read_retry::request_error_is_transient`).
 #[derive(Debug)]

@@ -1,14 +1,14 @@
 # cargo-nextest settings for the Foundation workspace (`cargo xtask verify foundation` runs its Rust
-# tests under nextest, root ADR-0205).
+# tests under nextest).
 #
 # A test that runs past its limit is killed and fails by name. Before this, one floor-export test
-# spent 89 s of a 106 s test binary, unseen, hashing the test binary with an unoptimized `sha2`
-# (root ADR-0206). Every other Foundation test finishes in seconds, so the limit is far above the
-# honest ones and far below that regression.
+# spent 89 s of a 106 s test binary, unseen, hashing the test binary with an unoptimized `sha2`.
+# Every other Foundation test finishes in seconds, so the limit is far above the honest ones and
+# far below that regression.
 [profile.default]
 slow-timeout = { period = "20s", terminate-after = 3 }
 
-# The profile CI runs (`NEXTEST_PROFILE=ci`, set by scripts/ci/rust-setup.sh; root ADR-0269), as
+# The profile CI runs (`NEXTEST_PROFILE=ci`, set by scripts/ci/rust-setup.sh), as
 # oxidecomputer/omicron's: a failing test runs twice more so a flake is named FLAKY in the log, and
 # it still fails the run. It inherits everything above.
 [profile.ci]

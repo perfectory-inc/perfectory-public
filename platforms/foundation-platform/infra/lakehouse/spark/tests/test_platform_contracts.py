@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 SPARK_DIR = Path(__file__).resolve().parents[1]
 JOBS_DIR = SPARK_DIR / "jobs"
-# The folds ported from Spark jobs to Rust silver stages (root ADR-0490).
+# The folds ported from Spark jobs to Rust silver stages.
 STAGES_DIR = SPARK_DIR.parents[2] / "crates" / "publisher" / "foundation-publisher-silver" / "src"
 sys.path.insert(0, str(JOBS_DIR))
 
@@ -186,7 +186,7 @@ def reaches_call(path: Path, names: set[str], seen: set[Path]) -> bool:
 
 
 def canonical_readers() -> dict[str, str]:
-    """table -> `module.function` for every contract whose current state is a domain fold (root ADR-0286)."""
+    """table -> `module.function` for every contract whose current state is a domain fold."""
     return {
         name: contract["row_versions"]["canonical_reader"]
         for name, contract in load_lakehouse_artifact()["contracts"].items()
@@ -197,7 +197,7 @@ def canonical_readers() -> dict[str, str]:
 def readers_bypassing_canonical_reader(jobs: Path, graph: dict, readers: dict[str, str]) -> list[tuple[str, str]]:
     """(job, table) for each job that names a table with a canonical reader, neither writes it nor
     drives its writer (imports the producer module), and never calls into the reader's module: it
-    would fold the table its own way (root ADR-0286 §6).
+    would fold the table its own way.
 
     shortcut: any function of the canonical module counts (the review queue folds in the same module
     as `steward_resolved`); upgrade to a per-function check if that module gains a reader that skips
@@ -326,7 +326,7 @@ class Rfc3339UtcTest(unittest.TestCase):
 
 
 class CanonicalReaderRuleTest(unittest.TestCase):
-    """Root ADR-0286 §6: a table whose current state is a domain fold is read through that fold.
+    """a table whose current state is a domain fold is read through that fold.
 
     `silver.parcel_lineage` holds derived candidates and steward decisions; a reader that folded them
     its own way could serve a link a steward rejected (the queue, the registry, the carry and the
@@ -358,7 +358,7 @@ class CanonicalReaderRuleTest(unittest.TestCase):
 
 
 class CurrentRowRuleTest(unittest.TestCase):
-    """A versioned table's contract says which row is current (root ADR-0267, ADR-0275), and every
+    """A versioned table's contract says which row is current, and every
     reader takes it through `current_rows`, not a filter of its own.
 
     Modelled on dbt-project-evaluator's rule that only one layer may touch a source directly: every
@@ -398,7 +398,7 @@ class CurrentRowRuleTest(unittest.TestCase):
 
 
 class RowVersionsTest(unittest.TestCase):
-    """Root ADR-0286: every contract says how its rows pile up."""
+    """every contract says how its rows pile up."""
 
     def test_every_contract_declares_valid_row_versions(self) -> None:
         for name, contract in load_lakehouse_artifact()["contracts"].items():
@@ -479,7 +479,7 @@ class WriterAdmissionTest(unittest.TestCase):
             admit_write("gold.parcel_panel", "upsert")
 
     def test_a_gold_change_record_only_grows(self) -> None:
-        """`gold.<t>__changes` (root ADR-0347 §4) has no contract of its own; it is a log of steps."""
+        """`gold.<t>__changes` has no contract of its own; it is a log of steps."""
         record = "gold.parcel_panel__changes"
         admit_write(record, "append", target="`c`.`gold`.`parcel_panel__changes`")
         with self.assertRaisesRegex(WriteRefused, "keeps every row"):
@@ -534,8 +534,8 @@ class WriterAdmissionTest(unittest.TestCase):
             ])
 
     def test_every_lane_compares_into_a_table_that_keeps_a_version_per_key(self) -> None:
-        # A lane appends only the keys its release changed and a removal marker per vanished key (root ADR-0599,
-        # ADR-0311 2026-12-10): its table keeps the newest version per key, so no lane writes a release whole.
+        # A lane appends only the keys its release changed and a removal marker per vanished key: its table
+        # keeps the newest version per key, so no lane writes a release whole.
         contracts = load_lakehouse_artifact()["contracts"]
         lanes = sorted([*(SPARK_DIR.parent / "contracts").glob("*-source-objects.json"),
                         *(SPARK_DIR.parents[2] / "datasets").rglob("*-source-objects.json")])
@@ -658,7 +658,7 @@ class RegionOptionalContractTest(unittest.TestCase):
 
 
 class DeclaredGeometrySridTest(unittest.TestCase):
-    """The CRS a geometry table carries is declared per table (root ADR-0042).
+    """The CRS a geometry table carries is declared per table.
 
     Reading it off the contract is what keeps a Spark job from holding a second copy of the answer;
     the job that holds the copy is the one that drifts when a source changes projection.
@@ -691,7 +691,7 @@ class DeclaredGeometrySridTest(unittest.TestCase):
 
 
 class LoadUnitTest(unittest.TestCase):
-    """표마다 "한 번의 적재가 무엇인가"가 다르다 (root ADR-0069).
+    """표마다 "한 번의 적재가 무엇인가"가 다르다.
 
     2026-09-01 실측: 살아 있는 표 6개가 세 가지를 쓰고 있었다 — 객체 키, 수집 실행,
     그리고 아무것도. 한 가지로 읽어 다섯 표가 안전장치에 아무것도 못 남겼다.
@@ -765,7 +765,7 @@ class LoadUnitTest(unittest.TestCase):
 
 
 class WriteDistributionTest(unittest.TestCase):
-    """How a write spreads rows over files is the contract's, not each writer's (root ADR-0164)."""
+    """How a write spreads rows over files is the contract's, not each writer's."""
 
     @staticmethod
     def ranged(**overrides) -> dict:

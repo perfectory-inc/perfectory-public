@@ -1,22 +1,22 @@
 //! Appends Parquet files another engine staged to an Iceberg table, as one data snapshot.
 //!
 //! The publisher read Iceberg and moved tags and branches, but every data snapshot was a Spark
-//! submit: a transform moved to `DuckDB` still needed a Spark session to commit (root ADR-0559
-//! §4). This is the commit (root ADR-0560): apache/iceberg-rust writes the manifest, the manifest
-//! list and the commit, and re-applies the append when `main` moved underneath it. What is ours is
-//! the thin part the library does not publish — the manifest entry of a Parquet file it did not
-//! write, read from that file's footer — and the rules a staged file must meet.
+//! submit: a transform moved to `DuckDB` still needed a Spark session to commit. This is the
+//! commit: apache/iceberg-rust writes the manifest, the manifest list and the commit, and
+//! re-applies the append when `main` moved underneath it. What is ours is the thin part the
+//! library does not publish — the manifest entry of a Parquet file it did not write, read from
+//! that file's footer — and the rules a staged file must meet.
 //!
 //! It only appends, and only to `main`: a table whose contract allows a replacing write, a load
-//! staged on a branch and a `MERGE` stay on the Spark commit path (ADR-0560 §4, §5). Reads, tags
+//! staged on a branch and a `MERGE` stay on the Spark commit path. Reads, tags
 //! and branch publishes stay in `lakehouse_infrastructure::IcebergRestCatalog`; nothing here reads
 //! rows.
 //!
-//! A table of appended row versions (root ADR-0564 §3) is appended to with
+//! A table of appended row versions is appended to with
 //! [`LakehouseDataCommitter::append_at_head`]: its rows were diffed against one snapshot of `main`,
 //! so they are appended only while `main` is still that snapshot.
 //!
-//! A run that writes a declared rebuild (root ADR-0124, 2026-12-15 addendum 5) sees the rebuild's
+//! A run that writes a declared rebuild sees the rebuild's
 //! branch as `main` and appends to the branch (`rebuild_view`).
 
 mod column_type;
@@ -88,7 +88,7 @@ const UPLOAD_PART_BYTES: u64 = 8 * 1024 * 1024;
 /// read back by `IcebergRestCatalog::load_ingested_batch_objects`).
 const INGEST_BATCH_TOKEN_KEY: &str = "foundation.ingest-batch-token";
 const INGEST_BATCH_OBJECTS_KEY: &str = "foundation.ingest-batch-objects";
-/// The summary property a commit records the keys it changed in (root ADR-0314 §4).
+/// The summary property a commit records the keys it changed in.
 pub const KEYS_CHANGED_PROPERTY: &str = "foundation.keys-changed";
 /// `,` separates identities inside the summary value (`lakehouse_ingest.py`: `OBJECT_NAME_SEPARATOR`).
 const OBJECT_NAME_SEPARATOR: char = ',';
@@ -124,7 +124,7 @@ pub struct StagedFile {
     pub local_path: PathBuf,
     /// The stem of its name under the table's `data/`; the commit adds the batch's digest
     /// ([`data_file_name`]), so the same batch staged again names the same object and a dead run
-    /// leaves at most one batch of uncommitted files behind (root ADR-0560 §2, §7).
+    /// leaves at most one batch of uncommitted files behind.
     pub name: String,
 }
 
@@ -335,7 +335,7 @@ impl LakehouseDataCommitter {
 
     /// Commits through the configured lakehouse REST catalog (`lakehouse_catalog::CatalogSettings`).
     /// In Lakekeeper mode with the lane's client and the credential the catalog vends per table, and
-    /// no storage key (root ADR-0624 P7); on the current catalog with the writer token and the
+    /// no storage key; on the current catalog with the writer token and the
     /// writer key pair — the same variables `IcebergRestCatalog` and `LakehouseObjectReader` read.
     ///
     /// # Errors
@@ -370,7 +370,7 @@ impl LakehouseDataCommitter {
         ))))
     }
 
-    /// The first commit of a rebuild of `table_name` (root ADR-0124, 2026-12-15 addendum 5), written
+    /// The first commit of a rebuild of `table_name`, written
     /// but not committed: a snapshot on `main`'s head whose manifest list holds no manifest, which
     /// `IcebergRestCatalog::start_rebuild` commits on the rebuild's branch. `None` for a table with no
     /// snapshot: readers lose nothing there, and the lane loads the table as it is.
@@ -398,7 +398,7 @@ impl LakehouseDataCommitter {
     /// and the contract's write distribution. Returns whether it created the table; a table that
     /// exists is left as it is (the deploy's lakehouse migration brings it to its contract).
     ///
-    /// A table of appended row versions is born on its first commit (root ADR-0564 §1): nothing
+    /// A table of appended row versions is born on its first commit: nothing
     /// else creates it, and the lakehouse migration leaves an absent table to the load that makes
     /// it.
     ///
@@ -519,7 +519,7 @@ impl LakehouseDataCommitter {
 
     /// [`Self::append`], only while `main` is still at `expected_head` (the snapshot the staged
     /// rows were computed against; `None` for a table with no snapshot yet): the commit of a table
-    /// of appended row versions (root ADR-0564 §3). Its rows are the keys whose content differs
+    /// of appended row versions. Its rows are the keys whose content differs
     /// from that snapshot's current rows, so appended over any other head they could bury a newer
     /// version of a key under an older one.
     ///
@@ -542,8 +542,8 @@ impl LakehouseDataCommitter {
     }
 
     /// [`Self::append_at_head`], setting `table_properties` on the table in the same catalog
-    /// commit as the snapshot (root ADR-0599 §4): a record that must outlive the snapshot's
-    /// summary, such as a release's edition (`foundation.edition.<edition>`, root ADR-0328 §3),
+    /// commit as the snapshot: a record that must outlive the snapshot's
+    /// summary, such as a release's edition (`foundation.edition.<edition>`),
     /// is written with the rows or not at all.
     ///
     /// # Errors
@@ -560,7 +560,7 @@ impl LakehouseDataCommitter {
 
     /// [`Self::append_at_head`] that also writes, in the same commit, the durable copies of the
     /// batch record the re-run guard reads once Iceberg's own `expire_snapshots` has removed a
-    /// snapshot and its summary (root ADR-0624 P3, ADR-0631): its own, and every earlier `main`
+    /// snapshot and its summary: its own, and every earlier `main`
     /// commit's that has none yet ([`durable_records`]).
     ///
     /// # Errors
@@ -778,7 +778,7 @@ impl LakehouseDataCommitter {
 
 /// A contract's schema (field ids in column order), partition spec and sort order: the shape
 /// [`LakehouseDataCommitter::create_table_if_absent`] creates, and the one the catalog's reconciler
-/// holds a declared table to (root ADR-0624 A6).
+/// holds a declared table to.
 ///
 /// # Errors
 /// Refuses a column type or partition entry this has no Iceberg form for.
@@ -893,12 +893,11 @@ async fn referenced_by_main(
     Ok(referenced)
 }
 
-/// The durable copies of the batch records a commit of `batch` on `table`'s `main` writes (root
-/// ADR-0624 P3, ADR-0631): its own, named by its batch token, since iceberg-rust draws the snapshot
-/// id inside the commit (0.11 `generate_unique_snapshot_id`); and the record of every earlier
-/// commit of `main` that has no copy yet, named by its snapshot as root ADR-0332's copies are. A
-/// commit made before the copies existed is thereby copied by the next one, before expiry can
-/// reach it.
+/// The durable copies of the batch records a commit of `batch` on `table`'s `main` writes: its
+/// own, named by its batch token, since iceberg-rust draws the snapshot id inside the commit
+/// (0.11 `generate_unique_snapshot_id`); and the record of every earlier commit of `main` that
+/// has no copy yet, named by its snapshot as root ADR-0332's copies are. A commit made before
+/// the copies existed is thereby copied by the next one, before expiry can reach it.
 fn durable_records(table: &Table, batch: &[String]) -> BTreeMap<String, String> {
     let metadata = table.metadata();
     let properties = metadata.properties();
@@ -1147,7 +1146,7 @@ fn manifest_entry(
             partition_value(part.transform, high),
         ) else {
             bail!(
-                "{}: partition {} is {}, and only identity, text truncate and text bucket partitions are appended here (root ADR-0560 §2, ADR-0564 §2)",
+                "{}: partition {} is {}, and only identity, text truncate and text bucket partitions are appended here",
                 local.display(),
                 part.name,
                 part.transform
@@ -1271,7 +1270,7 @@ fn one_bucket(
 
 /// The partition value `transform` gives a column value, for the transforms a staged file may be
 /// partitioned by: the value itself, or the first `width` characters of a text (Iceberg truncates
-/// text by Unicode code points; a 시도 is `truncate(2, pnu)`, root ADR-0564 §2). `None` for any other
+/// text by Unicode code points; a 시도 is `truncate(2, pnu)`). `None` for any other
 /// transform or type: the file is then refused.
 fn partition_value(transform: Transform, value: &Datum) -> Option<PrimitiveLiteral> {
     match (transform, value.literal()) {

@@ -1,6 +1,5 @@
 //! A lakehouse bake replaces the active static release with an archive baked from a new lakehouse
-//! snapshot, under a new revision tied to the same collected source, and leaves no fallback
-//! (root ADR-0112).
+//! snapshot, under a new revision tied to the same collected source, and leaves no fallback.
 
 use super::readdress::{
     assert_database_error, ledger_counts, promotion_command, release_json, seed_static_release,
@@ -114,7 +113,7 @@ async fn a_lakehouse_bake_serves_a_new_revision_and_leaves_no_fallback() -> Test
         assert_eq!(
             fallback(&pool).await?,
             (None, None),
-            "ADR-0112: no fallback after a lakehouse bake"
+            "no fallback after a lakehouse bake"
         );
 
         let row = release_json(&pool, selected.active_release_id).await?;
@@ -172,7 +171,7 @@ async fn a_lakehouse_bake_refuses_the_same_snapshot_a_stale_input_and_a_dynamic_
     .await
 }
 
-/// Root ADR-0373: on 2026-11-09 the zoning job rebaked its served snapshot after the tile-bake
+/// On 2026-11-09 the zoning job rebaked its served snapshot after the tile-bake
 /// contract changed (#1210), and the ledger refused it as "already served" twice. A recipe the
 /// input was not baked with is a new release of the same snapshot; the same recipe is not.
 #[tokio::test]
@@ -222,7 +221,7 @@ async fn a_lakehouse_bake_rebakes_the_served_snapshot_only_under_a_new_recipe() 
             "a refused start writes nothing"
         );
 
-        // Root ADR-0492: the new recipe cuts the unit one zoom deeper than the release it replaces.
+        // The new recipe cuts the unit one zoom deeper than the release it replaces.
         let rebake = StartLakehouseBakeCommand {
             bake_inputs_sha256: Some("b".repeat(64)),
             tile_max_zoom: Some(17),
@@ -344,7 +343,7 @@ async fn direct_sql_cannot_rebind_a_lakehouse_bake_to_another_source_or_change_i
     .await
 }
 
-/// The Silver snapshot a v2 served summary names (synthetic; root ADR-0133 §5).
+/// The Silver snapshot a v2 served summary names (synthetic).
 const SILVER_SNAPSHOT: &str = "synthetic-silver-2";
 
 fn silver_bake_command(
@@ -402,7 +401,7 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
         );
         assert_eq!(
             recorded, None,
-            "the matching gate is shelved (root ADR-0645 §8); a bake records no verdict"
+            "the matching gate is shelved; a bake records no verdict"
         );
 
         lifecycle

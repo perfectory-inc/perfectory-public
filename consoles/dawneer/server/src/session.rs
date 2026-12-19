@@ -1,4 +1,4 @@
-//! Where signed-in staff sessions live (root ADR-0116 §1, §7).
+//! Where signed-in staff sessions live.
 //!
 //! Records in a `tower-sessions` store: Postgres on the host (`tower-sessions-sqlx-store`, table
 //! `tower_sessions.session`, made by the compose bootstrap — the role cannot create a schema, so
@@ -64,7 +64,7 @@ pub struct Session {
     pub access_expires: SystemTime,
     /// ID token, only to hint the sign-out.
     pub id_token: Option<String>,
-    /// The value every state-changing request must echo (root ADR-0116 §3).
+    /// The value every state-changing request must echo.
     pub csrf: String,
     /// When the session began; it ends `SESSION_TTL` later.
     created: SystemTime,

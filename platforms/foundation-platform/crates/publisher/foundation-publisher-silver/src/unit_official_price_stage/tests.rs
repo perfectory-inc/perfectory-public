@@ -173,7 +173,7 @@ fn units_are_read_as_of_the_vintage() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The prices as they stood at the vintage (root ADR-0317 §5.3): a later vintage's version is not
+/// The prices as they stood at the vintage: a later vintage's version is not
 /// read, a key's newest version at or before it is every row of it (a correction notice repeats a
 /// key in one vintage), and a removal marker drops the key.
 #[test]

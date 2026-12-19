@@ -23,7 +23,7 @@ class ExclusiveUnitContractTest(unittest.TestCase):
             "bonbeon": 11, "bubeon": 12, "dong_name": 21, "ho_name": 22,
             "floor_kind": 24, "floor_no": 25,
         }
-        # Root ADR-0169 §2: which month loads is the Bronze ledger's, not this contract's.
+        # Which month loads is the Bronze ledger's, not this contract's.
         assert not {"selected_vintage", "objects", "granularity_counts"} & set(source)
         assert source["silver_refresh"]["table"] == "silver.building_register_exclusive_unit"
         assert source["silver_refresh"]["roles"] == {"source": "hubgokr__building_register_exclusive_unit"}

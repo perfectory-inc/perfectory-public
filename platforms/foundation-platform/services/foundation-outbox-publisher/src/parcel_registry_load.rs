@@ -1,16 +1,16 @@
 //! `probe-parcel-registry` and `load-parcel-registry`: the next step of `silver.parcel_registry`
-//! (root ADR-0113 §2·§3·§7(b), ADR-0243, ADR-0490 §4a).
+//! (root ADR-0113 §2·§3·§7(b)).
 //!
 //! `parcel-registry-cycle.sh` asks which regions a run takes (`probe-parcel-registry`: the 시도 the
 //! registry holds nothing for, or the regions no row registers the candidate edition for yet) and
-//! runs one step per region (`load-parcel-registry`: bootstrap, advance or upgrade, chosen from
-//! what the registry as of the edition holds). `DuckDB` inside the publisher builds the step
+//! runs one step per region (`load-parcel-registry`: bootstrap, advance or upgrade, chosen from what
+//! the registry as of the edition holds). `DuckDB` inside the publisher builds the step
 //! (`foundation_publisher_silver::parcel_registry_stage`) on the registry at the head its pass opened
 //! on, and the publisher appends it in the table's one commit of that pass, which records the run's
-//! id, so the same step is never appended twice (`silver_load_lane::TablePass`; root ADR-0559,
-//! ADR-0560, ADR-0631). It was the Spark job `parcel_registry_to_silver.py`. The lines the script
-//! reads are the ones the Spark job printed: `parcel-registry-probe {json}`,
-//! `parcel-registry-advance-probe {json}` and `parcel-registry-summary-json {json}`.
+//! id, so the same step is never appended twice (`silver_load_lane::TablePass`). It was the Spark job
+//! `parcel_registry_to_silver.py`. The lines the script reads are the ones the Spark job printed:
+//! `parcel-registry-probe {json}`, `parcel-registry-advance-probe {json}` and
+//! `parcel-registry-summary-json {json}`.
 
 use std::{
     path::{Path, PathBuf},
@@ -46,7 +46,7 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_";
 /// The AWS lane's work directory (`<env_prefix>_OUTPUT_DIR`, collect_lane.py).
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_OUTPUT_DIR";
 
-/// The step's setting `<PREFIX>name`, when it is set (a blank one is refused, root ADR-0410 R1).
+/// The step's setting `<PREFIX>name`, when it is set (a blank one is refused).
 fn optional(name: &str) -> anyhow::Result<Option<String>> {
     Ok(settings::one(&format!("{PREFIX}{name}"))?)
 }
@@ -180,12 +180,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     .map(|_| ())
 }
 
-/// The AWS lane's command (B4 of the Basin move, root ADR-0635 addendum), forward only: the registry is
+/// The AWS lane's command (B4 of the Basin move), forward only: the registry is
 /// migrated state (its ids are what is served), copied from Basin with its history, never built here from an
 /// empty table: until it holds a snapshot the lane waits. On a registry that holds one it does what
 /// `parcel-registry-cycle.sh` did for the served edition: a bootstrap step for each 시도 the stage's chain
 /// (`ID_RULES_VERSION`) holds nothing for, whose ids are the earlier chain's (an id is the uuid5 of its PNU
-/// and first day; root ADR-0113 2026-12-09 addendum), then an advance step for each region that has not reached the served edition (over the
+/// and first day), then an advance step for each region that has not reached the served edition (over the
 /// lineage pairs, `advance_regions`). The candidate edition's advance waits for the parcel-edition promotion
 /// controller's move to AWS.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
@@ -207,9 +207,9 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         let table_contract = contract(TABLE.as_str())?;
         let stage = &*locked(&opened.stage)?;
         let waiting = advance_regions(stage, table_contract, opened.pins, &snapshot, &through)?;
-        // An advance reads the land and forest ledger for the parcels the edition lacks (root
-        // ADR-0113 2026-12-09 addendum): until one dated on or after the edition is in, every
-        // advance waits, and the not-ready check brings the lane back.
+        // An advance reads the land and forest ledger for the parcels the edition lacks:
+        // until one dated on or after the edition is in, every advance waits, and the
+        // not-ready check brings the lane back.
         let regions = waiting
             .iter()
             .flat_map(|region| sido(&region.to_sido))
@@ -282,7 +282,7 @@ async fn step(
     let through = snapshot_ids_through(PARCEL_SOURCE, &request.to_snapshot)?;
     let opened = open(stage_dir).await?;
     let table_contract = contract(TABLE.as_str())?;
-    // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
+    // A table is born on its first commit, as the Spark job made it.
     opened
         .committer
         .create_table_if_absent(table_contract)
@@ -336,7 +336,7 @@ async fn step(
         "appended": appended,
         "to_snapshot_id": request.to_snapshot,
         "seconds": seconds(started),
-        // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
+        // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     for (name, value) in &step.counts {

@@ -1,4 +1,4 @@
-//! The one writer of the gzip JSON Lines Bronze objects a collector builds (root ADR-0616 §3-1).
+//! The one writer of the gzip JSON Lines Bronze objects a collector builds.
 //!
 //! A collector hands [`JsonLinesWriter::push_group`] its lines a group at a time: one property's
 //! 물건상세, one notice, one whole search. The writer gzips each line as it comes, never splits a
@@ -11,7 +11,7 @@
 //! `objects/` of its output directory instead.
 //!
 //! The lane says only what is its own ([`LineObjects`]): its source, the name of its object number
-//! `n` (the lane's key form), whether the key carries the checksum (root ADR-0152), and what it
+//! `n` (the lane's key form), whether the key carries the checksum, and what it
 //! adds to the request parameters as an object closes. Everything else — the gzip, the plan, the
 //! run row, the commit, the checksum check, the ledger row, the local copy — is here, once.
 
@@ -84,8 +84,8 @@ pub struct LineObjects<'a> {
     /// The provider file id of the run's object number `n` (0 first): the lane's key form. The
     /// object's file name is this id with `.gz`.
     pub file_id: Box<dyn Fn(u32) -> String + Send + Sync + 'a>,
-    /// Whether the key carries the object's checksum, so the same lines again are the same object
-    /// (root ADR-0152).
+    /// Whether the key carries the object's checksum, so the same lines again are the same
+    /// object.
     pub content_qualified: bool,
     /// What the lane adds to the run's and the object's request parameters as an object closes
     /// (an object, or `null` for nothing).

@@ -1,4 +1,4 @@
-# The reconciler (root ADR-0624 decision 10-4, P8, A4, A6): the publisher's reconcile-lakehouse-catalog, run as the
+# The reconciler (P8, A4, A6): the publisher's reconcile-lakehouse-catalog, run as the
 # operator, makes what the contract declares and checks that nothing else is there: it bootstraps Lakekeeper once,
 # makes the warehouse (handing it the R2 credential, warehouse.tf), the namespaces, the declared tables (from their
 # table contracts) and the lanes' grants, and fails (prod) or reports (dev, where probes make tables of their own)
@@ -17,8 +17,8 @@
 locals {
   release_image = var.code_location_image
   reconciler    = local.env.reconciler
-  # What the catalog holds: prod's is generated from the pipeline graph (scripts/catalog/declared_definitions.py,
-  # root ADR-0626 §9), never a hand list; dev's contract declares its own (none: its probes make theirs).
+  # What the catalog holds: prod's is generated from the pipeline graph (scripts/catalog/declared_definitions.py),
+  # never a hand list; dev's contract declares its own (none: its probes make theirs).
   # (One text either way, so both arms have one type: the generated file, or the contract's own lists.)
   declared = jsondecode(try(
     file("${path.module}/../../${local.reconciler.declaration}"),
@@ -32,19 +32,19 @@ locals {
     lanes = merge(
       { for lane, grants in local.declared.lanes : local.user_id[lane] => grants },
       # The maintenance principal writes every declared table: compaction, expiry and orphan removal are commits and
-      # deletes in the table's own location (root ADR-0632).
+      # deletes in the table's own location.
       { for name in keys(local.maintenance_principals) : local.user_id[name] => { write = local.declared.tables } },
-      # The masked-lot training reads every table its export pins and writes none (root ADR-0662 §5).
+      # The masked-lot training reads every table its export pins and writes none.
       { for name in keys(local.matching_principals) : local.user_id[name] => { select = local.declared.tables } },
-      # A reader selects every declared table and writes none (root ADR-0648 decision 6; identity.tf readers).
+      # A reader selects every declared table and writes none (identity.tf readers).
       { for name in keys(local.readers) : local.user_id[name] => { select = local.declared.tables } },
       # A service selects only the tables its contracts name (identity.tf services).
       { for name, grants in local.services : local.user_id[name] => grants },
     )
     operator = local.user_id[local.operator]
     drift    = local.reconciler.drift
-    # {table: id}: a declared table not made under its id is made again, empty, for its lane to load (root ADR-0124,
-    # 2026-12-10 addendum); dev declares none.
+    # {table: id}: a declared table not made under its id is made again, empty, for its lane to load;
+    # dev declares none.
     rebuild = try(local.reconciler.rebuild, {})
     # The namespaces whose declared tables Lakekeeper protects from a drop (W142b).
     protected_namespaces = try(local.reconciler.protected_namespaces, [])

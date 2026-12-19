@@ -1,4 +1,4 @@
-//! What both by-PNU exports share when they bake a patch generation (root ADR-0141 §1, §2).
+//! What both by-PNU exports share when they bake a patch generation.
 //!
 //! A full bake writes every Gold row into a new base generation. A patch writes only the change
 //! set the delta job named (`by_pnu_panel_delta.py`) into `{root}/v{base}/p{patch}/`: a document
@@ -61,7 +61,7 @@ pub fn from_env(
     }
 }
 
-/// One key per line (a PNU, or a PNU and the lane's key suffix, root ADR-0204), in the contract
+/// One key per line (a PNU, or a PNU and the lane's key suffix), in the contract
 /// grammar, each once. An empty file is the empty list.
 ///
 /// # Errors
@@ -122,7 +122,7 @@ pub async fn list_existing(
 }
 
 /// Whether the scan keeps a row with key `pnu` (a PNU, or for a lane keyed narrower than a PNU its
-/// PNU and key suffix, root ADR-0204): inside the shard, and — when a change set or an allowlist
+/// PNU and key suffix): inside the shard, and — when a change set or an allowlist
 /// scopes the run — named by it. A patch keeps its deleted PNUs too, so a delete the
 /// table still holds is refused instead of tombstoned.
 pub fn keeps(

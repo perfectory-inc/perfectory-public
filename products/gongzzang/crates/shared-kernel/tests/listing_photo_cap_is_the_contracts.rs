@@ -1,6 +1,6 @@
 //! 매물 사진 상한 `LISTING_PHOTO_MAX_BYTES` 는 레이크하우스 등록 계약의 값이다(W125 NV-15):
 //! `lakehouse-registry-policy.v1.json` 의 `gongzzang.gold.listing_photo_media.max_object_bytes`.
-//! 파일은 컴파일 때가 아니라 시험 때 읽는다(root ADR-0556).
+//! 파일은 컴파일 때가 아니라 시험 때 읽는다.
 
 #![allow(clippy::expect_used)]
 

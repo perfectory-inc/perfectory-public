@@ -22,8 +22,8 @@ describe("generated Wrangler configuration", () => {
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
       keep_vars: true,
-      // The front door's origin is a custom domain too; a door switched to CloudFront drops the public one
-      // (root ADR-0461).
+      // The front door's origin is a custom domain too; a door switched to CloudFront drops the public
+      // one.
       routes: [
         ...(frontDoor.doors.tiles.answered_by === "cloudfront" ? [] : [gateway.public_hostname]),
         ...gateway.public_hostname_aliases,

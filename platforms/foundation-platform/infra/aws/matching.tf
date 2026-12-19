@@ -1,4 +1,4 @@
-# The masked-lot models' training (root ADR-0662 §5). The AWS code location's matching assets
+# The masked-lot models' training. The AWS code location's matching assets
 # (orchestration/foundation_dagster/matching.py) run only when prod-check launch-training launches them, a 시도 at a time, each
 # as a small run of that location with the matching role; the run starts one task of the task definition below through
 # Dagster Pipes and waits for it. Two
@@ -73,7 +73,7 @@ resource "aws_iam_role_policy" "matching_execution" {
 }
 
 # Only once the applied release's record names the matching image (a release before it gives null). The parameters are
-# the Lakekeeper stack's, applied before this one (root ADR-0627).
+# the Lakekeeper stack's, applied before this one.
 resource "aws_ecs_task_definition" "matching" {
   count                    = var.matching_image == null ? 0 : 1
   family                   = local.matching.family

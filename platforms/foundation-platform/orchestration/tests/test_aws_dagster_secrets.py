@@ -1,4 +1,4 @@
-"""Dagster on AWS holds only its own rights, and its runs hold none of them (root ADR-0616 §2-3, §2-8, A1).
+"""Dagster on AWS holds only its own rights, and its runs hold none of them.
 
 Read from the stack and the instance as their parsers read them (aws_stack.py: conftest's hcl2 and yaml
 parsers), never from the files' text layout.

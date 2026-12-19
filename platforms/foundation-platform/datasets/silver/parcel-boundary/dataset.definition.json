@@ -7,7 +7,7 @@
       "id": "vworld_parcel_edition",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "VWorld cadastral parcel editions (연속지적도, MK/30563; root ADR-0148): check the provider's newest edition against the source contract (vworld-parcel-source-objects.json); when it is new, collect its directly downloadable files into Bronze, measure each ZIP's members by ranged read, and propose the contract entry. No Spark: the Silver load runs from a release whose contract holds the edition (runbook vworld-parcel-editions.md). Exit 3 means an edition awaits the contract, not a fault: the job posts 'new edition waiting for contract entry' itself, and is not retried (a retry would only download and propose the same edition again).",
+      "description": "VWorld cadastral parcel editions (연속지적도, MK/30563): check the provider's newest edition against the source contract (vworld-parcel-source-objects.json); when it is new, collect its directly downloadable files into Bronze, measure each ZIP's members by ranged read, and propose the contract entry. No Spark: the Silver load runs from a release whose contract holds the edition (runbook vworld-parcel-editions.md). Exit 3 means an edition awaits the contract, not a fault: the job posts 'new edition waiting for contract entry' itself, and is not retried (a retry would only download and propose the same edition again).",
       "pipeline_graph_edges": [
         "vworld-parcel-edition-collection-to-source-vworld-dataset",
         "source-vworld-dataset-to-silver-parcel-boundary"
@@ -21,13 +21,13 @@
       "id": "parcel_boundaries_silver",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver load of the 연속지적도 parcel boundaries (root ADR-0635 §3, P5 #1864): the publisher's run-parcel-boundaries-silver reads the editions the collector accepted (control/parcel-editions/accepted/ laid over the source contract), converts each owed (edition, sido) ZIP with range requests and commits each sido once. The collector (vworld_parcel_edition) only collects and accepts; this was the runbook's hand step.",
+      "description": "Silver load of the 연속지적도 parcel boundaries (P5 #1864): the publisher's run-parcel-boundaries-silver reads the editions the collector accepted (control/parcel-editions/accepted/ laid over the source contract), converts each owed (edition, sido) ZIP with range requests and commits each sido once. The collector (vworld_parcel_edition) only collects and accepts; this was the runbook's hand step.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-parcel-boundary"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
+        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag."
       }
     }
   ],
@@ -36,7 +36,7 @@
       "id": "vworld-parcel-edition-collection",
       "type": "serving_surface",
       "title": "브이월드 연속지적도 판 확인",
-      "description": "연속지적도(필지)의 새 판을 날마다 확인한다(root ADR-0148). 판의 기준 달이 계약과 받아들인 판에 없으면 그 판의 파일을 Bronze(vworldkr__parcel)에 받고 ZIP 목록을 재어 계약의 규칙으로 판을 받아들인다(control/parcel-editions/accepted/, 끌어오기 요청 없음). 매일 훑기가 받지 않는 데이터셋이라 제 작업 vworld_parcel_edition 이 받는다. Silver 는 쓰지 않는다: 그 판을 읽는 적재가 쓴다(W101c 2026-12-02).",
+      "description": "연속지적도(필지)의 새 판을 날마다 확인한다. 판의 기준 달이 계약과 받아들인 판에 없으면 그 판의 파일을 Bronze(vworldkr__parcel)에 받고 ZIP 목록을 재어 계약의 규칙으로 판을 받아들인다(control/parcel-editions/accepted/, 끌어오기 요청 없음). 매일 훑기가 받지 않는 데이터셋이라 제 작업 vworld_parcel_edition 이 받는다. Silver 는 쓰지 않는다: 그 판을 읽는 적재가 쓴다(W101c 2026-12-02).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

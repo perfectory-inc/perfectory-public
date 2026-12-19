@@ -1,5 +1,5 @@
 name: aws-apply
-# Root ADR-0627 §5: main applies the AWS stacks of the platform account once the release build of a commit has
+# Main applies the AWS stacks of the platform account once the release build of a commit has
 # finished, with no person and no stored key. The commit is the newest first-parent commit of main whose release
 # published its AWS image record, whichever release build started the run and however it ended: one run waits and
 # a newer one replaces it, so every run applies the newest (an older release that finished late, a failed build or
@@ -7,14 +7,14 @@ name: aws-apply
 # plans empty. A release that predates this file applies nothing (its jobs would run that release's older scripts
 # under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json). Each job
 # checks out that commit, so code and images are one commit, assumes its role, plans its stack and applies a plan that
-# is not empty. First the CI's own permissions (infra/aws-ci, root ADR-0640) with the IAM pipeline role, in environment
+# is not empty. First the CI's own permissions (infra/aws-ci) with the IAM pipeline role, in environment
 # aws-ci-iam, from main's HEAD rather than the release and on every run whether or not a release applies (they run no
 # image; W133: an older release undid a newer fix, and runs that chose no release left a rollback applied), never older
 # than the commit its state recorded: when they changed, a job of aws-platform-prod plans every stack at main's HEAD
 # with the newest release's images as the plan role and, if one fails, a fresh aws-ci-iam job applies infra/aws-ci as
 # it was last applied, so a merged change cannot leave every pull request unable to plan. Then, as the apply role (it
 # trusts only environment aws-platform-prod; both environments let only main in), whatever the CI's apply gave: the
-# Lakekeeper canary (root ADR-0633: a job, not a stack; it runs only when prod's plan changes its inputs,
+# Lakekeeper canary (a job, not a stack; it runs only when prod's plan changes its inputs,
 # terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first), then platform (after
 # the catalog, whatever its result: W109g, W131). Each runs after the CI's job whatever its result: the order only.
 # The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job plans main's HEAD on every run,
@@ -36,7 +36,7 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 # One run of this workflow at a time on main; a newer run that waits replaces an older one that waits (both apply
-# the newest release). Never cancelled while it runs (root ADR-0202). Each
+# the newest release). Never cancelled while it runs. Each
 # stack's job also keeps its own group below.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -87,7 +87,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.target.outputs.commit }}
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
@@ -114,7 +114,7 @@ jobs:
         run: python3 scripts/deploy/aws-stack.py notify platform --commit "$COMMIT" --run "$RUN_URL"
 
   lakekeeper-canary:
-    # Root ADR-0633: the upgrade canary, before a Lakekeeper prod apply whose plan changes terraform_data.canary_inputs
+    # The upgrade canary, before a Lakekeeper prod apply whose plan changes terraform_data.canary_inputs
     # (infra/aws-lakekeeper canary-inputs.tf: the pins, prod's config, the reconciler and the canary itself; the release's
     # image alone changes prod's plan on every release, and the canary then ran 12.5 min on every apply). The pinned catalog,
     # OpenFGA and PostgreSQL with a mock OIDC issuer run as containers of this job, the release's reconciler makes the
@@ -142,7 +142,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.target.outputs.commit }}
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
@@ -205,7 +205,7 @@ jobs:
         run: python3 scripts/deploy/aws-stack.py notify lakekeeper-canary --commit "$COMMIT" --run "$RUN_URL"
 
   lakekeeper-prod:
-    # After the canary (root ADR-0633), which passes at once when prod's plan leaves its inputs as they are. It applies
+    # After the canary, which passes at once when prod's plan leaves its inputs as they are. It applies
     # only when that plan changes anything (W128b, 2026-12-04). The reconciler runs the current release's image
     # (infra/aws-lakekeeper reconciler.tf): it resolves the current declaration against the contracts compiled into that
     # image (W129, 2026-12-04: an image held back to the last canary-input change refused a new contract name and failed
@@ -226,7 +226,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.target.outputs.commit }}
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
@@ -256,7 +256,7 @@ jobs:
         run: python3 scripts/deploy/aws-stack.py notify lakekeeper-prod --commit "$COMMIT" --run "$RUN_URL"
 
   ci:
-    # Root ADR-0640: the CI's own permissions, first. From main's HEAD, never the release: they run no image, and a release
+    # The CI's own permissions, first. From main's HEAD, never the release: they run no image, and a release
     # older than an applied fix put the older permissions back (W133, 2026-12-09, run 48180917992). The stack's state
     # records the commit it was applied from, and an older checkout applies nothing (aws-stack.py source_verdict);
     # `previous` is that record before this apply, which the rollback returns to. The IAM pipeline role writes only the CI roles' policies, each under
@@ -289,7 +289,7 @@ jobs:
           # one the state recorded is older.
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
@@ -314,7 +314,7 @@ jobs:
         run: python3 scripts/deploy/aws-stack.py notify ci --commit "$GITHUB_SHA" --run "$RUN_URL"
 
   ci-check:
-    # Root ADR-0640 D4: when the CI's permissions changed, the plan role (it trusts this environment, and reads only what
+    # When the CI's permissions changed, the plan role (it trusts this environment, and reads only what
     # the apply role here reads already) plans every stack, so a merged change that left pull requests unable to plan
     # is found at once. Its failure is told by the rollback below (the plan role publishes nothing). It plans main's HEAD
     # with the newest release's images, as a pull request's plan does (W133: not the release, which may be none).
@@ -337,7 +337,7 @@ jobs:
           # The history the newest release is found in.
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
@@ -356,7 +356,7 @@ jobs:
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py check-plans --commit newest --summary "$GITHUB_STEP_SUMMARY"
 
   ci-rollback:
-    # Root ADR-0640 D4: the plan role could not plan every stack after the CI's permissions changed. A fresh job of the
+    # The plan role could not plan every stack after the CI's permissions changed. A fresh job of the
     # IAM pipeline's environment applies infra/aws-ci as it was last applied (the commit its state recorded before this
     # run's apply; before its last change when none was recorded) (that commit's files, the same
     # state) and fails, which the alarm tells: revert or fix that change, which pull requests can plan again. No newer
@@ -381,7 +381,7 @@ jobs:
           # main's HEAD, as the ci job; the rollback reads infra/aws-ci as an earlier commit had it.
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
@@ -427,7 +427,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu

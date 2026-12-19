@@ -64,8 +64,7 @@ impl LakehouseTableInspector for LiveLakehouseTableInspector {
             };
         };
         // The head's own summary: Iceberg writers record the table's totals in every snapshot
-        // (`total-records`, `total-data-files`, `total-files-size`), so no manifest is read
-        // (root ADR-0622 open question 1, closed 2026-12-16).
+        // (`total-records`, `total-data-files`, `total-files-size`), so no manifest is read.
         let head = match self
             .catalog
             .load_main_snapshot_history(contract.table_name)

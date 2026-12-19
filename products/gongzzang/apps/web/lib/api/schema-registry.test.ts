@@ -17,7 +17,7 @@ import { RegisterMastersDocumentSchema } from "./register-masters";
 import { RegulationZonesDocumentSchema } from "./regulation-zones";
 import { SubParcelsDocumentSchema } from "./sub-parcels";
 
-// Root ADR-0336. 2026-10-29: an old build of this web refused the public auction's v2 documents —
+// 2026-10-29: an old build of this web refused the public auction's v2 documents —
 // its own z.enum of version strings no longer matched what the foundation published. The web now
 // parses what the foundation's schema registry says, by subject and major, and reads exactly the
 // paths its pact in the registry lists, which the registry's CI check holds every revision to.
@@ -52,7 +52,7 @@ function paths(schema: Record<string, unknown>, at = ""): string[] {
   return found;
 }
 
-describe("the web parses what the schema registry says (root ADR-0336)", () => {
+describe("the web parses what the schema registry says", () => {
   it("commits exactly what pnpm gen:schemas generates from the registry", () => {
     const files = generate(REPOSITORY);
     expect(files.length).toBeGreaterThan(0);

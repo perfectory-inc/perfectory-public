@@ -1,10 +1,10 @@
-//! What the media store does to a received image before it is served (root ADR-0503, ADR-0634).
+//! What the media store does to a received image before it is served.
 //!
 //! [`dimensions`] reads the pixel size a file declares without decoding it. [`display_master`]
 //! decodes a raster no screen and no edge transformation reads (BMP, TIFF), turns it upright by the
 //! EXIF orientation, and writes its lossless PNG master; the master is built from decoded pixels
 //! only, so no EXIF, GPS or other metadata of the source reaches it. A photo's display sizes are made
-//! at the edge when it is viewed (root ADR-0634), so nothing here encodes AVIF or WebP. The codecs
+//! at the edge when it is viewed, so nothing here encodes AVIF or WebP. The codecs
 //! are the `image` crate's; this crate writes no codec of its own.
 
 use std::io::Cursor;
@@ -31,7 +31,7 @@ pub enum MasterError {
 }
 
 /// The pixel size an image file declares in its header, without decoding it; `None` when the bytes
-/// are not an image this crate reads. The provider-rule monitor reads it (root ADR-0427 §4).
+/// are not an image this crate reads. The provider-rule monitor reads it.
 #[must_use]
 pub fn dimensions(source: &[u8]) -> Option<(u32, u32)> {
     ImageReader::new(Cursor::new(source))
@@ -41,7 +41,7 @@ pub fn dimensions(source: &[u8]) -> Option<(u32, u32)> {
         .ok()
 }
 
-/// The lossless PNG that stands in the served store for a raster no screen reads (root ADR-0503).
+/// The lossless PNG that stands in the served store for a raster no screen reads.
 ///
 /// The source's pixels (BMP, TIFF) turned upright, nothing else, so every screen sees the same
 /// picture the provider gave. Encoded by the `image` crate's PNG encoder at its defaults, so the

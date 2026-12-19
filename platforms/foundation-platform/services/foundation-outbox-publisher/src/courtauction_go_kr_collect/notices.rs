@@ -1,5 +1,5 @@
-//! 법원경매 매각공고, every court's of this month and the next, asked each run as the lists are
-//! (root ADR-0575 §6).
+//! 법원경매 매각공고, every court's of this month and the next, asked each run as the lists
+//! are.
 //!
 //! The site answers a 매각공고 from today on only (measured 2026-11-19: past months answer none), so
 //! each run reads the courts (`courts_path`), then each court's notice list for each bid kind and
@@ -107,7 +107,7 @@ pub(crate) struct NoticesResult {
     #[serde(skip)]
     pub(crate) lines: Vec<String>,
     pub(crate) courts: usize,
-    /// The court office codes the court list named, for the 배당요구종기공고 sweep (root ADR-0575 §6).
+    /// The court office codes the court list named, for the 배당요구종기공고 sweep.
     #[serde(skip)]
     pub(crate) court_codes: Vec<String>,
     pub(crate) lists: u32,

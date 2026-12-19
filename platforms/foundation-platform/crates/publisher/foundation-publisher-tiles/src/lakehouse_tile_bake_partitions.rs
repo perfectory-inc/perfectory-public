@@ -1,4 +1,4 @@
-//! Root ADR-0316: a partitioned unit's GDAL input (one CSV per partition) and the per-partition
+//! A partitioned unit's GDAL input (one CSV per partition) and the per-partition
 //! archives a bake reuses when a partition's rows and bake inputs did not change.
 
 use std::fs::File;
@@ -27,7 +27,7 @@ impl<W: Write> CsvOut for W {
     }
 }
 
-/// Root ADR-0316: the GDAL input split by the first `prefix_chars` of the feature id (a 시도 for
+/// The GDAL input split by the first `prefix_chars` of the feature id (a 시도 for
 /// parcels), one CSV per partition under `dir`, each with the header.
 pub struct PartitionedCsv {
     dir: PathBuf,
@@ -176,7 +176,7 @@ pub enum Warmed {
     },
 }
 
-/// Root ADR-0493: bakes the partitions whose archive is not in the cache under `root` yet, one at a
+/// Bakes the partitions whose archive is not in the cache under `root` yet, one at a
 /// time, and starts none after `deadline`. Each archive lands create-only as it completes, so a run
 /// stopped at its budget loses nothing and the next start continues where it stopped. The CSVs stay
 /// for [`bake_partitions`], which then finds every archive and only joins them.
@@ -219,7 +219,7 @@ where
     Ok(Warmed::All)
 }
 
-/// Root ADR-0493: a run budget is positive and belongs to a partitioned unit.
+/// A run budget is positive and belongs to a partitioned unit.
 pub(super) fn validate_budgets(contract: &super::BakeContract) -> anyhow::Result<()> {
     for (unit, budget) in &contract.partition_run_budget_seconds {
         anyhow::ensure!(
@@ -227,7 +227,7 @@ pub(super) fn validate_budgets(contract: &super::BakeContract) -> anyhow::Result
             "{unit}'s partition_run_budget_seconds is positive and names a partitioned unit"
         );
     }
-    // Root ADR-0576: the join run's bound is later than the partition budget it follows.
+    // The join run's bound is later than the partition budget it follows.
     for (unit, budget) in &contract.tile_join_run_budget_seconds {
         anyhow::ensure!(
             contract
@@ -240,7 +240,7 @@ pub(super) fn validate_budgets(contract: &super::BakeContract) -> anyhow::Result
     Ok(())
 }
 
-/// Root ADR-0493: warms the partition cache within the contract's run budget, before any Catalog or
+/// Warms the partition cache within the contract's run budget, before any Catalog or
 /// R2 write. `true` when the run reached its budget and ends deferred, said on the line the job
 /// reads; the next start continues from the cache.
 pub(super) async fn deferred(
@@ -279,7 +279,7 @@ pub(super) async fn deferred(
         );
         return Ok(true);
     }
-    // Root ADR-0576: every partition is cached. The join runs alone at the next start, which reads
+    // Every partition is cached. The join runs alone at the next start, which reads
     // no handoff, unless an earlier run already left the joined archive.
     let archives: Vec<(String, PathBuf)> = parts
         .iter()
@@ -310,14 +310,14 @@ pub(super) async fn deferred(
 /// What a deferred line names when every partition is cached and only the join is left.
 pub const TILE_JOIN: &str = "tile-join";
 
-/// The partition cache of the run's unit: `<work_root>/<unit>-partitions` (root ADR-0316).
+/// The partition cache of the run's unit: `<work_root>/<unit>-partitions`.
 pub(super) fn partition_root(config: &super::Config) -> PathBuf {
     config
         .work_root
         .join(format!("{}-partitions", config.unit_key))
 }
 
-/// Root ADR-0576: where the join of these partition archives lives under `root`, named by the
+/// Where the join of these partition archives lives under `root`, named by the
 /// archives it joins (each already named by its rows and every bake input), so the same partitions
 /// find the same joined archive and any changed one another.
 pub fn joined_archive(root: &Path, archives: &[(String, PathBuf)]) -> PathBuf {
@@ -341,7 +341,7 @@ pub fn joined_archive(root: &Path, archives: &[(String, PathBuf)]) -> PathBuf {
         .join(format!("{:x}.pmtiles", name.finalize()))
 }
 
-/// Root ADR-0576: the join a run left for the next start, for the Gold snapshot it warmed.
+/// The join a run left for the next start, for the Gold snapshot it warmed.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct JoinNext {
     pub gold_snapshot: String,
@@ -428,7 +428,7 @@ pub(super) async fn join_partitions(
     Ok(out)
 }
 
-/// Root ADR-0576: a run that finds the join the last run left for this Gold snapshot joins only,
+/// A run that finds the join the last run left for this Gold snapshot joins only,
 /// before reading the handoff, and ends deferred; the next start gates, uploads and promotes the
 /// joined archive. `false` when there is no such join to do (and the run goes on as before).
 pub(super) async fn join_ahead(

@@ -1,5 +1,5 @@
-"""The rendered data contracts keep to the ODCS v3 fields they use and come only from their sources
-(root ADR-0123). The full official-schema validation runs where the contracts are registered."""
+"""The rendered data contracts keep to the ODCS v3 fields they use and come only from their sources.
+The full official-schema validation runs where the contracts are registered."""
 
 import copy
 import importlib.util
@@ -66,7 +66,7 @@ class TheRenderedContracts(unittest.TestCase):
                              contract.get("quality_gates", []))
 
     def test_every_table_carries_the_table_checks_its_contract_allows(self):
-        """Root ADR-0609 addendum 2026-12-15: every table its rows per 시도; a table with a current-row key one row per
+        """every table its rows per 시도; a table with a current-row key one row per
         key (a tied table: one per row) and that key as its primary key; a table with the resolver's column its
         resolution, grouped by source and counting inferred places where the bridge's output says so."""
         for doc in self.documents.values():

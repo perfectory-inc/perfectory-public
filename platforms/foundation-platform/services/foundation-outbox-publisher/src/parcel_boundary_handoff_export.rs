@@ -1,10 +1,9 @@
 //! `export-parcel-boundary-handoff`: the handoff a parcel tile bake reads (`served_handoff`:
-//! create-only JSONL parts and a summary), written from
-//! what the served boundaries' build left: the current rows of a committed snapshot of
-//! `gold.parcel_boundary` (its head by default), or a rehearsal's files (root
-//! ADR-0618 §9). Read through the lane's catalog client (Lakekeeper on AWS). The tile assets
-//! (`tile_assets`, root ADR-0618 §2) export one 시도 at a time (`SIDO`, §10): each prefix's archive
-//! is baked from its own handoff.
+//! create-only JSONL parts and a summary), written from what the served boundaries' build
+//! left: the current rows of a committed snapshot of `gold.parcel_boundary` (its head by
+//! default), or a rehearsal's files. Read through the lane's catalog client (Lakekeeper on
+//! AWS). The tile assets (`tile_assets`) export one 시도 at a time (`SIDO`, §10): each
+//! prefix's archive is baked from its own handoff.
 
 use std::{
     collections::BTreeMap,
@@ -126,7 +125,7 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
     let table =
         foundation_publisher_core::lakehouse_catalog::contract_table(BOUNDARY_SERVED_BUILD.table)?;
     let versions = contract(table.as_str())?;
-    // The snapshot handed off, and its current rows' current table there (root ADR-0656 §7): the
+    // The snapshot handed off, and its current rows' current table there: the
     // served rows are read through it, never by the rule over the table's history.
     let mut pinned = BTreeMap::new();
     if rehearsal.is_none() {

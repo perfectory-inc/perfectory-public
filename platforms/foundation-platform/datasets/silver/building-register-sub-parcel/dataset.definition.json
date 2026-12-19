@@ -7,7 +7,7 @@
       "id": "silver-building-register-sub-parcel",
       "type": "silver_table",
       "title": "건축물대장 부속지번",
-      "description": "건물이 함께 선 다른 필지(부속지번)를 대장(관리건축물대장PK)마다 여러 행으로: 대장 대지의 PNU 와 부속 필지의 PNU(sub_pnu) 둘을 싣는다. 건물↔필지 다리다(place-identity, 루트 ADR-0288). 원문 33칸 보존. 읽는 소비자(필지·건물 by-PNU 패널)는 다음 PR 이라 그때까지 섬으로 둔다(루트 ADR-0395).",
+      "description": "건물이 함께 선 다른 필지(부속지번)를 대장(관리건축물대장PK)마다 여러 행으로: 대장 대지의 PNU 와 부속 필지의 PNU(sub_pnu) 둘을 싣는다. 건물↔필지 다리다(place-identity). 원문 33칸 보존. 읽는 소비자(필지·건물 by-PNU 패널)는 다음 PR 이라 그때까지 섬으로 둔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -30,8 +30,8 @@
       "source_slugs": [
         "hubgokr__building_register_sub_parcel"
       ],
-      "description": "부속지번(mart_djy_05) 33칸을 관리건축물대장PK 마다 바뀐 대장의 행 묶음만 append-only Silver 로 쌓는다(루트 ADR-0395).",
-      "pnu_resolution": "pnu and sub_pnu composed at Silver by the Rust hub export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; sub_pnu is null where the 시군구 crosswalk refuses a retired code and its raw codes stay for the place-identity resolver at the consumer (ADR-0288, ADR-0395 §3)"
+      "description": "부속지번(mart_djy_05) 33칸을 관리건축물대장PK 마다 바뀐 대장의 행 묶음만 append-only Silver 로 쌓는다.",
+      "pnu_resolution": "pnu and sub_pnu composed at Silver by the Rust hub export (export-*-silver-handoff, standard_pnu_from_hub_register_codes), not a raw provider code; sub_pnu is null where the 시군구 crosswalk refuses a retired code and its raw codes stay for the place-identity resolver at the consumer"
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -41,7 +41,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-sigungu-crosswalk",
@@ -51,7 +51,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head (root ADR-0635)."
+      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head."
     },
     {
       "from": "silver-legal-dong-code",
@@ -61,7 +61,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it (root ADR-0635)."
+      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it."
     }
   ],
   "aws_jobs": [
@@ -70,7 +70,7 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 부속지번 lane `building-register-sub-parcel` (root ADR-0169 ②, ADR-0395): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_sub_parcel already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the rows of the registers whose sub-parcel set changed and a removal marker per vanished register (lane contract compare.content_columns; root ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "description": "Silver refresh of the 부속지번 lane `building-register-sub-parcel` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_sub_parcel already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the rows of the registers whose sub-parcel set changed and a removal marker per vanished register (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-sub-parcel",
         "silver-legal-dong-code-change-to-silver-building-register-sub-parcel",

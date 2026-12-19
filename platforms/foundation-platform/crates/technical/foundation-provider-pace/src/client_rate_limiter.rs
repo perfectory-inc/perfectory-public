@@ -8,14 +8,14 @@
 //!
 //! Vendored from aws-smithy-runtime 1.16.2, `src/client/retries/client_rate_limiter.rs`
 //! (<https://github.com/smithy-lang/smithy-rs/blob/main/rust-runtime/aws-smithy-runtime/src/client/retries/client_rate_limiter.rs>,
-//! Apache-2.0; root ADR-0629). The crate keeps `acquire_permission_to_send_a_request` and
+//! Apache-2.0). The crate keeps `acquire_permission_to_send_a_request` and
 //! `update_rate_limiter` `pub(crate)`, so the AWS SDK's adaptive retry mode cannot be called from
 //! outside its orchestrator. Changes from upstream, kept to these so a version bump is a diff:
 //! `ClientRateLimiterPartition` removed (it wraps the orchestrator's `RetryPartition`);
 //! `RequestReason` and the two methods made `pub`; [`ClientRateLimiter::fill_rate`] added to read
 //! the bucket for run evidence; the lint allowances below; upstream's tests not copied (they run on
 //! `aws-smithy-async`'s test clock; the behaviour is tested through `ProviderRate`). And the hold
-//! (root ADR-0629, addenda 2026-12-04 f and 2026-12-05 g): a provider that answers a rate past its
+//! (addenda 2026-12-04 f and 2026-12-05 g): a provider that answers a rate past its
 //! limit with a block of a minute (data.go.kr) makes every upward probe cost that minute, so the
 //! rate never grows past `BETA` of the provider's limit: the limit it states ([`ClientRateLimiter::cap`])
 //! or, after a throttle, the rate it was throttled at (`Inner::hold`); [`ClientRateLimiter::trip_rate`]

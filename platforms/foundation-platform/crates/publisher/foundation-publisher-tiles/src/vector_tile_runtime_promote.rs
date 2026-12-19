@@ -52,14 +52,14 @@ pub enum RevisionLedger {
     /// `catalog.administrative_boundary_revision`, whose status must be `validated` or `published`.
     AdministrativeBoundary,
     /// `catalog.publication_revision`, which must belong to this unit, carry no administrative
-    /// lineage, and name the collected `catalog.bronze_object` its publish was built from
-    /// (root ADR-0046). The field is the environment variable carrying that object's id.
+    /// lineage, and name the collected `catalog.bronze_object` its publish was built from. The
+    /// field is the environment variable carrying that object's id.
     ///
     /// The field is the environment variable carrying that object's id.
     PublicationRevisionOnBronzeObject(&'static str),
     /// `catalog.publication_revision` anchored on a `catalog.source_record` instead of a collected
     /// object — the anchor `publish-parcel-boundary-postgis` writes, because a parcels revision is
-    /// published from a sealed Iceberg evidence row (root ADR-0025) whose provenance is a lineage
+    /// published from a sealed Iceberg evidence row whose provenance is a lineage
     /// record, not one Bronze file. The field is the environment variable carrying that record's id.
     PublicationRevisionOnSourceRecord(&'static str),
 }
@@ -78,7 +78,7 @@ pub struct UnitPromotion {
     pub revision_ledger: RevisionLedger,
     /// `catalog.vector_tile_release_layer.feature_id_property`: the property a client keys a
     /// feature on. One per layer, and it is the layer's own identity, never a claim about
-    /// something else (ADR-0024).
+    /// something else.
     pub feature_id_property: &'static str,
     /// `(min, max)` for `tile_min_zoom`/`tile_max_zoom`: the zooms tiles are actually cut over,
     /// which is the range the retired Martin dynamic config declared for the same source.
@@ -131,7 +131,7 @@ pub async fn run(unit: &UnitPromotion) -> anyhow::Result<()> {
     .await
     .with_context(|| format!("failed to create the {} runtime manifest", unit.label))?;
 
-    // A carried unit keeps the patch publication it serves (root ADR-0650); the promoted one has none.
+    // A carried unit keeps the patch publication it serves; the promoted one has none.
     let units = sqlx::query(
         "SELECT unit.id, unit.active_release_id, unit.active_data_revision, unit.serving_generation,
                 current.patch_publication_generation

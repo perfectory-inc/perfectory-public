@@ -17,13 +17,13 @@ pub enum CollectionError {
     #[error("provider acquisition blocked: {0}")]
     ProviderAcquisitionBlocked(String),
 
-    /// The provider did not serve after the retries its policy allows (root ADR-0363): its side,
+    /// The provider did not serve after the retries its policy allows: its side,
     /// cleared by time, not by a release.
     #[error("provider unavailable: {0}")]
     ProviderUnavailable(String),
 
-    /// The provider refused our account until its owner acts on the provider's site (root
-    /// ADR-0363): 2026-10-30 `VWorld` answered the login `useChk`, new terms to accept.
+    /// The provider refused our account until its owner acts on the provider's site:
+    /// 2026-10-30 `VWorld` answered the login `useChk`, new terms to accept.
     #[error("provider account action required: {provider} answered {reason}: {message}")]
     ProviderAccountActionRequired {
         /// Endpoint catalog provider, the key of `config/provider-accounts.contract.json`.

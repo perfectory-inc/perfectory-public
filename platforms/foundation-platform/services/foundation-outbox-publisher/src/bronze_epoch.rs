@@ -10,15 +10,15 @@
 //!
 //! 1. **Evidence first.** The manifest of every move (old key, new key, size, `ETag`, last
 //!    modification, SHA-256) is written create-only to
-//!    `control/evidence/r2_move/<date>-bronze-epoch.jsonl.gz` before anything is copied (root
-//!    ADR-0626 §6-2). A later run reads it back and holds the ledger to it.
+//!    `control/evidence/r2_move/<date>-bronze-epoch.jsonl.gz` before anything is copied. A later
+//!    run reads it back and holds the ledger to it.
 //! 2. **Copy, create-only, rehashed.** `create_only_copy_and_rehash` copies each object in the
 //!    bucket and reads every byte back against the ledger's SHA-256 and size; the new key's `ETag`
 //!    must equal the old one (a single `CopyObject` keeps the MD5 `ETag`, W108 3c).
 //! 3. **The ledger, in place.** One transaction per source: its `source_catalog` row takes the new
 //!    id in place (`ON CONFLICT (slug)` would split an insert, F4) and each object row takes its new
 //!    key and the fields built from it, keeping `bronze_object_id`. The version trigger keeps every
-//!    replaced row (ADR-0264), which is the way back.
+//!    replaced row, which is the way back.
 //! 4. **Verify.** Every moved row names its new key, and every new key holds the manifest's size
 //!    and `ETag`. The report is written create-only beside the manifest.
 //!
@@ -50,7 +50,7 @@ use uuid::Uuid;
 use crate::bronze_ledger_objects::ledger_from_env;
 use rekey::{rekey, LedgerRow};
 
-/// Where the epoch's evidence lives (root ADR-0626 §6-2).
+/// Where the epoch's evidence lives.
 const EVIDENCE_PREFIX: &str = "control/evidence/r2_move/";
 const MANIFEST_SUFFIX: &str = "-bronze-epoch.jsonl.gz";
 const REPORT_SUFFIX: &str = "-bronze-epoch.report.json";
@@ -224,7 +224,7 @@ fn plan_moves(
         if after.slug != row.slug {
             ensure!(
                 !known_slugs.contains(&after.slug),
-                "a source row already holds {}: a writer ran under the new id before the epoch renamed {} (root ADR-0626 F4)",
+                "a source row already holds {}: a writer ran under the new id before the epoch renamed {}",
                 after.slug,
                 row.slug
             );

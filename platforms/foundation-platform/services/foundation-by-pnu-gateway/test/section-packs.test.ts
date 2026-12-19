@@ -80,7 +80,7 @@ function manifest(packs: unknown): string {
   })}\n`;
 }
 
-describe("foundation building gateway section packs (root ADR-0147)", () => {
+describe("foundation building gateway section packs", () => {
   let runtime: Miniflare | undefined;
   let documents: Documents;
 
@@ -146,7 +146,7 @@ describe("foundation building gateway section packs (root ADR-0147)", () => {
     }
   });
 
-  it("the Worker answers every client with the stored member under one entity tag (root ADR-0233)", async () => {
+  it("the Worker answers every client with the stored member under one entity tag", async () => {
     await serve(sectionPacks([]));
     const gzip = await get(PNU_A, "", { "Accept-Encoding": "gzip" });
     await gzip.arrayBuffer();
@@ -210,7 +210,7 @@ describe("foundation building gateway section packs (root ADR-0147)", () => {
     expect(await (await get(PNU_A)).text()).toBe(documents.base[PNU_A]);
   });
 
-  it("every answer names the Worker version that produced it, on each path, and none without the binding (ADR-0157)", async () => {
+  it("every answer names the Worker version that produced it, on each path, and none without the binding", async () => {
     const VERSION = "22222222-2222-4222-8222-222222222222";
     const named = (response: { headers: { get(name: string): string | null } }) =>
       response.headers.get(GATEWAY.version_header);
@@ -243,7 +243,7 @@ describe("foundation building gateway section packs (root ADR-0147)", () => {
     expect([outage.status, named(outage)]).toEqual([503, VERSION]);
   });
 
-  // Root ADR-0274: the lane is pack-only. Its per-PNU objects are still in R2 (never deleted
+  // The lane is pack-only. Its per-PNU objects are still in R2 (never deleted
   // without the owner) but hold an older document: no version, binding or manifest reads them.
   it.each([
     ["live", {}],
@@ -325,7 +325,7 @@ describe("foundation building gateway section packs (root ADR-0147)", () => {
     expect((await get(PNU_A, "?packs=g1")).status).toBe(200);
   });
 
-  it("a preview version serves one recorded manifest state exactly; the live route never reads the history (root ADR-0274 §5)", async () => {
+  it("a preview version serves one recorded manifest state exactly; the live route never reads the history", async () => {
     // The rollback rehearsal's read: the recorded state is generation 1 with its patch 1, while the
     // live manifest serves generation 1 alone.
     const name = `20260101T000000Z-${"a".repeat(64)}`;
@@ -393,7 +393,7 @@ describe("section pack format (golden bytes)", () => {
     expect(() => parseHead(corrupt, "")).toThrow();
   });
 
-  it("reads the publisher's format 2 golden pack by its PNU-and-suffix keys (root ADR-0204)", async () => {
+  it("reads the publisher's format 2 golden pack by its PNU-and-suffix keys", async () => {
     const bytes = new Uint8Array(await readFile(new URL("format-wide-key.golden.pack", fixtures)));
     const head = parseHead(bytes, "");
     if (head === null) throw new Error("the golden head is incomplete");
@@ -419,7 +419,7 @@ describe("section pack format (golden bytes)", () => {
     expect(() => parseHead(claimsOne, "")).toThrow();
   });
 
-  it("the lane serves exactly one section, the contract's anchor (root ADR-0151)", () => {
+  it("the lane serves exactly one section, the contract's anchor", () => {
     expect([...PACKS.sections]).toEqual([PACKS.anchor_section]);
     expect(parseSectionPacks(sectionPacks([]), 64)?.fingerprint).toBe("packs-g1-p0");
   });

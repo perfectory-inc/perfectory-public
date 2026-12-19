@@ -26,7 +26,7 @@ report() {
 [ -f "$contract" ] || { report "the source contract is missing: $contract"; exit 1; }
 
 # Fail when it cannot look. A guard that finds no value to search for and reports OK is the
-# defect it exists to catch, one level up. Every edition declares its own prefix (root ADR-0148),
+# defect it exists to catch, one level up. Every edition declares its own prefix,
 # so every declared value is searched for, not the first one found.
 mapfile -t prefixes < <(
   grep -oE '"handoff_prefix"[[:space:]]*:[[:space:]]*"[^"]+"' "$contract" \

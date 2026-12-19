@@ -198,7 +198,7 @@ struct OrchestratorConfig {
     skip_lane_ids: Vec<String>,
 }
 
-/// The settings of the public-data Bronze lane orchestrator (root ADR-0410 R1).
+/// The settings of the public-data Bronze lane orchestrator.
 #[derive(clap::Args, Clone, Debug)]
 pub struct OrchestratorSettings {
     #[command(flatten)]

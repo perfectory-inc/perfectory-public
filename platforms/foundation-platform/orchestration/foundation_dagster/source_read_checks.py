@@ -1,5 +1,4 @@
-"""A source whose provider drops what has ended is held to its reads by Dagster's own freshness check
-(root ADR-0614).
+"""A source whose provider drops what has ended is held to its reads by Dagster's own freshness check.
 
 The endpoint catalog says which providers keep no history (`provider_retention.keeps_history: false`),
 and each collect job that reads such a source declares `expected_outcome.landed_within_hours` in its
@@ -42,7 +41,7 @@ def assets(jobs):
     from dagster import AssetSpec
 
     return [AssetSpec(read_key(job_id), group_name=GROUP, kinds={"source"},
-                      description=f"{job_id} read its source to the end (root ADR-0614)",
+                      description=f"{job_id} read its source to the end",
                       metadata={"job": job_id, "landed_within_hours": hours})
             for job_id, hours in sorted(bounds(jobs).items())]
 

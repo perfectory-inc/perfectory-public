@@ -1,4 +1,4 @@
-//! 법원경매 공통코드, asked once a run (root ADR-0540 §1, §5).
+//! 법원경매 공통코드, asked once a run.
 //!
 //! The site's screens name the codes its documents carry from one endpoint (`sccdo.js
 //! loadIntgCdLst`); the run asks it once, after a list pass that was not cut short, for every group

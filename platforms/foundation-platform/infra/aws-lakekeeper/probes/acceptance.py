@@ -1,4 +1,4 @@
-"""Prod's acceptance task (acceptance.tf): the A1 tests that need prod, root ADR-0624 decisions 4-4 and 4-7.
+"""Prod's acceptance task (acceptance.tf): the A1 tests that need prod.
 
 python -I -c <loader; this file> <step> [args]: the shared part (common.py) comes as the module `common`. Steps:
 health; lake-mints <count> [workers] [namespace.table] (T13, common); lake-migrate <namespace.table> (T17);
@@ -8,7 +8,7 @@ lake-takeover-accounting <basin namespace.table> <lakekeeper namespace.table> (e
 by its cause, W129);
 lake-release-sets [moved|namespace.table,...] [skip] (the releases each catalog holds of each table, T17's first check);
 lake-filter-attributes <시도[,시도|all...]> (the filter table per 시도, its queries' timings per scope and the first 시도's tiles'
-sizes, ADR-0655).
+sizes).
 The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespace the
 warehouse declares, and
 lake-probe-drop removes that namespace with every table and file in it right after, so the reconciler finds no drift.
@@ -16,7 +16,7 @@ lake-probe-drop removes that namespace with every table and file in it right aft
 It runs in the release's code-location image (orchestration/deploy/Dockerfile.aws), whose user writes only /tmp:
 WORK is its scratch. Its Python takes DuckDB by hash, the wheel of the DuckDB the publisher bundles, and loads the
 DuckDB extension files the image carries, by path, as the publisher's duckdb_extensions::load does: nothing is
-downloaded at run time (root ADR-0559 section 6). Its execution role is the reconciler's, the one role that reads
+downloaded at run time. Its execution role is the reconciler's, the one role that reads
 the warehouse credential (coordinator 2026-11-28, option b); T17 reads Basin READ_ONLY with that credential's token.
 """
 
@@ -139,7 +139,7 @@ def acceptance_namespace():
 
 
 def step_lake_migrate(source):
-    """T17: the migration method of root ADR-0624 A1 on one Basin table. Its shape (schema, partition spec, sort order)
+    """T17: the catalog move's migration method on one Basin table. Its shape (schema, partition spec, sort order)
     comes from Basin, and an empty table of that shape is made in the acceptance namespace (at a switch the reconciler
     makes it from the table's contract). DuckDB attaches Basin READ_ONLY and this catalog, pins Basin's head and copies
     it with INSERT ... SELECT. Then both sides must have equal row counts, unique keys (the contract's key and
@@ -443,7 +443,7 @@ def step_lake_migrate_history(target):
 
 # A load writes these, not the source (silver_changes::LOAD_COLUMNS): ingested_at_utc is when the
 # row was appended, and source_record_id is the Bronze key, which the Bronze epoch changed after the old catalog's
-# rows were written (root ADR-0626 §8 N2: the switch rebuilds them, they are not rewritten).
+# rows were written (the switch rebuilds them, they are not rewritten).
 LOAD_WRITTEN = ("source_record_id", "ingested_at_utc")
 
 
@@ -469,8 +469,8 @@ def scope_filter(columns, sido):
     return f"no 시도 column among {[column for column, _ in SCOPE_COLUMNS]}"
 
 
-# A versions build writes these, not its inputs: the row's version and state, the digest of the bytes it wrote (root
-# ADR-0099, which two engines need not write alike) and the commit's stamps. Every `*_snapshot_id` names a snapshot of
+# A versions build writes these, not its inputs: the row's version and state, the digest of the bytes it wrote
+# (which two engines need not write alike) and the commit's stamps. Every `*_snapshot_id` names a snapshot of
 # the catalog the build read, never the same id in two catalogs; the compare reports them as evidence of the inputs.
 # The place-id release's release_id is the run's stamp too (`<unit>-versions-<seq>`, place_id_versions_build.rs).
 BUILD_WRITTEN = ("version_seq", "row_state", "row_digest", "published_at_utc", "release_id")
@@ -655,7 +655,7 @@ def instant(text):
 
 
 def current_rows(contract, table, columns, where):
-    """The table's current rows by its contract's one SQL rule (current_rows_sql, root ADR-0564 §4) when it holds
+    """The table's current rows by its contract's one SQL rule (current_rows_sql) when it holds
     versions, else the table."""
     if "version_seq" not in columns:
         return f"(SELECT * FROM {table} {where or ''})"
@@ -936,7 +936,7 @@ def current_hashed(contract, table, names, condition, carry=()):
 
 def lane_content_columns():
     """Each table's content columns where its lane's contract states them (`compare.content_columns` beside the lane's
-    `table`): a change of the row, not the release's own stamps (root ADR-0275)."""
+    `table`): a change of the row, not the release's own stamps."""
     found, directory = {}, os.path.dirname(TABLE_CONTRACTS)
     for name in sorted(name for name in os.listdir(directory) if name.endswith(".json")):
         with open(os.path.join(directory, name), encoding="utf-8") as file:
@@ -1025,8 +1025,8 @@ def t17_renumbering(ask, contract, table, held, condition):
     so moved), or None for a table without a PNU column (`pnu`, `*_pnu`). The official code change table renumbers,
     read as every DuckDB stage reads it (legal_dong_code_change_stage: pair_rows.sql, then renumbered_into.sql with
     the codes of Lakekeeper's current rows, under `condition`, as the served ones: its removed rows still hold the
-    codes a renumbering left, and a served code is never translated): a 1:1 change only, so 29 and 46 move to 12 (root
-    ADR-0372, coordinator 2026-12-12 msg_4b03551dcdc9) and a split or merged dong stays and is a difference."""
+    codes a renumbering left, and a served code is never translated): a 1:1 change only, so 29 and 46 move to 12
+    (coordinator 2026-12-12) and a split or merged dong stays and is a difference."""
     columns = [c for c in held["old"] if (c == "pnu" or c.endswith("_pnu")) and c in held["new"]]
     if not columns:
         return None

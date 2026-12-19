@@ -1,5 +1,4 @@
-//! `publish-<lane>-by-pnu-section-packs`: points a lane's gateway at section packs (root
-//! ADR-0147 §4–§6).
+//! `publish-<lane>-by-pnu-section-packs`: points a lane's gateway at section packs.
 //!
 //! The manifest stays one v2 envelope; this command writes its `section_packs` block and leaves
 //! every v2 field as it is. Inputs: a directory of pack export summaries of one Gold snapshot.
@@ -179,7 +178,7 @@ pub async fn publish(
     let live = match &stored {
         Some((bytes, _)) => ServedManifest::parse(config.lane, bytes)
             .context("the live manifest cannot be read; refusing to replace it")?,
-        // A pack-only lane's first publish writes its first manifest (root ADR-0190).
+        // A pack-only lane's first publish writes its first manifest.
         None => pack_only_envelope(config)?,
     };
     let mut state = match &config.summary_dir {
@@ -219,7 +218,7 @@ pub async fn publish(
     });
     if let Err(error) = manifest_publish::commit(store, stored.as_ref(), &body).await {
         // A write whose answer was lost after it landed is a success; anything else is not, and
-        // the new pin stays until the next publish releases it (root ADR-0146 §2).
+        // the new pin stays until the next publish releases it.
         match store.read_manifest().await {
             Ok((now_live, _)) if now_live == body => {
                 tracing::warn!(error = %format!("{error:#}"), "the manifest write reported a failure but it is live");
@@ -231,7 +230,7 @@ pub async fn publish(
     Ok(state)
 }
 
-/// The v2 envelope a pack-only lane's first manifest carries (root ADR-0190): no object was ever
+/// The v2 envelope a pack-only lane's first manifest carries: no object was ever
 /// written, so it names a base generation of none (`object_count` 0) at the snapshot being
 /// published, and only its `section_packs` block serves. The lane's Worker never reads objects.
 ///
@@ -447,7 +446,7 @@ async fn base(
             documents == expected && packs.iter().all(|pack| pack.tombstones == 0),
             "section {section} holds {documents} documents but Gold holds {expected} rows"
         );
-        // The `places` index is packed by PNU, the documents by place (root ADR-0646 §6.2).
+        // The `places` index is packed by PNU, the documents by place.
         if !lane_packs.is_index(section) {
             let these = packs
                 .iter()
@@ -568,10 +567,10 @@ async fn base(
                 next.document_schema_revision =
                     manifest_publish::document_schema_revision(config.lane);
                 // A whole generation is of the lane's table: after a takeover's switch the packs
-                // name the versions table, so the next bake patches it (root ADR-0564 §6).
+                // name the versions table, so the next bake patches it.
                 next.gold_table = gold_table(config.lane).to_string();
                 // And of this release's pack format and sections: the switch from another format
-                // replaces every pack (root ADR-0646 §6.3 PR 6), and a section the contract added
+                // replaces every pack, and a section the contract added
                 // (the parcel lane's `places`) joins in contract order.
                 next.format_version = policy.format_version;
                 next.unit_prefix_length = policy.unit_prefix_length;
@@ -596,7 +595,7 @@ async fn base(
                 );
                 // A section re-baked alone under another revision of the same name serves beside
                 // the others' documents: the base no longer holds one revision, so its record is
-                // unknown rather than wrong (root ADR-0336).
+                // unknown rather than wrong.
                 if next.document_schema_revision
                     != manifest_publish::document_schema_revision(config.lane)
                 {
@@ -644,7 +643,7 @@ async fn base(
     }
 }
 
-/// Writes each baked section's parts index (root ADR-0163): the dongs the bake's summaries cut
+/// Writes each baked section's parts index: the dongs the bake's summaries cut
 /// into more than one part, create-only under the section generation, and returns what the
 /// manifest names of each. A section none of whose dongs is cut has no index.
 ///
@@ -775,7 +774,7 @@ fn cutover_gate(
     let (Some(equality), Some(latency)) = (&config.equality_evidence, &config.latency_evidence)
     else {
         bail!(
-            "the first pack publish is the cut-over (root ADR-0147 §6): it needs {} and {} of \
+            "the first pack publish is the cut-over: it needs {} and {} of \
              generation {generation}, both passing",
             config.lane.env("PACK_EQUALITY_EVIDENCE_PATH"),
             config.lane.env("PACK_LATENCY_EVIDENCE_PATH")
@@ -863,13 +862,13 @@ fn change_set(
 }
 
 /// Refuses to patch, reflect or re-bake one section of packs baked from another table than the
-/// lane's: no change set spans two tables, so only a whole generation follows a takeover's switch
-/// (root ADR-0564 §6).
+/// lane's: no change set spans two tables, so only a whole generation follows a takeover's
+/// switch.
 pub(super) fn same_table(lane: ByPnuLane, current: &SectionPacksState) -> anyhow::Result<()> {
     ensure!(
         current.gold_table == gold_table(lane),
         "the {} packs serve documents of {}; only a whole generation of {} follows them (a \
-         takeover's switch, root ADR-0564 §6)",
+         takeover's switch)",
         lane.unit(),
         current.gold_table,
         gold_table(lane)
@@ -914,7 +913,7 @@ async fn patched(
     let (change, upserts, deletes) = change_set(config, current)?;
     let snapshot = config.expected_gold_snapshot.as_str();
     // A patch is baked under this release's document schema; it may go over documents of another
-    // only when this one expands it (root ADR-0320), since those stay served beside it.
+    // only when this one expands it, since those stay served beside it.
     let baked = manifest_publish::document_schema_version(config.lane);
     let readable = manifest_publish::readable_document_schema_versions(config.lane);
     let unread = current
@@ -958,7 +957,7 @@ async fn patched(
         let mut documents = BTreeSet::new();
         let mut tombstones = 0_u64;
         for pack in packs {
-            // A panel key names its Gold row's key after its unit and place (root ADR-0646 §6.3).
+            // A panel key names its Gold row's key after its unit and place.
             documents.extend(
                 pack.pnus
                     .iter()

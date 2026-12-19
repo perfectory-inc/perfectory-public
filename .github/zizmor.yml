@@ -9,15 +9,15 @@ rules:
       # SHA or image digest: a tag can be moved under us (tj-actions/changed-files, 2025-03-14).
       policies:
         "*": hash-pin
-  # Root ADR-0627 §5: aws-apply.yml runs after the release build on main (workflow_run), and so does
-  # cloudflare-apply.yml (root ADR-0637). The release build runs on no pull request and neither apply takes any of
+  # aws-apply.yml runs after the release build on main (workflow_run), and so does
+  # cloudflare-apply.yml. The release build runs on no pull request and neither apply takes any of
   # its artifacts; tools/conftest/workflow holds each trigger to exactly that workflow, completed, on main. The CI-health
   # reports main-health.yml and security-alerts.yml run after it too (W123o: GitHub runs this repository's schedules
   # about once a day); they read no artifact and no field of the triggering run, only GitHub's API with a read token.
-  # main-health.yml's `revert` job alone writes: it pushes a revert of a commit already on main (root ADR-0661 덧붙임
-  # 2026-12-18), deciding from main_health.py's reading of GitHub's API, never from the triggering run.
+  # main-health.yml's `revert` job alone writes: it pushes a revert of a commit already on main,
+  # deciding from main_health.py's reading of GitHub's API, never from the triggering run.
   # rerun-runner-failures.yml runs after it too (W136): it re-runs a release build Sigstore's log failed, reading only
-  # GitHub's API (actions: write, the one job that may re-run, root ADR-0421).
+  # GitHub's API (actions: write, the one job that may re-run).
   dangerous-triggers:
     ignore:
       - aws-apply.yml

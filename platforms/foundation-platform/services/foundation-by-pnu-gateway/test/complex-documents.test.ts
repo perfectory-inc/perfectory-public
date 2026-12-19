@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { startGateway, TEST_ALLOWED_ORIGIN } from "./miniflare";
 
-// Root ADR-0456: the parcel edge serves the industrial-complex index and profiles from the lakehouse
+// The parcel edge serves the industrial-complex index and profiles from the lakehouse
 // bucket its lane binds. The ids are synthetic; the bytes are stand-ins the read path never inspects.
 const DOCS = connectionContract.industrial_complex_documents;
 const PROFILES = connectionContract.profile_gateway.object_key;

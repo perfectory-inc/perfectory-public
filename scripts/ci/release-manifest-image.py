@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The release's manifest and bundle as one small OCI image, written as an OCI layout (root ADR-0276 §5).
+"""The release's manifest and bundle as one small OCI image, written as an OCI layout.
 
     release-manifest-image.py <release-dir> <layout-dir>
 

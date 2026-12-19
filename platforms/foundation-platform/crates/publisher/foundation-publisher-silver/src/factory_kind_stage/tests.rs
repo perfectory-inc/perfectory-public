@@ -108,7 +108,7 @@ fn factories() -> Vec<Factory<'static>> {
             "NULL",
         ],
         [NEWEST, "2099-12-31", "NULL", "'마'", "NULL", "NULL"],
-        // An older 기준일 loaded later is not the newest edition (root ADR-0328).
+        // An older 기준일 loaded later is not the newest edition.
         ["20990630", "2100-01-01", site, "'바'", "NULL", "NULL"],
     ]
 }
@@ -152,7 +152,7 @@ fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> an
                     {\"company_name\":\"나공업\",\"complex_name\":\"제1단지\",\"products\":\"부품\"}]}";
     assert_eq!(document, expected);
     assert_eq!(*total, 2);
-    // The lane's `spark_held_test` (root ADR-0418 §8c): exactly the registered schema's fields, as
+    // The lane's `spark_held_test`: exactly the registered schema's fields, as
     // the deleted Spark job's test held it.
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../contracts/schema-registry/parcel_factories_by_pnu/1/1.schema.json"

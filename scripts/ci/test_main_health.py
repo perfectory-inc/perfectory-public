@@ -46,7 +46,7 @@ class FailedJobsTest(unittest.TestCase):
     def test_only_a_job_with_a_failed_step_is_a_verdict(self) -> None:
         jobs = [
             {"name": "Rust quality", "conclusion": "failure", "steps": [{"conclusion": "success"}, {"conclusion": "failure"}]},
-            {"name": "Spark", "conclusion": "failure", "steps": []},  # the runner died (root ADR-0421)
+            {"name": "Spark", "conclusion": "failure", "steps": []},  # the runner died
             {"name": "required/docs", "conclusion": "failure", "steps": [{"conclusion": "failure"}]},  # a real job
             {"name": "Docs", "conclusion": "success", "steps": [{"conclusion": "success"}]},
         ]
@@ -57,7 +57,7 @@ class RenderTest(unittest.TestCase):
     def test_the_summary_names_each_job_and_its_runs(self) -> None:
         body = mh.render({("Foundation Platform CI", "Rust quality"): [seen(4, "fail", "main"), seen(5, "fail", "main")]})
         self.assertIn("| Foundation Platform CI | Rust quality | [main](https://example.invalid/4), [main](https://example.invalid/5) |", body)
-        self.assertIn("ADR-0661", body)
+        self.assertIn("main 에 push 해요.", body)
 
     def test_the_verdict_is_a_count_and_one_json_annotation_per_job(self) -> None:
         found = {("CI", f"job {n:02d}%"): [seen(1, "fail", "main")] for n in range(12)}
@@ -171,7 +171,7 @@ def suspect(sha: str, in_scope: bool | None, subject: str = "feat: b", branch: s
 
 
 class RevertTargetTest(unittest.TestCase):
-    """Owner 2026-12-18 (ADR-0661 덧붙임): main reverts a culprit only when it is certain; anything else is told only."""
+    """Owner 2026-12-18: main reverts a culprit only when it is certain; anything else is told only."""
 
     A = ("Foundation Platform CI", "Python suites")
     B = ("Identity CI", "Rust quality")
@@ -224,8 +224,8 @@ class RevertTargetTest(unittest.TestCase):
 
 
 class TriggerTest(unittest.TestCase):
-    """main-health.yml runs after a failed push run of every gating workflow that runs on main's push (ADR-0661 덧붙임
-    2026-12-18): the list is tools/ci/change-scope.json's, by each file's `name:`."""
+    """main-health.yml runs after a failed push run of every gating workflow that runs on main's push:
+    the list is tools/ci/change-scope.json's, by each file's `name:`."""
 
     def test_the_workflow_run_list_is_every_gating_workflow_with_a_push_run(self) -> None:
         import re  # noqa: PLC0415
@@ -294,7 +294,7 @@ class MainTest(unittest.TestCase):
             self.assertTrue(mh.reverted_already("o/r", [sha]))
 
     def test_the_compiler_cache_fill_failing_on_main_is_a_warning_not_red(self) -> None:
-        """Root ADR-0294 path B (W126e): the fill gates nothing; its failure is seen, and main stays green."""
+        """The fill gates nothing; its failure is seen, and main stays green."""
         fill = dict(seen(1, "fail", "main"), file="ci-compiler-cache-fill.yml")
         code, out = self.run_main({("ci-compiler-cache-fill", "Fill the Rust job's objects"): [fill]})
         self.assertEqual(code, 0)

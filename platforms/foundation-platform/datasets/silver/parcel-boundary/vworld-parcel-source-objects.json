@@ -5,35 +5,35 @@
   "consistency_check": "The set of leading two digits across the 255 district codes equals the set of 17 province codes exactly, which is what makes them two coverings of one country rather than two different datasets. It holds per edition.",
   "load_granularity": "sigungu",
   "snapshot_id_prefix": "vworldkr__parcel-",
-  "snapshot_id_reason": "An edition loads into silver.parcel_boundary as source_snapshot_id = snapshot_id_prefix + edition, and valid_from_utc = the first instant of its provider base month (vworld_parcel_editions.py). Both were typed by hand per run, which is how the same June data was written as vworldkr__parcel-202606 and the September data as vworldkr__parcel:202609 (root ADR-0131, ADR-0148).",
+  "snapshot_id_reason": "An edition loads into silver.parcel_boundary as source_snapshot_id = snapshot_id_prefix + edition, and valid_from_utc = the first instant of its provider base month (vworld_parcel_editions.py). Both were typed by hand per run, which is how the same June data was written as vworldkr__parcel-202606 and the September data as vworldkr__parcel:202609.",
   "new_edition_bounds": {
-    "$comment": "How far a proposed edition may differ from the edition before it before the proposal is refused as a partial collection (vworld_parcel_editions.propose, root ADR-0148 §6). Its 시군구 objects must cover the previous edition's 시도, except where 시도 merge: a 시도 may leave only while another appears, and at most max_sido_set_difference 시도 codes may differ in all (2026-07: 29 and 46 left, 12 appeared, 3). Its 시군구 count may differ by at most max_sigungu_count_change_share of the previous count (202606 → 202609: 255 → 256). A half-updated provider listing fails both.",
+    "$comment": "How far a proposed edition may differ from the edition before it before the proposal is refused as a partial collection (vworld_parcel_editions.propose). Its 시군구 objects must cover the previous edition's 시도, except where 시도 merge: a 시도 may leave only while another appears, and at most max_sido_set_difference 시도 codes may differ in all (2026-07: 29 and 46 left, 12 appeared, 3). Its 시군구 count may differ by at most max_sigungu_count_change_share of the previous count (202606 → 202609: 255 → 256). A half-updated provider listing fails both.",
     "max_sido_set_difference": 3,
     "max_sigungu_count_change_share": 0.05
   },
   "beat": {
     "cron": "40 5 * * *",
     "timezone": "UTC",
-    "reason": "Once a day on AWS (root ADR-0623 §1), an hour after the host copy's 04:40 UTC (job vworld_parcel_edition), so the two copies of the overlap (root ADR-0616 §7) do not list the provider at once. Editions come monthly (expected_cadence monthly in the endpoint catalog); a day's run that finds the newest edition held asks a few listing pages and nothing more."
+    "reason": "Once a day on AWS, an hour after the host copy's 04:40 UTC (job vworld_parcel_edition), so the two copies of the overlap do not list the provider at once. Editions come monthly (expected_cadence monthly in the endpoint catalog); a day's run that finds the newest edition held asks a few listing pages and nothing more."
   },
   "accepted_editions": {
-    "$comment": "Where an edition that passes this contract's rule is accepted with no pull request (W101c 2026-12-02, coordinator: no hand step). The rule is new_edition_bounds and the edition checks every reader runs (vworld_parcel_editions.validate, the Rust vworld_parcel_editions::validate): an edition named YYYYMM with its base month, ordered extraction dates, its own handoff prefix, objects no other edition names each holding one shapefile of the edition, counts that agree, every province with its districts, and every directly downloadable file of it collected. The AWS lane vworld_parcel_edition (collect-vworld-parcel-edition) proposes the entry from the ZIPs it measured and, when the rule passes, writes it as one create-only object <prefix><edition>/<sha256 of its object keys and sizes>.json ({schema_version, edition, accepted_at_utc, rule, entry}). Every reader lays those entries after editions, as it lays the host's promotions after promotions (root ADR-0490 §5): an accepted entry adds an edition this file does not hold, or replaces an earlier accepted entry of it (a re-upload accepted again, the latest accepted_at_utc); it never replaces an edition this file holds. This file keeps the rule, the history and the served edition, and serving an accepted edition is still a promotion.",
+    "$comment": "Where an edition that passes this contract's rule is accepted with no pull request (W101c 2026-12-02, coordinator: no hand step). The rule is new_edition_bounds and the edition checks every reader runs (vworld_parcel_editions.validate, the Rust vworld_parcel_editions::validate): an edition named YYYYMM with its base month, ordered extraction dates, its own handoff prefix, objects no other edition names each holding one shapefile of the edition, counts that agree, every province with its districts, and every directly downloadable file of it collected. The AWS lane vworld_parcel_edition (collect-vworld-parcel-edition) proposes the entry from the ZIPs it measured and, when the rule passes, writes it as one create-only object <prefix><edition>/<sha256 of its object keys and sizes>.json ({schema_version, edition, accepted_at_utc, rule, entry}). Every reader lays those entries after editions, as it lays the host's promotions after promotions: an accepted entry adds an edition this file does not hold, or replaces an earlier accepted entry of it (a re-upload accepted again, the latest accepted_at_utc); it never replaces an edition this file holds. This file keeps the rule, the history and the served edition, and serving an accepted edition is still a promotion.",
     "prefix": "control/parcel-editions/accepted/",
     "writer_lane": "vworld_parcel_edition"
   },
   "served_edition": "202606",
-  "served_edition_reason": "The edition the map, the parcel catalog projection, the PostGIS mirror, the parcel panel Gold and the 시군구 crosswalk's cadastral 시도 are built from, and the only parcel universe a served reader takes (root ADR-0291 §5). Other editions are evidence (the legal-dong pairing reads two of them). It moves only through parcel_edition_readiness.py promote, which refuses an edition that is not ready and appends to promotions (root ADR-0291 §4, ADR-0379).",
+  "served_edition_reason": "The edition the map, the parcel catalog projection, the PostGIS mirror, the parcel panel Gold and the 시군구 crosswalk's cadastral 시도 are built from, and the only parcel universe a served reader takes. Other editions are evidence (the legal-dong pairing reads two of them). It moves only through parcel_edition_readiness.py promote, which refuses an edition that is not ready and appends to promotions.",
   "host_promotions_ledger": {
-    "$comment": "Root ADR-0490 §5. Where a granted promotion takes effect with no pull request: parcel_edition_readiness.py grant appends it, one JSON line, to this file on the host, and every reader of this contract (vworld_parcel_editions.load, the Rust served_edition_view) lays it after `promotions`, so its last line is the served edition. compose.lakehouse.yml mounts the directory read-only in the Spark containers at container_path. A reviewed change may copy a host promotion into `promotions`; the same edition and instant are then not counted twice. Off the host neither directory exists and this contract's own ledger is the whole ledger.",
+    "$comment": "Where a granted promotion takes effect with no pull request: parcel_edition_readiness.py grant appends it, one JSON line, to this file on the host, and every reader of this contract (vworld_parcel_editions.load, the Rust served_edition_view) lays it after `promotions`, so its last line is the served edition. compose.lakehouse.yml mounts the directory read-only in the Spark containers at container_path. A reviewed change may copy a host promotion into `promotions`; the same edition and instant are then not counted twice. Off the host neither directory exists and this contract's own ledger is the whole ledger.",
     "path": "/var/lib/foundation-platform/parcel-editions/served-ledger.jsonl",
     "container_path": "/workspace/state/parcel-editions/served-ledger.jsonl"
   },
   "readiness": {
-    "$comment": "What parcel_edition_readiness.py asks of an edition before it may be served (root ADR-0291 §2, ADR-0379). Silver: at most max_row_loss_fraction fewer rows than the served edition (202606 → 202609 measured 2026-10-21: 39.86M → 39.88M, +0.05%; 1% is about 400k parcels, a missing 시도 or two). A report older than max_report_age_hours is measured again: the table and the provider move daily.",
+    "$comment": "What parcel_edition_readiness.py asks of an edition before it may be served. Silver: at most max_row_loss_fraction fewer rows than the served edition (202606 → 202609 measured 2026-10-21: 39.86M → 39.88M, +0.05%; 1% is about 400k parcels, a missing 시도 or two). A report older than max_report_age_hours is measured again: the table and the provider move daily.",
     "max_row_loss_fraction": 0.01,
     "max_report_age_hours": 48,
     "max_served_lag_days": 14,
-    "max_served_lag_days_reason": "Root ADR-0490 §7. How long the newest edition Silver holds may wait, from when its objects were measured, before FoundationParcelServedEditionBehind pages. Editions come quarterly; a rehearsal and a promotion take a day or two, so two weeks is a stall, not the work. 2026-11-11: 202609, measured 2026-10-05, waited 37 days unserved and nothing said so."
+    "max_served_lag_days_reason": "How long the newest edition Silver holds may wait, from when its objects were measured, before FoundationParcelServedEditionBehind pages. Editions come quarterly; a rehearsal and a promotion take a day or two, so two weeks is a stall, not the work. 2026-11-11: 202609, measured 2026-10-05, waited 37 days unserved and nothing said so."
   },
   "promotions": [
     {
@@ -41,7 +41,7 @@
       "from_edition": null,
       "promoted_at_utc": "2026-10-05T00:00:00Z",
       "by": "reviewed pull request #339",
-      "reason": "The first edition held side by side (root ADR-0148); served before promotions were readiness-gated.",
+      "reason": "The first edition held side by side; served before promotions were readiness-gated.",
       "readiness": null
     }
   ],

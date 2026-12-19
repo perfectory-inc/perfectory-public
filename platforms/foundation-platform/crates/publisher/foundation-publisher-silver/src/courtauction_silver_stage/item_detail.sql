@@ -1,17 +1,15 @@
--- A 물건상세 object's rows (courtauction_go_kr.detail_rows_of and document_rows, root ADR-0384,
--- ADR-0540 §4): one detail row per line (its key read back from the request; a line without one
--- refuses the object, the caller checks `ca_detail_lines`); from each read line whose answer is an
--- object, the case and spec rows (the last line stating a key winning), the lists of the property
--- (schedule, objects, annexes) and of the case (감정평가 요점) of the last such line (an empty list
--- included), and one photo row per stored photo of a case, the last line naming it winning. The
--- fields that name a person (`dspslStkCtt`, `jdgeAojAsstnNm`) are never read; free text is masked
--- afterwards (`Role::masked`).
+-- A 물건상세 object's rows (courtauction_go_kr.detail_rows_of and document_rows): one
+-- detail row per line (its key read back from the request; a line without one refuses the object, the
+-- caller checks `ca_detail_lines`); from each read line whose answer is an object, the case and spec
+-- rows (the last line stating a key winning), the lists of the property (schedule, objects, annexes)
+-- and of the case (감정평가 요점) of the last such line (an empty list included), and one photo row per
+-- stored photo of a case, the last line naming it winning. The fields that name a person
+-- (`dspslStkCtt`, `jdgeAojAsstnNm`) are never read; free text is masked afterwards (`Role::masked`).
 -- Parameters: {request_object}, {result_path}, {photo_list}, {photo_kind}, {photo_sequence},
 -- {photo_page}, {photo_title}, {object_code}, {object_key}, {snapshot_id},
--- {ingested_at_epoch_seconds}.
--- Each line keeps its fields but not its body (the `result` taken out of it is what is read), and each
--- value is taken out into a table before a CASE reads it: the CASE over the whole line, and the copies
--- of the answers, held a 3,980-line object above 2 GiB (2026-11-22).
+-- {ingested_at_epoch_seconds}. Each line keeps its fields but not its body (the `result` taken out of
+-- it is what is read), and each value is taken out into a table before a CASE reads it: the CASE over
+-- the whole line, and the copies of the answers, held a 3,980-line object above 2 GiB (2026-11-22).
 CREATE OR REPLACE TEMP TABLE ca_detail_raw AS
 SELECT line_number, json_merge_patch(j, '{"body": null}') AS j, read, json_extract(j, '$.request') AS request,
        json_extract(body, '{result_path}') AS raw_result

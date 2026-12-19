@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runtime secrets: which host environment files exist, what names each holds, and which of them
-every systemd unit and operator run loads (root ADR-0153). Names only; no value is ever read
+every systemd unit and operator run loads. Names only; no value is ever read
 into this program's output.
 
 The one source is `config/runtime-secrets.contract.json`. Everything else is derived from it or
@@ -14,13 +14,13 @@ checked against it:
     render       rewrites the units' `EnvironmentFile=` lines from the contract.
     set          on the data host, as root (foundation-release.sh env-set): writes the NAME=value
                  lines of a file into a group's file, refusing a name the group does not hold, with
-                 the contract's owner, group and mode (root ADR-0247). Prints names only.
+                 the contract's owner, group and mode. Prints names only.
     credentials  repository: every credential-shaped FOUNDATION_PLATFORM_ name in a tracked file is
-                 derived from a recorded Cloudflare token or named in not_cloudflare (root ADR-0247).
+                 derived from a recorded Cloudflare token or named in not_cloudflare.
     rename       on the data host, as root, before host: a group file holding a token's old name
-                 (`renamed_from`) and not its derived one gains the derived name with the same value
-                 (root ADR-0247). Then a group's `fills` (non-secret settings it takes from the one
-                 other group file that already holds them, root ADR-0565) are appended where missing.
+                 (`renamed_from`) and not its derived one gains the derived name with the same value.
+                 Then a group's `fills` (non-secret settings it takes from the one
+                 other group file that already holds them) are appended where missing.
                  Prints the files and names it changed, never a value.
     generate     on the data host, as root, before the environment check: a name a group lists as
                  `generated` (a password between two of the host's own services, which no person
@@ -66,7 +66,7 @@ SOURCED = re.compile(r"""^\s*(?:source|\.)\s+"\$\(dirname "\$\{BASH_SOURCE\[0\]\
 EXEC_SCRIPT = re.compile(r"scripts/[A-Za-z0-9_./-]+\.(?:sh|py)")
 HAND_WRITTEN = re.compile(r"EnvironmentFile=-?/etc/foundation-platform/")
 HOST_ENV_FILE = re.compile(r"/etc/foundation-platform/[A-Za-z0-9_.-]+?\.env(?![A-Za-z0-9_.-])")
-# A Cloudflare token's name, and the values each kind of token gives (root ADR-0247).
+# A Cloudflare token's name, and the values each kind of token gives.
 TOKEN_NAME = re.compile(r"^foundation-platform-[a-z0-9]+(?:-[a-z0-9]+)*-(?:reader|writer)-prod$")
 TOKEN_VALUES = {"api_token": ("TOKEN",), "r2_access_key": ("ACCESS_KEY_ID", "SECRET_ACCESS_KEY")}
 # A name in our namespace shaped like a credential; `credentials` requires it to be derived.
@@ -137,7 +137,7 @@ def not_a_setting(name: str, tokens: Mapping[str, list[str]]) -> bool:
 
 
 def fill_findings(contract: Contract) -> list[str]:
-    """What is wrong with the groups' `fills` (root ADR-0565): each names a setting the host group holds."""
+    """What is wrong with the groups' `fills`: each names a setting the host group holds."""
     findings = []
     for group in contract.groups.values():
         if not group.fills:
@@ -153,7 +153,7 @@ def fill_findings(contract: Contract) -> list[str]:
 
 def fill(area: Path = AREA, root: Path = Path("/")) -> list[str]:
     """Appends each name a group `fills` and its file lacks, with the value the other group files that
-    hold it agree on (root ADR-0565). Lines of the files changed or left as they were; names only.
+    hold it agree on. Lines of the files changed or left as they were; names only.
 
     A non-secret setting (the lakehouse bucket and its endpoint) is written on the host once, in the
     group of the units that write with it; a read-only group takes it from there at the deploy, so a
@@ -190,7 +190,7 @@ def fill(area: Path = AREA, root: Path = Path("/")) -> list[str]:
 
 
 def derived_names(token: str, gives: str) -> list[str]:
-    """The variable names a Cloudflare token's values go by (root ADR-0247): the token's name
+    """The variable names a Cloudflare token's values go by: the token's name
     without `-prod`, upper case, `-` as `_`, then the kind of value."""
 
     if not TOKEN_NAME.match(token):
@@ -412,11 +412,11 @@ def check(area: Path = AREA) -> list[str]:
         for name in sorted(n for n in group.holds - set(contract.renamed) if re.search(r"_(TOKEN|ACCESS_KEY_ID|SECRET_ACCESS_KEY)$", n)):
             if name not in allowed:
                 findings.append(f"group {group.name}: holds {name}, which no recorded Cloudflare token derives and not_cloudflare "
-                                f"does not name (root ADR-0247)")
+                                f"does not name")
         for old in sorted(group.holds & set(contract.renamed)):
             if contract.renamed[old] not in group.holds:
                 findings.append(f"group {group.name}: holds {old} but not {contract.renamed[old]}, the name it is renamed to "
-                                f"(root ADR-0247)")
+                                f"")
     for consumer in contract.consumers:
         for name, group_name in sorted(consumer.needs.items()):
             group = contract.groups[group_name]
@@ -453,14 +453,14 @@ def check(area: Path = AREA) -> list[str]:
             for host_file in HOST_ENV_FILE.findall(line):
                 if host_file not in declared:
                     findings.append(f"{where}: {host_file} is not a group in {CONTRACT}; a host environment file "
-                                    f"lives in the contract or not at all (root ADR-0247)")
+                                    f"lives in the contract or not at all")
     findings += fill_findings(contract)
     return findings
 
 
 def credentials(repo: Path, area: Path = AREA) -> list[str]:
     """Every credential-shaped name in the repository's tracked files that a recorded Cloudflare token
-    does not derive and `cloudflare_tokens.not_cloudflare` does not name (root ADR-0247). Accepted
+    does not derive and `cloudflare_tokens.not_cloudflare` does not name. Accepted
     ADRs keep the names of their day (they are immutable); during a rename, the contract's own
     `renamed_from` lists the retired names until no host file holds them."""
 
@@ -541,7 +541,7 @@ def _values_in(text: str) -> dict[str, str]:
 
 def rename(area: Path = AREA, root: Path = Path("/")) -> list[str]:
     """Gives each group file the new name of every `renamed` variable it holds under the old name
-    only (root ADR-0247): `NEW=<the old line's value>` is appended to a copy with the file's owner
+    only: `NEW=<the old line's value>` is appended to a copy with the file's owner
     and mode, which then replaces it, so a reader never sees half a file. Then removes an old name's
     lines once the same value is in the file under a name the group holds; an old line whose value
     is nowhere else is kept and reported. Names only."""
@@ -629,7 +629,7 @@ def _kept_lines(path: Path, uid: int, gid: int) -> list[str] | None:
 
 
 def set_names(area: Path, group_name: str, source: Path, root: Path = Path("/")) -> list[str]:
-    """Writes each `NAME=value` line of `source` into the group's file (root ADR-0247): that name's
+    """Writes each `NAME=value` line of `source` into the group's file: that name's
     lines are replaced, every other line is kept, and the file ends up with the contract's owner,
     group and mode. A name the group does not hold is refused. An existing file that is not an env
     file is kept beside it and written fresh (_kept_lines). Returns the names; never a value."""
@@ -776,7 +776,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             for finding in findings:
                 print(f"FAIL credential-names: {finding}", file=sys.stderr)
             if not findings:
-                print("OK credential-names (every credential name is derived from its Cloudflare token, root ADR-0247)")
+                print("OK credential-names (every credential name is derived from its Cloudflare token)")
             return 1 if findings else 0
         if args.command == "set":
             for name in set_names(args.area, args.group, args.source, args.root):

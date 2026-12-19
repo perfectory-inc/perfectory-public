@@ -32,7 +32,7 @@ pub use state::{probe_schema, SchemaReadiness, METRICS_QUERIES};
 /// `/readyz` compares the running database against them — the same list on both sides, so the
 /// probe cannot disagree with the runner about what "complete" means. Deploying source cannot
 /// move a schema (the migrator is compiled in), which is how a six-week 4-of-33 gap survived
-/// three deploys that all reported success (root ADR-0071).
+/// three deploys that all reported success.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 /// `foundation-api [--healthcheck]`.

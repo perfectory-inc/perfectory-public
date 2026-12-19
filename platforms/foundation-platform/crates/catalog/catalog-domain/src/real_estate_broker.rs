@@ -1,4 +1,4 @@
-//! Checking one person against the 부동산중개업 roster (root ADR-0550).
+//! Checking one person against the 부동산중개업 roster.
 //!
 //! A broker is identified by name and either the 자격증번호 of their licence or the 등록번호 of
 //! the office they are registered to. The check answers whether that one person is on the roster;

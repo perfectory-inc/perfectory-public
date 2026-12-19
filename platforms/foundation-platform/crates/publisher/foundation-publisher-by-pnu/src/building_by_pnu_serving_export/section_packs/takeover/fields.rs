@@ -1,5 +1,5 @@
 // one-off: goes with its parent module (takeover.rs), when the last served Gold has moved.
-//! A switch across catalogs whose served Basin table is gone (root ADR-0564 §6-5, 2026-12-10
+//! A switch across catalogs whose served Basin table is gone (2026-12-10
 //! addendum, coordinator option (a)): the served documents compared with the new ones field by
 //! field.
 //!
@@ -276,7 +276,7 @@ impl Fields {
             undeclared.is_empty(),
             "the switch from {served_table}, compared field by field, changes the documents' format \
              at {undeclared:?}, which no declaration names: each format change is named and explained \
-             (root ADR-0564 §6-5, 2026-12-10 addendum (a)). Nothing is published.\n{}",
+             (2026-12-10 addendum (a)). Nothing is published.\n{}",
             self.report().join("\n")
         );
         Ok(())

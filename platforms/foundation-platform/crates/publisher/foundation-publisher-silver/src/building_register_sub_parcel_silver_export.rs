@@ -1,9 +1,9 @@
-//! Headerless HUB 부속지번 through the shared streaming engine (root ADR-0395).
+//! Headerless HUB 부속지번 through the shared streaming engine.
 
 use crate::hub_register_silver_export::{self, Layout};
 
 /// The lane's source contract, embedded once: the export reads its layout and the Silver refresh
-/// reads its release rules from these same bytes (root ADR-0169).
+/// reads its release rules from these same bytes.
 pub const CONTRACT_JSON: &str = include_str!(
     "../../../../datasets/silver/building-register-sub-parcel/hub-building-register-sub-parcel-source-objects.json"
 );

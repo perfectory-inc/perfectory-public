@@ -5,7 +5,7 @@
 //! `pageSize` parameter name rather than data.go.kr's `numOfRows`, and no format parameter at all:
 //! the recorded lineage has to say what was actually sent, not what a neighbouring lane sends.
 //!
-//! Every object is content-qualified (`page-000001--sha256-<hex>.json`, root ADR-0152): the lane asks
+//! Every object is content-qualified (`page-000001--sha256-<hex>.json`): the lane asks
 //! the same national endpoints every day, and ILIS republishes them under the same request with new
 //! bytes. A request-only key named one object for every answer, so the second answer that differed
 //! from the first was refused by the write-once bucket (2026-11-22: the first two scheduled runs
@@ -272,7 +272,7 @@ mod tests {
         Ok(())
     }
 
-    /// The committer compiles the key itself from the raw page (ADR 0016); it must reach the same
+    /// The committer compiles the key itself from the raw page; it must reach the same
     /// key the collector planned, or the collector would report one object and write another.
     #[test]
     fn the_committer_compile_reaches_the_key_the_lane_plans() -> anyhow::Result<()> {

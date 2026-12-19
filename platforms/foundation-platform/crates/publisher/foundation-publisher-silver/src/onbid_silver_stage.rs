@@ -1,6 +1,6 @@
-//! Stages one Bronze object of 차세대 온비드 public sale as Silver rows (root ADR-0280, ADR-0340).
+//! Stages one Bronze object of 차세대 온비드 public sale as Silver rows.
 //!
-//! In `DuckDB` inside the publisher (root ADR-0559): it was the Spark job `data_go_kr_onbid.py`. The
+//! In `DuckDB` inside the publisher: it was the Spark job `data_go_kr_onbid.py`. The
 //! collector lands, per run, one gzip JSON Lines object per API; `plan-silver-load-objects` fetches,
 //! per table, the objects its commits do not record yet. For each object, oldest first:
 //!
@@ -43,7 +43,7 @@ const VALUES_SQL: &str = include_str!("onbid_silver_stage/values.sql");
 const ANSWERS_SQL: &str = include_str!("onbid_silver_stage/answers.sql");
 const ITEM_CHANGES_SQL: &str = include_str!("onbid_silver_stage/item_changes.sql");
 
-/// What one object loads into: the table, and how its rows are kept (root ADR-0340 §6).
+/// What one object loads into: the table, and how its rows are kept.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Role {
     /// The item list: the changed conditions, placed, and the removal markers of a complete pass.
@@ -130,7 +130,7 @@ impl Role {
         matches!(self, Self::ItemList | Self::ItemBidResult)
     }
 
-    /// Whether the table appends only the keys whose content changed (root ADR-0311).
+    /// Whether the table appends only the keys whose content changed.
     #[must_use]
     pub const fn compared(self) -> bool {
         matches!(
@@ -347,7 +347,7 @@ impl OnbidSource {
         found
     }
 
-    /// The keys the inventory marks `pii` under an API's lists (root ADR-0340 §5).
+    /// The keys the inventory marks `pii` under an API's lists.
     fn private_keys(&self, api: &str) -> anyhow::Result<Vec<String>> {
         let mut keys = self
             .fields(api)?
@@ -671,7 +671,7 @@ pub struct PlannedObject {
     /// What it loads as.
     pub role: Role,
     /// When the collector's run collected it (`20990102T030405Z`): its ledger row's `collected_at`,
-    /// which the plan carries (never read from the key, root ADR-0626 rule 5).
+    /// which the plan carries (never read from the key).
     pub source_snapshot_id: String,
     /// Where the plan put the object.
     pub path: PathBuf,
@@ -772,7 +772,7 @@ pub struct ReadObject {
     pub rows: u64,
     /// For an item list: whether the pass read every combination to its end.
     pub complete: bool,
-    /// Response keys of its items the inventory does not know (root ADR-0340 §2).
+    /// Response keys of its items the inventory does not know.
     pub unrepresented_fields: Vec<String>,
     /// Its 200 lines whose body is not JSON: requests the provider did not answer.
     pub unreadable_answers: u64,
@@ -975,7 +975,7 @@ pub fn compared_changes(
 }
 
 /// The name a staged file of `table` for `object_key` gets: the same object always names the same
-/// file, so a run that died leaves at most one object's files behind (root ADR-0560 §2).
+/// file, so a run that died leaves at most one object's files behind.
 #[must_use]
 pub fn file_name(table: &str, object_key: &str) -> String {
     let digest = format!("{:x}", Sha256::digest(object_key.as_bytes()));

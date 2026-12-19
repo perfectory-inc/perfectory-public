@@ -1,5 +1,5 @@
--- What courtauction_go_kr.py did with a value json.loads gave it, as DuckDB macros over JSON (root
--- ADR-0559), for the values the shared readers (python_values.sql, which runs first) do not cover.
+-- What courtauction_go_kr.py did with a value json.loads gave it, as DuckDB macros over JSON, for
+-- the values the shared readers (python_values.sql, which runs first) do not cover.
 
 -- whole: `str(value or "").strip().replace(",", "")` as an int when it is digits (an optional
 -- minus); None otherwise. A falsy value (0, "", false) is None, and a float's text ("5.0") is no

@@ -3,7 +3,7 @@
 //! The Iceberg REST catalog answers which snapshot is current and where its manifest list lives;
 //! everything below that is object reads. This module owns that walk — manifest list, manifests,
 //! Parquet data files — for every command that needs canonical rows, so a second implementation of
-//! Iceberg manifest decoding never appears (root ADR-0040 decision 8).
+//! Iceberg manifest decoding never appears.
 //!
 //! Frozen: since root ADR-0559 the publisher's `DuckDB` reads lakehouse tables with its own
 //! Iceberg extension, and this reader takes no new caller (today's are listed in
@@ -45,7 +45,7 @@ impl LakehouseObjectReader {
     /// Builds a reader from the configured lakehouse R2 connection.
     ///
     /// With the read-only key pair when the process holds one (a run on AWS mints it scoped to
-    /// reading, root ADR-0616 A2); otherwise with the writer pair, as a host unit holds it.
+    /// reading); otherwise with the writer pair, as a host unit holds it.
     pub fn from_env() -> anyhow::Result<Self> {
         let read_only = foundation_shared_kernel::settings::one(
             foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID,
@@ -81,11 +81,11 @@ pub trait LakehouseByteReader: Send + Sync {
     async fn read(&self, location: &str) -> anyhow::Result<Vec<u8>>;
 
     /// Reads bytes `range` (end exclusive) of one object: a Parquet data file is read a footer and
-    /// a set of column chunks at a time, never whole (root ADR-0319).
+    /// a set of column chunks at a time, never whole.
     async fn read_range(&self, location: &str, range: Range<u64>) -> anyhow::Result<Vec<u8>>;
 }
 
-/// Reads one table's files with the credential the catalog vends for it on load (root ADR-0624 P7):
+/// Reads one table's files with the credential the catalog vends for it on load:
 /// in Lakekeeper mode a lane's own key pair reaches its Bronze prefixes only, never `tables/`
 /// (W129: the by-PNU bake on AWS). iceberg-rust's `FileIO` of the loaded table.
 pub struct TableFileReader {
@@ -174,9 +174,9 @@ impl LakehouseByteReader for TableReader {
     }
 }
 
-/// The longest range one request reads. A body that breaks off midway is asked for again whole
-/// (root ADR-0102), so a long column chunk is read in windows of the size a whole-object read
-/// already uses, each retried on its own.
+/// The longest range one request reads. A body that breaks off midway is asked for again
+/// whole, so a long column chunk is read in windows of the size a whole-object read already
+/// uses, each retried on its own.
 const RANGE_WINDOW_BYTES: u64 = 16 * 1024 * 1024;
 
 #[async_trait]
@@ -227,7 +227,7 @@ pub struct ScannedRows {
     /// before any position delete: what [`Self::ensure_complete`] accounts for.
     pub manifest_record_count: u64,
     /// Rows of the snapshot's data files, read or skipped, that its position deletes remove (a
-    /// merge-on-read commit's, root ADR-0344). They are never decoded.
+    /// merge-on-read commit's). They are never decoded.
     pub deleted_record_count: u64,
     /// Data files the scan did not open because their manifest bounds prove they hold no row
     /// under the scan's prefix (`ScannedDataFile::excludes_prefix`).
@@ -247,7 +247,7 @@ pub struct ScannedRows {
     /// whole would have downloaded.
     pub read_file_bytes: u64,
     /// Bytes the scan downloaded from those files — footers, and the column chunks or pages of
-    /// the row groups it decoded (root ADR-0319).
+    /// the row groups it decoded.
     pub fetched_bytes: u64,
     /// Range requests the scan made to the data files it read.
     pub range_requests: u64,
@@ -268,7 +268,7 @@ impl ScannedRows {
 
     /// Refuses a scan that did not account for every row of the snapshot: each file it read was
     /// decoded to the row count its manifest declared, and the files it read and the files it
-    /// skipped on proof of their bounds together are the whole snapshot (root ADR-0164).
+    /// skipped on proof of their bounds together are the whole snapshot.
     pub fn ensure_complete(&self) -> anyhow::Result<()> {
         ensure!(
             !self.keep_limit_exceeded,
@@ -341,7 +341,7 @@ impl<'a> KeptPrefix<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScannedSnapshotInventory {
     /// Sum of every live data file's manifest `record_count`, less the rows the snapshot's
-    /// position deletes remove (root ADR-0344).
+    /// position deletes remove.
     pub row_count: u64,
     /// Number of live data files reachable from the current snapshot.
     pub data_file_count: u64,
@@ -377,7 +377,7 @@ pub async fn scan_snapshot_inventory(
 
 /// The live data files of `snapshot` as its manifests record them, without opening one: the production
 /// shape ledger's view of a table (which columns each file was written with, its key bounds), read where
-/// it read Trino's `$files` (root ADR-0259, ADR-0565).
+/// it read Trino's `$files`.
 ///
 /// # Errors
 /// Returns an error when the manifest list or a manifest cannot be read.
@@ -428,13 +428,13 @@ pub async fn scan_snapshot_rows(
 ///
 /// With `max_kept`, the scan stops at the first row past the limit instead of after the last
 /// file: a by-PNU shard over its row cap is refused holding the cap, not the whole shard. The
-/// bake's memory cap is sized to the row cap (root ADR-0138), so a first run's unsplit shard of
+/// bake's memory cap is sized to the row cap, so a first run's unsplit shard of
 /// several million parcels would otherwise be killed by it before it could refuse and split.
 ///
 /// With `prefix`, rows outside it are dropped before `keep` sees them, and a data file whose
 /// manifest bounds prove it holds none of the prefix is not opened at all. The parcel bake's 126
 /// shards each read all 33 files of `gold.parcel_panel` for one prefix on 2026-10-08; once the
-/// table is written in PNU order (root ADR-0164), a shard reads the few files of its own range.
+/// table is written in PNU order, a shard reads the few files of its own range.
 /// `ScannedRows::ensure_complete` still accounts for every row of the snapshot.
 pub async fn scan_snapshot_rows_kept(
     contract: &LakehouseTableContract,
@@ -630,7 +630,7 @@ fn keep_row(
 /// The snapshot's data files, and the positions its position delete files remove from each, keyed
 /// by data file path (an empty set for a file nothing deletes from). Every live delete file is read
 /// whole: they hold a path and a position per deleted row, and compaction folds them back into the
-/// data files on a cadence (root ADR-0344).
+/// data files on a cadence.
 async fn snapshot_files(
     lakehouse: &impl LakehouseByteReader,
     snapshot: &IcebergSnapshotManifestList,

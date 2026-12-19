@@ -1,5 +1,5 @@
 name: aws-plan
-# Root ADR-0627 §5: a worker branch's push (refs/heads/w/*; root ADR-0661: main takes direct pushes, no pull request)
+# A worker branch's push (refs/heads/w/*; main takes direct pushes, no pull request)
 # that reaches an AWS stack's inputs (tools/ci/change-scope.json) plans every stack of the platform account with the
 # plan role, reading the states without their lock, and writes the plans' resource addresses, actions and attribute
 # names, never a value (§6), to the job's summary. Each plan is validated as the apply would meet it (W131): every policy document it renders held under its
@@ -13,7 +13,7 @@ name: aws-plan
 on:
   push:
     branches: ["w/**"]
-  # Every workflow runs on these (root ADR-0155); here they only validate: the plan role is a worker branch's.
+  # Every workflow runs on these; here they only validate: the plan role is a worker branch's.
   pull_request:
     branches: [main]
   schedule:
@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Select
@@ -56,7 +56,7 @@ jobs:
     name: Plan and validate the AWS stacks
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    # The plan role's token (id-token), root ADR-0627 §5.
+    # The plan role's token (id-token).
     permissions:
       contents: read
       id-token: write
@@ -66,7 +66,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu

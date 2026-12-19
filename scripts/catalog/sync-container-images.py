@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every pinned container image in the repository comes from one list (root ADR-0118 §5).
+"""Every pinned container image in the repository comes from one list.
 
 tools/technology-versions.contract.json `container_images` maps `repository:tag` to the digest
 the repository uses. Compose files, Dockerfiles and scripts still spell the full reference --

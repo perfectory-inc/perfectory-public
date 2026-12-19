@@ -2,7 +2,7 @@ import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens.js";
 
 /**
  * The 용도지역지구 layers the Foundation `zoning` tile unit carries, grouped the way a buyer toggles
- * them (root ADR-0362 §2, ADR-0373). A feature's `layer_code` property is the provider's four-letter
+ * them. A feature's `layer_code` property is the provider's four-letter
  * layer (`D032`); its family is the one toggle that shows or hides it.
  *
  * The labels a user reads are the provider's words and live in `map.zoning.families` (ko.json).
@@ -23,7 +23,7 @@ export type ZoningFamilyKey = (typeof ZONING_FAMILIES)[number]["key"];
 
 /**
  * Layers a family names but the tiles do not carry yet: files over 500 MB that only the RAON lane
- * fetches, and that lane has not run (root ADR-0362 §2). The screen says "일부 구역 수집 대기" for
+ * fetches, and that lane has not run. The screen says "일부 구역 수집 대기" for
  * them instead of leaving them out.
  *
  * A cross-area guard compares this list with `pending_regions` in

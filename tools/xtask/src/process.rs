@@ -86,7 +86,7 @@ pub(crate) fn run(command: &mut Command) {
 
 /// Collects every failure of an authoritative run instead of stopping at the first.
 ///
-/// ADR-0012 rule 1: an
+/// An
 /// authoritative gate reports *all* failures, because an auditor who is shown one failure cannot
 /// tell whether it is the only one. Fail-fast is useful for a local loop and is what running the
 /// individual `cargo` commands gives; `verify` and the lanes are the gate, so they are exhaustive.
@@ -143,7 +143,7 @@ pub(crate) fn run_reporting(command: &mut Command) -> Result<(), String> {
 }
 
 /// The executable of `tool` as aqua installs it from aqua.yaml: aqua downloads it, checks it against
-/// aqua-checksums.json and keeps it, and `scripts/ci/aqua.py` brings aqua itself (root ADR-0197, its aqua
+/// aqua-checksums.json and keeps it, and `scripts/ci/aqua.py` brings aqua itself (its aqua
 /// addendum). CI restores aqua's root from its cache, so a warm job does not reach the network.
 pub(crate) fn aqua_tool(root: &Path, tool: &str) -> Result<PathBuf, String> {
     run_reporting(&mut aqua_command(root, "install", tool))?;

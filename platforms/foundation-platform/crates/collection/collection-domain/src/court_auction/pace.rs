@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 /// How one endpoint group's requests-in-flight move, from the contract (AIMD; the gate is
-/// `foundation_provider_pace::InFlight`, root ADR-0629).
+/// `foundation_provider_pace::InFlight`).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct PaceRule {
     /// Requests in flight at the start.

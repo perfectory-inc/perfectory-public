@@ -3,10 +3,10 @@ import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
 import { ParcelNearbyByPnuSchema as Generated } from "./nearby.generated";
 
-// What is near a parcel is its own by-PNU document on the parcel edge (`parcel-nearby` lane, root
-// ADR-0465): the nearest 공항·철도역·도시철도역·초중등학교·대학 with the distance from the parcel's
-// centroid, the 상가 count around it and the 고속도로 출입시설 of its 시군구, computed in Gold. The
-// document's shape is the schema registry's (ADR-0336).
+// What is near a parcel is its own by-PNU document on the parcel edge (`parcel-nearby` lane): the
+// nearest 공항·철도역·도시철도역·초중등학교·대학 with the distance from the parcel's centroid, the 상가 count around
+// it and the 고속도로 출입시설 of its 시군구, computed in Gold. The document's shape is the schema
+// registry's.
 export const NearbyDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type Nearby = z.infer<typeof NearbyDocumentSchema>["nearby"];

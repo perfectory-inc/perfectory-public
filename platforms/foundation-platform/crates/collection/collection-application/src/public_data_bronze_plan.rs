@@ -75,11 +75,11 @@ impl PublicDataBronzePageRequest {
         Ok(key)
     }
 
-    /// Returns the readable physical object-key `(partition_path, leaf_name)` for this page request
-    /// (ADR 0019). The leaf is the deterministic `page-NNNNNN` sequence id; the partition path holds
-    /// the meaningful low-cardinality Hive segments. A leading `operation=` segment is dropped when
-    /// the operation 1:1-maps to the source slug's `dataset_slug` (ADR 0016 T1.2 / D-D), via the
-    /// single collection-domain [`operation_collapses_into_slug`] rule.
+    /// Returns the readable physical object-key `(partition_path, leaf_name)` for this page request.
+    /// The leaf is the deterministic `page-NNNNNN` sequence id; the partition path holds the
+    /// meaningful low-cardinality Hive segments. A leading `operation=` segment is dropped when the
+    /// operation 1:1-maps to the source slug's `dataset_slug` (ADR 0016 T1.2 / D-D), via the single
+    /// collection-domain [`operation_collapses_into_slug`] rule.
     ///
     /// # Errors
     ///
@@ -122,11 +122,11 @@ impl PublicDataBronzePageRequest {
 pub struct PublicDataBronzePagePlanInput<'a> {
     /// Stable lowercase source slug.
     pub source_slug: &'a str,
-    /// Ingestion date recorded as run context. The readable object key (ADR 0019) is not
+    /// Ingestion date recorded as run context. The readable object key is not
     /// partitioned by date and does not use this field.
     pub ingest_date: NaiveDate,
     /// Ingestion run that owns this object. Recorded on the `bronze_object` row by the service
-    /// layer; the readable object key (ADR 0019) does not carry the run id.
+    /// layer; the readable object key does not carry the run id.
     pub ingestion_run_id: IngestionRunId,
     /// Provider request parameters.
     pub request: PublicDataBronzePageRequest,
@@ -144,9 +144,9 @@ pub struct PublicDataBronzePagePlanInput<'a> {
 ///
 /// This is the single seam every data.go.kr page lane (building-register, real-transaction, and the
 /// upcoming V-World cadastral / NED / land lanes) plugs into so the [`BronzeCommitter`] can OWN the
-/// key-compile through ONE generic commit path instead of a per-lane `commit_<lane>_page` method
-/// (ADR 0016). A lane's request type carries its own provider partition shape and validation; the
-/// trait's [`compile_bronze_page_plan`](PublicDataPageRequest::compile_bronze_page_plan) is the only
+/// key-compile through ONE generic commit path instead of a per-lane `commit_<lane>_page` method. A
+/// lane's request type carries its own provider partition shape and validation; the trait's
+/// [`compile_bronze_page_plan`](PublicDataPageRequest::compile_bronze_page_plan) is the only
 /// lane-specific step (it supplies the lane's `logical_items_pointer` + candidate-key suffixes and
 /// validates the lane-specific request fields), and it returns the shared
 /// [`PublicDataBronzePagePlan`] every lane already produces.

@@ -1,18 +1,18 @@
-//! The V-World RAON selection archives (root ADR-0170, ADR-0514; the host's `scripts/ops/raon-large-files.sh`, moved
-//! by W123h, coordinator 2026-12-03 option B): the files over about 500 MB the provider gives only through its RAON
-//! agent. They are the V-World sweep lane's (`vworld_dataset_sweep_collect`), one writer per source: one plan, one
-//! import wait, one ledger list. Only their collection runs elsewhere, in the lane's x86 task
-//! (`config/aws-platform.contract.json` `collect.lanes.vworld_dataset_sweep.files.task`, the one exception to Graviton:
-//! the vendor's RAON K agent is amd64 only), which is why the step adds them as partitions with the task's key prefix.
+//! The V-World RAON selection archives (the host's `scripts/ops/raon-large-files.sh`, moved by W123h, coordinator
+//! 2026-12-03 option B): the files over about 500 MB the provider gives only through its RAON agent. They are the
+//! V-World sweep lane's (`vworld_dataset_sweep_collect`), one writer per source: one plan, one import wait, one ledger
+//! list. Only their collection runs elsewhere, in the lane's x86 task (`config/aws-platform.contract.json`
+//! `collect.lanes.vworld_dataset_sweep.files.task`, the one exception to Graviton: the vendor's RAON K agent is amd64
+//! only), which is why the step adds them as partitions with the task's key prefix.
 //!
 //! - [`plan_archives`], in the sweep's plan: the archives Bronze lacks (`selection_archives_bronze_lacks`, the download
 //!   path's held check), newest provider update first, the catalog's `selection_archive_max_files_per_run` of them
-//!   (`..._MAX_TASK_FILES` for one run, which the step sets from an attended run's tag, or to 0 while the contract
-//!   keeps the task to attended runs; 0 plans none), refused whole past its `selection_archive_new_bytes_budget`
-//!   scaled to the run's count (`provider_acquisition_plan`); per source how many archives it lists, over how many
-//!   editions, and how many Bronze lacks (a source listed in one edition is one the provider keeps only at its
-//!   latest); and every archive Bronze lacks, which the plan reads whatever the count, a count of 0 too (root ADR-0514
-//!   §3: 2026-10-09..11-11 the archives were off and nothing counted what Bronze lacked).
+//!   (`..._MAX_TASK_FILES` for one run, which the step sets from an attended run's tag, or to 0 while the contract keeps
+//!   the task to attended runs; 0 plans none), refused whole past its `selection_archive_new_bytes_budget` scaled to the
+//!   run's count (`provider_acquisition_plan`); per source how many archives it lists, over how many editions, and how
+//!   many Bronze lacks (a source listed in one edition is one the provider keeps only at its latest); and every archive
+//!   Bronze lacks, which the plan reads whatever the count, a count of 0 too (2026-10-09..11-11 the archives were off
+//!   and nothing counted what Bronze lacked).
 //! - `collect-vworld-raon-archives` ([`run`]), in the task: the sweep's files run of the partitions it names, whose
 //!   collection is [`ingest_archives`]: the worker's batch (`..._BATCH_ENTRYPOINT`) drives the vendor's agent, which runs
 //!   in a container of its own (the contract's `files.task.agent`, W123o), and each file it receives lands
@@ -100,7 +100,7 @@ fn archive_editions(inventory: &Value, lacked: &Value) -> Value {
 
 /// One plan's limits: the catalog's file count, or the run's (`max_files`), and the byte budget for that count; `None`
 /// when the count is 0, which plans no archive. The catalog's budget is its count times the largest archive it allows
-/// (root ADR-0607: 2 GiB each), so a run of another count keeps that per-file limit, never a larger file.
+/// (2 GiB each), so a run of another count keeps that per-file limit, never a larger file.
 fn limits(
     block: &Value,
     max_files: Option<&str>,
@@ -121,7 +121,7 @@ fn limits(
         return Ok(None);
     }
     if count == 0 {
-        bail!("the catalog's selection_archive_max_files_per_run is 0: the RAON archives are off (root ADR-0514)");
+        bail!("the catalog's selection_archive_max_files_per_run is 0: the RAON archives are off");
     }
     Ok(Some(ProviderAcquisitionPlanLimits {
         max_files: Some(usize::try_from(max_files)?),
@@ -175,7 +175,7 @@ pub(crate) async fn plan_archives(
     );
     if report.status != "ready" {
         bail!(
-            "the {} planned RAON archives list {} bytes, past the budget of {:?} (root ADR-0170)",
+            "the {} planned RAON archives list {} bytes, past the budget of {:?}",
             report.job_count,
             report.listed_bytes_total,
             report.new_bytes_budget

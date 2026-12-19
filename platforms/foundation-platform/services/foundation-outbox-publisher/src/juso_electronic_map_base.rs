@@ -1,4 +1,4 @@
-//! 주소정보 전자지도 base, the one full set the daily changes start from (root ADR-0494).
+//! 주소정보 전자지도 base, the one full set the daily changes start from.
 //!
 //! The daily change linkage carries no full set, so each kind's Silver starts from one 월전체
 //! (monthly full set) of the 주소정보 다운로드 item 도로명주소 전자지도

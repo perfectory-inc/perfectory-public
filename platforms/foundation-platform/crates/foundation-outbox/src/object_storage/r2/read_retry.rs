@@ -1,4 +1,4 @@
-//! The one way this crate reads object bytes from R2 (root ADR-0102).
+//! The one way this crate reads object bytes from R2.
 //!
 //! The SDK's own retry ends when the response headers arrive. A body that breaks after them (a
 //! reset connection, `streaming error`) and a request that never got an answer are asked for again
@@ -21,7 +21,7 @@ use tokio::runtime::Handle;
 
 use crate::errors::PublishError;
 
-/// How hard one read tries (root ADR-0102). Tests use a fast copy.
+/// How hard one read tries. Tests use a fast copy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct R2ReadPolicy {
     pub max_attempts: usize,
@@ -86,7 +86,7 @@ pub(super) fn request_error_is_transient<E>(error: &SdkError<E, HttpResponse>) -
 where
     E: std::error::Error + 'static,
 {
-    // This client's own refusal (root ADR-0177) arrives as a dispatch failure: it will not change.
+    // This client's own refusal arrives as a dispatch failure: it will not change.
     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(current) = cause {
         if current.is::<super::namespace::NamespaceRefusal>() {

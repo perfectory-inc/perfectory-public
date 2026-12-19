@@ -1,8 +1,8 @@
 //! The facts a complex's notice attachments state, as foundation admits them for its panel.
 //!
-//! `gold.complex_document_facts` holds one row per complex per fold run (root ADR-0477 §1·§5);
+//! `gold.complex_document_facts` holds one row per complex per fold run;
 //! the newest run is the complex's current row, chosen by the contract's own rule
-//! (`LakehouseTableContract::current_rows`, root ADR-0564 §4), never here. A row whose
+//! (`LakehouseTableContract::current_rows`), never here. A row whose
 //! document admits no kind is the record that the complex's facts left the panel, so it yields no
 //! entry here and the profile carries no `document_facts`.
 

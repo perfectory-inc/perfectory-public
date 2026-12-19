@@ -1,4 +1,4 @@
-//! 산업입지정보시스템(ILIS) 산업단지 고시와 그 첨부, Bronze 와 공용 미디어 저장소로 (root ADR-0484).
+//! 산업입지정보시스템(ILIS) 산업단지 고시와 그 첨부, Bronze 와 공용 미디어 저장소로.
 //!
 //! One run reads the notice list (one bulk request), computes which notices are still owed from the
 //! lakehouse (`notice_detail.read_from`: the last read of each notice; a notice whose last read
@@ -6,17 +6,16 @@
 //! notice), and asks the owed ones newest first, at most `per_run_limit` and until
 //! `run_time_budget_seconds`. Each detail lists its attachments (`saveFiles`); every one still in
 //! use is downloaded and stored once, whatever its format (`MediaFormat::sniff_document`), in the
-//! shared content-addressed media store (`media_store::store_spooled`, root ADR-0298), spooled to
-//! disk as it arrives and sent from there, so a file of any size passes through one chunk of
-//! memory (root ADR-0603, 2026-11-23 revision §3). The detail
-//! lands in Bronze with each attachment annotated by its hash, format, size, source URL and
-//! outcome, one notice a group of the one Bronze line writer (`bronze_line_objects`, root ADR-0616
-//! §3-1), which closes an object every `close_after_seconds`, so a stopped run loses at most what it
-//! read since. The Silver load (the contract's `silver_files` entry, root ADR-0654) turns the lines
-//! into the read record and the attachment index.
+//! shared content-addressed media store (`media_store::store_spooled`), spooled to disk as it
+//! arrives and sent from there, so a file of any size passes through one chunk of memory. The detail
+//! lands in Bronze with each attachment annotated by its hash, format, size, source URL and outcome,
+//! one notice a group of the one Bronze line writer (`bronze_line_objects`), which closes an object
+//! every `close_after_seconds`, so a stopped run loses at most what it read since. The Silver load
+//! (the contract's `silver_files` entry) turns the lines into the read record and the attachment
+//! index.
 //!
 //! It reads nothing inside the files: text, OCR and extraction belong to the intelligence platform,
-//! on ai-server, later (root ADR-0484 §1).
+//! on ai-server, later.
 
 use std::{collections::HashSet, path::PathBuf, time::Duration};
 
@@ -105,7 +104,7 @@ pub(crate) fn attachment_prefix(attachments: &Attachments) -> anyhow::Result<Obj
 }
 
 /// The shared store's prefix a contract's `object_prefix_from` (`<file>#<pointer>`) names; the
-/// industrial land sale notice collector (root ADR-0603) names the same store.
+/// industrial land sale notice collector names the same store.
 pub(crate) fn media_prefix(object_prefix_from: &str) -> anyhow::Result<ObjectKeyPrefix> {
     let (file, pointer) = object_prefix_from
         .split_once('#')
@@ -246,7 +245,7 @@ pub(crate) fn listed_notices(list: &NoticeList, payload: &JsonValue) -> anyhow::
 
 /// Reads the settled notices from the lakehouse (`read_from`'s current snapshot); none when the
 /// table holds no snapshot yet. A failure fails the run: it never asks blind. On the Lakekeeper
-/// catalog (root ADR-0624 A1, W109f) the table is the lane's state: `None` while it holds no
+/// catalog the table is the lane's state: `None` while it holds no
 /// snapshot (its load's rebuild from Bronze comes first, so the collector never starts from empty).
 async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<Option<HashSet<i64>>> {
     use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL;
@@ -257,7 +256,7 @@ async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<Option<
         detail.read_from,
         SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name
     );
-    // The unit holds only operations-map.env's read-only token (root ADR-0247); the writer token is
+    // The unit holds only operations-map.env's read-only token; the writer token is
     // unset there and the catalog answered 401 (2026-11-12 00:20Z run).
     let settings = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
         .context("failed to configure the Iceberg catalog")?;
@@ -353,7 +352,7 @@ pub(crate) fn source_url(
     Ok(url.into())
 }
 
-/// What a run needs to ask: the client, which asks at the provider's adaptive rate (root ADR-0629).
+/// What a run needs to ask: the client, which asks at the provider's adaptive rate.
 pub(crate) struct Asker<'a> {
     pub(crate) client: &'a IlisIndustrialComplexApiClient,
 }
@@ -483,7 +482,7 @@ async fn read_attachment(
 
 /// Stores one spooled attachment once in the shared media store, whatever its format
 /// (`MediaFormat::sniff_document`), and annotates `file` with its hash, format, size and fetch
-/// time; shared with the industrial land sale notice collector (root ADR-0603), which stores its
+/// time; shared with the industrial land sale notice collector, which stores its
 /// attachments in the same store the same way.
 pub(crate) async fn store_attachment(
     spooled: &Spooled,
@@ -564,8 +563,8 @@ pub(crate) enum Stop {
 }
 
 /// The provider file id of the run's detail object number `n`: `<dataset>-NNN`. The key adds the
-/// object's checksum (root ADR-0152); when a run collected it is its ledger row's `collected_at`,
-/// never a part of the key (root ADR-0626 rule 5).
+/// object's checksum; when a run collected it is its ledger row's `collected_at`,
+/// never a part of the key.
 pub(crate) fn file_id(detail: &NoticeDetail, n: u32) -> String {
     format!("{}-{n:03}", detail.dataset_slug.replace('_', "-"))
 }
@@ -620,7 +619,7 @@ impl Config {
     }
 }
 
-/// Collects the owed notices and their attachments (root ADR-0484). The last stdout lines are
+/// Collects the owed notices and their attachments. The last stdout lines are
 /// `industrial-complex-notice-summary-json {json}` and `foundation-job-outcome changed|unchanged`.
 ///
 /// # Errors

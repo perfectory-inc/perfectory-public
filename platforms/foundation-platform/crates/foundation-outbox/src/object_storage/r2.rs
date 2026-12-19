@@ -212,15 +212,15 @@ pub struct R2ObjectStorageConfig {
     /// R2 secret access key.
     pub secret_access_key: String,
     /// The session token of R2's temporary credentials (`POST /accounts/{id}/r2/temp-access-credentials`),
-    /// which a run mints for its own prefixes and time limit (root ADR-0476, ADR-0616 A2); `None` for
+    /// which a run mints for its own prefixes and time limit; `None` for
     /// an API token's key pair.
     pub session_token: Option<String>,
     /// A command that prints fresh temporary credentials (AWS `credential_process`, JSON with an
     /// `Expiration`). When set, the client asks it instead of using the key pair above, and the SDK asks it
     /// again before the credentials it gave expire, so a run longer than their time limit keeps writing
-    /// (root ADR-0623 §1, W101c: 2026-11-27 onbid's first AWS run outlived its 1 h key).
+    /// (W101c: 2026-11-27 onbid's first AWS run outlived its 1 h key).
     pub credential_process: Option<String>,
-    /// The part of the bucket this client may name (root ADR-0177).
+    /// The part of the bucket this client may name.
     pub namespace: R2KeyNamespace,
 }
 
@@ -237,8 +237,8 @@ impl R2ObjectStorageConfig {
         )
     }
 
-    /// The same lakehouse configuration with the read-only key pair (root ADR-0152,
-    /// [`LakehouseReaderSettings`]).
+    /// The same lakehouse configuration with the read-only key pair
+    /// ([`LakehouseReaderSettings`]).
     ///
     /// A command that only reads Bronze back takes this one, so the unit running it never needs
     /// the writer pair beside it.
@@ -260,7 +260,7 @@ pub struct R2ObjectStorage {
     client: Client,
     bucket_name: String,
     namespace: R2KeyNamespace,
-    /// How every byte read retries (root ADR-0102; `read_retry.rs`).
+    /// How every byte read retries (`read_retry.rs`).
     read_policy: read_retry::R2ReadPolicy,
 }
 
@@ -295,7 +295,7 @@ impl R2ObjectStorage {
             // back, which is the only client-side answer to an undocumented ceiling.
             .retry_config(RetryConfig::adaptive().with_max_attempts(8))
             .timeout_config(request_timeouts(Some(R2_FIRST_BYTE_TIMEOUT)))
-            // Every request of this client is put in, and held to, its namespace (root ADR-0177).
+            // Every request of this client is put in, and held to, its namespace.
             .interceptor(namespace::R2NamespaceInterceptor::new(
                 config.namespace,
                 config.bucket_name.clone(),
@@ -321,7 +321,7 @@ impl R2ObjectStorage {
         Ok(Self::from_config(R2ObjectStorageConfig::from_env()?))
     }
 
-    /// The part of the bucket this client names (root ADR-0177).
+    /// The part of the bucket this client names.
     #[must_use]
     pub const fn namespace(&self) -> R2KeyNamespace {
         self.namespace
@@ -389,7 +389,7 @@ impl R2ObjectStorage {
     ///
     /// The SDK's retry ends when the response headers arrive; a body that breaks after them
     /// (`streaming error`, a reset connection) is asked for again with a new request, after the
-    /// same backoff as a range read (root ADR-0102). On 2026-10-14 one such break stopped a by-PNU
+    /// same backoff as a range read. On 2026-10-14 one such break stopped a by-PNU
     /// cut-over gate 28 minutes into its probe.
     pub async fn get_object_bytes(&self, key: &str) -> Result<Vec<u8>, PublishError> {
         let request = read_retry::ReadRequest {
@@ -520,7 +520,7 @@ impl R2ObjectStorage {
             PublishError::Broadcaster(format!("failed to list R2 inventory: {error}"))
         })?;
 
-        // A listing answers physical keys; the caller sees the logical ones (root ADR-0177).
+        // A listing answers physical keys; the caller sees the logical ones.
         let common_prefixes = output
             .common_prefixes()
             .iter()
@@ -625,7 +625,7 @@ impl R2ObjectStorage {
     /// A step that produces objects needs this to be resumable without keeping its own record of
     /// what it produced. A record beside the step is a second commit to a different medium, and a
     /// run that dies between the two leaves them disagreeing — which is how 1,865,891 parcels
-    /// landed three times (root ADR-0062). The bucket is the record.
+    /// landed three times. The bucket is the record.
     ///
     /// # Errors
     /// Returns `PublishError` for an unsafe key, or when R2 answers with anything other than the
@@ -843,7 +843,7 @@ impl ObjectStorageService for R2ObjectStorage {
         // CreateOnly => S3/R2 conditional write (`If-None-Match: *`): a colliding key returns
         // `412 Precondition Failed`. `x-amz-meta-sha256` lets a later collision be reconciled by
         // checksum (read_object_sha256). Every whole-object write goes through the one R2 policy
-        // the reads use (root ADR-0102, ADR-0261).
+        // the reads use.
         write_retry::write(
             &self.client,
             &self.bucket_name,

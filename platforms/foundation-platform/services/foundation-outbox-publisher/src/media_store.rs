@@ -1,9 +1,9 @@
-//! The one content-addressed media store every photo source writes to (root ADR-0298, ADR-0427 §7):
-//! 공매 downloads (`onbid_media.rs`) and 경매 photos (root ADR-0384) both end in [`store_bytes`], so
+//! The one content-addressed media store every photo source writes to:
+//! 공매 downloads (`onbid_media.rs`) and 경매 photos both end in [`store_bytes`], so
 //! the key, the format sniffing, the size cap, the dedup and the cache policy cannot differ between
-//! sources. A photo's display sizes are made at the edge when it is viewed (root ADR-0634).
+//! sources. A photo's display sizes are made at the edge when it is viewed.
 //!
-//! A raster no screen reads (BMP, TIFF; root ADR-0503) is kept byte for byte under
+//! A raster no screen reads (BMP, TIFF) is kept byte for byte under
 //! `<prefix>/received/sha256/`, and its lossless PNG display master is what lands in the served store:
 //! the photo index, the edge and every screen see only the master.
 
@@ -54,12 +54,12 @@ pub(crate) struct StoredMedia {
     pub(crate) size_bytes: u64,
     /// The longest side its header declares, when stored this run and readable.
     pub(crate) longest_px: Option<u32>,
-    /// The file as received, when it is not one the screens read and this is its display master
-    /// (root ADR-0503): kept under `<prefix>/received/sha256/`, named in the Bronze line beside it.
+    /// The file as received, when it is not one the screens read and this is its display master:
+    /// kept under `<prefix>/received/sha256/`, named in the Bronze line beside it.
     pub(crate) source: Option<SourceMedia>,
 }
 
-/// A received file kept as is beside its display master (root ADR-0503).
+/// A received file kept as is beside its display master.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SourceMedia {
     pub(crate) sha256: String,
@@ -84,7 +84,7 @@ pub(crate) enum Stored {
 /// Stores media bytes already in hand once, under their content hash (`<prefix>/display/sha256/<hex>.<ext>`,
 /// write-once): an over-cap file or an unknown format is not stored, an existing key is a dedup. A
 /// raster no screen reads is kept as received under [`source_key`] and its display master is stored
-/// in its place (root ADR-0503): the answer names the master, with the received file as `source`.
+/// in its place: the answer names the master, with the received file as `source`.
 ///
 /// # Errors
 /// The store refused the HEAD or the write (retried by a later run).
@@ -172,7 +172,7 @@ const SPOOL_HEAD_BYTES: usize = 1 << 20;
 /// not the file says (a CAPTCHA or error page).
 const SPOOL_START_BYTES: usize = 4096;
 
-/// A file written to disk as it arrives and hashed chunk by chunk (root ADR-0603, 2026-11-23
+/// A file written to disk as it arrives and hashed chunk by chunk (2026-11-23
 /// revision §3), so a file of any size passes through one chunk of memory: holding a notice
 /// attachment whole, and a copy of it for the put, took Factory-on's first run to 977.6 MB under its
 /// 1 GB cap (2026-11-22). Bytes past `max_bytes` are hashed and counted but not kept: the file is then
@@ -339,7 +339,7 @@ pub(crate) async fn store_spooled(
     store_spooled_at(spooled, &key, store).await
 }
 
-/// Stores a spooled court document under `<prefix>/document/sha256/<hex>.pdf` (root ADR-0626 §6-3), as
+/// Stores a spooled court document under `<prefix>/document/sha256/<hex>.pdf`, as
 /// [`store_spooled`] stores a served file: an over-cap file, or a file that is not a PDF, is not stored.
 ///
 /// # Errors
@@ -411,7 +411,7 @@ async fn store_spooled_at(
 /// Stores a spooled photo-source file as [`store_bytes`] stores one in hand, without holding it:
 /// an over-cap file or a format [`MediaFormat::sniff`] does not name is not stored, a format every
 /// screen reads is sent from disk ([`store_spooled`]). Only a raster no screen reads (BMP, TIFF) is
-/// read back, since its display master is made from its pixels (root ADR-0503).
+/// read back, since its display master is made from its pixels.
 ///
 /// Every source that fetches media over HTTP stores through here ([`spool_response`] first):
 /// holding each response whole, and a copy of it for the put, is what a photo source's memory was

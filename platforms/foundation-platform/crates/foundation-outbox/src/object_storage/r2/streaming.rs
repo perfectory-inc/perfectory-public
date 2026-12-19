@@ -227,8 +227,8 @@ impl RangeBackend for R2RangeBackend {
         let end = i64::try_from(end)
             .map_err(|_| io::Error::other("R2 byte range end does not fit i64"))?;
         let range = r2_range_header(start, end).map_err(publish_io_error)?;
-        // The crate's one read policy, waits included: this loop used to ask again at once
-        // (root ADR-0102), which is no help against a connection R2 just reset.
+        // The crate's one read policy, waits included: this loop used to ask again at
+        // once, which is no help against a connection R2 just reset.
         let request = ReadRequest {
             key: &self.key,
             range: Some(&range),

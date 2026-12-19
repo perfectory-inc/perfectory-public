@@ -1,6 +1,6 @@
 //! The work root a bake writes in (config/tile-bake-containers.contract.json work_disk): the one
 //! run of a unit that may use it at a time, what earlier runs of the unit left there, and the free
-//! space a run needs before it starts (root ADR-0611).
+//! space a run needs before it starts.
 //!
 //! A run makes `<unit>-<uuid>` under the work root and removes it when it ends. A run that systemd
 //! killed at its time limit cannot, and one that ended while a tool container still wrote into its

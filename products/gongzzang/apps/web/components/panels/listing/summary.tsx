@@ -20,7 +20,7 @@ const COVER_SIZES = `${MEDIA_QUERIES_MAX.xl} 100vw, 600px`;
 type Row = readonly [string, string];
 
 /**
- * The platform's listing (root ADR-0658): its photos from the shared media store (root ADR-0634), kind, deal, price,
+ * The platform's listing: its photos from the shared media store, kind, deal, price,
  * where it is (the parcel's address and area, the parcel panel's own read), its terms, each asset's options, the
  * description and tags.
  */
@@ -91,7 +91,7 @@ export function ListingSummaryCard({
   );
 }
 
-/** The listing's photos in its order, from the shared media store (root ADR-0634): the first as the cover, the rest a grid. */
+/** The listing's photos in its order, from the shared media store: the first as the cover, the rest a grid. */
 function ListingPhotos({ keys, alt }: { keys: readonly string[]; alt: string }) {
   const t = useTranslations("listings");
   const [cover, ...rest] = keys

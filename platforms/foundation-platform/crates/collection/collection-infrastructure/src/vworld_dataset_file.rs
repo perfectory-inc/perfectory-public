@@ -38,7 +38,7 @@ const MAX_DATASET_FILE_PAGE_COUNT: u64 = 10_000;
 const LARGE_FILE_THRESHOLD_KIB: u64 = 512_000;
 const SESSION_BEARING_LOGIN_RESULTS: &[&str] = &["success", "expirePw"];
 /// The endpoint catalog's provider for this login: the key of
-/// `config/provider-accounts.contract.json`, which holds the owner action (root ADR-0363).
+/// `config/provider-accounts.contract.json`, which holds the owner action.
 pub const ACCOUNT_PROVIDER: &str = "vworld.kr";
 
 /// Configuration for a `VWorld` provider dataset-file client.
@@ -303,7 +303,7 @@ impl VWorldDatasetLoginClient {
         let status = response.status();
         if !status.is_success() {
             let message = format!("VWorld dataset login returned HTTP {status}");
-            // A 5xx/429 is the provider not serving (root ADR-0363); any other status is ours.
+            // A 5xx/429 is the provider not serving; any other status is ours.
             return Err(match classify_status(status) {
                 RetryDecision::Retryable { retry_after } => AttemptError::Retryable {
                     message,
@@ -328,7 +328,7 @@ impl VWorldDatasetLoginClient {
         let login_result = match serde_json::from_str::<VWorldDatasetLoginResponse>(&body) {
             Ok(login_result) => login_result,
             // The login answers JSON; an HTML page in its place is the site's maintenance or
-            // notice page, the provider not serving (root ADR-0363).
+            // notice page, the provider not serving.
             Err(_)
                 if is_html_response(
                     headers
@@ -611,7 +611,7 @@ impl VWorldDatasetFileClient {
         {
             Ok(true) => selection_archive_requires_raon_agent_error(request),
             // The provider listed the file and answered it with nothing, and not because it is a RAON
-            // archive: it did not serve the file (root ADR-0363, as its maintenance page is). 2026-11-11
+            // archive: it did not serve the file (as its maintenance page is). 2026-11-11
             // two files of that day's real estate broker edition answered empty on both sweep runs.
             Ok(false) => CollectionError::ProviderUnavailable(format!(
                 "VWorld dataset file response body was empty download_ds_id={} file_no={}",
@@ -1074,7 +1074,7 @@ fn selection_download_page_mentions_raon_agent(
 }
 
 /// A response `VWorld` served from its service notice instead of the page asked: the site is down for
-/// maintenance. That is the provider not serving (root ADR-0363: exit 75, the input waits), not a page
+/// maintenance. That is the provider not serving (exit 75, the input waits), not a page
 /// the release cannot read, and not worth asking again within one run: a maintenance lasts hours.
 fn not_a_service_notice(response: &reqwest::Response) -> Result<(), AttemptError> {
     if response.url().path() == SERVICE_NOTICE_PATH {

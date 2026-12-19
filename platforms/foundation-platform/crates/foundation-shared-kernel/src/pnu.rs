@@ -67,7 +67,7 @@ pub enum PnuError {
     NonDigit(char),
     /// Nineteen digits that are not the canonical form, such as a 대장구분 digit outside the
     /// standard cadastral code table. A provider's dialect (the hub register's 0=대지) is the
-    /// resolver's to convert before it reaches a `Pnu` (ADR 0023, root ADR-0646).
+    /// resolver's to convert before it reaches a `Pnu`.
     #[error("PNU {0:?} is not the canonical form of pnu.contract.json")]
     NotCanonical(String),
 }
@@ -174,7 +174,7 @@ pub fn standard_pnu_from_hub_register_codes(
 /// Hub 시군구 crosswalk (current → superseded), the merged 시도 it governs, and
 /// the hub's placeholder codes.
 ///
-/// Geography identity Wave 1 (ADR-0103): the hub register feed carries the
+/// Geography identity Wave 1: the hub register feed carries the
 /// authority-current merged 시군구 code (12xxx, 전남광주통합특별시) while the
 /// cadastral map still keys parcels by the superseded codes (29xxx 광주 /
 /// 46xxx 전남). The kernel stays pure — the mapping is passed in — and any
@@ -187,7 +187,7 @@ pub fn standard_pnu_from_hub_register_codes(
 /// lost the PNU of all 916,461 ordinary-land rows of 시도 12 because a changed
 /// resolver withheld the mapping without saying so.
 ///
-/// A placeholder is a code the hub uses for "no 시군구" (ADR-0142). It names no
+/// A placeholder is a code the hub uses for "no 시군구". It names no
 /// parcel, so it composes no PNU: `None`, never a fabricated orphan.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SigunguCrosswalk {
@@ -212,8 +212,8 @@ pub enum SigunguCrosswalkError {
     /// A hub 시군구 code inside a governed 시도 has no mapping.
     #[error(
         "hub 시군구 {0} belongs to a merged 시도 but the crosswalk has no mapping for it; the \
-         code.go.kr pairing (root ADR-0143) must record the pair in \
-         silver.legal_dong_code_change, whose view the crosswalk is (root ADR-0145)"
+         code.go.kr pairing must record the pair in \
+         silver.legal_dong_code_change, whose view the crosswalk is"
     )]
     UnmappedGovernedSigungu(String),
     /// A hub 시군구 code starts with a governed 시도 but is not 5 digits, so no mapping matches it.
@@ -383,13 +383,13 @@ fn is_sido_level(code: &str) -> bool {
 
 /// Composes a standard PNU from hub register codes as the hub gives them.
 ///
-/// The source's PNU is the one as of its own date (root ADR-0646 §1, PR 4a). A merged 시도's code (12) is not written back to the
+/// The source's PNU is the one as of its own date (PR 4a). A merged 시도's code (12) is not written back to the
 /// superseded one (29/46): the bridge alone carries a code change, as a dated line of the official
 /// change table (§2.2). `crosswalk` names the hub's placeholders, which compose no PNU; its
 /// mappings stay for the 시도 tally until the crosswalk is retired (after the 시도 12 verdict).
 ///
-/// Never fabricates a PNU: placeholders, block (`2`) and unknown 대지구분 codes yield `None`
-/// (ADR 0023, ADR-0142).
+/// Never fabricates a PNU: placeholders, block (`2`) and unknown 대지구분 codes yield
+/// `None`.
 ///
 /// # Errors
 /// Fails when a code of a governed 시도 is not 5 digits: zero-padding it would compose an orphan PNU.
@@ -424,7 +424,7 @@ pub fn standard_pnu_from_hub_register_codes_via(
 ///
 /// This is the raw hub composition (대지구분 code kept as-is). It is **not** a
 /// PNU: it exists so register-internal joins (전유부↔표제부, scope keys) keep a
-/// total key even for block parcels whose standard PNU is `None` (ADR 0023).
+/// total key even for block parcels whose standard PNU is `None`.
 #[must_use]
 pub fn hub_register_parcel_key(
     sigungu: &str,
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn block_and_unknown_daeji_kinds_have_no_standard_pnu() {
-        // 허브 2(블록): 지적 지번이 아니므로 표준 PNU 없음 — 날조 금지 (ADR 0023)
+        // 허브 2(블록): 지적 지번이 아니므로 표준 PNU 없음 — 날조 금지
         assert_eq!(
             standard_pnu_from_hub_register_codes("99999", "00901", "2", "0529", "0000"),
             None
@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn the_crosswalk_no_longer_rewrites_a_merged_code() -> Result<(), SigunguCrosswalkError> {
-        // 짝은 시도 집계를 위해 남지만(len), 조립은 원천 코드 그대로다(root ADR-0646 PR 4a).
+        // 짝은 시도 집계를 위해 남지만(len), 조립은 원천 코드 그대로다.
         let crosswalk = seed_crosswalk()?;
         assert_eq!(crosswalk.len(), 2);
         assert_eq!(crosswalk.resolve("99240"), Ok("99999"));
@@ -705,7 +705,7 @@ mod tests {
     fn crosswalk_never_fabricates_pnu_for_block_or_unknown_daeji(
     ) -> Result<(), SigunguCrosswalkError> {
         let crosswalk = seed_crosswalk()?;
-        // 매핑 대상 시군구여도 블록(2)·미지 대지구분은 여전히 None (ADR 0023)
+        // 매핑 대상 시군구여도 블록(2)·미지 대지구분은 여전히 None
         for daeji in ["2", "", "3", "9", "-"] {
             assert_eq!(
                 standard_pnu_from_hub_register_codes_via(
@@ -779,7 +779,7 @@ mod tests {
     #[test]
     fn rejects_hub_dialect_daejang_digit() {
         // 표준 대장구분은 1(토지)/2(임야)/8·9(폐쇄대장)뿐 — 허브 사투리 0은
-        // 파서 레벨에서 차단해 재유입을 막는다 (ADR 0023).
+        // 파서 레벨에서 차단해 재유입을 막는다.
         assert!(matches!(
             Pnu::parse("9999900101000010001"),
             Err(PnuError::NotCanonical(_))

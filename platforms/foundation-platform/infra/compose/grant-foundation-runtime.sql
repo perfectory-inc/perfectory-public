@@ -4,7 +4,7 @@ REVOKE ALL ON SCHEMA public FROM foundation_api;
 
 -- The one exception to the revoke above: `/readyz` compares the migration ledger against the
 -- list the binary shipped with, because for six weeks the database held 4 of 33 migrations
--- while readiness asked only `SELECT 1` and kept passing (root ADR-0071). Reading the ledger
+-- while readiness asked only `SELECT 1` and kept passing. Reading the ledger
 -- needs USAGE on the schema that holds it plus SELECT on that one table — nothing else in
 -- `public` is granted, and USAGE alone opens no other table. Without this, the probe reports
 -- `unknown`, `/readyz` refuses, and the healthcheck times every deployment out.
@@ -46,14 +46,14 @@ ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog, serving
 ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog, serving_postgis
     GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO foundation_api;
 
--- The operator ledger is append-only by grant as well as by trigger (root ADR-0569 §3, revising
+-- The operator ledger is append-only by grant as well as by trigger (revising
 -- ADR-0282 §2). The blanket grant above gave `foundation_api` UPDATE and DELETE on it, and only the
 -- trigger stood in the way; the table owner can disable a trigger. The API only ever inserts a
 -- request (`PgOperatorActionLedger::record`); nothing in the tree fills `consumed_at` yet
 -- (2026-11-19), and the door that does will get a column grant on `consumed_at, outcome` alone.
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE catalog.operator_action FROM foundation_api;
 
--- The audit record (root ADR-0569 §3, ADR-0584): both roles read it and write it through its two
+-- The audit record: both roles read it and write it through its two
 -- doors only. No application role holds INSERT, UPDATE, DELETE or TRUNCATE on any audit table, and
 -- `audit.record` (the doors' shared step, which checks no source) is executable by neither.
 GRANT USAGE ON SCHEMA audit TO foundation_api, foundation_audit_importer;
@@ -66,10 +66,10 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid),
     audit.advance_cursor(text, text, text)
     TO foundation_api, foundation_audit_importer;
--- The hourly digest (root ADR-0569 §4, ADR-0584 §2) is made and witnessed by the importer role only.
+-- The hourly digest is made and witnessed by the importer role only.
 GRANT EXECUTE ON FUNCTION audit.make_digest(), audit.witness_digest(bigint, jsonb) TO foundation_audit_importer;
 
--- The listings (root ADR-0658): a version is never rewritten or removed, so the runtime role may read and
+-- The listings: a version is never rewritten or removed, so the runtime role may read and
 -- append only. The listing service gets a role of its own on this schema alone when it is deployed.
 GRANT USAGE ON SCHEMA listing TO foundation_api;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;

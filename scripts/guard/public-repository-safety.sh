@@ -374,7 +374,7 @@ while IFS= read -r workflow; do
   grep -Eq '^  group:[[:space:]]*[^[:space:]]' "$workflow" \
     || fail "$workflow concurrency group is missing"
   # A new push supersedes a pull request's run, or a w/ branch's pre-check run (the CI middle option,
-  # 2e03fc2b3); a main push is never cancelled by the next one, or main goes unverified (root ADR-0202).
+  # 2e03fc2b3); a main push is never cancelled by the next one, or main goes unverified.
   grep -Fxq -e "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" \
     -e "  cancel-in-progress: \${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}" "$workflow" \
     || fail "$workflow must set concurrency.cancel-in-progress to \${{ github.event_name == 'pull_request' }} (or also cancel refs/heads/w/)"
@@ -432,7 +432,7 @@ while IFS= read -r workflow; do
   done < <(grep -E '^[[:space:]]+image:[[:space:]]*' "$workflow" || true)
 
   privileged_triggers='pull_request_target:|workflow_run:|issue_comment:'
-  # Root ADR-0627 §5: aws-apply.yml runs after the release build on main by workflow_run. That workflow runs on
+  # aws-apply.yml runs after the release build on main by workflow_run. That workflow runs on
   # no pull request and the apply takes none of its artifacts; tools/conftest/workflow holds the trigger to
   # exactly foundation-release-build, completed, main. Root ADR-0637: cloudflare-apply.yml likewise
   # (after_release_trigger there). W123o: the CI-health reports main-health.yml and security-alerts.yml run after the
@@ -458,7 +458,7 @@ while IFS= read -r workflow; do
     other_secret="$(grep -oE 'secrets\.[A-Za-z0-9_]+' "$workflow" \
       | grep -vE '^secrets\.(SCCACHE_R2_ENDPOINT|CI_SCCACHE_ACCESS_KEY_ID|CI_SCCACHE_SECRET_ACCESS_KEY)$' \
       || true)"
-    # Root ADR-0637: cloudflare-apply.yml reads the secrets of GitHub environment cloudflare-prod (main only, no
+    # cloudflare-apply.yml reads the secrets of GitHub environment cloudflare-prod (main only, no
     # admin bypass), which tools/conftest/workflow (edge_secrets) admits by name and only in the jobs entering it.
     case "$(basename "$workflow")" in foundation-ci.yml | foundation-release-build.yml | ci-compiler-cache-fill.yml) compiler_cache=1 ;; *) compiler_cache= ;; esac
     if [ "$(basename "$workflow")" = cloudflare-apply.yml ]; then

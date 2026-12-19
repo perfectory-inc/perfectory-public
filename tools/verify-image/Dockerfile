@@ -49,9 +49,9 @@ FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c4
 # profile gateway's lockfile, and before it sat above apt, so a lockfile bump rebuilt every layer.
 #
 # cmake drives the aws-lc-sys build (the vendored librdkafka and its libssl/libsasl2/libcurl/zlib
-# transports left with the Kafka broadcaster, root ADR-0636). python3 and python3-pytest run the
+# transports left with the Kafka broadcaster). python3 and python3-pytest run the
 # Foundation python suites. libclang-dev: bindgen generates the BoringSSL bindings of the court auction browser
-# sessions (wreq, root ADR-0289 §1).
+# sessions (wreq).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     cmake \
@@ -82,7 +82,7 @@ WORKDIR /
 #
 # The install runs through that script, scripts/ci/aqua.py and the one pinned fetcher (which brings aqua
 # itself) rather than a copy of their logic, so the version keeps its single home in `aqua.yaml` and the
-# SHA-256 in `aqua-checksums.json` (root ADR-0197, its aqua addendum). aqua's root and the fetcher's cache sit
+# SHA-256 in `aqua-checksums.json` (its aqua addendum). aqua's root and the fetcher's cache sit
 # at fixed paths rather than under a home directory, so whichever user the container runs as finds them; the
 # root is read-only to that user, so aqua does not record when a tool was last used. It needs a workflow to
 # lint before it will exit zero, so it is pointed at a stub: the subject here is the cache, not this file.

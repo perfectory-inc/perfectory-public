@@ -1,4 +1,4 @@
-//! The fold's rows are the rows the Spark job wrote (root ADR-0559 §3).
+//! The fold's rows are the rows the Spark job wrote.
 //!
 //! `fixtures/handoff.json` is a synthetic handoff (PNUs `99999…`) as the exporter writes it, and
 //! `fixtures/spark_rows.txt` is what `lineage_steward_fold_to_silver.py` built from it on the

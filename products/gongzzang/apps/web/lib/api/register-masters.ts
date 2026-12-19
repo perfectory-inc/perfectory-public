@@ -4,9 +4,9 @@ import { PnuSchema } from "./building-edge";
 import { ParcelRegisterMastersByPnuSchema as Generated } from "./register-masters.generated";
 
 // A parcel's 건축물대장 총괄표제부 (one per site of several buildings) is its own by-PNU document on the
-// parcel edge (`parcel-register-masters` lane, root ADR-0450): each site in the provider's words
+// parcel edge (`parcel-register-masters` lane): each site in the provider's words
 // (대지면적, 건축면적, 연면적, 주용도, 주·부속건축물수, 총주차수, 허가·착공·사용승인일). The document's
-// shape is the schema registry's (ADR-0336).
+// shape is the schema registry's.
 export const RegisterMastersDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type RegisterMasters = z.infer<typeof RegisterMastersDocumentSchema>["register_masters"] & {

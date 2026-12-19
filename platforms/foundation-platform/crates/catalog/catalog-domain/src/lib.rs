@@ -24,13 +24,13 @@ pub mod industrial_complex;
 /// Industry taxonomy and parcel assignment rules.
 pub mod industry;
 
-/// Polygon edits held until the next bake folds them into the tiles (ADR-0112).
+/// Polygon edits held until the next bake folds them into the tiles.
 pub mod map_edit;
 
 /// Manufacturer metadata assigned to parcels.
 pub mod manufacturer;
 
-/// An operator's run_now of an AWS lane and the rule its reason meets (root ADR-0282).
+/// An operator's run_now of an AWS lane and the rule its reason meets.
 pub mod operator_action;
 
 /// Request identity for keyed Catalog publication mutations.
@@ -42,7 +42,7 @@ pub mod notice;
 /// Parcel aggregate.
 pub mod parcel;
 
-/// Checking one person against the 부동산중개업 roster (root ADR-0550).
+/// Checking one person against the 부동산중개업 roster.
 pub mod real_estate_broker;
 
 /// Reference-date official prices for registered units.

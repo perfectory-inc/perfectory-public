@@ -1,5 +1,5 @@
 //! Running one changed release: stage its Bronze and export it; the publisher's `DuckDB` loads it
-//! (`duckdb_release`, root ADR-0599).
+//! (`duckdb_release`).
 //!
 //! The export is the release's own publisher, started as a child of this command: it runs inside
 //! the unit's memory bound (`MemoryMax`), reads the host's database and the legal-dong projection
@@ -79,8 +79,7 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                     HANDOFF.to_owned(),
                 ),
                 // The export the host's floor cycle ran in its control container, here given the
-                // ledger's two ZIPs by name: no host ledger read, no history witness (root ADR-0635
-                // 2026-12-10 addendum).
+                // ledger's two ZIPs by name: no host ledger read, no history witness.
                 ExportKind::Floor => (
                     "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF",
                     "floor",
@@ -101,7 +100,7 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
             set(prefix, "SOURCE_SNAPSHOT_ID", identity.to_owned());
             set(prefix, "VALID_FROM_UTC", release.valid_from_utc());
             if contract.kind == ExportKind::UnitArea {
-                // Parts under an R2 manifest, loaded part by part (root ADR-0391 addendum).
+                // Parts under an R2 manifest, loaded part by part.
                 set(prefix, "OUTPUT_FORMAT", "r2-parts".to_owned());
                 set(
                     prefix,
@@ -141,7 +140,7 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                 );
             }
             if contract.kind == ExportKind::Unit {
-                // Staff-approved unit overrides are part of the derivation (ADR-0125).
+                // Staff-approved unit overrides are part of the derivation.
                 set(prefix, "APPLY_APPROVED_OVERRIDES", "1".to_owned());
             }
         }
@@ -254,13 +253,13 @@ pub(in crate::remote_lakehouse_job) fn export(
 }
 
 /// The branch the batches of load `identity` stage on: one per load, the same on every retry, so a
-/// resumed load continues on it (root ADR-0183). The only place a load branch is named.
+/// resumed load continues on it. The only place a load branch is named.
 pub(in crate::remote_lakehouse_job) fn load_branch(identity: &str) -> String {
     format!("load_{}", branch_digest(identity))
 }
 
 /// The branch a compare stages load `identity`'s changes on, bucket by bucket, until the lane
-/// publishes it as `main` in one fast-forward (root ADR-0318). The only place it is named.
+/// publishes it as `main` in one fast-forward. The only place it is named.
 pub(in crate::remote_lakehouse_job) fn changes_branch(identity: &str) -> String {
     format!("changes_{}", branch_digest(identity))
 }

@@ -5,7 +5,7 @@ import { IndustrialComplexIndexSchema } from "./complex-index.generated";
 import { IndustrialComplexGoldProfileSchema } from "./complex-profile.generated";
 
 /**
- * The industrial-complex index on the parcel edge (root ADR-0456): every complex's list fields and
+ * The industrial-complex index on the parcel edge: every complex's list fields and
  * the key of its current Gold profile. `industrial_complex_documents.index_object` in the foundation
  * connection contract; `edge-contract.test.ts` holds this to it. The edge answers `no-cache` with an
  * ETag, so the browser revalidates it (304 while unchanged) rather than downloading it again.
@@ -50,7 +50,7 @@ export function wholeSquareMetres(value: string | null | undefined): number | nu
  */
 /**
  * The facts the complex's notice attachments state, as foundation admits them for the panel
- * (profile revision 2, root ADR-0477 §5): absent from an older profile and from a complex with none.
+ * (profile revision 2): absent from an older profile and from a complex with none.
  */
 export const ComplexDocumentFactsSchema = IndustrialComplexGoldProfileSchema.shape.document_facts
   .unwrap()
@@ -93,7 +93,7 @@ export type ComplexInfo = z.infer<typeof ComplexInfoSchema>;
 
 /**
  * One complex's summary: its index entry names its current profile, which carries the Gold row
- * (root ADR-0456). A complex the index does not list is an error, as an unknown id was before.
+ *. A complex the index does not list is an error, as an unknown id was before.
  */
 export async function fetchComplex(
   lakehouseComplexId: string,

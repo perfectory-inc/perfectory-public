@@ -1,4 +1,4 @@
-//! The audit record routes (root ADR-0569 §7, ADR-0584 §3): who may read them, the `seq` pages,
+//! The audit record routes: who may read them, the `seq` pages,
 //! `me`, and that an export ends with its digests and its snapshot cursor and is itself recorded.
 
 use super::*;

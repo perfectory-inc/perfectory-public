@@ -2,7 +2,7 @@
 //!
 //! A PNU is the legal-dong code (10 digits), the mountain digit (1 land, 2 산), the main number (4)
 //! and the sub number (4) (PNU contract), so a dong found by name and the number typed after it
-//! name every parcel they can mean as one prefix: no address table is needed (root ADR-0657 §3).
+//! name every parcel they can mean as one prefix: no address table is needed.
 
 /// A lot number typed after a place's name.
 #[derive(Debug, Clone, PartialEq, Eq)]

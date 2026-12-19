@@ -3,7 +3,7 @@
 //! Unit `parcel` from `silver.parcel_lineage` (the rules of `lineage_review_queue.review_queue`) and
 //! unit `place_reference` from every parcel source Silver the resolver placed; they replaced the
 //! Spark jobs `lineage_review_queue_to_gold` and `place_reference_queue_to_gold` on the queue's
-//! takeover (root ADR-0564 §6-9).
+//! takeover.
 //!
 //! A parcel is on the queue when the best derived row of its newest derivations is `needs_review`
 //! or `pending` and no standing steward decision closes it; its candidates and fingerprint are the
@@ -26,7 +26,7 @@ use crate::lineage_steward_read::{
 };
 use crate::parcel_nearby_stage::Source;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -39,7 +39,7 @@ pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_st
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of a source row no resolver could place.
 pub const PLACE_REFERENCE_UNIT: &str = "place_reference";
-/// The column a placed source names its unresolved rows' reason in (root ADR-0288 §4).
+/// The column a placed source names its unresolved rows' reason in.
 pub const REASON: &str = "pnu_unresolved_reason";
 /// The reasons the source withheld: the value is not in the row, so a steward cannot decide it.
 pub const AWAITING_DATA_REASONS: [&str; 4] =

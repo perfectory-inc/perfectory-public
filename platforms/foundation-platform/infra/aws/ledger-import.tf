@@ -1,4 +1,4 @@
-# The ledger's move with its lanes (root ADR-0616 A1b, A4; coordinator 2026-11-28): a source's Bronze ledger rows go
+# The ledger's move with its lanes: a source's Bronze ledger rows go
 # with its collector. The host exports the rows of the sources whose lanes moved and hold a Lakekeeper grant
 # (config/lakekeeper-declaration.v1.json ledger_sources) once, to control/evidence/ledger_move/ (the host job
 # bronze_ledger_export); this step, the rollout's third before the services move, imports every such export into the
@@ -7,7 +7,7 @@
 # plans from this ledger (plan-silver-load-objects), so its first run after the switch sees the history.
 #
 # Its role reads the foundation database's publisher secret (the runtime role's rights and the publication revisions'
-# INSERT, which the tile publication ledger's move needs: root ADR-0618 2026-12-09 addendum 2) and invokes only its
+# INSERT, which the tile publication ledger's move needs) and invokes only its
 # own alias of the credential vendor,
 # whose grant is read-only on the exports (collect.tf vendor_lanes). It runs the code location's image.
 

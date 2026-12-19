@@ -22,7 +22,7 @@ budget_policy="$policy_dir/billing-budget-policy.json"
 main_policy="$policy_dir/main-ruleset.json"
 branch_firewall="$policy_dir/non-main-branch-firewall.json"
 tag_firewall="$policy_dir/tag-firewall.json"
-# The deployment environments (root ADR-0627): each one's settings and deployment branch policies.
+# The deployment environments: each one's settings and deployment branch policies.
 environments_policy="$policy_dir/environments.json"
 api_version="2026-03-10"
 
@@ -123,7 +123,7 @@ verify_automated_security_fixes() {
 # The Actions allowlist (tools/github/selected-actions.json): only an administrator reads or sets it, so a pin
 # the contract adds is not live until the `selected-actions` mode puts it. Until then every run of a workflow
 # that uses the pin fails to start and shows no check on its pull request (#1812's aws-plan, 2026-12-02);
-# scripts/ci/repository_drift.py reports such runs every day (root ADR-0570, ADR-0627 덧붙임).
+# scripts/ci/repository_drift.py reports such runs every day.
 verify_selected_actions() {
   local actual
   actual="$(mktemp)"
@@ -204,7 +204,7 @@ environment_part() {
     "$environments_policy" "$1" "$2"
 }
 
-# Root ADR-0627: an environment is its settings (the API's request body) and its deployment branch policies,
+# An environment is its settings (the API's request body) and its deployment branch policies,
 # converged here: the settings put as declared, a missing branch policy added, one not declared removed.
 apply_environments() {
   local name names settings declared actual

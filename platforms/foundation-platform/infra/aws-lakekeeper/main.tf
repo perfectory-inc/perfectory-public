@@ -1,12 +1,12 @@
-# The lakehouse catalog, self-hosted open-source Lakekeeper (root ADR-0624, accepted by the owner 2026-11-27): prod,
-# the catalog Silver and Gold commit to (step A1). The dev rig is retired (root ADR-0633); the upgrade canary runs the
+# The lakehouse catalog, self-hosted open-source Lakekeeper (accepted by the owner 2026-11-27): prod,
+# the catalog Silver and Gold commit to (step A1). The dev rig is retired; the upgrade canary runs the
 # same images and probes in CI's containers (scripts/ci/lakekeeper-canary.py). var.environment names the contract,
 # config/lakekeeper-<environment>.contract.json, which holds every name and size (the state key too); the account, the
 # region, the tags, the state bucket and the platform's network are config/aws-platform.contract.json's.
 #
 # What it makes (every name is the contract's name): its own ECS cluster; OpenFGA (authz.tf) and Lakekeeper
 # (catalog.tf) on Fargate ARM, each with its own database and login, made by a one-off bootstrap task, and its
-# migration as a one-off task (database.tf), on an instance of its own (database.tf, root ADR-0624 decision 4); a Cognito user pool whose app clients are the
+# migration as a one-off task (database.tf), on an instance of its own (database.tf); a Cognito user pool whose app clients are the
 # machine identities (identity.tf); a private DNS name as the internal endpoint; the reconciler task that makes the
 # warehouse, namespaces, declared tables and grants and checks drift (reconciler.tf); the warehouse's R2
 # credential slot (warehouse.tf); the alarms (alarms.tf); and the acceptance task (acceptance.tf, probes.tf). It reads
@@ -20,7 +20,7 @@ variable "environment" {
   type        = string
   validation {
     condition     = var.environment == "prod"
-    error_message = "prod: the dev rig is retired (root ADR-0633)."
+    error_message = "prod: the dev rig is retired."
   }
 }
 
@@ -49,7 +49,7 @@ locals {
   operator = local.env.identity.operator
   region   = local.platform.region
   account  = local.platform.account.id
-  # Every role this stack makes carries the CI identity's boundary (infra/aws-ci, root ADR-0627 §4).
+  # Every role this stack makes carries the CI identity's boundary (infra/aws-ci).
   workload_boundary = "arn:aws:iam::${local.platform.account.id}:policy${local.platform.ci.path}${local.platform.ci.boundary}"
 }
 

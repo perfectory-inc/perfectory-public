@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every credential-shaped FOUNDATION_PLATFORM_ name in a tracked file is derived from a Cloudflare
 # token recorded once in platforms/foundation-platform/config/runtime-secrets.contract.json, or named
-# there in not_cloudflare with the reason (root ADR-0247).
+# there in not_cloudflare with the reason.
 #
 # What real incident does failing this prevent? On 2026-10-14 the operations map needed a read-only
 # catalog token and there was no name to give it: the write token was called

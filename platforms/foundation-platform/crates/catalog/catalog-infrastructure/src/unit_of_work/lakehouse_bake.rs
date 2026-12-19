@@ -1,7 +1,7 @@
-//! Lakehouse bake start (root ADR-0112). Reuses the bake ledger, deterministic identities and
+//! Lakehouse bake start. Reuses the bake ledger, deterministic identities and
 //! promotion; what is new is the output revision, minted here over the baked snapshot.
 //!
-//! A bake that names the Silver snapshot it read (root ADR-0133 §5) anchors that revision to the
+//! A bake that names the Silver snapshot it read anchors that revision to the
 //! source record describing that snapshot, and records the matching verdict that passed it; the
 //! build-row guard refuses the row without a passing verdict for the same snapshot.
 
@@ -186,7 +186,7 @@ async fn silver_source_record(
 }
 
 /// A rebake of the input's own snapshot is admitted only under a recorded recipe the input was not
-/// baked with (root ADR-0373: tiles follow code changes as they follow data).
+/// baked with (tiles follow code changes as they follow data).
 fn refuse_a_served_snapshot_under_its_recipe(
     input: &sqlx::postgres::PgRow,
     command: &StartLakehouseBakeCommand,

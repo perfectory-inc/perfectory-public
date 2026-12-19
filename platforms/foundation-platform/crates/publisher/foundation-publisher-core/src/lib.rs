@@ -7,7 +7,7 @@
     clippy::too_many_arguments,
     clippy::type_complexity,
     // These modules lived inside the publisher executable, where nothing was public API; they keep
-    // that lint posture across the move (root ADR-0200 §4). Documenting the public surface is per-lane
+    // that lint posture across the move. Documenting the public surface is per-lane
     // follow-up work, not part of a behaviour-preserving move.
     missing_docs
 )]
@@ -21,7 +21,7 @@
     )
 )]
 
-//! What every outbox-publisher lane shares (root ADR-0200).
+//! What every outbox-publisher lane shares.
 //!
 //! Control-plane support, the R2 key layout, the gateway contracts, handoff manifests, lakehouse
 //! snapshot scans, the Gold profile store and building link evidence. This crate depends on no lane;

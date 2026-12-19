@@ -1,4 +1,4 @@
-//! Asking 법원경매정보 (courtauction.go.kr) one request until it answers (root ADR-0289 §2-§4).
+//! Asking 법원경매정보 (courtauction.go.kr) one request until it answers.
 //!
 //! The port is a pool of browser sessions ([`CourtAuctionSessions`]); infrastructure implements it.
 //! [`ask`] is the use case: it reads every answer with the contract's block signals
@@ -68,7 +68,7 @@ pub struct SessionTicket {
     pub generation: u64,
 }
 
-/// What one session did while it lived, for the run's manifest (root ADR-0289 §2).
+/// What one session did while it lived, for the run's manifest.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct SessionRecord {
     /// The pool slot.
@@ -118,10 +118,10 @@ pub struct AskRules {
     pub failure_wait: Duration,
 }
 
-/// The live pace of one endpoint group (root ADR-0629).
+/// The live pace of one endpoint group.
 ///
 /// Its requests in flight (AIMD, `foundation_provider_pace::InFlight`, from the contract's widths,
-/// today's measured ones, root ADR-0289 §4) and its adaptive send rate (`ProviderRate`). The block
+/// today's measured ones) and its adaptive send rate (`ProviderRate`). The block
 /// and failure waits of [`ask`] are this pace's typed waits; no wait is spelled in the asking.
 #[derive(Debug)]
 pub struct PaceGate {
@@ -165,7 +165,7 @@ impl PaceGate {
         self.in_flight.acquire().await
     }
 
-    /// The group's rate evidence for the run (root ADR-0629).
+    /// The group's rate evidence for the run.
     #[must_use]
     pub fn rate_evidence(&self) -> RateEvidence {
         self.rate.evidence()
@@ -184,7 +184,7 @@ const fn failure_backoff(rules: &AskRules) -> Backoff {
     }
 }
 
-/// What one run's asking came to, counted as it happens (root ADR-0289 §2-§3).
+/// What one run's asking came to, counted as it happens.
 #[derive(Debug, Default)]
 pub struct AskTally {
     requests: AtomicU64,

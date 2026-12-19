@@ -1,6 +1,6 @@
 name: ci-cache-budget
-# Daily check of the repository's Actions cache against tools/ci/actions-cache-budget.contract.json
-# (root ADR-0269). It gates no pull request: a red run here means GitHub is about to evict, or has
+# Daily check of the repository's Actions cache against tools/ci/actions-cache-budget.contract.json.
+# It gates no pull request: a red run here means GitHub is about to evict, or has
 # evicted, a cache pull requests and worker branches need, or a job saves a cache nobody budgeted.
 on:
   schedule:
@@ -20,7 +20,7 @@ jobs:
     name: Actions cache budget
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # The one job that may delete caches (root ADR-0269): the superseded keys of one_key entries,
+    # The one job that may delete caches: the superseded keys of one_key entries,
     # before it measures. Schedule and manual dispatch only.
     permissions:
       contents: read
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Delete the keys a newer key replaced

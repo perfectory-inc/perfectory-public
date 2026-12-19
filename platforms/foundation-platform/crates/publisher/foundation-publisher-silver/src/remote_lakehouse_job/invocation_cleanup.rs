@@ -1,10 +1,9 @@
 //! Stop only the one-off containers owned by one systemd invocation of a registered job.
 //!
-//! A job that runs Spark through `docker compose run` names its Compose project after its
-//! systemd `INVOCATION_ID`. Killing the caller leaves the daemon-owned container running (root
-//! ADR-0128), so the unit's `ExecStopPost` removes that project's one-off containers and networks.
-//! Nothing outside the project is listed, so another job's or another invocation's containers are
-//! never touched.
+//! A job that runs Spark through `docker compose run` names its Compose project after its systemd
+//! `INVOCATION_ID`. Killing the caller leaves the daemon-owned container running, so the unit's
+//! `ExecStopPost` removes that project's one-off containers and networks. Nothing outside the
+//! project is listed, so another job's or another invocation's containers are never touched.
 use foundation_shared_kernel::settings;
 use std::{
     io::Read as _,
@@ -21,11 +20,11 @@ pub use foundation_publisher_core::compose_labels::{ONEOFF_LABEL, PROJECT_LABEL}
 /// A registered job whose Spark runs in a per-invocation Compose project.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Job {
-    /// `gold-panel-rebuild.sh`, which passes `-p` with the same prefix (root ADR-0139).
+    /// `gold-panel-rebuild.sh`, which passes `-p` with the same prefix.
     GoldPanelRebuild,
-    /// `lakehouse-maintenance.sh`, which passes `-p` with the same prefix (root ADR-0238).
+    /// `lakehouse-maintenance.sh`, which passes `-p` with the same prefix.
     LakehouseMaintenance,
-    /// `parcel-tile-bake.sh`, which passes `-p` with the same prefix (root ADR-0133 §7).
+    /// `parcel-tile-bake.sh`, which passes `-p` with the same prefix.
     ParcelTileBake,
 }
 

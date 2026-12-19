@@ -4,7 +4,7 @@ import { displayWidths, mediaFileSrc, photoSrc, photoSrcSet } from "./photo-src"
 const sha = "a".repeat(64);
 const jpg = { sha256: sha, media_format: "jpg" };
 
-describe("a media store names a file and its display sizes one way (root ADR-0634)", () => {
+describe("a media store names a file and its display sizes one way", () => {
   it("joins the base and the prefix whatever their slashes", () => {
     for (const store of [
       { base: "https://edge.example", prefix: "media" },

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one Rust setup every CI job that runs cargo goes through (root ADR-0155).
+# The one Rust setup every CI job that runs cargo goes through.
 #
 # It installs the toolchain the root rust-toolchain.toml pins and exports, for
 # every later step of the job, the registry settings that make a cold crates.io
@@ -42,7 +42,7 @@ settings=(
   # CI builds once from clean sources; incremental state only bloats the cache.
   "CARGO_INCREMENTAL=0"
   "CARGO_TERM_COLOR=always"
-  # The nextest profile every workspace's .config/nextest.toml defines for CI (root ADR-0269).
+  # The nextest profile every workspace's .config/nextest.toml defines for CI.
   "NEXTEST_PROFILE=ci"
   # The marker xtask checks before it runs in CI (a job that reaches cargo only through a script).
   "PERFECTORY_RUST_SETUP=$channel"

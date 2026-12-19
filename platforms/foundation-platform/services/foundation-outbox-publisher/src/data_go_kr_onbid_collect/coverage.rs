@@ -1,5 +1,5 @@
 //! Which open 공매 items are owed a 물건상세, when an item counts as complete, and the coverage the
-//! collector reports per round (root ADR-0330; per item by root ADR-0339).
+//! collector reports per round (per item by root ADR-0339).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -12,7 +12,7 @@ use serde_json::Value as JsonValue;
 
 use super::{Endpoint, ItemKey, ItemMark, Listed, State, KST_HOURS};
 
-/// The node-exporter textfile the coverage series land in (root ADR-0330 §4).
+/// The node-exporter textfile the coverage series land in.
 const METRICS_FILE: &str = "onbid-item-detail.prom";
 
 /// 14 KST digits (`yyyyMMddHHmmss`) of a provider date-time (`yyyyMMddHHmm` or with seconds).
@@ -62,7 +62,7 @@ pub(crate) fn listed_of(endpoint: &Endpoint, item: &JsonValue) -> Listed {
     }
 }
 
-/// One open item whose detail is owed, asked through one of its rounds (root ADR-0339 §1).
+/// One open item whose detail is owed, asked through one of its rounds.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Owed {
     /// The round asked: the item's earliest-closing round whose bid has not ended.
@@ -73,7 +73,7 @@ pub(crate) struct Owed {
     pub(crate) refresh: bool,
 }
 
-/// Folds the per-round marks of root ADR-0330 into per-item marks (root ADR-0339 §1): a round's
+/// Folds the per-round marks of root ADR-0330 into per-item marks: a round's
 /// media were its item's (measured 2026-10-29: every item's rounds held the same files), so a
 /// complete round makes its item complete at that round's digest.
 fn adopt_round_marks(state: &mut State) {
@@ -86,12 +86,12 @@ fn adopt_round_marks(state: &mut State) {
     }
 }
 
-/// The open items whose detail is owed, in the order they are asked (root ADR-0330 §2 per item,
-/// root ADR-0339 §1): items with a round whose bid has not ended before the rest, items still owed
-/// photos before those owed only appraisals (root ADR-0339 footnote 2026-10-29), never-fetched before
-/// changed, the earliest such bid end first (unknown last), then by key. An item is owed again when
-/// one of its rounds shows a list digest the item was not complete at — a round whose `mdfcnDt`
-/// changed, or a new round with a stamp none of the others had; a new round with a known stamp is not.
+/// The open items whose detail is owed, in the order they are asked (root ADR-0330 §2 per item): items
+/// with a round whose bid has not ended before the rest, items still owed photos before those owed
+/// only appraisals, never-fetched before changed, the earliest such bid end first (unknown last), then
+/// by key. An item is owed again when one of its rounds shows a list digest the item was not complete
+/// at — a round whose `mdfcnDt` changed, or a new round with a stamp none of the others had; a new
+/// round with a known stamp is not.
 pub(crate) fn owed_details(
     state: &mut State,
     open: &BTreeSet<ItemKey>,
@@ -108,7 +108,7 @@ pub(crate) fn owed_details(
     )
 }
 
-/// The open items whose 물건상세 입찰정보 is owed (root ADR-0340 §3): the same unit, order and
+/// The open items whose 물건상세 입찰정보 is owed: the same unit, order and
 /// "changed" rule as the detail, with no media.
 pub(crate) fn owed_bid_infos(
     state: &mut State,
@@ -121,13 +121,12 @@ pub(crate) fn owed_bid_infos(
 /// The media fields the collector mirrors (`media.fields`): 1 since root ADR-0340 §4 added the
 /// location map, cadastral map, 360-degree photo and video to the photos and appraisals; 2 since
 /// root ADR-0424 added the photos' full-size originals; 3 since root ADR-0427 made each photo's
-/// rendition ladder part of its media; 4 (root ADR-0486) when the originals rule first reached the
-/// URLs the API gives, so every open item completed under 3 asks its photos' originals once; 5 (root
-/// ADR-0503) when BMP and TIFF photos, skipped before as an unknown format (which settled their
-/// lines), are kept and shown through a PNG display master. An item
-/// completed under a lower number is fetched once more;
-/// that refetch is not a refresh, so the media it already stored are not downloaded again. Since
-/// root ADR-0634 no ladder is made; the number stays, since no field changed.
+/// rendition ladder part of its media; 4 when the originals rule first reached the URLs the API
+/// gives, so every open item completed under 3 asks its photos' originals once; 5 when BMP and TIFF
+/// photos, skipped before as an unknown format (which settled their lines), are kept and shown
+/// through a PNG display master. An item completed under a lower number is fetched once more; that
+/// refetch is not a refresh, so the media it already stored are not downloaded again. Since root
+/// ADR-0634 no ladder is made; the number stays, since no field changed.
 pub(crate) const MEDIA_FIELDS: u32 = 5;
 
 fn owed_items(
@@ -171,7 +170,7 @@ fn owed_items(
             None => false,
         };
         // Its photos landed at the digests it shows now: only its appraisals are owed, so it waits
-        // behind every item still without photos (root ADR-0339 footnote 2026-10-29).
+        // behind every item still without photos.
         let photos_landed = photos_landed
             .and_then(|landed| landed.get(cltr))
             .is_some_and(|mark| seen.is_subset(&mark.seen));
@@ -209,14 +208,14 @@ pub(crate) struct LineOutcome {
     pub(crate) photos_complete: bool,
     /// Photos of the line now stored.
     pub(crate) photos: u32,
-    /// Of those, the photos whose full-size original is stored too (root ADR-0424, ADR-0486).
+    /// Of those, the photos whose full-size original is stored too.
     pub(crate) originals: u32,
 }
 
 /// Marks complete the items whose media all landed; the rest stay owed and are fetched again by a
-/// later run (root ADR-0330 §1, per item by root ADR-0339 §1). An item whose photos landed but not
+/// later run (per item by root ADR-0339 §1). An item whose photos landed but not
 /// its appraisals is remembered in `photos_landed`, so it waits behind the items still without
-/// photos (root ADR-0339 footnote 2026-10-29). Returns how many were marked complete.
+/// photos. Returns how many were marked complete.
 pub(crate) fn settle_details(
     state: &mut State,
     fetched: &[Fetched],
@@ -247,17 +246,17 @@ pub(crate) fn settle_details(
     marked
 }
 
-/// Detail-and-media coverage of the conditions whose bid has not ended (root ADR-0330 §4).
+/// Detail-and-media coverage of the conditions whose bid has not ended.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 pub(crate) struct Coverage {
     pub(crate) open: usize,
     pub(crate) covered: usize,
     pub(crate) with_photos: usize,
     /// Of the covered with photos, the ones with at least one photo's original stored: what the
-    /// screen shows at full size (root ADR-0486; rule `FoundationOnbidPhotoOriginalsNotShown`).
+    /// screen shows at full size (rule `FoundationOnbidPhotoOriginalsNotShown`).
     pub(crate) with_originals: usize,
     /// This run's photo originals asked through the contract's rule, and the ones it no longer
-    /// reached (root ADR-0427 §4).
+    /// reached.
     pub(crate) originals_attempted: usize,
     pub(crate) originals_rule_mismatched: usize,
 }
@@ -275,7 +274,7 @@ impl Coverage {
                 continue;
             }
             coverage.open += 1;
-            // A round is covered when its item is: the media belong to the item (root ADR-0339).
+            // A round is covered when its item is: the media belong to the item.
             if let Some(mark) = state.items.get(&key.cltr_mng_no) {
                 coverage.covered += 1;
                 coverage.with_photos += usize::from(mark.photos > 0);
@@ -303,7 +302,7 @@ impl Coverage {
         for (name, help, value) in [
             (
                 "foundation_onbid_item_detail_open_conditions",
-                "Onbid item conditions listed whose bid has not ended (root ADR-0330).",
+                "Onbid item conditions listed whose bid has not ended.",
                 self.open as f64,
             ),
             (
@@ -318,7 +317,7 @@ impl Coverage {
             ),
             (
                 "foundation_onbid_item_detail_with_originals_conditions",
-                "Of those, the ones with at least one photo's full-size original stored (root ADR-0486).",
+                "Of those, the ones with at least one photo's full-size original stored.",
                 self.with_originals as f64,
             ),
             (
@@ -333,12 +332,12 @@ impl Coverage {
             ),
             (
                 "foundation_onbid_photo_original_attempted",
-                "The last run's photo originals asked through media.fields.originals (root ADR-0424).",
+                "The last run's photo originals asked through media.fields.originals.",
                 self.originals_attempted as f64,
             ),
             (
                 "foundation_onbid_photo_original_rule_mismatched",
-                "Of those, the answers that were no original: HTML, or no larger than the thumbnail (root ADR-0427 §4).",
+                "Of those, the answers that were no original: HTML, or no larger than the thumbnail.",
                 self.originals_rule_mismatched as f64,
             ),
         ] {
@@ -379,7 +378,7 @@ pub(crate) fn write_metrics(
     std::fs::rename(&tmp, &path).with_context(|| format!("failed to install {}", path.display()))
 }
 
-/// The last run's rate evidence per API as series (root ADR-0629): requests sent (every retry
+/// The last run's rate evidence per API as series: requests sent (every retry
 /// counted), answers that slowed the API down, and the rate it achieved.
 #[allow(clippy::cast_precision_loss)]
 fn record_rates(rates: &[RateEvidence]) {
@@ -389,7 +388,7 @@ fn record_rates(rates: &[RateEvidence]) {
     );
     metrics::describe_gauge!(
         "foundation_onbid_api_throttles",
-        "The last run's answers per API that asked to slow down (root ADR-0629)."
+        "The last run's answers per API that asked to slow down."
     );
     metrics::describe_gauge!(
         "foundation_onbid_api_achieved_requests_per_second",

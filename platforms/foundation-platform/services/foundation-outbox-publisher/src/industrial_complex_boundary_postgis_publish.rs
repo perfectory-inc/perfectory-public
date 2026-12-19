@@ -5,7 +5,7 @@
 //! boundary table into `serving_postgis.industrial_complex_boundary_publication`, keyed on the
 //! projection load it opens, and the runtime manifest decides whether anything ever reads it.
 //!
-//! **The reprojection happens in PostGIS, not here** (root ADR-0042). Silver carries EPSG:5186 in
+//! **The reprojection happens in PostGIS, not here**. Silver carries EPSG:5186 in
 //! metres because neither this workspace nor the Spark image has a projection library; serving is
 //! EPSG:4326, so the reprojection is PostGIS's
 //! `ST_Transform(ST_SetSRID(ST_GeomFromWKB(...), 5186), 4326)`. A hand-written inverse
@@ -21,13 +21,13 @@
 //! Nothing here invents a row. The 98 complexes with no polygon in the source have no Silver
 //! boundary and therefore no row in this table.
 //!
-//! **The provenance this publish records is the collected object, not a hand-written record of one**
-//! (root ADR-0046). `catalog.bronze_object` is what the Bronze committer always writes (FP-ADR-0016)
-//! and what Silver's own `source_record_id` already names by key, so the anchor is looked up from
-//! the key the export cites rather than supplied as a second identifier the operator could invent.
+//! **The provenance this publish records is the collected object, not a hand-written record of
+//! one**. `catalog.bronze_object` is what the Bronze committer always writes and what Silver's own
+//! `source_record_id` already names by key, so the anchor is looked up from the key the export cites
+//! rather than supplied as a second identifier the operator could invent.
 //!
 //! **Two of the 1,343 boundaries are invalid in the source coordinates, and are repaired rather than
-//! dropped** (root ADR-0047). Their rings revisit a place they have already been, so the loop closes
+//! dropped**. Their rings revisit a place they have already been, so the loop closes
 //! against itself at a point; `ST_MakeValid` cuts it there and creates no coordinate. The table
 //! decides whether a given repair is one — the `geometry(MultiPolygon, 4326)` column type, the
 //! unchanged `st_isvalid` CHECK, and `complex_boundary_publication_repair_tolerance_check` over the
@@ -390,7 +390,7 @@ fn validate_row(row: &SourceRow, config: &Config, line: usize) -> anyhow::Result
 
 /// Resolves the collected Bronze object these polygons came from, and proves it is that object.
 ///
-/// The id is **read, not named** (root ADR-0043's rule, applied to provenance). The operator names
+/// The id is **read, not named** (applied to provenance). The operator names
 /// the object key, which `validate_row` has already required every exported row to cite, so there
 /// is no separate identifier for a hand to get wrong — and the failure this replaces was exactly
 /// that: an operator minting a fresh uuid for a `catalog.source_record` nothing had collected.

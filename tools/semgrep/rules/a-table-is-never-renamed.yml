@@ -1,7 +1,7 @@
-# A catalog table is never renamed (root ADR-0626 §7, G7). A new name is a new table the reconciler
+# A catalog table is never renamed (G7). A new name is a new table the reconciler
 # creates at its own path, filled by INSERT … SELECT or a rebuild; the old one is dropped after the
 # compare. Lakekeeper places a table at `tables/<namespace>/<table>/` when it is created and its
-# storage key prefix cannot change (root ADR-0624 §4-2), so a renamed table keeps the old name's path.
+# storage key prefix cannot change, so a renamed table keeps the old name's path.
 #
 # Prevents: Basin's rename answers 204 and moves no file (W108 2b, 2026-11-26): a table renamed
 # silver -> gold kept its `__r2_data_catalog/silver/...` path, and every later reader of the path
@@ -15,7 +15,7 @@ rules:
     languages: [regex]
     severity: ERROR
     message: >-
-      This renames a catalog table. A table is never renamed (root ADR-0626 §7): create the new name
+      This renames a catalog table. A table is never renamed: create the new name
       through the reconciler, fill it with INSERT … SELECT or a rebuild, compare, and drop the old one.
     paths:
       include:

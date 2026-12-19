@@ -112,7 +112,7 @@ none="$test_root/none"
 make_fixture "$none" 0 0
 expect_accepted "no build scripts and no compile-time reads" "$none" 0 0
 
-# Without a total the reads are held to the ledger, file by file (root ADR-0556). 2026-11-12: eight
+# Without a total the reads are held to the ledger, file by file. 2026-11-12: eight
 # open pull requests each edited the one number the reads used to be, so no two could merge
 # without a rebase; a line per file is edited only with that file.
 ledger=tools/build-coupling/compile-time-reads.txt

@@ -4,7 +4,7 @@
 //
 // The hostnames come from apps/web/lib/platform-hosts.json, generated from the connection contract and the Seoul
 // front door (scripts/catalog/declared_definitions.py, SSOT item 7): a gateway's `public_hostname`, or the door's
-// `origin_hostname` where the front door (root ADR-0461) stands before one: this Worker already runs on Cloudflare,
+// `origin_hostname` where the front door stands before one: this Worker already runs on Cloudflare,
 // so it asks the edge Worker there instead of going out to CloudFront and back.
 /** The relayed edges by the name the app asks for, from the generated hosts. */
 export function edgesFrom(hosts) {
@@ -18,7 +18,7 @@ export function edgesFrom(hosts) {
   };
 }
 
-// The one write relayed: the real-user beacon (root ADR-0255, the contract's
+// The one write relayed: the real-user beacon (the contract's
 // `map_edit_gateway.real_user_metrics.path`). The gateway would read this Worker's colo as the
 // country, so the browser's own goes along by name.
 export const RUM = { edge: "map-edits", path: "/rum", countryHeader: "x-rum-viewer-country" };

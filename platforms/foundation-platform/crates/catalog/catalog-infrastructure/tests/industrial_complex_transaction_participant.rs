@@ -1,5 +1,5 @@
 //! `PostgreSQL` contract tests for the Catalog canonical transaction participant, and for the
-//! staff edit path that records what it replaced in `catalog.catalog_edit` (ADR-0264).
+//! staff edit path that records what it replaced in `catalog.catalog_edit`.
 
 use catalog_application::{
     industrial_complex_patch::{
@@ -318,7 +318,7 @@ async fn archived_target_returns_exact_catalog_error() -> TestResult {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-/// The id is derived from the code (root ADR-0250), so a source row for an archived complex's code
+/// The id is derived from the code, so a source row for an archived complex's code
 /// is that same complex: the load refreshes the archived row in place and leaves it archived,
 /// instead of minting a second identity beside it or failing the whole batch.
 async fn a_reloaded_archived_code_refreshes_the_archived_row() -> TestResult {

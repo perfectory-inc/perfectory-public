@@ -356,7 +356,7 @@ fn basement_unit_carries_negative_floor_not_a_unit_marker() {
 
 #[test]
 fn carries_the_conservative_normalized_designation() {
-    // ADR-0107 §1: 정규형 지정자는 행에서 파생된다. 값의 정본은 골든 벡터
+    // 정규형 지정자는 행에서 파생된다. 값의 정본은 골든 벡터
     // (unit_designation_normalization 시험)이고, 여기서는 배선만 확인한다.
     for (dong, name, expected) in [
         ("102동", "6층 630호", Some("630")),

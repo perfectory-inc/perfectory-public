@@ -1,5 +1,5 @@
-//! `measure-bronze-object-members`: records what is inside each Bronze ZIP beside the ledger
-//! (root ADR-0169 §1).
+//! `measure-bronze-object-members`: records what is inside each Bronze ZIP beside the
+//! ledger.
 //!
 //! The ledger (`catalog.bronze_object`) knows an object's key, size and provider title; which
 //! province and which edition a VWorld file holds is written only in the names of the files
@@ -156,7 +156,7 @@ struct ReleaseSetting {
     release: Option<String>,
 }
 
-/// The settings of a Bronze member measurement (root ADR-0410 R1).
+/// The settings of a Bronze member measurement.
 #[derive(clap::Args, Clone, Debug)]
 pub struct MeasureSettings {
     #[arg(long = "bronze-member-sources", env = SOURCES_ENV, value_parser = non_blank)]
@@ -328,7 +328,7 @@ pub struct Candidate {
 /// Objects of the selected sources that have no settled measurement, those never attempted first.
 ///
 /// Every object, not only `.zip` keys: a Silver lane refuses while any object of its source has no
-/// settled reading (root ADR-0169), and a source may hold other files beside its ZIPs (2026-10-10:
+/// settled reading, and a source may hold other files beside its ZIPs (2026-10-10:
 /// the land-use zone code source holds an `.xlsx` table definition, which was never measured, so the
 /// lane refused forever). A non-ZIP settles as `not_zip` after one ranged read.
 pub async fn candidates(

@@ -11,7 +11,7 @@ foundation_env="platforms/foundation-platform/.env.example"
 contract="platforms/foundation-platform/config/r2-connections.contract.json"
 
 # Connection settings only. Credentials are named after their Cloudflare tokens and checked by
-# `runtime_secrets.py credentials` (scripts/guard/credential-names.sh, root ADR-0247), not listed here.
+# `runtime_secrets.py credentials` (scripts/guard/credential-names.sh), not listed here.
 canonical_keys=(
   FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID
   FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT
@@ -28,7 +28,7 @@ canonical_keys=(
 )
 
 for key in "${canonical_keys[@]}"; do
-  # Assigned, or a placeholder with no value yet (`# KEY=`; a setting is never blank, root ADR-0410 R1).
+  # Assigned, or a placeholder with no value yet (`# KEY=`; a setting is never blank).
   if ! grep -Eq "^(${key}=|# ${key}=$)" "$foundation_env"; then
     printf 'FAIL r2-env-namespace: missing canonical key %s in %s\n' "$key" "$foundation_env" >&2
     fail=1
@@ -187,7 +187,7 @@ allowed_control_prefixes=(
   FOUNDATION_PLATFORM_R2_DELETE_CANDIDATES
   FOUNDATION_PLATFORM_R2_BRONZE_KEY_
   FOUNDATION_PLATFORM_R2_TILE_PROOF_
-  # The staging namespace's knobs (root ADR-0177): honoured only when the runtime is staging.
+  # The staging namespace's knobs: honoured only when the runtime is staging.
   FOUNDATION_PLATFORM_R2_STAGING_
 )
 

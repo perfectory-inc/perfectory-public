@@ -1,10 +1,10 @@
 name: audit-events
-# Root ADR-0642 §2: GitHub's record of merged pull requests and AWS applies, written where the audit chain's importer on
+# GitHub's record of merged pull requests and AWS applies, written where the audit chain's importer on
 # AWS (audit/import) reads it: one object per event under the contract's audit.github_prefix of audit.bucket
 # (platforms/foundation-platform/config/aws-platform.contract.json), each create-only, only what the bucket lacks
 # (scripts/ci/audit_github_events.py). It reads with this run's own token and writes as its own role, perfectory-ci-audit
 # of GitHub environment audit-events (main only), through GitHub's OIDC, so the importer holds no GitHub credential and
-# none is stored, and the apply role, whose runs it records, writes none of them (root ADR-0642's 2026-12-09 addendum). Once a day, before the daily import (contract
+# none is stored, and the apply role, whose runs it records, writes none of them. Once a day, before the daily import (contract
 # audit.import.cron), and by hand; a day it missed is caught by the next, which writes whatever the bucket lacks. The
 # first run, finding no deploy object, reads everything; workflow_dispatch with full reads everything again.
 on:

@@ -1,4 +1,4 @@
-//! The registry step gives the answers the Spark job's Python gave (root ADR-0113, ADR-0490 §4a).
+//! The registry step gives the answers the Spark job's Python gave.
 //!
 //! `fixtures/python_answers.json` is what `parcel_identity` (the id, the fold, advance, upgrade),
 //! `parcel_registry_frames.advance_groups` and `lineage_review_queue` (a steward's fingerprint and
@@ -192,7 +192,7 @@ fn a_parcel_id_is_the_uuid5_python_makes() -> anyhow::Result<()> {
 fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     let answers = answers()?;
     // Python closed every vanished PNU. The two no lineage link names close because the land and
-    // forest ledger no longer holds them (root ADR-0113 2026-12-09 addendum: the ledger is empty).
+    // forest ledger no longer holds them (the ledger is empty).
     let expected_rows = registry_rows(&answers["advance"]["rows"])?;
     let (_directory, stage) = stage()?;
     put_registry(&stage, &registry_rows(&answers["registry"])?)?;
@@ -226,7 +226,7 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     );
     assert_eq!(counts, vec![1, 3, 4, 4, 0, 0]);
     // The row a carry opens names the method of the link that carried the id; no other row names
-    // one (root ADR-0646 §4: the bridge reads it).
+    // one (the bridge reads it).
     assert_eq!(
         pairs(
             &stage,
@@ -337,7 +337,7 @@ fn put_on_ledger(stage: &DuckDbParquetStage, pnus: &[&str]) -> anyhow::Result<()
     Ok(())
 }
 
-/// The three ends of a parcel an edition lacks (root ADR-0113 2026-12-09 addendum): a lineage link
+/// The three ends of a parcel an edition lacks: a lineage link
 /// at `evidence_weak` or stronger closes it, the land and forest ledger's not holding it closes it,
 /// and one the ledger holds that no such link names is missing and keeps its id.
 #[test]
@@ -532,7 +532,7 @@ fn stronger_derived_evidence_on_a_registered_edition_moves_no_published_id() -> 
 }
 
 /// Python's upgrade redirected the interim id over the stronger derived links; since coordinator D2
-/// (root ADR-0113 2026-12-09 addendum) only a steward's decision moves a registered edition's id.
+/// only a steward's decision moves a registered edition's id.
 #[test]
 fn the_fold_is_parcel_identitys_and_stronger_derived_links_redirect_nothing() -> anyhow::Result<()>
 {
@@ -591,7 +591,7 @@ fn two_identity_claims_on_one_successor_are_a_conflict() -> anyhow::Result<()> {
 }
 
 /// The official predecessors the registry has no row of are counted; a registered one, and one
-/// only a weaker link names, are not (root ADR-0646 §5: the size of the history the registry lacks).
+/// only a weaker link names, are not (the size of the history the registry lacks).
 #[test]
 fn the_official_predecessors_the_registry_lacks_are_counted() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;

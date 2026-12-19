@@ -1,6 +1,6 @@
-# The base of the AWS platform account (root ADR-0619), where the data jobs move (root ADR-0616): the
+# The base of the AWS platform account, where the data jobs move: the
 # account's monthly budget, the state bucket this stack keeps its state in, and the network the tasks
-# and the database will sit in; Dagster's place (root ADR-0616 A1) is dagster.tf. The account, the names,
+# and the database will sit in; Dagster's place is dagster.tf. The account, the names,
 # the sizes and where the images come from are config/aws-platform.contract.json's; the stack also reads
 # the version contract and the host's own SQL files, and keeps mechanical constants (ports, timings) in
 # its .tf files. The provider refuses every account but the contract's, so an apply under the wrong
@@ -10,7 +10,7 @@
 
 locals {
   contract = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
-  # Every role this stack makes carries the CI identity's boundary (infra/aws-ci, root ADR-0627 §4): the apply role
+  # Every role this stack makes carries the CI identity's boundary (infra/aws-ci): the apply role
   # may make and change a role only with it on.
   workload_boundary = "arn:aws:iam::${local.contract.account.id}:policy${local.contract.ci.path}${local.contract.ci.boundary}"
   # Every service container's health-check rhythm; each container adds its own command and startPeriod.
@@ -207,7 +207,7 @@ resource "aws_s3_bucket_policy" "state" {
   depends_on = [aws_s3_bucket_public_access_block.state]
 }
 
-# The network: no NAT gateway, no load balancer (root ADR-0616 §1). Tasks take a public IPv4 address
+# The network: no NAT gateway, no load balancer. Tasks take a public IPv4 address
 # in a public subnet and accept nothing inbound; the database sits in subnets with no route out.
 resource "aws_vpc" "platform" {
   cidr_block           = var.vpc_cidr

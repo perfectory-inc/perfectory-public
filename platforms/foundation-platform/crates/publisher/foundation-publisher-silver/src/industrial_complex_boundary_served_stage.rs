@@ -1,5 +1,5 @@
-//! The served industrial-complex boundaries in `DuckDB` inside the publisher (root ADR-0112 §7·§9,
-//! ADR-0618 addendum 6), on the shared Gold versions driver as a whole-table lane (root ADR-0615).
+//! The served industrial-complex boundaries in `DuckDB` inside the publisher, on
+//! the shared Gold versions driver as a whole-table lane.
 //!
 //! It was the Spark job `industrial_complex_boundary_served_gold.py`: the current official boundaries of
 //! the newest edition of `silver.industrial_complex_boundary`, each joined to its complex's code in
@@ -29,7 +29,7 @@ pub const SILVER: lakehouse_domain::TableName =
 /// The complexes, whose current rows give each boundary its official code.
 pub const COMPLEXES: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES.table_name;
-/// The table this versions table replaces (root ADR-0626 rule 7: its twin).
+/// The table this versions table replaces (its twin).
 pub const REPLACED: lakehouse_domain::TableName =
     lakehouse_domain::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED.table_name;
 /// The boundaries' one CRS (the Silver and served contracts declare it).
@@ -95,7 +95,7 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         )
         .replace(
             CURRENT_ROWS_SOURCE,
-            // Through its current table (root ADR-0656 §7), never its history.
+            // Through its current table, never its history.
             &crate::whole_table_stage::current_input(COMPLEXES.as_str(), pins)?,
         )
         .replace(CURRENT_ROWS_FILTER, "TRUE");

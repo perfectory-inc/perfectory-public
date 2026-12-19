@@ -1,10 +1,10 @@
 {
-  "$comment": "Root ADR-0478. The local model runtimes the intelligence platform calls, one entry per runtime, and the one place their engine, weights, files, port and memory are stated. The application never names an engine: it reads MODEL_RUNTIME_BASE_URL, MODEL_RUNTIME_CHAT_PATH and MODEL_RUNTIME_DEFAULT_MODEL (config/local-ollama.env.example, crates/normalization/intelligence-normalization-infrastructure/src/openai_compatible.rs), and `serving` below is the runtime those values point at. Swapping engines = changing `serving` and the env values; extraction code does not change. jobs/model_runtime/fetch_weights.py downloads and verifies `weights`; jobs/model_runtime/eval_extraction.py measures a runtime against the hand-checked sample. A runtime runs only while a job that needs it runs (its unit is StopWhenUnneeded and has no [Install]); that job names the runtime's unit as its memory_claim and starts only while the host has that much memory available (root ADR-0563, foundation's orchestration/jobs.v1.json memory_claims_means).",
+  "$comment": "The local model runtimes the intelligence platform calls, one entry per runtime, and the one place their engine, weights, files, port and memory are stated. The application never names an engine: it reads MODEL_RUNTIME_BASE_URL, MODEL_RUNTIME_CHAT_PATH and MODEL_RUNTIME_DEFAULT_MODEL (config/local-ollama.env.example, crates/normalization/intelligence-normalization-infrastructure/src/openai_compatible.rs), and `serving` below is the runtime those values point at. Swapping engines = changing `serving` and the env values; extraction code does not change. jobs/model_runtime/fetch_weights.py downloads and verifies `weights`; jobs/model_runtime/eval_extraction.py measures a runtime against the hand-checked sample. A runtime runs only while a job that needs it runs (its unit is StopWhenUnneeded and has no [Install]); that job names the runtime's unit as its memory_claim and starts only while the host has that much memory available (foundation's orchestration/jobs.v1.json memory_claims_means).",
   "schema_version": "intelligence-platform.model-runtime.v1",
   "serving": "ollama_qwen36_35b_a3b",
   "runtimes": {
     "ollama_qwen36_35b_a3b": {
-      "$comment": "Today's default (ITP-ADR-0006: 9.8 s per notice on ai-server, no date inversion). The host's Ollama binary, models in the ollama user's home on the root SSD. Its unit is platforms/foundation-platform/infra/systemd/intelligence-model-runtime-ollama.service.",
+      "$comment": "Today's default (9.8 s per notice on ai-server, no date inversion). The host's Ollama binary, models in the ollama user's home on the root SSD. Its unit is platforms/foundation-platform/infra/systemd/intelligence-model-runtime-ollama.service.",
       "status": "serving",
       "engine": {
         "kind": "ollama",
@@ -18,7 +18,7 @@
       "concurrency": 1
     },
     "strata_qwen38_flash_next": {
-      "$comment": "The owner's choice (2026-11-11) for the intelligence platform's model (root ADR-0478 §3): Strata serving Qwen3.8-Flash-Next 125B MoE, ISTA-DASLab Q2_0. Tried on today's host on 2026-11-11 under a 22G cgroup with the experts mapped from the SATA SSD (ADR-0478 §2 has the numbers); it serves only once the host has the RAM and NVMe of §3. Strata runs natively: the host has no NVIDIA container runtime, so the release's own packages are pinned here by SHA-256 (GitHub release asset digests, the same as the release's SHA256SUMS.txt); this file is the one place they are stated.",
+      "$comment": "The owner's choice (2026-11-11) for the intelligence platform's model: Strata serving Qwen3.8-Flash-Next 125B MoE, ISTA-DASLab Q2_0. Tried on today's host on 2026-11-11 under a 22G cgroup with the experts mapped from the SATA SSD (ADR-0478 §2 has the numbers); it serves only once the host has the RAM and NVMe of §3. Strata runs natively: the host has no NVIDIA container runtime, so the release's own packages are pinned here by SHA-256 (GitHub release asset digests, the same as the release's SHA256SUMS.txt); this file is the one place they are stated.",
       "status": "awaiting_hardware",
       "engine": {
         "kind": "strata",
@@ -77,7 +77,7 @@
     "free_bytes_margin": 21474836480
   },
   "evaluation": {
-    "$comment": "How jobs/model_runtime/eval_extraction.py asks every runtime the same question. What a runtime must reach before it serves is the extraction contract's gate, stated there and only there: config/document-extraction.contract.json#/outputs/document_fact/accuracy_gate (root ADR-0477 §4).",
+    "$comment": "How jobs/model_runtime/eval_extraction.py asks every runtime the same question. What a runtime must reach before it serves is the extraction contract's gate, stated there and only there: config/document-extraction.contract.json#/outputs/document_fact/accuracy_gate.",
     "accuracy_gate_from": "platforms/intelligence-platform/config/document-extraction.contract.json#/outputs/document_fact/accuracy_gate",
     "temperature": 0.1,
     "max_output_tokens": 2048

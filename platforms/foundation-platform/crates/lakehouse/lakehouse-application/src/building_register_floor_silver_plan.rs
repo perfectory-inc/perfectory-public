@@ -77,7 +77,7 @@ pub struct BuildingRegisterFloorSourceRow {
 /// Silver `silver.building_register_floor` row prepared from one source row.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BuildingRegisterFloorSilverRow {
-    /// Stable Silver row id: the row's natural key, not its file position (root ADR-0331).
+    /// Stable Silver row id: the row's natural key, not its file position.
     pub floor_row_id: String,
     /// Provider building-register management primary key.
     pub mgm_bldrgst_pk: String,
@@ -291,7 +291,7 @@ pub fn normalize_building_register_floor_silver_rows_with_title_counts<
 }
 
 /// The provider's 층별개요 rows have no row key: a floor (`mgm_bldrgst_pk`, 층구분, 층번호) holds
-/// one row per use, and Silver keeps the rows apart by occurrence (root ADR-0331).
+/// one row per use, and Silver keeps the rows apart by occurrence.
 const fn floor_identity(record: &BuildingRegisterFloorSourceRow) -> [&str; 3] {
     [
         record.mgm_bldrgst_pk.as_str(),

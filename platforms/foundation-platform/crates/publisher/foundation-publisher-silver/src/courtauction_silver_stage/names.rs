@@ -1,4 +1,4 @@
-//! The masking of a person's name in the free text a 법원경매정보 Silver table keeps (root ADR-0540 §4).
+//! The masking of a person's name in the free text a 법원경매정보 Silver table keeps.
 //!
 //! The rules are the source contract's `personal_names`; the patterns are the Spark job's
 //! `name_patterns`, which look around a word, so they run on `fancy-regex` (`DuckDB`'s RE2 and the

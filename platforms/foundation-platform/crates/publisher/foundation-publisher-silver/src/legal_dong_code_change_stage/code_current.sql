@@ -1,6 +1,6 @@
 -- Each code the code change table moves, resolved to the code in force today (SSOT item 1): the one
 -- resolution every stage reads, built once (silver.legal_dong_code_current) instead of each stage
--- walking the pairs itself. Root ADR-0145, ADR-0329.
+-- walking the pairs itself.
 --
 -- Input: {pairs}, the pairs in force (pair_rows.sql's columns), and {today} as YYYYMMDD. A pair whose
 -- effective date is after {today} is not in force yet; an undated pair is. A code recorded as

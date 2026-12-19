@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# An acceptance gate's numbers live in its one list and nowhere else (root ADR-0647). The rule and the incident
+# An acceptance gate's numbers live in its one list and nowhere else. The rule and the incident
 # it prevents live in the Python checker; this wrapper only finds Python.
 set -euo pipefail
 

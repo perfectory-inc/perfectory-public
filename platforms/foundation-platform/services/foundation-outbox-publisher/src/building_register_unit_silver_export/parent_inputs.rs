@@ -24,9 +24,9 @@ pub(super) struct ParentInputs {
     pub titles: BuildingTitleKeyIndex,
     pub basis: BuildingRegisterBasisIndex,
     pub evidence: Vec<SourceEvidence>,
-    /// Rows by 시도 against the cadastral parcel set, judged in the pre-pass (ADR-0142).
+    /// Rows by 시도 against the cadastral parcel set, judged in the pre-pass.
     pub sigungu_sido: serde_json::Value,
-    /// Each unit line's occurrence among the release's rows of its key, in line order (ADR-0347).
+    /// Each unit line's occurrence among the release's rows of its key, in line order.
     pub occurrences: Vec<u32>,
     paths: Vec<PathBuf>,
 }
@@ -60,7 +60,7 @@ impl ParentInputs {
                 config.basis_source_object.as_deref(),
             ),
         ];
-        // The rows are valid from the first of the provider month (root ADR-0128), and the three
+        // The rows are valid from the first of the provider month, and the three
         // files are one release of it: that month, exported on one day (`hub_provider_release`).
         let month = ProviderMonth::from_valid_from(config.valid_from_utc)?;
         let mut located = Vec::new();
@@ -106,8 +106,8 @@ impl ParentInputs {
         })?;
         // Validate the complete source before any writer can create/truncate output.
         // Reuse the export's parser and crosswalk; this pass retains no unit rows in memory, only
-        // each row's 20-byte natural-key rank (root ADR-0347): a duplicate key's occurrence needs
-        // the whole release, as the unit-area export's (ADR-0331).
+        // each row's 20-byte natural-key rank: a duplicate key's occurrence needs
+        // the whole release, as the unit-area export's.
         let mut sido_tally = hub_sido_tally(crosswalk)?;
         let mut ranks = Vec::new();
         decode_zip_lines(&paths[0], None, |line, line_number| {

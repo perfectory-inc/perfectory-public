@@ -1,5 +1,5 @@
-# Every service names this cap: one uncapped json-file log filled the host disk (root ADR-0118 §6,
-# guard every-container-has-a-memory-cap).
+# Every service names this cap: one uncapped json-file log filled the host disk
+# (guard every-container-has-a-memory-cap).
 x-log-cap: &log-cap
   driver: json-file
   options:
@@ -162,7 +162,7 @@ services:
       context: .
       dockerfile: services/identity-policy-worker/Dockerfile
     # The worker stays behind a profile until its event endpoint has a real
-    # receiver (root ADR-0080 §5); a compose file that cannot parse without a
+    # receiver; a compose file that cannot parse without a
     # variable only one undeployed service needs holds every other service
     # hostage. Started without the endpoint, the worker's own config check
     # still refuses loudly.

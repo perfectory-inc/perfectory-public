@@ -970,8 +970,7 @@ async fn login_error(
 #[tokio::test]
 async fn login_terms_change_2026_10_30_is_an_account_action_not_a_release_failure() -> TestResult {
     // 2026-10-30 13:07Z: the 2026-10-30 deploy stopped at the staging smoke on exactly this
-    // answer. VWorld changed its terms; only the account owner accepting them clears it
-    // (root ADR-0363).
+    // answer. VWorld changed its terms; only the account owner accepting them clears it.
     let error = login_error(ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "resultMap": {"result": "useChk", "msg": "이용약관 변경안내 페이지로 이동합니다."}
     })))

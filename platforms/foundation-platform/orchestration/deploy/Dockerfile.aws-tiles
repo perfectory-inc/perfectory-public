@@ -3,7 +3,7 @@
 # the RAON archives' task), so no code server stays on for GDAL and tippecanoe and no other lane's image carries them.
 # The task holds the lane's whole command (the contract's collect.lanes.<id>.task): the publisher, its DuckDB extension
 # files, GDAL and tippecanoe, which the bake runs installed (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TOOLS=installed, not
-# docker run), and the lane runner's Python. linux/arm64 only (root ADR-0620), built on the arm64 runner by
+# docker run), and the lane runner's Python. linux/arm64 only, built on the arm64 runner by
 # scripts/deploy/aws-images-build.py on three named build contexts of the same run:
 #   foundation-outbox-publisher:local   the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local  the extension files duckdb-extensions.contract.json pins for that platform

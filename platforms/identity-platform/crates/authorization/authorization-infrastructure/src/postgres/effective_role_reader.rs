@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use staff_identity_application::ports::EffectiveRoleReader;
 use staff_identity_domain::StaffIdentityError;
 
-/// `identity.staff_role` is the only place a staff role lives (root ADR-0213).
+/// `identity.staff_role` is the only place a staff role lives.
 const READ_EFFECTIVE_ROLES_SQL: &str = "SELECT role_code
     FROM identity.staff_role
     WHERE staff_id = $1

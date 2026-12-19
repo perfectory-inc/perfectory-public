@@ -1,4 +1,4 @@
-//! A publication unit born from its first lakehouse bake (root ADR-0374).
+//! A publication unit born from its first lakehouse bake.
 //!
 //! The unit row, its first data revision, the validated static release with its layer and a
 //! complete runtime manifest are written in one transaction, in the fixed lock order of every other

@@ -1,4 +1,4 @@
-//! The relation lines of the land movement history in `DuckDB` (root ADR-0645 §2).
+//! The relation lines of the land movement history in `DuckDB`.
 //!
 //! `silver.land_transfer_relation` holds one row per current event of `silver.land_transfer_history`
 //! whose reason sentence names the other parcel of an official link: 등록전환 (10, 11) and 지번변경
@@ -36,8 +36,8 @@ pub const HISTORY_TABLE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER_HIST
 /// The temp table a build leaves: the rows to append.
 pub const APPENDED: &str = "land_transfer_relation_appended";
 
-/// The id of the build of the history at `history_snapshot` under the lane's code version `code`
-/// (root ADR-0653): what the table records, so a new version builds again.
+/// The id of the build of the history at `history_snapshot` under the lane's code version
+/// `code`: what the table records, so a new version builds again.
 #[must_use]
 pub fn build_id(history_snapshot: i64, code: &str) -> String {
     let code: String = code.chars().take(16).collect();

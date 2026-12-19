@@ -1,4 +1,4 @@
-// The 데이터 흐름 graph (root ADR-0188): the datasets of the pipeline graph as cards in stage
+// The 데이터 흐름 graph: the datasets of the pipeline graph as cards in stage
 // columns, left to right, and the AWS lanes as the arrows between them. A lane's runs are Dagster's
 // own screen. What is drawn where is derived in `lib/dataFlow.ts` and `lib/flowLayout.ts`; this
 // only renders it.

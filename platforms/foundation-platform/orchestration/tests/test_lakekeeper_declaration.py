@@ -1,4 +1,4 @@
-"""What the Lakekeeper catalog holds is generated from the pipeline graph (root ADR-0624 §2, ADR-0626 §9; W109e).
+"""What the Lakekeeper catalog holds is generated from the pipeline graph.
 
 scripts/catalog/declared_definitions.py lakekeeper_declaration: the tables a definition marks `catalog: lakekeeper`,
 each AWS lane's grants on them (select on a table its edges read, write on a table its load feeds) and the Bronze
@@ -77,7 +77,7 @@ class TheDeclaration(unittest.TestCase):
 
     def test_a_by_pnu_bake_pins_what_it_serves_and_loads_nothing(self):
         # 2026-12-10 (W129): six bakes holding select alone were refused 403 on the tag that pins the Gold they
-        # serve (root ADR-0146 §2). The pin is its own grant, not `write`, which names the table's one load.
+        # serve. The pin is its own grant, not `write`, which names the table's one load.
         aws = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_bake": {"write_prefixes": ["serving/x/"]}}}}
         made = declared.lakekeeper_declaration(with_bake(), aws)
         self.assertEqual(made["lanes"]["x_bake"], {"select": ["silver.x_file"], "pin": ["silver.x_file"]})
@@ -136,7 +136,7 @@ class TheDeclaration(unittest.TestCase):
 
     def test_a_load_moves_the_ledger_of_the_bronze_it_reads_even_when_its_collector_holds_no_grant(self):
         # W121: the HUB titles collector only schedules (no grant), yet the titles load plans from the ledger rows
-        # of the Bronze it reads (ADR-0626 §4), so those rows move with the load.
+        # of the Bronze it reads, so those rows move with the load.
         aws = copy.deepcopy(AWS)
         aws["collect"]["lanes"]["x_silver"]["read_prefixes"] = ["bronze/source=xorkr__x_main/", "control/other/"]
         made = declared.lakekeeper_declaration(documents(), aws)
@@ -180,7 +180,7 @@ class TheDeclaration(unittest.TestCase):
             held = {"silver.x_attempt", "silver.x_file"}
             self.assertEqual(declared.service_grants(aws, held, {}, root),
                              {"data-api": {"select": ["silver.x_attempt", "silver.x_file"]}})
-            # A versioned table's current table comes with it (root ADR-0656).
+            # A versioned table's current table comes with it.
             self.assertEqual(declared.service_grants(aws, held, {"silver.x_file": "silver.x_file__current"}, root),
                              {"data-api": {"select": ["silver.x_attempt", "silver.x_file", "silver.x_file__current"]}})
             with self.assertRaises(declared.DefinitionError):

@@ -1,4 +1,4 @@
-//! Which generations a by-PNU serving lane's bucket holds objects in (ADR-0096, ADR-0100).
+//! Which generations a by-PNU serving lane's bucket holds objects in.
 //!
 //! A directory exists in R2 only while an object sits under it, so one delimited listing of the
 //! lane root names every generation anything was written to — including one an earlier bake left

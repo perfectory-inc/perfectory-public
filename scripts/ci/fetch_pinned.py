@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The one way CI downloads a checksum-pinned release file aqua does not install (root ADR-0197).
+"""The one way CI downloads a checksum-pinned release file aqua does not install.
 
-Every CLI tool CI and the guards run is pinned in aqua.yaml and installed by aqua (scripts/ci/aqua.py, root
-ADR-0197's 2026-12-18 aqua addendum). This brings what is left: aqua itself, the binaries baked into images
+Every CLI tool CI and the guards run is pinned in aqua.yaml and installed by aqua (scripts/ci/aqua.py).
+This brings what is left: aqua itself, the binaries baked into images
 (sccache, cosign) and the files the static-release toolchain and DuckDB extension contracts pin.
 
 Before this, six scripts each ran their own `curl` against GitHub release assets, most of them
@@ -141,7 +141,7 @@ def fetch(
     if cache_dir is None and os.environ.get("GITHUB_ACTIONS") == "true" and not os.environ.get(RESTORED_ENVIRONMENT_VARIABLE):
         raise FetchError(
             f"this GitHub Actions job would download {name} without restoring the pinned cache; take "
-            "./.github/actions/pinned-cache (mode: restore) before it reaches the fetcher (root ADR-0197)"
+            "./.github/actions/pinned-cache (mode: restore) before it reaches the fetcher"
         )
     entry.mkdir(parents=True, exist_ok=True)
 
@@ -257,7 +257,7 @@ def distribution_pin(
     """The (url, sha256, file) one distribution of a contract pins for a platform.
 
     `file` is the pin of the one file the download unpacks to (a DuckDB extension is published
-    gzipped, root ADR-0559 §6), or None when the download itself is what the caller wants.
+    gzipped), or None when the download itself is what the caller wants.
     """
     try:
         distributions = json.loads(contract.read_text(encoding="utf-8"))["distributions"]
@@ -298,9 +298,9 @@ def unpack_pinned_file(archive: pathlib.Path, file: Mapping[str, Any], output: p
 
 
 def used_by_ci(spec: Mapping[str, Any], system: str) -> bool:
-    """Whether a CI runner of `system` prefetches the tool into its cache (root ADR-0197).
+    """Whether a CI runner of `system` prefetches the tool into its cache.
 
-    `ci` is false for a tool only the server fetches (cosign, root ADR-0276 §3), or the list of
+    `ci` is false for a tool only the server fetches (cosign), or the list of
     runner systems whose jobs run it. Absent, every system the tool is pinned for. On 2026-11-21 the
     Windows cache held every tool (350 MB) though its one job runs only the static-release toolchain.
     """

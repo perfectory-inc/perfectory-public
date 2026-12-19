@@ -5,11 +5,11 @@ import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "../../edge-visitor/visitor";
 
 const policy = connectionContract.vector_tile_gateway;
-// Root ADR-0650: a unit listed here also serves /<source>/p<N>/z/x/y, its base archive under patch archive N.
+// A unit listed here also serves /<source>/p<N>/z/x/y, its base archive under patch archive N.
 const patches = policy.patches;
 const patchSegment = new RegExp(`^${patches.path_segment_prefix}([1-9][0-9]*)$`);
-// Root ADR-0254 §2: the active v2 runtime manifest, the pointer object the AWS asset tiles/runtime-manifest writes
-// (root ADR-0636 §3), at a path no tile address can take.
+// The active v2 runtime manifest, the pointer object the AWS asset tiles/runtime-manifest
+// writes, at a path no tile address can take.
 const runtimeManifest = policy.runtime_manifest;
 const connection = connectionContract.connections[policy.connection as keyof typeof connectionContract.connections];
 const expectedValues: Readonly<Record<string, string>> = connection.expected_values;
@@ -26,7 +26,7 @@ interface Env {
 
 interface TileAddress {
   sourceId: string;
-  /// The patch archive the URL names (root ADR-0650), or null for the base alone.
+  /// The patch archive the URL names, or null for the base alone.
   patch: number | null;
   z: number;
   x: number;
@@ -35,7 +35,7 @@ interface TileAddress {
 
 class MissingArchive extends Error {}
 
-// An archive's header and directories in the colo's edge cache (root ADR-0154 2026-12-12 addendum, W139c): the
+// An archive's header and directories in the colo's edge cache: the
 // isolate cache above is one isolate's, and on 2026-12-12 a cold tile through the front door spent 175-680 ms in the
 // Worker (cfWorker), the slow half reading the header and directories again before the tile. The key names the
 // immutable archive key and the range, under a synthetic origin no client URL can name.
@@ -114,7 +114,7 @@ async function patchHolds(source: R2Source, z: number, x: number, y: number): Pr
   throw new Error("Patch directories nest too deep");
 }
 
-// The tile tombstone (ADR-0111 §3): an empty MVT, which a patch writes where a dirty tile lost every feature.
+// The tile tombstone: an empty MVT, which a patch writes where a dirty tile lost every feature.
 async function isEmptyTile(bytes: ArrayBuffer, compression: Compression): Promise<boolean> {
   if (bytes.byteLength === 0) return true;
   if (compression !== Compression.Gzip || bytes.byteLength > 64) return false;
@@ -294,7 +294,7 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
   let key = `${objectRoot}/${tile.sourceId}${policy.object_key.suffix}`;
   // The revision keys out entries stored under older response headers (contract cache_key_revision).
   // A tile patch N does not hold is the base's, under the base URL's key: a new patch moves no edge copy
-  // of a tile it did not change (root ADR-0650).
+  // of a tile it did not change.
   const tileOrigin = new URL(request.url).origin;
   let cacheUrl = `${tileOrigin}${tilePath(tile.sourceId, null, tile.z, tile.x, tile.y)}?v=${policy.cache_key_revision}`;
   let patchedTile = false;
@@ -307,7 +307,7 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
     }
   }
   // Every address names bytes that never change: a release, or a release and a cumulative patch archive
-  // written create-only (root ADR-0323 §4), so every answer is immutable (root ADR-0650).
+  // written create-only, so every answer is immutable.
   const cacheRequest = new Request(cacheUrl);
   const cached = await caches.default.match(cacheRequest);
   if (cached !== undefined) return clientResponse(cached, request, origin, allowed, policy.cache_control);

@@ -1,11 +1,11 @@
-# Cargo's test, clippy and fmt run through `cargo xtask` (root ADR-0004, ADR-0011): the xtask lane
+# Cargo's test, clippy and fmt run through `cargo xtask`: the xtask lane
 # table is the one definition of which targets run with which flags.
 #
 # Prevents: verification drift. Raw `cargo clippy`/`cargo fmt` in workflows is how the lint flags
-# drifted across areas and broke local/CI parity (ADR-0004). A raw `cargo test` picks its own
+# drifted across areas and broke local/CI parity. A raw `cargo test` picks its own
 # targets: identity-ci declared two lane targets and ran one named test inside one of them, so
 # `live_provisioning` had never executed; the former scripts/verify/foundation-kafka-live.sh kept a
-# private copy of the same three target names beside the lane (ADR-0011).
+# private copy of the same three target names beside the lane.
 #
 # The rules read commands, not text: a comment explaining the drift, an `echo`, or a file name like
 # scripts/verify/cargo-verify.sh is not a command.
@@ -14,8 +14,7 @@ rules:
     languages: [yaml]
     severity: ERROR
     message: >-
-      A workflow step runs `cargo $SUB` directly; run it through `cargo xtask` (root ADR-0004,
-      ADR-0011).
+      A workflow step runs `cargo $SUB` directly; run it through `cargo xtask`.
     paths:
       include:
         - /.github/workflows/
@@ -40,8 +39,7 @@ rules:
     languages: [bash]
     severity: ERROR
     message: >-
-      A script runs `cargo test` directly; the xtask lane table owns which test targets run
-      (root ADR-0011).
+      A script runs `cargo test` directly; the xtask lane table owns which test targets run.
     paths:
       include:
         - /scripts/

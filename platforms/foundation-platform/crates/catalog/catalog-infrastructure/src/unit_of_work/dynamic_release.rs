@@ -22,7 +22,7 @@ pub(super) struct CarriedSelection {
     pub(super) release_id: Uuid,
     pub(super) data_revision: Uuid,
     pub(super) canonical_iceberg_snapshot_id: String,
-    /// The patch publication over `release_id` the unit serves (root ADR-0650), carried with it.
+    /// The patch publication over `release_id` the unit serves, carried with it.
     pub(super) patch_publication_generation: Option<i64>,
 }
 
@@ -33,7 +33,7 @@ pub(super) struct ManifestUnitSelection {
     pub(super) serving_generation: i64,
     pub(super) data_revision: Uuid,
     pub(super) canonical_iceberg_snapshot_id: String,
-    /// The patch publication over `release_id` (root ADR-0650); a newly selected release has none.
+    /// The patch publication over `release_id`; a newly selected release has none.
     pub(super) patch_publication_generation: Option<i64>,
 }
 

@@ -81,7 +81,7 @@ impl Display for ExternalAccountLinkPersistenceError {
 
 impl Error for ExternalAccountLinkPersistenceError {}
 
-/// Atomically appends an external-account link record and its outbox event (root ADR-0569).
+/// Atomically appends an external-account link record and its outbox event.
 #[async_trait]
 pub trait ExternalAccountLinkUnitOfWork: Send + Sync {
     /// Appends a link of `account` to `staff_id` that holds from `valid_from`.

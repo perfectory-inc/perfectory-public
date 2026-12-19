@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The AWS images' record of one commit (root ADR-0616 §2-4, ADR-0620): what foundation-release-build.yml's aws-record
+"""The AWS images' record of one commit: what foundation-release-build.yml's aws-record
 job runs once the release job and the arm64 build (scripts/deploy/aws-images-build.py) are both done. It downloads
 nothing and builds nothing: a job that runs only this needs no pinned cache, only skopeo and docker, on either runner.
 

@@ -1,6 +1,6 @@
 //! Shared bounded-memory streaming write port for large Bronze bulk files.
 //!
-//! This is the streaming half of the Bronze commit boundary (ADR 0016): it implements the
+//! This is the streaming half of the Bronze commit boundary: it implements the
 //! committer's narrow [`BronzeStreamingRawObjectWriter`] seam so the large-file streaming write
 //! (which computes sha256 INCREMENTALLY as bytes flow to R2) and its 412 GET-rehash recovery flow
 //! through the same single committer the in-memory page lanes use. `catalog-application` never touches the

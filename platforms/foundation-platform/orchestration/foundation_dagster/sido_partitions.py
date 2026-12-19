@@ -1,6 +1,6 @@
-"""The 시도 partitions of the tables a lane commits a 시도 at a time (root ADR-0663 R4, coordinator 2026-12-18).
+"""The 시도 partitions of the tables a lane commits a 시도 at a time.
 
-A Gold versions build whose job commits as it goes (collect_lane.AS_IT_GOES, root ADR-0615) writes each 시도 of its
+A Gold versions build whose job commits as it goes (collect_lane.AS_IT_GOES) writes each 시도 of its
 tables in a commit of its own, and records what each 시도 was built from (foundation_publisher_core partition_states).
 Its tables are partitioned by 시도 (the contract's collect.sido_partitions, one list), and a run is one 시도: Dagster
 gives a run one data version for every partition it covers (dagster 1.13.27 execute_step: a single-run backfill tags

@@ -1,12 +1,12 @@
-//! The `DuckDB` extensions the publisher loads from its own release, by path (root ADR-0559 §6).
+//! The `DuckDB` extensions the publisher loads from its own release, by path.
 //!
 //! `DuckDB` inside the publisher reads Bronze objects and Iceberg tables on R2 through `httpfs`,
-//! `avro` and `iceberg`. They are not downloaded at run time: automatic install and load stay off
-//! (root ADR-0127), and the files travel in the release beside the executable, pinned by
-//! `infra/lakehouse/contracts/duckdb-extensions.contract.json`. The release build runs
-//! [`verify`] in this release's publisher with no network before the release is signed, so an
-//! extension built for another `DuckDB`, a missing file or a load that reaches for the network
-//! fails the build and not a running job.
+//! `avro` and `iceberg`. They are not downloaded at run time: automatic install and load stay
+//! off, and the files travel in the release beside the executable, pinned by
+//! `infra/lakehouse/contracts/duckdb-extensions.contract.json`. The release build runs [`verify`]
+//! in this release's publisher with no network before the release is signed, so an extension
+//! built for another `DuckDB`, a missing file or a load that reaches for the network fails the
+//! build and not a running job.
 //!
 //! Embedded at compile time like the engine contract: the names and versions a publisher expects
 //! are the ones it was built with.
@@ -92,7 +92,7 @@ fn is_plain(text: &str) -> bool {
 
 /// Where the running release keeps its extension files: beside the executable.
 ///
-/// Nothing names it from the environment, as nothing names the executable (root ADR-0134 §3): a
+/// Nothing names it from the environment, as nothing names the executable: a
 /// job loads the extensions of the release whose publisher it runs.
 ///
 /// # Errors
@@ -220,7 +220,7 @@ mod tests {
             contract.load_order,
             ["httpfs", "avro", "iceberg", "spatial"]
         );
-        // The data host's release (x86) and the AWS images (Graviton, root ADR-0619 §7).
+        // The data host's release (x86) and the AWS images (Graviton).
         for name in &contract.load_order {
             for platform in ["linux-x86_64", "linux-aarch64"] {
                 let pin = &contract.distributions[name].platforms[platform];

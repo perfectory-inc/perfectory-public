@@ -32,8 +32,7 @@ use sqlx::Row as _;
 
 const BATCH_LIMIT_ENV: &str = "LISTING_PHOTO_BACKFILL_BATCH_LIMIT";
 
-/// Every setting the backfill reads, each a clap argument the environment gives (root ADR-0410
-/// R1, W137b).
+/// Every setting the backfill reads, each a clap argument the environment gives.
 #[derive(Debug, Parser)]
 #[command(name = "listing-photo-content-address-backfill", no_binary_name = true)]
 struct Settings {

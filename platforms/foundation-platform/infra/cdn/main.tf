@@ -1,9 +1,9 @@
-# The Seoul front door as code (root ADR-0461): a CloudFront distribution in front of each Cloudflare
+# The Seoul front door as code: a CloudFront distribution in front of each Cloudflare
 # Worker Korean visitors read, its ACM certificate (us-east-1, validated through the Cloudflare zone),
 # the DNS-only CNAME of each door config/cdn-front-door.contract.json has switched to CloudFront, and
 # the zero-spend budget of the front door's own CloudFront spend, and the zone's photo transformations
-# (photos.tf, root ADR-0634). GitHub Actions applies it (.github/workflows/cloudflare-apply.yml,
-# scripts/deploy/aws-stack.py, root ADR-0637): AWS as the role perfectory-ci-cloudflare (in the platform
+# (photos.tf). GitHub Actions applies it (.github/workflows/cloudflare-apply.yml,
+# scripts/deploy/aws-stack.py): AWS as the role perfectory-ci-cloudflare (in the platform
 # account, allowed only infra/cdn/apply-policy.json), the zone with the edge apply token.
 # The values are read from the files that decide them, never copied here: the doors, their origins,
 # the caching and the budget from the front door contract, each gateway's public hostname from the
@@ -33,11 +33,10 @@ terraform {
     skip_metadata_api_check     = true
     skip_s3_checksum            = true
   }
-  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state, root
-  # ADR-0637): the role perfectory-ci-cloudflare and the SSO admin read it, and no passphrase exists. The
-  # host's apply rewrote the state with the key once (W123 P4a, the passphrase as the fallback); the
-  # fallback is gone since. The key provider and method names are kept: a renamed one cannot read what
-  # it wrote.
+  # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state): the
+  # role perfectory-ci-cloudflare and the SSO admin read it, and no passphrase exists. The host's apply
+  # rewrote the state with the key once (W123 P4a, the passphrase as the fallback); the fallback is gone
+  # since. The key provider and method names are kept: a renamed one cannot read what it wrote.
   encryption {
     # Each data key is bound to this stack (KMS encryption context, shown in CloudTrail): a state of another edge
     # stack under the same key does not decrypt here. The method edge (the old name, no context) reads a state
@@ -93,12 +92,12 @@ locals {
   contract = jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json"))
   r2       = jsondecode(file("${path.module}/../../config/r2-connections.contract.json"))
   platform = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
-  # The budget tells the platform's alarm topic, which AWS Chatbot carries to Slack (root ADR-0637 §5);
+  # The budget tells the platform's alarm topic, which AWS Chatbot carries to Slack;
   # the topic lets budgets.amazonaws.com publish for this account (infra/aws).
   alarm_topic = "arn:aws:sns:${local.platform.region}:${local.platform.account.id}:${local.platform.alarms.topic}"
   doors = {
     for name, door in local.contract.doors : name => {
-      # A top-level gateway block, or a dotted path one level into one (`by_pnu_lanes.<lane>`, root ADR-0190).
+      # A top-level gateway block, or a dotted path one level into one (`by_pnu_lanes.<lane>`).
       public_hostname = try(door.public_hostname, local.r2[door.gateway].public_hostname, local.r2[split(".", door.gateway)[0]][split(".", door.gateway)[1]].public_hostname)
       origin_hostname = try(door.origin_hostname, "${door.workers_dev_worker}.${var.workers_subdomain}.workers.dev")
       answered_by     = door.answered_by
@@ -149,7 +148,7 @@ resource "cloudflare_dns_record" "validation" {
   content  = trimsuffix(one(aws_acm_certificate.door[each.key].domain_validation_options).resource_record_value, ".")
   proxied  = false
   ttl      = 60
-  comment  = "ACM validation of the ${each.key} front door (root ADR-0461)"
+  comment  = "ACM validation of the ${each.key} front door"
 }
 
 resource "aws_acm_certificate_validation" "door" {
@@ -160,7 +159,7 @@ resource "aws_acm_certificate_validation" "door" {
 
 resource "aws_cloudfront_cache_policy" "origin" {
   name        = "perfectory-origin-cache-control"
-  comment     = "The origin's Cache-Control decides (root ADR-0461)"
+  comment     = "The origin's Cache-Control decides"
   min_ttl     = local.contract.cache.min_ttl_seconds
   default_ttl = local.contract.cache.default_ttl_seconds
   max_ttl     = local.contract.cache.max_ttl_seconds
@@ -213,7 +212,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 # Server-Timing names the PoP and whether the edge held the answer: what the verification reads.
 resource "aws_cloudfront_response_headers_policy" "timing" {
   name    = "perfectory-server-timing"
-  comment = "Server-Timing on every answer (root ADR-0461)"
+  comment = "Server-Timing on every answer"
   server_timing_headers_config {
     enabled       = true
     sampling_rate = 100
@@ -223,7 +222,7 @@ resource "aws_cloudfront_response_headers_policy" "timing" {
 resource "aws_cloudfront_distribution" "door" {
   for_each        = local.doors
   enabled         = true
-  comment         = "${each.key} front door (root ADR-0461)"
+  comment         = "${each.key} front door"
   aliases         = [each.value.public_hostname]
   http_version    = "http2and3"
   is_ipv6_enabled = true
@@ -242,7 +241,7 @@ resource "aws_cloudfront_distribution" "door" {
     }
   }
 
-  # Photos at the edge (root ADR-0634): the same host as a second origin that asks for every contract
+  # Photos at the edge: the same host as a second origin that asks for every contract
   # format (photos.tf photo_accept; CloudFront overwrites the viewer's Accept with it), used only by
   # /cdn-cgi/image/* below, so the URL's format= decides and the cache key needs no Accept.
   dynamic "origin" {
@@ -339,7 +338,7 @@ resource "cloudflare_dns_record" "door" {
   content  = aws_cloudfront_distribution.door[each.key].domain_name
   proxied  = false
   ttl      = 60
-  comment  = "${each.key} front door: CloudFront (root ADR-0461)"
+  comment  = "${each.key} front door: CloudFront"
 }
 
 resource "aws_budgets_budget" "free_tier" {
@@ -349,7 +348,7 @@ resource "aws_budgets_budget" "free_tier" {
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
-  # The front door's own spend; the data jobs' spend has the account budget (infra/aws, root ADR-0619).
+  # The front door's own spend; the data jobs' spend has the account budget (infra/aws).
   cost_filter {
     name   = "Service"
     values = [local.contract.budget.service]

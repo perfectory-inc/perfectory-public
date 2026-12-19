@@ -1,4 +1,4 @@
-//! Every HUB family lane's export through the shared streaming engine (root ADR-0551).
+//! Every HUB family lane's export through the shared streaming engine.
 //!
 //! The lane's source contract and Silver table both come from its family file entry.
 

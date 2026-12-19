@@ -1,6 +1,6 @@
-//! The batch record outlives the summary that Iceberg's own `expire_snapshots` removes (root ADR-0624
-//! P3, ADR-0631): a commit writes its own record as a table property, and copies the record of every
-//! earlier commit of `main` that has none.
+//! The batch record outlives the summary that Iceberg's own `expire_snapshots` removes: a commit
+//! writes its own record as a table property, and copies the record of every earlier commit of `main`
+//! that has none.
 //!
 //! What this prevents: the re-run guard reads the record from the summaries of `main` (and the
 //! copies); expiry removes the snapshots older than 30 days with their summaries (measured on R2's

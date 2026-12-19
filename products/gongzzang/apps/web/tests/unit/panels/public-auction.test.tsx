@@ -76,7 +76,7 @@ describe("public auction gallery", () => {
     // and the untitled one falls back to the generic label.
     const images = screen.getAllByRole("img");
     expect(images.map((img) => img.getAttribute("alt"))).toEqual(["정면 사진", "공매 물건 사진"]);
-    // Root ADR-0634: the tile shows the edge's smallest WebP of the stored file, not the file itself.
+    // The tile shows the edge's smallest WebP of the stored file, not the file itself.
     expect(screen.getByRole("img", { name: "정면 사진" }).getAttribute("src")).toBe(
       `${CATALOG}/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/${sha("a")}.jpg`,
     );
@@ -90,7 +90,7 @@ describe("public auction gallery", () => {
     );
   });
 
-  // Root ADR-0634: the display sizes are made from the original (root ADR-0424) at the edge, and only a
+  // The display sizes are made from the original at the edge, and only a
   // click asks for the original itself.
   it("shows a photo at the edge's sizes of the original in AVIF and WebP and links to the original", () => {
     renderCard([
@@ -165,7 +165,7 @@ describe("public auction gallery", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  // Root ADR-0340 §8: the provider's names of its codes and its own item names as labels, the
+  // The provider's names of its codes and its own item names as labels, the
   // item's facts and the announcement under their sections.
   it("shows the round's conditions and the item's and announcement's facts in the provider's words", () => {
     renderCard([

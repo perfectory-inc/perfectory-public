@@ -42,7 +42,7 @@ fn a_declared_table_resolves_to_its_contract() -> anyhow::Result<()> {
 /// contract's warehouse, the generated declaration's tables and lanes) passes the reconciler's own checks (names,
 /// namespaces, grants and each table's layout, `validate`), so what it would refuse fails a pull request, not a
 /// release's apply. 2026-12-03: after the root switch every aws-apply stopped at
-/// `gold.lineage_review_queue_versions` (root ADR-0626 rule 7); 2026-12-04: a declared table's
+/// `gold.lineage_review_queue_versions`; 2026-12-04: a declared table's
 /// `bucket(32, mgm_bldrgst_pk)` failed the prod reconcile. The declaration is generated before the tests run
 /// (scripts/catalog/declared_definitions.py, CI's generate-declared step).
 #[test]
@@ -270,7 +270,7 @@ fn the_reconciler_adds_optional_columns_at_their_declared_place() -> anyhow::Res
 /// schema, the others keeping their field ids and the table's last column id staying, so no id is
 /// given again; Iceberg's `deleteColumn`. A required column (an identifier field is one) and a
 /// partition or sort source stay a rebuild's, and a dropped column the contract names again elsewhere is a
-/// reorder, not a removal (the real transaction Gold's 본번 group column, ADR-0662).
+/// reorder, not a removal (the real transaction Gold's 본번 group column).
 #[test]
 fn the_reconciler_removes_an_optional_column_the_contract_dropped() -> anyhow::Result<()> {
     let live = columns(&[("key", true), ("group", false), ("value", false)])?;
@@ -407,7 +407,7 @@ fn the_warehouse_request_needs_all_four_parts_of_the_credential() -> anyhow::Res
     Ok(())
 }
 
-/// Root ADR-0632: every declared table holds the contract's retention and target size. One it
+/// Every declared table holds the contract's retention and target size. One it
 /// lacks is set, as a missing table is made; one held at another value is drift.
 #[test]
 fn a_declared_property_missing_is_set_and_one_held_otherwise_is_drift() -> anyhow::Result<()> {

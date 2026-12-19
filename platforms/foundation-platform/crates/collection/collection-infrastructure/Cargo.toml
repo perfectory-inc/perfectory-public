@@ -32,7 +32,7 @@ wreq-util = { workspace = true, optional = true }
 foundation-workspace-hack.workspace = true
 
 [features]
-# The 법원경매 browser session pool (root ADR-0289 §1-§2). It builds BoringSSL (cmake and libclang), so
+# The 법원경매 browser session pool. It builds BoringSSL (cmake and libclang), so
 # only the collector that asks the site turns it on.
 court-auction-browser = ["dep:wreq", "dep:wreq-util"]
 

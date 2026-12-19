@@ -1,7 +1,7 @@
-//! The 실거래 kind's Gold rows (root ADR-0350, ADR-0371) as a stage of the shared versions build.
+//! The 실거래 kind's Gold rows as a stage of the shared versions build.
 //!
 //! The stage is root ADR-0564 §6 and ADR-0615 §7's, for `gold.parcel_real_transaction`: the versions
-//! table took the replaced Gold's own name on the Lakekeeper catalog (root ADR-0626 rule 7).
+//! table took the replaced Gold's own name on the Lakekeeper catalog.
 //!
 //! A deal has no PNU until it is placed, and a placement may leave the deal's own 시군구: a code pair
 //! of the crosswalk, an earlier served form of a code and a lineage row each link the 시군구 of
@@ -136,7 +136,7 @@ pub fn code_tables_into(connection: &Connection, source: &Source<'_>) -> anyhow:
 }
 
 /// The deals and their candidates as the build scores them (`placement::candidates_from` over the
-/// [`code_tables_into`] tables), for the training's export (root ADR-0662 §5).
+/// [`code_tables_into`] tables), for the training's export.
 ///
 /// # Errors
 /// As `placement::candidates_from`.
@@ -499,7 +499,7 @@ impl KindVersionsStage for RealTransactionKind {
             read_millis.insert(input.to_string(), elapsed(at));
         }
         // The housing projects, by their 대표지번's 시군구: an apartment deal no parcel takes is linked
-        // to its project (evidence only, root ADR-0662).
+        // to its project (evidence only).
         let at = Instant::now();
         placement::permit_rows_into(connection, source, "permits", "TRUE")?;
         unkeyed.insert(

@@ -98,7 +98,7 @@ fn an_explanation_is_judged_only_where_it_alone_can_explain() {
 
 /// A check of the whole build and a batch read hold only for a table committed whole (the run
 /// refuses the rest at its start), and a check's bound is an acceptance gate with a threshold for the
-/// replaced table (root ADR-0647).
+/// replaced table.
 #[test]
 fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<()> {
     for kind in LANES {
@@ -125,7 +125,7 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
                     || stage.change_explanation().is_some()
                     || stage.as_of_dependent(),
                 "{} is committed whole with nothing that judges every 시도 together: it commits a \
-                 시도 at a time (root ADR-0615 §6)",
+                 시도 at a time",
                 kind.table
             );
         }
@@ -224,7 +224,7 @@ fn every_lakekeeper_input_a_build_reads_is_one_its_lane_may_select() -> anyhow::
 }
 
 /// A rehearsal writes every built row of a 시도, in PNU order, and records the file's rows and
-/// digest: what the bake's gates read from the file alone (root ADR-0618 §9).
+/// digest: what the bake's gates read from the file alone.
 #[test]
 fn a_rehearsal_writes_every_built_row_of_a_sido_with_its_digest() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -314,7 +314,7 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
             );
         }
         // The coverage is judged on a table keyed by PNU first that serves sections (`*_json`),
-        // but for one held to its placed input's PNUs (`input_pnus_check`, root ADR-0272 addendum).
+        // but for one held to its placed input's PNUs (`input_pnus_check`).
         let versions = contract(kind.table)?;
         let held_to_input = kind.result_checks().iter().any(|check| {
             check.name == foundation_publisher_silver::kind_versions_stage::INPUT_PNUS_CHECK
@@ -348,8 +348,8 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
     Ok(())
 }
 
-/// The unit prices' registers follow the building Gold's build (root ADR-0190): its versions table,
-/// the building profile, serves its readers itself on AWS (root ADR-0646 PR 4a), so the pins are its
+/// The unit prices' registers follow the building Gold's build: its versions table,
+/// the building profile, serves its readers itself on AWS, so the pins are its
 /// own build's; the Spark `gold.building_panel` left in Basin is no build a run there can read.
 #[test]
 fn the_unit_prices_follow_the_building_profile_s_own_build() -> anyhow::Result<()> {

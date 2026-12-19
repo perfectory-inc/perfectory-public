@@ -524,7 +524,7 @@ pub struct SchemaProfile {
 
 /// Inputs required to build a canonical Bronze object key.
 ///
-/// The key is a readable physical location label and is request/file-deterministic (ADR 0019): it
+/// The key is a readable physical location label and is request/file-deterministic: it
 /// carries no `run_id` (run/lineage lives only in the `bronze_object` row + run manifest), no
 /// `partition=` wrapper, and no unique-id-as-directory. Partitions are clean Hive `key=value`
 /// segments and the provider file/page identity is the leaf filename, not a directory.
@@ -562,7 +562,7 @@ pub enum BronzeObjectKeyError {
 
 /// Builds the canonical R2 object key for an immutable Bronze payload.
 ///
-/// The key is a readable physical location label and is request/file-deterministic (ADR 0019): the
+/// The key is a readable physical location label and is request/file-deterministic: the
 /// same provider file or same page request resolves to the same key, with no `run_id` segment and no
 /// `partition=` wrapper. The provider file/page identity is the leaf filename; content identity,
 /// snapshot semantics, and lineage live in `bronze_object`.
@@ -641,7 +641,7 @@ pub const BRONZE_CONTENT_KEY_SEPARATOR: &str = "--sha256-";
 /// under the same number), the provider identity alone names more than one payload, and a bucket
 /// that refuses to overwrite a key turns the second upload into a failure. The checksum makes the
 /// key name exactly one payload: a new upload gets a new key, and the same bytes again get the same
-/// key, so a rerun finds its own object (root ADR-0152). This is the key shape the `연속지적도`
+/// key, so a rerun finds its own object. This is the key shape the `연속지적도`
 /// objects of 2026-09 already carry (`30563-<n>--sha256-<hex>.zip`).
 ///
 /// # Errors
@@ -686,12 +686,12 @@ fn validate_source_slug(source_slug: &str) -> Result<(), BronzeObjectKeyError> {
     if source_slug.is_empty() {
         return Err(invalid_bronze_key_part("source_slug", "must not be empty"));
     }
-    // The source slug must be the canonical `{providerid}__{dataset_slug}` shape (ADR 0014). This
+    // The source slug must be the canonical `{providerid}__{dataset_slug}` shape. This
     // is the single Bronze write-boundary backstop: it makes a non-canonical slug (old hyphenated
     // names, single-underscore variants, unknown providers, uppercase) impossible to write, no
     // matter which producer assembled it. A permissive charset check is intentionally NOT enough.
     //
-    // SCOPE (ADR 0014/0019): this boundary checks the slug SHAPE only — it does NOT verify that the
+    // SCOPE: this boundary checks the slug SHAPE only — it does NOT verify that the
     // dataset_slug is actually REGISTERED in the catalog (e.g. `datagokr__foo` passes the shape).
     // This Collection domain package is a pure low-level crate with no registry I/O, so membership
     // cannot be checked here without embedding a generated table or file I/O (meta-machine/ceremony,
@@ -893,13 +893,13 @@ fn validate_leaf_name(value: &str) -> Result<(), BronzeObjectKeyError> {
             "must be a readable provider file/page identity, not an opaque hash/uuid digest",
         ));
     }
-    // G5 (root ADR-0626 rule 5, §7): the leaf carries no run stamp. A stamp made each retry a new
+    // G5 (§7): the leaf carries no run stamp. A stamp made each retry a new
     // key and a new ledger row (3,969 of them in 24 sources, F12), and readers parsed it back as
     // the snapshot time; when an object was collected is the ledger's `collected_at`.
     if crate::run_stamp::run_stamp_range(value).is_some() {
         return Err(invalid_bronze_key_part(
             "leaf_name",
-            "must not carry a run stamp (YYYYMMDDtHHMMSSz); when an object was collected is the              ledger's collected_at, and a key that names its bytes is --sha256-<hex> (root ADR-0152)",
+            "must not carry a run stamp (YYYYMMDDtHHMMSSz); when an object was collected is the              ledger's collected_at, and a key that names its bytes is --sha256-<hex>",
         ));
     }
     Ok(())
@@ -1329,7 +1329,7 @@ mod tests {
         );
     }
 
-    /// G5 (root ADR-0626 §7): a leaf carries no run stamp, in either case; a provider number
+    /// G5: a leaf carries no run stamp, in either case; a provider number
     /// that only holds digits is not one.
     #[test]
     fn a_leaf_carries_no_run_stamp() {

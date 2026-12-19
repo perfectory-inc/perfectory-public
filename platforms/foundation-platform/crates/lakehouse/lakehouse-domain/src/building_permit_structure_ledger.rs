@@ -1,4 +1,4 @@
-//! HUB 공작물관리대장: one row per reported structure (retaining wall, chimney, tank...) on a site (root ADR-0402).
+//! HUB 공작물관리대장: one row per reported structure (retaining wall, chimney, tank...) on a site.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -15,7 +15,7 @@ const fn text(name: &'static str) -> LakehouseColumn {
 }
 
 const COLUMNS: &[LakehouseColumn] = &[
-    // The SHA-256 of the row: the provider's 관리허가대장PK repeats across a permit's rows (root ADR-0402).
+    // The SHA-256 of the row: the provider's 관리허가대장PK repeats across a permit's rows.
     text("mgmt_key"),
     text("permit_mgmt_key"),
     text("sigungu_cd"),
@@ -75,7 +75,7 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     text("row_state"),
 ];
 
@@ -88,7 +88,7 @@ pub const SILVER_BUILDING_PERMIT_STRUCTURE_LEDGER: LakehouseTableContract =
         serving_role: LakehouseServingRole::Canonical,
         current_row_predicate: None,
         // A row is its own key: a monthly release appends only rows it has not held and a removal
-        // marker per row it no longer holds (root ADR-0318, ADR-0397). Repeated rows stay one key's set.
+        // marker per row it no longer holds. Repeated rows stay one key's set.
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
             key: &["mgmt_key"],
             newest_first: &["vintage", "ingested_at_utc"],

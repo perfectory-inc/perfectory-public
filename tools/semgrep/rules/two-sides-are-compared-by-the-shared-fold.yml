@@ -10,7 +10,7 @@
 # parcel panel's anchor, name and relabel compares, the real transaction months, the 법정동 change
 # table), each safe only while its sides stayed small.
 #
-# Threat model: honest-mistake detection (root ADR-0027). The prevention is the shared fold and its
+# Threat model: honest-mistake detection. The prevention is the shared fold and its
 # tests (`row_fold/tests.rs`); this rule only stops the row-wise form being written again. Does not
 # prevent: a difference built at run time from pieces, an anti-join that holds one whole side, or a
 # comparison outside this crate (the Lakekeeper acceptance probes and the unit price publication in

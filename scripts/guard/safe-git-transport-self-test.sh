@@ -150,7 +150,7 @@ if "$transport" --trusted-index-file $'bad\nindex' --repository "$context" \
   exit 1
 fi
 
-# Anonymous mode (release admission, ADR-0136) must not consult any credential
+# Anonymous mode (release admission) must not consult any credential
 # helper. A fake `gh` records every call; the default mode proves it is reachable.
 helper_bin="$test_root/helper-bin"
 mkdir -p "$helper_bin"

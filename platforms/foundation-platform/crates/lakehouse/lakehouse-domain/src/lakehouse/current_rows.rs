@@ -1,4 +1,4 @@
-//! The current rows of a table that keeps versions, defined once (root ADR-0267, ADR-0564 §4).
+//! The current rows of a table that keeps versions, defined once.
 //!
 //! A `LatestPerKey` table holds every version of a key; which row is current is the contract's
 //! rule, and a reader that picks by hand reads a second copy of it. Two renderings live here and
@@ -46,7 +46,7 @@ const EDITION_NEWEST: &str = "foundation_edition_newest";
 impl LakehouseCurrentRowLatest {
     /// A query of the current rows of `source` (a table reference, pinned by the caller),
     /// projecting `columns`, among the rows `filter` keeps: the SQL of
-    /// [`LakehouseTableContract::current_rows`] for a newest-per-key table (root ADR-0267, ADR-0550 §2).
+    /// [`LakehouseTableContract::current_rows`] for a newest-per-key table.
     /// The newest rows per key by `newest_first`, every tied row (a reader that must not see a tie
     /// refuses the extra row; [`LakehouseTableContract::current_rows`] does), and none for a key
     /// whose newest is a removal marker. Standard SQL: Trino, `DuckDB` and Spark SQL run it as is.
@@ -84,7 +84,7 @@ impl LakehouseTableContract {
     /// key); `None` for a table that keeps no versions per key. The contract's
     /// `current_row_predicate` is applied before the newest row is chosen, as
     /// [`LakehouseTableContract::current_rows`] applies it. This text is what the contract artifact
-    /// carries as `current_rows_sql` (root ADR-0564 §4).
+    /// carries as `current_rows_sql`.
     #[must_use]
     pub fn current_rows_sql_template(&self) -> Option<String> {
         self.current_row_latest()
@@ -95,7 +95,7 @@ impl LakehouseTableContract {
     /// `as_of`, projecting `columns`: the contract's current rows among the versions whose first
     /// `newest_first` column (the version's order: a vintage, a commit number) is at or before
     /// `as_of`. The versions are cut before the rank, so a later version never hides an older one,
-    /// and a key whose newest version by then is a removal marker has no row (root ADR-0317 §3).
+    /// and a key whose newest version by then is a removal marker has no row.
     /// `None` for a table that keeps no
     /// versions per key.
     ///
@@ -124,9 +124,8 @@ impl LakehouseTableContract {
 
     /// A query of the rows of the newest edition of `source` (a table reference, pinned by the
     /// caller) per `per` group, projecting `columns`, among the rows `filter` keeps, then the
-    /// contract's `current_row_predicate`: the SQL twin of [`Self::newest_edition_rows`] (root
-    /// ADR-0286 §3, ADR-0564 §4). `None` for a table that
-    /// does not append editions read newest first.
+    /// contract's `current_row_predicate`: the SQL twin of [`Self::newest_edition_rows`].
+    /// `None` for a table that does not append editions read newest first.
     ///
     /// Each edition's maxima of `newest_first`, compared in turn with a missing value oldest, rank
     /// the editions of a group; every row of the top edition is read. The edition is chosen over the

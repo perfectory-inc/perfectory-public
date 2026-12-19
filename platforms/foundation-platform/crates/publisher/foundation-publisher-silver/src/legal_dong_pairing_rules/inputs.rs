@@ -62,8 +62,7 @@ pub fn official_links(text: &str) -> anyhow::Result<Vec<OfficialLink>> {
 }
 
 /// The steward database's standing approvals as the decisions the fold judges: one per decision,
-/// named `db:<decision id>`, its steward the decider and its reason the decision's note (root
-/// ADR-0263).
+/// named `db:<decision id>`, its steward the decider and its reason the decision's note.
 ///
 /// # Errors
 /// The export is another schema, or not whole.

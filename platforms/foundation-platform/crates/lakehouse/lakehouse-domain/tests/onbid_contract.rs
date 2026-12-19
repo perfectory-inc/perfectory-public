@@ -1,4 +1,4 @@
-//! The Onbid source contract's PNU dialect (root ADR-0280 §3) is the kernel's hub-register
+//! The Onbid source contract's PNU dialect is the kernel's hub-register
 //! conversion; what a PNU is, `pnu.contract.json` alone says.
 
 use std::{collections::BTreeMap, error::Error, path::Path};

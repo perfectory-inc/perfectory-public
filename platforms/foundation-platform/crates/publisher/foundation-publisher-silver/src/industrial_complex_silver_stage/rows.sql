@@ -1,9 +1,9 @@
--- One export of `bronze.industrial_complexes_raw_jsonl` as `silver.industrial_complex` rows (root
--- ADR-0033, ADR-0559). It was `industrial_complex_bronze_to_silver.build_silver_frame` (Spark); each
--- column is read the way that frame read it, so the rows are the rows Spark wrote:
+-- One export of `bronze.industrial_complexes_raw_jsonl` as `silver.industrial_complex` rows. It
+-- was `industrial_complex_bronze_to_silver.build_silver_frame` (Spark); each column is read the
+-- way that frame read it, so the rows are the rows Spark wrote:
 --
 -- - `trim` is Spark's `trim`: spaces only, a null stays null, and `""` stays `""` so the empty-string
---   gate can refuse a producer that filled a column with nothing (root ADR-0035).
+--   gate can refuse a producer that filled a column with nothing.
 -- - `complex_ic_text_or_null` is Spark's `trim_to_null`, for the three free-text columns it used it on.
 -- - Dates are `yyyy-MM-dd` and anything else is null (`to_date` with a pattern); decimals are cast to
 --   the contract's precision and an unreadable one is null (Spark's non-ANSI `cast`).

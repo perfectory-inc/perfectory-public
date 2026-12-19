@@ -1,4 +1,4 @@
-//! The 실거래 region statistics (root ADR-0350 §4, ADR-0371 §4): per (dataset, 법정동 or 시군구,
+//! The 실거래 region statistics: per (dataset, 법정동 or 시군구,
 //! contract month or the trailing 12 months) the deal and cancellation counts and the m² price
 //! quartiles in 만원, written beside the 실거래 by-PNU kind by its producer from the same deals.
 
@@ -41,7 +41,7 @@ pub const GOLD_REAL_TRANSACTION_REGION_STATS: LakehouseTableContract = Lakehouse
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
-    // Root ADR-0286: a run merges its 시군구's rows by the region key, replacing each in place.
+    // A run merges its 시군구's rows by the region key, replacing each in place.
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&[
             "dataset_slug",

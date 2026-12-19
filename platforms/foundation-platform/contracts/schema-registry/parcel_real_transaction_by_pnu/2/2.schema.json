@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_real_transaction_by_pnu",
-  "description": "A parcel's 국토교통부 실거래 deals and the 공장·창고 deals of its 법정동 (root ADR-0350, ADR-0371). Amounts are the provider's 만원, areas m²; the words are the provider's columns as the Silver names them.",
+  "description": "A parcel's 국토교통부 실거래 deals and the 공장·창고 deals of its 법정동. Amounts are the provider's 만원, areas m²; the words are the provider's columns as the Silver names them.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -175,21 +175,21 @@
                 ]
               },
               "place_identity_grade": {
-                "description": "How the deal reached this parcel: code_exact, code_superseded, or inferred_score, a masked lot (3**) scored by the Fellegi-Sunter weights the 실거래 contract holds (root ADR-0662; place_tier and place_accuracy say how sure). Documents written before ADR-0662 may carry the earlier inferred_* grades.",
+                "description": "How the deal reached this parcel: code_exact, code_superseded, or inferred_score, a masked lot (3**) scored by the Fellegi-Sunter weights the 실거래 contract holds (place_tier and place_accuracy say how sure). Documents written before ADR-0662 may carry the earlier inferred_* grades.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "attached_via": {
-                "description": "The lineage path when the deal's parcel was retired since and an official 1:1 link carries the deal to its successor; a split or merge carries nothing (root ADR-0645 §5).",
+                "description": "The lineage path when the deal's parcel was retired since and an official 1:1 link carries the deal to its successor; a split or merge carries nothing.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "place_tier": {
-                "description": "For a scored deal (inferred_score, root ADR-0662): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); candidate otherwise, and this parcel is one of the deal's listed candidates; null otherwise.",
+                "description": "For a scored deal (inferred_score): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); candidate otherwise, and this parcel is one of the deal's listed candidates; null otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -203,7 +203,7 @@
                 ]
               },
               "place_accuracy_state": {
-                "description": "For a scored deal: measured when its band's two independent truths agree (Wilson intervals overlap) or both reach the contract's precision_bar, and place_accuracy is the lower Wilson low's precision; unmeasured otherwise, which the screen shows as 정확도 미측정 instead of a number and which is never linked (root ADR-0662 addendum). Null for a deal not scored.",
+                "description": "For a scored deal: measured when its band's two independent truths agree (Wilson intervals overlap) or both reach the contract's precision_bar, and place_accuracy is the lower Wilson low's precision; unmeasured otherwise, which the screen shows as 정확도 미측정 instead of a number and which is never linked. Null for a deal not scored.",
                 "type": [
                   "string",
                   "null"
@@ -299,7 +299,7 @@
                 ]
               },
               "pnu": {
-                "description": "The parcel the deal is linked to (null for a listed candidate, root ADR-0662).",
+                "description": "The parcel the deal is linked to (null for a listed candidate).",
                 "type": [
                   "string",
                   "null"
@@ -312,7 +312,7 @@
                 ]
               },
               "place_tier": {
-                "description": "For a scored deal (inferred_score, root ADR-0662): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); candidate otherwise, and this parcel is one of the deal's listed candidates; null otherwise.",
+                "description": "For a scored deal (inferred_score): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); candidate otherwise, and this parcel is one of the deal's listed candidates; null otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -326,7 +326,7 @@
                 ]
               },
               "place_accuracy_state": {
-                "description": "For a scored deal: measured when its band's two independent truths agree (Wilson intervals overlap) or both reach the contract's precision_bar, and place_accuracy is the lower Wilson low's precision; unmeasured otherwise, which the screen shows as 정확도 미측정 instead of a number and which is never linked (root ADR-0662 addendum). Null for a deal not scored.",
+                "description": "For a scored deal: measured when its band's two independent truths agree (Wilson intervals overlap) or both reach the contract's precision_bar, and place_accuracy is the lower Wilson low's precision; unmeasured otherwise, which the screen shows as 정확도 미측정 instead of a number and which is never linked. Null for a deal not scored.",
                 "type": [
                   "string",
                   "null"
@@ -440,7 +440,7 @@
           ]
         },
         "coverage": {
-          "description": "The datasets whose history is not held whole yet, each with the month its deals are held from without a gap (null: none yet); a dataset left out is whole (root ADR-0479). The screen says 'YYYY-MM 이후'.",
+          "description": "The datasets whose history is not held whole yet, each with the month its deals are held from without a gap (null: none yet); a dataset left out is whole. The screen says 'YYYY-MM 이후'.",
           "type": "array",
           "items": {
             "type": "object",

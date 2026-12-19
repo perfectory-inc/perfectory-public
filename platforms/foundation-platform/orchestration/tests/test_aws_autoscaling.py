@@ -1,4 +1,4 @@
-"""Size and count, the standard way (W136, owner approved 2026-12-11; root ADR-0574's 2026-12-11 addendum).
+"""Size and count, the standard way (W136, owner approved 2026-12-11).
 
 Compute Optimizer sizes a service's task (contract sizing: the platform stack enrolls the account, prod-check
 rightsizing reads its recommendations) and ECS Service Auto Scaling sets how many tasks run (contract scaling).

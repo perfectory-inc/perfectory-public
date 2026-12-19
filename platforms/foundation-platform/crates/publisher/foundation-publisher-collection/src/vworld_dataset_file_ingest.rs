@@ -40,7 +40,7 @@ const DEFAULT_EVIDENCE_PATH: &str = "target/audit/vworld-dataset-file-ingest-evi
 const DEFAULT_USER_AGENT: &str = "foundation-platform-vworld-dataset-file-ingestor/1.0";
 const DEFAULT_PAGE_SIZE: u64 = 100;
 const EVIDENCE_SCHEMA_VERSION: &str = "foundation-platform.vworld_dataset_file_ingest_evidence.v1";
-/// A file whose provider did not serve after the retries (root ADR-0363).
+/// A file whose provider did not serve after the retries.
 const PROVIDER_UNAVAILABLE_STATUS: &str = "provider_unavailable";
 
 pub async fn run() -> anyhow::Result<()> {
@@ -193,8 +193,8 @@ pub async fn run() -> anyhow::Result<()> {
         && (evidence.provider_acquisition_blocked_file_count == 0
             || config.defer_provider_acquisition_blocked)
     {
-        // Every file that did not land met a provider that did not serve: its side (root
-        // ADR-0363), said with its class so the run exits as such.
+        // Every file that did not land met a provider that did not serve: its side, said
+        // with its class so the run exits as such.
         return Err(CollectionError::ProviderUnavailable(format!(
             "VWorld dataset file ingest: {provider_unavailable_file_count} of {} files met a provider that did not serve report={}",
             evidence.selected_file_count,
@@ -305,7 +305,7 @@ struct VWorldDatasetFileIngestConfig {
     max_jobs: Option<usize>,
     max_files: Option<usize>,
     /// `FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_NEW_BYTES`: a live run's cap of listed bytes of
-    /// files Bronze lacks (root ADR-0606); the daily sweep sets it from the endpoint catalog.
+    /// files Bronze lacks; the daily sweep sets it from the endpoint catalog.
     max_new_bytes: Option<u64>,
     max_in_flight: usize,
     full_download_confirmed: bool,
@@ -313,7 +313,7 @@ struct VWorldDatasetFileIngestConfig {
     defer_provider_acquisition_blocked: bool,
     bronze_key: BronzeKeyForm,
     /// `FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_SPOOL_DIR`: where a content-addressed run spools each
-    /// body while hashing it (root ADR-0168). Required for `content_addressed`.
+    /// body while hashing it. Required for `content_addressed`.
     spool_dir: Option<PathBuf>,
     database: LedgerDatabase,
 }
@@ -324,7 +324,7 @@ enum BronzeKeyForm {
     /// `<provider file id>.<ext>` (`provider_file_id`, the default): one key per provider file
     /// number. A new upload under the same number cannot land in a bucket that refuses overwrites.
     ProviderFileId,
-    /// `<provider file id>--sha256-<checksum>.<ext>` (`content_addressed`, root ADR-0152): one key
+    /// `<provider file id>--sha256-<checksum>.<ext>` (`content_addressed`): one key
     /// per payload. A new upload lands beside the old one, and the same bytes again find their own
     /// object, so a rerun succeeds without writing.
     ContentAddressed,
@@ -334,14 +334,14 @@ const BRONZE_KEY_ENV: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_BRONZE_KEY
 const SPOOL_DIR_ENV: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_SPOOL_DIR";
 const MAX_NEW_BYTES_ENV: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_NEW_BYTES";
 
-/// A live write keys by content (root ADR-0152). The provider reuses a file number for each new
+/// A live write keys by content. The provider reuses a file number for each new
 /// upload, so a number key either collides with the object an earlier edition left under it (the
 /// bucket refuses the overwrite: R2 502) or reads that older object as "already held"; the parcel
 /// edition collector did both on 2026-10-14 until it named its key form.
 fn refuse_provider_file_id_live_write(live_write: bool, form: BronzeKeyForm) -> anyhow::Result<()> {
     if live_write && form == BronzeKeyForm::ProviderFileId {
         bail!(
-            "a live VWorld dataset file ingest keys by content: set {BRONZE_KEY_ENV}=content_addressed and {SPOOL_DIR_ENV} (root ADR-0152)"
+            "a live VWorld dataset file ingest keys by content: set {BRONZE_KEY_ENV}=content_addressed and {SPOOL_DIR_ENV}"
         );
     }
     Ok(())
@@ -417,7 +417,7 @@ struct VWorldDatasetFileIngestEvidence {
     succeeded_file_count: u64,
     skipped_file_count: u64,
     provider_acquisition_blocked_file_count: u64,
-    /// Files whose provider did not serve after the retries (root ADR-0363); not in `failed`.
+    /// Files whose provider did not serve after the retries; not in `failed`.
     provider_unavailable_file_count: u64,
     failed_file_count: u64,
     live_write_enabled: bool,
@@ -425,8 +425,8 @@ struct VWorldDatasetFileIngestEvidence {
     production_cutover_allowed: bool,
     national_rollout_allowed: bool,
     files: Vec<VWorldDatasetFileIngestItemEvidence>,
-    /// Excluded RAON selection archives Bronze does not hold: the large-file lane's input (root
-    /// ADR-0170). Not in `files`, so they do not count toward the run's result.
+    /// Excluded RAON selection archives Bronze does not hold: the large-file lane's input. Not
+    /// in `files`, so they do not count toward the run's result.
     deferred_selection_archive_file_count: u64,
     selection_archives: Vec<VWorldDatasetFileIngestItemEvidence>,
 }
@@ -462,8 +462,7 @@ struct VWorldDatasetFileJob {
 
 impl VWorldDatasetFileJob {
     /// The job without its file list, which every file selected from it shares: a selected file
-    /// needs the job's identity, never its siblings, so a run holds each listed file once (root
-    /// ADR-0455 §4).
+    /// needs the job's identity, never its siblings, so a run holds each listed file once.
     fn header(&self) -> Arc<Self> {
         Arc::new(Self {
             endpoint_slug: self.endpoint_slug.clone(),
@@ -566,7 +565,7 @@ where
     // (which includes `provider_file_id` = `{download_ds_id}-{file_no}`), skip the download. This is
     // a request-fingerprint optimization. The
     // provider DOES reuse a file id with changed bytes — 연속지적도 (ds 30563) republishes every
-    // edition under the same file numbers (root ADR-0148) — so the skip also requires the held
+    // edition under the same file numbers — so the skip also requires the held
     // object to carry the provider update date the inventory lists (`holds_listed_release`).
     // FOUNDATION_PLATFORM_BRONZE_FORCE_REFETCH=1 still bypasses it and forces the post-download
     // SHA256 content check (the policy's correctness baseline). First re-collect on an empty DB
@@ -682,7 +681,7 @@ where
 /// Whether the Bronze object held under this provider file id is the release the inventory lists.
 ///
 /// The id alone does not say so: VWorld reuses a file's number across releases. 연속지적도 (ds
-/// 30563) file 100 held the 2026-06 edition and then the 2026-09 one (root ADR-0148), so a skip on
+/// 30563) file 100 held the 2026-06 edition and then the 2026-09 one, so a skip on
 /// the id would have kept June forever. The provider's update date tells releases apart; where the
 /// inventory gives none, the id is all there is and it decides, as it did before.
 fn holds_listed_release(object: &BronzeObject, file: &VWorldDatasetFileInventoryItem) -> bool {
@@ -694,11 +693,11 @@ fn holds_listed_release(object: &BronzeObject, file: &VWorldDatasetFileInventory
 
 /// Whether the ledger knows the held object's bytes: a SHA-256 the committer recorded.
 ///
-/// The key form is not part of "held" (root ADR-0168, amending ADR-0152). A release committed under
+/// The key form is not part of "held" (amending ADR-0152). A release committed under
 /// a plain provider-file key before content-addressed keys existed is the same release: same
 /// provider file id, same provider update date, its checksum in the ledger. Refusing to skip it made
 /// a content-addressed run download every such file again; a reader that needs a key naming its
-/// bytes checks the key itself (the 30527 handoff refuses any other, ADR-0152 §3) and fetches with
+/// bytes checks the key itself (the 30527 handoff refuses any other) and fetches with
 /// `FOUNDATION_PLATFORM_BRONZE_FORCE_REFETCH=1`.
 fn holds_known_checksum(object: &BronzeObject) -> bool {
     object.checksum_sha256.len() == 64
@@ -860,7 +859,7 @@ async fn resolve_vworld_dataset_cookie_header(
         .fetch_cookie_header()
         .await
         .context("failed to acquire VWorld dataset login session")?;
-    // What closes an open account alert for the provider (root ADR-0363).
+    // What closes an open account alert for the provider.
     eprintln!(
         "{}",
         foundation_publisher_core::provider_outcome::login_ok_line(
@@ -934,7 +933,7 @@ struct PlannedPayload<'a, Storage: ?Sized> {
 /// Chooses the key and the write port for one provider file.
 ///
 /// `ProviderFileId` streams the body to the provider-file key, as before. `ContentAddressed` writes
-/// the body to the spool while hashing it (root ADR-0168: no in-memory size cap), names the key after
+/// the body to the spool while hashing it (no in-memory size cap), names the key after
 /// its SHA-256, and reads that key back: absent, the spooled bytes are uploaded (multipart above the
 /// single-put size); present with the same checksum and size, nothing is written and the committer
 /// reconciles the ledger row (a rerun of the same upload); present with other bytes, the file is
@@ -1101,7 +1100,7 @@ where
         .await
         .context("failed to create VWorld dataset file ingestion run")?;
 
-    // Route the streaming write + record through the SINGLE Bronze committer (ADR 0016): it streams
+    // Route the streaming write + record through the SINGLE Bronze committer: it streams
     // the body write-once (`CreateOnly` / `If-None-Match: *`, computing sha256 in-flight), then
     // records the `bronze_object` row from that streamed checksum + size — and on a 412 collision
     // runs the streaming recovery (idempotent skip if the row exists, else GET-rehash + recover).
@@ -1163,7 +1162,7 @@ where
     })
 }
 
-/// The single Bronze committer instance (ADR 0016). Stateless, so a const is enough.
+/// The single Bronze committer instance. Stateless, so a const is enough.
 const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 
 /// Cache-Control header attached to every streamed Bronze bulk object.

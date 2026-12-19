@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every migration approval gate is declared, with the setting production already holds (ADR-0259 §4).
+"""Every migration approval gate is declared, with the setting production already holds.
 
 A migration whose top-level `DO` block reads `current_setting('<name>', true)` refuses to run until
 an operator has set `<name>` on the production database. The server applies migrations on its own

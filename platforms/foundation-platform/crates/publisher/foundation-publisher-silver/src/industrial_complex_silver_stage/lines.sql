@@ -1,5 +1,5 @@
 -- The lines of one export of `bronze.industrial_complexes_raw_jsonl` as JSON objects, and the two
--- readers `rows.sql` uses (root ADR-0559). Input: complex_lines(line_number BIGINT, line VARCHAR), the
+-- readers `rows.sql` uses. Input: complex_lines(line_number BIGINT, line VARCHAR), the
 -- export's non-blank lines. Output: complex_lines_json(line_number, j). A line that is not a JSON
 -- object refuses the export, as Spark's reader did not read it.
 --

@@ -1,6 +1,6 @@
 //! Tables on a local Iceberg memory catalog, read through `IcebergRestCatalog` as a lane reads its
 //! catalog and committed through `LakehouseDataCommitter`: what a `silver_load_lane::TablePass` test
-//! opens and commits on (root ADR-0631).
+//! opens and commits on.
 
 use std::{collections::HashMap, path::Path, sync::Arc};
 
@@ -23,7 +23,7 @@ use lakehouse_infrastructure::{
 
 /// The local catalog's tables as load-table answers. With `expired`, no snapshot summary holds a
 /// load record, as after `expire_snapshots` removed the snapshots that wrote them: only the
-/// same-commit copies in the table properties are left (root ADR-0624 P3).
+/// same-commit copies in the table properties are left.
 #[derive(Debug)]
 struct Answers {
     catalog: Arc<dyn Catalog>,

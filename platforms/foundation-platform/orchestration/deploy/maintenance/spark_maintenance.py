@@ -1,4 +1,4 @@
-"""Iceberg's own maintenance procedures on tables of the Lakekeeper catalog (root ADR-0632): the maintenance Spark
+"""Iceberg's own maintenance procedures on tables of the Lakekeeper catalog: the maintenance Spark
 task's program, started by the AWS code location's maintenance assets through Dagster Pipes
 (orchestration/foundation_dagster/maintenance.py), against the catalog `lk`.
 
@@ -40,7 +40,7 @@ def quoted(table):
 
 def catalog_settings(environment):
     """Spark's settings for the catalog `lk`: T11b's REST settings with vended credentials only, no key of Spark's
-    own; s3.delete-enabled=true overrides the false a soft-deletion warehouse sends (root ADR-0624 §5-2)."""
+    own; s3.delete-enabled=true overrides the false a soft-deletion warehouse sends."""
     missing = [name for name in CLIENT_ENVIRONMENT if not environment.get(name)]
     if missing:
         raise RuntimeError(f"the task's environment lacks {missing} (the maintenance principal's slot)")
@@ -122,7 +122,7 @@ def input_pins(spark, table, plan, now):
     ADR-0624 P4, revision 2026-12-05): a lane may only read its inputs, so this job, which already rewrites and
     expires them, makes or moves each consumer's input tag to the snapshot that consumer recorded, and drops an input
     tag no consumer's commit names any more. A tag carries no RETAIN: it stays while a consumer records it (a pin outlives
-    the retention window by design, root ADR-0338). A recorded snapshot the table does not hold is reported, not
+    the retention window by design). A recorded snapshot the table does not hold is reported, not
     tagged, so one consumer's record neither fails this table's expiry nor names a snapshot it never had."""
     existing = {int(row["snapshot_id"]) for row in rows(spark, f"SELECT snapshot_id FROM {quoted(table)}.snapshots")}
     kept, done = {}, []

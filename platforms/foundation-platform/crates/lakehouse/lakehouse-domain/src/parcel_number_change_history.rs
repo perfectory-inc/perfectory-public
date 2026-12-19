@@ -1,5 +1,5 @@
-//! `VWorld` 필지고유번호변동연혁 (MK/30527): the provider's official old PNU -> new PNU record, as it ships
-//! (root ADR-0144 §4, ADR-0145).
+//! `VWorld` 필지고유번호변동연혁 (MK/30527): the provider's official old PNU -> new PNU record, as it
+//! ships.
 //!
 //! A source table, not a derived pair store: the 법정동 code pairing reads its dated links as the
 //! official evidence, and records what it decides in `silver.legal_dong_code_change`. A row whose
@@ -69,7 +69,7 @@ const SILVER_PARCEL_NUMBER_CHANGE_HISTORY_COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
     // The 시도 code of the province file the row came from (its member name): each 시도 file is
-    // re-released whole, so this is the group whose newest edition is current (root ADR-0286).
+    // re-released whole, so this is the group whose newest edition is current.
     LakehouseColumn {
         name: "source_region_code",
         logical_type: "string",
@@ -104,7 +104,7 @@ pub const SILVER_PARCEL_NUMBER_CHANGE_HISTORY: LakehouseTableContract = Lakehous
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // 사건이다. 판이 아니다. 적재는 표가 갖지 않은 사건의 행만 붙이므로(루트 ADR-0318 §8) 한 시도의 가장 새
+    // 사건이다. 판이 아니다. 적재는 표가 갖지 않은 사건의 행만 붙이므로 한 시도의 가장 새
     // 파일이 붙인 행은 그 달에 새로 생긴 몇 건뿐이다: "시도마다 가장 새 판"으로 읽으면 그 몇 건만 남는다
     // (2026-11-15 적재 뒤 7개 시도, 짝 맞추기 창의 연결 3,702 건 중 1,669 건이 가려졌다). 모든 행이 현재다.
     row_versions: LakehouseRowVersions::Events {

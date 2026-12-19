@@ -1,5 +1,5 @@
 //! The lakehouse bucket's settings, declared as clap arguments the environment gives
-//! (`foundation_shared_kernel::settings`, root ADR-0410 R1).
+//! (`foundation_shared_kernel::settings`).
 //!
 //! A command flattens the parts it uses ([`LakehouseBucket`] once, and the key pair it reads or writes with),
 //! so what it says it needs (`describe-requirements`) is what clap refuses it without. A caller its command
@@ -22,7 +22,7 @@ const WRITER_SECRET: &str =
 const READER_KEY: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID;
 const READER_SECRET: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SECRET_ACCESS_KEY;
-// With R2's temporary credentials, the key pair's session token (root ADR-0616 A2).
+// With R2's temporary credentials, the key pair's session token.
 const WRITER_SESSION: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SESSION_TOKEN;
 const READER_SESSION: &str =
@@ -33,7 +33,7 @@ const WRITER_PROCESS: &str =
 const READER_PROCESS: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_READER_CREDENTIAL_PROCESS;
 
-/// The part of a bucket a client names (root ADR-0177): the runtime environment and the staging
+/// The part of a bucket a client names: the runtime environment and the staging
 /// multipart threshold.
 #[derive(clap::Args, Clone, Debug, Default, Eq, PartialEq)]
 pub struct KeyNamespaceSettings {
@@ -100,7 +100,7 @@ pub struct LakehouseWriterKeys {
     credential_process: Option<String>,
 }
 
-/// The read-only key pair (root ADR-0152).
+/// The read-only key pair.
 #[derive(clap::Args, Clone)]
 pub struct LakehouseReaderKeys {
     #[arg(id = "reader_access_key_id", long = "lakehouse-reader-access-key-id", env = READER_KEY, value_parser = non_blank, hide_env_values = true)]

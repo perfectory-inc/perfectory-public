@@ -1,4 +1,4 @@
-//! Bronze objects of JSON lines (`format: json_lines`, root ADR-0654): an entry's one SQL reads the
+//! Bronze objects of JSON lines (`format: json_lines`): an entry's one SQL reads the
 //! object's lines and makes a relation per table it loads, and each relation is compared with its
 //! table as the table's contract says.
 //!
@@ -7,7 +7,7 @@
 //! reads [`LINES`] with the shared value readers (`python_values.sql`) and makes every relation of
 //! `relations`; [`changed`] then keeps, per relation, the rows its table appends. The caller adds
 //! them to each table's pass, commits the other tables, then the read record, once per pass
-//! (`silver_load_pass`, root ADR-0631).
+//! (`silver_load_pass`).
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
@@ -108,7 +108,7 @@ fn unquoted(text: &str) -> anyhow::Result<&str> {
 /// Reads the object `planned` into [`LINES`] and runs the entry's SQL over it.
 ///
 /// The SQL makes every relation of [`FileEntry::relations`]; the object's `source_snapshot_id`, its ledger row's
-/// `collected_at` (root ADR-0626 rule 5).
+/// `collected_at`.
 ///
 /// # Errors
 /// The plan carries no `collected_at`, the object is neither gzip nor UTF-8 text, or `DuckDB` refuses
@@ -157,7 +157,7 @@ pub struct RelationRows {
 ///
 /// Content is every column but the load's; it differs from the key's current row in `compared_with`, the pass's rows of the table
 /// (the head and what the objects before added, `silver_load_pass::PassRows::current`). An object
-/// holds only what it read, so a key it lacks is not removed (root ADR-0311).
+/// holds only what it read, so a key it lacks is not removed.
 ///
 /// # Errors
 /// The table keeps no versions per key, its key is not among its compared columns, `relation` is

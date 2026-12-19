@@ -7,7 +7,7 @@
       "id": "data_go_kr_file_data_collect",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "The collection of every file of data-go-kr-file-data.contract.json that names no own_job (root ADR-0401; the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of data_go_kr_file_data's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as data_go_kr_file_data, started by this job's Bronze.",
+      "description": "The collection of every file of data-go-kr-file-data.contract.json that names no own_job (the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of data_go_kr_file_data's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only; the load follows as data_go_kr_file_data, started by this job's Bronze.",
       "pipeline_graph_edges": [
         "data-go-kr-file-collection-to-source-data-go-kr-file-data"
       ],
@@ -20,7 +20,7 @@
       "id": "data_go_kr_file_data",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The Silver load of every file of data-go-kr-file-data.contract.json that names no own_job (the AWS lane's run-data-go-kr-file-data-silver), started by data_go_kr_file_data_collect's Bronze (W109g split the cycle; the collection and its AWS overlap lane are that job). The other public bulk files of the data.go.kr file data (root ADR-0401; the AWS lanes data_go_kr_file_data_collect and data_go_kr_file_data). Collect: for every file of data-go-kr-file-data.contract.json but the registered factory (its own job collects it), ask the portal once which file is current and, only when it is new, land it in Bronze under its own source (datagokr__<dataset_slug>); each file commits on its own. Load: plan-silver-load-objects names, per table, the Bronze files no commit of its table records, and the publisher's load-data-go-kr-file-data-silver (DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark) loads each into silver.<dataset_slug>: the header and encoding checked against the contract, one row per line keyed by the provider key or the row's SHA-256 with every raw column kept, linked by the contract's place_link (address_pnu, the place-identity resolver, 법정동 names, or the 행정동 code), and only new or changed keys and removal markers appended. The load runs every day: when silver.legal_dong_code_change moved since a table's last linking, only the rows under the changed codes (and the unlinked ones) are linked again (ADR-0329 §3). Measured 2026-11-04: all eight files new is about 365 MB (the 349 MB 상가(상권) zip in 59 s); staging the 2,753,778 상가 rows took 62 s and building their keys and raw columns 77 s on a 4-core laptop, so a first run of all eight fits well inside the limit. The three 표준데이터 (school location, university, subway station) come through the dataset page's own keyless download (root ADR-0453): the current table and its column list, then every page of a pass, landed only when its rows changed; the OpenAPI is only a cross-check when a registered key is set. Their per-run cap is max_pages in the contract (3, 1 and 1 pages of 10,000): measured 2026-11-09, a pass of all three is 12,004, 1,995 and 898 rows in 4 pages plus 3 column lists, about 9.1 MB of JSON (1 MB gzipped) and under 2 s of answers, about 35 s with the 5 s spacing, so the limit holds. Three files a broker shows a buyer joined on 2026-11-11 (the W68 data landscape): 표준지공시지가 (139.5 MB CSV, 600,000 rows), 승강기 설치 현황 (33 MB zip, 893,715 rows) and 전국지식산업센터현황 (0.1 MB, 1,549 rows), so a run that finds every file new lands about 538 MB; the 표준지 file is yearly and the other two irregular, so a usual run lands none of them. A failed collection still lets the load run for the files that landed; the run fails at the end.",
+      "description": "The Silver load of every file of data-go-kr-file-data.contract.json that names no own_job (the AWS lane's run-data-go-kr-file-data-silver), started by data_go_kr_file_data_collect's Bronze (W109g split the cycle; the collection and its AWS overlap lane are that job). The other public bulk files of the data.go.kr file data (the AWS lanes data_go_kr_file_data_collect and data_go_kr_file_data). Collect: for every file of data-go-kr-file-data.contract.json but the registered factory (its own job collects it), ask the portal once which file is current and, only when it is new, land it in Bronze under its own source (datagokr__<dataset_slug>); each file commits on its own. Load: plan-silver-load-objects names, per table, the Bronze files no commit of its table records, and the publisher's load-data-go-kr-file-data-silver (DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark) loads each into silver.<dataset_slug>: the header and encoding checked against the contract, one row per line keyed by the provider key or the row's SHA-256 with every raw column kept, linked by the contract's place_link (address_pnu, the place-identity resolver, 법정동 names, or the 행정동 code), and only new or changed keys and removal markers appended. The load runs every day: when silver.legal_dong_code_change moved since a table's last linking, only the rows under the changed codes (and the unlinked ones) are linked again. Measured 2026-11-04: all eight files new is about 365 MB (the 349 MB 상가(상권) zip in 59 s); staging the 2,753,778 상가 rows took 62 s and building their keys and raw columns 77 s on a 4-core laptop, so a first run of all eight fits well inside the limit. The three 표준데이터 (school location, university, subway station) come through the dataset page's own keyless download: the current table and its column list, then every page of a pass, landed only when its rows changed; the OpenAPI is only a cross-check when a registered key is set. Their per-run cap is max_pages in the contract (3, 1 and 1 pages of 10,000): measured 2026-11-09, a pass of all three is 12,004, 1,995 and 898 rows in 4 pages plus 3 column lists, about 9.1 MB of JSON (1 MB gzipped) and under 2 s of answers, about 35 s with the 5 s spacing, so the limit holds. Three files a broker shows a buyer joined on 2026-11-11 (the W68 data landscape): 표준지공시지가 (139.5 MB CSV, 600,000 rows), 승강기 설치 현황 (33 MB zip, 893,715 rows) and 전국지식산업센터현황 (0.1 MB, 1,549 rows), so a run that finds every file new lands about 538 MB; the 표준지 file is yearly and the other two irregular, so a usual run lands none of them. A failed collection still lets the load run for the files that landed; the run fails at the end.",
       "pipeline_graph_edges": [
         "source-data-go-kr-file-data-to-silver-highway-access-point",
         "source-data-go-kr-file-data-to-silver-administrative-dong-household",
@@ -98,7 +98,7 @@
       "id": "data-go-kr-file-collection",
       "type": "serving_surface",
       "title": "data.go.kr 파일 매일 확인",
-      "description": "계약의 파일마다 하루 한 번 확인한다(루트 ADR-0401 §1). 포털 파일은 메타데이터를 묻고 파일 id(atchFileId)가 새로울 때만 받고, 표준데이터는 데이터셋 페이지의 키 없는 내려받기로 쪽을 전부 읽어(루트 ADR-0453) 행이 지난 판과 다를 때만 그 원천의 Bronze(datagokr__<dataset_slug>)에 남긴다. 파일마다 따로 커밋한다. 등록공장은 작업 registered_factory 가, 나머지 11개는 작업 data_go_kr_file_data 가 받는다.",
+      "description": "계약의 파일마다 하루 한 번 확인한다. 포털 파일은 메타데이터를 묻고 파일 id(atchFileId)가 새로울 때만 받고, 표준데이터는 데이터셋 페이지의 키 없는 내려받기로 쪽을 전부 읽어 행이 지난 판과 다를 때만 그 원천의 Bronze(datagokr__<dataset_slug>)에 남긴다. 파일마다 따로 커밋한다. 등록공장은 작업 registered_factory 가, 나머지 11개는 작업 data_go_kr_file_data 가 받는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -110,7 +110,7 @@
       "id": "silver-administrative-dong-to-legal-dong",
       "type": "silver_table",
       "title": "법정동 연계정보",
-      "description": "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 읽는 소비자가 아직 없어 contract_only 다.",
+      "description": "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -123,7 +123,7 @@
       "id": "silver-airport",
       "type": "silver_table",
       "title": "공항",
-      "description": "한국공항공사 공항 위치정보. 행정구역 주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 필지 by-PNU 종류 parcel-nearby 가 읽는다(루트 ADR-0465).",
+      "description": "한국공항공사 공항 위치정보. 행정구역 주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 필지 by-PNU 종류 parcel-nearby 가 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -136,7 +136,7 @@
       "id": "silver-commercial-district",
       "type": "silver_table",
       "title": "상가(상권)",
-      "description": "소상공인시장진흥공단 상가(상권)정보, 상가업소번호마다 한 행. 제공자의 19자리 지번코드를 복사하지 않고 place-identity 해석기로 현재 PNU 를 정한다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 필지 by-PNU 종류 parcel-nearby 가 읽는다(루트 ADR-0465).",
+      "description": "소상공인시장진흥공단 상가(상권)정보, 상가업소번호마다 한 행. 제공자의 19자리 지번코드를 복사하지 않고 place-identity 해석기로 현재 PNU 를 정한다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 필지 by-PNU 종류 parcel-nearby 가 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -149,7 +149,7 @@
       "id": "silver-administrative-dong-population",
       "type": "silver_table",
       "title": "행정동 성별 연령별 인구",
-      "description": "행정안전부 행정동 성별 연령별 주민등록 인구수(230칸), (행정기관코드, 기준연월)마다 한 행. 법정동은 연계정보 표로 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 읽는 소비자가 아직 없어 contract_only 다.",
+      "description": "행정안전부 행정동 성별 연령별 주민등록 인구수(230칸), (행정기관코드, 기준연월)마다 한 행. 법정동은 연계정보 표로 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -162,7 +162,7 @@
       "id": "silver-highway-access-point",
       "type": "silver_table",
       "title": "고속도로 출입시설",
-      "description": "한국도로공사 출입시설 준공년도. 도·시군구·읍면동 이름을 현재 법정동 코드표로 법정동 코드까지만 잇는다(지번이 없어 PNU 없음). 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 필지 by-PNU 종류 parcel-nearby 가 읽는다(루트 ADR-0465).",
+      "description": "한국도로공사 출입시설 준공년도. 도·시군구·읍면동 이름을 현재 법정동 코드표로 법정동 코드까지만 잇는다(지번이 없어 PNU 없음). 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 필지 by-PNU 종류 parcel-nearby 가 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -175,7 +175,7 @@
       "id": "silver-administrative-dong-household",
       "type": "silver_table",
       "title": "행정동 세대원수별 세대수",
-      "description": "행정안전부 행정동 세대원수별 주민등록 세대수, (행정기관코드, 기준연월)마다 한 행. 행정동 코드를 그대로 두고, 법정동은 읽을 때 법정동 연계정보 표의 현재 행으로 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 읽는 소비자가 아직 없어 contract_only 다.",
+      "description": "행정안전부 행정동 세대원수별 주민등록 세대수, (행정기관코드, 기준연월)마다 한 행. 행정동 코드를 그대로 두고, 법정동은 읽을 때 법정동 연계정보 표의 현재 행으로 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -188,7 +188,7 @@
       "id": "silver-port",
       "type": "silver_table",
       "title": "항만",
-      "description": "해양수산부 항만정보. 항만위치를 address_pnu 로 읽되, 시도·시군구만 적혀 있어 PNU 를 정하지 않고 이유를 남긴다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 읽는 소비자가 아직 없어 contract_only 다.",
+      "description": "해양수산부 항만정보. 항만위치를 address_pnu 로 읽되, 시도·시군구만 적혀 있어 PNU 를 정하지 않고 이유를 남긴다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -201,7 +201,7 @@
       "id": "silver-railway-station",
       "type": "silver_table",
       "title": "철도역",
-      "description": "국가철도공단 철도역 정보. 주소를 address_pnu(지번 → 도로명)로 PNU 에 잇는다. 관련노선 칸이 카탈로그의 역↔노선 endpoint 다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 필지 by-PNU 종류 parcel-nearby 가 읽는다(루트 ADR-0465).",
+      "description": "국가철도공단 철도역 정보. 주소를 address_pnu(지번 → 도로명)로 PNU 에 잇는다. 관련노선 칸이 카탈로그의 역↔노선 endpoint 다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 필지 by-PNU 종류 parcel-nearby 가 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -214,7 +214,7 @@
       "id": "silver-school-location",
       "type": "silver_table",
       "title": "초중등학교 위치",
-      "description": "한국교육시설안전원 전국초중등학교위치 표준데이터(15021148). 학교ID 가 행 키다. 소재지지번주소를 먼저, 그다음 소재지도로명주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 필지 by-PNU 종류 parcel-nearby 가 읽는다(루트 ADR-0465).",
+      "description": "한국교육시설안전원 전국초중등학교위치 표준데이터(15021148). 학교ID 가 행 키다. 소재지지번주소를 먼저, 그다음 소재지도로명주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다. 필지 by-PNU 종류 parcel-nearby 가 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -227,7 +227,7 @@
       "id": "silver-subway-station",
       "type": "silver_table",
       "title": "도시철도역",
-      "description": "국가철도공단 전국도시철도역사정보 표준데이터(15013205). 제공자 키가 없어 행의 SHA-256 이 행 키다. 역사도로명주소를 address_pnu 로 PNU 에 잇는다(지하 건물번호는 읽지 않아 못 찾은 이유를 남긴다). 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 필지 by-PNU 종류 parcel-nearby 가 읽는다(루트 ADR-0465).",
+      "description": "국가철도공단 전국도시철도역사정보 표준데이터(15013205). 제공자 키가 없어 행의 SHA-256 이 행 키다. 역사도로명주소를 address_pnu 로 PNU 에 잇는다(지하 건물번호는 읽지 않아 못 찾은 이유를 남긴다). 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다. 필지 by-PNU 종류 parcel-nearby 가 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -240,7 +240,7 @@
       "id": "silver-university",
       "type": "silver_table",
       "title": "대학·전문대학",
-      "description": "전국대학및전문대학정보 표준데이터(15107736). (학교명, 본분교구분명)이 행 키다. 지번 주소를 먼저, 그다음 도로명 주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 필지 by-PNU 종류 parcel-nearby 가 읽는다(루트 ADR-0465).",
+      "description": "전국대학및전문대학정보 표준데이터(15107736). (학교명, 본분교구분명)이 행 키다. 지번 주소를 먼저, 그다음 도로명 주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다. 필지 by-PNU 종류 parcel-nearby 가 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -253,7 +253,7 @@
       "id": "silver-standard-land-price",
       "type": "silver_table",
       "title": "표준지공시지가",
-      "description": "국토교통부 표준지공시지가(15004246), 가격기준일(1월 1일)마다 한 판, 표준지(PNU)마다 한 행. 제공자의 19자리 토지대장번호(PNU)를 복사하지 않고 place-identity 해석기로 현재 PNU 를 정한다(19자리가 아닌 사업지구 블록 번호는 못 찾은 채 남긴다). 다음 해 가격은 같은 키의 새 행이다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
+      "description": "국토교통부 표준지공시지가(15004246), 가격기준일(1월 1일)마다 한 판, 표준지(PNU)마다 한 행. 제공자의 19자리 토지대장번호(PNU)를 복사하지 않고 place-identity 해석기로 현재 PNU 를 정한다(19자리가 아닌 사업지구 블록 번호는 못 찾은 채 남긴다). 다음 해 가격은 같은 키의 새 행이다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -266,7 +266,7 @@
       "id": "silver-elevator-installation",
       "type": "silver_table",
       "title": "승강기 설치 현황",
-      "description": "한국승강기안전공단 승강기 설치 현황(15112638), (승강기고유번호, 검사결과이력조회코드)마다 한 행. 승강기종류(화물용·자동차용 등)·적재하중·운행층수가 건물의 하역 제원이다. 건물주소(도로명)를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
+      "description": "한국승강기안전공단 승강기 설치 현황(15112638), (승강기고유번호, 검사결과이력조회코드)마다 한 행. 승강기종류(화물용·자동차용 등)·적재하중·운행층수가 건물의 하역 제원이다. 건물주소(도로명)를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -279,7 +279,7 @@
       "id": "silver-knowledge-industry-center",
       "type": "silver_table",
       "title": "지식산업센터",
-      "description": "한국산업단지공단 전국지식산업센터현황(15117154). 제공자 키가 없어 행의 SHA-256 이 행 키다. 공장대표주소 지번을 먼저, 못 찾으면 도로명을 address_pnu 로 PNU 에 잇는다. 용지·건축·제조면적과 분양형태가 구분 공장 매물 비교의 바탕이다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다(루트 ADR-0401 §3). 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
+      "description": "한국산업단지공단 전국지식산업센터현황(15117154). 제공자 키가 없어 행의 SHA-256 이 행 키다. 공장대표주소 지번을 먼저, 못 찾으면 도로명을 address_pnu 로 PNU 에 잇는다. 용지·건축·제조면적과 분양형태가 구분 공장 매물 비교의 바탕이다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -313,7 +313,7 @@
       "source_slugs": [
         "datagokr__adm_dong_code_linkage"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -329,7 +329,7 @@
       "source_slugs": [
         "datagokr__airport"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -345,7 +345,7 @@
       "source_slugs": [
         "datagokr__commercial_district"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -360,7 +360,7 @@
       "source_slugs": [
         "datagokr__dong_population"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -375,7 +375,7 @@
       "source_slugs": [
         "datagokr__highway_access_point"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -390,7 +390,7 @@
       "source_slugs": [
         "datagokr__household_count"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -406,7 +406,7 @@
       "source_slugs": [
         "datagokr__port"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -422,7 +422,7 @@
       "source_slugs": [
         "datagokr__railway_station"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -438,7 +438,7 @@
       "source_slugs": [
         "datagokr__school_location"
       ],
-      "description": "표준데이터 내려받기의 새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "표준데이터 내려받기의 새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -454,7 +454,7 @@
       "source_slugs": [
         "datagokr__subway_station"
       ],
-      "description": "표준데이터 내려받기의 새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "표준데이터 내려받기의 새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -470,7 +470,7 @@
       "source_slugs": [
         "datagokr__university"
       ],
-      "description": "표준데이터 내려받기의 새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "표준데이터 내려받기의 새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -486,7 +486,7 @@
       "source_slugs": [
         "datagokr__standard_land_price"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -502,7 +502,7 @@
       "source_slugs": [
         "datagokr__elevator_installation"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "source-data-go-kr-file-data",
@@ -518,7 +518,7 @@
       "source_slugs": [
         "datagokr__knowledge_industry_center"
       ],
-      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다(루트 ADR-0401 §3–4)."
+      "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행만 다시 잇는다."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -528,7 +528,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -548,7 +548,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -568,7 +568,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -588,7 +588,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -608,7 +608,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -628,7 +628,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -648,7 +648,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -668,7 +668,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -688,7 +688,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -708,7 +708,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -728,7 +728,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -738,7 +738,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -748,7 +748,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -758,7 +758,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -768,7 +768,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -778,7 +778,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -788,7 +788,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -798,7 +798,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -808,7 +808,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code",
@@ -818,7 +818,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -828,7 +828,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -838,7 +838,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -848,7 +848,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -858,7 +858,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -868,7 +868,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -878,7 +878,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -888,7 +888,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -898,7 +898,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -908,7 +908,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -918,7 +918,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -928,7 +928,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -938,7 +938,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -948,7 +948,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -958,7 +958,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -968,7 +968,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -978,7 +978,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -988,7 +988,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -998,7 +998,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -1008,7 +1008,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-building-register-title",
@@ -1018,7 +1018,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
-      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     }
   ]
 }

@@ -1,22 +1,22 @@
-"""The AWS code location (root ADR-0616 A1-A3; ADR-0623): Dagster on ECS, and the collectors that have moved in.
+"""The AWS code location: Dagster on ECS, and the collectors that have moved in.
 
 Every collector here is made by one factory from its lane in the contract (collect.lanes), which the location's one
 Component (components.ContractLanes, definitions.py its entry) calls; collect_lane.py runs it:
 
 - it starts by its condition, never by a plain schedule: the tick of the beat its source contract declares, kept
-  until it is handled, and only when no run of it is in progress (ADR-0623 §1); a load (`started_by: inputs`, a
+  until it is handled, and only when no run of it is in progress; a load (`started_by: inputs`, a
   Silver or Gold lane) starts when a lane here that produces its inputs changes its data version (eager() with
   data_version_changed() for its inputs' update, §1-2 and its 2026-12-02 addendum), its assets are the tables it
-  writes (`iceberg/<namespace>/<table>`, root ADR-0626 §1), and a collector that has not run yet does not hold it
+  writes (`iceberg/<namespace>/<table>`), and a collector that has not run yet does not hold it
   back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
 - its own automation sensor carries its run's tags: the lane's role and size class, and the kind and lane tags
-  (ADR-0616 §2-9; labels, the run queue limits by neither, root ADR-0630 §4); it is evaluated every
+  (labels, the run queue limits by neither); it is evaluated every
   `dagster.automation.minimum_interval_seconds` of the contract, not Dagster's 30 s: a tick costs the same for every
-  lane, so its count is what grows with lanes (root ADR-0630 §2);
-- one run of a lane at a time, whatever starts it (root ADR-0630 §3): the lane's asset op is in the Dagster pool
+  lane, so its count is what grows with lanes;
+- one run of a lane at a time, whatever starts it: the lane's asset op is in the Dagster pool
   named for the lane, or for the login it signs in with (one run of the login's lanes at a time), and the instance gives every pool one slot (dagster.yaml `concurrency.pools`), so a second
   run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI;
-- a person starts a lane by its job, `<lane>_job`, which carries the same run tags (root ADR-0630 §3); a run
+- a person starts a lane by its job, `<lane>_job`, which carries the same run tags; a run
   started from the asset graph has none, so it has no lane role and fails at its first read (the pool still holds
   it);
 - a run whose command ran materializes the lane's assets, at a data version that changes only when it wrote
@@ -24,20 +24,20 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   under Dagster Pipes every run materializes, so "nothing new" is an unchanged data version); a run that read its
   source to the end also reports the check `collected` passed; a lane that asked nothing because it is not ready
   (vendor inert, a source key not placed, no state to start from, or its command said so) reports `ready` failed
-  and names what it waits for (ADR-0623 §4);
+  and names what it waits for;
 - the command runs under a Dagster Pipes session (W119c; Dagster's open_pipes_session, launched as its
   PipesSubprocessClient launches): it reports those checks and its materializations itself, with its run summary as
   their metadata (foundation_publisher_core::pipes); the step adds the run's own facts (the state read and written,
   the seconds) and the data version, and reports what the command did not; what a command that failed reported
-  stands beside the step's own verdict (root ADR-0647, addendum 2026-12-09 on stage 5); a stopped run forwards the
+  stands beside the step's own verdict (addendum 2026-12-09 on stage 5); a stopped run forwards the
   stop to the command, so the step still saves the lane's state (contract dagster.pipes);
-- a load's tables carry the checks of the acceptance gates the gate list names them for (root ADR-0647, its
+- a load's tables carry the checks of the acceptance gates the gate list names them for (its
   addendum on stage 5), blocking when the gate's severity is an error: the command reports each verdict where it
   judges it, so a refused gate is a failed check of the table and its run fails;
-- a collector of a source that drops what ended is held to its reads (root ADR-0614): the same `source_read/<job>`
+- a collector of a source that drops what ended is held to its reads: the same `source_read/<job>`
   asset and bound as on the host (source_read_checks), here with a FreshnessPolicy the daemon evaluates, so no
   schedule starts a task to check it; alerts.py reports a FAIL;
-- a load's tables are held to their data contracts (root ADR-0609 §2): one blocking check per rule of each table's
+- a load's tables are held to their data contracts: one blocking check per rule of each table's
   contract (contract_rules.py), run in the load's own run after it materializes (a run that wrote nothing, its
   tables at their previous data version, skips them), so a failure fails the run and alerts.py's run failure alarm
   reports it (W109f);
@@ -47,14 +47,14 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   root ADR-0662 §5);
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
   files as the dynamic partitions of `collect/<job>/files`; on_missing() starts a run of each new one, which records
-  each file as its partition with its Bronze object, and Dagster's run retries run a failed one again (root ADR-0623,
-  2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
-- a lane whose files have a `task` (the V-World sweep's RAON archives, root ADR-0170 2026-12-03 W123h note) has its
+  each file as its partition with its Bronze object, and Dagster's run retries run a failed one again
+  (2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
+- a lane whose files have a `task` (the V-World sweep's RAON archives) has its
   plan add those files (`task_files`) as partitions with the task's key prefix, and its files step runs them in that
   ECS task, started through Pipes (task_lane.py): the one step off Graviton the contract names. An attended plan run's
   tag task_lane.MAX_TASK_FILES_TAG limits the files that plan gives the task;
 - a lane whose `files` state `unfetched_within_hours` (the V-World sweep) is held to what Bronze lacks of what it
-  lists (root ADR-0514 §3, the host's "listed but not in Bronze" page, gone with the host's sweep in #1949): its plan
+  lists (the host's "listed but not in Bronze" page, gone with the host's sweep in #1949): its plan
   reports per source the files Bronze lacks, whatever its limits, with the oldest provider date among them, and the
   plan's blocking check `unfetched` fails when one is older than the bound (`unfetched_result`), so its run fails
   and alerts.py's run failure alarm reports it, as a load's contract check does.
@@ -209,15 +209,15 @@ def cut_off(key):
             & ~AutomationCondition.in_progress()).with_label("cut_off")
 
 
-# What starts a load: an input whose data version changed, not any materialization of it (ADR-0623 §1-2, 2026-12-02
-# addendum). Every lane run materializes (ADR-0616 §6 addendum), and eager()'s newly_updated() counts a materialization
-# at the same data version as an update (ADR-0616 open question 11); data_version_changed() does not (dagster 1.13.27,
+# What starts a load: an input whose data version changed, not any materialization of it (2026-12-02
+# addendum). Every lane run materializes, and eager()'s newly_updated() counts a materialization
+# at the same data version as an update; data_version_changed() does not (dagster 1.13.27,
 # probed: the same version twice starts nothing, a new one starts the load once).
 INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_version_changed()).with_label(
     "any_deps_changed")
 
 
-# What else starts a load: its own logic changed (coordinator 2026-12-03, root ADR-0635). A lane's code version is the
+# What else starts a load: its own logic changed. A lane's code version is the
 # digest of the release files it runs (collect_lane.code_version: platform_files and their imports), so a release that
 # changes only the pairing rules re-pairs, as the host did when the rules' digest changed, and no other release does.
 # A table the reconciler made again, empty, by a declared rebuild is such a change of its asset
@@ -245,7 +245,7 @@ def waiting(key):
 
 
 def start_condition(lane, key=None, table=None):
-    """Every lane's one condition: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that
+    """Every lane's one condition: eager() without its wait for missing inputs, since a collector that
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
     A load's trigger is its inputs' data version change, or, while it waits for the catalog, the waiting cron's tick
     (waiting; `key` is the lane's asset that holds its ready check: the lane's assets run together, so starting it
@@ -435,7 +435,7 @@ def table_owners(key):
 
 
 def step_retry_policy(platform):
-    """The one retry of every lane's step (contract collect.step_retry, root ADR-0623 2026-12-09 addendum): a failed
+    """The one retry of every lane's step (contract collect.step_retry): a failed
     step runs again in the same run after waits growing exponentially with jitter. A step that would only meet the
     same stop raises a Failure that allows no retry; Dagster's run retries take only a run whose worker died."""
     retry = collect_lane.step_retry(platform)
@@ -446,7 +446,7 @@ def step_retry_policy(platform):
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
     started by its inputs that writes no table of the catalog (a by-PNU bake and the profile export, which read it and
-    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its four (tile_lane.py, root ADR-0618 §2); a lane cut into slices, one key
+    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its four (tile_lane.py); a lane cut into slices, one key
     a slice (collect_lane.slices)."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
@@ -467,8 +467,8 @@ def slice_key(lane, cut):
 
 def slice_deps(lane, deps, reads):
     """Each asset's own deps: a slice depends on the lane's shared inputs and its own table, not the other slices'
-    tables, so a change of one source asks for its slice alone and a change of a shared input (the bridge) for all
-    (coordinator 2026-12-10, root ADR-0646). The same deps for every asset of a lane cut into none."""
+    tables, so a change of one source asks for its slice alone and a change of a shared input (the bridge) for all.
+    The same deps for every asset of a lane cut into none."""
     cuts = {slice_key(lane, cut): table_key(cut["input"]) for cut in collect_lane.slices(lane)}
     unread = sorted(".".join(table.path[1:]) for table in cuts.values() if table not in reads)
     if unread:
@@ -478,11 +478,11 @@ def slice_deps(lane, deps, reads):
 
 
 def gate_specs(keys):
-    """The acceptance gates' checks of a lane's tables (root ADR-0647, addendum 2026-12-09 on stage 5): each gate the
+    """The acceptance gates' checks of a lane's tables (addendum 2026-12-09 on stage 5): each gate the
     gate list names one of `keys`' tables for, on that table, blocking when the gate's severity is an error, with the
     gate's numbers and their reasons as metadata. The command reports each verdict where it judges the gate
     (foundation_publisher_core::pipes::gate_verdict); none is written here. A gate no command judges is no lane's
-    check (`commanded`): no run of a lane could give it a verdict (root ADR-0647, addendum 2026-12-11)."""
+    check (`commanded`): no run of a lane could give it a verdict."""
     return [AssetCheckSpec(gate, asset=key, blocking=acceptance_gates.blocking(gate),
                            description=acceptance_gates.gate(gate)["description"],
                            metadata=acceptance_gates.check_metadata(gate))
@@ -507,7 +507,7 @@ def commanded(gate):
 
 
 def data_version(instance, key, wrote, run_id, partition=None):
-    """The data version a run whose command ran gives asset `key` (ADR-0616 §6, 2026-12-02 addendum): the run's id when
+    """The data version a run whose command ran gives asset `key`: the run's id when
     it wrote something new or the asset has none yet; otherwise the asset's previous one (of its partition `partition`,
     sido_partitions), so nothing downstream starts."""
     if not wrote:
@@ -521,8 +521,8 @@ def data_version(instance, key, wrote, run_id, partition=None):
 # alone never starts a national run; it waits for a cost estimate and approval): its reason, a tag of the run a person
 # starts. Without it such a run is held (held); with a 시도 in the run's config it lets one 시도 run (no national table).
 APPROVED_TAG = collect_lane.APPROVED_TAG
-# The same approval lets a run build a current table never built whose history is over the first-fill ceiling (root
-# ADR-0656 §7-8; a smaller one is built by its writer's next run). The committer reads it (FIRST_BUILD_ENV).
+# The same approval lets a run build a current table never built whose history is over the first-fill ceiling (a
+# smaller one is built by its writer's next run). The committer reads it (FIRST_BUILD_ENV).
 FIRST_BUILD_ENV = collect_lane.env_name("CURRENT_TABLE_FIRST_BUILD")
 
 
@@ -585,8 +585,8 @@ def run_under_pipes(context, argv, env, extras, termination_timeout):
     output forwarded, and a stopped run's interruption forwarded as SIGINT and waited for at most
     `termination_timeout` seconds. The session is Dagster's own open_pipes_session, documented for a launch of one's
     own: the client raises on a non-zero exit inside its session and never hands the session back, so what a command
-    reported before it failed (a refused acceptance gate's check) was lost; the session keeps it (root ADR-0647,
-    addendum 2026-12-09 on stage 5)."""
+    reported before it failed (a refused acceptance gate's check) was lost; the session keeps it
+    (addendum 2026-12-09 on stage 5)."""
     with open_pipes_session(context=context, context_injector=PipesTempFileContextInjector(),
                             message_reader=PipesTempFileMessageReader(), extras=extras) as session:
         process = subprocess.Popen(argv, env={**os.environ, **env, **session.get_bootstrap_env_vars()})
@@ -639,7 +639,7 @@ def step_results(report, defaults, facts, version=None, decided=False):
     A materialization is at `version(key)` (data_version); without `version` the run materializes nothing (it failed,
     or it asked nothing before its command), and what the command reported of it is dropped. With `decided` (a run that
     failed) the step's own verdict on each of `defaults` stands over what the command reported of it, and what else the
-    command reported stands beside it: a refused acceptance gate's check (root ADR-0647, addendum on stage 5)."""
+    command reported stands beside it: a refused acceptance gate's check (addendum on stage 5)."""
     invocation = None if report is None else report.record
 
     def with_facts(result):
@@ -801,7 +801,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                         for each in keys],
                  check_specs=[AssetCheckSpec(READY, asset=key, description=(
                                   "The lane had what it needs: the vendor's token, its source keys, its catalog "
-                                  "client, a state to start from (ADR-0623 §4).")),
+                                  "client, a state to start from.")),
                               AssetCheckSpec(done, asset=key, description=(
                                   "The run loaded what its inputs owed (changed or unchanged)." if load else
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
@@ -867,7 +867,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 result = task_lane.run(context, job_id, lane, platform, extra)
             else:
                 # A lane that reads a snapshot restored for this run alone gets its address; the restored copy is
-                # deleted when the run ends, however it ends (restored_database.py, root ADR-0664 §7).
+                # deleted when the run ends, however it ends (restored_database.py).
                 rds = boto3.client("rds", region_name=platform["region"]) if restored_database.spec(lane) else None
                 with restored_database.lease(rds, platform, job_id, run_id, lane, context.log.info) as source:
                     if source is not None:
@@ -990,12 +990,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             if each.path[0] != "iceberg":
                 return data_version(context.instance, each, wrote, run_id, partition)
             # A table is at the newest snapshot that changed its rows; one the run did not commit keeps its version,
-            # whatever else the run wrote (root ADR-0663 §2).
+            # whatever else the run wrote.
             return DataVersion(heads[each]) if each in heads else data_version(context.instance, each, False, run_id, partition)
 
         finished = finished_keys(keys, context.selected_asset_keys, result["report"])
         if word == HELD:
-            # An input's current table is not built yet (root ADR-0656 §8): shown as a hold, judged nothing and raising
+            # An input's current table is not built yet: shown as a hold, judged nothing and raising
             # no alarm, until the owner's approved national run builds it; it settles nothing (alerts.settled).
             text = (result["report"].summary or {}).get(collect_lane.CURRENT_TABLE_UNBUILT) or "current-table-unbuilt"
             context.log.warning(f"{job_id}: held: {text}")
@@ -1028,9 +1028,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     sensor = None if hand else AutomationConditionSensorDefinition(
         f"{job_id}_automation", target=keys, run_tags=tags, default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description=f"Starts {job_id} by its condition (ADR-0623 §1) with its run's tags.")
+        description=f"Starts {job_id} by its condition with its run's tags.")
     job = define_asset_job(lane_job_name(job_id), selection=keys, run_tags=tags, partitions_def=parts, description=(
-        f"Starts {job_id} by hand with its run's tags (root ADR-0630 §3). One run of the lane at a time: a second "
+        f"Starts {job_id} by hand with its run's tags. One run of the lane at a time: a second "
         "waits in the queue."))
     return collector, sensor, job
 
@@ -1139,7 +1139,7 @@ def files_version(landed):
 
 def files_definitions(job_id, lane, platform, job_list):
     """The files asset of lane `job_id` (one dynamic partition per provider file), its automation sensor and its job
-    (root ADR-0623, 2026-12-03 W101e note)."""
+   ."""
     key = files_key(job_id)
     # A lane whose plan gives its files' task many files runs them in runs of that many (task_lane.files_per_run, W123o):
     # its sensor emits backfills, whose runs follow this policy and carry the sensor's tags. Without backfills the
@@ -1342,7 +1342,7 @@ def contract_definitions(job_id, lane, platform, declaration):
     if not collect_lane.started_by_inputs(lane):
         return None
     rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
-    # A table with a data contract: a current table (<table>__current, root ADR-0656) has none, its parent's is judged.
+    # A table with a data contract: a current table (<table>__current) has none, its parent's is judged.
     tables = [table for table in declaration["lanes"].get(job_id, {}).get("write", []) if table in rules]
     region = collect_lane.region_rule_here(declaration)
     pairs = [(table, check) for table in tables for check in rules.get(table, [])
@@ -1360,7 +1360,7 @@ def contract_definitions(job_id, lane, platform, declaration):
         import boto3
 
         # A run that left its tables at their previous data version wrote nothing to judge: the checks are skipped, as
-        # they were when such a run did not materialize (ADR-0616 §6, 2026-12-02 addendum). A load gives each table it
+        # they were when such a run did not materialize. A load gives each table it
         # committed that commit's snapshot (changed_in).
         run_id = context.run.run_id
         # Such a run gives no result of them: Dagster records each as skipped (a check op that is no typed event
@@ -1388,7 +1388,7 @@ def contract_definitions(job_id, lane, platform, declaration):
         yield from in_selection((result for _, result in judged), context,
                                 unjudged="the contract step gave no verdict of it")
         # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
-        # none of its blocking checks refused it, `main` left as it is otherwise (root ADR-0124, 2026-12-15 addendum 5).
+        # none of its blocking checks refused it, `main` left as it is otherwise.
         rebuilt = collect_lane.rebuild_branches(job_id, declaration)
         refused = sorted({table for table, result in judged if table in rebuilt and not result.passed
                           and result.severity == AssetCheckSeverity.ERROR})
@@ -1436,7 +1436,7 @@ def definitions():
             schedules.append(tile_schedule)
             continue
         if edition_lane.by_edition(lane):
-            # A lane by edition exports each edition in a partition of its own; its tables commit them (root ADR-0652).
+            # A lane by edition exports each edition in a partition of its own; its tables commit them.
             tables = lane_keys(job_id, lane, declaration)
             edition_assets, edition_sensor, edition_job = edition_lane.definitions(
                 job_id, lane, platform, job_list, lane_inputs(job_id, lane, platform, job_list, declaration)[0],
@@ -1465,11 +1465,11 @@ def definitions():
         sensors.extend(approved_rebuilds.sensors(loads, assets, platform, job_list, declaration))
     if any(restored_database.spec(lane) for lane in lanes.values()):
         sensors.append(restored_database.sweep_sensor(platform))
-    # Root ADR-0282 2026-12-11 addendum: the console's run-now requests start the lane jobs here (operator_requests.py).
+    # The console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs, platform))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=jobs, schedules=schedules)
-    # Root ADR-0632: each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
+    # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
     # it changed, after the assets that materialize it. Read from the lanes' asset keys alone, the three tables of the
     # place-link lane, cut into slices, had no maintenance (W134 2026-12-10, retiring the host's lakehouse_maintenance).
     materialized_by = {}
@@ -1478,12 +1478,12 @@ def definitions():
         for table in declaration["lanes"].get(job_id, {}).get("write", []):
             materialized_by[table] = [table_key(table)] if table_key(table) in keys else keys
     tables = sorted(materialized_by)
-    # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows),
+    # The catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows),
     # and after a load whose job writes a node the pipeline graph says emits outbox events (W130).
     relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
                                 if not collect_lane.started_by_inputs(lane) or collect_lane.emits_events(job_id)],
                                inputs_changed(), platform)
-    # Root ADR-0642: the audit chain's import and witness, defined once the contract's audit.enabled is on.
+    # The audit chain's import and witness, defined once the contract's audit.enabled is on.
     # W135: the stores outside the catalog that a lane observes (observed.py).
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables, materialized_by=materialized_by), relay,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),

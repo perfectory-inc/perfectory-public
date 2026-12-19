@@ -2,7 +2,7 @@
 //!
 //! The district authority ships as the `.dbf` beside a V-World boundary shapefile. Only the code
 //! column is read: the geometry is never opened, because a polygon is not evidence for which
-//! district a complex belongs to (root ADR-0020) — the codes are, and they are plain text in the
+//! district a complex belongs to — the codes are, and they are plain text in the
 //! attribute table.
 //!
 //! That rule is about *membership*, not about geometry as such. Drawing a boundary the provider

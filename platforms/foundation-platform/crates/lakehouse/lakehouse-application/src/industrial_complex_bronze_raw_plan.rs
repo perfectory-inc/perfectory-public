@@ -95,14 +95,14 @@ const COMPLEX_STATUS_LABELS_OBSERVED: &[(&str, &str)] = &[
 /// from the profile source that is an enumeration; the counts are the measurement, not an estimate.
 ///
 /// Like every label table here it lists measured words only; an unseen word stops the export
-/// rather than being guessed at (root ADR-0121).
+/// rather than being guessed at.
 const COMPLEX_LOT_SALES_STATUS_LABELS_OBSERVED: &[(&str, &str)] = &[
     ("분양완료", "completed"), // 992 rows
     ("분양중", "in_progress"), // 294 rows
     ("분양계획", "planned"),   // 156 rows
 ];
 
-/// `make_sttus_nm` labels as the source states them, one code each (root ADR-0121).
+/// `make_sttus_nm` labels as the source states them, one code each.
 ///
 /// The same four measured words as [`COMPLEX_STATUS_LABELS_OBSERVED`], but no two share a code
 /// and each code says what its word says. `준비중` and `보상중` are different stages in the source
@@ -179,7 +179,7 @@ impl IndustrialComplexAddressGranularity {
 ///
 /// Private fields and one validating constructor, so holding a value of this type is evidence that
 /// the code was checked: ten ASCII digits, a district prefix that is not all zeros, and a shape
-/// that agrees with the declared granularity (root ADR-0034).
+/// that agrees with the declared granularity.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct SourcedAdministrativeCode {
     code: String,
@@ -239,11 +239,11 @@ impl SourcedAdministrativeCode {
 /// address text every source publishes but whose district code no source states is representable —
 /// [`Self::try_new_without_administrative_code`] is the only way to build one, and the resulting
 /// row writes `null` for all three code columns. There is no constructor that accepts a blank or
-/// zero code, so "unknown" cannot be spelled as a value (root ADR-0035).
+/// zero code, so "unknown" cannot be spelled as a value.
 ///
 /// [`Self::primary_bjdong_code`] returns `Option` because a sigungu-granularity source has not
 /// named a legal dong. That is the whole point: the only way to put a value in the
-/// `primary_bjdong_code` column is to hold a code that actually names one (root ADR-0034).
+/// `primary_bjdong_code` column is to hold a code that actually names one.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndustrialComplexAddress {
     administrative_code: Option<SourcedAdministrativeCode>,
@@ -506,12 +506,12 @@ pub struct IndustrialComplexBronzeRawRow {
     pub complex_name: String,
     /// `complex_kind` wire value.
     pub complex_kind: String,
-    /// `status` wire value. Deprecated: it merges `준비중` and `보상중` (root ADR-0121).
+    /// `status` wire value. Deprecated: it merges `준비중` and `보상중`.
     pub status: String,
-    /// `development_stage` wire value: one code per site-formation word (root ADR-0121).
+    /// `development_stage` wire value: one code per site-formation word.
     pub development_stage: String,
-    /// `lrstt_ty` as the source wrote it, trimmed: the words a person is shown for `complex_kind`
-    /// (root ADR-0117 §5).
+    /// `lrstt_ty` as the source wrote it, trimmed: the words a person is shown for
+    /// `complex_kind`.
     pub complex_kind_raw: Option<String>,
     /// `make_sttus_nm` as the source wrote it, trimmed. `준비중` and `보상중` share one `status`
     /// code, and only this column still tells them apart.
@@ -811,7 +811,7 @@ fn column_value(row: &IndustrialComplexBronzeRawRow, column: &str) -> Option<Jso
         // `sigungu_code` carry only what a real code derives into. `primary_bjdong_code` is `null`
         // even when a code exists, unless that code actually names a dong. Never `""` and never a
         // zero code: `required: false` on these columns in the `silver.industrial_complex`
-        // contract is what makes the honest answer representable (root ADR-0034, ADR-0035).
+        // contract is what makes the honest answer representable.
         "sido_code" => optional_str_json(row.address.sido_code()),
         "sigungu_code" => optional_str_json(row.address.sigungu_code()),
         "primary_bjdong_code" => optional_str_json(row.address.primary_bjdong_code()),
@@ -1245,7 +1245,7 @@ mod tests {
         assert_eq!(
             codes.len(),
             COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED.len(),
-            "no two source words share a development_stage code (root ADR-0121)"
+            "no two source words share a development_stage code"
         );
     }
 }

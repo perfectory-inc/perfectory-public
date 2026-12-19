@@ -1,4 +1,4 @@
--- The item list rows to append (root ADR-0275, ADR-0311): every staged condition that is new or whose
+-- The item list rows to append: every staged condition that is new or whose
 -- content differs from its current rows, and, when the object holds the whole list, one removal
 -- marker per condition with a current row the pass no longer holds. It was
 -- `silver_release_compare.release_changes` over the placed rows: a key is compared by the multiset

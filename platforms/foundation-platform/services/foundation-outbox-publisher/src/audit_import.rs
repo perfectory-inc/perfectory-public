@@ -1,4 +1,4 @@
-//! Imports the changes made outside Foundation into the audit chain (root ADR-0569 §6).
+//! Imports the changes made outside Foundation into the audit chain.
 //!
 //! Two sources need no credential and are read here:
 //!
@@ -9,7 +9,7 @@
 //! - `host_command`: the journal lines `foundation-operator-start` that root wrote (`_UID=0`; any
 //!   user can `logger -t` that tag, and those lines are left out), after the cursor of the last run.
 //!   Only the command's action, its subject and its declared arguments are kept; its reason stays in
-//!   the journal (the chain cannot forget what it holds, ADR-0569 §5).
+//!   the journal (the chain cannot forget what it holds).
 //!
 //! The rows go through `audit.append` as `foundation_audit_importer`: the job connects with the
 //! host's database credential and takes that role with `SET SESSION AUTHORIZATION`, so the
@@ -21,7 +21,7 @@
 //! The sources that need the GitHub App (`github`, `merge_queue`, `repo_settings`) are marked
 //! `waiting_for_credential` once, so the console says why they are empty.
 //!
-//! On AWS (root ADR-0642) the host's files are not there: the import asset reads CloudTrail and the
+//! On AWS the host's files are not there: the import asset reads CloudTrail and the
 //! GitHub events the audit-events workflow wrote and hands them over as one file
 //! (`FOUNDATION_AUDIT_EVENTS_FILE`, audit_import_file.rs); the importer appends that file instead
 //! of reading the host. It logs in as `foundation_audit_importer` there, so it takes no role.
@@ -51,11 +51,11 @@ const DEFAULT_CONTRACT: &str = "config/audit-events.contract.json";
 const JOURNAL_TAG: &str = "foundation-operator-start";
 /// The importer's own identity in the chain; only `audit.append` makes it mean anything.
 const IMPORTER_ROLE: &str = "foundation_audit_importer";
-/// Rows per transaction: a short transaction holds back only its own rows from a digest (ADR-0584 §2).
+/// Rows per transaction: a short transaction holds back only its own rows from a digest.
 const BATCH: usize = 50;
-/// The name space of the change ids of pull requests made outside the console (ADR-0569 §6).
+/// The name space of the change ids of pull requests made outside the console.
 const CHANGE_NAMESPACE: Uuid = Uuid::from_u128(0x6f1c_7f3a_0569_5a5a_8c1e_5c2e_6a1d_0569);
-/// The sources that wait for the GitHub App (ADR-0569 §8), marked once.
+/// The sources that wait for the GitHub App, marked once.
 const WAITING_SOURCES: [&str; 3] = ["github", "merge_queue", "repo_settings"];
 /// The journal's own actor for the auto-promotion timer (`who=auto-promote`).
 const SYSTEM_WHO: &[&str] = &["auto-promote"];
@@ -504,9 +504,9 @@ pub(crate) fn vocabulary(path: &Path) -> anyhow::Result<Vocabulary> {
 }
 
 /// A connection that writes as the importer, so the database refuses what the importer may not
-/// write (ADR-0569 §3). On the data host the credential is the database owner's and the chain is
+/// write. On the data host the credential is the database owner's and the chain is
 /// written as `foundation_audit_importer` by `SET SESSION AUTHORIZATION` (that role cannot log in
-/// there). On RDS the master is no superuser, so the importer logs in as itself (root ADR-0642 §4)
+/// there). On RDS the master is no superuser, so the importer logs in as itself
 /// and takes no role.
 pub(crate) async fn importer_connection() -> anyhow::Result<PgConnection> {
     let mut conn = PgConnection::connect(&settings::required("DATABASE_URL")?).await?;
@@ -634,7 +634,7 @@ pub async fn run() -> anyhow::Result<()> {
         }
         Err(error) => {
             // The lines between the cursor and now are gone from the chain: say so, in the chain,
-            // and fail so the unit's failure alert says it too (ADR-0569 §6).
+            // and fail so the unit's failure alert says it too.
             let gap = Imported {
                 source: "audit",
                 source_event_id: format!("import_gap:host_command:{}", Utc::now().timestamp()),
@@ -666,9 +666,9 @@ pub async fn run() -> anyhow::Result<()> {
 
 /// The check every import ends with, and its one line.
 async fn finish(conn: &mut PgConnection, appended: u64) -> anyhow::Result<()> {
-    // A row no witnessed digest has covered for two hours: the hourly witness stopped (ADR-0569 §4,
-    // ADR-0584 §2). This job says so, because the stopped job cannot. Only rows the newest witnessed
-    // snapshot may not see are read (`txid >= xmin`, on the txid index), never the whole record.
+    // A row no witnessed digest has covered for two hours: the hourly witness stopped. This job says
+    // so, because the stopped job cannot. Only rows the newest witnessed snapshot may not see are
+    // read (`txid >= xmin`, on the txid index), never the whole record.
     let unwitnessed: i64 = sqlx::query_scalar(
         "WITH w AS (SELECT d.to_snapshot AS snap FROM audit.digest d
                     JOIN audit.digest_witness USING (digest_no) ORDER BY d.digest_no DESC LIMIT 1)

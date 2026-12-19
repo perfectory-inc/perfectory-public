@@ -1,4 +1,4 @@
-//! Every setting the Identity policy worker reads, declared once (root ADR-0410 R1, W137b).
+//! Every setting the Identity policy worker reads, declared once.
 //!
 //! Each name is a clap argument the environment gives. The `from_lookup` builders are fed only through
 //! [`lookup`], so [`NAMES`] is what the program needs; their tests inject maps instead.

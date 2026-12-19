@@ -1,4 +1,4 @@
-# A test that did not run must not read as a test that passed (root ADR-0010).
+# A test that did not run must not read as a test that passed.
 #
 # Prevents: ADR-0004 unified the verification command but deferred live-backend tests, and in that
 # gap one area's tests read a connection variable, printed a notice and returned — cargo reported

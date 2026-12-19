@@ -14,7 +14,7 @@
 # cgroup (two copies of 3/5), `limit_memory`, fixed MiB constants per loader (384, 600, 600), a
 # 300 MiB environment value from the quality check, a `4GB` one from the Gold verdict, and a copy of
 # the whole configuration in the FLOOR scratch: a task of 16 GiB on AWS would still have given most
-# of them 2 GiB (root ADR-0616 §5: memory is the task's size). The disk had the same shape: a fixed
+# of them 2 GiB (memory is the task's size). The disk had the same shape: a fixed
 # 32 GiB spill ceiling plus a 30 GiB host reserve for the Postgres beside it, which on 2026-11-25
 # refused 9 of 16 shadow Gold lanes on ai-server before they read a row (60.5 GB free).
 #

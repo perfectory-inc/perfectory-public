@@ -1,10 +1,10 @@
 name: security-alerts
-# Says which security alerts are open on main (root ADR-0278, 2026-12-04 덧붙임, W123o): every hour this counts the
+# Says which security alerts are open on main: every hour this counts the
 # open Dependabot alerts and code scanning alerts on main by severity, and reads the advisories the nightly Cargo
 # check names (scripts/ci/security_alerts.py). The run fails while anything is open, naming each source in an
 # annotation; when that changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). Until 2026-12-04 the data host's
-# service checks read the same sources and relayed them (root ADR-0616: the host stops relaying CI verdicts). A count
+# service checks read the same sources and relayed them. A count
 # says that an alert is open, not which: run annotations are public, and the alert itself stays on the security
 # tab. It gates no pull request and decides no deploy (scripts/deploy/release_checks.py: a schedule's run is a report).
 on:

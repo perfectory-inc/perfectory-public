@@ -1,4 +1,4 @@
-# tippecanoe for the lakehouse tile bake (root ADR-0112 §9).
+# tippecanoe for the lakehouse tile bake.
 #
 # There is no official tippecanoe image or binary release, so it is built here from the tagged
 # source commit, and the build refuses any other commit. The base image is pinned by digest. The

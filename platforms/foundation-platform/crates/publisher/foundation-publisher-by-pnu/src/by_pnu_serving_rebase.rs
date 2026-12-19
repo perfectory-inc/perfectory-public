@@ -1,4 +1,4 @@
-//! Verified re-base of the parcel by-PNU serving lane (root ADR-0146 §1).
+//! Verified re-base of the parcel by-PNU serving lane.
 //!
 //! `verify-parcel-by-pnu-serving-rebase` answers the question the change-set job cannot answer
 //! when the snapshot the manifest reflects can no longer be compared (expired, or written before
@@ -162,7 +162,7 @@ pub async fn run_parcel() -> anyhow::Result<()> {
     ensure!(
         served.section_packs.is_none(),
         "the parcel lane is served from section packs; a verified re-base reads served objects \
-         and does not apply to it (root ADR-0147)"
+         and does not apply to it"
     );
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await
@@ -406,7 +406,7 @@ where
         !over,
         "{changes} of {current_total} PNUs differ from what the lane serves, more than the \
          contract's max_delta_fraction {fraction} — not a delta; nothing is published and the \
-         lane needs a full bake (root ADR-0141 §3)"
+         lane needs a full bake"
     );
 
     let mut upserts = all.changed.clone();
@@ -927,7 +927,7 @@ async fn scan_gold_shard(
             false // nothing is kept: the digest is all the comparison needs
         },
         None,
-        // Only the data files whose PNU bounds can hold the shard are opened (root ADR-0164).
+        // Only the data files whose PNU bounds can hold the shard are opened.
         Some(KeptPrefix::pnu(prefix.as_str())),
     )
     .await?;

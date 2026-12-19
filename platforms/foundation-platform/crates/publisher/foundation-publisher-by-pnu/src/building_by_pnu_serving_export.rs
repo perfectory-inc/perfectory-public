@@ -1,4 +1,4 @@
-//! Building by-PNU serving object export (root ADR-0100).
+//! Building by-PNU serving object export.
 //!
 //! Reads `gold.building_panel` from the Iceberg catalog and writes one serving JSON object per
 //! PNU under a caller-named generation directory. Its summary is the input
@@ -11,8 +11,8 @@
 //!
 //! Objects are written create-only. A re-export of the same snapshot into the same generation is
 //! an idempotent re-run; different bytes at an existing key are refused. A changed document goes
-//! into a patch generation (`TARGET_PATCH` with the change set's allowlist and `DELETE_LIST_PATH`,
-//! root ADR-0141): only the change set's rows are kept, and deleted PNUs get tombstones.
+//! into a patch generation (`TARGET_PATCH` with the change set's allowlist and
+//! `DELETE_LIST_PATH`): only the change set's rows are kept, and deleted PNUs get tombstones.
 
 pub mod building_document;
 pub mod section_packs;
@@ -74,7 +74,7 @@ const MAX_CONCURRENCY: usize = 256;
 /// PNU-prefix filter, which drops out-of-shard rows during the scan itself, and the scan stops at
 /// the first kept row past the cap.
 ///
-/// Sized from a measurement (root ADR-0138; ai-server, 2026-10-03, local output): a real parcel
+/// Sized from a measurement (ai-server, 2026-10-03, local output): a real parcel
 /// shard of 898,741 rows peaked at 11,108,622,336 bytes of anonymous memory, 1,970,539 rows at
 /// 15,025,704,960 — about 3.66KB per kept row over a 7.8GB floor, the floor being one whole data
 /// file (~1.66M rows) decoded before the filter runs. The bake's systemd unit allows 14G, the
@@ -135,7 +135,7 @@ struct ServingExportConfig {
     max_concurrency: usize,
     summary_path: Option<PathBuf>,
     pnu_allowlist: Option<BTreeSet<String>>,
-    /// A patch generation over `target_generation` (root ADR-0141), with its deletes.
+    /// A patch generation over `target_generation`, with its deletes.
     patch: Option<PatchTarget>,
     resume_from_listing: bool,
     pnu_prefix: Option<String>,
@@ -167,7 +167,7 @@ struct ServingExportSummary {
     pnu_prefix: Option<String>,
     data_file_count: u64,
     /// Rows the Gold snapshot holds by its manifests, every one accounted for: decoded from a file
-    /// the shard read, or in a file whose PNU bounds exclude the shard (root ADR-0164). The bake
+    /// the shard read, or in a file whose PNU bounds exclude the shard. The bake
     /// holds every shard to the same value.
     scanned_row_count: u64,
     exported_row_count: u64,
@@ -248,7 +248,7 @@ impl ServingExportConfig {
             summary_path: settings::one(SUMMARY_PATH_ENV)?.map(PathBuf::from),
             pnu_allowlist,
             patch,
-            // On by default: the bucket is the record (root ADR-0062), so a re-run skips
+            // On by default: the bucket is the record, so a re-run skips
             // every object one paged listing says is already there instead of paying a
             // conditional put and a read-back per object. Off means every object is
             // byte-verified against the store again.
@@ -318,7 +318,7 @@ async fn export(
             None => true, // 식별자 없는 행은 남겨서 문서 조립이 사유를 말하며 거부하게 한다
         },
         Some(MAX_ROWS_PER_RUN),
-        // Only the data files whose PNU bounds can hold the shard are opened (root ADR-0164).
+        // Only the data files whose PNU bounds can hold the shard are opened.
         config.pnu_prefix.as_deref().map(KeptPrefix::pnu),
     )
     .await?;
@@ -496,7 +496,7 @@ fn select_rows<'a>(
     })
 }
 
-/// [`select_rows`] by each row's key: its PNU, or a PNU and a key suffix (root ADR-0204), so the
+/// [`select_rows`] by each row's key: its PNU, or a PNU and a key suffix, so the
 /// allowlist and the duplicate check speak the key the packs are written by.
 pub(crate) fn select_rows_by<'a>(
     rows: &'a [JsonMap<String, JsonValue>],

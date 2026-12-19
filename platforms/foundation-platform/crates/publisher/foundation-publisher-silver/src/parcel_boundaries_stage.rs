@@ -10,8 +10,8 @@
 //! pass, nothing of it is written.
 //!
 //! What a load owes is read from the table, not from its commit records: [`loaded_regions`], the
-//! 시도 an edition has rows of. The 202606 rows record their objects under short names (root
-//! ADR-0068), so "objects the table does not record" would owe that whole edition again.
+//! 시도 an edition has rows of. The 202606 rows record their objects under short names, so
+//! "objects the table does not record" would owe that whole edition again.
 
 use std::collections::BTreeSet;
 

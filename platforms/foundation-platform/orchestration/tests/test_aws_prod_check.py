@@ -1,4 +1,4 @@
-"""The production checks (root ADR-0648; aws/prod_check.py, infra/aws check.tf, infra/aws-ci check.tf): a worker's
+"""The production checks (aws/prod_check.py, infra/aws check.tf, infra/aws-ci check.tf): a worker's
 read-only check of production runs as the check task, which only the launcher starts.
 
 - the launcher admits the contract's checks alone and puts into the task nothing but the check's name and its arguments,
@@ -9,7 +9,7 @@ read-only check of production runs as the check task, which only the launcher st
   instigators' start or stop of a schedule or a sensor that can start a run;
 - the reader policy only reads, and the check task's role holds it and, of its own, only its catalog client; the role
   CI's private repository assumes holds exactly what its fixed layer's guard leaves it;
-- load-test (root ADR-0649) runs one execution segment of a declared scenario with k6 and prints its summary, and the
+- load-test runs one execution segment of a declared scenario with k6 and prints its summary, and the
   launcher runs a scenario's instances in their own task (no task role, a public address, out to HTTPS alone);
 - r2-list counts the objects and bytes under a serving prefix with the vendor's read-only alias for the checks, which
   only the check task's role invokes and which is minted on the serving area alone, and prints no credential;
@@ -1390,7 +1390,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         self.assertEqual(statements("data.aws_iam_policy_document.load", STACK)["PutItsRunsFiles"]["resources"],
                          ["${aws_s3_bucket.load_results.arn}/${local.load.results.prefix}*"])
         self.assertIn("days = local.load.results.expire_days", (STACK / "check.tf").read_text(encoding="utf-8"))
-        # One container: no browser beside it (root ADR-0649, W139b: SwiftShader does not start the map's layers).
+        # One container: no browser beside it (W139b: SwiftShader does not start the map's layers).
         self.assertEqual(task["container_definitions"].count("essential"), 1)
         self.assertNotIn("browser", CONTRACT["checks"]["load"])
         self.assertFalse(any("playwright" in image for image in CONTRACT["images"]["mirrors"]))

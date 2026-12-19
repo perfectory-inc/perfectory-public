@@ -7,7 +7,7 @@
       "id": "gold-parcel-zoning",
       "type": "gold_table",
       "title": "필지 용도지역 판정 by-PNU 표(판을 쌓는 표)",
-      "description": "필지 용도지역 판정 by-PNU 표를 판을 쌓는 표로(루트 ADR-0193, ADR-0564 §1·§2): PNU 마다 필지 프로필과 같은 용도지역 섹션 문서를 담고, 섹션이 있는 서빙 필지만 행이 있다. 섹션의 행과 문서 SQL 은 필지 프로필과 한 벌(land_section_stage)이다. 바뀐 PNU 의 행만 version_seq·row_state 를 붙여 덧붙이고, 시도마다 커밋한다. 발행기 안의 DuckDB 가 AWS 레인으로 계산한다.",
+      "description": "필지 용도지역 판정 by-PNU 표를 판을 쌓는 표로: PNU 마다 필지 프로필과 같은 용도지역 섹션 문서를 담고, 섹션이 있는 서빙 필지만 행이 있다. 섹션의 행과 문서 SQL 은 필지 프로필과 한 벌(land_section_stage)이다. 바뀐 PNU 의 행만 version_seq·row_state 를 붙여 덧붙이고, 시도마다 커밋한다. 발행기 안의 DuckDB 가 AWS 레인으로 계산한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -21,7 +21,7 @@
       "id": "building-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "건물 by-PNU 묶음 파일",
-      "description": "gold.building_panel 의 PNU 문서를 법정동 묶음 파일(머리+색인+본문, 문서 통째의 gzip 덩어리)로 굽는다(루트 ADR-0147, ADR-0151). 2026-10-07 부터 운영 주소가 이 묶음으로 서빙하고, 매일 바뀐 문서는 패치 묶음으로 반영한다.",
+      "description": "gold.building_panel 의 PNU 문서를 법정동 묶음 파일(머리+색인+본문, 문서 통째의 gzip 덩어리)로 굽는다. 2026-10-07 부터 운영 주소가 이 묶음으로 서빙하고, 매일 바뀐 문서는 패치 묶음으로 반영한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -34,7 +34,7 @@
       "id": "parcel-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 by-PNU 묶음 파일",
-      "description": "gold.parcel_panel 의 PNU 문서(용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권을 합친 한 문서)를 법정동 묶음 파일로 굽는다(루트 ADR-0147 §8, ADR-0160). 건물 묶음과 같은 형식·관문·Worker 소스를 쓴다. 전환 전에는 객체가 서빙한다.",
+      "description": "gold.parcel_panel 의 PNU 문서(용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권을 합친 한 문서)를 법정동 묶음 파일로 굽는다. 건물 묶음과 같은 형식·관문·Worker 소스를 쓴다. 전환 전에는 객체가 서빙한다.",
       "status": "partial",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -47,7 +47,7 @@
       "id": "parcel-zoning-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 용도지역 판정 by-PNU 묶음 파일",
-      "description": "gold.parcel_zoning 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/zoning/by-pnu/ 경로로 서빙한다(루트 ADR-0193). 첫 발행은 운영자의 묶음 전용 관문을 거친다.",
+      "description": "gold.parcel_zoning 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/zoning/by-pnu/ 경로로 서빙한다. 첫 발행은 운영자의 묶음 전용 관문을 거친다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -66,7 +66,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
       ],
-      "description": "필지 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.parcel_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다(루트 ADR-0564 §6-5, W129). 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
+      "description": "필지 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.parcel_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다. 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
     },
     {
       "from": "gold-parcel-zoning",
@@ -130,7 +130,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
       ],
-      "description": "건물 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.building_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다(루트 ADR-0564 §6-5, W129). 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
+      "description": "건물 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.building_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다. 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
     },
     {
       "from": "silver-land-use-plan",
@@ -140,7 +140,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
       ],
-      "description": "필지의 현재 용도지역 행을 서빙 법정동 코드로 다시 매겨 필지 프로필과 같은 섹션 문서로 접는다(DuckDB, 루트 ADR-0193). 행이 바뀐 PNU 만 다시 짓는다."
+      "description": "필지의 현재 용도지역 행을 서빙 법정동 코드로 다시 매겨 필지 프로필과 같은 섹션 문서로 접는다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
     },
     {
       "from": "silver-parcel-boundary",
@@ -150,7 +150,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
       ],
-      "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다(루트 ADR-0292). 들고 난 필지만 다시 짓는다."
+      "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다. 들고 난 필지만 다시 짓는다."
     },
     {
       "from": "silver-land-use-zone-code",
@@ -170,7 +170,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
       ],
-      "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다(루트 ADR-0329 §3). 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
+      "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
     {
       "from": "gold-place-id-bridge",
@@ -254,7 +254,7 @@
       "id": "gold_parcel_zoning_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "용도지역 kind Gold as a table of appended row versions (root ADR-0193, ADR-0564 §1·§2; the publisher's build-parcel-zoning-versions through run-gold-versions; land_section_stage::LAND_ZONING): gold.parcel_zoning, the 용도지역 verdicts of inclusion 1·2 of silver.land_use_plan, each zone code resolved to its anchor through silver.land_use_zone_code, folded by the same section SQL the parcel profile composes (one copy, land_section_stage) and kept only on the served parcels that have the section, as the Spark kind build it replaces did. Computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), one commit a 시도. Built on AWS from its inputs' heads, never a shadow (the kind line's gold_table is this table): its first build holds every key, and the verdict is the count of each 시도 against the Spark Gold left in Basin (frozen since 2026-11-26). A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed.",
+      "description": "용도지역 kind Gold as a table of appended row versions (the publisher's build-parcel-zoning-versions through run-gold-versions; land_section_stage::LAND_ZONING): gold.parcel_zoning, the 용도지역 verdicts of inclusion 1·2 of silver.land_use_plan, each zone code resolved to its anchor through silver.land_use_zone_code, folded by the same section SQL the parcel profile composes (one copy, land_section_stage) and kept only on the served parcels that have the section, as the Spark kind build it replaces did. Computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), one commit a 시도. Built on AWS from its inputs' heads, never a shadow (the kind line's gold_table is this table): its first build holds every key, and the verdict is the count of each 시도 against the Spark Gold left in Basin (frozen since 2026-11-26). A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed.",
       "pipeline_graph_edges": [
         "silver-land-use-plan-to-gold-parcel-zoning",
         "silver-parcel-boundary-to-gold-parcel-zoning",
@@ -265,7 +265,7 @@
       "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag; a change bound here would report a source that published nothing."
       }
     },
     {
@@ -273,14 +273,14 @@
       "dagster_group": "gold",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Reflect each new Gold snapshot of gold.parcel_profile, the parcel panel's table of appended row versions built on AWS (root ADR-0564 §9 차례 5), in R2 by-PNU serving as the parcel lane's section packs (root ADR-0147, ADR-0160), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation (root ADR-0274). Its first run is the takeover from the host's gold.parcel_panel packs (root ADR-0564 §6), an attended full bake: one 시도's shard first (the run tag perfectory-platform/bake-prefixes), then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
+      "description": "Reflect each new Gold snapshot of gold.parcel_profile, the parcel panel's table of appended row versions built on AWS (root ADR-0564 §9 차례 5), in R2 by-PNU serving as the parcel lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its first run is the takeover from the host's gold.parcel_panel packs, an attended full bake: one 시도's shard first (the run tag perfectory-platform/bake-prefixes), then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-parcel-profile-to-parcel-by-pnu-section-packs",
         "gold-parcel-panel-to-parcel-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       }
     },
     {
@@ -288,14 +288,14 @@
       "dagster_group": "gold",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Reflect each new Gold snapshot of gold.building_profile, the building panel's table of appended row versions built on AWS (root ADR-0646 PR 4a), in R2 by-PNU serving as the building lane's section packs (root ADR-0147, ADR-0151), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation (root ADR-0274). A unit link that cites an operator's approval is refused: the AWS run reaches no ledger database, so every link must carry its source evidence (building_link_evidence). Its first run is the takeover from the host's gold.building_panel packs (root ADR-0564 §6), an attended full bake, one 시도's shard first. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
+      "description": "Reflect each new Gold snapshot of gold.building_profile, the building panel's table of appended row versions built on AWS, in R2 by-PNU serving as the building lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. A unit link that cites an operator's approval is refused: the AWS run reaches no ledger database, so every link must carry its source evidence (building_link_evidence). Its first run is the takeover from the host's gold.building_panel packs, an attended full bake, one 시도's shard first. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-building-profile-to-building-by-pnu-section-packs",
         "gold-building-panel-to-building-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       }
     },
     {
@@ -303,13 +303,13 @@
       "dagster_group": "gold",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Reflect each new Gold snapshot of gold.parcel_zoning, the 용도지역 kind's table of appended row versions built on AWS (gold_zoning_versions_build, land_section_stage), in R2 by-PNU serving as the parcel-zoning lane's section packs (root ADR-0147, ADR-0193 §9), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation (root ADR-0274). Its first run is the takeover from the host's packs (root ADR-0564 §6): the contract's first 시도 alone, held by the blocking first_sido_held check, then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, ADR-0646 PR 6, coordinator 2026-12-16).",
+      "description": "Reflect each new Gold snapshot of gold.parcel_zoning, the 용도지역 kind's table of appended row versions built on AWS (gold_zoning_versions_build, land_section_stage), in R2 by-PNU serving as the parcel-zoning lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its first run is the takeover from the host's packs: the contract's first 시도 alone, held by the blocking first_sido_held check, then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26.",
       "pipeline_graph_edges": [
         "gold-parcel-zoning-to-parcel-zoning-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       }
     }
   ]

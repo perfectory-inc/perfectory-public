@@ -1,4 +1,4 @@
-//! The publisher's library crates depend in one direction only (root ADR-0200 §2).
+//! The publisher's library crates depend in one direction only.
 //!
 //! A lane crate may depend on `foundation-publisher-core` and on no other lane; the core depends on
 //! no lane. Cargo already refuses a cycle, but not a lane reaching into another lane: that compiles,

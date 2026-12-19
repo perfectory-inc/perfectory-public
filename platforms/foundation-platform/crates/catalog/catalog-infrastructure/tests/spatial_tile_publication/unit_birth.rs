@@ -1,4 +1,4 @@
-//! A unit born from its first lakehouse bake (root ADR-0374): the unit, its first static release
+//! A unit born from its first lakehouse bake: the unit, its first static release
 //! and a complete manifest arrive in one transaction, and its next release is an ordinary bake.
 
 use super::readdress::seed_static_release;

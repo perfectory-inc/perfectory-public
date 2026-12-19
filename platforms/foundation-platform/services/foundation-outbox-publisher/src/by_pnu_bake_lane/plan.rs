@@ -10,7 +10,7 @@ use serde_json::Value;
 
 const STATE_SCHEMA: &str = "foundation-platform.by_pnu_serving_state.v2";
 
-/// The document schemas the served packs hold against the one the export bakes (root ADR-0320).
+/// The document schemas the served packs hold against the one the export bakes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Schemas {
     Same,
@@ -42,7 +42,7 @@ pub(super) struct Served {
     pub(super) served_gold_table: Option<String>,
     /// The table the lane bakes now.
     pub(super) lane_gold_table: String,
-    /// The packs are of another pack format than the contract's (root ADR-0646 §6.3 PR 6).
+    /// The packs are of another pack format than the contract's.
     pub(super) format_switch: bool,
     pub(super) max_patches: u64,
     pub(super) max_ratio: f64,
@@ -209,7 +209,7 @@ fn revisions(export: Option<u64>, served: &Value) -> Option<String> {
 impl Served {
     /// Whether the packs are of another table or another pack format than the lane bakes now.
     ///
-    /// Another table is a takeover (root ADR-0564 §6); another format is root ADR-0646 §6.3 PR 6.
+    /// Another table is a takeover; another format is root ADR-0646 §6.3 PR 6.
     ///
     /// Both are switched by one whole generation, its first 시도 alone first.
     pub(super) fn takeover(&self) -> bool {
@@ -275,18 +275,15 @@ pub(super) fn full_before_change_set(
 ) -> Option<String> {
     if let Some(pinned) = pinned {
         return Some(format!(
-            "finishing the full bake pinned to Gold snapshot {pinned} (Gold is now at {gold_now}); the next run patches it forward (root ADR-0310)"
+            "finishing the full bake pinned to Gold snapshot {pinned} (Gold is now at {gold_now}); the next run patches it forward"
         ));
     }
     if served.format_switch {
-        return Some(
-            "the served packs are of another pack format than the contract's (root ADR-0646 §6.3 PR 6)"
-                .to_owned(),
-        );
+        return Some("the served packs are of another pack format than the contract's".to_owned());
     }
     if served.takeover() {
         return Some(format!(
-            "the served state was baked from {}, the lane now bakes {} (a takeover, root ADR-0564 §6)",
+            "the served state was baked from {}, the lane now bakes {} (a takeover)",
             served.served_gold_table.as_deref().unwrap_or("-"),
             served.lane_gold_table
         ));
@@ -651,7 +648,7 @@ pub(super) fn complete(bake: Bake<'_>, shards: &[(String, Value)]) -> anyhow::Re
         let baked = text(&summary["gold_iceberg_snapshot_id"]).unwrap_or_default();
         ensure!(
             baked == bake.gold,
-            "shard {prefix} baked Gold snapshot {baked}, not {}; a bake of two snapshots is never published (root ADR-0310)",
+            "shard {prefix} baked Gold snapshot {baked}, not {}; a bake of two snapshots is never published",
             bake.gold
         );
         schemas.insert(summary["document_schema_version"].to_string());
@@ -708,7 +705,7 @@ pub(super) fn complete(bake: Bake<'_>, shards: &[(String, Value)]) -> anyhow::Re
     Ok((exported, tombstones))
 }
 
-/// The edition barrier (root ADR-0291 §3, `edition_lockstep_gate.py`) for a lane of the served
+/// The edition barrier (`edition_lockstep_gate.py`) for a lane of the served
 /// universe, as far as this lane can read it: with one promotion in the parcel source contract every
 /// Gold and the tiles are on the served edition, so it is open. Past one, the barrier's Golds are
 /// read across both catalogs and the tile bake's state on the host, which a lane on AWS cannot: it
@@ -722,7 +719,7 @@ pub(super) fn edition_barrier(contract: &Value) -> anyhow::Result<()> {
         .context("the parcel source contract lists no promotions")?;
     ensure!(
         promotions.len() <= 1,
-        "the served parcel edition was promoted {} times: whether every Gold of the served universe and the tiles are on it is read from the Basin catalog and the host's tile bake, which this lane cannot read (root ADR-0291 §3); it publishes once they move",
+        "the served parcel edition was promoted {} times: whether every Gold of the served universe and the tiles are on it is read from the Basin catalog and the host's tile bake, which this lane cannot read; it publishes once they move",
         promotions.len()
     );
     Ok(())

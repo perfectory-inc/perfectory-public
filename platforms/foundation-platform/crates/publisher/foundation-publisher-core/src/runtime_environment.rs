@@ -10,7 +10,7 @@ use foundation_shared_kernel::settings::{self, non_blank};
 use lakehouse_domain::LakehouseOwnerService;
 
 /// Environment variable carrying the canonical runtime environment name. The R2 client reads the
-/// same variable to choose its key namespace (root ADR-0177), so the name is defined there once.
+/// same variable to choose its key namespace, so the name is defined there once.
 pub const RUNTIME_ENVIRONMENT_ENV: &str =
     foundation_outbox::object_storage::RUNTIME_ENVIRONMENT_ENV;
 /// Environment variable identifying where the process is executing, independently of its backend target.
@@ -19,7 +19,7 @@ pub const EXECUTION_CONTEXT_ENV: &str =
 /// Explicit acknowledgement required when a developer process targets production before launch.
 pub const PRELAUNCH_SHARED_ENV: &str = "FOUNDATION_PLATFORM_PRELAUNCH_SHARED";
 
-/// The runtime context an operational command runs under (root ADR-0410 R1).
+/// The runtime context an operational command runs under.
 ///
 /// The backend it targets, where the process runs, and the pre-launch acknowledgement. Optional to clap,
 /// so a command that needs none parses it too; [`Self::checked`] requires the first two.
@@ -72,7 +72,7 @@ pub enum RuntimeEnvironment {
     /// CI environment using isolated test resources.
     Ci,
     /// Pre-production staging: the production bucket and database server, isolated by name — the
-    /// `staging/` key namespace and the `foundation_staging` database (root ADR-0177).
+    /// `staging/` key namespace and the `foundation_staging` database.
     Staging,
     /// Production environment.
     Production,
@@ -169,7 +169,7 @@ impl RuntimeEnvironment {
     ///
     /// Production deliberately delegates to the lakehouse domain SSOT instead of duplicating its
     /// governed bucket name here. Staging uses the same bucket: the R2 client puts every staging
-    /// key under `staging/` and refuses any other (root ADR-0177), so no second bucket, key pair or
+    /// key under `staging/` and refuses any other, so no second bucket, key pair or
     /// account exists for it.
     #[must_use]
     pub const fn foundation_r2_bucket(self) -> &'static str {
@@ -375,7 +375,7 @@ mod tests {
             RuntimeEnvironment::Ci.foundation_r2_bucket(),
             "foundation-platform-lakehouse-ci"
         );
-        // Root ADR-0177: staging shares the bucket and is isolated by the key namespace.
+        // Staging shares the bucket and is isolated by the key namespace.
         assert_eq!(
             RuntimeEnvironment::Staging.foundation_r2_bucket(),
             RuntimeEnvironment::Production.foundation_r2_bucket()

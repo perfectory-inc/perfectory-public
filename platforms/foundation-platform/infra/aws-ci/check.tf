@@ -1,5 +1,5 @@
-# The production checks' role (root ADR-0648; contract ci.check): main of the private repository perfectory-ops starts the
-# check launcher, reads its runs, reads the check's log, and lists and reads a load test's files (root ADR-0649 PR B). The role and its trust are the fixed layer's
+# The production checks' role (contract ci.check): main of the private repository perfectory-ops starts the
+# check launcher, reads its runs, reads the check's log, and lists and reads a load test's files. The role and its trust are the fixed layer's
 # (infra/aws-ci-root check.tf), whose guard refuses the role anything past these three.
 
 locals {

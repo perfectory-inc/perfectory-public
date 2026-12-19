@@ -6,7 +6,7 @@ import type { Energy } from "./energy";
 // never "없음".
 
 /**
- * 도시가스: the newest month the 지번 has a 가스 사용량 row in its energy document (root ADR-0398) —
+ * 도시가스: the newest month the 지번 has a 가스 사용량 row in its energy document —
  * a 수용가 metered there, so a gas line reaches the parcel. Null when no month of the window has a
  * row: the provider leaves out houses and 산업용 meters, so "no row" says nothing about the pipe.
  */

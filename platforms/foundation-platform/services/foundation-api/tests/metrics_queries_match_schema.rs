@@ -1,11 +1,11 @@
-//! Every query `/metrics` runs is accepted by the migrated schema (root ADR-0443).
+//! Every query `/metrics` runs is accepted by the migrated schema.
 //!
 //! What real incident does failing this prevent? The ingestion query read
 //! `catalog.bronze_object.payload_size_bytes`; the column is `size_bytes`. `/metrics` turns a failed
 //! query into no rows, so from its first day no `foundation_platform_ingestion_run_*` series existed
-//! and the stale, failed and slow ingestion alerts could never fire (2026-11-07 readiness sweep, root
-//! ADR-0442 §9). PostgreSQL resolves every column when it parses a query, so running each one on
-//! the empty migrated database is enough to refuse a wrong name in CI.
+//! and the stale, failed and slow ingestion alerts could never fire (2026-11-07 readiness sweep).
+//! PostgreSQL resolves every column when it parses a query, so running each one on the empty migrated
+//! database is enough to refuse a wrong name in CI.
 
 use foundation_api::{METRICS_QUERIES, MIGRATOR};
 use foundation_disposable_database::{run_in_disposable_database, TestResult};

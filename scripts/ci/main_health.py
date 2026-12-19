@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Say when main is red: the run fails and names each red job in an annotation (root ADR-0554).
+"""Say when main is red: the run fails and names each red job in an annotation.
 
   main_health.py [--dry-run] [--as-of TIME] [--repository OWNER/NAME]   (GH_TOKEN, read only)
 
-A pull request and a push run only what a change reaches (root ADR-0313). So a break that slipped
+A pull request and a push run only what a change reaches. So a break that slipped
 past the selection shows only on a later run on main: on 2026-11-11 #1268 and #1302 each left a test
 failing on main, every push run on main stayed green, and the fixes were opened 57 and 115 minutes
 after the merge, by whoever happened to read a failure.
 
 This reads the runs GitHub already made and decides, per job, from what last happened to it:
 
-- a job of a gating workflow that last FAILED (a step failed; a runner that died is not a verdict,
-  root ADR-0421) on main itself (the nightly full run, a manual run, or a push run) in the last 26
+- a job of a gating workflow that last FAILED (a step failed; a runner that died is not a verdict)
+  on main itself (the nightly full run, a manual run, or a push run) in the last 26
   hours is red;
 - a later success of the same job on main (push, nightly, manual) clears it. A skipped job says
   nothing.
@@ -33,7 +33,7 @@ suspect was in scope it is the `culprit`; when none was, the selection missed it
 the tree. Each suspect also carries the `push` that brought it to main (GitHub's repository activity): a worker lands
 its branch in one push, and main's push runs judge each push, so a push is the unit that broke main. When the red jobs
 name one push, each certainly (`revert_target`), the workflow's `revert` job reverts that push's commits on main
-(scripts/ci/revert_culprit.py, ADR-0661 덧붙임 2026-12-18).
+(scripts/ci/revert_culprit.py).
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ COUNT_TITLE = "main-red-count"
 JOB_TITLE = "main-red"
 RED_ANNOTATIONS = 9
 WARN_TITLE = "main-warn"
-# Root ADR-0294 path B (W126e): the compiler cache's one writer gates nothing, so a failure there slows the next pull
+# The compiler cache's one writer gates nothing, so a failure there slows the next pull
 # requests but breaks none of them.
 WARN_WORKFLOWS = frozenset({"ci-compiler-cache-fill.yml"})
 # Runs that speak for main's own tree. They count past one nightly.
@@ -134,7 +134,7 @@ def verdict_lines(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[s
 
 def render(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str], dict] | None = None) -> str:
     lines = [
-        "main 에서 다음 작업이 실패하고 있어요(루트 ADR-0554). 같은 작업이 다시 통과하면 이 실행이 초록으로 돌아와요.",
+        "main 에서 다음 작업이 실패하고 있어요. 같은 작업이 다시 통과하면 이 실행이 초록으로 돌아와요.",
         "`(멈춤: …)` 은 제 워크플로의 가장 긴 timeout-minutes 를 넘겨 진행 중인 작업이에요. 다시 돌리거나 취소해요.",
         "",
         "| 워크플로 | 작업 | 근거 |",
@@ -152,7 +152,7 @@ def render(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str
             lines.append(f"- `{suspect['sha']}` {suspect['subject']} — {suspect['branch'] or '가지 모름'}, {scope}{push}")
     lines += [
         "",
-        "빨강을 낸 커밋의 작업이 그날 고쳐 main 에 push 해요(ADR-0661).",
+        "빨강을 낸 커밋의 작업이 그날 고쳐 main 에 push 해요.",
     ]
     return "\n".join(lines) + "\n"
 
@@ -336,7 +336,7 @@ def certain_commits(suspects: list[dict]) -> list[dict] | None:
 
 
 def revert_target(blamed: dict[tuple[str, str], dict], stalled: dict[tuple[str, str], list[dict]]) -> list[dict] | None:
-    """The commits to revert, oldest first, or None unless they are certain (owner 2026-12-18, ADR-0661 덧붙임): each
+    """The commits to revert, oldest first, or None unless they are certain: each
     red job's blame is certain or says nothing (certain_commits); a stalled or unblamed job says nothing; the certain
     jobs must all name the same commits; a revert is never reverted."""
     culprits: dict[tuple[str, ...], list[dict]] = {}

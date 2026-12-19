@@ -1,4 +1,4 @@
-# The catalog outbox's relay on AWS (root ADR-0636): its runs' role, under the run path Dagster may pass (dagster.tf).
+# The catalog outbox's relay on AWS: its runs' role, under the run path Dagster may pass (dagster.tf).
 # The relay runs with no object storage, so it reads the foundation database's runtime secret and nothing else.
 
 resource "aws_iam_role" "outbox_relay" {

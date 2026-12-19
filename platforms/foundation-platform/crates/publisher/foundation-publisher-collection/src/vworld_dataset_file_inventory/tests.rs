@@ -149,7 +149,7 @@ fn compile_report_records_provider_file_count_drift_without_blocking() -> TestRe
     Ok(())
 }
 
-/// A plan made without a provider summary (root ADR-0168) states zero counts that mean nothing;
+/// A plan made without a provider summary states zero counts that mean nothing;
 /// the listing is not reported as drifting from them.
 #[test]
 fn compile_report_does_not_compare_against_counts_a_plan_did_not_know() -> TestResult {

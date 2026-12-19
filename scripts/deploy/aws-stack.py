@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan or apply one AWS stack of the platform account, the one way CI and the laptop both do (root ADR-0627).
+"""Plan or apply one AWS stack of the platform account, the one way CI and the laptop both do.
 
     aws-stack.py plan  <stack> [--commit <sha>|newest] [--no-lock] [--summary <file.md>] [--require-no-changes]
                        [--github-output]
@@ -9,8 +9,8 @@
     aws-stack.py presubmit [--ref <ref>]
     aws-stack.py notify <stack> --commit <sha> --run <url>
 
-<stack> is a name of config/aws-platform.contract.json `ci.stacks`, or of `ci.cloudflare.stacks` (the edge stacks, root
-ADR-0637). The stack's variables (its `variables`) are
+<stack> is a name of config/aws-platform.contract.json `ci.stacks`, or of `ci.cloudflare.stacks` (the edge
+stacks). The stack's variables (its `variables`) are
 produced here, never typed: the budget's addresses, the VPC's block and the alarm channel's ids are read back
 from AWS, the images are the release commit's, verified by scripts/deploy/aws-release-images.py, and a
 Lakekeeper stack's environment is the contract's. A variable already in the environment (TF_VAR_<name>) is
@@ -28,13 +28,13 @@ keeps still holds while it runs (still_held), which no plan can order and the AP
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
 `--github-output`: write `changes=true|false` and `changed=<JSON list of the addresses that change>` to GITHUB_OUTPUT
-(the Lakekeeper canary runs only before a prod apply that changes terraform_data.canary_inputs, root ADR-0633).
+(the Lakekeeper canary runs only before a prod apply that changes terraform_data.canary_inputs).
 A stack is retired with OpenTofu's own blocks: `removed` (lifecycle destroy = false for what another stack adopts) and
 deleting the resources it destroys, applied like any change; a stack whose state is empty leaves the contract.
 A stack with `snapshot_before_apply` (Lakekeeper prod): a plan that changes the environment's own database instance or
 runs work on it (`database_work`) is applied only after a manual RDS snapshot of that instance has become available, so
 a bad migration rolls back from it; before anything else the snapshots this step made are held to the newest `keep`,
-none older than `retention_days` (root ADR-0633).
+none older than `retention_days`.
 `newest`: the newest first-parent commit of <ref> whose release published its AWS image record.
 `target` (the aws-apply workflow's first job): print the release this run applies, or nothing. Every run applies the
 newest release, whichever release build started it and however that build ended: the workflow keeps one waiting run
@@ -45,7 +45,7 @@ running) is not <ref>'s: every job checks out the release, so main's workflow wo
 and contracts (2026-12-02 03:13Z: release 9ceef878 under the workflow of e5ddb8ab, which asked its scripts for a flag
 and a contract key they did not have yet). The workflow is in the release's change scope, so the commit that changed
 it has a release of its own, and that one applies.
-`presubmit` (the aws-plan workflow): on a push to a worker branch (refs/heads/w/*, root ADR-0661), plan every stack
+`presubmit` (the aws-plan workflow): on a push to a worker branch (refs/heads/w/*), plan every stack
 of `ci.stacks` without the lock, with the newest release's images, and validate the edge stacks; the plans' names go
 to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
 without credentials.
@@ -54,7 +54,7 @@ AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothin
 Credentials are the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE. `tofu` is the
 version contract's (on PATH, or TOFU). `gh` must be able to read attestations (GH_TOKEN, or its login).
 
-An edge stack (the cloudflare-apply workflow, root ADR-0637) is the same with three differences. Its state is in the
+An edge stack (the cloudflare-apply workflow) is the same with three differences. Its state is in the
 R2 bucket `ci.cloudflare.state_bucket` under the stack's `state_key`: the bucket's S3 key pair (the R2 token's id, and
 the SHA-256 of its value) goes in a backend config file in the work directory (0600, removed at the end), never in the
 AWS_ environment, which is the role's and which OpenTofu's aws_kms key provider encrypts the state with. The Cloudflare
@@ -96,12 +96,12 @@ RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 SEARCH_DEPTH = 100
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
 SNAPSHOT_MARK = "-pre-apply-"
-# An edge stack's credentials (root ADR-0637): the environment secrets of GitHub environment cloudflare-prod.
+# An edge stack's credentials: the environment secrets of GitHub environment cloudflare-prod.
 EDGE_SECRETS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
                 "PERFECTORY_CI_TOFU_STATE_TOKEN")
 CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 EDGE_WORKFLOW = ".github/workflows/cloudflare-apply.yml"
-# Who applies a stack in CI: `ci` the apply role, `iam` the IAM pipeline role (infra/aws-ci, root ADR-0640). `sso` is the
+# Who applies a stack in CI: `ci` the apply role, `iam` the IAM pipeline role (infra/aws-ci). `sso` is the
 # laptop's only (infra/aws-ci-root, infra/aws-mail-root).
 APPLIED_IN_CI = ("ci", "iam")
 # OpenTofu names a lock's holder `<user>@<hostname>`; a GitHub-hosted runner's user is `runner`.
@@ -114,7 +114,7 @@ def contract() -> dict:
 
 def stacks(c: dict) -> dict[str, dict]:
     """Every stack this script plans or applies: the AWS stacks (`ci.stacks`), the CI identity's fixed layer
-    (`ci.root`, ci-root: only the SSO profile applies it, root ADR-0640) and the edge stacks (`ci.cloudflare.stacks`,
+    (`ci.root`, ci-root: only the SSO profile applies it) and the edge stacks (`ci.cloudflare.stacks`,
     marked `edge`), which CI applies with the role perfectory-ci-cloudflare."""
     root = {"ci-root": {"dir": c["ci"]["root"]["dir"], "applied_by": "sso", "variables": []},
             # The SES SMTP user's key (contract identity.smtp, W130c): SSO only, its state encrypted with a key only
@@ -162,7 +162,7 @@ def release_images() -> object:
 # The release variables aws-release-images.py writes (its VARIABLES, the one list); code_location_image is a
 # Lakekeeper stack's name for one.
 RELEASE_VARIABLES = frozenset(release_images().VARIABLES)
-# The newest commit of the release that changed the AI node's files (infra/aws ai-node.tf's association, root ADR-0643).
+# The newest commit of the release that changed the AI node's files (infra/aws ai-node.tf's association).
 COMMIT_VARIABLE = "ai_node_commit"
 
 
@@ -334,7 +334,7 @@ def variables(c: dict, stack: dict, commit: str | None, runtime_commit: str | No
         values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
         if "code_location_image" in wanted:
             values["code_location_image"] = release["dagster_image"]
-    # The AI node's association runs the playbook of this commit (infra/aws ai-node.tf, root ADR-0643).
+    # The AI node's association runs the playbook of this commit (infra/aws ai-node.tf).
     if COMMIT_VARIABLE in wanted:
         if not commit:
             raise fail("this stack runs the release's commit: give --commit")
@@ -592,7 +592,7 @@ def run(arguments: argparse.Namespace) -> int:
         raise fail(f"no stack {arguments.stack} in ci.stacks or ci.cloudflare.stacks ({', '.join(every)})")
     stack = every[arguments.stack]
     if arguments.command == "apply" and stack["applied_by"] not in APPLIED_IN_CI and in_actions():
-        raise fail(f"{arguments.stack} is applied only with the SSO profile (root ADR-0627, ADR-0640); CI plans it")
+        raise fail(f"{arguments.stack} is applied only with the SSO profile; CI plans it")
     account_is_the_contract_s(c)
     commit = newest(arguments.ref) if arguments.commit == "newest" else arguments.commit
 
@@ -672,7 +672,7 @@ def run(arguments: argparse.Namespace) -> int:
             if arguments.require_no_changes and planned == 2:
                 if stack["applied_by"] in APPLIED_IN_CI:
                     print(f"FAIL aws-stack: {arguments.stack} differs from what main applies: a hand edit (drift) or an "
-                          f"apply that has not converged (root ADR-0637)", file=sys.stderr)
+                          f"apply that has not converged", file=sys.stderr)
                 else:
                     print(f"FAIL aws-stack: {arguments.stack} has changes that only an SSO apply makes", file=sys.stderr)
                 return 3
@@ -730,7 +730,7 @@ def edge_backend(c: dict, stack: dict, path: pathlib.Path) -> None:
 
 def stale_lock(errors: str) -> str | None:
     """The ID of an edge state lock that a finished run of the edge workflow left, from a failed plan's errors; None
-    for any other failure or holder (W119, root ADR-0637 §8). The holder is a GitHub runner (`runner@…`); this run is
+    for any other failure or holder. The holder is a GitHub runner (`runner@…`); this run is
     the workflow's, so it holds the workflow's concurrency group; and no other run of the workflow is in progress. Then
     the holder's run has finished: a killed or timed-out job leaves its lock, and nothing else releases it. A lock
     held by anyone else (an SSO apply from a laptop) stays the error it is."""
@@ -770,7 +770,7 @@ def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pat
     return 0
 
 
-# --- the snapshot before an apply (root ADR-0633) -------------------------------------------------------
+# --- the snapshot before an apply -------------------------------------------------------
 
 
 def lakekeeper_environment(stack: dict) -> dict:
@@ -804,7 +804,7 @@ def database_work(stack: dict, found: list[dict]) -> list[str]:
 
 
 def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
-    """Root ADR-0633: first the snapshots this step made of the environment's own instance are held to the newest
+    """first the snapshots this step made of the environment's own instance are held to the newest
     `keep` (none older than `retention_days`), one fewer when one is to be made, so their count is bounded whatever the
     rate of applies and a full quota never stops the deleting (W133, 2026-12-09: the step deleted only by age and only
     after a snapshot it could no longer make; one per release reached RDS's 100 within the week). Then, when the plan
@@ -902,7 +902,7 @@ WORKER_BRANCH = "refs/heads/w/"
 
 
 def presubmit(ref: str) -> int:
-    """A worker branch's plan, before it goes to main (root ADR-0661: main takes direct pushes, so the branch's push is
+    """A worker branch's plan, before it goes to main (main takes direct pushes, so the branch's push is
     where a change is planned). The plan is made with main's newest release, so rebase onto main first: a plan made on
     an older main misses what main changed since (W136, 2026-12-15: #2368 and #2381 each fit the CI apply role's policy
     in their own plan and broke main's apply together)."""
@@ -914,7 +914,7 @@ def presubmit(ref: str) -> int:
         raise fail("no plan role: the plan role trusts this repository's worker branches (refs/heads/w/*) only")
     body, ok = plan_every_stack(newest(ref))
     # The edge stacks are not planned on a worker branch: their plan needs the edge tokens, which only main's
-    # environment holds (root ADR-0637); they are validated, and the daily plan tells their drift.
+    # environment holds; they are validated, and the daily plan tells their drift.
     ok = validate_every_stack(edge_only=True) and ok
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
@@ -965,7 +965,7 @@ def carries(commit: str, ref: str, path: str) -> bool:
 
 
 def target(ref: str, workflow: str) -> str | None:
-    """The release this run of the apply workflow applies, or None (root ADR-0627 §5 and its 2026-12-02 W120 note)."""
+    """The release this run of the apply workflow applies, or None."""
     commit = newest(ref)
     if not carries(commit, ref, workflow):
         print(f"aws-apply: release {commit} predates this run's {workflow}, which changed after it: its jobs would run that "
@@ -999,7 +999,7 @@ def before_the_last_change(c: dict, stack: dict, commit: str) -> str:
 
 def rollback(name: str, commit: str, to: str | None = None) -> int:
     """Apply stack `name` as it was last applied (`to`, the source_commit its state recorded before this run's apply),
-    or, when the state recorded none, as it was before its last change up to `commit` (root ADR-0640 D4): the
+    or, when the state recorded none, as it was before its last change up to `commit`: the
     self-check after an apply of it found a stack the plan role can no longer plan, which would block every pull
     request's plan, the fix's included. The files the stack reads come from that commit (git archive); the stack's
     state is the same, and records that commit again."""
@@ -1056,7 +1056,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--commit", required=True, help="the release whose images the stacks run (40 hex), or `newest`: "
                        "the newest release of HEAD, as a worker branch's plan has")
     check.add_argument("--summary", help="append the plans' names to this Markdown file")
-    back = sub.add_parser("rollback", help="apply a stack as it was before its last change (root ADR-0640 D4)")
+    back = sub.add_parser("rollback", help="apply a stack as it was before its last change")
     back.add_argument("stack")
     back.add_argument("--commit", required=True, help="the commit whose infra/aws-ci was applied")
     back.add_argument("--to", help="the source_commit the stack's state recorded before that apply (the ci job's output previous)")
@@ -1079,7 +1079,7 @@ def main(argv: list[str] | None = None) -> int:
         body, ok = plan_every_stack(newest("HEAD") if arguments.commit == "newest" else arguments.commit)
         if arguments.summary:
             with open(arguments.summary, "a", encoding="utf-8") as handle:
-                handle.write(f"### The plan role plans every stack (root ADR-0640 D4)\n\n{body}\n")
+                handle.write(f"### The plan role plans every stack\n\n{body}\n")
         print(f"aws-stack: {'every stack plans' if ok else 'a stack does NOT plan'} as this role", flush=True)
         return 0 if ok else 1
     if arguments.command == "rollback":

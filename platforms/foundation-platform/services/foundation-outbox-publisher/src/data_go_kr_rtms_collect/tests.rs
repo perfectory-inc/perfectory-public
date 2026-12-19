@@ -142,7 +142,7 @@ fn a_month_asked_for_other_districts_is_owed_again_at_once() {
 #[test]
 fn a_month_starts_unless_the_provider_gave_the_day_s_quota_answer() {
     let contract = source_contract().unwrap();
-    // Root ADR-0629: no bound of our own; the contract states neither spacing nor a daily limit.
+    // No bound of our own; the contract states neither spacing nor a daily limit.
     let raw: serde_json::Value = serde_json::from_str(CONTRACT_JSON).unwrap();
     for key in ["request_spacing_ms", "daily_call_limit_per_api"] {
         assert!(raw.get(key).is_none(), "{key} is back in the contract");
@@ -253,7 +253,7 @@ async fn an_unreachable_api_stops_its_month_asks_nothing_and_is_asked_again_next
 async fn a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands() {
     // 2026-12-03 run f3b55462 failed whole on getRTMSDataSvcInduTrade answering HTTP 429 `TooManyRequests`;
     // 2026-12-04: the key's per-second limit is shared with the old gongzzang production's daily batch. A 429
-    // is waited out as long as it lasts and parks nothing (root ADR-0629, addendum 2026-12-04 e).
+    // is waited out as long as it lasts and parks nothing.
     let contract = source_contract().unwrap();
     let kind = "real_transaction_industrial_trade";
     let server = MockServer::start().await;

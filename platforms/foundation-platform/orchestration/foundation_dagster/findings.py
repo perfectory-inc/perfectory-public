@@ -1,6 +1,6 @@
 """Whether a serving run left the service behind its Gold, judged by one check every by-PNU bake lane carries
 (coordinator 2026-12-10, W134); and whether a versions build found its base's input pins, judged by one check every
-versions lane carries (root ADR-0624 addendum 2026-12-10, W129).
+versions lane carries.
 
 served_current: WARN when a serving run (a by-PNU bake) ended with the served packs reflecting another snapshot than the
 Gold head it read, none included: a lane not cut over, or one whose publish left the service behind its Gold (the AWS
@@ -15,7 +15,7 @@ maintenance job kept it (2026-12-10: a reconciler rebuild dropped and recreated 
 it for every build, none lost from one that reads no base side.
 
 heads_warm: WARN when a by-PNU bake published packs and the live hostname did not read some of their heads right after
-the publish (root ADR-0154, 2026-12-15 addendum, W139d): those packs are served, and their first visitor reads the head
+the publish: those packs are served, and their first visitor reads the head
 from R2 (the 2026-12-11 cold panel). The bake reports `heads_warmed` and `heads_unwarmed` in its findings, 0 and 0 from a
 run that published no pack.
 
@@ -27,7 +27,7 @@ run to bake that 시도 again. The bake reports `first_sido` in its findings, no
 
 served_edition_current: WARN when the newest parcel edition the source contract and its accepted objects hold has waited
 unserved longer than the contract's readiness.max_served_lag_days, counted from the day the provider finished extracting
-it (root ADR-0490 §7). The host's readiness job raised it as FoundationParcelServedEditionBehind until the host retired
+it. The host's readiness job raised it as FoundationParcelServedEditionBehind until the host retired
 (2026-12-17); the parcel edition collector (`collect-vworld-parcel-edition`, a daily beat) reports `edition_lag` in its
 findings now, so no run is added for it. Promotion stays a reviewed change of `served_edition`.
 
@@ -42,7 +42,7 @@ Only the bake's command reports served_current, heads_warm and first_sido_held (
 export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
 base_pins_held (VERSIONS_COMMAND) and only the edition collector served_edition_current (EDITION_COMMAND), so only their
 lanes declare them: a check no run of a lane could judge would
-stand there without a result (root ADR-0647, addendum 2026-12-11). A bake run that reports no Gold head (a waiting run)
+stand there without a result. A bake run that reports no Gold head (a waiting run)
 judges nothing: the check is not judged (definitions.in_selection), as the step gives every check it was asked for. A failure is the lane's incident
 (alerts.alarm_on_lane_incidents: one message per lane, one line when the check passes again), not the check alarm's.
 

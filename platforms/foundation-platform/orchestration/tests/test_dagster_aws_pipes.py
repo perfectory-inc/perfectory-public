@@ -211,7 +211,7 @@ class UnderPipes(unittest.TestCase):
         self.assertEqual(len(store.puts), 1)
 
     def test_a_cut_step_is_retried_in_its_run_and_a_stopped_one_is_not(self):
-        # Root ADR-0623 2026-12-09 addendum: a step the platform cut (a catalog 503, a table not made yet; here the
+        # A step the platform cut (a catalog 503, a table not made yet; here the
         # command exits 1) starts again in the same run after the lanes' one retry's wait (here none), from the state
         # the cut attempt saved. One a rule stopped (a provider's block, every planned API parked) reports `stopped`
         # and raises a Failure that allows no retry: a retry would only meet the stop again.
@@ -290,7 +290,7 @@ class UnderPipes(unittest.TestCase):
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class TableVersion(unittest.TestCase):
     """Each table is at the snapshot the publisher recorded of it, and a table the run did not commit keeps its version
-    (root ADR-0663 §2)."""
+   ."""
 
     JOB = "legal_dong_code_current"
     KEY = "iceberg/silver/legal_dong_code_current"

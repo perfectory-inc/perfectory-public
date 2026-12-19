@@ -1,4 +1,4 @@
-//! The Bronze epoch's one rule (root ADR-0626 §4, §8 N2): the key an object has after the epoch,
+//! The Bronze epoch's one rule: the key an object has after the epoch,
 //! and every ledger field built from it, exactly as today's writer builds them.
 //!
 //! Two things change a key, both decided in the naming registry and the write boundary, never here:
@@ -239,7 +239,7 @@ pub(crate) fn rekey(
     };
     let file_id = rename_file_part(file_id, old_dataset, new_dataset);
     let file_name = rename_file_part(file_name, old_dataset, new_dataset);
-    // A key without its run stamp names its bytes instead (root ADR-0152).
+    // A key without its run stamp names its bytes instead.
     let after = plan(
         row,
         slug,

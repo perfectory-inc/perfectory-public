@@ -1,4 +1,4 @@
--- The staged rows of a table compared by key and content (root ADR-0311: append only the changed
+-- The staged rows of a table compared by key and content (append only the changed
 -- keys): those whose key is new or whose content differs from a current row of that key. It was the
 -- Spark loads' `changed_only` (`data_go_kr_onbid`, then `silver_release_compare`), which hashed each
 -- column's null-ness apart from its value: `IS NOT DISTINCT FROM` on every key and content column is

@@ -1,4 +1,4 @@
-//! The cut-over gate's evidence (root ADR-0147 §6): what the equality check and the live probe
+//! The cut-over gate's evidence: what the equality check and the live probe
 //! write, and what the first pack publish demands of it.
 //!
 //! - Gate (가) is computed where the packs are baked, from the same Gold snapshot, at no R2 cost:
@@ -23,7 +23,7 @@ use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 pub const EQUALITY_KIND: &str = "local_full_equality";
 pub const LATENCY_KIND: &str = "live_sample_and_latency";
 /// How many failing PNUs an evidence file names.
-// acceptance-gates: not a bound, how many examples a failure shows (root ADR-0647 §5).
+// acceptance-gates: not a bound, how many examples a failure shows.
 pub const MAX_EXAMPLES: usize = 20;
 
 /// Gate (가): every document of a pack generation, read back from its pack, against the object
@@ -45,7 +45,7 @@ pub struct EqualityEvidence {
     /// The live check's PNUs, in rank order.
     pub sample: Vec<String>,
     /// The anchor section's unit of each sample PNU (its dong, or the part of it the bake cut it
-    /// into, root ADR-0163), in the sample's order: a read is cold on the first of its unit.
+    /// into), in the sample's order: a read is cold on the first of its unit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sample_units: Vec<String>,
     pub sample_sha256: String,
@@ -113,7 +113,7 @@ pub struct LoadEvidence {
     pub latency_ms: Timings,
     pub server_timing: ServerTimingSummary,
     pub worker_cpu: Option<WorkerCpu>,
-    /// The answers by the Worker version each named (root ADR-0157); an answer that named none is
+    /// The answers by the Worker version each named; an answer that named none is
     /// not counted here.
     #[serde(default)]
     pub versions: BTreeMap<String, u64>,
@@ -153,7 +153,7 @@ pub struct NoGzipEvidence {
 impl NoGzipEvidence {
     /// Every read the client got an answer to was 200, uncompressed and equal, and at least
     /// `min_coverage` of them got one; a read lost on the client's network is reported, not a
-    /// failure (root ADR-0460).
+    /// failure.
     #[allow(clippy::cast_precision_loss)]
     fn holds(&self, min_coverage: f64) -> bool {
         let lost = served(self.sent, &self.failures, None, None).transport;
@@ -168,12 +168,12 @@ impl NoGzipEvidence {
 
 /// Whether a failure class is the client's: no whole HTTP answer reached it (`request-timeout`,
 /// `connect`, a reset `request`, a stalled or reset `body`). The Worker's side of such a read is
-/// judged from Workers analytics instead (root ADR-0459).
+/// judged from Workers analytics instead.
 pub fn is_transport_class(class: &str) -> bool {
     class == "connect" || class.starts_with("request") || class.starts_with("body")
 }
 
-/// One phase's reads split by whose failure each was (root ADR-0459).
+/// One phase's reads split by whose failure each was.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Served {
     /// The server's availability: the lesser of the share answered without a server failure (an
@@ -181,10 +181,10 @@ pub struct Served {
     /// (`clientDisconnected` counts against it, since only the probe reads a preview). 0 without
     /// analytics.
     pub server_availability: f64,
-    /// The invocations analytics recorded over the reads sent: the share the server was judged on
-    /// (root ADR-0460). 0 without analytics.
+    /// The invocations analytics recorded over the reads sent: the share the server was judged
+    /// on. 0 without analytics.
     pub coverage: f64,
-    /// Reads the client lost without an answer: its network, reported (root ADR-0460).
+    /// Reads the client lost without an answer: its network, reported.
     pub transport: u64,
 }
 
@@ -322,13 +322,13 @@ pub struct LatencyEvidence {
     #[serde(default)]
     pub bound_cpu_p99_ms: f64,
     /// The share of preview reads that answered 200 as the client saw them, reported; the gate
-    /// judges the server's availability and the client's lost reads apart (`served`, root
-    /// ADR-0459). The live route's failures are counted in `failures` only.
+    /// judges the server's availability and the client's lost reads apart (`served`). The live
+    /// route's failures are counted in `failures` only.
     #[serde(default)]
     pub availability: f64,
     /// The preview's answers by the edge data centre that served them (`CF-Ray` suffix): where the
-    /// probe's reads entered Cloudflare, which is where its client latency was measured (root
-    /// ADR-0459; 2026-11-09 every Korean client, the probe too, entered at LAX).
+    /// probe's reads entered Cloudflare, which is where its client latency was measured
+    /// (2026-11-09 every Korean client, the probe too, entered at LAX).
     #[serde(default)]
     pub edge_colos: BTreeMap<String, u64>,
     #[serde(default)]
@@ -355,7 +355,7 @@ pub struct LatencyEvidence {
     /// compared against the production route never opens the gate.
     #[serde(default)]
     pub cold_live_read_paths: BTreeMap<String, u64>,
-    /// The lane a pack-only lane's preview was measured against (root ADR-0190); `None` when the
+    /// The lane a pack-only lane's preview was measured against; `None` when the
     /// live side was the lane's own object path. The publish holds it to the contract's.
     #[serde(default)]
     pub baseline_lane: Option<String>,
@@ -405,12 +405,12 @@ impl LatencyEvidence {
             })
         };
         // A pack-only lane's paired window also holds its baseline lane's reads on the same Worker,
-        // so its CPU p99 is the load phase's, which reads the lane's packs alone (root ADR-0466:
-        // 2026-11-09 sub-parcels paired p99 10.89 ms, its load 5.45 ms).
+        // so its CPU p99 is the load phase's, which reads the lane's packs alone
+        // (2026-11-09 sub-parcels paired p99 10.89 ms, its load 5.45 ms).
         let pack_only = self.baseline_lane.is_some();
         // The server is judged on what it answered and what analytics recorded, over enough of the
-        // reads; the client's lost reads are its network and are reported (root ADR-0459, ADR-0460:
-        // 2026-11-09 lanes failed on client timeouts alone while analytics recorded every
+        // reads; the client's lost reads are its network and are reported
+        // (2026-11-09 lanes failed on client timeouts alone while analytics recorded every
         // invocation as success).
         let pack = served(
             self.sample_size,
@@ -435,10 +435,10 @@ impl LatencyEvidence {
         } else {
             u64::try_from(gate.latency_sample_size)?
         };
-        // A pack-only lane is timed against another lane's documents (root ADR-0190), so its own
+        // A pack-only lane is timed against another lane's documents, so its own
         // p95 is also held to the contract's absolute bound: the Worker's own time (Server-Timing
-        // `total`) over enough of its answers, since the client's is the network's (root ADR-0463:
-        // 2026-11-09 client p95 1.6-2.3 s through LAX, Worker p95 0.15-0.21 s).
+        // `total`) over enough of its answers, since the client's is the network's
+        // (2026-11-09 client p95 1.6-2.3 s through LAX, Worker p95 0.15-0.21 s).
         #[allow(clippy::cast_precision_loss)]
         let within_absolute = crate::by_pnu_gateway_contract::ByPnuLane::from_unit(&self.lane)
             .and_then(crate::by_pnu_gateway_contract::ByPnuLane::pack_lane)
@@ -664,7 +664,7 @@ pub fn require_latency(
 
 /// [`require_latency`], except that a failed verdict is accepted when the contract's
 /// `cutover_gate.latency_waivers` names exactly this evidence file (its sha256), its lane and its
-/// generation (root ADR-0162). A waiver accepts the measured latency and CPU only: the evidence must
+/// generation. A waiver accepts the measured latency and CPU only: the evidence must
 /// still be of this lane, generation, sample and environment, and every answer the probe compared
 /// must have matched. Returns the waiver's reason when one was used.
 ///

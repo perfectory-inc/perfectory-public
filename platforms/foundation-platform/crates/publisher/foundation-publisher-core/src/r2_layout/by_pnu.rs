@@ -82,7 +82,7 @@ fn patch_dir(lane: ByPnuLane, patch: u64) -> anyhow::Result<String> {
 }
 
 /// Refuses a document key outside the lane's grammar: a PNU, or for a lane keyed narrower than a
-/// PNU (root ADR-0204) a PNU then a suffix of the lane's `document_key_suffix` pattern. A patch's
+/// PNU a PNU then a suffix of the lane's `document_key_suffix` pattern. A patch's
 /// upsert and delete lists, and the operator's inspect, name keys.
 ///
 /// # Errors

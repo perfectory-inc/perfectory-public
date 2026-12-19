@@ -1,4 +1,4 @@
-"""Each load's table carries the checks of the acceptance gates the gate list names it for (root ADR-0647, addendum
+"""Each load's table carries the checks of the acceptance gates the gate list names it for (addendum
 2026-12-09 on stage 5; foundation_dagster/lanes.py gate_specs): what a failed command reported of a gate stands. Every op gives
 Dagster a result of each check it was asked for (definitions.in_selection): a check the step gave no verdict of is not
 judged (a table's first version is judged against nothing; a contract run that changed no table), and a reported
@@ -234,7 +234,7 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
 
     def test_a_current_table_the_lane_writes_is_not_read_for_a_contract_it_does_not_have(self):
         # 2026-12-17: gold_search_name_versions_build loaded, then its contract step failed reading
-        # gold.search_name__current.odcs.yaml: a current table (root ADR-0656) has no contract; its parent's is judged.
+        # gold.search_name__current.odcs.yaml: a current table has no contract; its parent's is judged.
         module, collect_lane = load()
         platform, declaration = collect_lane.contract(), collect_lane.lakekeeper_declaration()
         lane = "gold_search_name_versions_build"
@@ -254,7 +254,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
     return expected outputs {...legal_dong_pairing_land_polygons}": the lane declared a gate its command never reported
     (the pairing's rules judged it as a child without the Pipes session). Since #2222 such a check is not judged on
     every run instead, which hides it the same. A lane declares a check only where something reports it: the step
-    itself in every path, the run's summary, or the lane's command (root ADR-0647, addendum 2026-12-11)."""
+    itself in every path, the run's summary, or the lane's command."""
 
     def test_every_check_a_lane_declares_has_its_reporter(self):
         module, collect_lane = load()

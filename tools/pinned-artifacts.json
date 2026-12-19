@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Where each checksum-pinned release file CI uses is downloaded from, for what aqua does not install (root ADR-0197, its 2026-12-18 aqua addendum): aqua itself, the binaries baked into images (sccache, cosign) and the contracts' files. Every CLI tool CI and the guards run is in aqua.yaml instead. The versions and SHA-256 values stay in the env file each entry names; this file only says how to spell the asset URL for a platform, and (ci) which CI runner systems prefetch it: false for a tool only the server fetches, a list for the systems whose jobs run it, absent for every system it is pinned for. scripts/ci/fetch_pinned.py is the only reader and the only downloader.",
+  "description": "Where each checksum-pinned release file CI uses is downloaded from, for what aqua does not install (its 2026-12-18 aqua addendum): aqua itself, the binaries baked into images (sccache, cosign) and the contracts' files. Every CLI tool CI and the guards run is in aqua.yaml instead. The versions and SHA-256 values stay in the env file each entry names; this file only says how to spell the asset URL for a platform, and (ci) which CI runner systems prefetch it: false for a tool only the server fetches, a list for the systems whose jobs run it, absent for every system it is pinned for. scripts/ci/fetch_pinned.py is the only reader and the only downloader.",
   "tools": {
     "aqua": {
       "ci": ["linux"],

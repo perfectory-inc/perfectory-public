@@ -1,4 +1,4 @@
-//! An export's rows written as Parquet by `DuckDB` (root ADR-0559 §1).
+//! An export's rows written as Parquet by `DuckDB`.
 //!
 //! The export hands over the JSON Lines its `jsonl` handoff holds, and one `COPY` per file makes
 //! each file's Parquet.

@@ -1,4 +1,4 @@
-//! The parcel building energy kind's Gold in `DuckDB` (root ADR-0398, ADR-0564 §6).
+//! The parcel building energy kind's Gold in `DuckDB`.
 //!
 //! The lane's producer since its takeover replaced the Spark `building_energy_silver_to_gold.py`.
 //!

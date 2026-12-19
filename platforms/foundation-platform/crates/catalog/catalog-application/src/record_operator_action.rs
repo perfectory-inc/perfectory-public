@@ -1,4 +1,4 @@
-//! Use case for recording an operator's `run_now` of an AWS lane (root ADR-0282 §1, §2).
+//! Use case for recording an operator's `run_now` of an AWS lane.
 //!
 //! The ledger row is the request the AWS Dagster's sensor reads (2026-12-11 addendum).
 

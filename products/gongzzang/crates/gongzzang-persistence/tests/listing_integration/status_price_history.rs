@@ -1,4 +1,4 @@
-//! `listing_status_price_history`: one typed row per status or price change (ADR-0221).
+//! `listing_status_price_history`: one typed row per status or price change.
 
 use chrono::Utc;
 use gongzzang_persistence::listing::PgListingRepository;

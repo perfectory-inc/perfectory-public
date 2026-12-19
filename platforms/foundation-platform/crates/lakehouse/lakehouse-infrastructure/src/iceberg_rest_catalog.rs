@@ -87,9 +87,9 @@ pub struct IcebergSnapshotSummary {
 
 /// The summary property a Gold build commits with the Silver snapshots it read, as a JSON object
 /// of `namespace.table` to snapshot id (`gold_rebuild.py`: `SOURCE_SNAPSHOTS_PROPERTY`,
-/// `pins_property_value`; root ADR-0130).
+/// `pins_property_value`).
 const SOURCE_SNAPSHOTS_KEY: &str = "foundation.source-iceberg-snapshots";
-/// The current rows a commit of a table of appended row versions leaves (root ADR-0564 §5); its
+/// The current rows a commit of a table of appended row versions leaves; its
 /// `total-records` counts every version.
 pub const CURRENT_RECORDS_KEY: &str = "foundation.current-records";
 
@@ -184,7 +184,7 @@ pub fn same_rows(history: &[IcebergSnapshotSummary], a: i64, b: i64) -> bool {
 }
 
 /// Every snapshot a table's metadata holds, with what a writer recorded of each: the register a
-/// gate that authenticates retained history walks (the FLOOR history gate, root ADR-0338).
+/// gate that authenticates retained history walks (the FLOOR history gate).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IcebergSnapshotRegistry {
     /// The table's UUID; a replaced table has another.
@@ -254,7 +254,7 @@ impl IcebergRestCatalog {
     /// (`foundation_publisher_core::lakehouse_catalog::CatalogSettings::rest_catalog`, the one caller of
     /// every command; the API's metadata reader holds its own read-only token): in Lakekeeper mode the
     /// lane's client is its identity, and this
-    /// constructor over the token configuration asks Lakekeeper with none (root ADR-0624 P6). The
+    /// constructor over the token configuration asks Lakekeeper with none. The
     /// workspace's `clippy.toml` refuses every other call (`disallowed_methods`).
     ///
     /// # Errors
@@ -500,8 +500,8 @@ impl IcebergRestCatalog {
     }
 
     /// Resolves the manifest list of `snapshot`, wherever `main` stands now: a bake pinned to
-    /// the snapshot it started from reads that snapshot to the end (root ADR-0310). The pin says
-    /// what keeps it (root ADR-0338).
+    /// the snapshot it started from reads that snapshot to the end. The pin says
+    /// what keeps it.
     ///
     /// Returns `Ok(None)` when the table does not exist.
     ///
@@ -522,7 +522,7 @@ impl IcebergRestCatalog {
 
     /// The number of live rows of `snapshot_id`, as the table metadata records it: the snapshot
     /// summary's `total-records` less its `total-position-deletes`, plus the dangling deletes among
-    /// them, as `by_pnu_panel_delta.live_rows` reads it (root ADR-0344). `total-records` counts a
+    /// them, as `by_pnu_panel_delta.live_rows` reads it. `total-records` counts a
     /// row a merge-on-read MERGE replaced until compaction folds the delete in: on 2026-11-08 the
     /// parcel panel's merge of 69,211 changed PNUs recorded 39,930,722 for a table of 39,861,511
     /// rows, and the by-PNU bake refused its patch. A compaction (`replace`) that rewrites a data
@@ -532,7 +532,7 @@ impl IcebergRestCatalog {
     /// table of 39,861,511 and refused every run after.
     /// Equality deletes are refused: no Gold writer makes them, and their count is not one of rows.
     /// A table of appended row versions answers its current rows, `foundation.current-records` of
-    /// the snapshot or of the commit a compaction followed (root ADR-0564 §5).
+    /// the snapshot or of the commit a compaction followed.
     ///
     /// Returns `Ok(None)` when the table does not exist.
     ///
@@ -572,7 +572,7 @@ impl IcebergRestCatalog {
             _ => None,
         };
         // A table of appended row versions holds every version of a key; its rows are the current
-        // ones, which its producer records on each commit (root ADR-0564 §5). A compaction after it
+        // ones, which its producer records on each commit. A compaction after it
         // (`replace`) records none and changes no row, so the commit it follows is read.
         for commit in lineage(metadata, Some(snapshot_id)) {
             if let Some(current) = commit.summary.get(CURRENT_RECORDS_KEY) {
@@ -619,7 +619,7 @@ impl IcebergRestCatalog {
     /// the metadata still holds, each with its commit time and its writer's summary (Iceberg's
     /// `added-records`, `total-records`, `operation` and the properties our jobs commit, such as
     /// `foundation.source-iceberg-snapshots`). A snapshot staged on another branch is not among
-    /// them until it is published (root ADR-0183).
+    /// them until it is published.
     ///
     /// Returns `Ok(None)` when the table does not exist.
     ///
@@ -670,7 +670,7 @@ impl IcebergRestCatalog {
             .map(|history| data_head(&history).map(|snapshot| snapshot.snapshot_id)))
     }
 
-    /// The snapshot of `parent`'s current table (root ADR-0656) that holds `parent`'s current rows at
+    /// The snapshot of `parent`'s current table that holds `parent`'s current rows at
     /// its snapshot `pin`: the one the current table's last follow left
     /// ([`lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY`]), when the parent snapshot that follow stood
     /// at ([`lakehouse_domain::CURRENT_OF_PROPERTY`]) holds `pin`'s rows ([`same_rows`]).
@@ -814,13 +814,12 @@ impl IcebergRestCatalog {
     /// `foundation.ingest-batch-objects` summary property `append_batch_once`
     /// (`infra/lakehouse/spark/jobs/lakehouse_ingest.py`) commits with the rows, read from the
     /// snapshots in `main`'s lineage exactly as that function reads them, so a caller can ask
-    /// "is this load in the table readers see?" without starting Spark (root ADR-0169 §3).
+    /// "is this load in the table readers see?" without starting Spark.
     ///
-    /// A load staged on another branch is not in it until that branch is published (root
-    /// ADR-0183). Returns `Ok(None)` when the table does not exist. An expired snapshot's
-    /// identities are read from the table's durable copy (`foundation.ingest-batch-objects.<id>`
-    /// properties the maintenance job writes before it expires anything, root ADR-0332), as the
-    /// Spark reader reads them.
+    /// A load staged on another branch is not in it until that branch is published. Returns
+    /// `Ok(None)` when the table does not exist. An expired snapshot's identities are read from
+    /// the table's durable copy (`foundation.ingest-batch-objects.<id>` properties the
+    /// maintenance job writes before it expires anything), as the Spark reader reads them.
     ///
     /// # Errors
     ///
@@ -885,7 +884,7 @@ impl IcebergRestCatalog {
             let Some(snapshot) = key.strip_prefix(INGEST_OBJECTS_PROPERTY_PREFIX) else {
                 continue;
             };
-            // A copy named by its batch token (root ADR-0631): a live one is read from the summaries.
+            // A copy named by its batch token: a live one is read from the summaries.
             if snapshot.len() == 64 && snapshot.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 continue;
             }
@@ -922,9 +921,9 @@ impl IcebergRestCatalog {
     }
 
     /// Every edition `main` records as loaded: the `foundation.edition` of the commits in its
-    /// lineage and the table's durable copy of them (`foundation.edition.<edition>` properties,
-    /// root ADR-0328 §3), as `lakehouse_ingest.read_editions` reads them. A release older than one
-    /// of these is refused. Returns `Ok(None)` when the table does not exist.
+    /// lineage and the table's durable copy of them (`foundation.edition.<edition>` properties),
+    /// as `lakehouse_ingest.read_editions` reads them. A release older than one of these is
+    /// refused. Returns `Ok(None)` when the table does not exist.
     ///
     /// # Errors
     ///
@@ -949,8 +948,8 @@ impl IcebergRestCatalog {
         }))
     }
 
-    /// The load identities branch `branch` records: what a resumed load has already staged on it
-    /// (root ADR-0183). A branch not made yet stages from `main`, so `main`'s are its answer.
+    /// The load identities branch `branch` records: what a resumed load has already staged on
+    /// it. A branch not made yet stages from `main`, so `main`'s are its answer.
     ///
     /// # Errors
     ///
@@ -1178,7 +1177,7 @@ struct IcebergSnapshotMetadata {
 const INGEST_BATCH_OBJECTS_KEY: &str = "foundation.ingest-batch-objects";
 const INGEST_OBJECT_SEPARATOR: char = ',';
 /// The table-property prefix of the record's durable copy, one property per ingest commit
-/// (`lakehouse_ingest.py`: `INGEST_OBJECTS_PROPERTY_PREFIX`, root ADR-0332).
+/// (`lakehouse_ingest.py`: `INGEST_OBJECTS_PROPERTY_PREFIX`).
 const INGEST_OBJECTS_PROPERTY_PREFIX: &str = "foundation.ingest-batch-objects.";
 
 fn ingested_batch_objects<'a>(
@@ -1226,7 +1225,7 @@ fn unrecorded_editions(metadata: &IcebergTableMetadata, head: i64) -> BTreeMap<S
 }
 
 /// The manifest list of `snapshot_id` in a loaded table. `pinned`: the caller named the snapshot,
-/// so its absence means it expired (the words `by-pnu-serving-bake.sh` reads, root ADR-0310).
+/// so its absence means it expired (the words `by-pnu-serving-bake.sh` reads).
 fn manifest_list_of(
     table_name: lakehouse_domain::TableName,
     payload: LoadTableResponse,

@@ -1,4 +1,4 @@
-"""The shape ledger check captures production and publishes it where CI reads it (root ADR-0259, ADR-0476)."""
+"""The shape ledger check captures production and publishes it where CI reads it."""
 
 import contextlib
 import hashlib
@@ -103,7 +103,7 @@ def key(region):
 
 class Layout(unittest.TestCase):
     """A table readers prune by key fails when a one-region read opens most of its files, or when
-    a commit added far more of its bytes than the keys it changed (root ADR-0314)."""
+    a commit added far more of its bytes than the keys it changed."""
 
     # gold.parcel_panel on 2026-10-28: all 9 files span 시도 11..52.
     COUNTRY_WIDE = [(key("11"), key("52"))] * 9
@@ -145,7 +145,7 @@ class Layout(unittest.TestCase):
         self.assertIn("changed 0.12% of its keys and added 100% of its bytes", failures[0])
 
     def test_a_full_rebuild_that_says_what_it_changed_is_named_not_failed(self):
-        # Root ADR-0347: a whole overwrite records its changed keys; 2026-10-29 gold.building_panel
+        # A whole overwrite records its changed keys; 2026-10-29 gold.building_panel
         # rewrote 5,945,309 PNUs for 0.17% of real change. The full rebuild is a declared exception.
         failures, notes = check.layout_findings("gold.t", "pnu", self.ORDERED,
                                                 self.summary(100, 100, 1_000_000, 1_700), "overwrite")
@@ -175,12 +175,12 @@ class Layout(unittest.TestCase):
         self.assertEqual(set(clustered), ranged)
 
     def test_a_derived_change_log_is_not_judged(self):
-        # gold.<table>__changes (root ADR-0191 §1) is read by snapshot, never pruned by key range.
+        # gold.<table>__changes is read by snapshot, never pruned by key range.
         contracts = {"gold.a__changes": {"write_distribution": "range", "sort_order": ["pnu"]}}
         self.assertEqual(check.clustered_tables(contracts), {})
 
     def test_layout_reads_the_manifests_answer_and_skips_tables_without_rows(self):
-        # Root ADR-0565: the bounds come from the publisher's reading of the manifests, the last
+        # The bounds come from the publisher's reading of the manifests, the last
         # commit from the table's metadata; nothing asks Trino.
         contracts = {"gold.a": {"write_distribution": "range", "sort_order": ["pnu"]},
                      "gold.b": {"write_distribution": "range", "sort_order": ["pnu"]},
@@ -231,7 +231,7 @@ def repository_capture():
     return module
 
 class Publish(unittest.TestCase):
-    """Root ADR-0476: each new shape once, the head every run, the history when the pair changed."""
+    """each new shape once, the head every run, the history when the pair changed."""
 
     KEY = {"endpoint": "https://account.example.invalid", "bucket": "ledger-bucket", "prefix": "shape-ledger/",
            "access_key_id": "key-id", "secret_access_key": "key-secret", "session_token": "session"}
@@ -359,7 +359,7 @@ class WriterKey(unittest.TestCase):
         self.assertTrue(check.OBJECTS.startswith(writer.PREFIX) and check.HEAD.startswith(writer.PREFIX))
 
     def test_the_promotions_ledger_unit_gets_a_key_to_its_own_prefix_only(self):
-        # Root ADR-0490 §5: the readiness job copies the host promotions ledger under parcel-editions/.
+        # The readiness job copies the host promotions ledger under parcel-editions/.
         asked = []
 
         def call(token, method, path, body=None):

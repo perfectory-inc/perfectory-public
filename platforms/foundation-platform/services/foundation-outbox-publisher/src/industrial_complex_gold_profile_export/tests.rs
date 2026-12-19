@@ -149,7 +149,7 @@ fn export_entries_carry_the_pointer_publish_inputs() -> anyhow::Result<()> {
 }
 
 /// Producing the artifact must not wait on a serving hostname; pointing at it must not proceed
-/// without one (root ADR-0037). Without a template the entry simply carries no URL.
+/// without one. Without a template the entry simply carries no URL.
 #[test]
 fn an_export_without_an_address_template_still_produces_the_artifact() -> anyhow::Result<()> {
     let provenance = provenance();

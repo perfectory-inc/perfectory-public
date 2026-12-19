@@ -19,7 +19,7 @@ pub(in super::super) struct UnitCheck {
     /// The first PNUs that did not answer as they must.
     pub(in super::super) differing: Vec<String>,
     pub(in super::super) candidates: Vec<String>,
-    /// Documents of the dong served as pages, and the ones withheld (root ADR-0325).
+    /// Documents of the dong served as pages, and the ones withheld.
     pub(in super::super) paged: u64,
     pub(in super::super) withheld: Vec<WithheldDocument>,
     /// The switch of a takeover: documents held to their served answer, every one equal but those
@@ -94,7 +94,7 @@ pub(in super::super) fn lay_out_pack(
             Some(document) if document.more_pages.is_empty() => {
                 writer.push_document(pnu, &sections::fragment(document, section)?)?;
             }
-            // A document past one request goes in as its pages (root ADR-0325).
+            // A document past one request goes in as its pages.
             Some(document) => {
                 let mut pages = vec![sections::fragment(document, section)?];
                 pages.extend(document.more_pages.iter().cloned());
@@ -163,7 +163,7 @@ pub(in super::super) fn check_round_trip(
                 laid.unit,
                 document.pnu
             );
-            // Every page of a paged document reads back, and no other (root ADR-0325).
+            // Every page of a paged document reads back, and no other.
             ensure!(
                 pack.page_count(entry) == 1 + document.more_pages.len(),
                 "the {section} pack {} holds {} pages of {}, not {}",
@@ -222,7 +222,7 @@ pub(in super::super) fn check_round_trip(
             deleted.len()
         );
     }
-    // The `places` index (root ADR-0646 §6.2) is no part of a document: its packs read back above
+    // The `places` index is no part of a document: its packs read back above
     // are its whole check, and each delete must be its tombstone.
     let contract = lane.section_packs()?;
     if laid_out

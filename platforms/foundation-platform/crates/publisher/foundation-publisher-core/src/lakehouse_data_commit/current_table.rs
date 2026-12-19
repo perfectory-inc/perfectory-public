@@ -1,4 +1,4 @@
-//! A versioned table's current table follows each append (root ADR-0656, SSOT item 2).
+//! A versioned table's current table follows each append (SSOT item 2).
 
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
@@ -54,12 +54,12 @@ pub trait CurrentRows: Send + Sync {
 }
 
 /// The owner's approval of a national run (Dagster's `perfectory-platform/approved-national` tag,
-/// passed as its reason): a current table never built is built only in a run that carries it (root
-/// ADR-0656 §8; owner 2026-12-17: national first fills wait for a cost estimate and approval).
+/// passed as its reason): a current table never built is built only in a run that carries it
+/// (owner 2026-12-17: national first fills wait for a cost estimate and approval).
 pub const FIRST_BUILD_ENV: &str =
     foundation_shared_kernel::settings::names::CURRENT_TABLE_FIRST_BUILD;
 
-/// A versioned table's current table stands at no snapshot of the rows a run reads (ADR-0656 §7).
+/// A versioned table's current table stands at no snapshot of the rows a run reads.
 ///
 /// Its history is never read in its place, so the run is held until the table is built
 /// ([`FIRST_BUILD_ENV`] past the first-fill ceiling). The text says which and why.
@@ -75,7 +75,7 @@ impl std::fmt::Display for CurrentTableUnbuilt {
 impl std::error::Error for CurrentTableUnbuilt {}
 
 /// The property of a computed current table that names the input heads and the day its rows were
-/// computed from (root ADR-0656): a run with the same ones computes nothing.
+/// computed from: a run with the same ones computes nothing.
 pub const COMPUTED_FROM_PROPERTY: &str = "foundation.computed-from";
 
 /// What [`LakehouseDataCommitter::compute_current`] did.
@@ -129,7 +129,7 @@ impl LakehouseDataCommitter {
         self.follow_all(contract, None, None, &[]).await
     }
 
-    /// The run fails when a current table cannot follow (root ADR-0656): its parent's append stays
+    /// The run fails when a current table cannot follow: its parent's append stays
     /// committed, the current table stands behind it, and readers read the rule over the history
     /// until a later run of the lane brings it along (it then chooses every key again).
     async fn follow_all(
@@ -228,7 +228,7 @@ impl LakehouseDataCommitter {
     /// stands at `after`'s rows (the snapshot `head` was appended on); every key otherwise. A table
     /// never built is built when the parent's history at `head` holds at most the maintenance
     /// contract's `current_table_first_fill.max_history_rows`, a larger one only in a run the owner
-    /// approved ([`FIRST_BUILD_ENV`], root ADR-0656 §7-8): its first build ranks the whole history.
+    /// approved ([`FIRST_BUILD_ENV`]): its first build ranks the whole history.
     /// The reconciler makes the table from its contract.
     pub(super) async fn follow(
         &self,

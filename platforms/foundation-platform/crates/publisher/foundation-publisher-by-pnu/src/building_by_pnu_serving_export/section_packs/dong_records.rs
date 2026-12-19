@@ -1,5 +1,5 @@
 //! The record a pack bake keeps of each dong it finished, so a run stopped inside a shard resumes
-//! at the dong (W83c, root ADR-0147).
+//! at the dong.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

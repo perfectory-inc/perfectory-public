@@ -7,7 +7,7 @@
     clippy::too_many_arguments,
     clippy::type_complexity,
     // These modules lived inside the publisher executable, where nothing was public API; they keep
-    // that lint posture across the move (root ADR-0200 §4). Documenting the public surface is per-lane
+    // that lint posture across the move. Documenting the public surface is per-lane
     // follow-up work, not part of a behaviour-preserving move.
     missing_docs
 )]
@@ -21,7 +21,7 @@
     )
 )]
 
-//! The outbox-publisher national collection lane (root ADR-0200).
+//! The outbox-publisher national collection lane.
 //!
 //! Bronze collection from the public providers (VWorld, HUB, MOLIT real transactions, public data
 //! APIs): plans, ledgers, page and bulk ingest, rate control, provider acquisition and Bronze

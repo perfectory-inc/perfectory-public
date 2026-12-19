@@ -8,7 +8,7 @@
   "field_layout_authority": "2026-10 판 실측 표본의 값(사용년월·지번·도로명 주소 칸)",
   "unmapped_columns": "이름을 붙이지 않은 칸(순번·시도·시군구·읍면동명·도로명코드·도로명·지하여부·지상/지하·건물본번·부번)은 뜻을 추정하지 않고 raw_columns 의 원래 index 로만 보존한다. 순번(칸 1)은 판 사이에 같은 건물을 가리키지 않아 키에 넣지 않는다.",
   "load_granularity": "national",
-  "release_rule": "판 하나는 Bronze 장부(catalog.bronze_object)의 객체 하나다(release_unit object). 객체 하나는 사용 월 하나를 싣고, 나중 장부 월이 앞 사용 월을 다시 싣기도 한다(2026-10 장부: 202605·202606). run 마다 장부 월, 객체 키 순으로 아직 표에 없는 첫 객체를 적재한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM(장부 월)이라 다시 실린 사용 월이 앞 판보다 앞선다(root ADR-0396, ADR-0328).",
+  "release_rule": "판 하나는 Bronze 장부(catalog.bronze_object)의 객체 하나다(release_unit object). 객체 하나는 사용 월 하나를 싣고, 나중 장부 월이 앞 사용 월을 다시 싣기도 한다(2026-10 장부: 202605·202606). run 마다 장부 월, 객체 키 순으로 아직 표에 없는 첫 객체를 적재한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM(장부 월)이라 다시 실린 사용 월이 앞 판보다 앞선다.",
   "inner_file": "eais_gas_{YYYYMM}.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",
@@ -39,7 +39,7 @@
     },
     "san_gubun": {
       "index": 7,
-      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023)"
+      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다"
     },
     "bonbeon": {
       "index": 8,
@@ -60,7 +60,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_energy_monthly_gas 의 실행 값(root ADR-0169 §3, ADR-0396). 객체 하나가 판 하나다(release_unit object). 부분은 판의 load branch 에 쌓고, compare 가 그 판이 가진 사용 월 묶음(키 앞 여섯 자리)만 main 의 현재 행과 지번마다 비교해 바뀐 지번의 행과 그 달에서 사라진 지번의 삭제 표시만 changes branch 에 커밋하고(bucket_scope release: 다른 달은 읽지도 지우지도 않는다), 다 되면 main 으로 한 번에 발행한다(ADR-0318).",
+    "$comment": "AWS 레인 silver_refresh_building_energy_monthly_gas 의 실행 값. 객체 하나가 판 하나다(release_unit object). 부분은 판의 load branch 에 쌓고, compare 가 그 판이 가진 사용 월 묶음(키 앞 여섯 자리)만 main 의 현재 행과 지번마다 비교해 바뀐 지번의 행과 그 달에서 사라진 지번의 삭제 표시만 changes branch 에 커밋하고(bucket_scope release: 다른 달은 읽지도 지우지도 않는다), 다 되면 main 으로 한 번에 발행한다.",
     "lane": "building-energy-monthly-gas",
     "table": "silver.building_energy_monthly_gas",
     "roles": {

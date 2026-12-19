@@ -6,7 +6,7 @@
 -- its two addresses to the one place-identity resolver (place_identity_stage).
 -- Parameters: {object_path}, {maximum_line_bytes}, {code_fields} (`code_of(item, FROM_CODE)` of `item`),
 -- {lot_field}, {object_key}, {snapshot_id}, {ingested_at_epoch_seconds}.
--- The file is read here once, not through lines.sql (root ADR-0616 §3-1): a search answers up to 165 KiB
+-- The file is read here once, not through lines.sql: a search answers up to 165 KiB
 -- a line, and each body is parsed once by json_transform into what this file and the pages read
 -- (`ca_search_answers`: the 물건 list, each 물건 in its declared shape of the fields this file and
 -- {code_fields} read, each a JSON value so the value rules read what they read before, and the

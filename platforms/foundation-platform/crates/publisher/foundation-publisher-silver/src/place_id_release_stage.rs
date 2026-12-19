@@ -1,22 +1,22 @@
 //! The place-id release's registry and bridge, computed by the publisher.
 //!
-//! The twins of `parcel_place_id_release` (unit `parcel`, one 시도 at a time, root ADR-0481) and of
-//! `place_id_release.admin_release` (unit `admin`, the national 읍면동 ids, root ADR-0113 §8), for the
+//! The twins of `parcel_place_id_release` (unit `parcel`, one 시도 at a time) and of
+//! `place_id_release.admin_release` (unit `admin`, the national 읍면동 ids), for the
 //! versions tables of root ADR-0564 §6-9. The code pairs a superseded code is carried by are the one
 //! crosswalk every place-identity reader uses (`place_identity_stage`'s `place_remap` and
-//! `place_ambiguous`, root ADR-0288 §3).
+//! `place_ambiguous`).
 //!
 //! - **Region**: the 시도 of the first PNU an id was registered with; it never changes.
 //! - **Registry**: an id's newest row (a current row wins a tie of the same instant).
 //! - **Bridge**: one period per (id, PNU), from the first current row to the last historic one,
 //!   open while the pair's newest row is current; an open PNU under a superseded code is bridged
 //!   again under its current code unless a period holds that code already or two ids would take
-//!   it (root ADR-0646 §2.2, PR 3). That line is a period too: it opens on the day the official
+//!   it (PR 3). That line is a period too: it opens on the day the official
 //!   code change took effect (`silver.legal_dong_code_current` `last_hop_effective`, the last change
 //!   of the code's chain), and the superseded PNU's period closes on that day, so a PNU is read as of
 //!   its own date and the id's open period holds its current, official code. The line names its
 //!   method, [`CODE_CHANGE_METHOD`]; a period the registry gave names the method of the lineage link
-//!   that carried the id to the PNU (the registry row's `method`, root ADR-0646 §4), none when no
+//!   that carried the id to the PNU (the registry row's `method`), none when no
 //!   link did (an id issued for the PNU). A change with no day
 //!   opens the line with the superseded period and closes nothing. The id's current code in the
 //!   registry is its dated line's code.
@@ -48,7 +48,7 @@ pub const ADMIN_UNIT: &str = "admin";
 /// The admin unit's one region.
 pub const ADMIN_SCOPE: &str = "national";
 /// The admin unit's word for a bridge row a code pair carried, not a period
-/// (`place_id_release.admin_release`); the parcel unit dates its lines (root ADR-0646 §2.2).
+/// (`place_id_release.admin_release`); the parcel unit dates its lines.
 pub const PAIR_SOURCE: &str = "legal-dong-code-change";
 /// The method of a bridge line a code pair carried (`parcel-lineage.contract.json` `link_methods`).
 pub const CODE_CHANGE_METHOD: &str = "code_change_official";

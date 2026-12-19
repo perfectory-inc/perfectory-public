@@ -1,4 +1,4 @@
-"""scripts/ci/lakekeeper-canary.py, the Lakekeeper upgrade canary on a CI runner (root ADR-0633).
+"""scripts/ci/lakekeeper-canary.py, the Lakekeeper upgrade canary on a CI runner.
 
 The canary is worth something only while it runs what prod runs, so its settings are held to the stack's own
 (infra/aws-lakekeeper): the catalog's and OpenFGA's environment names, the probes' environment, the images (the

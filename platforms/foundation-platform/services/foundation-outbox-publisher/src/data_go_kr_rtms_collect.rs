@@ -3,12 +3,12 @@
 //!
 //! The unit is one (kind, 계약 달) nationwide, as the export it replaces: every 시군구 (`LAWD_CD`) and page of
 //! that month is asked, and the month lands as one Bronze object only when every call answered and every
-//! 시군구 answered all the rows it counted. Silver keeps its whole-month rule (root ADR-0349 §3): a month is
+//! 시군구 answered all the rows it counted. Silver keeps its whole-month rule: a month is
 //! never half there. The months owed and their order are the export's plan (`MonthPlan`, one for both
 //! channels): the recent months daily, the older refresh tiers weekly and monthly, then the history from
 //! `history_from_month` (the owner's history decision is that one value).
 //!
-//! Each kind's API asks at its own adaptive rate and uses the provider's whole quota (root ADR-0629, the
+//! Each kind's API asks at its own adaptive rate and uses the provider's whole quota (the
 //! data.go.kr call every collector shares: `data_go_kr_onbid_collect::call_gateway`). A month is started
 //! unless the API gave the day's quota answer (code 22, or HTTP 429 saying its quota is exceeded); the
 //! gateway's X-RateLimit fields are recorded, never read as what is left of the day (they carry no window,
@@ -73,7 +73,7 @@ const STATE_SCHEMA: &str = "foundation-platform.data_go_kr_rtms_state.v1";
 pub(crate) struct Kind {
     pub(crate) service: String,
     pub(crate) operation: String,
-    /// The first 계약 달 the provider holds (`YYYY-MM`, root ADR-0348): the export contract's
+    /// The first 계약 달 the provider holds (`YYYY-MM`): the export contract's
     /// dataset's, filled by [`source_contract`].
     #[serde(skip)]
     pub(crate) first_month: String,
@@ -232,7 +232,7 @@ pub(crate) struct Budget {
     /// Calls sent this KST day, per kind (one API each), every retry counted.
     pub(crate) calls: BTreeMap<String, u32>,
     /// Kinds whose API is parked today, its provider quota spent: its quota answer (code 22, or a 429 saying
-    /// so). Any other HTTP 429 is waited out (`call_gateway`, root ADR-0629, addendum 2026-12-04 e). The field was `quota_refused`, which also held such 429s under the
+    /// so). Any other HTTP 429 is waited out (`call_gateway`). The field was `quota_refused`, which also held such 429s under the
     /// day's rule (2026-12-03); a state that still has it loads without them.
     #[serde(default)]
     pub(crate) quota_answered: BTreeSet<String>,
@@ -243,7 +243,7 @@ pub(crate) struct Budget {
 pub(crate) struct State {
     #[serde(default)]
     pub(crate) budget: Budget,
-    /// Each API's limit, learned for the next run (root ADR-0629, addendum 2026-12-05 g). The field was `pace`,
+    /// Each API's limit, learned for the next run. The field was `pace`,
     /// the key's one rate; a state that still has it loads without it.
     #[serde(default)]
     pub(crate) paces: BTreeMap<String, LearnedRate>,
@@ -296,7 +296,7 @@ impl State {
     /// Whether a month of `kind` may start today: its API has not given the day's quota answer.
     ///
     /// The gateway's `X-RateLimit-Remaining` is not read as what is left of the day: data.go.kr sends it
-    /// without a window and some APIs count seconds there (root ADR-0629, addendum 2026-12-02 W119p).
+    /// without a window and some APIs count seconds there.
     pub(crate) fn fits(&self, kind: &str) -> bool {
         !self.budget.quota_answered.contains(kind)
     }
@@ -308,7 +308,7 @@ struct Fetcher {
     http: reqwest::Client,
     base_uri: String,
     service_key: String,
-    /// One rate per kind's API (root ADR-0629, addendum 2026-12-05 g).
+    /// One rate per kind's API.
     rates: ApiRates,
 }
 
@@ -324,7 +324,7 @@ pub(crate) struct AskedMonth {
 #[derive(Debug)]
 pub(crate) enum MonthAnswer {
     Whole(AskedMonth),
-    /// The budget, the provider's quota or an unreachable API (root ADR-0629, addendum 2026-12-02)
+    /// The budget, the provider's quota or an unreachable API
     /// stopped it; nothing of it is kept, and a later run asks it again.
     Stopped,
 }
@@ -726,11 +726,13 @@ pub async fn run() -> anyhow::Result<()> {
         &state.budget.quota_answered,
         !objects.is_empty(),
     ) {
-        return Err(foundation_publisher_core::provider_outcome::Stopped(format!(
-            "every RTMS kind this run owed is parked until {} (quota spent); nothing landed (root ADR-0629)",
-            quota_reset(now).to_rfc3339()
-        ))
-        .into());
+        return Err(
+            foundation_publisher_core::provider_outcome::Stopped(format!(
+                "every RTMS kind this run owed is parked until {} (quota spent); nothing landed",
+                quota_reset(now).to_rfc3339()
+            ))
+            .into(),
+        );
     }
     foundation_publisher_core::pipes::outcome_warned(
         if written { "changed" } else { "unchanged" },

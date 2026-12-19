@@ -6,7 +6,7 @@
     {
       "id": "gold_parcel_nearby_rebuild",
       "dagster_group": "gold",
-      "description": "주변 kind Gold (root ADR-0465, ADR-0564 §9 turn 2; scripts/ops/gold-versions-build.sh parcel-nearby → publisher build-parcel-nearby-versions): gold.parcel_nearby_facility, for every served parcel what is near its centroid — the nearest 공항, 철도역, 도시철도역, 초중등학교 and 대학 with the spheroid distance, the 상가(상권) stores in the H3 rings around it and the 고속도로 출입시설 of its 시군구 — computed by DuckDB inside the publisher (spatial, h3) on the shared Gold versions driver (kind_versions_build NEARBY_BUILD, root ADR-0615 §7: the facilities, highways and store rings read once, the parcels at their centroids spooled by 시도, each 시도 built a 시군구 at a time) and appended by the publisher as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of a facility file, the highway file or the code change table recomputes every 시도 (any parcel's nearest point may move; those files hold 14 to 12,004 rows; the school file is published monthly, the university and subway files yearly, the airport, railway and highway files irregularly, and the 상가 file quarterly); a change of the parcels, the stores or the place ids rebuilds only the parcels it touches: those whose centroid or place id changed (the shared comparison of the two reads) and those near an H3 cell whose store count moved (parcel_nearby_stage changed_keys_sql); a commit in which only the store counts changed records why (store-only, root ADR-0596). The nearest is exact and an equal-distance tie goes to the facility's row_key (owner 2026-11-12, root ADR-0559 exception ⓑ). It was the Spark job parcel_nearby_silver_to_gold.py, which never committed (four 160-minute timeouts, 2026-11-12..13). by_pnu_parcel_nearby_bake bakes its commit.",
+      "description": "주변 kind Gold (ADR-0564 §9 turn 2; scripts/ops/gold-versions-build.sh parcel-nearby → publisher build-parcel-nearby-versions): gold.parcel_nearby_facility, for every served parcel what is near its centroid — the nearest 공항, 철도역, 도시철도역, 초중등학교 and 대학 with the spheroid distance, the 상가(상권) stores in the H3 rings around it and the 고속도로 출입시설 of its 시군구 — computed by DuckDB inside the publisher (spatial, h3) on the shared Gold versions driver (kind_versions_build NEARBY_BUILD, root ADR-0615 §7: the facilities, highways and store rings read once, the parcels at their centroids spooled by 시도, each 시도 built a 시군구 at a time) and appended by the publisher as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of a facility file, the highway file or the code change table recomputes every 시도 (any parcel's nearest point may move; those files hold 14 to 12,004 rows; the school file is published monthly, the university and subway files yearly, the airport, railway and highway files irregularly, and the 상가 file quarterly); a change of the parcels, the stores or the place ids rebuilds only the parcels it touches: those whose centroid or place id changed (the shared comparison of the two reads) and those near an H3 cell whose store count moved (parcel_nearby_stage changed_keys_sql); a commit in which only the store counts changed records why (store-only). The nearest is exact and an equal-distance tie goes to the facility's row_key (owner 2026-11-12, root ADR-0559 exception ⓑ). It was the Spark job parcel_nearby_silver_to_gold.py, which never committed (four 160-minute timeouts, 2026-11-12..13). by_pnu_parcel_nearby_bake bakes its commit.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-parcel-boundary-to-gold-parcel-nearby-facility",
@@ -23,14 +23,14 @@
       "commits": "at_end",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "8G"
     },
     {
       "id": "by_pnu_parcel_nearby_bake",
       "dagster_group": "gold",
-      "description": "Reflect each new Gold snapshot of gold.parcel_nearby_facility (the own-producer 주변 kind, root ADR-0465, ADR-0564) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-nearby), as section packs (root ADR-0147, ADR-0193 §9), exactly as the building-permit bake. Its own job, as every own-producer kind's (root ADR-0303 §2). Nothing to do until the lane's first publish (root ADR-0190, ADR-0435). Started when gold_parcel_nearby_rebuild commits a new snapshot, and at 11:45 as the fallback (root ADR-0171). Two slots and MemoryMax=5G, the ownership bake's bound (root ADR-0138).",
+      "description": "Reflect each new Gold snapshot of gold.parcel_nearby_facility (the own-producer 주변 kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-nearby), as section packs, exactly as the building-permit bake. Its own job, as every own-producer kind's. Nothing to do until the lane's first publish. Started when gold_parcel_nearby_rebuild commits a new snapshot, and at 11:45 as the fallback. Two slots and MemoryMax=5G, the ownership bake's bound.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-parcel-nearby-facility-to-parcel-nearby-by-pnu-section-packs"
@@ -38,7 +38,7 @@
       "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "4G"
     }
@@ -48,7 +48,7 @@
       "id": "gold-parcel-nearby",
       "type": "gold_table",
       "title": "필지 주변 by-PNU 표(만들지 않는 옛 모양)",
-      "description": "gold.parcel_nearby_facility 가 칸을 물려받는 계약의 모양이다. 판을 쌓는 표는 옛 표 옆에 태어나지만(루트 ADR-0564 §1) 주변 표는 옛 표 없이 태어났으므로 이 표는 만들지 않는다: Spark 생산자는 한 번도 커밋하지 못하고(160 분 상한에 네 번) 지워졌다.",
+      "description": "gold.parcel_nearby_facility 가 칸을 물려받는 계약의 모양이다. 판을 쌓는 표는 옛 표 옆에 태어나지만 주변 표는 옛 표 없이 태어났으므로 이 표는 만들지 않는다: Spark 생산자는 한 번도 커밋하지 못하고(160 분 상한에 네 번) 지워졌다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -60,7 +60,7 @@
       "id": "gold-parcel-nearby-facility",
       "type": "gold_table",
       "title": "필지 주변 by-PNU 표(판을 쌓는 표)",
-      "description": "필지마다 경계의 중심에서 가장 가까운 공항·철도역·도시철도역·초중등학교·대학(이름과 회전타원체 거리), 둘레 H3 칸의 상가(상권) 수, 필지 시군구의 고속도로 출입시설을 담는 표(루트 ADR-0465). gold.parcel_nearby 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다(루트 ADR-0564 §1·§2): 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB(spatial·h3)가 시도 하나씩 정확한 최근접을 구하고(같은 거리는 시설의 row_key 순, 사장 2026-11-12 승인, 루트 ADR-0559 예외 ⓑ) 발행기가 추가 커밋으로 붙인다. 시설 파일·고속도로·법정동 변경은 모든 시도를, 필지·상가·place id 의 변경은 닿은 시도만 다시 계산한다.",
+      "description": "필지마다 경계의 중심에서 가장 가까운 공항·철도역·도시철도역·초중등학교·대학(이름과 회전타원체 거리), 둘레 H3 칸의 상가(상권) 수, 필지 시군구의 고속도로 출입시설을 담는 표. gold.parcel_nearby 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다: 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB(spatial·h3)가 시도 하나씩 정확한 최근접을 구하고(같은 거리는 시설의 row_key 순, 사장 2026-11-12 승인, 루트 ADR-0559 예외 ⓑ) 발행기가 추가 커밋으로 붙인다. 시설 파일·고속도로·법정동 변경은 모든 시도를, 필지·상가·place id 의 변경은 닿은 시도만 다시 계산한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -74,7 +74,7 @@
       "id": "parcel-nearby-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 주변 by-PNU 묶음 파일",
-      "description": "gold.parcel_nearby_facility 의 현재 행을 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/nearby/by-pnu/ 경로로 서빙한다(루트 ADR-0193, ADR-0465). 첫 발행은 자동 승격(루트 ADR-0435)이 한다.",
+      "description": "gold.parcel_nearby_facility 의 현재 행을 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/nearby/by-pnu/ 경로로 서빙한다. 첫 발행은 자동 승격이 한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -93,7 +93,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "서빙 필지판의 필지마다 경계의 중심(DuckDB spatial ST_Centroid)이 거리를 재는 점이고 그 H3 칸이 상가 둘레의 가운데다(루트 ADR-0465). 들고 나거나 경계가 바뀐 필지만 다시 계산한다."
+      "description": "서빙 필지판의 필지마다 경계의 중심(DuckDB spatial ST_Centroid)이 거리를 재는 점이고 그 H3 칸이 상가 둘레의 가운데다. 들고 나거나 경계가 바뀐 필지만 다시 계산한다."
     },
     {
       "from": "silver-airport",
@@ -103,7 +103,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "가장 가까운 공항(공항명)과 회전타원체 거리, 위도·경도(WGS84좌표)로(DuckDB spatial 의 정확한 최근접, 루트 ADR-0465). 이 파일이 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
+      "description": "가장 가까운 공항(공항명)과 회전타원체 거리, 위도·경도(WGS84좌표)로(DuckDB spatial 의 정확한 최근접). 이 파일이 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
     },
     {
       "from": "silver-railway-station",
@@ -113,7 +113,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "가장 가까운 철도역(역이름)과 거리, 위도좌표·경도좌표로(DuckDB spatial 의 정확한 최근접, 루트 ADR-0465). 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
+      "description": "가장 가까운 철도역(역이름)과 거리, 위도좌표·경도좌표로(DuckDB spatial 의 정확한 최근접). 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
     },
     {
       "from": "silver-subway-station",
@@ -123,7 +123,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "가장 가까운 도시철도역(역사명·노선명)과 거리, 위도·경도로(DuckDB spatial 의 정확한 최근접, 루트 ADR-0465). 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
+      "description": "가장 가까운 도시철도역(역사명·노선명)과 거리, 위도·경도로(DuckDB spatial 의 정확한 최근접). 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
     },
     {
       "from": "silver-school-location",
@@ -133,7 +133,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "가장 가까운 초중등학교(학교명·학교급구분)와 거리, 위도·경도로(DuckDB spatial 의 정확한 최근접, 루트 ADR-0465). 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
+      "description": "가장 가까운 초중등학교(학교명·학교급구분)와 거리, 위도·경도로(DuckDB spatial 의 정확한 최근접). 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
     },
     {
       "from": "silver-university",
@@ -143,7 +143,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "가장 가까운 대학(학교명·학교구분명)과 거리. 파일에 좌표가 없어 주소가 이른 필지의 중심을 쓴다(루트 ADR-0465). 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
+      "description": "가장 가까운 대학(학교명·학교구분명)과 거리. 파일에 좌표가 없어 주소가 이른 필지의 중심을 쓴다. 바뀌면 통째로 짓고 바뀐 문서만 발행한다."
     },
     {
       "from": "silver-commercial-district",
@@ -153,7 +153,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "상가 좌표(경도·위도)의 H3 칸(해상도 9)마다 상가 수를 세어, 필지 칸 둘레 두 겹의 합을 싣는다(DuckDB h3, 루트 ADR-0465). 상가가 떠나거나 들어온 칸의 둘레 안 필지만 다시 계산한다."
+      "description": "상가 좌표(경도·위도)의 H3 칸(해상도 9)마다 상가 수를 세어, 필지 칸 둘레 두 겹의 합을 싣는다(DuckDB h3). 상가가 떠나거나 들어온 칸의 둘레 안 필지만 다시 계산한다."
     },
     {
       "from": "silver-highway-access-point",
@@ -163,7 +163,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "필지의 시군구(법정동 코드 앞 다섯 자리)에 있는 고속도로 출입시설(노선명·출입시설)을 싣는다. 파일에 좌표도 지번도 없어 거리를 재지 않는다(루트 ADR-0401 §4, ADR-0465). 바뀌면 통째로 짓는다."
+      "description": "필지의 시군구(법정동 코드 앞 다섯 자리)에 있는 고속도로 출입시설(노선명·출입시설)을 싣는다. 파일에 좌표도 지번도 없어 거리를 재지 않는다. 바뀌면 통째로 짓는다."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -174,7 +174,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage.rs"
       ],
-      "description": "대학의 PNU 와 출입시설의 법정동 코드를 서빙 필지판의 코드로 읽는다(모든 필지 종류와 같은 renumbered, 루트 ADR-0329 §3). 이 표가 바뀌면 종류를 통째로 짓는다."
+      "description": "대학의 PNU 와 출입시설의 법정동 코드를 서빙 필지판의 코드로 읽는다(모든 필지 종류와 같은 renumbered). 이 표가 바뀌면 종류를 통째로 짓는다."
     },
     {
       "from": "gold-parcel-nearby-facility",
@@ -193,7 +193,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
-      "description": "행마다 그 필지의 안정 place_id 를 싣는다(루트 ADR-0483, ADR-0288 §5): 다리의 필지 단위 열린 기간(없으면 마지막 기간)의 id. 짓는 PNU 의 다리 행만 읽는다."
+      "description": "행마다 그 필지의 안정 place_id 를 싣는다: 다리의 필지 단위 열린 기간(없으면 마지막 기간)의 id. 짓는 PNU 의 다리 행만 읽는다."
     }
   ],
   "by_pnu_lanes": {
@@ -263,7 +263,7 @@
         {
           "name": "web",
           "at": "products/gongzzang/apps/web/lib/api/nearby.generated.ts",
-          "reason": "the parcel panel's 주변 group (root ADR-0465): generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reason": "the parcel panel's 주변 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {
               "path": "schema_version",

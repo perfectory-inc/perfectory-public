@@ -1,7 +1,7 @@
-//! The publisher's one way to read lakehouse rows without Trino (root ADR-0559, ADR-0565): the
+//! The publisher's one way to read lakehouse rows without Trino: the
 //! catalog's REST history names `main`'s head, and the publisher's own `DuckDB`, attached with the
 //! read-only catalog token and the read-only key pair, reads the table at that snapshot. On the
-//! Lakekeeper catalog (a run that holds the lane's client, root ADR-0624 P7) both go through that
+//! Lakekeeper catalog (a run that holds the lane's client) both go through that
 //! client and the read credential the catalog vends: an AWS lane's contract checks (W109f). Nothing
 //! it opens can write.
 
@@ -62,9 +62,8 @@ impl LakehouseReader {
         }))
     }
 
-    /// The snapshot of `table`'s current table that holds its current rows at `snapshot` (root
-    /// ADR-0656, `IcebergRestCatalog::load_current_pin`): `None` when it keeps none or none stands
-    /// there.
+    /// The snapshot of `table`'s current table that holds its current rows at `snapshot`
+    /// (`IcebergRestCatalog::load_current_pin`): `None` when it keeps none or none stands there.
     pub(crate) async fn current_pin(
         &self,
         table: &lakehouse_domain::LakehouseTableContract,
@@ -118,7 +117,7 @@ impl LakehouseReader {
 /// What a query names as `{source}`: `table` at `snapshot`, or as it is when it has none.
 ///
 /// # Errors
-/// A table outside the run's list (`duckdb_parquet_stage::table_in`, root ADR-0624 A1).
+/// A table outside the run's list (`duckdb_parquet_stage::table_in`).
 pub(crate) fn source(table: &str, snapshot: Option<i64>) -> anyhow::Result<String> {
     match snapshot {
         Some(snapshot) => {

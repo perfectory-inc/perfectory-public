@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 4",
-  "description": "A parcel's open onbid public auction rounds, served by PNU on the parcel edge (lane parcel-public-auction). A field that is not required may be absent or null. Revision 4 (root ADR-0424) adds, to each round photo, its full-size `original` (content-addressed like the photo, null until it lands): the photo itself is the provider's thumbnail.",
+  "description": "A parcel's open onbid public auction rounds, served by PNU on the parcel edge (lane parcel-public-auction). A field that is not required may be absent or null. Revision 4 adds, to each round photo, its full-size `original` (content-addressed like the photo, null until it lands): the photo itself is the provider's thumbnail.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -1750,7 +1750,7 @@
                   "array",
                   "null"
                 ],
-                "description": "The round's onbid media, content-addressed: the web builds each public URL from sha256 and media_format (root ADR-0296 §5)",
+                "description": "The round's onbid media, content-addressed: the web builds each public URL from sha256 and media_format",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -1775,7 +1775,7 @@
                         "object",
                         "null"
                       ],
-                      "description": "The photo's full-size original from the same provider attachment; the photo's own sha256 is the provider's thumbnail (root ADR-0424). The web builds its public URL from sha256 and media_format.",
+                      "description": "The photo's full-size original from the same provider attachment; the photo's own sha256 is the provider's thumbnail. The web builds its public URL from sha256 and media_format.",
                       "properties": {
                         "sha256": {
                           "type": "string",

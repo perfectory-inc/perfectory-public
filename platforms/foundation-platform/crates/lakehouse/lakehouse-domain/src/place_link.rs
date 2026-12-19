@@ -1,11 +1,11 @@
-//! Where each source row lies, and the first Gold keyed by where (root ADR-0646 §2-3).
+//! Where each source row lies, and the first Gold keyed by where.
 //!
 //! `gold.place_link` is step 2's one output: for each source row, the place id its PNU had on the
 //! row's own date, the method that placed it, or the reason none did. `gold.place_building_panel`
 //! is step 3's first Gold: the building register titles of each place id, read through the link
 //! alone (no PNU key). `gold.place_land_panel` holds the land sources' documents of each place id,
 //! one row a source: the columns today's `gold.parcel_panel` serves of each land source, keyed by
-//! place id. All are tables of appended row versions under their own names (root ADR-0626 rule 7).
+//! place id. All are tables of appended row versions under their own names.
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -34,7 +34,7 @@ const LINK_COLUMNS: &[LakehouseColumn] = &[
     column("published_at_utc", "timestamp", true),
 ];
 
-/// Step 2's one output and step 3's one place input (root ADR-0646 §2.1).
+/// Step 2's one output and step 3's one place input.
 ///
 /// The key is the source, the 시도 of the source row's own code (a row that moves 시도 is another
 /// key, as a bridge period of another scope is) and the source's row key. `source_pnu` is content,
@@ -68,7 +68,7 @@ const BUILDING_PANEL_COLUMNS: &[LakehouseColumn] = &[
     column("published_at_utc", "timestamp", true),
 ];
 
-/// The building register titles of each place id (root ADR-0646 §3, the first slice of PR 4a):
+/// The building register titles of each place id (the first slice of PR 4a):
 /// a shadow no reader serves yet.
 pub const GOLD_PLACE_BUILDING_PANEL: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.place_building_panel"),
@@ -97,7 +97,7 @@ const LAND_PANEL_COLUMNS: &[LakehouseColumn] = &[
     column("published_at_utc", "timestamp", true),
 ];
 
-/// The land sources' documents of each place id (root ADR-0646 §3, coordinator 2026-12-10).
+/// The land sources' documents of each place id.
 ///
 /// One row a (source, place id), its documents the fields `gold.parcel_panel` serves of that source
 /// (the land characteristics' are its `characteristics_json`) with the source's own PNU as content.

@@ -1,4 +1,4 @@
-# cargo-hakari settings (root ADR-0269). `cargo xtask verify identity` refuses a workspace-hack
+# cargo-hakari settings. `cargo xtask verify identity` refuses a workspace-hack
 # crate that `cargo hakari generate --diff` would change, or a member that does not depend on it.
 # Every member then builds the third-party crates with one feature set, whichever members a run
 # selects: `-p` on a pull request and `--workspace` on main reuse the same dependency builds.
@@ -13,7 +13,7 @@ platforms = [
 ]
 
 # Left out of the unified set, so every service still builds these with exactly the features its own
-# manifest asks for (root ADR-0269, measured with `cargo tree -p <service>` before and after):
+# manifest asks for (measured with `cargo tree -p <service>` before and after):
 # - rustls and its backends: with both `ring` and `aws-lc-rs` on, rustls cannot pick a default
 #   crypto provider, and no code here installs one;
 # - hyper, hyper-util and h2: hyper-util's auto connection builder serves cleartext HTTP/2 to anyone

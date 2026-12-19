@@ -1,4 +1,4 @@
--- The staged rows of an editions table compared by whole list (root ADR-0540 §3): a group (`per`)
+-- The staged rows of an editions table compared by whole list: a group (`per`)
 -- whose staged list is new or differs from the rows of its newest edition is appended whole, an
 -- unchanged one appends nothing, so a group's newest edition is always its last read's list. It was
 -- the Spark load's `changed_editions`, which compared the hashes of each group's rows; {moved} is the

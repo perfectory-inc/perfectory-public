@@ -1,4 +1,4 @@
-//! 용도지역지구 도형 ZIP to Silver Parquet handoff (root ADR-0362).
+//! 용도지역지구 도형 ZIP to Silver Parquet handoff.
 //!
 //! One VWorld NA/24 full-data ZIP holds one layer as `AL_D<layer>_00_<YYYYMMDD>.shp/.dbf/.prj` (no
 //! `.cpg`; the DBF is CP949). The Silver refresh runs this export once per layer of a release, as it
@@ -136,7 +136,7 @@ impl ExportConfig {
         })
     }
 
-    /// The object this run opened (root ADR-0068: derived, never passed).
+    /// The object this run opened (derived, never passed).
     fn source_record_id(&self) -> String {
         match &self.input {
             InputSource::R2Object(key) => key.clone(),

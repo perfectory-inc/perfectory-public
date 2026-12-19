@@ -7,7 +7,7 @@
     clippy::too_many_arguments,
     clippy::type_complexity,
     // These modules lived inside the publisher executable, where nothing was public API; they keep
-    // that lint posture across the move (root ADR-0200 §4). Documenting the public surface is per-lane
+    // that lint posture across the move. Documenting the public surface is per-lane
     // follow-up work, not part of a behaviour-preserving move.
     missing_docs
 )]
@@ -21,7 +21,7 @@
     )
 )]
 
-//! The outbox-publisher tile and static-release lane (root ADR-0200).
+//! The outbox-publisher tile and static-release lane.
 //!
 //! The lakehouse tile bake, boundary static-release publication, vector tile runtime promotion,
 //! static-release readdressing, the static-release toolchain identity and the tile derivative

@@ -1,4 +1,4 @@
-//! `run-computed-current-table`: one computed current table (root ADR-0656) as its own AWS lane, so
+//! `run-computed-current-table`: one computed current table as its own AWS lane, so
 //! its Dagster asset is that table alone (owner 2026-12-17, the per-table Dagster redesign's first
 //! step). Its lane's contract names the table (`TABLE`); the run computes it again when an input
 //! head or the day (KST) moved since its rows, or while its code moved (`code_change::whole`), and

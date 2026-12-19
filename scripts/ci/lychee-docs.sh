@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Monorepo-wide internal-link check (docs recurrence gate, Phase D) via lychee.
 #
-# Runs lychee's own release binary, pinned in aqua.yaml and installed by aqua (root ADR-0197, its aqua
+# Runs lychee's own release binary, pinned in aqua.yaml and installed by aqua (its aqua
 # addendum), against the root lychee.toml SSOT
 # (offline: internal links only). CI, the pre-push hook and a local run execute the same path, with
 # no wrapper Action and no container: the container run once printed its whole summary and then

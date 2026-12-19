@@ -1,4 +1,4 @@
-//! Planted failures for every publish gate (root ADR-0141 §7). PNUs and snapshot ids sit in the
+//! Planted failures for every publish gate. PNUs and snapshot ids sit in the
 //! repository-reserved synthetic namespaces (`scripts/guard/public-fixture-safety.py`).
 
 use std::path::{Path, PathBuf};
@@ -70,7 +70,7 @@ async fn serve_capabilities(gateway: &MockServer, lane: ByPnuLane, versions: &[u
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "unit": lane.unit(),
             "manifest_schema_versions": versions,
-            // The deployed Worker reads every major the registry lists (root ADR-0336).
+            // The deployed Worker reads every major the registry lists.
             "document_schemas": crate::schema_registry::document_schemas(lane.name())
                 .unwrap_or_default(),
         })))
@@ -1071,7 +1071,7 @@ impl Fixture {
 }
 
 impl Fixture {
-    /// The snapshots this lane's pins name, sorted (root ADR-0146 §2).
+    /// The snapshots this lane's pins name, sorted.
     fn pinned(&self) -> anyhow::Result<Vec<String>> {
         let path = self.root.join(crate::by_pnu_serving_pins::LOCAL_TAGS_FILE);
         let tags: std::collections::BTreeMap<String, std::collections::BTreeMap<String, i64>> =
@@ -1091,7 +1091,7 @@ impl Fixture {
 
 /// Every publish pins the snapshot its manifest reflects, and releases the older pin only once
 /// the new manifest is live. A publish whose manifest write loses leaves the live pin alone, and
-/// a pin that cannot be made stops the publish before the manifest moves (root ADR-0146 §2).
+/// a pin that cannot be made stops the publish before the manifest moves.
 #[tokio::test]
 async fn a_publish_moves_the_pin_to_the_snapshot_it_reflects() -> anyhow::Result<()> {
     for lane in LANES {
@@ -1148,7 +1148,7 @@ async fn a_publish_moves_the_pin_to_the_snapshot_it_reflects() -> anyhow::Result
 }
 
 /// A manifest write whose answer is lost after the store accepted it: the manifest it wrote is
-/// live, so its pin stays, and the publish reports what is served (root ADR-0146 §2).
+/// live, so its pin stays, and the publish reports what is served.
 #[tokio::test]
 async fn a_manifest_write_that_failed_but_landed_keeps_its_pin() -> anyhow::Result<()> {
     for lane in LANES {
@@ -1179,7 +1179,7 @@ async fn a_manifest_write_that_failed_but_landed_keeps_its_pin() -> anyhow::Resu
 }
 
 /// A publish that pins after this one and has not written its manifest yet keeps its pin: the
-/// release takes only pins older than the one the live manifest names (root ADR-0146 §2).
+/// release takes only pins older than the one the live manifest names.
 #[tokio::test]
 async fn a_release_keeps_the_pin_of_a_publish_still_running() -> anyhow::Result<()> {
     for lane in LANES {
@@ -1309,7 +1309,7 @@ async fn a_rebase_over_another_served_base_or_patch_list_is_refused() -> anyhow:
     Ok(())
 }
 
-/// An object publish carries the section packs block exactly as it is (root ADR-0147): a full
+/// An object publish carries the section packs block exactly as it is: a full
 /// bake, a patch and a reflect of the object lane all leave it, and a manifest that would drop
 /// or change it is refused unless it is a rollback.
 #[tokio::test]
@@ -1379,7 +1379,7 @@ async fn an_object_publish_never_drops_the_section_packs_block() -> anyhow::Resu
     Ok(())
 }
 
-/// Can-i-deploy (root ADR-0336). 2026-10-29: an old web preview build refused the public auction's
+/// Can-i-deploy. 2026-10-29: an old web preview build refused the public auction's
 /// v2 because no one asked the deployed reader first. A registered subject's major that the served
 /// state has none of goes out only after the lane's gateway says it reads that major.
 #[tokio::test]

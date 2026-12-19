@@ -1,4 +1,4 @@
-# The domain-2 listing API (root ADR-0658 §9 slice 6; contract listing_api): one always-on task of two containers, after
+# The domain-2 listing API (contract listing_api): one always-on task of two containers, after
 # the data API's shape (data-api.tf):
 #   api          foundation-listing-api on the loopback (api_port), from the release's code-location image, which carries
 #                its DuckDB build and extensions. One listing it reads from the store as its own database role; the list

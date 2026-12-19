@@ -1,4 +1,4 @@
-//! Root ADR-0650: a patch publication is an append-only Catalog fact the runtime manifest selects,
+//! A patch publication is an append-only Catalog fact the runtime manifest selects,
 //! and the static unit's tile URL names the archive it serves.
 
 use super::*;

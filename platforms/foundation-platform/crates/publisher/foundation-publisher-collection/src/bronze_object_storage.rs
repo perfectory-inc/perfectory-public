@@ -24,7 +24,7 @@ use foundation_shared_kernel::settings::{self, non_blank};
 /// [`BronzeWriteMode`] to the low-level [`ObjectWriteMode`], stamps `x-amz-meta-sha256`, and
 /// translates a `CreateOnly` collision ([`PublishError::ObjectAlreadyExists`]) into
 /// [`BronzeWriteOutcome::AlreadyExists`] so the committer runs the recoverable commit protocol
-/// instead of failing (ADR 0016).
+/// instead of failing.
 pub struct BronzeObjectStorageWriter<'a, Storage: ?Sized> {
     storage: &'a Storage,
 }
@@ -90,7 +90,7 @@ pub enum BronzeObjectStorageDriver {
     Local(PathBuf),
 }
 
-/// Where Bronze objects go (root ADR-0410 R1).
+/// Where Bronze objects go.
 ///
 /// R2 unless `local`, and the local root then.
 #[derive(clap::Args, Clone, Debug, Default)]

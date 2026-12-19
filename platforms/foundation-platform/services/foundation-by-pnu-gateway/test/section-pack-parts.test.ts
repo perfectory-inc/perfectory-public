@@ -7,14 +7,14 @@ import { packPolicy } from "../src/lane";
 import { fetchByPnu, forgetPlans } from "../src/index";
 import { fnv1a32, forgetPacks, parseSectionPacks, partsKey, partUnit } from "../src/packs";
 
-// Parts of a large dong (root ADR-0163): the Worker reads a section generation's parts index once,
+// Parts of a large dong: the Worker reads a section generation's parts index once,
 // checked against the sha256 the manifest names, and looks a PNU up in the pack of its part. The
 // pack bytes are the publisher's golden packs (section-packs.test.ts): the read path never looks
 // at which unit a pack was written for, so a golden pack placed under a part's key stands for that
 // part. The Worker is driven in Node over an in-memory bucket and edge cache (as in
 // pack-read-path.test.ts). PNUs sit in the repository-reserved synthetic namespace.
 
-/// What a client reads: the member decoded, as the edge or the browser does (root ADR-0233: the
+/// What a client reads: the member decoded, as the edge or the browser does (the
 /// Worker hands every client the stored gzip member).
 async function text(response: Response): Promise<string> {
   if (response.headers.get("content-encoding") !== "gzip" || response.body === null) return response.text();
@@ -129,7 +129,7 @@ function manifest(packs: unknown): string {
   })}\n`;
 }
 
-describe("fnv1a32 (root ADR-0163 §5)", () => {
+describe("fnv1a32", () => {
   it("answers every hash test vector of the contract", () => {
     expect(PARTS.hash).toBe("fnv1a32");
     expect(PARTS.hash_test_vectors.length).toBeGreaterThan(0);
@@ -184,7 +184,7 @@ describe("section_packs schema 4: a section may name its parts index", () => {
   });
 });
 
-describe("a parted section generation, served (root ADR-0163)", () => {
+describe("a parted section generation, served", () => {
   let documents: { base: Record<string, string>; patched: Record<string, string> };
   let objects: Map<string, Uint8Array>;
   let asked: string[];
@@ -277,7 +277,7 @@ describe("a parted section generation, served (root ADR-0163)", () => {
     expect(asked).not.toContain(packKey(DONG));
   });
 
-  // Root ADR-0233: the live route parsed the manifest (its patch unit lists grow with the data) on
+  // The live route parsed the manifest (its patch unit lists grow with the data) on
   // every request; an isolate now parses one manifest version once.
   it("a manifest copy of a version this isolate parsed is not parsed again", async () => {
     forgetPlans();

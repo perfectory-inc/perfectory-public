@@ -1,7 +1,7 @@
 """The AWS stack (infra/aws/*.tf) and the AWS Dagster instance as their parsers read them, for the tests
 that hold their rules.
 
-Parsed by the pinned conftest (aqua.yaml, installed by aqua as scripts/ci/conftest.sh does, root ADR-0197),
+Parsed by the pinned conftest (aqua.yaml, installed by aqua as scripts/ci/conftest.sh does),
 whose hcl2 parser is hcl2json:
 a block is the parser's block and an attribute its value. A value that is an expression is the parser's
 source text of that expression; `references` reads from it the objects it names, by HCL's traversal

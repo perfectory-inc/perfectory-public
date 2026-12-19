@@ -1,12 +1,11 @@
-//! 법원경매 배당요구종기공고, every court department's, asked each run after the 매각공고 (root
-//! ADR-0575 §6).
+//! 법원경매 배당요구종기공고, every court department's, asked each run after the 매각공고.
 //!
 //! Each run reads each court's departments (`depts_path`), then each department's notice list (a
 //! case per row, from the 개시결정 to the 배당요구종기; measured 2026-11-19: 32 rows in one
 //! department), whole as the lists are. A listed case's 물건 list (`objects_path`: each property's
 //! address and its 등기 고유번호) is asked once: only for the cases the lakehouse's object table does
-//! not hold yet, computed each run (root ADR-0352). The list names its creditors, debtors and owners
-//! unmasked: those fields stay in Bronze; the Silver load never reads them (root ADR-0575 §6).
+//! not hold yet, computed each run. The list names its creditors, debtors and owners
+//! unmasked: those fields stay in Bronze; the Silver load never reads them.
 
 use std::collections::{BTreeMap, HashSet};
 

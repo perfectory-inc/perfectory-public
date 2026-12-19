@@ -1,4 +1,4 @@
-//! The cache's names and the side files the merge reads (root ADR-0618 §3).
+//! The cache's names and the side files the merge reads.
 
 use super::*;
 

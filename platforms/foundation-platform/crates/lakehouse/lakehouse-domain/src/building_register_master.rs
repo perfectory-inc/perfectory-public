@@ -1,4 +1,4 @@
-//! HUB 총괄표제부: one row per site of several buildings, with the site totals (root ADR-0357).
+//! HUB 총괄표제부: one row per site of several buildings, with the site totals.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -68,7 +68,7 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     text("row_state"),
 ];
 
@@ -79,8 +79,8 @@ pub const SILVER_BUILDING_REGISTER_MASTER: LakehouseTableContract = LakehouseTab
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A monthly release appends only its changed sites and a removal marker per vanished site
-    // (root ADR-0318); a site's version is its newest vintage's rows (ADR-0328).
+    // A monthly release appends only its changed sites and a removal marker per vanished
+    // site; a site's version is its newest vintage's rows.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["mgmt_key"],
         newest_first: &["vintage", "ingested_at_utc"],

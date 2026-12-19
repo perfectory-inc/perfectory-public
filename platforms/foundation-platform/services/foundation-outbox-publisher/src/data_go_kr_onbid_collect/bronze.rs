@@ -1,5 +1,5 @@
 //! One API's responses of one run as one Bronze object, written through the one Bronze line
-//! writer (root ADR-0280, ADR-0616 §3-1).
+//! writer.
 
 use std::path::Path;
 
@@ -16,9 +16,9 @@ use uuid::Uuid;
 use super::{Api, Endpoint, SourceContract, PROVIDER};
 use crate::bronze_line_objects::{JsonLinesWriter, LineObject, LineObjects, Target};
 
-/// The provider file id of one API's object: the API's name. The key adds the object's checksum
-/// (root ADR-0152), so two runs' answers are two objects and the same answer is one; when a run
-/// collected it is its ledger row's `collected_at`, never a part of the key (root ADR-0626 rule 5).
+/// The provider file id of one API's object: the API's name. The key adds the object's
+/// checksum, so two runs' answers are two objects and the same answer is one; when a run
+/// collected it is its ledger row's `collected_at`, never a part of the key.
 pub(crate) fn file_id(api: Api) -> String {
     api.name().replace('_', "-")
 }

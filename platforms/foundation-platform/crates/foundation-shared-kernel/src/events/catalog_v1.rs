@@ -57,7 +57,7 @@ pub fn vector_tile_runtime_manifest_object_key(manifest_id: VectorTileRuntimeMan
     format!("gold/vector-tiles/manifests/{manifest_id}.json")
 }
 
-/// The object the tile edge serves as the active v2 runtime manifest (root ADR-0254): the same
+/// The object the tile edge serves as the active v2 runtime manifest: the same
 /// bytes as the immutable copy under `vector_tile_runtime_manifest_object_key`, rewritten on every
 /// publication.
 pub const VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY: &str =
@@ -127,7 +127,7 @@ pub struct IndustrialComplexCreatedV2 {
 ///
 /// Separate from [`IndustrialComplexCreatedV2`] rather than a widened field on it: a consumer of
 /// `catalog.industrial_complex.created.v2` may assume `primary_bjdong_code` is a string, and
-/// `null` arriving under the same event type would break that assumption silently (root ADR-0040).
+/// `null` arriving under the same event type would break that assumption silently.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IndustrialComplexCreatedV3 {
     /// Payload schema version. Always `3` for this event type.
@@ -224,7 +224,7 @@ pub struct ParcelKindChangedV1 {
 ///
 /// Separate from `ParcelKindChangedV1` rather than a widening of it. That event declares
 /// `previous_kind` required, and a parcel loaded from the canonical boundary source has no kind
-/// until a person decides one (root ADR-0070) — so the first assignment has no previous value to
+/// until a person decides one — so the first assignment has no previous value to
 /// report. Widening the field would break every reader of v1 to describe a different fact.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ParcelKindAssignedV1 {

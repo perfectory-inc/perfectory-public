@@ -1,8 +1,8 @@
 # Foundation Platform owns the catalog reference data; Gongzzang reads its published contracts and
-# never owns, writes or mutates it again (GZ-ADR-0034, GZ-ADR-0048).
+# never owns, writes or mutates it again.
 #
 # Prevents: the catalog drifting back into Gongzzang. The parcel, building, industrial-complex and
-# manufacturer domains were handed over to Foundation (GZ-ADR-0034); a Gongzzang crate, a direct SQL
+# manufacturer domains were handed over to Foundation; a Gongzzang crate, a direct SQL
 # write or a mutating route would make two owners of the same rows again, and the next Foundation
 # load would silently overwrite (or be overwritten by) Gongzzang's copy. Routes are a whitelist:
 # a catalog path takes only get/head; any other method router, method constant, `nest` or
@@ -12,8 +12,8 @@ rules:
     languages: [generic]
     severity: ERROR
     message: >-
-      This crate is a Foundation Platform-owned catalog domain; it must not exist in Gongzzang
-      (GZ-ADR-0034). Read Foundation's published contracts instead.
+      This crate is a Foundation Platform-owned catalog domain; it must not exist in Gongzzang.
+      Read Foundation's published contracts instead.
     paths:
       include:
         - /products/gongzzang/crates/industrial-complex-domain/Cargo.toml
@@ -28,7 +28,7 @@ rules:
     severity: ERROR
     message: >-
       A direct write to a Foundation-owned catalog table; Gongzzang reads the catalog through
-      Foundation's published contracts (GZ-ADR-0034).
+      Foundation's published contracts.
     paths:
       include:
         - /products/gongzzang/services/**/*.rs
@@ -41,7 +41,7 @@ rules:
     severity: ERROR
     message: >-
       A catalog route takes a mutating method router or method constant; Foundation catalog
-      consumers allow only get/head (GZ-ADR-0048).
+      consumers allow only get/head.
     paths:
       include:
         - /products/gongzzang/services/**/*.rs
@@ -69,7 +69,7 @@ rules:
     severity: ERROR
     message: >-
       `nest`/`route_service` at a catalog path registers a router or service that can handle any
-      method, including mutations; route the catalog path with get/head only (GZ-ADR-0048).
+      method, including mutations; route the catalog path with get/head only.
     paths:
       include:
         - /products/gongzzang/services/**/*.rs

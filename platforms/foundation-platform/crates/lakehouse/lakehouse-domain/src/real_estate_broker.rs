@@ -1,4 +1,4 @@
-//! `VWorld` 부동산중개업 files (root ADR-0511 §4): the `AL_D171` register of brokerage offices, one
+//! `VWorld` 부동산중개업 files: the `AL_D171` register of brokerage offices, one
 //! row per office a 시군구 registered, and the `AL_D172` roster of the people working in each. The
 //! provider names its 5-digit 시군구 code 법정동코드; it is the registering authority, and the
 //! registration number is unique only within it.
@@ -41,11 +41,11 @@ const SILVER_REAL_ESTATE_BROKER_OFFICE_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0311); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     text("row_state", false),
 ];
 
-/// Every registered brokerage office, appended only where an office changed (root ADR-0511 §4).
+/// Every registered brokerage office, appended only where an office changed.
 pub const SILVER_REAL_ESTATE_BROKER_OFFICE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.real_estate_broker_office"),
     layer: LakehouseLayer::Silver,
@@ -57,7 +57,7 @@ pub const SILVER_REAL_ESTATE_BROKER_OFFICE: LakehouseTableContract = LakehouseTa
     // A daily release appends only the changed offices and a removal marker per closed office.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["sigungu_code", "registration_no"],
-        // The release's file date, then the commit instant (ADR-0328).
+        // The release's file date, then the commit instant.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: true,
@@ -97,11 +97,11 @@ const SILVER_REAL_ESTATE_BROKER_MEMBER_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0311); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     text("row_state", false),
 ];
 
-/// Every person registered to a brokerage office, as the office's roster (root ADR-0511 §4).
+/// Every person registered to a brokerage office, as the office's roster.
 pub const SILVER_REAL_ESTATE_BROKER_MEMBER: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.real_estate_broker_member"),
     layer: LakehouseLayer::Silver,

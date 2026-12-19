@@ -1,6 +1,6 @@
 //! The platform's one verifier of the identity platform's JWTs (`tools/token-verification.contract.json`):
 //! local Zitadel JWT verification with a bounded JWKS cache, shared by foundation-api (staff and
-//! service tokens) and the member API (a member's sign-in token, root ADR-0664 §8).
+//! service tokens) and the member API (a member's sign-in token).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -198,8 +198,7 @@ impl IdentityTokenVerifier {
         Ok(claims.principal_kind)
     }
 
-    /// The subject (`sub`) of a member's sign-in token, which carries no `principal_kind` (root
-    /// ADR-0664 §8).
+    /// The subject (`sub`) of a member's sign-in token, which carries no `principal_kind`.
     ///
     /// # Errors
     /// As [`Self::verify`], without its `principal_kind` requirement.

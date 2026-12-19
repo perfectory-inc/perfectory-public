@@ -1,4 +1,4 @@
--- The macros that read a Korean address (root ADR-0288 §1): `offers.sql` reads each row's address
+-- The macros that read a Korean address: `offers.sql` reads each row's address
 -- with them, and a source that parses a lot itself (the court auction search rows) uses the same
 -- pattern. Needs `python_values.sql` (py_ws) and nothing else: DuckDB binds a macro's calls when it is
 -- made, so `place_address_words` (it reads reference.sql's place_words) stays in offers.sql.

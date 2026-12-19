@@ -1,4 +1,4 @@
-//! Disposable-Postgres proof of the audit record `audit.event` (root ADR-0569 §3, ADR-0584).
+//! Disposable-Postgres proof of the audit record `audit.event`.
 //!
 //! The record answers "who changed this". A ledger row without its audit row, a row the API could
 //! rewrite, a writer that waits on another, a row that could still arrive in a range after its
@@ -199,7 +199,7 @@ async fn between(
     .await
 }
 
-/// A digest is the snapshot it was made in (ADR-0584 §2). A transaction still open when it is made
+/// A digest is the snapshot it was made in. A transaction still open when it is made
 /// holds back only its own row: a row committed after that transaction began is in this range, and
 /// the open one arrives in the next range once it commits — never in one already made.
 #[tokio::test]
@@ -341,7 +341,7 @@ async fn digest_refused(
     Ok(outcome.is_err())
 }
 
-/// Digests follow one another and say only what is true of their rows (ADR-0584 §2): a skipped
+/// Digests follow one another and say only what is true of their rows: a skipped
 /// number, a wrong count, a wrong own hash, a snapshot that sees transactions not yet ended, and a
 /// missing link to the digest before are each refused; the true next digest is accepted.
 #[tokio::test]
@@ -462,7 +462,7 @@ async fn export_after(
     Ok((rows, export.cursor))
 }
 
-/// An export's cursor is the snapshot it read in (ADR-0584 §3): a row whose transaction was still
+/// An export's cursor is the snapshot it read in: a row whose transaction was still
 /// open at one export is in the next export from that cursor once it commits — never skipped
 /// because a later row was seen first — and an export from the newest cursor gives nothing again.
 #[tokio::test]

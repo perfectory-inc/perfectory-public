@@ -1,4 +1,4 @@
-# The console's edge (root ADR-0436 2026-12-10 addendum, W130c, coordinator decision B): the Access organization, the
+# The console's edge (W130c, coordinator decision B): the Access organization, the
 # console's identity provider, policy and application, its tunnel, the tunnel's route and its DNS record. The host's
 # former edge apply (deleted, W142b) made them; this stack adopted them by import (cloudflare-apply 48512170205:
 # 7 imported, 0 destroyed), and the import blocks are gone since. A plan that destroys or replaces the application, the
@@ -120,6 +120,6 @@ resource "cloudflare_dns_record" "console" {
   content    = "${cloudflare_zero_trust_tunnel_cloudflared.console.id}.cfargotunnel.com"
   proxied    = true
   ttl        = 1
-  comment    = "Dawneer console tunnel (root ADR-0436)"
+  comment    = "Dawneer console tunnel"
   depends_on = [cloudflare_zero_trust_access_application.console]
 }

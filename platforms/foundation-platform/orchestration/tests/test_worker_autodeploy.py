@@ -26,13 +26,13 @@ ROOT = PLATFORM.parents[1]
 SCRIPT = PLATFORM / "scripts/deploy/worker_autodeploy.py"
 CONTRACT = json.loads((PLATFORM / "config/worker-deploys.contract.json").read_text(encoding="utf-8"))
 GATEWAYS = json.loads((PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
-# A gateway behind the Seoul front door is deployed and read on its origin hostname (root ADR-0461).
+# A gateway behind the Seoul front door is deployed and read on its origin hostname.
 ORIGINS = {door["gateway"]: door["origin_hostname"] for door in json.loads(
     (PLATFORM / "config/cdn-front-door.contract.json").read_text(encoding="utf-8"))["doors"].values() if "gateway" in door}
 
 
 def block(gateway):
-    """A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`, root ADR-0190)."""
+    """A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`)."""
     found = GATEWAYS
     for part in gateway.split("."):
         found = found[part]
@@ -221,7 +221,7 @@ SAMPLES = [f"{GATE}parcel/20261201T000000Z-aaaaaaaaaaaa.json", f"{GATE}parcel/20
 
 @unittest.skipUnless(os.name == "posix", "the stand-ins are executables on PATH")
 class TheWorkersDeployFromCi(unittest.TestCase):
-    """cloudflare-apply.yml's workers job (root ADR-0637): `worker_autodeploy.py ci` from the release's checkout."""
+    """cloudflare-apply.yml's workers job: `worker_autodeploy.py ci` from the release's checkout."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="worker-autodeploy-")
@@ -330,7 +330,7 @@ class TheWorkersDeployFromCi(unittest.TestCase):
                                   production_hostname("parcel_by_pnu_gateway")])
 
     def test_a_front_door_gateway_is_read_on_its_origin_hostname_never_on_its_public_one(self):
-        # Root ADR-0461: a switched public name is CloudFront, which answers from its cache and drops
+        # A switched public name is CloudFront, which answers from its cache and drops
         # the version pin, so a smoke there would judge a copy instead of the version just deployed.
         self.assertEqual(self.ci(), 0, self.output.getvalue())
         reads = (self.root / "curl.log").read_text()
@@ -346,7 +346,7 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         (self.root / "hosts.json").write_text(json.dumps(hosts))
 
     def test_can_i_deploy_passes_a_version_that_reads_every_major_the_serving_one_reads(self):
-        # Root ADR-0336: the parcel Worker serves the public auction subject; its serving version
+        # The parcel Worker serves the public auction subject; its serving version
         # names the majors it reads, and the new one (this tree's registry) reads the same.
         subject = "foundation-platform.parcel_public_auction_by_pnu"
         self.set_capabilities(production_hostname("parcel_by_pnu_gateway"), {"document_schemas": {subject: [1]}})

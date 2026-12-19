@@ -1,5 +1,5 @@
-"""The platform database restarts in the apply when a static parameter of its group changes (root ADR-0630 §5,
-2026-12-04 note): #1872's class change restarted perfectory-platform before RDS applied the new parameter group, which
+"""The platform database restarts in the apply when a static parameter of its group changes
+(2026-12-04 note): #1872's class change restarted perfectory-platform before RDS applied the new parameter group, which
 stayed pending-reboot, so max_connections 150 was not in effect.
 
 The stack is read as its parser reads it (aws_stack.py); reboot-database.sh runs against a fake `aws` that answers as

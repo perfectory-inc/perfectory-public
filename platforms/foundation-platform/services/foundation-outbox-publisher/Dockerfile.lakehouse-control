@@ -12,7 +12,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 WORKDIR /src
 
-# aws-lc-sys builds with cmake. The court auction browser sessions (wreq, root ADR-0289 §1) build
+# aws-lc-sys builds with cmake. The court auction browser sessions (wreq) build
 # BoringSSL with cmake and generate its bindings with libclang. (libssl-dev and zlib1g-dev were
 # librdkafka's, gone with the Kafka broadcaster, root ADR-0636; openssl is banned in deny.toml.)
 RUN apt-get update \
@@ -20,13 +20,13 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # cargo-chef splits the build into a dependency layer keyed only by Cargo.lock and the
-# manifests, and the workspace's own code (root ADR-0155). The release admission keeps that
+# manifests, and the workspace's own code. The release admission keeps that
 # layer in a content-addressed BuildKit cache, so a release whose lockfile did not change
 # reuses the bundled DuckDB C++ build instead of spending ~40 minutes on it again; a release whose lockfile
 # changed takes each unchanged crate from CI's compiler cache (the sccache stage above).
 # BuildKit checks each archive against its pinned digest before the layer exists. One archive per
 # platform the image is built for: linux/amd64 for the data host's release, linux/arm64 for the AWS
-# images (root ADR-0619 §7); the build unpacks the one TARGETARCH names and refuses any other.
+# images; the build unpacks the one TARGETARCH names and refuses any other.
 ARG TARGETARCH
 ADD --checksum=sha256:aca691abfbfbbe00d482e0ed2249eec3091b65e96a0ce92947fb5b254d48b16d \
     https://github.com/LukeMathWalker/cargo-chef/releases/download/v0.1.78/cargo-chef-x86_64-unknown-linux-musl.tar.xz \
@@ -52,7 +52,7 @@ COPY datasets /src/datasets
 RUN cargo chef prepare --recipe-path /src/recipe.json
 
 FROM chef AS rust-builder
-# The release admission passes the job count from tools/release-build.contract.json (ADR-0137).
+# The release admission passes the job count from tools/release-build.contract.json.
 ARG CARGO_BUILD_JOBS=2
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 COPY --from=planner /src/recipe.json /src/recipe.json
@@ -65,11 +65,11 @@ COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
 COPY config /src/config
 COPY services /src/services
-# contracts/ holds the schema registry the publisher compiles in (include_str!, root ADR-0336).
+# contracts/ holds the schema registry the publisher compiles in (include_str!).
 COPY contracts /src/contracts
 # Only the part of infra/ the Rust code compiles in (include_str! of the lakehouse contracts). The
 # Spark jobs, compose files and units beside it are not inputs of this build: copying all of infra/
-# rebuilt the publisher for a Spark .py change (2026-10-27, #881: 351 s) (root ADR-0309).
+# rebuilt the publisher for a Spark .py change (2026-10-27, #881: 351 s).
 COPY infra/lakehouse/contracts /src/infra/lakehouse/contracts
 COPY datasets /src/datasets
 
@@ -86,12 +86,12 @@ WORKDIR /workspace
 
 COPY --from=rust-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=rust-builder /src/target/release/foundation-outbox-publisher /usr/local/bin/foundation-outbox-publisher
-# The public data API (root ADR-0655 domain 1, ADR-0657 §3): the search task runs it beside the sync that fills its
+# The public data API (root ADR-0655 domain 1): the search task runs it beside the sync that fills its
 # index, from this one image, with the same DuckDB build.
 COPY --from=rust-builder /src/target/release/foundation-data-api /usr/local/bin/foundation-data-api
-# The listing API (root ADR-0658 §9): its task runs it from this image, whose DuckDB build reads the list's lakehouse copy.
+# The listing API: its task runs it from this image, whose DuckDB build reads the list's lakehouse copy.
 COPY --from=rust-builder /src/target/release/foundation-listing-api /usr/local/bin/foundation-listing-api
-# The member API (root ADR-0664 §9): its task runs it from this image, as the listing API's.
+# The member API: its task runs it from this image, as the listing API's.
 COPY --from=rust-builder /src/target/release/foundation-member-api /usr/local/bin/foundation-member-api
 
 USER 10001:10001

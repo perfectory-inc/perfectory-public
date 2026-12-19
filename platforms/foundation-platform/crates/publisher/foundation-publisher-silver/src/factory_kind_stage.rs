@@ -1,4 +1,4 @@
-//! The parcel registered-factory kind's Gold in `DuckDB` (root ADR-0449, ADR-0564 §6).
+//! The parcel registered-factory kind's Gold in `DuckDB`.
 //!
 //! It carries the rules of the Spark job `registered_factory_silver_to_gold.py`, which it replaced
 //! when the lane was taken over.
@@ -9,7 +9,7 @@
 //! spaces trimmed and an empty one null, ordered by 회사명, 단지명, 생산품 (a missing value last), at
 //! most [`RECORD_BOUND`]; `factory_total` counts them all. Only PNUs of the served parcel edition
 //! have a document, a row under a renumbered code is read under the served one, and each row carries
-//! its parcel's place id (`place_id_join`, root ADR-0483).
+//! its parcel's place id (`place_id_join`).
 //!
 //! A partial run rebuilds the PNUs whose factory rows differ between the base's pins and the new
 //! ones (both directions: a factory that left the file loses its document), the parcels that
@@ -91,9 +91,9 @@ impl KindVersionsStage for FactoryKind {
         "factories_json"
     }
 
-    /// A parcel's document lists its factories up to the bound and counts them all (root
-    /// ADR-0449): a document that lists none, lists past the bound, or counts fewer than it lists
-    /// is not one the kind writes. The rule held only by the shape of the build's SQL until now.
+    /// A parcel's document lists its factories up to the bound and counts them all: a document
+    /// that lists none, lists past the bound, or counts fewer than it lists is not one the kind
+    /// writes. The rule held only by the shape of the build's SQL until now.
     fn result_checks(&self) -> Vec<ResultCheck> {
         vec![ResultCheck {
             name: "factories_listed_within_their_total",

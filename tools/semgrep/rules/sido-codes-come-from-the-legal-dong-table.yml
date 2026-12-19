@@ -1,4 +1,4 @@
-# No tracked source writes a 시도 code table by hand (root ADR-0403, ADR-0103 §2).
+# No tracked source writes a 시도 code table by hand.
 #
 # Prevents: on 2026-07-01 광주(29) and 전남(46) merged into 12. The 시도 prefixes the address-to-PNU
 # step read were a hand-written list in a source contract, so for four months every 지번 address there
@@ -16,7 +16,7 @@ rules:
     severity: ERROR
     message: >-
       A hand-written 시도 code table goes stale when 시도 merge (광주·전남 → 12, 2026-07-01). Read 시도
-      codes from the 법정동 code table (address_pnu.sido_prefixes, root ADR-0403).
+      codes from the 법정동 code table (address_pnu.sido_prefixes).
     paths:
       include:
         - "*.py"

@@ -1,8 +1,8 @@
-"""The masked-lot models' training on AWS (root ADR-0662 §5; orchestration/foundation_dagster/matching.py, infra/aws
+"""The masked-lot models' training on AWS (orchestration/foundation_dagster/matching.py, infra/aws
 matching.tf): three hand-launched assets, a task per 시도 whose export container feeds its training container through
 the task's own volume, and nothing written to object storage.
 
-What failing this prevents (root ADR-0001): a training run nobody approved (a run costs money and is approved run by run,
+What failing this prevents: a training run nobody approved (a run costs money and is approved run by run,
 coordinator 2026-12-18), an intermediate export left in a bucket, or sent to R2, outliving the run, a national training
 a failed 시도 makes start over, and bands measured under weights other than the model's.
 

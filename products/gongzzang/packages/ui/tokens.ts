@@ -66,7 +66,7 @@ export const MAP_LAYER_COLORS = {
   parcel: { fill: "#10b981", outline: "#059669" }, // emerald-500/600
   admin: { fill: "#9ca3af", outline: "#6b7280" }, // gray-400/500
   complex: { fill: "#3b82f6", outline: "#1d4ed8" }, // blue-500/700
-  // 규제 구역 갈래마다 한 색 — 칠은 반투명, 선은 같은 색 (root ADR-0373).
+  // 규제 구역 갈래마다 한 색 — 칠은 반투명, 선은 같은 색.
   zoning: {
     greenbelt: "#15803d", // green-700
     urbanPlanningFacility: "#ea580c", // orange-600

@@ -1,6 +1,6 @@
 //! 온비드 물건상세(getRlstDtlInf2)의 사진·감정평가서 바이너리를 공용 content-addressed 미디어
-//! 저장소에 담는다 (ADR-0296 §2 / ADR-0297, root ADR-0290 §7). 쓰기는 내용주소 write-once
-//! (`put_object` CreateOnly + sha256), Bronze 객체별 원장 행이 아니다 (ADR-0298).
+//! 저장소에 담는다. 쓰기는 내용주소 write-once
+//! (`put_object` CreateOnly + sha256), Bronze 객체별 원장 행이 아니다.
 //!
 //! 두 부분이다: 물건상세 응답에서 받을 URL 을 종류별로 고르는 순수 함수 [`candidate_urls`], 그리고
 //! 그것을 하루 예산 안에서 (모든 줄의 사진 먼저, 그다음 감정평가서) 받아 `<prefix>/sha256/<hash>.<ext>` 로 한 번만 저장하는 [`mirror`]. 형식은
@@ -13,7 +13,7 @@
 //!
 //! 실측(2026-11-06, 공개 GET): `potoUrlList[].urlAdr` 는 썸네일(178×134)이다. 같은 첨부의 원본은
 //! 계약의 `media.fields.originals` 규칙으로 URL 을 바꿔 썸네일 다음에 받고, `<필드>Original` 로 썸네일
-//! 옆에 적는다 — 둘 다 남긴다 (root ADR-0424).
+//! 옆에 적는다 — 둘 다 남긴다.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
@@ -28,14 +28,13 @@ use crate::data_go_kr_onbid_collect::{LineOutcome, MediaFields, MediaRef, Origin
 use crate::media_store::{self, MediaStore, Stored, StoredMedia};
 
 const PHOTO_FIELD: &str = "potoUrlList";
-/// The key beside a list field (`<field>Original`) naming the originals of its thumbnails (root
-/// ADR-0424).
+/// The key beside a list field (`<field>Original`) naming the originals of its thumbnails.
 const ORIGINAL_SUFFIX: &str = "Original";
 #[cfg(test)]
 const APPRAISAL_FIELD: &str = "apslEvlClgList";
 
 /// The media kinds in the order a run downloads them: every line's photos (what the screen shows,
-/// ~7% of the bytes) before any line's appraisals (root ADR-0339 footnote 2026-10-29).
+/// ~7% of the bytes) before any line's appraisals.
 #[cfg(test)]
 const FIELDS_IN_ORDER: [&str; 2] = [PHOTO_FIELD, APPRAISAL_FIELD];
 
@@ -72,8 +71,7 @@ fn field_urls(detail: &JsonValue, field: &str, host: &str) -> Vec<String> {
 }
 
 /// The URLs a media field holds, in order: a `[{urlAdr}]` list (photos, appraisals, attachments), or
-/// a `|`-joined string or a list of strings (location and cadastral maps, 360-degree photos, video;
-/// root ADR-0340 §4).
+/// a `|`-joined string or a list of strings (location and cadastral maps, 360-degree photos, video).
 fn urls_of(value: &JsonValue) -> Vec<String> {
     match value {
         JsonValue::String(text) => text
@@ -121,8 +119,7 @@ impl Pass<'_> {
 }
 
 /// Every media pass of `fields` in the order a run downloads them: photos first (what the screen
-/// shows), then the photos' originals (root ADR-0424), then the other lists and the maps (root
-/// ADR-0339 footnote, ADR-0340 §4).
+/// shows), then the photos' originals, then the other lists and the maps.
 fn fields_in_order(fields: &MediaFields) -> Vec<Pass<'_>> {
     std::iter::once(Pass::Field(PHOTO_FIELD))
         .chain(
@@ -143,7 +140,7 @@ fn fields_in_order(fields: &MediaFields) -> Vec<Pass<'_>> {
         .collect()
 }
 
-/// The full-size original of a thumbnail `url` (root ADR-0424): on a URL whose path ends with the
+/// The full-size original of a thumbnail `url`: on a URL whose path ends with the
 /// rule's `path_suffix`, each of its `query` keys set to its value, the other parameters kept.
 /// `None` when the rule does not apply or changes nothing.
 pub(crate) fn original_url(url: &str, rule: &OriginalRule) -> Option<String> {
@@ -206,17 +203,17 @@ pub(crate) struct MediaReport {
     /// This run's own cap (`per_run_limit`) stopped it before every URL was tried, while the day's
     /// budget still had room — the rest are left for the day's next runs.
     pub(crate) per_run_reached: bool,
-    /// Originals downloaded through `media.fields.originals` (root ADR-0424), and of those the ones
-    /// the rule no longer reaches: an HTML page, or an image no larger than the provider's thumbnail
-    /// (root ADR-0427 §4). Those are not recorded as originals, so the screen keeps the thumbnail.
+    /// Originals downloaded through `media.fields.originals`, and of those the ones the rule no
+    /// longer reaches: an HTML page, or an image no larger than the provider's thumbnail. Those are
+    /// not recorded as originals, so the screen keeps the thumbnail.
     pub(crate) originals_attempted: usize,
     pub(crate) originals_rule_mismatched: usize,
     /// Of the originals that were none, those whose thumbnail did not land either: the provider has
     /// no file for that photo (an HTML page at both URLs, measured 2026-11-11), which no rule
-    /// reaches, so they are not counted as the rule's miss (root ADR-0503).
+    /// reaches, so they are not counted as the rule's miss.
     pub(crate) originals_provider_missing: usize,
     /// Wall time of the downloads (root ADR-0629 run evidence). A photo's display sizes are made at
-    /// the edge when it is viewed (root ADR-0634), so the media step is the downloads alone.
+    /// the edge when it is viewed, so the media step is the downloads alone.
     pub(crate) download_millis: u64,
 }
 
@@ -262,7 +259,7 @@ fn run_download_bound(
     (cap, cap == daily_remaining)
 }
 
-/// The media step's settings, from the contract's `media` (root ADR-0296 §2, ADR-0330 §3).
+/// The media step's settings, from the contract's `media`.
 pub(crate) struct MirrorSettings<'a> {
     pub(crate) object_prefix: &'a str,
     pub(crate) url_host: &'a str,
@@ -272,7 +269,7 @@ pub(crate) struct MirrorSettings<'a> {
     pub(crate) concurrency: usize,
     /// No line's downloads start after this instant.
     pub(crate) deadline: Instant,
-    /// Which response fields are media (root ADR-0340 §4).
+    /// Which response fields are media.
     pub(crate) fields: &'a MediaFields,
 }
 
@@ -301,7 +298,7 @@ fn stop_reason(report: &mut MediaReport, deadline: Instant, capped_by_day: bool)
 
 /// Mirrors the photos and appraisal attachments of this run's 물건상세 responses: first the photos of
 /// every line, then the appraisals of every line, each pass one detail line (one item) at a time in
-/// the order the lines were asked (root ADR-0330 §1, §3; photos first by root ADR-0339 footnote
+/// the order the lines were asked (photos first by root ADR-0339 footnote
 /// 2026-10-29 — 93% of the bytes are appraisals, so one shared budget let a few items' PDFs hold
 /// back every other item's photos).
 ///
@@ -349,7 +346,7 @@ pub(crate) async fn mirror_detail_lines(
     let mut attempts: u32 = 0;
     let mut stopped = false;
     // The content facts of each resolved URL, so the detail Bronze lines can be rewritten to point at
-    // the stored blob by hash (root ADR-0290 §7). A URL seen in several lines is downloaded once.
+    // the stored blob by hash. A URL seen in several lines is downloaded once.
     let mut resolved: HashMap<String, StoredMedia> = HashMap::new();
     // Each original URL's thumbnail URL, to tell a rule that misses from a photo the provider lacks.
     let mut thumbnail_of: HashMap<String, String> = HashMap::new();
@@ -510,7 +507,7 @@ pub(crate) async fn mirror_detail_lines(
 }
 
 /// Whether an original download is one: not an HTML page, and not an image whose header says it is
-/// no larger than the provider's thumbnail (root ADR-0427 §4; the rule's `thumbnail_longest_px`). An
+/// no larger than the provider's thumbnail (the rule's `thumbnail_longest_px`). An
 /// image whose header does not read is let through: its size cannot be told.
 fn reaches_original(stored: &anyhow::Result<Stored>, rule: &OriginalRule) -> bool {
     match stored {
@@ -529,7 +526,7 @@ fn line_response(line: &str) -> Option<JsonValue> {
 }
 
 /// Rewrites each 물건상세 Bronze line so every stored photo/appraisal entry points at its blob by
-/// content hash (root ADR-0290 §7): `urlAdr` becomes `sha256:<hash>` and the entry gains `sha256`,
+/// content hash: `urlAdr` becomes `sha256:<hash>` and the entry gains `sha256`,
 /// `media_format` and `size_bytes`, which the Silver photo loader reads. An entry whose download did
 /// not resolve (failed, over-cap, or an unknown format) keeps its original `urlAdr` and no hash, so
 /// the loader skips it. A line that does not parse, or whose items hold no resolved media, passes
@@ -581,7 +578,7 @@ fn rewrite_one_line(
 /// Points each resolved media entry of one item at its stored blob; returns whether anything changed.
 ///
 /// A `|`-joined field keeps its text; beside it, `<field>Media` lists each resolved URL's blob in the
-/// field's order (`sequence` = its position), which the Silver media loader reads (root ADR-0340 §4).
+/// field's order (`sequence` = its position), which the Silver media loader reads.
 fn rewrite_item(
     item: &mut JsonValue,
     resolved: &HashMap<String, StoredMedia>,
@@ -689,7 +686,7 @@ fn rewrite_item(
     changed
 }
 
-/// `entry` with the received file its stored file is the display master of, if any (root ADR-0503).
+/// `entry` with the received file its stored file is the display master of, if any.
 fn with_source(mut entry: JsonValue, media: &StoredMedia) -> JsonValue {
     if let Some(object) = entry.as_object_mut() {
         insert_source(object, media);
@@ -697,8 +694,8 @@ fn with_source(mut entry: JsonValue, media: &StoredMedia) -> JsonValue {
     entry
 }
 
-/// Names the received file a display master stands for beside its stored file's facts (root
-/// ADR-0503): `source_sha256` (kept at `<prefix>/sources/sha256/<hash>.<source_media_format>`),
+/// Names the received file a display master stands for beside its stored file's facts:
+/// `source_sha256` (kept at `<prefix>/sources/sha256/<hash>.<source_media_format>`),
 /// `source_media_format` and `source_size_bytes`. Nothing when the stored file is what was received.
 fn insert_source(object: &mut serde_json::Map<String, JsonValue>, media: &StoredMedia) {
     if let Some(source) = &media.source {

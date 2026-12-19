@@ -191,7 +191,7 @@ async fn drop_database(admin_options: &PgConnectOptions, name: &str) -> TestResu
 /// password — and a disposable database is worth nothing to a test whose subject cannot reach it.
 /// Only the path is replaced, so credentials, host, port and any query string survive verbatim
 /// rather than being reconstructed from the fields this crate happens to know about.
-/// `DATABASE_URL`, read through the shared clap settings (root ADR-0410 R1).
+/// `DATABASE_URL`, read through the shared clap settings.
 fn database_url() -> TestResult<String> {
     Ok(settings::one("DATABASE_URL")?.ok_or("DATABASE_URL must be set")?)
 }

@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-silver"
 version = "0.1.0"
-description = "The outbox-publisher Silver lane: HUB register and VWorld land Silver handoff exports, the remote lakehouse job runner and the source contracts they read (root ADR-0200)."
+description = "The outbox-publisher Silver lane: HUB register and VWorld land Silver handoff exports, the remote lakehouse job runner and the source contracts they read."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
@@ -13,8 +13,8 @@ workspace = true
 
 [features]
 default = ["bundled-duckdb"]
-# `parquet`: the stage writes its rows with DuckDB's own Parquet writer (`COPY … FIELD_IDS`, root ADR-0560 §2).
-# `json`: the ILIS notice load reads its Bronze lines with DuckDB's JSON functions (root ADR-0559).
+# `parquet`: the stage writes its rows with DuckDB's own Parquet writer (`COPY … FIELD_IDS`).
+# `json`: the ILIS notice load reads its Bronze lines with DuckDB's JSON functions.
 bundled-duckdb = ["duckdb/bundled", "duckdb/parquet", "duckdb/json"]
 
 [dependencies]
@@ -60,8 +60,8 @@ rustix = { workspace = true }
 
 [dev-dependencies]
 lakehouse-domain = { workspace = true, features = ["fixtures"] }
-# The stage's test commits into a real Iceberg table on local files (root ADR-0560 §8).
+# The stage's test commits into a real Iceberg table on local files.
 iceberg = { workspace = true }
 shapefile = { workspace = true }
-# A writer's read of its table at its head is tested against a served catalog (root ADR-0656 §7).
+# A writer's read of its table at its head is tested against a served catalog.
 wiremock = { workspace = true }

@@ -1,4 +1,4 @@
--- One export's rows with their names, and the lines not loaded (root ADR-0349 §2, ADR-0364): the rules of
+-- One export's rows with their names, and the lines not loaded: the rules of
 -- `rt_molit_real_transaction.py` `rows_of`, `identity` and `build_row`.
 --
 -- Reads the API reader's tables (`api_pages.rs`) and `rt_line_rejects_{i}` (record, reason): the records it

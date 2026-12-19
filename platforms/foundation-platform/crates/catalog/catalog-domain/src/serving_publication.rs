@@ -124,7 +124,7 @@ impl<'de> Deserialize<'de> for CanonicalIcebergSnapshotId {
 pub struct RuntimeTilesUrlTemplate(String);
 
 impl RuntimeTilesUrlTemplate {
-    /// This base template with patch archive `generation` in its path (root ADR-0650).
+    /// This base template with patch archive `generation` in its path.
     ///
     /// `…/<source>/p<N>/{z}/{x}/{y}` addresses the base plus that cumulative patch, whose bytes never
     /// change.
@@ -307,13 +307,13 @@ pub struct StaticPmtilesSource {
     pub pmtiles_sha256: String,
     /// `PMTiles` object byte size.
     pub pmtiles_bytes: u64,
-    /// The cumulative patch archive the runtime manifest selects over this base (root ADR-0650), which
+    /// The cumulative patch archive the runtime manifest selects over this base, which
     /// `tiles_url_template` names as `…/<source>/p<N>/{z}/{x}/{y}`; `None` serves the base alone.
     #[serde(default)]
     pub patch_generation: Option<u64>,
 }
 
-/// Root ADR-0650: the tile URL path segment that names patch archive N is `p<N>`.
+/// The tile URL path segment that names patch archive N is `p<N>`.
 ///
 /// The tile Worker reads the same prefix from `config/r2-connections.contract.json` `vector_tile_gateway.patches.path_segment_prefix`,
 /// and the lakehouse patch publisher refuses a contract that says otherwise.
@@ -520,7 +520,7 @@ pub enum VectorTileBuildKind {
     /// Copies a validated static archive to a newly owned release address.
     Readdress,
     /// Bakes a new archive from a lakehouse snapshot of source plus admin edits, replacing the
-    /// active static release under a new data revision and leaving no fallback (root ADR-0112).
+    /// active static release under a new data revision and leaving no fallback.
     LakehouseBake,
 }
 
@@ -1031,7 +1031,7 @@ impl PublicationUnit {
 
 /// Immutable object-storage root for `PMTiles` release derivatives.
 ///
-/// Matches `FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX` (ADR-0002).
+/// Matches `FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX`.
 pub const STATIC_RELEASE_OBJECT_ROOT: &str = "gold/vector-tiles/releases";
 
 /// Whether a publication unit key is spellable as the identity every derivation below builds on.

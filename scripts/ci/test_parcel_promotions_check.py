@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI judges the parcel source contract against production's promotions ledger (root ADR-0490 §5)."""
+"""CI judges the parcel source contract against production's promotions ledger."""
 
 from __future__ import annotations
 

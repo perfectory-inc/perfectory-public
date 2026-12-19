@@ -1,4 +1,4 @@
-//! The staged rows are the rows the Spark job built (root ADR-0559 §3).
+//! The staged rows are the rows the Spark job built.
 //!
 //! `fixtures/` holds synthetic objects (item numbers `99…`, PNUs under the synthetic 99999 code,
 //! 2099 dates) with the cases the job's own tests held and the values a provider may send, and
@@ -148,7 +148,7 @@ fn a_plan_names_its_table_and_each_object_once() -> anyhow::Result<()> {
     let objects = planned_objects(std::slice::from_ref(&plan), &source)?;
     assert_eq!(objects.len(), 1);
     assert_eq!(objects[0].role, Role::ItemBidResult);
-    // The run is the ledger's collected_at the plan carries, never a part of the key (ADR-0626 G5).
+    // The run is the ledger's collected_at the plan carries, never a part of the key.
     assert_eq!(objects[0].source_snapshot_id, "20990102T030405Z");
     assert!(planned_objects(&[plan.clone(), plan.clone()], &source).is_err());
     std::fs::write(
@@ -344,7 +344,7 @@ fn changed_items(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<(String, bool
     Ok(found)
 }
 
-/// Root ADR-0631: one complete item list no longer holds item 99001, the next list of the same pass
+/// One complete item list no longer holds item 99001, the next list of the same pass
 /// holds it again. Against the head and the rows the first list added, the second appends 99001
 /// again; against the head alone it would read as unchanged and stay marked removed.
 #[test]

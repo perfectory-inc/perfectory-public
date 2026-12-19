@@ -1,6 +1,6 @@
-//! Reading a contract file into `file_rows`, and what an edition is checked and named by (root
-//! ADR-0401 §3, ADR-0654): the CSV reader, the reader with no quoting, the 표준데이터 pages, a
-//! zip's members, the file's values as macros and its edition id.
+//! Reading a contract file into `file_rows`, and what an edition is checked and named by: the
+//! CSV reader, the reader with no quoting, the 표준데이터 pages, a zip's members, the file's values
+//! as macros and its edition id.
 
 use std::{io::Read as _, path::Path};
 

@@ -1,11 +1,11 @@
-// The one way the web names a stored photo and its display sizes (root ADR-0634): every photo the
-// screens show — 공매, 경매 and 매물 — is stored once under its content hash in a media store
-// (`<prefix>/display/sha256/<hex>.<ext>`, root ADR-0298, ADR-0626 §6-1). Its display sizes are made at
-// the edge when it is viewed: Cloudflare's image transformation of the stored file, at a width and in a
-// format of the contract's list (`config/r2-connections.contract.json` `parcel_media.display`), and the
-// zone's WAF rule lets only those through (`infra/cdn/photos.tf`). A store is where it is served from
-// and its key prefix; the screens differ only in which store they read. Moving to another resizer
-// (imgproxy, ADR-0634) changes this file and the edge, nothing else.
+// The one way the web names a stored photo and its display sizes: every photo the screens show — 공매, 경매
+// and 매물 — is stored once under its content hash in a media store
+// (`<prefix>/display/sha256/<hex>.<ext>`). Its display sizes are made at the edge when it is viewed:
+// Cloudflare's image transformation of the stored file, at a width and in a format of the contract's
+// list (`config/r2-connections.contract.json` `parcel_media.display`), and the zone's WAF rule lets
+// only those through (`infra/cdn/photos.tf`). A store is where it is served from and its key prefix;
+// the screens differ only in which store they read. Moving to another resizer (imgproxy) changes this
+// file and the edge, nothing else.
 
 /**
  * Where a media store is served from: a public base URL and the key prefix inside it, or — for a
@@ -20,7 +20,7 @@ export type MediaStore =
 export type StoredFile = { readonly sha256: string; readonly media_format: string };
 
 /**
- * The display sizes the edge makes (root ADR-0634): each width (longest side; `scale-down` never makes
+ * The display sizes the edge makes: each width (longest side; `scale-down` never makes
  * one larger than the stored file) in each format up to the format's own limit, of a stored file whose
  * format the edge reads. A copy of `parcel_media.display`, held to it by edge-contract.test.ts.
  */
@@ -41,7 +41,7 @@ function root(store: PublicStore): string {
 
 /**
  * A listing photo's key (`<prefix>/display/sha256/<hex>.<ext>`, the shared media store the import writes
- * to, root ADR-0634) as the stored file it names; `null` for a key of any other shape.
+ * to) as the stored file it names; `null` for a key of any other shape.
  */
 export function storedPhoto(key: string): StoredFile | null {
   const match = /\/display\/sha256\/([0-9a-f]{64})\.([a-z0-9]+)$/.exec(key);

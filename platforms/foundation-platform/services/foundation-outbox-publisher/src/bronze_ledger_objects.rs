@@ -1,13 +1,13 @@
 //! The Bronze objects of a source as the ledger records them, the one place a Silver plan learns what
-//! there is to load (root ADR-0280, amended 2026-11-28 by root ADR-0626 §4).
+//! there is to load (amended 2026-11-28 by root ADR-0626 §4).
 //!
-//! A Bronze write commits its ledger row (`catalog.bronze_object`, root ADR-0016), so the ledger
+//! A Bronze write commits its ledger row (`catalog.bronze_object`), so the ledger
 //! holds every object, when its collector's run collected it (`collected_at`) and when it landed
 //! (the row's `created_at`). Neither is read from the key: a key names a provider file and its
-//! bytes and carries no run stamp (root ADR-0626 rule 5), and a copy would reset R2's own
+//! bytes and carries no run stamp, and a copy would reset R2's own
 //! modification time. A key may change in place while the object's row and bytes stay (the Bronze
-//! epoch, root ADR-0626 §8 N2); the version trigger keeps each replaced row
-//! (`catalog.bronze_object_version`, ADR-0264), so a plan learns the keys an object had before.
+//! epoch); the version trigger keeps each replaced row
+//! (`catalog.bronze_object_version`), so a plan learns the keys an object had before.
 //! A table that recorded one of them has loaded the object.
 
 use std::collections::BTreeSet;

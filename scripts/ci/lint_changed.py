@@ -17,7 +17,7 @@ in prose, and review missed it more than once (2026-10-29: a photo check reporte
 output). ShellCheck's SC2312 (optional check `check-extra-masked-returns`, enabled in .shellcheckrc)
 and ruff's PLW1510 (`subprocess.run` without `check`) are that rule as a tool.
 
-squawk holds a new foundation migration to expand/contract (root ADR-0616 §2-5, .squawk.toml): the rollout
+squawk holds a new foundation migration to expand/contract (.squawk.toml): the rollout
 migrates while the previous release still runs and a rollback moves only the code back, so a migration that
 drops, renames, retypes or newly requires something breaks the release that is running. The incident:
 2026-10-14 #465 merged a drop migration; the deploy's migrate step failed after the API container was
@@ -55,7 +55,7 @@ SHELL_FIXTURES = "tools/semgrep/rules/"
 PYTHON_SUFFIXES = (".py",)
 # The migrations the expand/contract rule covers: the foundation database's (the data host and AWS).
 MIGRATIONS = "platforms/foundation-platform/migrations/"
-# The version of the last migration from before the expand/contract rule (ADR-0616): squawk reads the later ones.
+# The version of the last migration from before the expand/contract rule: squawk reads the later ones.
 SQUAWK_AFTER = "20261119054701"
 TOOLS = ("shellcheck", "ruff", "squawk")
 # ShellCheck takes its files as arguments; a batch stays far under any command-line limit.
@@ -157,7 +157,7 @@ def judge(diagnostics: list[Diagnostic], base: str, head: str, reviewdog: Path) 
 
 
 def fix(files: list[str]) -> int:
-    """ruff's safe fixes on the given Python files, in place. A hook is advisory (root ADR-0005): what ruff
+    """ruff's safe fixes on the given Python files, in place. A hook is advisory: what ruff
     cannot fix, or a tool it cannot fetch, is left for `check` and CI, so this always exits 0."""
     files = [path for path in files if path.endswith(PYTHON_SUFFIXES)]
     if not files:
@@ -209,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
         if judge(diagnostics, base, head, reviewdog) != 0:
             print("FAIL lint: a file this change touches has the finding above. Fix it, or silence that line with its reason "
                   "(`# shellcheck disable=SCnnnn` / `# noqa: CODE` / `-- squawk-ignore <rule>` on a migration's "
-                  "contract step, root ADR-0616 §2-5).", file=sys.stderr)
+                  "contract step).", file=sys.stderr)
             return 1
     print(f"OK lint: {checked}, each file whole")
     return 0

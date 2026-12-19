@@ -170,7 +170,7 @@ pub struct AppConfig {
     pub identity_authorization_timeout_ms: u64,
     /// Whether this deployment may publish the v2 runtime manifest.
     pub runtime_manifest_publication: RuntimeManifestPublicationCapability,
-    /// The edit store for admin polygon edits (ADR-0112); `None` answers every edit with 503.
+    /// The edit store for admin polygon edits; `None` answers every edit with 503.
     pub map_edit_store: Option<MapEditStoreConfig>,
 }
 
@@ -179,7 +179,7 @@ pub struct DatabaseBudgetConfig {
     pub max_connections: u32,
     pub min_connections: u32,
     pub acquire_timeout_ms: u64,
-    /// How long the process waits for its first connection before it gives up (root ADR-0597).
+    /// How long the process waits for its first connection before it gives up.
     /// `acquire_timeout_ms` is a request's budget; a start is not a request.
     pub startup_timeout_ms: u64,
     pub statement_timeout_ms: u64,
@@ -298,7 +298,7 @@ impl DatabaseBudgetConfig {
     }
 }
 
-/// The first connection, within the start's own budget (root ADR-0597): a connection that times
+/// The first connection, within the start's own budget: a connection that times
 /// out or cannot be opened is asked again until `budget` is spent, anything else (a refused
 /// password, an unknown database) ends the start at once.
 async fn wait_for_first_connection(pool: &sqlx::PgPool, budget: Duration) -> anyhow::Result<()> {
@@ -343,19 +343,19 @@ pub struct AppState {
     pub review_normalization_proposal: ReviewNormalizationProposal,
     pub apply_normalization_proposal: ApplyNormalizationProposal,
     pub rollback_normalization_application: RollbackNormalizationApplication,
-    /// Review items, claims, decisions and approvals of parcel lineage (root ADR-0115).
+    /// Review items, claims, decisions and approvals of parcel lineage.
     pub lineage_stewardship: Arc<dyn LineageStewardshipStore>,
-    /// Run-now requests of the AWS lanes, into the append-only ledger (root ADR-0282).
+    /// Run-now requests of the AWS lanes, into the append-only ledger.
     pub record_operator_action: RecordOperatorAction,
-    /// The audit chain of every change to the platform (root ADR-0569).
+    /// The audit chain of every change to the platform.
     pub audit_events: Arc<dyn catalog_application::ports::AuditEventStore>,
-    /// One person against the 부동산중개업 roster, then the live register (root ADR-0550).
+    /// One person against the 부동산중개업 roster, then the live register.
     pub verify_real_estate_broker: VerifyRealEstateBroker,
     pub identity_authorization: Arc<dyn IdentityAuthorization>,
     runtime_manifest_publication: RuntimeManifestPublicationCapability,
 }
 
-/// The audit record route tests write to: appends are kept, reads answer nothing (root ADR-0569).
+/// The audit record route tests write to: appends are kept, reads answer nothing.
 #[cfg(test)]
 #[derive(Default)]
 pub struct MemoryAuditStore {
@@ -763,7 +763,7 @@ impl AppState {
         self
     }
 
-    /// Asks this live register on a roster miss (root ADR-0550 §5).
+    /// Asks this live register on a roster miss.
     #[must_use]
     pub fn with_live_broker_register(mut self, live: Arc<dyn BrokerRegister>) -> Self {
         let roster = Arc::new(PgRealEstateBrokerRoster::new(self.database_pool.clone()));
@@ -771,7 +771,7 @@ impl AppState {
         self
     }
 
-    /// Sends admin polygon edits to this store instead of refusing them (ADR-0112).
+    /// Sends admin polygon edits to this store instead of refusing them.
     #[must_use]
     pub fn with_map_edit_store(mut self, store: Arc<dyn MapEditStore>) -> Self {
         self.append_map_edit = self.append_map_edit.with_store(store);
@@ -779,7 +779,7 @@ impl AppState {
     }
 
     /// Pins admin polygon edits to the releases this names instead of the catalog's runtime
-    /// manifest (root ADR-0621 §3). Tests only: a deployment reads the catalog.
+    /// manifest. Tests only: a deployment reads the catalog.
     #[cfg(test)]
     #[must_use]
     pub fn with_served_releases(
@@ -820,7 +820,7 @@ impl AppState {
         let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
         // Fail closed like publication below: without a configured store an edit is refused,
         // never silently dropped. An edit is pinned to the release the runtime manifest names
-        // for its unit (root ADR-0621 §3).
+        // for its unit.
         let append_map_edit = AppendMapEdit::new(
             Arc::new(UnconfiguredMapEditStore),
             Arc::new(RuntimeManifestReleases::new(catalog_repo.clone())),
@@ -842,8 +842,7 @@ impl AppState {
         let rollback_normalization_application =
             RollbackNormalizationApplication::new(normalization_uow);
         let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
-        // The ledger row is the request: the AWS Dagster's sensor `operator_run_now` starts it (root
-        // ADR-0282 2026-12-11 addendum).
+        // The ledger row is the request: the AWS Dagster's sensor `operator_run_now` starts it.
         let record_operator_action =
             RecordOperatorAction::new(Arc::new(PgOperatorActionLedger::new(pool.clone())));
         let verify_real_estate_broker = VerifyRealEstateBroker::new(
@@ -893,7 +892,7 @@ impl AppState {
     /// anyone asked: the deployment host sat at 4 of 33 migrations, every `catalog.*` table was
     /// absent, and `SELECT 1` succeeded the whole time — so `/readyz` said ready, the container
     /// healthcheck passed, and the `FoundationPlatformApiDatabaseUnavailable` alert never fired
-    /// while the API answered 500 (root ADR-0071). This is the question that would have caught it
+    /// while the API answered 500. This is the question that would have caught it
     /// on day one: applied < shipped is not ready.
     ///
     /// Asked through `sqlx`'s own `Migrate` machinery rather than by querying its ledger table,
@@ -978,7 +977,7 @@ impl AppState {
 }
 
 /// The metric queries `/metrics` runs, public so the schema test proves each one against the
-/// migrated database (`tests/metrics_queries_match_schema.rs`, root ADR-0443). A query that names a
+/// migrated database (`tests/metrics_queries_match_schema.rs`). A query that names a
 /// column the schema lacks fails there, not silently at run time: the ingestion query read
 /// `bronze_object.payload_size_bytes` (the column is `size_bytes`) from its first day, every
 /// scrape returned no rows, and the three ingestion alerts could never fire (2026-11-07 readiness sweep).

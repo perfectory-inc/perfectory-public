@@ -1,10 +1,10 @@
--- The names text search serves (gold.search_name, root ADR-0657 §1), one row a name.
+-- The names text search serves (gold.search_name), one row a name.
 --
 -- Input: search_complexes, search_complex_shapes, search_region_shapes, search_dongs (the newest
 -- 법정동 edition), search_factories: each source's current rows.
 -- Output: built, the table's content columns then row_digest.
 
--- A name's 초성 (ADR-0655 decision 10: one column the index searches): each Hangul syllable's
+-- A name's 초성 (one column the index searches): each Hangul syllable's
 -- initial consonant by the Unicode composition (syllable - U+AC00) / 588, spaces kept, every other
 -- character dropped.
 CREATE OR REPLACE TEMP MACRO search_chosung(t) AS

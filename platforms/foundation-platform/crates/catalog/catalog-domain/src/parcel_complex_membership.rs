@@ -1,7 +1,7 @@
 //! Effective-dated membership of a parcel in an industrial complex.
 //!
-//! Membership is a fact between two entities, not a column on either of them (ADR-0019), and it is
-//! what a record asserts rather than what an overlay computed (ADR-0020). There is no membership
+//! Membership is a fact between two entities, not a column on either of them, and it is
+//! what a record asserts rather than what an overlay computed. There is no membership
 //! *kind* here: without a geometric judgement only one kind of membership remains, and the row's
 //! existence is the assertion.
 //!
@@ -20,7 +20,7 @@
 /// an official list and a reviewer naming different complexes for one parcel is a question worth
 /// being able to ask, and it is unaskable once both have been flattened into a single column on the
 /// parcel. Neither value describes geometry — a parcel polygon falling inside a complex polygon is
-/// not one of the ways membership may be established (ADR-0020).
+/// not one of the ways membership may be established.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum MembershipAssertedBy {
     /// Taken from the complex's official parcel list, as published by the authority that owns it.

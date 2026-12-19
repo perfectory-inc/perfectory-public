@@ -1,4 +1,4 @@
--- The requests of one 차세대 온비드 Bronze object and the items of their answers (root ADR-0280). It
+-- The requests of one 차세대 온비드 Bronze object and the items of their answers. It
 -- was `data_go_kr_onbid.answer_items` and `item_pass_complete`: what that Python read from each line.
 --
 -- Input: onbid_lines(line_number BIGINT, line VARCHAR): the object's non-blank lines, numbered from 1.

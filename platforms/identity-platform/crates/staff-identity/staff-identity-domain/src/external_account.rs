@@ -1,4 +1,4 @@
-//! A source's account tied to a staff member for a validity interval (root ADR-0569).
+//! A source's account tied to a staff member for a validity interval.
 
 use std::fmt::{Display, Formatter};
 

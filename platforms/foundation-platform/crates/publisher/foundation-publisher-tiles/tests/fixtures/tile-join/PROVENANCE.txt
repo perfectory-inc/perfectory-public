@@ -1,5 +1,5 @@
-The tile-join reference the partition merge is held to in CI without the tool (root ADR-0613,
-src/pmtiles_merge.rs). Run once on 2026-11-24 with the pinned tippecanoe
+The tile-join reference the partition merge is held to in CI without the tool
+(src/pmtiles_merge.rs). Run once on 2026-11-24 with the pinned tippecanoe
 (foundation-tippecanoe:2.79.0-local, config/tile-bake-containers.contract.json), in a directory
 holding the two .geojsons:
 

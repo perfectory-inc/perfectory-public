@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves onbid-field-coverage refuses what it claims to refuse (root ADR-0340): a field that is not
+# Proves onbid-field-coverage refuses what it claims to refuse: a field that is not
 # shown and gives no reason, a broken claim chain, a Silver column, served path or web leaf that does
 # not exist, a private name in Silver, a Silver column or served path nobody claims, a same_as that
 # points nowhere; and that the real inventory passes.

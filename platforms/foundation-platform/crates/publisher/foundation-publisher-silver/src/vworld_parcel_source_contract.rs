@@ -1,4 +1,4 @@
-//! The served edition of the parcel source contract (root ADR-0067, ADR-0148).
+//! The served edition of the parcel source contract.
 //!
 //! `vworld-parcel-source-objects.json` holds every cadastral edition the Bronze prefix carries,
 //! each with its own objects and handoff prefix, and names the one the map and the catalog are
@@ -11,7 +11,7 @@
 //! `infra/lakehouse/spark/jobs/vworld_parcel_editions.py`, which also checks it.
 //!
 //! The served edition is the last promotion of the contract's ledger, followed by the host's
-//! promotions ledger where the host keeps one (root ADR-0490 §5, `host_promotions_ledger`): the
+//! promotions ledger where the host keeps one (`host_promotions_ledger`): the
 //! readiness judgement appends a granted promotion there, and it is served with no pull request.
 
 use foundation_shared_kernel::settings;
@@ -210,7 +210,7 @@ mod tests {
         TWO_EDITIONS.replace(r#""served_edition": "209906","#, LEDGERED_FIRST)
     }
 
-    /// Root ADR-0490 §5: a granted promotion on the host's ledger is served with no pull request.
+    /// A granted promotion on the host's ledger is served with no pull request.
     /// 2026-10-21..11-11 a grant could only become a contract file a person had to open a pull
     /// request for, and none was ever opened.
     #[test]
@@ -223,7 +223,7 @@ mod tests {
             served_edition_view_over(&contract, None)?["edition"],
             "209906"
         );
-        // A rollback returns to the edition the promotion left (ADR-0490 §7).
+        // A rollback returns to the edition the promotion left.
         let back = r#"{"edition": "209906", "from_edition": "209909", "promoted_at_utc": "2099-10-02T00:00:00Z"}"#;
         let rolled = served_edition_view_over(&contract, Some(&format!("{PROMOTED}\n{back}\n")))?;
         assert_eq!(rolled["edition"], "209906");

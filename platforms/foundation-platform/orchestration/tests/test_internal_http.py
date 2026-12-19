@@ -110,7 +110,7 @@ class DataQualityJobTests(unittest.TestCase):
         self.addCleanup(quiet.stop)
 
     def test_one_gms_503_does_not_fail_the_day(self):
-        # The one question the job still asks DataHub, once per contract (root ADR-0609 §2).
+        # The one question the job still asks DataHub, once per contract.
         answers = [http_error(503), FakeResponse(b'{"data": {"dataset": null}}')]
 
         def urlopen(request, timeout):

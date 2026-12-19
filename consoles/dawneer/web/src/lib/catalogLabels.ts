@@ -9,7 +9,7 @@ export const COMPLEX_KIND_LABEL: Record<string, string> = {
   agricultural: "농공",
 };
 
-// The development stage codes (root ADR-0121) with the source word each one names. Shown only for
+// The development stage codes with the source word each one names. Shown only for
 // rows loaded before the platform carried the word itself (`status_raw`).
 export const DEVELOPMENT_STAGE_LABEL: Record<string, string> = {
   site_completed: "조성완료",
@@ -33,7 +33,7 @@ export const TILE_UNIT_LABEL: Record<string, string> = {
 
 /**
  * The word to show for a coded value: the source's own word when the platform carries it
- * (`*_raw`, root ADR-0117 §5), otherwise this screen's table, otherwise the code itself. The
+ * (`*_raw`), otherwise this screen's table, otherwise the code itself. The
  * tables are a fallback for rows loaded before the words were kept, not a second source of truth.
  */
 export function sourceWord(raw: string | null | undefined, table: Record<string, string>, code: string | null | undefined): string {

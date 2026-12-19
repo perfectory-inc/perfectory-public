@@ -38,9 +38,9 @@ pub const REGISTRY_SOURCE: lakehouse_domain::TableName =
 pub const SOURCE_PNU_METHOD: &str = "source_pnu";
 /// The method of a bridge period a steward's decision carried.
 ///
-/// It is the lineage row's `evidence_kind` (root ADR-0115 §9). A person's decision is no official
+/// It is the lineage row's `evidence_kind`. A person's decision is no official
 /// record: its line is `inferred`, shown as such, and with no line its periods place nothing (the
-/// run is refused, root ADR-0646 §4).
+/// run is refused).
 pub const STEWARD_METHOD: &str = "steward";
 /// The method of a bridge line a code pair carried (the official code change table's): the line
 /// names it (`gold.place_id_bridge` `method`, root ADR-0646 §2.2, PR 3).
@@ -76,7 +76,7 @@ pub fn place_methods() -> anyhow::Result<Vec<PlaceMethod>> {
 /// [`SOURCE_PNU_METHOD`], then every lineage method, then [`STEWARD_METHOD`] when the list holds
 /// it, as `contract`'s `link_methods` states them.
 ///
-/// A bridge period names the method of the link that carried its id (root ADR-0646 §4), the code
+/// A bridge period names the method of the link that carried its id, the code
 /// pair line [`CODE_PAIR_METHOD`].
 ///
 /// # Errors
@@ -191,7 +191,7 @@ const RECIPES: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// A source the method list's `place_sources` names (root ADR-0646 §1.1).
+/// A source the method list's `place_sources` names.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlaceSource {
     /// Its name: the `source` column of `gold.place_link`, and its slice's asset.
@@ -877,7 +877,7 @@ pub fn place(
 pub const STEP_THREE_RELATIONS: [&str; 2] = ["place_links", "source_documents"];
 
 /// Refuses a relation among `relations` that has a column named `pnu` or ending in `_pnu`: after
-/// step 2 a Gold reads place ids, so a join of two sources on a PNU does not bind (root ADR-0646 §3.1).
+/// step 2 a Gold reads place ids, so a join of two sources on a PNU does not bind.
 ///
 /// # Errors
 /// A relation has such a column, or `DuckDB` cannot describe one.
@@ -895,7 +895,7 @@ pub fn ensure_no_pnu_column(connection: &Connection, relations: &[&str]) -> anyh
         ensure!(
             found.is_empty(),
             "{relation} holds {found:?}: a relation after step 2 is keyed by place id, never a PNU \
-             (root ADR-0646 §3)"
+            "
         );
     }
     Ok(())

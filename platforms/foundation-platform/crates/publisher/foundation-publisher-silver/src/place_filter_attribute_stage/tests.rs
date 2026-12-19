@@ -33,7 +33,7 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
     let p1_deals = json!({"transactions": [
         deal(industrial, "2099-05-03", false, "code_exact", None),
         deal(industrial, "2099-09-01", true, "code_exact", None),
-        // A scored masked lot left a candidate is not confirmed (root ADR-0662).
+        // A scored masked lot left a candidate is not confirmed.
         deal(industrial, "2099-11-01", false, SCORED_GRADE, Some(CANDIDATE)),
     ]});
     let p2_deals = json!({"transactions": [

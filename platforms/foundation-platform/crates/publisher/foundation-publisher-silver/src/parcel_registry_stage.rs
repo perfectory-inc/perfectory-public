@@ -1,5 +1,5 @@
-//! The next step of `silver.parcel_registry` on `DuckDB` (root ADR-0113 §2·§3·§7(b), ADR-0490 §4a,
-//! ADR-0559).
+//! The next step of `silver.parcel_registry` on `DuckDB` (root ADR-0113 §2·§3·§7(b), ADR-0490
+//! §4a).
 //!
 //! It was the Spark job `parcel_registry_to_silver.py` over `parcel_registry_frames.py`. The
 //! registry is append-only and every row names the edition it registered, so it is read **as of
@@ -45,7 +45,7 @@ pub const LINEAGE_RUN_TABLE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The rules of the chain of ids this stage reads and writes (`id_rules_version`).
 ///
-/// Root ADR-0113 2026-12-09 addendum: `v2` carries an id over the current lineage
+/// `v2` carries an id over the current lineage
 /// ([`crate::parcel_lineage_stage::current_lineage`]) and its stewards' decisions alone, along the four
 /// official relations of root ADR-0645 (`step.sql`'s `carry`). A chain reads only its own rows.
 pub const ID_RULES_VERSION: &str = "parcel-identity.v2";
@@ -176,7 +176,7 @@ fn registry_source(
     ))
 }
 
-/// The chain readers take once [`ID_RULES_VERSION`] has caught up (root ADR-0645 §6, 2026-12-09
+/// The chain readers take once [`ID_RULES_VERSION`] has caught up (2026-12-09
 /// addendum).
 ///
 /// [`ID_RULES_VERSION`] since its first runs registered 202606 in every 시도 (2026-12-10 and 11): each
@@ -185,7 +185,7 @@ pub const READ_ID_RULES_VERSION: &str = ID_RULES_VERSION;
 
 /// The chain a reader of the registry as of an edition takes.
 ///
-/// Root ADR-0113 2026-12-09 addendum: [`READ_ID_RULES_VERSION`] once [`ID_RULES_VERSION`] has caught
+/// [`READ_ID_RULES_VERSION`] once [`ID_RULES_VERSION`] has caught
 /// up ([`caught_up`]); the earlier chain until then, so a reader never mixes the two. `registry` is the table as a relation, `through`
 /// the edition's snapshot id and the ones before it.
 ///
@@ -299,7 +299,7 @@ fn current_lineage_at(lineage: i64, pins: Pins) -> anyhow::Result<String> {
 
 /// The edition's 시도 the registry as of it holds nothing for, with their parcel counts.
 ///
-/// Smallest first (`--probe-missing`, root ADR-0243): a run that stops at its time limit has
+/// Smallest first (`--probe-missing`): a run that stops at its time limit has
 /// registered as many regions as it could, and the next run takes the rest.
 ///
 /// # Errors
@@ -378,8 +378,8 @@ pub fn advance_groups(
     out
 }
 
-/// The regions of `snapshot` no registry row registers yet, smallest first (`--probe-advance`,
-/// root ADR-0490 §4a).
+/// The regions of `snapshot` no registry row registers yet, smallest first
+/// (`--probe-advance`).
 ///
 /// A region advances from the newest edition registered in it, over the lineage pair from that
 /// edition. A region whose pair has no lineage yet is left out: advancing it would issue every
@@ -594,7 +594,7 @@ fn decision_field(row: &LineageRow, name: &str) -> String {
 }
 
 /// The lineage rows of the parcels a steward decided, as every consumer must read them
-/// (`lineage_review_queue.steward_resolved`, root ADR-0115 §3·§8).
+/// (`lineage_review_queue.steward_resolved`).
 ///
 /// For a parcel with a standing decision, that decision replaces the derived rows. A decision
 /// stands only on the evidence it was made on: when the parcel's derived rows no longer give the
@@ -967,7 +967,7 @@ fn read_inputs(
 ///
 /// The table has no snapshot, or its newest day in those 시도 is before the edition's (an older
 /// ledger cannot tell a closed parcel from a missing one; the table is also empty while it is
-/// rebuilt). The lane waits on it (root ADR-0113 2026-12-09 addendum).
+/// rebuilt). The lane waits on it.
 ///
 /// # Errors
 /// A value is not what a 시도 prefix is, or `DuckDB` fails a read.
@@ -1007,7 +1007,7 @@ pub fn ledger_unready(
 
 /// `registry_on_ledger`: the PNUs the registry holds current and the edition lacks that the land and
 /// forest ledger still holds, among its current rows (its contract's `current_row_latest`). A parcel
-/// the ledger no longer holds is closed (root ADR-0113 2026-12-09 addendum); an advance refuses a
+/// the ledger no longer holds is closed; an advance refuses a
 /// ledger [`ledger_unready`] names, which the lane waits on before it asks.
 // `{source}` is a placeholder of the SQL text, not a format argument.
 #[allow(clippy::literal_string_with_formatting_args)]
@@ -1081,7 +1081,7 @@ fn carried_step(
         request.to_snapshot
     );
     run_step(stage, "lineage", &request.to_date)?;
-    // A steward's standing decision replaces the derived rows of its parcel (root ADR-0115 §9).
+    // A steward's standing decision replaces the derived rows of its parcel.
     resolve_stewarded(stage)?;
     run_step(stage, "carry", &request.to_date)?;
     let conflicts = text_rows(

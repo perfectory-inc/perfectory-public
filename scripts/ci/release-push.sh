@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Push one built and signed release to GitHub's container registry (root ADR-0276 §5, owner decision
+# Push one built and signed release to GitHub's container registry (owner decision
 # 2026-10-19), with the job's own GITHUB_TOKEN: no stored secret.
 #
 #   release-push.sh <release-dir> <owner>
@@ -76,7 +76,7 @@ if skopeo inspect --raw "docker://$tag" >/dev/null 2>&1; then
   layer="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["layers"][0]["digest"].split(":")[1])' "$work/existing/manifest.json")"
   tar -xzf "$work/existing/$layer" -C "$work/existing" manifest.json
   cmp -s "$work/existing/manifest.json" "$release/manifest.json" || {
-    echo "FAIL release-push: $tag is already published with another manifest; a release is never replaced (root ADR-0276 §9)" >&2
+    echo "FAIL release-push: $tag is already published with another manifest; a release is never replaced" >&2
     exit 1
   }
   echo "release-push: $tag already published with this manifest"

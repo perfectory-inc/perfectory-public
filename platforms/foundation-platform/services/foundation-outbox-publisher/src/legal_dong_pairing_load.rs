@@ -1,14 +1,14 @@
 //! `export-legal-dong-pairing-inputs` and `append-legal-dong-code-changes`: the 법정동 code-change
-//! pairing (root ADR-0143, ADR-0145).
+//! pairing.
 //!
 //! The AWS lane's `run-lineage-stewardship` runs the two in turn. The first writes the tables the
 //! rules read into the run's work folder (`tables`), or judges one 시도 and writes nothing
 //! (`validate`). The second judges the folder with the rules ([`legal_dong_pairing_rules`]; plain
 //! Python until 2026-12, SSOT 25), appends the rows they decided to `silver.legal_dong_code_change`
 //! in the table's one commit of the pass, which records every load unit
-//! (`silver_load_lane::TablePass`, root ADR-0631), reads the table back and writes what the run
+//! (`silver_load_lane::TablePass`), reads the table back and writes what the run
 //! hands on: the crosswalk projection, the steward list, the recorded steward decisions and the
-//! summary (root ADR-0559, ADR-0560). Every read is pinned on the snapshot the table's `main` is at
+//! summary. Every read is pinned on the snapshot the table's `main` is at
 //! when the command starts.
 
 use std::{
@@ -322,7 +322,7 @@ pub(crate) async fn append_changes() -> anyhow::Result<()> {
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
-    // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
+    // A table is born on its first commit, as the Spark job made it.
     committer.create_table_if_absent(changes).await?;
     let judged = judge(&directory, pinned(&catalog, PARCEL_TABLE).await?)?;
     write_append(

@@ -1,4 +1,4 @@
-//! Headerless HUB apartment-price observations (root ADR-0092).
+//! Headerless HUB apartment-price observations.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -97,7 +97,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 /// The apartment-price vintages stored as versions under the entity's name.
 ///
 /// Root ADR-0317 §5.3; ADR-0626 rule 7: no table name says `versions`. The Silver refresh lane
-/// compares into it (root ADR-0311 2026-12-10).
+/// compares into it.
 ///
 /// The first vintage is stored whole, then per vintage only the rows of the
 /// `(mgmt_key, base_date)` keys whose rows changed and a removal marker per vanished key. Any
@@ -112,7 +112,7 @@ pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE: LakehouseTableContract =
 
 /// Basin's apartment-price versions beside its full copies.
 ///
-/// The host's one-time migration writes it (root ADR-0317 §5.2), equal per vintage to that
+/// The host's one-time migration writes it, equal per vintage to that
 /// vintage's full copy on every source column. Lakekeeper holds this shape under the entity's
 /// name, [`SILVER_BUILDING_REGISTER_APARTMENT_PRICE`].
 pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS: LakehouseTableContract =
@@ -124,7 +124,7 @@ pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS: LakehouseTableContr
         current_row_predicate: None,
         // A correction notice repeats a key within a vintage, so a key's version is all of its
         // rows of one commit: ordered by the vintage, then the commit's instant (a vintage loaded
-        // again after a partial load, root ADR-0185), every tie current.
+        // again after a partial load), every tie current.
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
             key: &["mgmt_key", "base_date"],
             newest_first: &["vintage", "ingested_at_utc"],
@@ -148,7 +148,7 @@ pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS: LakehouseTableContr
         },
     };
 
-/// The observation's columns and the removal marker's: `removed` on a marker (root ADR-0275),
+/// The observation's columns and the removal marker's: `removed` on a marker,
 /// null on every row the source holds.
 const VERSION_COLUMNS: &[LakehouseColumn] = &{
     let mut columns = [LakehouseColumn {

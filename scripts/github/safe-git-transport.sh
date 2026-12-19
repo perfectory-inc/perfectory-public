@@ -4,7 +4,7 @@
 # an audited tree to a target other than the literal URL/path in the command.
 #
 # --anonymous runs with no credential helper at all: a public HTTPS read (the
-# release admission fetch, ADR-0136) must neither need nor consult `gh`.
+# release admission fetch) must neither need nor consult `gh`.
 # Without it, GitHub publication commands use `gh auth git-credential`.
 set -euo pipefail
 

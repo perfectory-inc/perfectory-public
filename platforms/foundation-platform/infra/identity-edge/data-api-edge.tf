@@ -1,15 +1,15 @@
-# The domain-1 data API's edge (root ADR-0655 decision 3, ADR-0657 §3; contract data_api): its tunnel, the tunnel's
-# routes to foundation-data-api on the task's loopback, the token in the task's secret, and its hostname behind
-# Access. The data API task (infra/aws data-api.tf) runs the connector, as the identity task runs its own.
+# The domain-1 data API's edge (contract data_api): its tunnel, the tunnel's routes to foundation-data-api on
+# the task's loopback, the token in the task's secret, and its hostname behind Access. The data API task
+# (infra/aws data-api.tf) runs the connector, as the identity task runs its own.
 #
 # Staff reach the hostname (the console's Access policy, console-edge.tf) and so does the API edge Worker (api-edge.tf,
 # its Access service token): the public asks the edge (api.perfectory.io), as for the listing API; the key check joins
-# that Worker when the key ledger exists (ADR-0655 decision 6).
+# that Worker when the key ledger exists.
 
 locals {
   data_api        = local.platform.data_api
   data_api_origin = "http://127.0.0.1:${local.data_api.service.api_port}"
-  # The routes are the OpenAPI document's (one definition, generated from the service; root ADR-0655 decision 7): each
+  # The routes are the OpenAPI document's (one definition, generated from the service): each
   # path's first segment after /v1/ (places covers /v1/places/{place_id} and /v1/places:lookup). Every other path is 404.
   data_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../docs/openapi/data.v1.json")).paths) : regex("^/v1/([a-z]+)", path)[0]])
   data_api_path   = "^/v1/(${join("|", local.data_api_routes)})([/:].*)?$"
@@ -56,7 +56,7 @@ resource "cloudflare_dns_record" "data_api" {
   content    = "${cloudflare_zero_trust_tunnel_cloudflared.data_api.id}.cfargotunnel.com"
   proxied    = true
   ttl        = 1
-  comment    = "Data API tunnel (root ADR-0655 decision 3)"
+  comment    = "Data API tunnel"
   depends_on = [cloudflare_zero_trust_access_application.data_api]
 }
 

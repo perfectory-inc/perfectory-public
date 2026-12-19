@@ -1,4 +1,4 @@
-//! The editions compare over a table that already holds editions (root ADR-0540 §3).
+//! The editions compare over a table that already holds editions.
 //! Reserved 99999 codes only.
 
 use anyhow::Context as _;

@@ -76,7 +76,7 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
   const listingCount = listings.data?.number_matched ?? 0;
   const publicAuction = useQuery(parcelPublicAuctionQuery(entry.id));
   const publicAuctionCount = publicAuction.data?.length ?? 0;
-  // A parcel the 실거래 lane has no document for has no 실거래 category (root ADR-0350 §5).
+  // A parcel the 실거래 lane has no document for has no 실거래 category.
   const realTransaction = useQuery(parcelRealTransactionQuery(entry.id));
   const courtAuction = useQuery(parcelCourtAuctionQuery(entry.id));
   const courtAuctionCount = courtAuction.data ? courtAuctionTotal(courtAuction.data) : 0;
@@ -435,7 +435,7 @@ function characteristicRows(
 }
 
 /**
- * 소유 from the 토지소유 lane (root ADR-0361): the parcel's own owners counted by 소유구분, how many
+ * 소유 from the 토지소유 lane: the parcel's own owners counted by 소유구분, how many
  * co-owners, the newest change, where the owners live relative to the land, and for a collective
  * building on it how many unit owners of each 소유구분. Every value is the provider's word; a field
  * the source leaves out is "-" or not shown.
@@ -488,7 +488,7 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
 
 function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Ownership | null }) {
   const t = useTranslations("panels.parcel.summary");
-  // 원천이 말하지 않은 값은 "-" — 지어내지 않는다 (root ADR-0070/0078).
+  // 원천이 말하지 않은 값은 "-" — 지어내지 않는다.
   const dash = t("none");
   const area = data.characteristics?.area_m2;
   const price = data.price;
@@ -652,7 +652,7 @@ function BuildingsSection({
 }
 
 /**
- * 부속지번 from the 부속지번 lane (root ADR-0399), both ways: the other parcels a register on this 대지
+ * 부속지번 from the 부속지번 lane, both ways: the other parcels a register on this 대지
  * also stands on, and the registers on another 대지 that also stand here. Each names the register's
  * 대장종류 and the other parcel's 지번, and opens that parcel when Foundation knows its PNU.
  */
@@ -712,7 +712,7 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
 }
 
 /**
- * 건물 에너지 from the 월별 전기·가스 lane (root ADR-0398): the 지번's newest twelve months, oldest
+ * 건물 에너지 from the 월별 전기·가스 lane: the 지번's newest twelve months, oldest
  * first, 전기 in the provider's kWh with a bar against the window's largest month and 가스 as the
  * source's 사용량 (no unit is stated). A month without a row of an energy is "-", never 0. The
  * provider's own exclusions (산업·수송·발전 uses, houses) are said beside the numbers: a factory's
@@ -822,7 +822,7 @@ function factoriesSections(factories: Factories | null | undefined, label: strin
 }
 
 /**
- * 등록공장 from the registered-factory lane (root ADR-0449): the factories whose 공장주소 is this parcel,
+ * 등록공장 from the registered-factory lane: the factories whose 공장주소 is this parcel,
  * each in the provider's words (회사명, 단지명, 생산품). A value the source leaves out is not shown.
  */
 function FactoriesSection({ factories }: { factories: Factories }) {
@@ -868,7 +868,7 @@ function registerMastersSections(
 }
 
 /**
- * 총괄표제부 from the register-master lane (root ADR-0450): each site's totals in the register's own
+ * 총괄표제부 from the register-master lane: each site's totals in the register's own
  * words (주용도, 대지·건축·연면적, 주·부속건축물수, 총주차수, 허가·착공·사용승인일), newest first.
  * A figure the register leaves empty or 0 is not shown.
  */
@@ -950,7 +950,7 @@ function nearbySections(nearby: Nearby | null | undefined, label: string): Secti
 }
 
 /**
- * 주변 from the nearby lane (root ADR-0465): the nearest 공항·철도역·도시철도역·초중등학교·대학 in the
+ * 주변 from the nearby lane: the nearest 공항·철도역·도시철도역·초중등학교·대학 in the
  * providers' words with the distance from the parcel's centroid, the 상가 around it and the 고속도로
  * 출입시설 of its 시군구. An entry the files have nothing for is not shown.
  */
@@ -1004,9 +1004,9 @@ function buildingPermitsSections(
 }
 
 /**
- * 건축인허가 from the building-permit lane (root ADR-0451): each permit in the register's own words
+ * 건축인허가 from the building-permit lane: each permit in the register's own words
  * (건축구분·주용도, 대지·건축·연면적, 건축허가·착공예정·착공연기·실제착공·사용승인일, and its 주차장
- * 옥내자주식·옥외자주식·옥내기계식대수, ADR-0452), newest first.
+ * 옥내자주식·옥외자주식·옥내기계식대수), newest first.
  * A figure the register leaves empty or 0 is not shown.
  */
 function BuildingPermitsSection({ permits }: { permits: BuildingPermits }) {
@@ -1021,7 +1021,7 @@ function BuildingPermitsSection({ permits }: { permits: BuildingPermits }) {
 }
 
 /**
- * One other file of the permit family on the parcel (root ADR-0464): its rows in the register's own
+ * One other file of the permit family on the parcel: its rows in the register's own
  * words, the heading fields unlabelled and the rest labelled. A figure left empty or 0 is not shown.
  */
 function PermitDetailGroup({
@@ -1153,7 +1153,7 @@ function PermitsGroup({ permits }: { permits: BuildingPermits }) {
 }
 
 /**
- * 멸실된 건물 from the 철거멸실 lane (root ADR-0399): the parcel's 철거·멸실 reports newest first, each
+ * 멸실된 건물 from the 철거멸실 lane: the parcel's 철거·멸실 reports newest first, each
  * in the provider's words: 철거멸실구분, the date, the building's 주용도·구조·연면적(㎡)·건축물수.
  * A value the source leaves out is not shown.
  */
@@ -1238,7 +1238,7 @@ function RulesSection({
 }
 
 /**
- * 지도 규제 구역: the zones the Foundation found covering part of the parcel (root ADR-0375), by
+ * 지도 규제 구역: the zones the Foundation found covering part of the parcel, by
  * family in the map toggles' order, each in the provider's layer and zone names, with the newest
  * release date among them; and which layers are still not collected.
  */

@@ -8,7 +8,7 @@ import { MANIFEST_SCHEMA_VERSIONS, parseAllowedOrigins, parseManifest } from "..
 import { startGateway, wranglerConfig } from "./miniflare";
 
 // The HTTP surface every lane's Worker shares, held for the building and the parcel lane on the
-// pack path, the only one they have (root ADR-0274). The packs are the publisher's golden packs
+// pack path, the only one they have. The packs are the publisher's golden packs
 // (section-packs.test.ts): the read path never looks at a member's content. PNUs and snapshot ids
 // sit in the repository-reserved synthetic namespaces (`scripts/guard/public-fixture-safety.py`).
 const PNU = "9999900000100000000";
@@ -167,7 +167,7 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     if (manifestBody === null) {
       await bucket.delete(MANIFEST_KEY);
     } else if (manifestBody === "no-packs") {
-      // Root ADR-0274: the per-PNU objects stay in R2 but are never read again.
+      // The per-PNU objects stay in R2 but are never read again.
       await bucket.put(OBJECT_KEY, `{"pnu":"${PNU}","served_by":"objects"}\n`);
       await bucket.put(MANIFEST_KEY, manifest(false));
     } else {
@@ -329,7 +329,7 @@ describe("the served manifest", () => {
     expect(source).not.toContain("foundation-platform-lakehouse-prod");
     expect(source).not.toMatch(/Access-Control-Allow-Origin[\s\S]{0,80}["']\*["']/);
     expect(source).toContain('Pick<R2Bucket, "get">');
-    // Root ADR-0274: the object lane's keys are not built anywhere in the Worker.
+    // The object lane's keys are not built anywhere in the Worker.
     expect(source).not.toMatch(/object_key\s*;|object_key\.(?:root|suffix)/);
   });
 });

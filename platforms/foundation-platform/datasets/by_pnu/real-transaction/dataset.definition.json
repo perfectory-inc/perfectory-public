@@ -6,7 +6,7 @@
     {
       "id": "gold_parcel_real_transaction_versions_build",
       "dagster_group": "gold",
-      "description": "실거래 kind Gold as a table of appended row versions (root ADR-0350, ADR-0371, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-real-transaction → publisher build-parcel-real-transaction-versions): gold.parcel_real_transaction, computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It is a stage of the shared versions build (kind_versions_build, root ADR-0615 §7): a deal has no PNU before it is placed, so the stage reads its inputs itself, each row once under its own 시군구 and once under every other 시군구 a code pair, a served form or the lineage links it to (the linked group; 72 시군구 in 32 groups, measured 2026-11-24), and the shared build shows it one 시군구 at a time; it keeps the documents whose PNU lies there (real_transaction_versions_stage). A 시도 is its own commit. While the lane serves gold.parcel_real_transaction it is that table's shadow: it reads the input pins and served edition its foundation-gold-build tag commit recorded, so the takeover check compares the two engines over one set of inputs; its first build holds every key. Nothing to do when its inputs, the served parcel edition and its code (with the build month every document names) are the base commit's; otherwise only the 시군구 whose rows moved (and the ones that read them) are rebuilt, and only the changed keys are appended. It starts on its inputs, as every versions build does: while it shadows, what it builds moves with the replaced table's build pins, and that build's commit (gold_parcel_real_transaction_rebuild, 09:50) is one of its inputs. Its fallback schedule, every two hours from 00:40, starts it even when no input moved: a first build longer than one run keeps the 시도 it committed (the table says which), and the next run builds the rest. Nothing reads it until the lane's takeover PR names it as the lane's gold_table.",
+      "description": "실거래 kind Gold as a table of appended row versions (ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-real-transaction → publisher build-parcel-real-transaction-versions): gold.parcel_real_transaction, computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It is a stage of the shared versions build (kind_versions_build): a deal has no PNU before it is placed, so the stage reads its inputs itself, each row once under its own 시군구 and once under every other 시군구 a code pair, a served form or the lineage links it to (the linked group; 72 시군구 in 32 groups, measured 2026-11-24), and the shared build shows it one 시군구 at a time; it keeps the documents whose PNU lies there (real_transaction_versions_stage). A 시도 is its own commit. While the lane serves gold.parcel_real_transaction it is that table's shadow: it reads the input pins and served edition its foundation-gold-build tag commit recorded, so the takeover check compares the two engines over one set of inputs; its first build holds every key. Nothing to do when its inputs, the served parcel edition and its code (with the build month every document names) are the base commit's; otherwise only the 시군구 whose rows moved (and the ones that read them) are rebuilt, and only the changed keys are appended. It starts on its inputs, as every versions build does: while it shadows, what it builds moves with the replaced table's build pins, and that build's commit (gold_parcel_real_transaction_rebuild, 09:50) is one of its inputs. Its fallback schedule, every two hours from 00:40, starts it even when no input moved: a first build longer than one run keeps the 시도 it committed (the table says which), and the next run builds the rest. Nothing reads it until the lane's takeover PR names it as the lane's gold_table.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-real-transaction-to-gold-parcel-real-transaction",
@@ -27,14 +27,14 @@
       "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved or a new build month began. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved or a new build month began. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "8G"
     },
     {
       "id": "by_pnu_parcel_real_transaction_bake",
       "dagster_group": "gold",
-      "description": "Reflect each new Gold snapshot of gold.parcel_real_transaction (the own-producer 실거래 kind, root ADR-0371) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-real-transaction), as section packs (root ADR-0147, ADR-0193 §9): a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job, as every own-producer kind's (root ADR-0303 §2): a slow national parcel re-bake in by_pnu_serving_bake never holds it. Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_real_transaction_rebuild commits a new snapshot, and at 10:50 as the fallback (root ADR-0171); each run's containers are its own one-offs (scripts/guard/batch-containers-are-run-scoped.sh). Two slots and MemoryMax=5G, the public-auction bake's bound: a scheduled run patches the parcels of the 법정동s a day's deals changed, and the lane's whole generation is the operator's cut-over bake (root ADR-0190), not this job's. Two slots, as the ownership bake, so it never runs beside both the panel bake and another 5G bake (root ADR-0138).",
+      "description": "Reflect each new Gold snapshot of gold.parcel_real_transaction (the own-producer 실거래 kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-real-transaction), as section packs: a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job, as every own-producer kind's: a slow national parcel re-bake in by_pnu_serving_bake never holds it. Nothing to do until the operator's first pack-only publish of the lane. Started when gold_parcel_real_transaction_rebuild commits a new snapshot, and at 10:50 as the fallback; each run's containers are its own one-offs (scripts/guard/batch-containers-are-run-scoped.sh). Two slots and MemoryMax=5G, the public-auction bake's bound: a scheduled run patches the parcels of the 법정동s a day's deals changed, and the lane's whole generation is the operator's cut-over bake, not this job's. Two slots, as the ownership bake, so it never runs beside both the panel bake and another 5G bake.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-parcel-real-transaction-to-parcel-real-transaction-by-pnu-section-packs"
@@ -42,7 +42,7 @@
       "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "4G"
     }
@@ -52,7 +52,7 @@
       "id": "parcel-real-transaction-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 실거래 by-PNU 묶음 파일",
-      "description": "gold.parcel_real_transaction 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/real-transaction/by-pnu/ 경로로 서빙한다(루트 ADR-0193, ADR-0371). 첫 발행은 운영자의 묶음 전용 관문을 거치고, 산업용 세 종의 이력이 다 차기 전에는 거부된다.",
+      "description": "gold.parcel_real_transaction 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/real-transaction/by-pnu/ 경로로 서빙한다. 첫 발행은 운영자의 묶음 전용 관문을 거치고, 산업용 세 종의 이력이 다 차기 전에는 거부된다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -65,7 +65,7 @@
       "id": "gold-real-transaction-region-stats",
       "type": "gold_table",
       "title": "실거래 지역 통계",
-      "description": "(데이터셋, 법정동·시군구, 계약 달 또는 빌드 달 앞 12개월)마다 거래 수·해제 수와 해제되지 않은 거래의 m²당 금액(대지·계약면적, 토지 아닌 것은 건물면적) 사분위를 만원으로 담는다(루트 ADR-0350 4항, ADR-0371). 거래의 현재 법정동으로 세므로 코드 변경을 따라간다. 실거래 종류와 한 실행에서 같은 거래로 만들고, 변경이 닿은 시군구만 다시 계산해 키로 합친다.",
+      "description": "(데이터셋, 법정동·시군구, 계약 달 또는 빌드 달 앞 12개월)마다 거래 수·해제 수와 해제되지 않은 거래의 m²당 금액(대지·계약면적, 토지 아닌 것은 건물면적) 사분위를 만원으로 담는다(루트 ADR-0350 4항). 거래의 현재 법정동으로 세므로 코드 변경을 따라간다. 실거래 종류와 한 실행에서 같은 거래로 만들고, 변경이 닿은 시군구만 다시 계산해 키로 합친다.",
       "status": "implemented",
       "unscheduled": "replaced",
       "owner": "foundation-platform",
@@ -77,7 +77,7 @@
       "id": "gold-parcel-real-transaction",
       "type": "gold_table",
       "title": "필지 실거래 by-PNU 표(판을 쌓는 표)",
-      "description": "gold.parcel_real_transaction 과 같은 칸에 version_seq·row_state 를 더한, 바뀐 PNU 의 행만 덧붙이는 표다(루트 ADR-0561, ADR-0564 §1·§2). 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 그냥 조회하면 옛 판과 삭제 표시가 보인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 옛 표를 굽는 동안은 그 표의 그림자다(옛 표 빌드 태그의 입력 핀으로 짓는다, 루트 ADR-0564 §6): 판정(옛 표의 행과 이 표의 현재 행이 값으로 같다) 뒤에 레인 줄의 gold_table 이 이 표로 옮겨진다.",
+      "description": "gold.parcel_real_transaction 과 같은 칸에 version_seq·row_state 를 더한, 바뀐 PNU 의 행만 덧붙이는 표다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 그냥 조회하면 옛 판과 삭제 표시가 보인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 옛 표를 굽는 동안은 그 표의 그림자다(옛 표 빌드 태그의 입력 핀으로 짓는다): 판정(옛 표의 행과 이 표의 현재 행이 값으로 같다) 뒤에 레인 줄의 gold_table 이 이 표로 옮겨진다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -92,7 +92,7 @@
       "id": "gold-real-transaction-region-stats-versions",
       "type": "gold_table",
       "title": "실거래 지역 통계(판을 쌓는 표)",
-      "description": "gold.real_transaction_region_stats 와 같은 칸에 version_seq·row_state 를 더한, 바뀐 (데이터셋, 지역, 기간) 행만 덧붙이는 표다(루트 ADR-0564 §6-9). 독자가 실거래 Gold 의 생산자 하나라 레인 스위치 없이 새 생산자와 함께 태어난다. 아직 쓰는 작업이 없다.",
+      "description": "gold.real_transaction_region_stats 와 같은 칸에 version_seq·row_state 를 더한, 바뀐 (데이터셋, 지역, 기간) 행만 덧붙이는 표다. 독자가 실거래 Gold 의 생산자 하나라 레인 스위치 없이 새 생산자와 함께 태어난다. 아직 쓰는 작업이 없다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -166,7 +166,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "the 토지이동이력 the masked-lot inference reads: a candidate's area and 지목 as of the contract day (root ADR-0662)"
+      "description": "the 토지이동이력 the masked-lot inference reads: a candidate's area and 지목 as of the contract day"
     },
     {
       "from": "silver-building-register-sub-parcel",
@@ -177,7 +177,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "the building registers' 부속지번 the masked-lot inference reads: a register's site is one candidate (root ADR-0662)"
+      "description": "the building registers' 부속지번 the masked-lot inference reads: a register's site is one candidate"
     },
     {
       "from": "silver-housing-permit-act-outline",
@@ -188,7 +188,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "the 주택인허가 행위개요 projects (단지명, 대표지번) an apartment deal no parcel takes is linked to by an exact key, evidence only until the place registry holds a project (root ADR-0662)"
+      "description": "the 주택인허가 행위개요 projects (단지명, 대표지번) an apartment deal no parcel takes is linked to by an exact key, evidence only until the place registry holds a project"
     },
     {
       "from": "silver-parcel-lineage",
@@ -210,7 +210,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임)."
+      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage)."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -264,7 +264,7 @@
       "via": [
         "ADR-0564"
       ],
-      "description": "레인의 넘겨받기 PR 이 종류 줄의 gold_table 을 이 표로 바꾸면(판정 equal 뒤, 루트 ADR-0564 §6) 레인의 굽기가 이 표의 현재 행을 읽는다. 그때까지 아무도 읽지 않는 그림자다."
+      "description": "레인의 넘겨받기 PR 이 종류 줄의 gold_table 을 이 표로 바꾸면(판정 equal 뒤) 레인의 굽기가 이 표의 현재 행을 읽는다. 그때까지 아무도 읽지 않는 그림자다."
     }
   ],
   "by_pnu_lanes": {
@@ -307,13 +307,13 @@
         "revision": 2,
         "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v2",
         "decision": "ADR-0662",
-        "reason": "place_accuracy_state, optional on a deal and a comparable: measured, or unmeasured when the band's two independent truths neither agree nor both reach precision_bar, so the screen shows 정확도 미측정 instead of a number and such a band is never linked (root ADR-0662 addendum, one rule for every dataset). Revision 1 was major 2: the 본번 group fields went, pre-launch, with no old field beside the new one."
+        "reason": "place_accuracy_state, optional on a deal and a comparable: measured, or unmeasured when the band's two independent truths neither agree nor both reach precision_bar, so the screen shows 정확도 미측정 instead of a number and such a band is never linked (one rule for every dataset). Revision 1 was major 2: the 본번 group fields went, pre-launch, with no old field beside the new one."
       },
       "consumers": [
         {
           "name": "web",
           "at": "products/gongzzang/apps/web/lib/api/real-transaction.generated.ts",
-          "reason": "the parcel panel's 실거래 category (root ADR-0350 §5, ADR-0371): generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reason": "the parcel panel's 실거래 category: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {
               "path": "schema_version",

@@ -530,7 +530,7 @@ async fn db_amount_check_matches_transaction_type_rule() {
     }
 }
 
-/// Root ADR-0223: a parcel copy on a listing names the Foundation contract and snapshot it
+/// A parcel copy on a listing names the Foundation contract and snapshot it
 /// came from, and the database refuses a copy that does not.
 #[tokio::test]
 async fn parcel_copy_records_its_foundation_source_and_an_unsourced_copy_is_refused() {
@@ -582,7 +582,7 @@ async fn parcel_copy_records_its_foundation_source_and_an_unsourced_copy_is_refu
     assert_eq!(code.as_deref(), Some("23514"), "check_violation expected");
 }
 
-/// Root ADR-0223: a listing whose parcel copy was written before the migration (land use
+/// A listing whose parcel copy was written before the migration (land use
 /// set, no source) still saves after it. Postgres checks even a `NOT VALID` CHECK on
 /// UPDATE, and save is `INSERT .. ON CONFLICT DO UPDATE`, so the migration must clear the
 /// unsourced copies rather than leave them behind the constraint.

@@ -1,4 +1,4 @@
-"""Facts from positioned page text by rules, each with the check that makes it a fact (root ADR-0477 §5).
+"""Facts from positioned page text by rules, each with the check that makes it a fact.
 
 A rule reads one page's lines and proposes values; a value becomes a fact only when its quote
 holds on that page (`citation_holds`) and its kind's check passes:
@@ -10,10 +10,10 @@ holds on that page (`citation_holds`) and its kind's check passes:
   name written next to it is that division's name (config/ksic-divisions.json).
 - `parcel_lot` (토지조서 지번): a numbered row with a 지목 of the cadastral act, its included
   area at most its parcel area, and the rows of the page numbered without a gap. 지번 stays as
-  written: place_id is foundation's resolver's (ADR-0477 §2).
+  written: place_id is foundation's resolver's.
 - `sale_price` (분양가): a labelled price with its won-per-area unit on the same line.
 
-The table-total check is the one check an OCR'd number can pass by itself (ADR-0477 §5: OCR
+The table-total check is the one check an OCR'd number can pass by itself (OCR
 numbers were 85 % right); every other OCR'd value needs the vision cross-check in `fact_run`.
 """
 

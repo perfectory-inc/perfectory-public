@@ -8,8 +8,8 @@ on:
   pull_request:
     branches: [main]
   # A new advisory reaches main without any commit. The daily run finds it before
-  # the next pull request does, and the failed run carries the prepared fix
-  # (root ADR-0158): cargo xtask npm open-advisory-fix-pr <run-id>.
+  # the next pull request does, and the failed run carries the prepared fix:
+  # cargo xtask npm open-advisory-fix-pr <run-id>.
   schedule:
     - cron: "17 21 * * *"
 permissions:
@@ -30,13 +30,13 @@ jobs:
     timeout-minutes: 35
     steps:
       # Full history without blobs: the guard selector compares the pull request with
-      # its base (root ADR-0207), as the area scope jobs do (root ADR-0202).
+      # its base, as the area scope jobs do.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
@@ -44,12 +44,12 @@ jobs:
         with:
           mode: restore
       # main and the daily run fill and save the cache every job that downloads a pinned release
-      # binary restores (root ADR-0197); pull requests and merge groups only read it, so a cold
+      # binary restores; pull requests and merge groups only read it, so a cold
       # runner meeting one 5xx from the release CDN no longer fails a pull request. The fetcher
       # verifies every file against its pin on the way in and on every read. A key that already
       # exists is left alone (the save warns and succeeds), so this writes once per pin set.
-      # aqua installs every CLI tool aqua.yaml pins into its root, which the same cache carries (root ADR-0197,
-      # its aqua addendum). shortcut: a bumped tool's old version stays in aqua's root (`aqua install` does not
+      # aqua installs every CLI tool aqua.yaml pins into its root, which the same cache carries.
+      # shortcut: a bumped tool's old version stays in aqua's root (`aqua install` does not
       # refresh the last-use time `aqua vacuum` reads); the cache budget's max_mb flags the growth, then bump v1.
       - name: Fill pinned release binaries
         if: github.ref == 'refs/heads/main'
@@ -72,28 +72,28 @@ jobs:
       # `bash scripts/guard/monorepo-guard.sh` rather than running beside it —
       # invoking both would execute the 57-guard sweep twice in one job.
       #
-      # `tooling` is tools/xtask, the fifth Cargo workspace. Until ADR-0011 no
+      # `tooling` is tools/xtask, the fifth Cargo workspace. At first no
       # area declared it, so `verify` never entered it and its ten unit tests ran
       # nowhere. This workflow is the right home: it has no `paths:` filter, so an
       # xtask change can never fail to retrigger it.
       # The guard chain renders and checks every tree's npm overrides
       # (scripts/guard/npm-security-overrides.sh); it runs on the Node the trees pin.
       - name: Set up Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin, ADR 0028)
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
         with:
           node-version: "24.20.0"
-      # The pinned fetcher's own tests (root ADR-0197): a real HTTP server answers 500 and 504
+      # The pinned fetcher's own tests: a real HTTP server answers 500 and 504
       # before 200, then stays down while the fetcher serves the file from its cache; and aqua.py's.
       - name: Pinned release fetcher tests
         run: python3 scripts/ci/test_fetch_pinned.py -v
-      # The Actions cache budget's contract and its judge (root ADR-0269); the daily
+      # The Actions cache budget's contract and its judge; the daily
       # ci-cache-budget workflow applies them to the live cache list.
       - name: Actions cache budget tests
         run: |
           python3 scripts/ci/test_actions_cache_budget.py -v
           python3 scripts/ci/test_lint_changed.py -v
           python3 scripts/ci/actions_cache_budget.py check
-      # Which failed runs the scheduled rerun-runner-failures workflow re-runs (root ADR-0421).
+      # Which failed runs the scheduled rerun-runner-failures workflow re-runs.
       - name: Main health tests
         run: |
           python3 scripts/ci/test_main_health.py -v
@@ -104,16 +104,16 @@ jobs:
       # The one CI wait and land helper every thread pushes through (AGENTS.md).
       - name: CI wait tests
         run: python3 scripts/ci/test_ci_wait.py -v
-      # The daily repository drift and Renovate pulse check of dependency-advisories (root ADR-0570).
+      # The daily repository drift and Renovate pulse check of dependency-advisories.
       - name: Repository drift tests
         run: python3 scripts/ci/test_repository_drift.py -v
-      # read-only-access.yml's nightly ReadOnlyAccess check against the contract (root ADR-0627 덧붙임 2026-12-09, W133).
+      # read-only-access.yml's nightly ReadOnlyAccess check against the contract.
       - name: ReadOnlyAccess drift tests
         run: python3 scripts/ci/test_read_only_drift.py -v
       # A job that checks out part of the repository checks out what its scripts import (W133).
       - name: Sparse checkout closure tests
         run: python3 scripts/ci/test_workflow_sparse_checkouts.py -v
-      # The daily writer of the audit chain's GitHub events (audit-events.yml, root ADR-0642).
+      # The daily writer of the audit chain's GitHub events (audit-events.yml).
       - name: Audit GitHub events tests
         run: python3 scripts/ci/test_audit_github_events.py -v
       # The hourly open security alerts on main, by source and severity (security-alerts.yml, W123o).
@@ -124,7 +124,7 @@ jobs:
       # A release build imports only a build cache main attested, and only main writes one (NV-8).
       - name: Release build cache tests
         run: python3 scripts/ci/test_release_build_cache.py -v
-      # Root ADR-0207: on a pull request (root ADR-0313) the runner keeps the guards whose inputs
+      # On a pull request the runner keeps the guards whose inputs
       # changed (tools/ci/change-scope.json `guards`); every other event runs them all. This is the one run of the guards per CI run: an area's `verify` no
       # longer runs them.
       - name: Repository guard and harness verification
@@ -133,12 +133,12 @@ jobs:
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha }}
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cargo xtask verify tooling
-      # Root ADR-0202: the scope selector's unit suite plants every refused shape
+      # The scope selector's unit suite plants every refused shape
       # and its last test checks the repository's workflows against
       # tools/ci/change-scope.json. This repository-wide context always runs.
       - name: Change scope contract and selector
         run: python3 scripts/ci/test_change_scope.py
-      # Root ADR-0207: the guard list and its selector; the last tests check the
+      # The guard list and its selector; the last tests check the
       # repository's guard scripts against tools/ci/change-scope.json.
       - name: Guard scope contract and selector
         run: python3 scripts/ci/test_guard_scope.py
@@ -150,11 +150,11 @@ jobs:
       # passes every npm tree (OSV-Scanner 2.5.0 did, measured 2026-11-18).
       - name: The OSV scanner reads every lockfile document
         run: python3 scripts/ci/test_osv_reads_every_lockfile_document.py
-      # Root ADR-0628: only the events the deploy gate calls reports (release_checks.py REPORT_EVENTS) judge
+      # Only the events the deploy gate calls reports (release_checks.py REPORT_EVENTS) judge
       # main's whole tree; 2026-12-01 a push run that did refused every deploy after ec6cf85e.
       - name: Only the runs that decide no deploy judge main's whole tree
         run: python3 scripts/ci/test_osv_scan_events.py
-      # Root ADR-0414 (revision 2026-11-25), root ADR-0628: a pull request and a push to main
+      # A pull request and a push to main
       # fail only on the advisories their own lockfile changes bring, by OSV-Scanner's own PR mode (base and
       # head scanned, osv-reporter's diff): a push decides a deploy, and an advisory published today is no
       # change of main's. The nightly and a manual run scan everything and page #alerts; they decide no
@@ -168,13 +168,13 @@ jobs:
       # report asks for, regenerate every lock with the pinned toolchain and keep
       # the result as a patch. Nothing is pushed: no workflow holds a write token
       # (tools/github/workflow-permissions.json). The maintainer applies it with
-      # cargo xtask npm open-advisory-fix-pr <run-id> (root ADR-0158).
+      # cargo xtask npm open-advisory-fix-pr <run-id>.
       - name: Prepare npm advisory fix
         if: failure()
         run: cargo xtask npm prepare-advisory-fix target/supply-chain/osv-report.json target/supply-chain/npm-advisory-fix
       - name: Upload supply-chain artifacts
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin, ADR 0028)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
         with:
           name: repository-supply-chain
           path: target/supply-chain/

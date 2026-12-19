@@ -1,5 +1,5 @@
 //! A by-PNU scan skips only the data files whose manifest bounds prove they hold none of its
-//! prefix, and still accounts for every row of the snapshot (root ADR-0164).
+//! prefix, and still accounts for every row of the snapshot.
 //!
 //! Synthetic PNUs only: every value starts with the reserved `99999` region.
 
@@ -98,7 +98,7 @@ struct FixtureFile {
 
 /// Serves the fixture objects, and fails any read of an object it was not given — a skipped
 /// file is left out, so opening it fails the scan. A data file is served by range only: reading
-/// one whole fails the scan (root ADR-0319).
+/// one whole fails the scan.
 struct FixtureReader {
     objects: BTreeMap<String, Vec<u8>>,
 }
@@ -277,7 +277,7 @@ fn kept_pnus(scanned: &ScannedRows) -> Vec<&str> {
         .collect()
 }
 
-/// The media reconciler's incremental read of an append-only index (root ADR-0387, 2026-11-18): the
+/// The media reconciler's incremental read of an append-only index: the
 /// files a run read before are not opened again, every file the snapshot holds is named for the
 /// next run, and the skipped rows still account for the whole snapshot.
 #[tokio::test]
@@ -514,7 +514,7 @@ fn a_scan_that_does_not_account_for_every_row_is_refused() {
         keep_limit_exceeded: false,
     };
     assert!(complete().ensure_complete().is_ok());
-    // Rows a row group's statistics excluded count as read, not lost (root ADR-0164).
+    // Rows a row group's statistics excluded count as read, not lost.
     let mut grouped = complete();
     grouped.decoded_row_count = 2;
     grouped.skipped_row_group_record_count = 4;
@@ -665,7 +665,7 @@ fn inside_a_row_group_only_the_rows_under_the_prefix_are_decoded() -> anyhow::Re
 }
 
 /// A `silver.legal_dong_code` data file as the table first held it: the six columns of
-/// the 전체자료 file, before the code.go.kr table added six more (root ADR-0143 §2).
+/// the 전체자료 file, before the code.go.kr table added six more.
 fn legal_dong_file_before_its_columns_were_added() -> anyhow::Result<Vec<u8>> {
     use arrow_array::{Date32Array, TimestampMicrosecondArray};
     use arrow_schema::TimeUnit;

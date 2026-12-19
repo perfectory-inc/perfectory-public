@@ -6,7 +6,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
-// One proof per lane (root ADR-0160): `node scripts/verify-local.mjs building|parcel` runs that
+// One proof per lane: `node scripts/verify-local.mjs building|parcel` runs that
 // lane's Wrangler config against a local R2.
 const lane = process.argv[2];
 if (lane !== "building" && lane !== "parcel") {
@@ -24,7 +24,7 @@ const bucket = connection.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKE
 const pnu = "9999900000100000000";
 // The Worker reads format 1 until January (src/lane.ts packPolicy); the contract states the bake's format.
 const packPolicy = { ...contract.by_pnu_section_packs, format_version: 1 };
-// The lane serves from section packs only (root ADR-0274): the publisher's golden pack of the
+// The lane serves from section packs only: the publisher's golden pack of the
 // PNU's dong, under the lane's pack root. An object at the object lane's key is never read.
 const fixtures = new URL("../test/fixtures/section-packs-format-1/", import.meta.url);
 const packKey = `${gateway.section_packs.root}/documents/g1/${pnu.slice(0, packPolicy.unit_prefix_length)}${packPolicy.suffix}`;

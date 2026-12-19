@@ -1,8 +1,8 @@
-//! The V-World dataset sweep as its AWS lane runs it (root ADR-0168, ADR-0172, ADR-0606; the host's daily source
-//! sweep's V-World lane, moved by W123g, coordinator 2026-12-03 D1): two commands, whose provider releases are the
-//! lane's Dagster partitions (root ADR-0623, 2026-12-03 W101e note), as the HUB lanes'
-//! (`building_hub_bulk_collect`). With `FOUNDATION_PLATFORM_VWORLD_DATASET_SWEEP_DAILY_COLLECTION` naming the
-//! catalog's daily collection (`source_sweep`, whose block holds the cap):
+//! The V-World dataset sweep as its AWS lane runs it (the host's daily source sweep's V-World lane,
+//! moved by W123g, coordinator 2026-12-03 D1): two commands, whose provider releases are the lane's Dagster
+//! partitions, as the HUB lanes' (`building_hub_bulk_collect`). With
+//! `FOUNDATION_PLATFORM_VWORLD_DATASET_SWEEP_DAILY_COLLECTION` naming the catalog's daily collection
+//! (`source_sweep`, whose block holds the cap):
 //!
 //! - `collect-vworld-dataset-sweep`, the lane's run at its beat: the endpoints of the catalog whose
 //!   `daily_collection` it is, listed (`plan-vworld-dataset-collection`, `inventory-vworld-dataset-files`),
@@ -12,9 +12,9 @@
 //!   step adds with the prefix of the lane's x86 task. Its summary also has, per source, what Bronze lacks of every
 //!   listed file whatever the limits (`unfetched`: files, bytes, the oldest provider date and each file,
 //!   `unfetched_by_source`),
-//!   which the lane's Dagster check holds to the contract's bound (root ADR-0514 §3, the host's "listed but not in
+//!   which the lane's Dagster check holds to the contract's bound (the host's "listed but not in
 //!   Bronze" page). It waits for no host ledger import (the wait left with `bronze_ledger_export`, W136 2026-12-16): every host
-//!   export is imported (root ADR-0616 A4, note 2026-12-09), so a source the host never collected starts from nothing.
+//!   export is imported (note 2026-12-09), so a source the host never collected starts from nothing.
 //! - `collect-vworld-dataset-files`, the run of the partitions Dagster starts once they are added: the listing
 //!   again, cut to the releases `..._FILE_IDS` names (comma separated), collected into Bronze by
 //!   `ingest-vworld-dataset-files` (content-addressed keys, a release Bronze holds skipped), then the members of the
@@ -23,9 +23,9 @@
 //!   failed) and the member measurement's (`measured`); the step records each release as its partition.
 //!
 //! The provider steps run as this binary's commands (`vworld_parcel_edition_collect::Subcommands`); the V-World
-//! login is the lane's source key. A provider that refuses the account (exit 77, root ADR-0363) leaves the run
-//! waiting for the owner. The RAON selection archives are this lane's too, one writer per source (root ADR-0170,
-//! coordinator 2026-12-03 option B): their partitions run `collect-vworld-raon-archives` in the lane's x86 task, the
+//! login is the lane's source key. A provider that refuses the account (exit 77) leaves the run
+//! waiting for the owner. The RAON selection archives are this lane's too, one writer per source
+//! (coordinator 2026-12-03 option B): their partitions run `collect-vworld-raon-archives` in the lane's x86 task, the
 //! files run below with the batch of the vendor's agent as its collection ([`Ingest`]).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -91,7 +91,7 @@ impl Sweep {
         Ok(sources)
     }
 
-    /// The catalog's cap of listed new bytes a plan takes (root ADR-0606).
+    /// The catalog's cap of listed new bytes a plan takes.
     fn max_new_bytes(&self) -> anyhow::Result<u64> {
         self.catalog["daily_collections"][&self.collection]["vworld_max_new_bytes_per_run"]
             .as_u64()
@@ -403,7 +403,7 @@ async fn ingest_releases(
                 ("FILE_LIVE_WRITE", one),
                 ("FILE_CONFIRM_FULL_DOWNLOAD", one),
                 ("FILE_EXCLUDE_SELECTION_ARCHIVES", one),
-                // The provider reuses file numbers across releases, so the keys are the bytes (root ADR-0152).
+                // The provider reuses file numbers across releases, so the keys are the bytes.
                 ("FILE_BRONZE_KEY", Path::new("content_addressed")),
                 ("FILE_SPOOL_DIR", &spool),
             ],
@@ -486,7 +486,7 @@ pub(crate) async fn run_files_with(ingest: Ingest) -> anyhow::Result<()> {
         };
         let Some((reported, landed_sources)) = collected else {
             pool.close().await;
-            waiting("the owner's V-World account action (root ADR-0363): the provider refused the login");
+            waiting("the owner's V-World account action: the provider refused the login");
             return Ok(());
         };
         files.extend(reported);

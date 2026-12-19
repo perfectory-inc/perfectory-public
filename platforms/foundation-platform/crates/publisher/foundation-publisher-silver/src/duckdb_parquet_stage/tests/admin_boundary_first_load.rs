@@ -1,4 +1,4 @@
-//! The administrative boundary Silver table's first load (root ADR-0389). It moved from the host's
+//! The administrative boundary Silver table's first load. It moved from the host's
 //! Spark handoff (`administrative_boundaries_handoff_to_silver.py`, deleted with the host, W136) to the
 //! AWS lane `admin_boundary_release` (`run-administrative-boundary`, B4c of the Basin move), so it needs
 //! the first append into its empty table that the first-load case table names: a real Iceberg table of
@@ -7,7 +7,7 @@
 
 use super::*;
 
-/// One round of the 읍면동 boundaries into the empty administrative boundary table (root ADR-0389), as
+/// One round of the 읍면동 boundaries into the empty administrative boundary table, as
 /// `run-administrative-boundary` appends it on AWS.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_admin_boundary_round_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {

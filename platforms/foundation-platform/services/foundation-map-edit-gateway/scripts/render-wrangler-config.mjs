@@ -40,7 +40,7 @@ export function render(contract) {
           migrations_dir: "migrations",
         },
       ],
-      // The Gongzzang web's real-user timings (root ADR-0255); the dataset is made on first write.
+      // The Gongzzang web's real-user timings; the dataset is made on first write.
       analytics_engine_datasets: [
         { binding: rum.analytics_engine_binding, dataset: rum.analytics_engine_dataset },
       ],

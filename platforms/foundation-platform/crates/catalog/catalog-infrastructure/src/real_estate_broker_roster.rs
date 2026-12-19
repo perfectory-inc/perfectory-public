@@ -1,5 +1,4 @@
-//! The Postgres 부동산중개업 roster, `catalog.real_estate_broker_member` and `_office` (root
-//! ADR-0550 §1, §4).
+//! The Postgres 부동산중개업 roster, `catalog.real_estate_broker_member` and `_office`.
 
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::{BrokerRegister, BrokerRegisterError};

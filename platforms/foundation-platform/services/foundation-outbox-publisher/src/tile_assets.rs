@@ -1,13 +1,13 @@
-//! `run-tile-step`: the tile bake's asset steps on AWS (root ADR-0618 §2), the one command of a
+//! `run-tile-step`: the tile bake's asset steps on AWS, the one command of a
 //! tile lane, the step its run names (`STEP`): the prefixes' input versions, one prefix's archive,
 //! the merge and its gates, the release. Each reads through the lane's catalog client; the unit and
 //! its settings are the bake's (`FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_*`), what the step works on
 //! is `{ENV}*`.
 //!
-//! A polygon unit (`admin`, `complex`, root ADR-0618 addendum 6) is one prefix, `all`: its input version is
+//! A polygon unit (`admin`, `complex`) is one prefix, `all`: its input version is
 //! its served versions table's content fingerprint, its handoff the v1 file of that table's current rows.
-//! The regulation zones (`zoning`, root ADR-0618 addendum 7) are one prefix per layer of
-//! `silver.land_use_zone_area`, which the tiles show as is (root ADR-0373): a layer's input version is
+//! The regulation zones (`zoning`) are one prefix per layer of
+//! `silver.land_use_zone_area`, which the tiles show as is: a layer's input version is
 //! its current rows' count and digest sum, its handoff the v1 file of its current zones.
 //!
 //! - `inputs`: each 시도's input version at the served table's head (root ADR-0618 §2 "입력의 버전"):
@@ -81,7 +81,7 @@ fn input_versions(states: &PartitionStates) -> BTreeMap<String, String> {
             let version = match &state.digest_sum {
                 Some(sum) => format!("rows:{};digest_sum:{sum}", state.current_records),
                 // A 시도 appended before the table kept its sum: its build version, which moves
-                // with every build of it (root ADR-0618 §2).
+                // with every build of it.
                 None => format!("version:{}", state.version),
             };
             (sido.clone(), version)
@@ -89,7 +89,7 @@ fn input_versions(states: &PartitionStates) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The one prefix of a polygon unit baked whole (root ADR-0618 addendum 6).
+/// The one prefix of a polygon unit baked whole.
 const WHOLE_PREFIX: &str = "all";
 
 /// The served table the lane's unit bakes: the parcels' by 시도, a polygon unit's whole, the zones'

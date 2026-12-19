@@ -385,7 +385,7 @@ async fn begin_sign_in(
     assert_eq!(
         location.as_str().split('?').next(),
         Some(format!("{}/oauth/v2/authorize", h.issuer.base.lock().await).as_str()),
-        "the browser signs in at the issuer's own authorization endpoint, from its discovery document (root ADR-0434 addendum 2026-12-11)"
+        "the browser signs in at the issuer's own authorization endpoint, from its discovery document"
     );
     let query: std::collections::HashMap<_, _> = location.query_pairs().into_owned().collect();
     assert_eq!(

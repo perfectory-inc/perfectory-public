@@ -1,4 +1,4 @@
-//! Writes the deterministic staff data catalog `OpenAPI` document (root ADR-0117, ADR-0119).
+//! Writes the deterministic staff data catalog `OpenAPI` document.
 
 use std::path::PathBuf;
 

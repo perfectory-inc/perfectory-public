@@ -1,10 +1,10 @@
-//! The schema registry (root ADR-0336): `contracts/schema-registry/registry.json`, read as the
+//! The schema registry: `contracts/schema-registry/registry.json`, read as the
 //! connection contract is, from the bytes compiled in.
 //!
 //! A registered subject's document names its subject and major in `schema_version`
 //! (`<subject>.v<major>`) and its revision in `schema_revision`; the strings documents were served
 //! under before the registry stay readable as the revision's `aliases`. A subject keeps one revision,
-//! the one its producer writes (root ADR-0336, 2026-12-15 addendum). Every reader here (the bake's
+//! the one its producer writes. Every reader here (the bake's
 //! patch decision, the serving monitor, the manifest record, the gateway ask before a new major)
 //! takes the subject and the major from this file and nothing else, so a revision of the same major
 //! changes no reader. `scripts/schema_registry.py check` holds the file to its rules (a change is
@@ -35,7 +35,7 @@ pub struct Subject {
 }
 
 /// Who writes the subject's documents: a by-PNU lane, or a serving surface that is a top-level block
-/// of the connection contract (root ADR-0456: the industrial-complex documents).
+/// of the connection contract (the industrial-complex documents).
 #[derive(Debug, Deserialize)]
 struct Owner {
     lane: Option<String>,
@@ -144,10 +144,10 @@ pub fn lane_document_schema(lane: &str) -> Option<&'static str> {
         .map(|(_, schema)| *schema)
 }
 
-/// Holds one rendered document of `lane` to the JSON Schema of its subject's current revision (root
-/// ADR-0336, 2026-12-15 addendum): every document the bake renders passes here before it is written,
-/// so a document the registry does not promise fails the run with its key. A lane the registry lists
-/// no document schema for (the building lane) is not held.
+/// Holds one rendered document of `lane` to the JSON Schema of its subject's current revision: every
+/// document the bake renders passes here before it is written, so a document the registry does not
+/// promise fails the run with its key. A lane the registry lists no document schema for (the
+/// building lane) is not held.
 ///
 /// # Errors
 /// Refuses a document that is not JSON or that the schema refuses, naming `key`, the first refusal
@@ -243,13 +243,13 @@ mod tests {
         assert!(subject.reads(&format!("{name}.v2")));
         assert!(subject.reads(&format!("{name}.v1")));
         assert!(!subject.reads(&format!("{name}.v3")));
-        // 2026-10-29 (root ADR-0340): revision 3 is the first the registry made, so it is written
-        // as `<subject>.v1` and its documents carry schema_revision 3; 2026-11-06 (root ADR-0424)
+        // 2026-10-29: revision 3 is the first the registry made, so it is written
+        // as `<subject>.v1` and its documents carry schema_revision 3; 2026-11-06
         // revision 4 adds each photo's original, written the same way.
         assert_eq!(subject.current().revision, 4);
         assert_eq!(subject.current().schema_version, format!("{name}.v1"));
         assert_eq!(subject.written_revision(), Some(4));
-        // A host lane keeps its own document schema until it moves (root ADR-0336).
+        // A host lane keeps its own document schema until it moves.
         assert!(subject_of_lane("building")?.is_none());
         Ok(())
     }

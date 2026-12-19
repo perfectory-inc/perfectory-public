@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measures one local model runtime on the notice sample: accuracy, citations and speed (root ADR-0478).
+"""Measures one local model runtime on the notice sample: accuracy, citations and speed.
 
 The runtime is reached only through its OpenAI-compatible chat endpoint (the same port the
 application uses, MODEL_RUNTIME_*), so the same run measures Ollama, Strata or any other engine.

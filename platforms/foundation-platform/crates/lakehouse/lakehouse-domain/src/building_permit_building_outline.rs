@@ -1,4 +1,4 @@
-//! HUB 건축인허가 동별개요: one row per building (동) of a permit, its purpose, structure and areas (root ADR-0402).
+//! HUB 건축인허가 동별개요: one row per building (동) of a permit, its purpose, structure and areas.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -15,7 +15,7 @@ const fn text(name: &'static str) -> LakehouseColumn {
 }
 
 const COLUMNS: &[LakehouseColumn] = &[
-    // 관리동별개요PK: filled and distinct on every row of the 2026-10 edition (root ADR-0402).
+    // 관리동별개요PK: filled and distinct on every row of the 2026-10 edition.
     text("mgmt_key"),
     text("permit_mgmt_key"),
     text("sigungu_cd"),
@@ -75,7 +75,7 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     text("row_state"),
 ];
 
@@ -87,8 +87,8 @@ pub const SILVER_BUILDING_PERMIT_BUILDING_OUTLINE: LakehouseTableContract =
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
         current_row_predicate: None,
-        // A monthly release appends only its changed buildings and a removal marker per vanished building
-        // (root ADR-0318, ADR-0402); a building's version is its newest vintage's rows (ADR-0328).
+        // A monthly release appends only its changed buildings and a removal marker per vanished
+        // building; a building's version is its newest vintage's rows.
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
             key: &["mgmt_key"],
             newest_first: &["vintage", "ingested_at_utc"],

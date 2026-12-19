@@ -1,4 +1,4 @@
-//! 산업입지정보시스템(ILIS) 산업단지 고시의 읽은 기록과 첨부 색인 (root ADR-0484).
+//! 산업입지정보시스템(ILIS) 산업단지 고시의 읽은 기록과 첨부 색인.
 //!
 //! The collector reads each notice's detail once, stores every attachment once in the shared
 //! content-addressed media store, and lands the detail (each attachment annotated with its hash) in
@@ -41,7 +41,7 @@ const LATEST: &[&str] = &[
 ];
 
 /// One row per notice detail read, failed reads included: the record the collector's next run
-/// computes what is still owed from (root ADR-0484 §3).
+/// computes what is still owed from.
 pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL: LakehouseTableContract =
     LakehouseTableContract {
         table_name: crate::TableName::new("silver.industrial_complex_notice_detail"),
@@ -76,7 +76,7 @@ pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL: LakehouseTableContract =
         write_distribution: LakehouseWriteDistribution::Hash,
         quality_gates: &[
             "append_only",
-            "one row per notice detail read, failed reads included (root ADR-0484 §3)",
+            "one row per notice detail read, failed reads included",
             "(notice_sequence, source_snapshot_id, source_line_number) unique",
         ],
         load: LakehouseLoadUnit::Object {
@@ -87,7 +87,7 @@ pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL: LakehouseTableContract =
     };
 
 /// A notice's attachments, one row per content hash; the bytes live once in the shared
-/// content-addressed media store (root ADR-0298, ADR-0484 §2).
+/// content-addressed media store.
 pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT: LakehouseTableContract =
     LakehouseTableContract {
         table_name: crate::TableName::new("silver.industrial_complex_notice_attachment"),

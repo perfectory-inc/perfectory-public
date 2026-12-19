@@ -1,5 +1,5 @@
 {
-  "_reason": "Root ADR-0375 §2: synthetic boxes near 10°E 10°N (no real place) [min_lon, min_lat, max_lon, max_lat] and the inclusive tile range [x0, y0, x1, y1] (null for an empty box) at zoom 10 with the bake's patch buffer (tile-bake-containers.contract.json patch_buffer_pixels). lakehouse_tile_patch.rs tile_range and land_use_zone_area_by_tile.py tile_range must both compute these; a box's edges sit 5.5 and 6.5 pixels from a tile edge so the buffer itself is tested. The boxes are given in f32-exact values, so both languages read the same numbers.",
+  "_reason": "synthetic boxes near 10°E 10°N (no real place) [min_lon, min_lat, max_lon, max_lat] and the inclusive tile range [x0, y0, x1, y1] (null for an empty box) at zoom 10 with the bake's patch buffer (tile-bake-containers.contract.json patch_buffer_pixels). lakehouse_tile_patch.rs tile_range and land_use_zone_area_by_tile.py tile_range must both compute these; a box's edges sit 5.5 and 6.5 pixels from a tile edge so the buffer itself is tested. The boxes are given in f32-exact values, so both languages read the same numbers.",
   "zoom": 10,
   "buffer_pixels": 6.0,
   "cases": [

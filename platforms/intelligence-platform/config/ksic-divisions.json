@@ -1,5 +1,5 @@
 {
-  "$comment": "한국표준산업분류(KSIC) 제10차 개정(통계청 고시 제2017-13호, 2017-07-01 시행)의 대분류 문자와 중분류 두 자리 코드·이름. 고시 첨부의 유치업종 사실(document_fact.invited_industry)은 문서가 적은 코드가 이 표에 있고 문서의 이름이 이 이름과 맞을 때만 사실이 된다(루트 ADR-0477 §5). 이름은 통계청 분류표의 것 그대로다.",
+  "$comment": "한국표준산업분류(KSIC) 제10차 개정(통계청 고시 제2017-13호, 2017-07-01 시행)의 대분류 문자와 중분류 두 자리 코드·이름. 고시 첨부의 유치업종 사실(document_fact.invited_industry)은 문서가 적은 코드가 이 표에 있고 문서의 이름이 이 이름과 맞을 때만 사실이 된다. 이름은 통계청 분류표의 것 그대로다.",
   "schema_version": "intelligence-platform.ksic-divisions.v1",
   "revision": "KSIC-10",
   "divisions": {

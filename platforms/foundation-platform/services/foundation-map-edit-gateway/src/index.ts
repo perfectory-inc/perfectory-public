@@ -1,13 +1,13 @@
 import connectionContract from "../../../config/r2-connections.contract.json";
 
-// ADR-0112: edits not yet folded into the R2 base tiles live here. Customers read them as an
+// Edits not yet folded into the R2 base tiles live here. Customers read them as an
 // overlay (ids to hide + fresh polygons); only the trusted writer (foundation-api, after its own
 // authorization and topology checks) may append edits, read them for the ledger export, or record
 // a fold. The tile path never reads this store.
 const policy = connectionContract.map_edit_gateway;
 type UnitKey = keyof typeof policy.units;
 interface UnitPolicy {
-  // Root ADR-0621 §1: parcel geometry is the legal record and takes no edits; its overlay stays readable.
+  // Parcel geometry is the legal record and takes no edits; its overlay stays readable.
   editable: boolean;
   feature_id_property: string;
   feature_id_pattern: string;
@@ -27,14 +27,14 @@ interface Env {
   [binding: string]: string | D1Database | AnalyticsEngineDataset;
 }
 
-// Root ADR-0255: the Gongzzang web's real-user timings, one beacon per page view, written to
+// The Gongzzang web's real-user timings, one beacon per page view, written to
 // Workers Analytics Engine. The payload is a metric name, a lane and a number; nothing in it names a
 // parcel, a page or a person.
 const rum = policy.real_user_metrics;
 const rumMetrics: ReadonlySet<string> = new Set(rum.metrics);
 const rumLanePattern = new RegExp(`^(?:${rum.lane_pattern})$`);
 const countryPattern = /^[A-Z]{2}$/;
-/// A relay that fetches on the browser's behalf (the read-only web preview, root ADR-0249) names
+/// A relay that fetches on the browser's behalf (the read-only web preview) names
 /// the browser's country here; Cloudflare's own value would be the relay's colo.
 const relayCountryHeader = "X-Rum-Viewer-Country";
 
@@ -238,7 +238,7 @@ async function appendEdit(request: Request, env: Env, unit: UnitKey): Promise<Re
   if (op !== "upsert" && op !== "delete") throw new Rejected(422, "invalid_op");
   if (typeof editor !== "string" || editor.length === 0 || editor.length > 128) throw new Rejected(422, "invalid_editor");
   if (typeof key !== "string" || !keyPattern.test(key)) throw new Rejected(422, "invalid_idempotency_key");
-  // Root ADR-0621 §3: the release the unit served when the writer saved the edit. Not part of the
+  // The release the unit served when the writer saved the edit. Not part of the
   // request digest: a retry after a promotion is the same edit, and the first row stands.
   const baseRelease = body.base_release_id ?? null;
   if (baseRelease !== null && (typeof baseRelease !== "string" || !releasePattern.test(baseRelease))) {
@@ -280,7 +280,7 @@ async function appendEdit(request: Request, env: Env, unit: UnitKey): Promise<Re
 
 /**
  * The unit's head: its newest saved change_seq (0 with none), no edit. The AWS map-edit ledger lane starts when it moves
- * (its observed source map_edit_store, root ADR-0618 addendum 6).
+ * (its observed source map_edit_store).
  */
 async function head(url: URL, env: Env, unit: UnitKey): Promise<Response> {
   if (url.search !== "") throw new Rejected(400, "invalid_query");

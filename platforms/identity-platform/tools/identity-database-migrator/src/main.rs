@@ -7,7 +7,7 @@ use std::error::Error;
 
 static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
-/// The runner's one setting, from the environment alone (root ADR-0410 R1): the database it migrates,
+/// The runner's one setting, from the environment alone: the database it migrates,
 /// as the migrator role.
 #[derive(clap::Parser)]
 #[command(name = "identity-database-migrator")]

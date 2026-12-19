@@ -1,4 +1,4 @@
--- The 실거래 by-PNU kind's Gold rows (root ADR-0350 §2, ADR-0479, ADR-0662): the rules of
+-- The 실거래 by-PNU kind's Gold rows: the rules of
 -- `gold_rows` and `with_place_ids` in `real_transaction_silver_to_gold.py` and
 -- `place_id_join.with_place_ids`: that job's rules and values. The text is `DuckDB`'s own (a double is
 -- `json_double`'s) and `row_digest` is of every content column (`row_digest_sql`), so neither is the

@@ -111,7 +111,7 @@ impl BuildingRegisterBasisIndex {
         Linked(parent_pk)
     }
 
-    /// 호실 관계를 진술한 기본개요 행의 이름: 그 행의 자연 키(호실 PK)로 짓는다(root ADR-0347).
+    /// 호실 관계를 진술한 기본개요 행의 이름: 그 행의 자연 키(호실 PK)로 짓는다.
     /// 파일·줄로 지으면 매달 새 파일이 모든 호실의 근거를 바꾼다. 같은 PK 의 행은 한 항목이라
     /// 순번은 1 이다. 원천 행은 같은 배치의 기본개요에서 PK 로 다시 찾는다.
     #[must_use]
@@ -122,7 +122,7 @@ impl BuildingRegisterBasisIndex {
     }
 
     /// 이 호실의 관계를 정한 사실의 SHA-256: 호실 항목(부모 PK·종류·충돌)과 그 부모 항목(종류·충돌).
-    /// 판정이 읽는 것만 담으므로 그 사실이 같으면 다음 배치에서도 같고, 바뀌면 바뀐다(root ADR-0347).
+    /// 판정이 읽는 것만 담으므로 그 사실이 같으면 다음 배치에서도 같고, 바뀌면 바뀐다.
     #[must_use]
     pub fn evidence_sha256(&self, unit_pk: &str) -> String {
         use sha2::{Digest, Sha256};

@@ -1,4 +1,4 @@
-// The rule a run-now reason meets (root ADR-0282). The platform checks the same and decides who may;
+// The rule a run-now reason meets. The platform checks the same and decides who may;
 // this only spares a round trip.
 
 export const MAX_REASON_CHARS = 300;

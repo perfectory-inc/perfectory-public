@@ -5,7 +5,7 @@
 //! about which Iceberg is loaded. They disagreed by construction before this existed: the
 //! version was written out in twelve places, raising it meant editing all twelve, and so it
 //! was never raised. The deployment ran 1.6.1 through five releases, one of which fixed the
-//! vectorized-read defect that took two days to find (root ADR-0064).
+//! vectorized-read defect that took two days to find.
 //!
 //! Embedded at compile time rather than read at run time: a submitter that cannot find its
 //! contract must fail to build, not fail in front of a running load.
@@ -29,7 +29,7 @@ struct Contract {
     r2_read: R2ReadPolicy,
 }
 
-/// How a read of R2 retries (root ADR-0102): the numbers every engine's reads take, Spark's
+/// How a read of R2 retries: the numbers every engine's reads take, Spark's
 /// `S3FileIO` and s3a settings (`lakehouse_engine.py`) and the publisher's `DuckDB` (httpfs) alike.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 pub struct R2ReadPolicy {

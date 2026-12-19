@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes every copy of a version pin from tools/technology-versions.contract.json (root ADR-0097).
+"""Writes every copy of a version pin from tools/technology-versions.contract.json.
 
 Each tool reads its version from its own file -- `.nvmrc`, a workflow's `node-version`, `rust-toolchain.toml`, a
 Dockerfile's `FROM`, a `Cargo.toml`, a `requirements*.in`, an OpenTofu stack -- so those files are copies of the
@@ -87,7 +87,7 @@ class Sync:
 
         def workflow(_: str, text: str) -> str:
             text = re.sub(r'^(\s*node-version:\s*).*$', rf'\g<1>"{node}"', text, flags=re.M)
-            # The pnpm pin's other copies (root ADR-0572): pnpm/action-setup's `version:`.
+            # The pnpm pin's other copies: pnpm/action-setup's `version:`.
             return re.sub(
                 r"(uses: pnpm/action-setup@[^\n]*\n(?:[^\n]*\n){0,2}?\s*version:\s*)\S+", rf"\g<1>{pnpm}", text
             )
@@ -134,7 +134,7 @@ class Sync:
 
     def python(self) -> None:
         pins = dict(self.contract.get("python_requirement_pins", {}))
-        # The probes' DuckDB is the engine the release's extension files are built for (root ADR-0559 §6).
+        # The probes' DuckDB is the engine the release's extension files are built for.
         pins["duckdb"] = json.loads((self.root / DUCKDB_CONTRACT).read_text(encoding="utf-8"))["duckdb_version"].removeprefix("v")
 
         def requirements(name: str, text: str) -> str:
@@ -179,7 +179,7 @@ class Sync:
             return re.sub(r"^FROM\s+node:\S+", f"FROM {node_image}", text, count=1, flags=re.M) if node_image else text
 
         self.rewrite([VERIFY_DOCKERFILE], dockerfile)
-        # Root ADR-0601: the image is also the data host's test image, so it installs exactly the packages CI does.
+        # The image is also the data host's test image, so it installs exactly the packages CI does.
         if not (self.root / XTASK_MAIN).is_file():
             return
         text = (self.root / VERIFY_DOCKERFILE).read_text(encoding="utf-8")

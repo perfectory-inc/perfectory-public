@@ -1,16 +1,16 @@
 # The hand-written Iceberg reader (`foundation_publisher_core::lakehouse_snapshot_scan`, with its
 # `iceberg_scan`, `ranged_parquet` and `shard_plan`, about 2,400 lines) takes no new caller. A new
 # read of a lakehouse table goes through the publisher's DuckDB, whose own Iceberg extension reads
-# it (`DuckDbParquetStage::open_reading_lakehouse`, root ADR-0559 §1), pinned by `table_at`. The scan
+# it (`DuckDbParquetStage::open_reading_lakehouse`), pinned by `table_at`. The scan
 # is deleted once DuckDB's pushdown and `iceberg_metadata()` are measured against what its callers
 # below need (manifest bounds for the by-PNU shard plans, row accounting); until then it is frozen.
 #
 # Prevents: a second reader that must learn every table feature by hand. Before Gold MERGE could
-# write merge-on-read, this reader had to be taught Iceberg position deletes (#959, 2026-10-29,
-# root ADR-0344 §2), and v3 deletion vectors stay forbidden until it learns them too; it decodes
-# no `binary` or `double` column, so the industrial complex boundaries still go through a Spark
-# hand-off (`industrial_complex_boundary_postgis_publish.rs`). DuckDB's reader already reads all of
-# these. Each new caller would be one more thing to move before the reader can go.
+# write merge-on-read, this reader had to be taught Iceberg position deletes (#959, 2026-10-29),
+# and v3 deletion vectors stay forbidden until it learns them too; it decodes no `binary` or
+# `double` column, so the industrial complex boundaries still go through a Spark hand-off
+# (`industrial_complex_boundary_postgis_publish.rs`). DuckDB's reader already reads all of these.
+# Each new caller would be one more thing to move before the reader can go.
 #
 # The callers today are the `paths.exclude` entries below. The list only shrinks: a caller moved to
 # DuckDB leaves it in the same pull request, and adding one is refused in review.
@@ -21,7 +21,7 @@ rules:
     message: >-
       This reads a lakehouse table through the hand-written lakehouse_snapshot_scan, which takes
       no new caller. Read it with the publisher's DuckDB (DuckDbParquetStage::open_reading_lakehouse
-      and duckdb_parquet_stage::table_at, root ADR-0559 §1).
+      and duckdb_parquet_stage::table_at).
     paths:
       include:
         - /platforms/foundation-platform/**/*.rs

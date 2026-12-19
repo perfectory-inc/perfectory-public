@@ -1,4 +1,4 @@
-//! One provider API's adaptive send rate: the AWS SDK's adaptive retry mode (root ADR-0629).
+//! One provider API's adaptive send rate: the AWS SDK's adaptive retry mode.
 //!
 //! No collector waits a fixed spacing. Each provider API of a key (one limit, one `ProviderRate`; a
 //! key's APIs are an [`ApiRates`]) sends as fast as its answers come back, never past 0.7 (CUBIC's
@@ -46,7 +46,7 @@ const FAR_FUTURE: Duration = Duration::from_hours(24 * 365 * 30);
 
 /// Lost answers in a row after which an API is unreachable for the run.
 ///
-/// Root ADR-0629, addendum 2026-12-02. With data.go.kr's backoff that is about a minute or two of
+/// With data.go.kr's backoff that is about a minute or two of
 /// waits, plus the requests' own timeouts, before its collector stops asking it.
 pub const LOSSES_BEFORE_UNREACHABLE: u32 = 10;
 
@@ -166,7 +166,7 @@ pub struct AnswerRecord {
     pub quota: Option<QuotaFields>,
 }
 
-/// What one operation of a rate came to (root ADR-0629, addendum 2026-12-04 d).
+/// What one operation of a rate came to.
 ///
 /// Its HTTP 429s, their times and the rate-limit fields that led to the first, so a run's evidence
 /// measures the provider's block and window.
@@ -260,8 +260,8 @@ pub struct RateEvidence {
     pub operations: BTreeMap<String, OperationEvidence>,
 }
 
-/// What a run tells its operator of the APIs it stopped asking because they were unreachable
-/// (root ADR-0629, addendum 2026-12-02); none when every API answered.
+/// What a run tells its operator of the APIs it stopped asking because they were
+/// unreachable; none when every API answered.
 #[must_use]
 pub fn unreachable_warning(evidence: &[RateEvidence]) -> Option<String> {
     let apis: Vec<&str> = evidence
@@ -299,8 +299,8 @@ struct Tally {
     stated_limit: Option<u64>,
 }
 
-/// What a run learned of one API's limit, carried to the next run in the collector's state (root
-/// ADR-0629, addendum 2026-12-05 g): the limit the API states, else the rate it last throttled at.
+/// What a run learned of one API's limit, carried to the next run in the collector's state: the
+/// limit the API states, else the rate it last throttled at.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct LearnedRate {
     /// Requests a second.
@@ -409,7 +409,7 @@ impl ProviderRate {
     }
 
     /// Records the provider's rate-limit fields of an answer, when it carries any. A stated limit
-    /// caps the rate at its ceiling (root ADR-0629, addendum 2026-12-05 g), read as requests a
+    /// caps the rate at its ceiling, read as requests a
     /// second: never stricter than the same limit over a longer window.
     pub fn observe(&self, quota: Option<QuotaFields>) {
         let Some(quota) = quota else { return };
@@ -445,7 +445,7 @@ impl ProviderRate {
             });
     }
 
-    /// A block (a stop rule's signal, root ADR-0629 §4): waits the rule's `step`.
+    /// A block (a stop rule's signal): waits the rule's `step`.
     ///
     /// Never past `deadline`, and it changes no rate. The caller decides what a block means (renew
     /// a session, stop the run); this only waits and counts it.
@@ -489,8 +489,7 @@ impl ProviderRate {
         let now = Instant::now();
         let rate_before = self.limiter.fill_rate();
         // Only the first throttle after an answer cuts the rate: the ones after it come inside the
-        // provider's block, at the pace of the waits, and would teach that pace as the limit (root
-        // ADR-0629, addendum 2026-12-04 f).
+        // provider's block, at the pace of the waits, and would teach that pace as the limit.
         let first = !std::mem::replace(&mut self.tally().in_trip, true);
         if first {
             self.limiter.update_rate_limiter(self.seconds(now), true);
@@ -539,8 +538,7 @@ impl ProviderRate {
     /// One request under this rate, for a collector that keeps its own answer rules.
     ///
     /// Waits for the send token, then an `Ok` lets the rate grow, a failure that `slow_down` names
-    /// cuts it, and any other failure (a website's block, say) leaves it as it was (root ADR-0629
-    /// §4).
+    /// cuts it, and any other failure (a website's block, say) leaves it as it was.
     ///
     /// # Errors
     /// The request's own error, unchanged.
@@ -620,7 +618,7 @@ impl ProviderRate {
     }
 }
 
-/// One provider key's rates, one [`ProviderRate`] per API (root ADR-0629, addendum 2026-12-05 g).
+/// One provider key's rates, one [`ProviderRate`] per API.
 ///
 /// The provider limits each API on its own (data.go.kr, measured: about 35 a second for each RTMS
 /// API, 10 for each Onbid API), so the slowest API never holds the others. Each starts from the

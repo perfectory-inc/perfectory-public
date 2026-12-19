@@ -1,9 +1,8 @@
-//! 표제부 (building-register title) Bronze-to-Silver normalization export (root ADR-0073).
+//! 표제부 (building-register title) Bronze-to-Silver normalization export.
 //!
 //! Reads one national title snapshot zip out of the local Bronze mirror, normalizes every line
-//! through `building_register_title_silver_plan`, and writes the Silver handoff JSONL that
-//! the lane's `DuckDB` load appends to `silver.building_register_title` (`duckdb_release`,
-//! root ADR-0599).
+//! through `building_register_title_silver_plan`, and writes the Silver handoff JSONL that the
+//! lane's `DuckDB` load appends to `silver.building_register_title` (`duckdb_release`).
 //!
 //! What the three sibling exports taught, kept:
 //!
@@ -102,7 +101,7 @@ fn export_handoff_via(
         config.source_object.as_deref(),
         "title",
     )?;
-    // The rows are valid from the first of the provider month (root ADR-0128); the file must be
+    // The rows are valid from the first of the provider month; the file must be
     // one that month exported (`hub_provider_release`).
     ProviderRelease::of_paths_in(
         ProviderMonth::from_valid_from(config.valid_from_utc)?,
@@ -355,7 +354,7 @@ mod tests {
         assert_eq!(summary["main_or_annex_kind_counts"]["main"], 2);
         // Reported even at zero: absent and zero are different claims.
         assert_eq!(summary["main_or_annex_kind_counts"]["unknown"], 0);
-        // The real seed declares the reserved 99999 a hub placeholder (ADR-0142): no PNU, counted.
+        // The real seed declares the reserved 99999 a hub placeholder: no PNU, counted.
         assert_eq!(summary["pnu_present_count"], 0);
         assert_eq!(summary["sigungu_sido"]["placeholder_rows"]["99999"], 2);
 
@@ -441,7 +440,7 @@ mod tests {
         );
         assert!(!out.exists());
 
-        // The export day posing as validity is refused even for that month's file (ADR-0128).
+        // The export day posing as validity is refused even for that month's file.
         config.valid_from_utc = DateTime::parse_from_rfc3339("2099-08-20T00:00:00Z")
             .unwrap_or_else(|error| panic!("fixture time: {error}"))
             .to_utc();

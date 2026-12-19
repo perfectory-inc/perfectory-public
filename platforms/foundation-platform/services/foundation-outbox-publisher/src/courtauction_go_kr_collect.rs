@@ -1,6 +1,6 @@
-//! 법원경매정보 (courtauction.go.kr) list searches, Bronze collection (root ADR-0280, ADR-0289).
+//! 법원경매정보 (courtauction.go.kr) list searches, Bronze collection.
 //!
-//! The collector asks as a browser and does not give up (root ADR-0289); every value it uses is
+//! The collector asks as a browser and does not give up; every value it uses is
 //! the contract's (`courtauction-go-kr.contract.json`), and this module only carries them out:
 //!
 //! - a pool of browser sessions (`collection_infrastructure::BrowserSessionPool`, no proxy) and
@@ -19,11 +19,10 @@
 //! the request body, the HTTP status and the response body as received. The Silver load
 //! (`load-courtauction-go-kr-silver`, `courtauction_silver_stage`) parses them.
 //!
-//! After a list pass that was not cut short, the same run asks the site's 공통코드 once ([`codes`],
-//! root ADR-0540 §5), then the 물건상세 of the properties due, on the same pool and tally, and stores
-//! their photos once in the shared media store ([`detail`], root ADR-0384), then the 사건상세,
-//! 현황조사 and 감정평가 of the cases due ([`cases`], root ADR-0540 §1), then the 감정평가서 PDFs not
-//! yet stored ([`reports`]).
+//! After a list pass that was not cut short, the same run asks the site's 공통코드 once ([`codes`]),
+//! then the 물건상세 of the properties due, on the same pool and tally, and stores their photos once
+//! in the shared media store ([`detail`]), then the 사건상세, 현황조사 and 감정평가 of the cases due
+//! ([`cases`]), then the 감정평가서 PDFs not yet stored ([`reports`]).
 
 use std::{
     collections::BTreeMap,
@@ -80,7 +79,7 @@ pub(crate) struct Search {
     /// The headers the site's own screen sends to this endpoint.
     pub(crate) headers: BTreeMap<String, String>,
     pub(crate) conditions: Vec<BTreeMap<String, String>>,
-    /// The bid-date range every request of the search carries (root ADR-0290 §1-§2).
+    /// The bid-date range every request of the search carries.
     #[serde(default)]
     pub(crate) date_window: Option<DateWindow>,
 }
@@ -114,7 +113,7 @@ pub(crate) fn asked_condition(
     asked
 }
 
-/// How sessions are opened, renewed and given time (`collection.session`, root ADR-0289 §2-§3).
+/// How sessions are opened, renewed and given time (`collection.session`).
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct SessionContract {
     pub(crate) browser_profile: String,
@@ -134,9 +133,9 @@ pub(crate) struct Collection {
     #[serde(deserialize_with = "pace_groups")]
     pub(crate) pace: BTreeMap<String, PaceRule>,
     pub(crate) session: SessionContract,
-    /// The list-row fields whose change makes a detail due again (root ADR-0290 §2).
+    /// The list-row fields whose change makes a detail due again.
     pub(crate) change_fields: detail::ChangeFields,
-    /// When a detail is due again (root ADR-0290 §3).
+    /// When a detail is due again.
     pub(crate) recrawl: RecrawlRule,
 }
 
@@ -222,7 +221,7 @@ pub(crate) enum Stop {
     TimeBudget,
 }
 
-/// A page that failed past its retries, kept so nothing is dropped silently (root ADR-0289 §3).
+/// A page that failed past its retries, kept so nothing is dropped silently.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub(crate) struct FailedPage {
     pub(crate) condition: BTreeMap<String, String>,
@@ -462,9 +461,9 @@ pub(crate) fn run_id(at: DateTime<Utc>) -> String {
 }
 
 /// The provider file id of a search's object: `<dataset>`, or with its `part` `<dataset>-partNNNN`.
-/// The key adds the object's checksum (root ADR-0152), so a night's objects never meet another
+/// The key adds the object's checksum, so a night's objects never meet another
 /// night's; when the run collected one is its ledger row's `collected_at`, which the Silver load
-/// reads, never a part of the key (root ADR-0626 rule 5, G5).
+/// reads, never a part of the key (G5).
 pub(crate) fn file_id(search: &Search, part: Option<u32>) -> String {
     let dataset = search.dataset_slug.replace('_', "-");
     match part {
@@ -473,9 +472,9 @@ pub(crate) fn file_id(search: &Search, part: Option<u32>) -> String {
     }
 }
 
-/// The run's objects of one search, written through the one Bronze line writer (root ADR-0616
-/// §3-1): the 물건상세's objects carry a part number from the first (`parts`), every other search's
-/// only past its first. `night` is what each object records of the run as it closes.
+/// The run's objects of one search, written through the one Bronze line writer: the 물건상세's
+/// objects carry a part number from the first (`parts`), every other search's only past its
+/// first. `night` is what each object records of the run as it closes.
 pub(crate) fn objects_of<'a, Uow, Storage>(
     search: &'a Search,
     at: DateTime<Utc>,
@@ -511,10 +510,10 @@ pub(crate) fn manifest_entry(object: &LineObject) -> JsonValue {
     })
 }
 
-/// What the whole run did, recorded with every object it landed: requests, blocks and renewals
-/// (root ADR-0289 §2-§3), every session the pool opened, and every page that failed past its
-/// retries. Bronze's ledger rows are append-only, so this is the run's failure ledger too (root
-/// ADR-0352 §2); nobody estimates any of it from a clock.
+/// What the whole run did, recorded with every object it landed: requests, blocks and renewals,
+/// every session the pool opened, and every page that failed past its retries. Bronze's ledger
+/// rows are append-only, so this is the run's failure ledger too; nobody estimates any of it
+/// from a clock.
 pub(crate) fn night_summary(
     counts: AskCounts,
     sessions: &[SessionRecord],
@@ -586,7 +585,7 @@ struct Config {
     live_write: bool,
     output_dir: PathBuf,
     /// Whether the run asks ca.kapanet.or.kr for the 감정평가서: off on the AWS lane, whose
-    /// addresses kapanet blocks (root ADR-0635 §7, owner decision (d); #1801/#1802).
+    /// addresses kapanet blocks (owner decision (d); #1801/#1802).
     appraisal_reports: bool,
 }
 
@@ -748,7 +747,7 @@ async fn run_reports(
 }
 
 /// The 매각물건명세서 phase: the versions this run's 물건상세 offered against the lakehouse's record,
-/// then their PDFs until `deadline`, under the contract's own prefix (root ADR-0575). A dry run (no
+/// then their PDFs until `deadline`, under the contract's own prefix. A dry run (no
 /// store) or a record that cannot be read asks nothing: the log step writes the court's view log,
 /// so nothing is asked blind.
 async fn run_specs(
@@ -795,12 +794,12 @@ async fn run_specs(
     Ok((result, stop, report))
 }
 
-/// The rows of `named` (one of the collector's frontier tables, `contract`'s) at its head (root ADR-0289:
-/// the frontier is the lakehouse's last reads), read by the publisher's `DuckDB` (root ADR-0559 §1) and
+/// The rows of `named` (one of the collector's frontier tables, `contract`'s) at its head
+/// (the frontier is the lakehouse's last reads), read by the publisher's `DuckDB` and
 /// rendered as the collector's readers take them (`scan_shaped_select`). The head is resolved from the
 /// catalog in the same run, so the head keeps the snapshot it reads. On the current catalog `DuckDB` reads
 /// with the read-only token and key pair, and a table with no snapshot yet holds no row (a first run); on
-/// the Lakekeeper catalog (the AWS lane, root ADR-0624) it reads with the lane's client, and the run has
+/// the Lakekeeper catalog (the AWS lane) it reads with the lane's client, and the run has
 /// already waited for every table to hold one ([`waiting_on_lakekeeper`]), so an empty one is refused.
 pub(crate) async fn head_rows(
     named: &str,
@@ -833,9 +832,9 @@ pub(crate) async fn head_rows(
     )
 }
 
-/// On the Lakekeeper catalog (the AWS lane, root ADR-0624 A1), the first frontier table that holds no snapshot
-/// yet: its load's rebuild from Bronze comes first, so the collector never starts from empty state (root
-/// ADR-0616 §7) and asks the site nothing. `None` elsewhere, where a table with no snapshot is a first run.
+/// On the Lakekeeper catalog (the AWS lane), the first frontier table that holds no snapshot yet: its
+/// load's rebuild from Bronze comes first, so the collector never starts from empty state and asks the site
+/// nothing. `None` elsewhere, where a table with no snapshot is a first run.
 async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Option<String>> {
     let settings =
         foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
@@ -908,7 +907,7 @@ pub async fn run() -> anyhow::Result<()> {
         (None, None)
     };
     let (results, mut stop) = collect(&contract, &asking, Utc::now).await?;
-    // The lists commit as soon as they are read: a run killed later keeps them (root ADR-0540 §2).
+    // The lists commit as soon as they are read: a run killed later keeps them.
     // Owned, so the list lines can go once the detail frontier is read (below).
     let failed_pages: BTreeMap<&str, Vec<FailedPage>> = results
         .iter()
@@ -943,7 +942,7 @@ pub async fn run() -> anyhow::Result<()> {
         entry["rows"] = json!(result.rows);
         objects.push(entry);
     }
-    // The 공통코드 are asked once and commit at once, as the lists do (root ADR-0540 §5).
+    // The 공통코드 are asked once and commit at once, as the lists do.
     if stop.is_none() {
         let (result, codes_stop) = codes::collect_codes(&contract, &asking, Utc::now).await?;
         println!(
@@ -972,7 +971,7 @@ pub async fn run() -> anyhow::Result<()> {
             objects.push(entry);
         }
     }
-    // The 매각공고 are read whole and commit at once, as the lists are (root ADR-0575 §6).
+    // The 매각공고 are read whole and commit at once, as the lists are.
     let mut notices_report = json!({"asked": 0, "skipped": "the list pass did not end cleanly"});
     let mut court_codes: Vec<String> = Vec::new();
     if stop.is_none() {
@@ -1002,7 +1001,7 @@ pub async fn run() -> anyhow::Result<()> {
             objects.push(entry);
         }
     }
-    // The 배당요구종기공고 of the courts the 매각공고 read, likewise (root ADR-0575 §6).
+    // The 배당요구종기공고 of the courts the 매각공고 read, likewise.
     let mut dividends_report = json!({"asked": 0, "skipped": "the list pass did not end cleanly"});
     if stop.is_none() && !court_codes.is_empty() {
         let budget = Duration::from_secs(contract.dividend_notices.run_time_budget_seconds);
@@ -1049,8 +1048,8 @@ pub async fn run() -> anyhow::Result<()> {
     let mut details: Option<(detail::DetailResult, JsonValue)> = None;
     let mut case_wanted: Vec<cases::WantedCase> = Vec::new();
     // The 감정평가서 end the run, the case documents before them, the 매각물건명세서 before those and
-    // the 물건상세 first (root ADR-0540 §1, ADR-0575). The photos' display ladders are the hourly
-    // backlog's, not the run's (ADR-0566).
+    // the 물건상세 first. The photos' display ladders are the hourly
+    // backlog's, not the run's.
     let reports_deadline = deadline;
     let cases_deadline = reports_deadline
         .checked_sub(Duration::from_secs(
@@ -1070,7 +1069,7 @@ pub async fn run() -> anyhow::Result<()> {
             .unwrap_or(specs_deadline);
         let (asked, mut report) =
             detail_frontier(&contract, &results, live.map(|(_, s)| s)).await?;
-        // The cases of this run's in-progress list rows, taken before the lines go (root ADR-0540 §3).
+        // The cases of this run's in-progress list rows, taken before the lines go.
         case_wanted = cases::cases_of(&detail::wanted_from_lines(
             results
                 .get("item_search")
@@ -1091,7 +1090,7 @@ pub async fn run() -> anyhow::Result<()> {
         // The 물건상세 go to Bronze as each property is read, one property one group: the writer
         // closes an object every close_after_seconds (bronze-line-objects.contract.json), so a run
         // killed at its memory cap or its unit's limit keeps every object it closed, and the next
-        // run's frontier (the Silver read record) asks only what is left (root ADR-0352). Each
+        // run's frontier (the Silver read record) asks only what is left. Each
         // object records the night as it closes; the last one, the phase's stop.
         let detail_search = contract.item_detail.as_search();
         let detail_stop = std::sync::OnceLock::new();
@@ -1217,7 +1216,7 @@ pub async fn run() -> anyhow::Result<()> {
     let mut reports_report = if config.appraisal_reports {
         json!({"asked": 0, "skipped": "the 물건상세 phase did not end cleanly"})
     } else {
-        json!({"asked": 0, "skipped": "off on this lane: ca.kapanet.or.kr blocks its addresses (root ADR-0635 §7)"})
+        json!({"asked": 0, "skipped": "off on this lane: ca.kapanet.or.kr blocks its addresses"})
     };
     if let Some((result, report)) = appraisal_reports {
         if !result.lines.is_empty() {

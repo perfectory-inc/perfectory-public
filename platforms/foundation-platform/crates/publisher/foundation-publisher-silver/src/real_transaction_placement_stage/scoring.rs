@@ -1,5 +1,5 @@
 //! A masked lot scored by Fellegi-Sunter weights Splink trained, held in the 실거래 contract
-//! (root ADR-0662, `place_inference`).
+//! (`place_inference`).
 //!
 //! The candidates are every parcel of the deal's 법정동·산·본번 range as it was on the contract day
 //! (the 토지이동이력 row whose `[moved_at, erased_at)` holds the day, a closed parcel too; a parcel no
@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use super::LOT_BIN;
 
-/// The grade of a scored row (root ADR-0662).
+/// The grade of a scored row.
 pub const SCORED_GRADE: &str = "inferred_score";
 /// A linked deal's tier: its best candidate's band measured `precision_bar` at its Wilson low end.
 pub const LINKED: &str = "linked";
@@ -280,7 +280,7 @@ pub(super) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
-/// A building register's site: its main parcel and its 부속지번, of one 법정동·산 (root ADR-0662).
+/// A building register's site: its main parcel and its 부속지번, of one 법정동·산.
 const SITES_TABLE: &str = "CREATE OR REPLACE TEMP TABLE score_sites AS
 WITH members AS (
   SELECT mgmt_key, pnu AS member FROM sub_parcels WHERE pnu IS NOT NULL
@@ -512,7 +512,7 @@ pairs AS (
     )
 }
 
-/// The pairs [`pairs_ctes`] gives, as one `SELECT` with the deal's dataset (root ADR-0662 §5: the
+/// The pairs [`pairs_ctes`] gives, as one `SELECT` with the deal's dataset (the
 /// training reads them, never a candidate SQL of its own).
 #[must_use]
 pub fn pairs_sql() -> String {

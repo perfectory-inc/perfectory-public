@@ -1,4 +1,4 @@
-"""The platform's alarms, to the one SNS topic that AWS Chatbot posts to the team's Slack channel (root ADR-0616 §6).
+"""The platform's alarms, to the one SNS topic that AWS Chatbot posts to the team's Slack channel.
 
 One alarm per lane per incident, and one line when it is over (W134, coordinator 2026-12-10: 151 messages in 36 hours,
 each "job `__ASSET_JOB`", named nothing). An incident is a lane that nothing will start again by itself, or a lane

@@ -61,7 +61,7 @@ fn write_summary(label: &str, value: &serde_json::Value) -> anyhow::Result<PathB
     Ok(path)
 }
 
-/// The export names the publish inputs "그 이름 그대로" (root ADR-0036 decision 7). If these field
+/// The export names the publish inputs "그 이름 그대로". If these field
 /// names ever stop lining up, this is where it is caught rather than at 1,442 hand copies.
 #[test]
 fn reads_the_publish_inputs_the_export_wrote() -> anyhow::Result<()> {
@@ -127,7 +127,7 @@ fn a_publish_time_address_overrides_the_export_address() {
     );
 }
 
-/// Root ADR-0037: consumers must not be sent to an object with no way to fetch it.
+/// Consumers must not be sent to an object with no way to fetch it.
 #[test]
 fn no_address_anywhere_stops_the_run() {
     assert_eq!(resolve_profile_url_template(None, None), None);

@@ -1,4 +1,4 @@
-//! HUB 월별 건물 에너지(전기·가스): each 지번's usage rows of one month (root ADR-0396).
+//! HUB 월별 건물 에너지(전기·가스): each 지번's usage rows of one month.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -16,7 +16,7 @@ const fn text(name: &'static str) -> LakehouseColumn {
 
 const COLUMNS: &[LakehouseColumn] = &[
     // `use_ym|시군구|법정동|대지구분|번|지`: the provider names no key; a 지번's rows of a month are
-    // one version (its 순번 is not stable between publications, root ADR-0396).
+    // one version (its 순번 is not stable between publications).
     text("mgmt_key"),
     text("use_ym"),
     text("sigungu_cd"),
@@ -61,7 +61,7 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     text("row_state"),
 ];
 
@@ -75,8 +75,8 @@ pub const SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY: LakehouseTableContract =
         current_row_predicate: None,
         // One release is one usage month: it appends only the 지번 of that month whose rows changed and
         // a removal marker per 지번 of that month it no longer holds; other months are not compared
-        // (`bucket_scope` release, root ADR-0396). A later publication of a month outranks the earlier
-        // by its vintage (ADR-0328).
+        // (`bucket_scope` release). A later publication of a month outranks the earlier
+        // by its vintage.
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
             key: &["mgmt_key"],
             newest_first: &["vintage", "ingested_at_utc"],
@@ -109,8 +109,8 @@ pub const SILVER_BUILDING_ENERGY_MONTHLY_GAS: LakehouseTableContract = Lakehouse
     current_row_predicate: None,
     // One release is one usage month: it appends only the 지번 of that month whose rows changed and
     // a removal marker per 지번 of that month it no longer holds; other months are not compared
-    // (`bucket_scope` release, root ADR-0396). A later publication of a month outranks the earlier
-    // by its vintage (ADR-0328).
+    // (`bucket_scope` release). A later publication of a month outranks the earlier
+    // by its vintage.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["mgmt_key"],
         newest_first: &["vintage", "ingested_at_utc"],

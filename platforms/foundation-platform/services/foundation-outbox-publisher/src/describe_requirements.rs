@@ -12,7 +12,7 @@
 //! - `{"status": "unknown"}`: no such command.
 //!
 //! The lines are made from the settings' clap declarations (`foundation_shared_kernel::settings`), the
-//! same ones clap loads them by (root ADR-0410 R1).
+//! same ones clap loads them by.
 
 use clap::{Args as _, CommandFactory as _};
 use foundation_shared_kernel::settings;

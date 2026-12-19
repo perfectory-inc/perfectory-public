@@ -1,5 +1,5 @@
-# The owner's password's move to the AWS Zitadel (W130c, root ADR-0644 2026-12-10 addendum 2) ends here (W130d,
-# coordinator 2026-12-11). Its `set` ran in the 2026-12-10 window and deleted the ciphertext; the host exports nothing
+# The owner's password's move to the AWS Zitadel ends here
+# (coordinator 2026-12-11). Its `set` ran in the 2026-12-10 window and deleted the ciphertext; the host exports nothing
 # more (its script is gone). What is left is the key's deletion, behind one gate:
 #
 # The task runs its own Zitadel (as the config task, identity-config.tf: nothing else in the VPC reaches Zitadel's port)

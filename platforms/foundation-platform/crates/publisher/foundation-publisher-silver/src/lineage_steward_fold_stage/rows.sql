@@ -1,4 +1,4 @@
--- The silver.parcel_lineage rows of a checked fold handoff (root ADR-0115 §9), in the table's sort
+-- The silver.parcel_lineage rows of a checked fold handoff, in the table's sort
 -- order. The run id is the digest of the sorted decision ids, so the same decisions always make the
 -- same run and the append's re-run guard recognises them. {derived_at_epoch_seconds} is the one
 -- value the caller supplies.

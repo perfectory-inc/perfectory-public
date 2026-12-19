@@ -1,4 +1,4 @@
-//! Root ADR-0375 §3: a unit's features may start at a deeper zoom than the layer's minzoom, by one
+//! A unit's features may start at a deeper zoom than the layer's minzoom, by one
 //! tile property (zoning: the 도시계획시설 layers from z11, measured from the densest z10 tile). The
 //! contract's map becomes tippecanoe's `-j` feature filter on `$zoom`, so it is part of the bake
 //! inputs: an index or a partition archive made under other inputs is not reused.
@@ -177,7 +177,7 @@ pub fn feature_filter(
 /// The deepest zoom a unit may be cut to: the render zooms Catalog accepts end at 22.
 const MAX_TILE_ZOOM: u8 = 22;
 
-/// Root ADR-0492: a contract maxzoom is a zoom Catalog serves, and a born unit's agrees with its
+/// A contract maxzoom is a zoom Catalog serves, and a born unit's agrees with its
 /// birth layer.
 pub(super) fn validate_tile_max_zoom(contract: &super::BakeContract) -> anyhow::Result<()> {
     for (unit, zoom) in &contract.tile_max_zoom {

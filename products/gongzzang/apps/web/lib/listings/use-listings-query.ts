@@ -4,7 +4,7 @@ import { toCql2 } from "@/lib/listings/filters";
 import { fetchListingPage } from "@/lib/listings/platform";
 import { useListingsStore } from "@/stores/listings";
 
-/** The published listings the filter bar keeps, from the platform (root ADR-0658), a page at a time. */
+/** The published listings the filter bar keeps, from the platform, a page at a time. */
 export function useListingsQuery() {
   const filters = useListingsStore((state) => state.filters);
   return useInfiniteQuery({

@@ -582,7 +582,7 @@ fn gathered(
 
 #[test]
 fn a_change_of_the_store_count_alone_in_the_moved_cells_is_explained() -> anyhow::Result<()> {
-    // Root ADR-0596: a quarter's 상가 file moves the count around most parcels (11-19 Gold: 80.38%
+    // A quarter's 상가 file moves the count around most parcels (11-19 Gold: 80.38%
     // of parcels count a store), past the bound, and nothing else.
     let here = (CHANGED.1, CHANGED.2);
     let connection = gathered(COUNT_ONLY, "P1", "NULL", (100, 95), here)?;

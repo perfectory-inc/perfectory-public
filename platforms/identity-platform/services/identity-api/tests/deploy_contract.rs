@@ -214,7 +214,7 @@ fn examples_and_ci_cover_independent_bootstrap_migration_and_compose() -> TestRe
 
     let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
     for required in [
-        // ADR-0004: full-workspace fmt/clippy/test verification is owned by the
+        // Full-workspace fmt/clippy/test verification is owned by the
         // single SSOT command (replaces the standalone build/fmt/clippy/test jobs);
         // xtask clippy --all-targets + test --workspace --all-features compiles+checks
         // the whole workspace.
@@ -278,7 +278,7 @@ fn provisioner_is_a_fail_closed_atomic_least_privilege_deployment_job() -> TestR
         );
     }
     assert!(!grants.contains("GRANT ALL"));
-    // The grant ledger is append-only (root ADR-0212): no role may delete or rewrite a record.
+    // The grant ledger is append-only: no role may delete or rewrite a record.
     assert!(!grants.contains("DELETE ON identity.service_capability_grant"));
     assert!(!grants.contains("UPDATE ON identity.service_capability_grant"));
     assert!(!grants.contains("DELETE ON identity.service_principal_record"));

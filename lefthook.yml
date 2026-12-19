@@ -1,6 +1,6 @@
 # Root lefthook.
 #
-# PRINCIPLE (ADR-0005): git hooks are ADVISORY, not authoritative. CI
+# PRINCIPLE: git hooks are ADVISORY, not authoritative. CI
 # (.github/workflows/*) is the single source of truth. Hooks are a fast local
 # convenience and MUST skip — never fail — when a required host tool is absent.
 # This repo builds Rust only inside Docker, so `cargo` (and sometimes `pnpm`) may
@@ -69,7 +69,7 @@ pre-commit:
         - rebase
         - run: "! (cd products/gongzzang && pnpm markdownlint-cli2 --version) >/dev/null 2>&1"
 
-# Local hooks are a fast pre-filter; the merge gate is CI (root ADR-0005, ADR-0098, ADR-0149).
+# Local hooks are a fast pre-filter; the merge gate is CI.
 # Budget: each step finishes in seconds and the whole hook in under two minutes on a 16 GB
 # laptop — no Rust build, no Docker, no full guard sweep, no JS build/test runner. Every step
 # here also runs in a required CI job; a green hook is a convenience, never a verification
@@ -98,7 +98,7 @@ pre-push:
         - rebase
         - run: "! command -v python3 >/dev/null 2>&1"
 
-# Root ADR-0418: the artifacts the declared definitions generate (the job list, the pipeline graph,
+# The artifacts the declared definitions generate (the job list, the pipeline graph,
 # the lane lines, ...) are not committed. A checkout, a merge and a rebase write them, as CI does after
 # every checkout (scripts/ci/generate-declared.sh, about two seconds). `lefthook install` adds these
 # hooks to a clone made before them.

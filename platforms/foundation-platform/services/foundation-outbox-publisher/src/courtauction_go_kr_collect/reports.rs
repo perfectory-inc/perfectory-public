@@ -1,6 +1,6 @@
-//! 법원경매 감정평가서 PDF, from the viewer the site's 감정평가 screen opens (root ADR-0540 §1, §3).
+//! 법원경매 감정평가서 PDF, from the viewer the site's 감정평가 screen opens.
 //!
-//! Which reports is computed each run (root ADR-0352): the 감정평가 rounds the lakehouse holds
+//! Which reports is computed each run: the 감정평가 rounds the lakehouse holds
 //! (`silver.court_auction_appraisal`) whose (court, case, round, number, written) has no stored
 //! report (`silver.court_auction_appraisal_report`) and whose last read
 //! (`silver.court_auction_appraisal_report_fetch_attempt`) is not a recent `gone`, newest written first, at
@@ -153,7 +153,7 @@ fn report_of(row: &serde_json::Map<String, JsonValue>) -> Option<WantedReport> {
 
 /// The reports this run asks: every round of `rounds` with a number and a written date, less the
 /// stored ones and those whose last read was `gone` on or after `gone_since`, newest written first,
-/// then by key; at most `limit`. The same inputs always give the same list (root ADR-0352 §1).
+/// then by key; at most `limit`. The same inputs always give the same list.
 pub(crate) fn frontier<'a>(
     rounds: impl IntoIterator<Item = &'a serde_json::Map<String, JsonValue>>,
     stored: impl IntoIterator<Item = &'a serde_json::Map<String, JsonValue>>,
@@ -284,7 +284,7 @@ pub(crate) struct ReportAsking<'a> {
     pub(crate) prefix: ObjectKeyPrefix,
     pub(crate) storage: Option<MediaStore<'a>>,
     pub(crate) captchas_in_a_row: AtomicU32,
-    /// ca.kapanet.or.kr's adaptive rate (root ADR-0629); its CAPTCHA waits are this rate's block
+    /// ca.kapanet.or.kr's adaptive rate; its CAPTCHA waits are this rate's block
     /// waits.
     pub(crate) rate: ProviderRate,
     /// The run's deadline: no wait for the rate runs past it.

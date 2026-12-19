@@ -1,8 +1,8 @@
-//! `run-administrative-boundary`: the AWS lane `admin_boundary_release` (B4c of the Basin move, root
-//! ADR-0635 addendum), forward only: a new collection round of the 읍면동 boundaries appended to
-//! `silver.administrative_boundary` (`administrative_boundary_stage`). It is steps 1-6 of the host's
-//! `admin-boundary-release.sh`; the place-id release (its step 7) is the place-id versions lane's and the
-//! tile fold (its step 8) the map-edit fold's.
+//! `run-administrative-boundary`: the AWS lane `admin_boundary_release` (B4c of the Basin move), forward
+//! only: a new collection round of the 읍면동 boundaries appended to `silver.administrative_boundary`
+//! (`administrative_boundary_stage`). It is steps 1-6 of the host's `admin-boundary-release.sh`; the
+//! place-id release (its step 7) is the place-id versions lane's and the tile fold (its step 8) the
+//! map-edit fold's.
 //!
 //! 1. The ledger's objects of the source, each ZIP read once for its member names: the newest round.
 //! 2. A round the table holds is done (`unchanged`). A table with no snapshot waits: it is migrated
@@ -43,7 +43,7 @@ const WORK_ENV: &str = "FOUNDATION_PLATFORM_ADMIN_BOUNDARY_RELEASE_OUTPUT_DIR";
 /// The official code list: its newest snapshot names the 시도, the codes in force and the 시군구 names.
 const CODE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
-/// The one record of region code changes (root ADR-0145).
+/// The one record of region code changes.
 const CHANGE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// The parcels that weigh a merger: the lots each old code held in the served edition.
@@ -197,7 +197,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
     let objects = objects_of(&ledger_from_env().await?, &[SOURCE_SLUG.to_owned()]).await?;
-    // The collected ZIPs are only read: the read-only pair (root ADR-0152). A few MB each.
+    // The collected ZIPs are only read: the read-only pair. A few MB each.
     let storage = R2ObjectStorage::from_config(
         R2ObjectStorageConfig::lakehouse_reader_from_env()
             .context("failed to configure the lakehouse reader for the boundary round")?,

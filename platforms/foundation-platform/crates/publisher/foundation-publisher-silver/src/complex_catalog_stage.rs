@@ -1,6 +1,6 @@
 //! The industrial-complex catalog in `DuckDB`.
 //!
-//! It was the Spark job `industrial_complex_silver_to_gold.py` (root ADR-0426, ADR-0564 §6): each
+//! It was the Spark job `industrial_complex_silver_to_gold.py`: each
 //! complex's current row of `silver.industrial_complex`, its 시도·시군구 carried to the current codes
 //! through the legal-dong pairs in force (`place_identity_stage`'s crosswalk), and the current 시도's
 //! name in the newest 법정동 snapshot (`build.sql`). The codes are re-derived on every build, so a new
@@ -22,7 +22,7 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 /// The table the catalog is built from.
 pub const SILVER: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES.table_name;
-/// The table the catalog replaces while its readers move (root ADR-0564 §6).
+/// The table the catalog replaces while its readers move.
 pub const REPLACED: lakehouse_domain::TableName = lakehouse_domain::GOLD_COMPLEX_CATALOG.table_name;
 /// What a build reads, each at its pin.
 pub const INPUTS: [&str; 3] = [
@@ -106,7 +106,7 @@ fn pinned(table: &str, snapshot: i64) -> anyhow::Result<String> {
 /// (`whole_table_stage::current_input`).
 pub fn load(connection: &Connection, pins: &ComplexPins, silver_rows: &str) -> anyhow::Result<()> {
     let silver = contract(SILVER.as_str())?;
-    // The contract's one rendering of its current rows (root ADR-0564 §4): the newest per key, then
+    // The contract's one rendering of its current rows: the newest per key, then
     // its predicate.
     let current = silver
         .current_rows_sql_template()
@@ -207,7 +207,7 @@ pub fn build(
     Ok(u64::try_from(rows)?)
 }
 
-/// The catalog as a whole-table lane of the shared versions build (root ADR-0615, revision
+/// The catalog as a whole-table lane of the shared versions build (revision
 /// 2026-11-26).
 pub struct CatalogStage;
 

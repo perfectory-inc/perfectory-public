@@ -1,4 +1,4 @@
-# What an apply may do (root ADR-0627 §4): everything the plan reads, write the states and locks of the stacks
+# What an apply may do: everything the plan reads, write the states and locks of the stacks
 # CI applies (never this stack's), and create, change and delete what those stacks manage, by service.
 #
 # IAM is the one service where an apply could otherwise reach past the stacks: every role it creates or changes
@@ -6,13 +6,13 @@
 # bootstrap's SSO apply, and no one may lift it), it may touch only the contract's managed names, and it may not touch
 # the CI identity itself. So the most a merged change can grant a workload, or the apply role itself through a role it
 # makes, is the boundary: everything but IAM's writes, the organization, the states and sharing a resource with
-# another account. The apply role carries the ceiling (root ADR-0640), which refuses it the fixed layer, a role
+# another account. The apply role carries the ceiling, which refuses it the fixed layer, a role
 # without a boundary, a user or a key, a trust change, the organization and the state bucket's settings, so no apply
 # can open the states or shorten their history whatever the policies below say. An apply needs no secret value from Secrets Manager and no shell in a
 # task, and makes no resource policy that lets another account in, so it is refused those too. The values it
 # does write and read back are the stacks' SSM parameters (under the managed names), which its states hold
-# anyway; their key's policy, not this one, lets it encrypt and decrypt them, and only through SSM (root
-# ADR-0627's 2026-12-04 note). No ssm:* here: SendCommand and StartSession would be a shell.
+# anyway; their key's policy, not this one, lets it encrypt and decrypt them, and only through SSM.
+# No ssm:* here: SendCommand and StartSession would be a shell.
 
 locals {
   regional = ["ap-northeast-2"]
@@ -29,21 +29,21 @@ data "aws_iam_policy_document" "apply_services" {
     resources = [for key in local.ci_state_keys : "${local.state_bucket}/${dirname(key)}/*"]
   }
 
-  # The audit chain's bucket (infra/aws audit.tf, root ADR-0642), made and kept by its name. No bucket policy: the
+  # The audit chain's bucket (infra/aws audit.tf), made and kept by its name. No bucket policy: the
   # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
   statement {
     sid       = "KeepTheAuditBucket"
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
     resources = [local.audit_bucket]
   }
-  # The load test's results bucket (infra/aws check.tf, root ADR-0649 PR B), made and kept by its name, its objects
+  # The load test's results bucket (infra/aws check.tf), made and kept by its name, its objects
   # expired by its lifecycle rule; no object in it is the apply role's.
   statement {
     sid       = "KeepTheLoadResultsBucket"
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
     resources = [local.load_results_bucket]
   }
-  # No object in it: the GitHub events are written by their own role (audit.tf, root ADR-0642's 2026-12-09 addendum),
+  # No object in it: the GitHub events are written by their own role (audit.tf),
   # so the role the audit chain watches writes none of its own inputs.
 
   # The work store's bucket (infra/aws work.tf, W140), made and kept by its name, its lifecycle included. No bucket policy
@@ -135,7 +135,7 @@ data "aws_iam_policy_document" "apply_services" {
   }
 
   # EventBridge Scheduler by name, not whole: the schedules the stacks make under the managed names in the default
-  # group (the edge probe's, infra/aws edge-probe.tf, root ADR-0327).
+  # group (the edge probe's, infra/aws edge-probe.tf).
   statement {
     sid       = "KeepTheSchedules"
     actions   = ["scheduler:CreateSchedule", "scheduler:DeleteSchedule", "scheduler:GetSchedule", "scheduler:TagResource", "scheduler:UntagResource", "scheduler:UpdateSchedule"]
@@ -143,7 +143,7 @@ data "aws_iam_policy_document" "apply_services" {
   }
 
   # Step Functions by name, not whole (the W128 L3 review): the state machines the stacks make under the managed names
-  # (the production checks' launcher, infra/aws check.tf, root ADR-0648). Checking a definition has no resource.
+  # (the production checks' launcher, infra/aws check.tf). Checking a definition has no resource.
   statement {
     sid       = "KeepTheStateMachines"
     actions   = ["states:CreateStateMachine", "states:DeleteStateMachine", "states:DescribeStateMachine", "states:ListStateMachineVersions", "states:ListTagsForResource", "states:TagResource", "states:UntagResource", "states:UpdateStateMachine"]
@@ -249,7 +249,7 @@ data "aws_iam_policy_document" "apply_services" {
   }
 }
 
-# The by-PNU shadow read store and its read path (root ADR-0651, Rejected 2026-12-16): the project's DynamoDB
+# The by-PNU shadow read store and its read path (Rejected 2026-12-16): the project's DynamoDB
 # tables and the Region's HTTP APIs. Kept only until the platform apply has deleted the shadow's table and HTTP API
 # (this stack applies before the platform's in aws-apply.yml); the PR after that apply removes it. Its own policy, the apply role's tenth and last managed one (roles.tf): the
 # services' is at its size margin.
@@ -320,7 +320,7 @@ data "aws_iam_policy_document" "apply_watch" {
   }
 }
 
-# The stacks' SSM parameters and the customer managed keys they make (root ADR-0627's 2026-12-04 notes).
+# The stacks' SSM parameters and the customer managed keys they make.
 data "aws_iam_policy_document" "apply_keys" {
   # The stacks' SSM parameters (ReadOnlyAccess reads them back under the managed names alone, infra/aws-ci-root
   # reads.tf OnlyTheStacksParameters), by the managed names.

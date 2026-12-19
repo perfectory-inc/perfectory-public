@@ -1,4 +1,4 @@
-//! The partition merge (root ADR-0613): a tile one archive holds is the bytes that archive
+//! The partition merge: a tile one archive holds is the bytes that archive
 //! stores, a tile several hold carries every feature of each, and on archives the pinned
 //! tippecanoe baked the result is, feature for feature, what its `tile-join` writes.
 //! Feature ids are synthetic (`99999…`), and the fixture's squares lie around (0, 0).
@@ -564,7 +564,7 @@ fn a_directory_merges_its_archives_in_name_order_as_the_list_does() -> anyhow::R
 
 /// The bake's reads (the id gate, the byte budget, the patch path) find in the frozen tile-join
 /// output, which tippecanoe wrote, what the spec lays out. The values were recorded when the bake's
-/// own reader gave way to the crate's (root ADR-0613 §4), by a reader written from the spec alone
+/// own reader gave way to the crate's, by a reader written from the spec alone
 /// (`protomaps/PMTiles` `spec/v3/spec.md`, the MVT 2.1 protobuf): every tile's stored and
 /// decompressed bytes, and the gate's id walk at its maxzoom and minzoom.
 #[test]

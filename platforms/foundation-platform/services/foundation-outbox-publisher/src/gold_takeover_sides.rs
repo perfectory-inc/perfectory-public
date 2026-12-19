@@ -1,6 +1,6 @@
 // one-off: until the last served Gold has moved to its `_versions` table (no lane serves the table a
 // versions table replaces, so no takeover is left to prove): this module and its three commands go.
-//! The two sides of a takeover verdict (root ADR-0564 §6, ADR-0559 §5): the served Gold a Spark
+//! The two sides of a takeover verdict: the served Gold a Spark
 //! build replaced rows of, and the `_versions` table `DuckDB` built from the same input pins as its
 //! shadow.
 //!
@@ -13,8 +13,8 @@
 //! `engine_equality.py` reaches its verdict through this `DuckDB` (the release images have no Python
 //! `duckdb`).
 //!
-//! Both sides are compared as the values they say, not as the bytes a build wrote (root ADR-0564,
-//! Revision 2026-11-22 (둘째): a port does not reproduce Spark's `to_json`): every `*_json` cell is
+//! Both sides are compared as the values they say, not as the bytes a build wrote
+//! (Revision 2026-11-22 (둘째): a port does not reproduce Spark's `to_json`): every `*_json` cell is
 //! read by `foundation_publisher_core::json_values`, the reading the switch's content check holds
 //! the served documents to (a null member absent, a number its value, an instant its time), and
 //! the content hash sums each row's key with those values ([`values`]). `row_digest`, a hash of the
@@ -62,7 +62,7 @@ const BUILD_STAMPS: &[(&str, &[&str])] = &[
     ("gold.place_id_registry", &["release_id"]),
     ("gold.place_id_bridge", &["release_id"]),
 ];
-/// The row digest (root ADR-0099): a hash of the bytes a build wrote, which two engines need not
+/// The row digest: a hash of the bytes a build wrote, which two engines need not
 /// write alike. The verdict compares the content it stands for, as values, and not the digest.
 const DIGEST: &str = "row_digest";
 /// The 시도 compared when the verdict names none: 경기도, the largest (ADR-0559's measurements).
@@ -77,7 +77,7 @@ const LABELLED_ID: &str = "place_id";
 
 /// The column a side's rows are read by: the first of [`SIDO_COLUMNS`] the key holds, or, for a
 /// whole-table lane whose key names no 시도 (the industrial-complex catalog's complex), the content
-/// column the lane declares (root ADR-0615, revision 2026-11-26).
+/// column the lane declares (revision 2026-11-26).
 fn sido_column(table: &str, keys: &[&str]) -> anyhow::Result<&'static str> {
     if let Some(column) = SIDO_COLUMNS
         .into_iter()
@@ -528,7 +528,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Prints the build pair a takeover's switch is baked from (root ADR-0564 §6-5) as the last stdout
+/// Prints the build pair a takeover's switch is baked from as the last stdout
 /// line: the replaced table's build-tag commit (`replaced_build`) and the versions table's shadow
 /// commit of the same input pins (`shadow_build`), the pair the verdict compares. The bake script
 /// pins the switch's full bake to `shadow_build` and refuses unless the packs reflect

@@ -1,5 +1,5 @@
 -- What each row's address offers the address joins, and every PNU the run asks the served parcels
--- about (root ADR-0288 §1, ADR-0482 §2). It was `address_pnu.candidates` (Python's regexes over the
+-- about. It was `address_pnu.candidates` (Python's regexes over the
 -- text) and `place_identity_resolver.candidate_pnus`; reference.sql runs first.
 --
 -- Input: place_rows(_row BIGINT, pnu VARCHAR, address VARCHAR): a format-valid source PNU or null,

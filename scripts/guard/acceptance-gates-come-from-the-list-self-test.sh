@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves acceptance-gates-come-from-the-list.sh (root ADR-0647) passes a gate whose code reads its numbers from
+# Proves acceptance-gates-come-from-the-list.sh passes a gate whose code reads its numbers from
 # the list, and refuses a bound written as a number in gate code, a list entry without its reason, a gate its
 # code never names, a number no code reads, a gate on a table no contract has or on tables out of order, and a
 # definition that declares a gate's check itself.

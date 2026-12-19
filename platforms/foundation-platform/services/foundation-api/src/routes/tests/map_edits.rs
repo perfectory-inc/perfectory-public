@@ -1,4 +1,4 @@
-//! The admin map-edit route (root ADR-0112): who may call it, and what each outcome answers.
+//! The admin map-edit route: who may call it, and what each outcome answers.
 
 use super::*;
 use catalog_application::ports::{
@@ -182,7 +182,7 @@ async fn without_a_configured_store_an_edit_answers_503_not_success() -> Result<
 #[tokio::test]
 async fn an_edit_is_audited_before_and_after_the_store_without_its_geometry(
 ) -> Result<(), Box<dyn Error>> {
-    // Root ADR-0569 §3: the request before the store is asked, the store's answer after.
+    // The request before the store is asked, the store's answer after.
     let audit = Arc::new(crate::state::MemoryAuditStore::default());
     let store = Arc::new(RecordingMapEditStore::default());
     let state = AppState::bootstrap_for_test_with_identity_authorization(Arc::new(

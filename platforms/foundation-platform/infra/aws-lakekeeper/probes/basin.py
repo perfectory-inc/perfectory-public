@@ -1,4 +1,4 @@
-"""The Basin table each by-PNU bake lane still serves (root ADR-0564 §6-5, 2026-12-10 addendum; coordinator option B).
+"""The Basin table each by-PNU bake lane still serves (coordinator option B).
 
 A lane switching tables bakes its first whole generation from its Lakekeeper table while its packs answer from a
 table on Basin, frozen since the move. Its content check attributes each document that changes to its Gold rows, so
@@ -23,7 +23,7 @@ minted on it (least privilege: no lane reads another lane's table): a name is a 
 it is no lane's own table, and no two lanes name the same one. The contract keeps no list of the old names (a renamed
 versions table left none behind), so these checks are what holds; a lane that rewrote its state would still need an
 apply of this stack before its entry changed. Basin is frozen, so a location cannot drift; this runs when its
-task definition changes (the lanes or the code). It goes with Basin at A9 (root ADR-0624): CI fails while it is
+task definition changes (the lanes or the code). It goes with Basin at A9: CI fails while it is
 declared after Basin is off (orchestration/tests/test_basin_served_reads.py).
 
 Environment: the probes' own (common.py), R2_CREDENTIAL, BASIN_LANES, BASIN_PARAMETER, REGION.

@@ -4,7 +4,7 @@ import { LAKEHOUSE_COMPLEX_ID_PATTERN, PNU_PATTERN } from "@/lib/identity/patter
 import type { PanelStackEntry } from "@/lib/panel/types";
 import platformHosts from "@/lib/platform-hosts.json";
 
-// The platform's data API, area 1 (root ADR-0657): text search and places, typed from its OpenAPI document
+// The platform's data API, area 1: text search and places, typed from its OpenAPI document
 // (pnpm api:generate), read through the API edge like the listings.
 export type SearchResponse = components["schemas"]["SearchResponse"];
 export type NameHit = components["schemas"]["NameHit"];

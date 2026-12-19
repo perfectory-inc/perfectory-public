@@ -1,6 +1,6 @@
-//! The tables the intelligence platform writes back from the documents foundation hands it (root
-//! ADR-0477): a text outcome per document and extractor version, the text of each page with its
-//! place in the document, and the cited facts with their own outcome.
+//! The tables the intelligence platform writes back from the documents foundation hands it: a
+//! text outcome per document and extractor version, the text of each page with its place in the
+//! document, and the cited facts with their own outcome.
 //!
 //! Their columns are the intelligence platform's contract
 //! (`platforms/intelligence-platform/config/document-extraction.contract.json` `outputs`) plus the
@@ -27,7 +27,7 @@ const PAGE_KEY: &[&str] = &["sha256", "extractor_version", "page_number"];
 const FACT_KEY: &[&str] = &["sha256", "extractor_version", "fact_kind", "fact_index"];
 const COMPLEX_KEY: &[&str] = &["official_complex_code"];
 // A key is read once per extractor version, so a second row exists only if a run's append was
-// repeated or a document the memory cap ended was read again (root ADR-0593); the later run (its id
+// repeated or a document the memory cap ended was read again; the later run (its id
 // is its UTC start, `YYYYMMDDTHHMMSSZ`) is the one kept.
 const NEWEST: &[&str] = &["run_id"];
 
@@ -43,8 +43,7 @@ const fn latest(key: &'static [&'static str]) -> LakehouseRowVersions {
 /// Its rows are the "done" record of the text job.
 ///
 /// A hash with an outcome for this extractor version is not read again by that version, failures
-/// included (root ADR-0477 §3), unless its current outcome is a memory kill with attempts left
-/// (root ADR-0593).
+/// included, unless its current outcome is a memory kill with attempts left.
 pub const INTELLIGENCE_DOCUMENT_TEXT_OUTCOME: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("intelligence.document_text_outcome"),
     layer: LakehouseLayer::Intelligence,
@@ -70,7 +69,7 @@ pub const INTELLIGENCE_DOCUMENT_TEXT_OUTCOME: LakehouseTableContract = Lakehouse
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &[
         "append_only",
-        "one current row per (sha256, extractor_version); a document read again appends its newer run (root ADR-0593)",
+        "one current row per (sha256, extractor_version); a document read again appends its newer run",
         "outcome is text, partial_ocr, ocr, empty, unsupported_format or failed",
         "appended after the run's pages, so an outcome never names pages that are missing",
     ],
@@ -78,7 +77,7 @@ pub const INTELLIGENCE_DOCUMENT_TEXT_OUTCOME: LakehouseTableContract = Lakehouse
 };
 
 /// One row per page; `char_start`..`char_end` place the page in the document's text (pages joined
-/// by form feed), and a citation holds only when that span equals its quote (root ADR-0477 §4).
+/// by form feed), and a citation holds only when that span equals its quote.
 pub const INTELLIGENCE_DOCUMENT_TEXT_PAGE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("intelligence.document_text_page"),
     layer: LakehouseLayer::Intelligence,
@@ -108,7 +107,7 @@ pub const INTELLIGENCE_DOCUMENT_TEXT_PAGE: LakehouseTableContract = LakehouseTab
 };
 
 /// One value and its one citation; written only when its check passed (rule totals, citation,
-/// and for OCR pages the table total or the vision re-read, root ADR-0477 §5).
+/// and for OCR pages the table total or the vision re-read).
 pub const INTELLIGENCE_DOCUMENT_FACT: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("intelligence.document_fact"),
     layer: LakehouseLayer::Intelligence,
@@ -171,13 +170,13 @@ pub const INTELLIGENCE_DOCUMENT_FACT_OUTCOME: LakehouseTableContract = Lakehouse
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &[
         "append_only",
-        "one current row per (sha256, extractor_version); a document read again appends its newer run (root ADR-0593)",
+        "one current row per (sha256, extractor_version); a document read again appends its newer run",
         "appended after the run's facts, so an outcome never names facts that are missing",
     ],
     load: LakehouseLoadUnit::Run { column: "run_id" },
 };
 
-/// Foundation's own read of the facts for each industrial complex's panel (root ADR-0477 §1).
+/// Foundation's own read of the facts for each industrial complex's panel.
 ///
 /// Only the kinds the hand-checked gate admits (§5), each from the newest notice that states it
 /// with the page it was read on. Written only by the fact job's fold step, which appends a row for

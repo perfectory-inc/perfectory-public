@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proves identity capture reads only GitHub.com's public REST API without a
-# credential or `gh` (ADR-0136), and rejects a renamed/transferred owner, a
+# credential or `gh`, and rejects a renamed/transferred owner, a
 # wrong repository id, a non-200 answer and an unreachable API.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

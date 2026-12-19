@@ -1,5 +1,5 @@
 //! 한국산업단지공단 임대/분양 게시판 (`boardList/1003`): ten posts a page, newest first, and one
-//! page per post that carries its title, date, body and attachments (root ADR-0603 §1). The pages
+//! page per post that carries its title, date, body and attachments. The pages
 //! are HTML; `scraper` (Servo's `html5ever` and `selectors`) finds the rows and the attachment
 //! buttons, and the ids are read from the `onclick` calls the page itself makes
 //! (`bbsArticleDet('<post>')`, `fnFileDownload('<file>', '<id>')`). Nothing else of a page is read

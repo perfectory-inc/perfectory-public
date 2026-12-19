@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves schema-registry refuses what it claims (root ADR-0336), with the checker's own tests: in
+# Proves schema-registry refuses what it claims, with the checker's own tests: in
 # fixture repositories they register a revision that adds a required field, makes an optional one
 # required, changes a type, widens a closed enum, drops a field a consumer requires, carries its
 # own number in schema_version, comes as legacy after a registered one, takes a legacy string as a

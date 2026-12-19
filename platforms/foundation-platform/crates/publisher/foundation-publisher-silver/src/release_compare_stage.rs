@@ -1,4 +1,4 @@
-//! What a release appends to `main`, compared on `DuckDB` (root ADR-0275, ADR-0318, ADR-0599).
+//! What a release appends to `main`, compared on `DuckDB`.
 //!
 //! A Silver refresh lane holds its release as a local copy (the table's columns) and compares it
 //! with the current rows of `main` at one pinned snapshot, bucket by bucket: every row of a key
@@ -6,7 +6,7 @@
 //! none in the release. It was the Spark job `silver_release_compare.py`; the rule is that job's,
 //! in `release_compare_stage/compare.sql`.
 //!
-//! Which rows are current is the table contract's query (root ADR-0564 §4). This module only
+//! Which rows are current is the table contract's query. This module only
 //! hands it a narrow projection of `main` (the key, the order columns and one fingerprint per
 //! row), so the rank window never carries a content column.
 
@@ -22,7 +22,7 @@ use crate::{
     silver_changes::REMOVED,
 };
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -40,7 +40,7 @@ pub struct CompareRule {
     /// The row key.
     pub key: Vec<&'static str>,
     /// What orders a key's versions, newest first: `[edition, ingested_at_utc]` or the instant
-    /// alone (root ADR-0328).
+    /// alone.
     pub newest_first: Vec<&'static str>,
     /// The column a removal marker sets.
     pub removal_column: &'static str,
@@ -108,7 +108,7 @@ impl CompareRule {
     }
 }
 
-/// What every row a compare appends is stamped with, changed row and marker alike (ADR-0328).
+/// What every row a compare appends is stamped with, changed row and marker alike.
 #[derive(Clone, Copy, Debug)]
 pub struct Stamp<'a> {
     /// The release's `source_snapshot_id`: what a marker carries.
@@ -119,7 +119,7 @@ pub struct Stamp<'a> {
     pub run_at: DateTime<Utc>,
 }
 
-/// One bucket of keys: the leading characters of the key's first column (root ADR-0318).
+/// One bucket of keys: the leading characters of the key's first column.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Bucket {
     /// The rows whose key column is null.
@@ -161,7 +161,7 @@ impl Bucket {
 /// The buckets `sides` hold, null first, then in order: the same order on every run.
 ///
 /// `sides` are relations with the key column (the release, and `main` unless the release states
-/// only its own buckets, root ADR-0396); only that column is read.
+/// only its own buckets); only that column is read.
 ///
 /// # Errors
 /// `DuckDB` fails a read.
@@ -775,7 +775,7 @@ fn absent_type(logical_type: &str) -> anyhow::Result<&'static str> {
 /// Copies a release's handoffs into one local Parquet file; returns its row count.
 ///
 /// `urls` are JSON Lines (gzip when named `.gz`) or Parquet (`.parquet`), on R2 or local; the copy has the table's columns
-/// and types (root ADR-0599 §1). Every bucket of the compare reads this copy, never the handoffs
+/// and types. Every bucket of the compare reads this copy, never the handoffs
 /// again. It is written under a temporary name and renamed, so a file at `copy` is a whole copy.
 ///
 /// # Errors
@@ -914,7 +914,7 @@ pub fn release_relation(copy: &Path) -> anyhow::Result<String> {
     Ok(format!("read_parquet('{}')", sql_path(copy)?))
 }
 
-/// The row checks of a release before anything of it is committed (root ADR-0599 §2): what the
+/// The row checks of a release before anything of it is committed: what the
 /// Spark load refused before it staged a batch. Returns the release's row count.
 ///
 /// # Errors

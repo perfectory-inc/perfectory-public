@@ -92,7 +92,7 @@ fn silver_contracts_are_canonical() {
 /// A partition key is written into the path or the manifest of every row, so a null one has no
 /// value to write. Any contract that partitions on a column it does not require is unwritable for
 /// the rows the same contract says are legal, which is exactly the state
-/// `silver.industrial_complex` was in once `sido_code` stopped being required (root ADR-0035).
+/// `silver.industrial_complex` was in once `sido_code` stopped being required.
 #[test]
 fn no_contract_partitions_on_a_column_it_does_not_require() {
     for contract in industrial_complex_lakehouse_contracts() {
@@ -112,7 +112,7 @@ fn no_contract_partitions_on_a_column_it_does_not_require() {
 }
 
 /// The owner deferred per-region industrial-complex work, so neither the canonical table nor its
-/// projection may require a region or lean on one for physical layout (root ADR-0035). One complex
+/// projection may require a region or lean on one for physical layout. One complex
 /// in 1,442 has no district code from any source, and this is what lets it through without a code
 /// being invented for it.
 #[test]
@@ -136,7 +136,7 @@ fn the_industrial_complex_tables_neither_require_nor_partition_on_a_region() {
         }
     }
     // The dong code was already optional and stays optional; nothing about this decision puts a
-    // district code back into that column (root ADR-0034).
+    // district code back into that column.
     assert_eq!(
         column_required(&SILVER_INDUSTRIAL_COMPLEXES, "primary_bjdong_code"),
         Some(false)
@@ -159,8 +159,8 @@ fn boundary_contract_is_geoparquet_with_geometry_pruning_columns() {
     assert!(has_column(&contract, "bbox_max_y"));
     assert!(has_column(&contract, "geometry_checksum_sha256"));
     // Unpartitioned on purpose. Splitting 1,343 rows across 371 partitions produced 371 files of
-    // twenty kilobytes, and compaction could not merge them because it never crosses a partition
-    // (root ADR-0066). The sort order does the pruning a table this size needs.
+    // twenty kilobytes, and compaction could not merge them because it never crosses a
+    // partition. The sort order does the pruning a table this size needs.
     assert_eq!(contract.partition_spec, &[] as &[&str]);
     assert_eq!(
         contract.sort_order,
@@ -227,8 +227,8 @@ fn parcel_boundary_contract_is_canonical_geoparquet_partitioned_by_edition() {
     assert!(has_column(&contract, "bbox_max_x"));
     assert!(has_column(&contract, "bbox_max_y"));
     assert!(has_column(&contract, "geometry_checksum_sha256"));
-    // Every reader takes one edition of the several the table holds side by side (root ADR-0148),
-    // so the edition may be the partition and PNU ranges are what files split on (root ADR-0316).
+    // Every reader takes one edition of the several the table holds side by side,
+    // so the edition may be the partition and PNU ranges are what files split on.
     // ADR-0063 dropped the `pnu` bucket and ADR-0066 sigungu: a region partition only caps file
     // size, since a PNU's leading digits already are the region.
     //
@@ -284,11 +284,11 @@ fn parcel_boundary_partitions_hold_enough_rows_to_fill_a_file() {
     assert!(
         rows_per_partition >= MIN_ROWS_PER_PARTITION,
         "{partitions} partitions hold {rows_per_partition} rows each; a partition field that \
-         cannot narrow a search only splits files (root ADR-0063)"
+         cannot narrow a search only splits files"
     );
 }
 
-/// The HUB file lanes that append their changes and mark vanished keys (root ADR-0318, ADR-0402).
+/// The HUB file lanes that append their changes and mark vanished keys.
 const HUB_APPENDING_LANES: &[lakehouse_domain::LakehouseTableContract] = &[
     SILVER_BUILDING_PERMIT_BASIS_OUTLINE,
     lakehouse_domain::SILVER_HOUSING_PERMIT_BASIS_OUTLINE,
@@ -317,9 +317,8 @@ fn appends_as_a_declared_family(table_name: &str) -> bool {
             .any(|lane| lane.table.table_name == table_name)
 }
 
-/// The versioned tables, and only they, say which row is current (root ADR-0267).
-/// The 법원경매 tables whose newest row per key is current and where none vanishes (root ADR-0384,
-/// ADR-0454, ADR-0540).
+/// The versioned tables, and only they, say which row is current. The 법원경매
+/// tables whose newest row per key is current and where none vanishes.
 const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 15] = [
     SILVER_COURT_AUCTION_SALE_RESULT.table_name,
     SILVER_COURT_AUCTION_ITEM_DETAIL.table_name,
@@ -339,8 +338,8 @@ const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 15] = [
 ];
 
 /// Tables appended per run whose newest row per key is current: an ILIS notice read and its
-/// attachments (root ADR-0484), an industrial land sale notice read and its attachments (root
-/// ADR-0603), and a complex's panel facts per fold run (root ADR-0477 §5).
+/// attachments, an industrial land sale notice read and its attachments, and a complex's
+/// panel facts per fold run.
 const APPENDED_PER_RUN: &[TableName] = &[
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name,
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT.table_name,
@@ -396,10 +395,10 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == SILVER_COURT_AUCTION_ITEM.table_name
             || contract.table_name == lakehouse_domain::SILVER_REAL_TRANSACTION.table_name
             || appends_as_a_declared_family(contract.table_name.as_str())
-            // A Gold born as appended row versions (root ADR-0564 §1, §2): `gold_versions_table`.
+            // A Gold born as appended row versions: `gold_versions_table`.
             || lakehouse_domain::replaced_of(contract.table_name.as_str()).is_some()
         {
-            // A lane that appends its changes marks vanished keys (root ADR-0275, ADR-0311, ADR-0318).
+            // A lane that appends its changes marks vanished keys.
             assert_eq!(contract.current_row_predicate, None);
             assert!(contract
                 .current_row_latest()
@@ -415,19 +414,19 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || APPENDED_PER_RUN.contains(&contract.table_name)
             || contract.layer == LakehouseLayer::Intelligence
         {
-            // Root ADR-0340: an Onbid announcement, detail or bid-info row is appended when its
+            // An Onbid announcement, detail or bid-info row is appended when its
             // content changed; the newest is current, and none vanishes (the provider's windowed
             // lists say nothing about an announcement or item they no longer list).
             // A closed round's result is asked again only when the provider had none yet; the
-            // newest answer is current, and a result never vanishes (root ADR-0280).
+            // newest answer is current, and a result never vanishes.
             // A 물건상세 read and a case's photo are appended; the newest per key is current, and none
-            // vanishes (root ADR-0384); so are the case and spec a read states, the site's code names and
+            // vanishes; so are the case and spec a read states, the site's code names and
             // a case's survey and appraisal rounds, its document reads and its appraisal
-            // reports (root ADR-0540), the 매각물건명세서 versions asked, the 매각공고 and the 배당요구종기공고 (root ADR-0575).
+            // reports, the 매각물건명세서 versions asked, the 매각공고 and the 배당요구종기공고.
             // An item's media index: the newest run that recorded a (item, hash) wins, and a
-            // photo reference never vanishes (root ADR-0298). A notice read and its attachments
-            // likewise (root ADR-0484). Document text and facts: once per extractor version, panel
-            // facts once per fold run; the newest run is current (root ADR-0477 §3, §5).
+            // photo reference never vanishes. A notice read and its attachments
+            // likewise. Document text and facts: once per extractor version, panel
+            // facts once per fold run; the newest run is current.
             assert_eq!(contract.current_row_predicate, None);
             assert!(contract
                 .current_row_latest()
@@ -506,7 +505,7 @@ fn building_register_units_contract_is_canonical_and_entity_keyed() {
     assert!(has_column(&contract, "row_checksum_sha256"));
     // Unpartitioned on purpose. Bucketing on `pnu` scattered neighbouring PNUs across 256
     // hash buckets while the sort order below gathers them, so a PNU-range read had to open
-    // every bucket to find what one file could have held (root ADR-0066).
+    // every bucket to find what one file could have held.
     assert_eq!(contract.partition_spec, &[] as &[&str]);
     assert_eq!(
         contract.sort_order,

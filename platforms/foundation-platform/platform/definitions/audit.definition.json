@@ -9,7 +9,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "감사 기록 사슬",
-      "description": "플랫폼의 모든 변경(더니어 동작·배포·호스트 명령·PR·지도 편집)을 직원 계정을 열쇠로 한 표 하나. 덧붙이기만 하고, 쓰는 문은 audit.append 하나다. 매시 digest 가 줄들을 해시한다(루트 ADR-0569, ADR-0584).",
+      "description": "플랫폼의 모든 변경(더니어 동작·배포·호스트 명령·PR·지도 편집)을 직원 계정을 열쇠로 한 표 하나. 덧붙이기만 하고, 쓰는 문은 audit.append 하나다. 매시 digest 가 줄들을 해시한다.",
       "evidence_refs": [
         "platforms/foundation-platform/migrations/20261118172000_every_change_is_one_hash_chained_audit_event.sql",
         "platforms/foundation-platform/migrations/20261119054701_the_audit_chain_is_witnessed_by_its_digest_not_chained_row_by_row.sql",
@@ -31,7 +31,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "더니어 감사 기록 화면",
-      "description": "더니어 #/audit: 계정별·대상별·시간별 감사 기록과 JSONL·CSV 내보내기(루트 ADR-0569 §7).",
+      "description": "더니어 #/audit: 계정별·대상별·시간별 감사 기록과 JSONL·CSV 내보내기.",
       "evidence_refs": [
         "consoles/dawneer/web/src/pages/AuditPage.tsx"
       ],
@@ -43,7 +43,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "Rekor 감사 증인",
-      "description": "공개 Sigstore Rekor 투명성 기록에 올린 매시 감사 digest 의 서명. 호스트가 지울 수 없는 바깥 증인이다(루트 ADR-0569 §4). 해시와 서명만 올라간다.",
+      "description": "공개 Sigstore Rekor 투명성 기록에 올린 매시 감사 digest 의 서명. 호스트가 지울 수 없는 바깥 증인이다. 해시와 서명만 올라간다.",
       "evidence_refs": [
         "platforms/foundation-platform/migrations/20261119140000_the_audit_digest_is_made_in_the_database_and_witnessed_after.sql"
       ],

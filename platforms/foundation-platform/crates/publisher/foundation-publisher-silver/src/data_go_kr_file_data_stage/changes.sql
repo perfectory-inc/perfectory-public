@@ -1,4 +1,4 @@
--- The rows an edition appends (root ADR-0318): every staged row of a key that is new or whose rows
+-- The rows an edition appends: every staged row of a key that is new or whose rows
 -- changed, and one removal marker per key with current rows and none staged. It was
 -- `silver_release_compare.release_changes`: a key is compared by the multiset of its rows' content
 -- (a row keyed by its own SHA-256 may repeat), null-safe.

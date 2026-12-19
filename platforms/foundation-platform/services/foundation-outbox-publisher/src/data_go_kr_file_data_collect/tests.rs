@@ -97,7 +97,7 @@ fn every_file_is_its_own_source_and_one_object_named_by_its_bytes() -> anyhow::R
     let at =
         chrono::DateTime::parse_from_rfc3339("2099-01-02T03:04:05Z")?.with_timezone(&chrono::Utc);
     let run = foundation_shared_kernel::ids::IngestionRunId::new(Uuid::new_v4());
-    // The ledger keeps the portal's file id; the key names the dataset and the bytes (root ADR-0152).
+    // The ledger keeps the portal's file id; the key names the dataset and the bytes.
     let factory = file(&contract, "registered_factory")?;
     assert_eq!(
         provider_file_id(factory, &announced),

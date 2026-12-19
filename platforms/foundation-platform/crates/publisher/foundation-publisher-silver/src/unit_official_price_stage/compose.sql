@@ -1,4 +1,4 @@
--- One vintage's unit prices (root ADR-0095, ADR-0182, ADR-0317 §6). It was the Spark job
+-- One vintage's unit prices. It was the Spark job
 -- `unit_official_price.py` (DICTIONARY_SQL, PRICES_SQL, JOIN_SQL); each step reads its rows the way
 -- that job did:
 --

@@ -1,5 +1,5 @@
 // The tables of the 데이터 흐름 screen's 자세히 tabs: collection freshness from the pipeline graph's
-// live overlay (root ADR-0165, ADR-0188). A lane's runs and checks are Dagster's own screen.
+// live overlay. A lane's runs and checks are Dagster's own screen.
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 

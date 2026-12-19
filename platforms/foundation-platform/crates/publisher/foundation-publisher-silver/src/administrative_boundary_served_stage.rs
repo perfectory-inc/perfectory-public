@@ -1,10 +1,10 @@
-//! The served administrative boundaries in `DuckDB` inside the publisher (root ADR-0112 §7·§9,
-//! ADR-0618 addendum 4), on the shared Gold versions driver as a whole-table lane (root ADR-0615).
+//! The served administrative boundaries in `DuckDB` inside the publisher, on the
+//! shared Gold versions driver as a whole-table lane.
 //!
 //! It was the Spark job `administrative_boundary_served_gold.py`: the newest round of
 //! `silver.administrative_boundary` with every applied `admin` edit of `silver.map_edit_ledger`
 //! (the judgment is [`crate::map_edit_fold_stage`]'s, shared with the fold lane), and the matching
-//! gate of the administrative layer (`map_matching_gate.check_admin_units`, root ADR-0113 §7) as the
+//! gate of the administrative layer (`map_matching_gate.check_admin_units`) as the
 //! build's blocking checks.
 
 use std::collections::BTreeMap;
@@ -27,7 +27,7 @@ pub const SILVER: lakehouse_domain::TableName =
 /// The official code list the matching gate checks against.
 pub const CODE_LIST_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
-/// The table this versions table replaces (root ADR-0626 rule 7: its twin).
+/// The table this versions table replaces (its twin).
 pub const REPLACED: lakehouse_domain::TableName =
     lakehouse_domain::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED.table_name;
 /// The boundaries' one CRS (the Silver and served contracts declare it).
@@ -154,7 +154,7 @@ fn check(name: &'static str, sql: &str, samples_sql: &str) -> ResultCheck {
     }
 }
 
-/// The matching gate of the administrative layer (root ADR-0113 §7, `check_admin_units`).
+/// The matching gate of the administrative layer (`check_admin_units`).
 ///
 /// Every code is one the official list holds in force, no id and no code is served twice, every 시도
 /// in force has a unit, and no id the head serves is gone but one an applied edit deleted.

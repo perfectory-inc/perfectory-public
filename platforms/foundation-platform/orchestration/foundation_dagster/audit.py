@@ -1,4 +1,4 @@
-"""The audit chain on AWS (root ADR-0642), in this code location: two assets, defined only while the contract's
+"""The audit chain on AWS, in this code location: two assets, defined only while the contract's
 `audit.enabled` is true (the switch PR turns it on with the host's audit_import and audit_digest off).
 
 - `audit/import`, daily (`audit.import.cron`, UTC): reads CloudTrail's event history (LookupEvents) in each of
@@ -306,7 +306,7 @@ def definitions(platform=None):
     @asset(key=import_key, group_name=KIND, kinds={"postgres"},
            automation_condition=AutomationCondition.on_cron(audit["import"]["cron"], cron_timezone="UTC"),
            description="CloudTrail's changes and GitHub's merged pull requests and deploys, into the audit chain "
-                       "(root ADR-0642 §2).")
+                       ".")
     def audit_import(context):
         import boto3
 
@@ -330,7 +330,7 @@ def definitions(platform=None):
 
     @asset(key=digest_key, group_name=KIND, kinds={"postgres"},
            automation_condition=AutomationCondition.on_cron(audit["digest"]["cron"], cron_timezone="UTC"),
-           description="The hourly digest of the audit chain, witnessed in Rekor with the KMS key (root ADR-0642 §3).")
+           description="The hourly digest of the audit chain, witnessed in Rekor with the KMS key.")
     def audit_digest(context):
         import boto3
 
@@ -354,6 +354,6 @@ def definitions(platform=None):
         f"audit_{which}_automation", target=[key], run_tags=run_tags(platform, which),
         default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description=f"Starts audit/{which} on its cron (root ADR-0642) with its run's role and size.")
+        description=f"Starts audit/{which} on its cron with its run's role and size.")
         for which, key in (("import", import_key), ("digest", digest_key))]
     return Definitions(assets=[audit_import, audit_digest], sensors=sensors)

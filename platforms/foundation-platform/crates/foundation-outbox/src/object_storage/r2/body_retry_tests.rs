@@ -1,5 +1,5 @@
-//! Loopback-only checks that a whole-object read survives a body that breaks after its headers
-//! (root ADR-0102). No environment credentials or external endpoints are used.
+//! Loopback-only checks that a whole-object read survives a body that breaks after its
+//! headers. No environment credentials or external endpoints are used.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

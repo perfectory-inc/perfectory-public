@@ -1,5 +1,5 @@
 name: read-only-access
-# AWS's ReadOnlyAccess against the contract (root ADR-0627 덧붙임 2026-12-09, W133). The plan and apply roles read
+# AWS's ReadOnlyAccess against the contract. The plan and apply roles read
 # through ReadOnlyAccess under the fixed layer's floor (infra/aws-ci-root reads.tf). No plan checks its version: AWS
 # updates it often, and a pinned version would fail every pull request at each update. This nightly run does, and
 # fails, naming each entry, only when a new version adds a data read the floor does not refuse

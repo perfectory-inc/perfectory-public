@@ -192,7 +192,7 @@ pub(crate) struct BuildingHubBulkCollectionPlanConfig {
     pub(crate) job: Option<String>,
 }
 
-/// The settings of a HUB bulk collection plan (root ADR-0410 R1).
+/// The settings of a HUB bulk collection plan.
 #[derive(clap::Args, Clone, Debug)]
 pub struct BuildingHubBulkCollectionPlanSettings {
     #[arg(long = "building-hub-bulk-endpoint-catalog-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_ENDPOINT_CATALOG_PATH", value_parser = non_blank, default_value = DEFAULT_ENDPOINT_CATALOG_PATH)]
