@@ -24,6 +24,9 @@ rules:
         - /platforms/foundation-platform/crates/foundation-outbox/src/object_storage/r2.rs
         - /platforms/foundation-platform/crates/foundation-outbox/src/object_storage/r2/
         - /products/gongzzang/crates/gongzzang-r2-object-storage/
+        # Not R2: the member API writes one leaving request, once (If-None-Match), to the AWS S3 audit bucket's
+        # erasure ledger (config/privacy-retention.contract.json ledger), its task role's one grant. It reads no object.
+        - /platforms/foundation-platform/services/foundation-member-api/src/erasure.rs
     pattern-either:
       - pattern: aws_sdk_s3::Client::from_conf(...)
       - pattern: aws_sdk_s3::Client::new(...)

@@ -523,6 +523,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
 }
 
 #[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -> TestResult {
     run_in_disposable_database("member_erasure", |pool| async move {
         MIGRATOR.run(&pool).await?;
