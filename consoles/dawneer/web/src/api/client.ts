@@ -4,7 +4,7 @@
 import type { components } from "./foundation";
 import type { components as CatalogComponents } from "./catalog";
 import type { components as DataCatalogComponents } from "./data-catalog";
-import type { components as ListingComponents } from "./listing";
+import type { components as ListingComponents, operations as ListingOperations } from "./listing";
 
 type Schemas = components["schemas"];
 export type ReviewItem = Schemas["LineageReviewItem"];
@@ -36,12 +36,8 @@ export type AuditEventPage = DataCatalogSchemas["AuditEventPage"];
 export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
 /** A listing version as the listing API writes it (its contract, root ADR-0658 §2). */
 export type Listing = ListingComponents["schemas"]["Listing"];
-/** The review queue: listings waiting for review, oldest submission first.
- * shortcut: written here until the listing API's document carries the review routes; then read from it. */
-export interface ReviewListingPage {
-  listings: Listing[];
-  next_cursor: string | null;
-}
+/** The review queue: listings waiting for review, oldest submission first. */
+export type ReviewListingPage = ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
