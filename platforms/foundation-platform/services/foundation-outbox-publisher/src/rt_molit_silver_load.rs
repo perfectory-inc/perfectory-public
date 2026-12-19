@@ -19,7 +19,7 @@
 //! 2026-12-09).
 //!
 //! Before the summary, one Dagster Pipes `report_asset_check` line per table and result check
-//! (orchestration/dagster/load_checks.py): every object's rows were committed whole, repeat no key
+//! (orchestration/deploy/load_checks.py): every object's rows were committed whole, repeat no key
 //! of the table's unique gate and miss no required column. The last stdout line is
 //! `rt-molit-real-transaction-summary-json {json}`; a run that linked fewer unmasked lots than the
 //! contract's bound loads its rows and then fails, so it is seen.

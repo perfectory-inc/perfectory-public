@@ -12,7 +12,7 @@ FROM foundation-raon-batch:local
 
 USER root
 
-COPY orchestration/dagster/requirements-task-lane.txt /tmp/requirements.txt
+COPY orchestration/deploy/requirements-task-lane.txt /tmp/requirements.txt
 RUN python -m venv /opt/lane \
     && /opt/lane/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt

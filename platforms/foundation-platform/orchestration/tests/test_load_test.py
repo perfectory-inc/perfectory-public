@@ -128,7 +128,7 @@ class K6IsThePinnedImage(unittest.TestCase):
     def test_the_code_location_image_copies_the_version_contract_s_k6(self):
         pins = json.loads((ROOT / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))["container_images"]
         [k6] = [image for image in pins if image.startswith("grafana/k6:")]
-        dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
+        dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn(f"COPY --from={k6}@{pins[k6]} /usr/bin/k6 /usr/local/bin/k6", dockerfile)
 
 

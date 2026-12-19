@@ -176,7 +176,7 @@ class TheWindowAndTheWitness(unittest.TestCase):
 
     def test_the_code_location_image_carries_the_pinned_cosign_where_the_digest_runs_it(self):
         root = PLATFORM.parents[1]
-        dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
+        dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn(f"COPY --from=foundation-cosign:local --chmod=0755 /cosign {audit.COSIGN}", dockerfile)
         build = (root / "scripts" / "deploy" / "aws-images-build.py").read_text(encoding="utf-8")
         self.assertIn('"foundation-cosign:local": str(cosign)', build)

@@ -866,7 +866,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         catalog = pathlib.Path(env[f"{lane['env_prefix']}_ENDPOINT_CATALOG"])
         self.assertEqual(catalog, collect_lane.PLATFORM_ROOT / "docs" / "catalog" / "public-source-endpoint-catalog.v1.json")
         # ...and the code location's image carries it (W121: the pairing rules were in the release, not the image).
-        dockerfile = (collect_lane.PLATFORM_ROOT / "orchestration" / "dagster" / "Dockerfile.aws").read_text("utf-8")
+        dockerfile = (collect_lane.PLATFORM_ROOT / "orchestration" / "deploy" / "Dockerfile.aws").read_text("utf-8")
         copied = [source for line in dockerfile.replace("\\\n", " ").splitlines()
                   if line.startswith("COPY ") and "--from=" not in line for source in line.split()[1:-1]]
         for source in copied:  # W121: a literal "\n" in a COPY list failed only in the image build

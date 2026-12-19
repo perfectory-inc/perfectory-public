@@ -31,7 +31,7 @@ CONTRACT = collect_lane.contract()
 # The one step off Graviton (coordinator 2026-12-03): the RAON K agent ships for amd64 alone.
 EXCEPTIONS = {"vworld_dataset_sweep": "X86_64"}
 SWEEP = CONTRACT["collect"]["lanes"]["vworld_dataset_sweep"]
-DAGSTER = PLATFORM / "orchestration" / "dagster"
+DAGSTER = PLATFORM / "orchestration" / "deploy"
 
 
 def pins(path):

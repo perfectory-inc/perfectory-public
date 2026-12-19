@@ -9,7 +9,7 @@
 # task's image (a release before it gives null).
 
 variable "raon_image" {
-  description = "The release's RAON archives task image by digest (orchestration/dagster/Dockerfile.aws-raon, linux/amd64: the vendor's agent, the browser, the worker and the release's amd64 publisher), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no task definition yet."
+  description = "The release's RAON archives task image by digest (orchestration/deploy/Dockerfile.aws-raon, linux/amd64: the vendor's agent, the browser, the worker and the release's amd64 publisher), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no task definition yet."
   type        = string
   default     = null
   validation {
@@ -19,7 +19,7 @@ variable "raon_image" {
 }
 
 variable "tiles_image" {
-  description = "The release's tiles task image by digest (orchestration/dagster/Dockerfile.aws-tiles, linux/arm64: GDAL, tippecanoe, the publisher and the lane runner), from the commit's verified record; null: the record is of a release before that image, and there is no task definition yet."
+  description = "The release's tiles task image by digest (orchestration/deploy/Dockerfile.aws-tiles, linux/arm64: GDAL, tippecanoe, the publisher and the lane runner), from the commit's verified record; null: the record is of a release before that image, and there is no task definition yet."
   type        = string
   default     = null
   validation {

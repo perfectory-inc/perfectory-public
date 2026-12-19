@@ -52,8 +52,8 @@ class FoundationCiScopeTest(unittest.TestCase):
             ),
             "dagster-aws": (
                 "scripts/verify/foundation-dagster-aws.sh",
-                "platforms/foundation-platform/orchestration/dagster/Dockerfile.aws",
-                "platforms/foundation-platform/orchestration/dagster/requirements-aws.txt",
+                "platforms/foundation-platform/orchestration/deploy/Dockerfile.aws",
+                "platforms/foundation-platform/orchestration/deploy/requirements-aws.txt",
                 "platforms/foundation-platform/orchestration/jobs.v1.json",
                 "platforms/foundation-platform/orchestration/tests/test_dagster_aws_pipes.py",
             ),
@@ -334,7 +334,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             ("compose-smoke", "platforms/foundation-platform/infra/compose/**"),
             ("compose-smoke", "platforms/foundation-platform/.dockerignore"),
             ("static-release-toolchain-windows", "platforms/foundation-platform/config/static-release-toolchain.contract.json"),
-            ("dagster-aws", "platforms/foundation-platform/orchestration/dagster/**"),
+            ("dagster-aws", "platforms/foundation-platform/orchestration/deploy/**"),
             ("dagster-aws", "scripts/verify/foundation-dagster-aws.sh"),
         )
         for gate, glob in mutations:
@@ -461,7 +461,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
                 self.assertNotIn(forbidden, work)
 
     def test_the_aws_images_run_on_a_main_push_that_reaches_them_and_never_on_a_presubmit(self) -> None:
-        maintenance = "platforms/foundation-platform/orchestration/dagster/Dockerfile.maintenance"
+        maintenance = "platforms/foundation-platform/orchestration/deploy/Dockerfile.maintenance"
         document = "platforms/foundation-platform/README.md"
         self.assertTrue(scope.aws_images_selected("push", [maintenance]))
         self.assertTrue(scope.aws_images_selected("push", ["scripts/deploy/aws-images-build.py"]))

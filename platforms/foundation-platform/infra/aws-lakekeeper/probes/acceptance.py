@@ -13,7 +13,7 @@ The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespac
 warehouse declares, and
 lake-probe-drop removes that namespace with every table and file in it right after, so the reconciler finds no drift.
 
-It runs in the release's code-location image (orchestration/dagster/Dockerfile.aws), whose user writes only /tmp:
+It runs in the release's code-location image (orchestration/deploy/Dockerfile.aws), whose user writes only /tmp:
 WORK is its scratch. Its Python takes DuckDB by hash, the wheel of the DuckDB the publisher bundles, and loads the
 DuckDB extension files the image carries, by path, as the publisher's duckdb_extensions::load does: nothing is
 downloaded at run time (root ADR-0559 section 6). Its execution role is the reconciler's, the one role that reads

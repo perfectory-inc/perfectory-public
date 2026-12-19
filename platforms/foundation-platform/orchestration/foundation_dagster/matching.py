@@ -140,7 +140,7 @@ def trainer():
     program beside this file (Dockerfile.aws), and it imports nothing at its top that this image lacks."""
     import importlib.util
 
-    path = collect_lane.PLATFORM_ROOT / "orchestration" / "dagster" / "matching" / "train_masked_lots.py"
+    path = collect_lane.PLATFORM_ROOT / "orchestration" / "deploy" / "matching" / "train_masked_lots.py"
     spec = importlib.util.spec_from_file_location("train_masked_lots", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

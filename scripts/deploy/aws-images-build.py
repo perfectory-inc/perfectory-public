@@ -10,22 +10,22 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   same build arguments, its BuildKit cache under the release package's buildcache-publisher-arm64 tag),
   and joined with the release's own linux/amd64 publisher (built and signed by the release job, which
   the data host runs) into one index, <commit>-aws-publisher;
-- the code location (orchestration/dagster/Dockerfile.aws) is built for linux/arm64 only, because only
+- the code location (orchestration/deploy/Dockerfile.aws) is built for linux/arm64 only, because only
   AWS runs it: <commit>-aws-code-location. It carries the arm64 publisher and the arm64 DuckDB extension
   files the contract pins, and before anything is pushed its publisher loads them with no network.
-- the maintenance Spark task (orchestration/dagster/Dockerfile.maintenance, root ADR-0632: the stock Spark image
+- the maintenance Spark task (orchestration/deploy/Dockerfile.maintenance, root ADR-0632: the stock Spark image
   with Iceberg's runtime, Dagster Pipes' external half and the procedure program, which the AWS location's
   maintenance runs start through Pipes) is built for linux/arm64 only: <commit>-aws-maintenance. Before anything
   is pushed its jars, program and Pipes are there and spark-submit answers, with no network;
-- the masked-lot training task (orchestration/dagster/Dockerfile.matching, root ADR-0662 §5: Splink on DuckDB, Dagster
+- the masked-lot training task (orchestration/deploy/Dockerfile.matching, root ADR-0662 §5: Splink on DuckDB, Dagster
   Pipes' external half and the training program, which the AWS location's matching runs start through Pipes) is built
   for linux/arm64 only: <commit>-aws-matching. Before anything is pushed its program imports Splink and DuckDB, with no
   network. Its inputs are its own three files, so a release whose commits touched none of them takes it (`--base`);
-- the tiles task (orchestration/dagster/Dockerfile.aws-tiles, W135: the map tile bakes' lanes run their command in it,
+- the tiles task (orchestration/deploy/Dockerfile.aws-tiles, W135: the map tile bakes' lanes run their command in it,
   root ADR-0618 §4) is built for linux/arm64 only on the pinned GDAL image, with tippecanoe built for this platform
   from infra/tiles/tippecanoe/Dockerfile and the publisher of this run: <commit>-aws-tiles. Before anything is
   pushed both tools answer with the tile-bake contract's banners, with no network;
-- the Dagster image (orchestration/dagster/Dockerfile.aws-dagster: the webserver and the daemon, no
+- the Dagster image (orchestration/deploy/Dockerfile.aws-dagster: the webserver and the daemon, no
   location's code) is tagged aws-dagster-<hash of its inputs> and built only when that tag is not in the
   package yet, so its digest, and the Dagster service, stay put across code releases (root ADR-0616 §2-2).
   A digest found under that tag is taken only once `gh attestation verify` shows this workflow signed it for
@@ -35,7 +35,7 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
 - the images of the version contract that AWS runs but nobody here builds (aws-platform.contract.json
   images.mirrors: psql's postgres) are copied by their pinned digest into the release package, all
   platforms and digests preserved, so ECS pulls them from GHCR by that digest and never from Docker Hub;
-- the RAON archives' task image (orchestration/dagster/Dockerfile.aws-raon, root ADR-0170 2026-12-03 W123h note) is
+- the RAON archives' task image (orchestration/deploy/Dockerfile.aws-raon, root ADR-0170 2026-12-03 W123h note) is
   linux/amd64 only, because the vendor's RAON K agent is: `--raon` builds it natively on GitHub's x86 runner (the
   release workflow's aws-raon job; foundation-ci's release-image job checks it with --check-only), on the worker's image
   (Dockerfile.raon-batch, the package contract's pinned agent) and the release's own linux/amd64 publisher, checks it
@@ -105,25 +105,25 @@ _record = _record_module()
 TARGET, DIGEST, SCHEMA, RECORD, BUILT = _record.TARGET, _record.DIGEST, _record.SCHEMA, _record.RECORD, _record.BUILT
 images_contract, push, index_digest, readable = _record.images_contract, _record.push, _record.index_digest, _record.readable
 EXTENSIONS_CONTRACT = PLATFORM_TREE / "infra" / "lakehouse" / "contracts" / "duckdb-extensions.contract.json"
-CODE_LOCATION_DOCKERFILE = "orchestration/dagster/Dockerfile.aws"
-MAINTENANCE_DOCKERFILE = "orchestration/dagster/Dockerfile.maintenance"
-MATCHING_DOCKERFILE = "orchestration/dagster/Dockerfile.matching"
+CODE_LOCATION_DOCKERFILE = "orchestration/deploy/Dockerfile.aws"
+MAINTENANCE_DOCKERFILE = "orchestration/deploy/Dockerfile.maintenance"
+MATCHING_DOCKERFILE = "orchestration/deploy/Dockerfile.matching"
 RAON_BATCH_DOCKERFILE = "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch"
-RAON_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-raon"
+RAON_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-raon"
 # The tiles task (W135, config/aws-platform.contract.json collect.lanes.<id>.task): GDAL, tippecanoe and the publisher, on
 # tippecanoe built for this platform from its own Dockerfile (the pinned source commit), as the release builds it for
 # the host (foundation-release-admission.py), with the release build contract's make_jobs.
-TILES_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-tiles"
+TILES_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-tiles"
 TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT = "infra/tiles/tippecanoe/Dockerfile", "infra/tiles/tippecanoe"
 TILE_BAKE_CONTRACT = PLATFORM_TREE / "config" / "tile-bake-containers.contract.json"
 RELEASE_BUILD_CONTRACT = ROOT / "tools" / "release-build.contract.json"
 # The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_dataset_sweep.files.task).
 RAON_TARGET = "linux/amd64"
 AGENT_PACKAGES = PLATFORM_TREE / "config" / "provider-agent-packages.contract.json"
-DAGSTER_DOCKERFILE = "orchestration/dagster/Dockerfile.aws-dagster"
+DAGSTER_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-dagster"
 # Everything the Dagster image is made of (paths in the platform tree): its tag is a hash of these bytes.
-DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/dagster/requirements-aws.txt",
-                  "orchestration/dagster/dagster.yaml", "orchestration/dagster/workspace.yaml")
+DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/deploy/requirements-aws.txt",
+                  "orchestration/deploy/dagster.yaml", "orchestration/deploy/workspace.yaml")
 # The release's compose image that carries the migrator (foundation-release-build.py compose_builds).
 RUNTIME_IMAGE = "foundation-platform-runtime"
 # The staff console (the release's compose image) and the identity runtime (identity-api, its migrator and provisioner;

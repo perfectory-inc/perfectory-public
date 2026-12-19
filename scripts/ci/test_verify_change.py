@@ -21,7 +21,7 @@ class FromChangedPaths(unittest.TestCase):
             "scripts/ci/some-tool.py": "",
             "scripts/ci/test_some_tool.py": "",
             "scripts/ci/untested.py": "",
-            "area/orchestration/dagster/lane.py": "",
+            "area/orchestration/deploy/lane.py": "",
             "area/orchestration/tests/test_lane.py": "",
         }.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -36,7 +36,7 @@ class FromChangedPaths(unittest.TestCase):
 
     def test_a_file_selects_its_named_test_beside_it_or_in_tests_above_and_a_test_selects_itself(self):
         changed = ["scripts/ci/some-tool.py", "scripts/ci/untested.py", "scripts/ci/test_some_tool.py",
-                   "area/orchestration/dagster/lane.py", "area/x.md"]
+                   "area/orchestration/deploy/lane.py", "area/x.md"]
         self.assertEqual(verify_change.named_tests(changed, self.root),
                          ["area/orchestration/tests/test_lane.py", "scripts/ci/test_some_tool.py"])
 

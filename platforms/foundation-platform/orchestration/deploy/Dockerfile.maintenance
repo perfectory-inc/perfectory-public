@@ -19,12 +19,12 @@ ADD --checksum=sha256:dd7e49ffa4ac9b215bed846581991259e3aec9bb2fa08d6cec029c46cd
     https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-aws-bundle/1.12.0/iceberg-aws-bundle-1.12.0.jar \
     /opt/spark/jars/
 
-COPY orchestration/dagster/requirements-maintenance.txt /tmp/requirements.txt
+COPY orchestration/deploy/requirements-maintenance.txt /tmp/requirements.txt
 RUN chmod 0644 /opt/spark/jars/iceberg-*.jar \
     && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 
-COPY orchestration/dagster/maintenance/spark_maintenance.py /opt/maintenance/spark_maintenance.py
+COPY orchestration/deploy/maintenance/spark_maintenance.py /opt/maintenance/spark_maintenance.py
 
 USER spark
 WORKDIR /opt/spark/work-dir

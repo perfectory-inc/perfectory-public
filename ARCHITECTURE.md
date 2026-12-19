@@ -31,7 +31,7 @@ scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
    (R2 + 엣지 Worker)  카탈로그·데이터 API      (생성물)
 ```
 
-- **실행**: 수집·변환 레인은 Dagster 자산이다(`orchestration/dagster`). 레인마다 Rust 발행기
+- **실행**: 수집·변환 레인은 Dagster 자산이다(`orchestration/foundation_dagster`). 레인마다 Rust 발행기
   (`services/foundation-outbox-publisher`)의 명령 하나를 돌린다. 레인 목록과 실행 설정은
   `config/aws-platform.contract.json`, 데이터셋과 그 사이의 간선은 `definitions/*.definition.json` 이 정본이고,
   파이프라인 그래프·작업 목록은 거기서 생성된다.

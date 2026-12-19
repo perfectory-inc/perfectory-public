@@ -270,7 +270,7 @@ class TheImageBakesTheVersions(unittest.TestCase):
             self.assertIn(code_versions.spec_key(lane), baked, name)
 
     def test_the_dockerfile_bakes_it_where_code_versions_reads_it(self):
-        dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
+        dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn("-m foundation_dagster.code_versions --write /code-versions.json", dockerfile)
         # The baking stage copies only what the versions read, so a change elsewhere reuses the image: every file a
         # lane's version reads is under one of its sources.

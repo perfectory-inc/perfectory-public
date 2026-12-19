@@ -1,4 +1,4 @@
-"""The masked-lot training program (root ADR-0662 §5, orchestration/dagster/matching/train_masked_lots.py): the band
+"""The masked-lot training program (root ADR-0662 §5, orchestration/deploy/matching/train_masked_lots.py): the band
 arithmetic, the 시도's fits combined into national weights and their counts added, and both passes over a synthetic
 export (PNU 99999…, never real data) where Splink is installed."""
 
@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-PROGRAM = PLATFORM / "orchestration" / "dagster" / "matching" / "train_masked_lots.py"
+PROGRAM = PLATFORM / "orchestration" / "deploy" / "matching" / "train_masked_lots.py"
 CONTRACT = PLATFORM / "datasets/sources/rt-molit/rt-molit-real-transaction.contract.json"
 spec = importlib.util.spec_from_file_location("train_masked_lots", PROGRAM)
 train = importlib.util.module_from_spec(spec)

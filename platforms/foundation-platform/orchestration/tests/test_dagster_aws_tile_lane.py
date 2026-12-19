@@ -93,7 +93,7 @@ class TheFourAssets(unittest.TestCase):
         partitions = self.graph.get(self.key("partitions"))
         self.assertEqual(partitions.code_version, self.collect_lane.files_version(self.tile_lane.PARTITION_SHAPE))
         self.assertIsNotNone(partitions.code_version)
-        dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
+        dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
         copied = [line.split()[1] for line in dockerfile.splitlines() if line.startswith("COPY ") and "--from=" not in line]
         for relative in self.tile_lane.PARTITION_SHAPE:
             self.assertTrue((PLATFORM / relative).is_file(), relative)

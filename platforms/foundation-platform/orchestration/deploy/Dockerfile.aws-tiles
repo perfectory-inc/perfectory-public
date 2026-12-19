@@ -14,7 +14,7 @@
 # The lane runner's packages (requirements-task-lane.txt, every wheel pure Python and checked by hash), installed for the
 # base's Python 3.12 by the code location's own pinned Python image: the GDAL image carries python3 but no pip or venv.
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS lane
-COPY orchestration/dagster/requirements-task-lane.txt /tmp/requirements.txt
+COPY orchestration/deploy/requirements-task-lane.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes --only-binary=:all: \
         --python-version 3.12 --target /opt/lane -r /tmp/requirements.txt
 
