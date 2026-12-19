@@ -233,6 +233,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # history only (W129; W134 2026-12-10: without the index folder every run's HEAD of the index was 403).
             if lane["command"] == "export-industrial-complex-gold-profiles":
                 owned |= {serving_root("profile_gateway"), complex_index_prefix()}
+            # The old Gongzzang's listing photos are customers' photos: the one-off import stores them where a confirmed
+            # upload lands, the listing photo form's content-keyed head.
+            if lane["command"] == "import-gongzzang-listings":
+                owned |= {MEDIA_FORMS["listing_photo"].split("{sha256}")[0]}
             for prefix in lane["write_prefixes"]:
                 self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in accepts
                                 or prefix in owned, f"{name}: {prefix}")
