@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 use anyhow::Context;
 use foundation_shared_kernel::settings;
 use serde_json::{json, Value};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use std::str::FromStr;
 
 /// Where the run's restored copy answers.
 const SOURCE: &str = "FOUNDATION_PLATFORM_GONGZZANG_MEMBER_IMPORT_SOURCE_DATABASE_URL";
@@ -75,9 +77,25 @@ pub async fn run() -> anyhow::Result<()> {
     )
     .fetch_all(&pool)
     .await?;
-    let columns: Vec<(String, String, String, String)> =
-        sqlx::query_as(COLUMNS).fetch_all(&pool).await?;
-    let estimates: Vec<(String, String, i64)> = sqlx::query_as(ESTIMATES).fetch_all(&pool).await?;
+    pool.close().await;
+    // A catalog lists one database's tables: each database is read on its own connection, its
+    // tables named `database.schema.table`. RDS's own database refuses every connection.
+    let (mut columns, mut estimates) = (Vec::new(), Vec::new());
+    for database in databases.iter().filter(|name| name.as_str() != "rdsadmin") {
+        let options = PgConnectOptions::from_str(&settings::required(SOURCE)?)?.database(database);
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .with_context(|| format!("the restored copy's database {database} does not connect"))?;
+        let within = |schema: String| format!("{database}.{schema}");
+        let found: Vec<(String, String, String, String)> =
+            sqlx::query_as(COLUMNS).fetch_all(&pool).await?;
+        columns.extend(found.into_iter().map(|(s, t, c, k)| (within(s), t, c, k)));
+        let found: Vec<(String, String, i64)> = sqlx::query_as(ESTIMATES).fetch_all(&pool).await?;
+        estimates.extend(found.into_iter().map(|(s, t, r)| (within(s), t, r)));
+        pool.close().await;
+    }
     let summary = report(&databases, &columns, &estimates);
     tracing::info!(
         tables = summary["tables"]
