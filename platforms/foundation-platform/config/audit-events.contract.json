@@ -39,6 +39,8 @@
     { "action": "aws.change", "source": "aws" },
     { "action": "member.read", "source": "member" },
     { "action": "member.create", "source": "member" },
+    { "action": "member.consent", "source": "member" },
+    { "action": "customer.read", "source": "member" },
     { "action": "deploy.succeeded", "source": "deploy" },
     { "action": "deploy.failed", "source": "deploy" },
     { "action": "deploy.refused", "source": "deploy" },

@@ -3,7 +3,8 @@
 //! office reads its name from the roster's current row, and a membership answers while it holds; a
 //! sign-in signs up once, and a member joins the office the roster finds them in, once. A member keeps and drops
 //! interests by adding versions, and reads, counts and marks the notifications a service sends them. A contact's
-//! values are stored sealed to their column and contact, and a phone beside its lookup value.
+//! values are stored sealed to their column and contact, and a phone beside its lookup value. A member consents to
+//! the current terms version only, and a recipient sees the contacts of those whose consent to it stands.
 
 use std::sync::Arc;
 
@@ -13,10 +14,10 @@ use catalog_domain::real_estate_broker::BrokerVerifyQuery;
 use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
-    schema,
+    publish_terms, schema, terms,
     vault::{phone_digits, Vault},
-    Claim, MemberKind, NewContact, NewMember, NewNotification, Notified, PersonalReadError,
-    Queries,
+    Claim, Consented, MemberKind, NewConsent, NewContact, NewMember, NewNotification, Notified,
+    PersonalReadError, Queries,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -419,6 +420,102 @@ async fn a_member_keeps_interests_and_reads_what_services_tell_them() -> TestRes
         assert_eq!(queries.read_all(&pool, owner, None).await?, 0);
         assert_eq!(queries.unread(&pool, owner).await?, 0);
         assert_eq!(queries.notifications(&pool, owner, false, 2).await?.as_array().map(Vec::len), Some(2));
+        Ok(())
+    })
+    .await
+}
+
+/// Three versions: an old and the current third-party one, and a marketing one.
+fn synthetic_terms() -> String {
+    let third_party = |id: &str, from: &str, recipients: &[&str]| {
+        let recipients: Vec<_> = recipients
+            .iter()
+            .map(|id| serde_json::json!({ "recipient_id": id, "name": "", "purpose": "", "items": ["연락처"], "retention": "" }))
+            .collect();
+        serde_json::json!({ "terms_id": id, "kind": "third_party", "effective_from": from, "recipients": recipients,
+            "refusal_right": "", "refusal_consequence": "" })
+    };
+    serde_json::json!({ "terms": [
+        third_party("third-party-old", "2000-01-01", &["recipient-a"]),
+        third_party("third-party-now", "2001-01-01", &["recipient-a", "recipient-b"]),
+        third_party("third-party-later", "2999-01-01", &["recipient-a", "recipient-c"]),
+        { "terms_id": "marketing-now", "kind": "marketing", "effective_from": "2001-01-01", "recipients": [],
+          "refusal_right": "", "refusal_consequence": "" }
+    ] })
+    .to_string()
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_who_did(
+) -> TestResult {
+    run_in_disposable_database("member_consent", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+        )
+        .execute(&pool)
+        .await?;
+        let versions = terms(&synthetic_terms())?;
+        publish_terms(&pool, &versions).await?;
+        publish_terms(&pool, &versions).await?;
+        // A published version never changes: saying something else is refused.
+        let mut changed = versions.clone();
+        changed[1]["recipients"][0]["purpose"] = serde_json::Value::from("다른 목적");
+        assert!(publish_terms(&pool, &changed).await.is_err());
+
+        let queries = Queries::from_contract(&schema()?)?;
+        let current = queries.current_terms(&pool).await?;
+        let mut ids: Vec<&str> = current
+            .as_array()
+            .ok_or("no terms")?
+            .iter()
+            .filter_map(|terms| terms["terms_id"].as_str())
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec!["marketing-now", "third-party-now"]);
+
+        let consenting = member(&pool, "synthetic-sub-consenting", false).await?;
+        let withdrawn = member(&pool, "synthetic-sub-withdrawn", false).await?;
+        let old_only = member(&pool, "synthetic-sub-old", false).await?;
+        let consent = |terms_id: &str, given: bool| NewConsent { terms_id: terms_id.to_owned(), given };
+        let recorded = |answer| matches!(answer, Consented::Recorded(_));
+        assert!(recorded(queries.consent(&pool, consenting, &consent("third-party-now", true)).await?));
+        assert!(recorded(queries.consent(&pool, withdrawn, &consent("third-party-now", true)).await?));
+        assert!(recorded(queries.consent(&pool, withdrawn, &consent("third-party-now", false)).await?));
+        // A consent goes to the current version only; a withdrawal to any published one.
+        assert!(matches!(
+            queries.consent(&pool, old_only, &consent("third-party-old", true)).await?,
+            Consented::NotCurrent
+        ));
+        assert!(matches!(
+            queries.consent(&pool, old_only, &consent("third-party-later", true)).await?,
+            Consented::NotCurrent
+        ));
+        assert!(matches!(
+            queries.consent(&pool, old_only, &consent("no-such-terms", false)).await?,
+            Consented::NotCurrent
+        ));
+        assert!(recorded(queries.consent(&pool, old_only, &consent("third-party-old", false)).await?));
+        let mine = queries.consents(&pool, consenting).await?;
+        assert_eq!(mine[0]["terms_id"], "third-party-now");
+        assert_eq!(mine[0]["given"], true);
+
+        let seen = queries.recipient_contacts(&pool, &TestVault, "recipient-b").await?;
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0]["member_id"], consenting.to_string());
+        assert_eq!(seen[0]["name"], "합성 회원");
+        // Listed only by a version that is not current yet: sees no one, and nothing is audited.
+        assert!(queries.recipient_contacts(&pool, &TestVault, "recipient-c").await?.is_empty());
+        let audited: Vec<(String, serde_json::Value)> = sqlx::query_as(
+            "SELECT action, after FROM audit.event WHERE source = 'member' AND action IN ('customer.read', 'member.consent') \
+             ORDER BY occurred_at, event_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 4);
+        let read = audited.iter().find(|(action, _)| action == "customer.read").ok_or("no read")?;
+        assert_eq!(read.1["member_ids"], serde_json::json!([consenting.to_string()]));
         Ok(())
     })
     .await

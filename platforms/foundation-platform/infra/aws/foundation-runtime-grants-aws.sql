@@ -29,12 +29,13 @@ GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO founda
 -- The member service (root ADR-0664 §4, slice 2) is the only role with any right on the schema member: it reads a member,
 -- an office and a membership, and an office's name and standing from the broker roster (config/member.contract.json
 -- x-member.roster). It signs a member up, records a membership, keeps an interest and a notification and marks one read
--- by adding rows and versions, and never rewrites one.
+-- by adding rows and versions, publishes the consent terms and records a consent or a withdrawal the same way,
+-- and never rewrites one.
 GRANT USAGE ON SCHEMA member TO foundation_member;
 GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.brokerage,
-    member.brokerage_membership_version, member.interest_version, member.notification, member.notification_read
-    TO foundation_member;
+    member.brokerage_membership_version, member.interest_version, member.notification, member.notification_read,
+    member.consent_terms, member.consent TO foundation_member;
 GRANT USAGE ON SCHEMA catalog TO foundation_member;
 GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member TO foundation_member;
 -- Its read audit (root ADR-0664 §5): one event per answer that returns a person's values, written through the

@@ -279,7 +279,7 @@ fn target_id(raw: &str) -> Option<&str> {
 }
 
 /// The member the request's sign-in token names, or the answer that refuses it: `404` when there is none.
-async fn me(state: &AppState, headers: &HeaderMap) -> Result<Uuid, StatusCode> {
+pub(crate) async fn me(state: &AppState, headers: &HeaderMap) -> Result<Uuid, StatusCode> {
     let subject = subject(state, headers).await?;
     match state.queries.member_id(&state.pool, &subject).await {
         Ok(Some(member_id)) => Ok(member_id),
@@ -539,22 +539,22 @@ fn object(value: Value) -> serde_json::Map<String, Value> {
 }
 
 /// A JSON answer of an array of the component `schema`.
-fn list(description: &str, schema: &str) -> Value {
+pub(crate) fn list(description: &str, schema: &str) -> Value {
     json!({
         "description": description,
         "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": format!("#/components/schemas/{schema}") } } } }
     })
 }
 
-fn unsigned() -> Value {
+pub(crate) fn unsigned() -> Value {
     json!({ "description": "로그인 토큰이 없거나 검증되지 않았다." })
 }
 
-fn no_member() -> Value {
+pub(crate) fn no_member() -> Value {
     json!({ "description": "이 로그인의 회원이 없거나 탈퇴했다." })
 }
 
-fn unavailable() -> Value {
+pub(crate) fn unavailable() -> Value {
     json!({ "description": "로그인 토큰의 서명 키를 읽지 못했다." })
 }
 

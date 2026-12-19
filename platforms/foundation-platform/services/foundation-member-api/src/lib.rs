@@ -26,9 +26,11 @@ use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
+mod consent;
 mod inbox;
 pub mod vault;
 
+pub use consent::{publish_terms, terms, Consented, NewConsent, TERMS_CONTRACT};
 pub use inbox::{NewNotification, Notified, UNREAD_COUNT_CAP};
 use vault::{phone_digits, Vault};
 
@@ -69,6 +71,9 @@ pub struct Queries {
     target_kinds: Vec<String>,
     /// The contract's notification kinds (`Notification.kind`).
     notification_kinds: Vec<String>,
+    /// The contacts a recipient may see: of the members whose current row for the current third-party terms
+    /// version, which lists the recipient, is a consent.
+    recipient_contacts: String,
 }
 
 /// The values of the enum at `pointer` in `schema`.
@@ -148,6 +153,15 @@ impl Queries {
                  WHERE s.brokerage_id = $1 AND s.member_id = $2 AND s.active",
                 membership_object("s")
             ),
+            recipient_contacts: format!(
+                "SELECT jsonb_build_object({contact}) \
+                 FROM member.consent_terms_current t \
+                 JOIN member.consent_current g ON g.terms_id = t.terms_id AND g.given \
+                 JOIN member.member_current v ON v.member_id = g.member_id AND v.left_at IS NULL \
+                 JOIN member.contact_current c ON c.contact_id = v.contact_id \
+                 WHERE t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
+                 ORDER BY g.member_id"
+            ),
             target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
             notification_kinds: enumerated(schema, "/$defs/Notification/properties/kind/enum")?,
         })
@@ -173,6 +187,49 @@ impl Queries {
         Ok(member)
     }
 
+    /// The contacts the recipient `recipient_id` may see (root ADR-0664 §6): none unless the current third-party
+    /// terms version lists it. A non-empty answer is audited as one `customer.read` event, actor the recipient,
+    /// naming every member it holds, in the read's own transaction.
+    ///
+    /// # Errors
+    /// The store cannot be read, a contact cannot be opened, or the audit event cannot be written.
+    pub async fn recipient_contacts(
+        &self,
+        pool: &PgPool,
+        vault: &dyn Vault,
+        recipient_id: &str,
+    ) -> Result<Vec<Value>, PersonalReadError> {
+        let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
+        let mut contacts: Vec<Value> = sqlx::query_scalar(&self.recipient_contacts)
+            .bind(recipient_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(PersonalReadError::Store)?;
+        if contacts.is_empty() {
+            return Ok(contacts);
+        }
+        for contact in &mut contacts {
+            open_contact(vault, contact)
+                .await
+                .map_err(PersonalReadError::Vault)?;
+        }
+        let members: Vec<&Value> = contacts
+            .iter()
+            .map(|contact| &contact["member_id"])
+            .collect();
+        audit(
+            &mut tx,
+            "customer.read",
+            &format!("recipient:{recipient_id}"),
+            recipient_id,
+            &json!({ "attributes": ["contact"], "member_ids": members }),
+        )
+        .await
+        .map_err(PersonalReadError::Audit)?;
+        tx.commit().await.map_err(PersonalReadError::Audit)?;
+        Ok(contacts)
+    }
+
     /// The member `zitadel_sub` with the audit event `action` that names them, in `tx`.
     async fn audited_member(
         &self,
@@ -193,18 +250,13 @@ impl Queries {
             .await
             .map_err(PersonalReadError::Vault)?;
         let member_id = member["member_id"].as_str().unwrap_or_default().to_owned();
-        let event_id = Uuid::now_v7();
-        sqlx::query(
-            "SELECT audit.append($1, now(), 'member', $2, $3, 'access', 'unlinked', NULL, $4, NULL, \
-             true, NULL, 'member', $5, NULL, $6, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
+        audit(
+            tx,
+            action,
+            &format!("member:{member_id}"),
+            &member_id,
+            &json!({ "attributes": ["contact"] }),
         )
-        .bind(event_id)
-        .bind(event_id.to_string())
-        .bind(action)
-        .bind(format!("member:{member_id}"))
-        .bind(&member_id)
-        .bind(json!({ "attributes": ["contact"] }))
-        .execute(&mut *tx)
         .await
         .map_err(PersonalReadError::Audit)?;
         Ok(Some(member))
@@ -558,6 +610,30 @@ impl std::fmt::Display for PersonalReadError {
 
 impl std::error::Error for PersonalReadError {}
 
+/// One audit event of source `member` in `tx`: `action` by `actor` on `object_id`, `after` what it touched.
+async fn audit(
+    tx: &mut PgConnection,
+    action: &str,
+    actor: &str,
+    object_id: &str,
+    after: &Value,
+) -> Result<(), sqlx::Error> {
+    let event_id = Uuid::now_v7();
+    sqlx::query(
+        "SELECT audit.append($1, now(), 'member', $2, $3, 'access', 'unlinked', NULL, $4, NULL, \
+         true, NULL, 'member', $5, NULL, $6, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
+    )
+    .bind(event_id)
+    .bind(event_id.to_string())
+    .bind(action)
+    .bind(actor)
+    .bind(object_id)
+    .bind(after)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ())
+}
+
 /// Opens each sealed column of `contact` (as the store answers it: base64 of the ciphertext) in place.
 async fn open_contact(vault: &dyn Vault, contact: &mut Value) -> anyhow::Result<()> {
     use base64::Engine as _;
@@ -603,6 +679,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/members/me/id", get(me_id))
         .route("/v1/members/me/brokerages", post(claim))
         .route("/v1/members/me/interests", get(inbox::interests))
+        .route("/v1/consents/terms", get(consent::current_terms))
+        .route(
+            "/v1/members/me/consents",
+            get(consent::consents).post(consent::consent),
+        )
         .route(
             "/v1/members/me/interests/{target_kind}/{target_id}",
             put(inbox::take_interest).delete(inbox::drop_interest),
@@ -931,6 +1012,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
     });
     if let Some(Value::Object(paths)) = document.get_mut("paths") {
         paths.extend(inbox::openapi_paths());
+        paths.extend(consent::openapi_paths());
     }
     publish(&mut document);
     Ok(document)
@@ -996,6 +1078,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .parse()
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
+    publish_terms(&pool, &terms(TERMS_CONTRACT)?).await?;
     // shortcut: the roster alone; the live register gives no 시군구 to make an office from, so a person the
     // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
     let broker =

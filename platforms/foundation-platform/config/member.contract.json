@@ -164,6 +164,56 @@
         "license_no": { "description": "공인중개사 자격증번호. 등록번호와 둘 중 하나.", "type": ["string", "null"], "x-member": { "pii": "identity" } },
         "registration_no": { "description": "중개사무소 등록번호. 자격증번호와 둘 중 하나.", "type": ["string", "null"], "x-member": { "pii": "none" } }
       }
+    },
+    "ConsentRecipient": {
+      "description": "동의서 판이 나열한 받는 자 하나와, 그 받는 자에게 가는 것.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recipient_id", "name", "purpose", "items", "retention"],
+      "properties": {
+        "recipient_id": { "description": "받는 자 id. 키 원장이 customers:read 키에 붙이는 받는 자 id 와 같다.", "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$", "x-member": { "pii": "none" } },
+        "name": { "description": "받는 자(법인명).", "type": "string", "x-member": { "pii": "none" } },
+        "purpose": { "description": "받는 자의 이용 목적.", "type": "string", "x-member": { "pii": "none" } },
+        "items": { "description": "받는 자에게 가는 항목.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
+        "retention": { "description": "받는 자의 보유·이용 기간.", "type": "string", "x-member": { "pii": "none" } }
+      }
+    },
+    "ConsentTerms": {
+      "description": "동의서 판 하나. 받는 자·목적·항목·기간 가운데 하나라도 바뀌면 새 판이고, 옛 판의 동의는 새 판의 동의가 아니다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["terms_id", "kind", "effective_from", "recipients", "refusal_right", "refusal_consequence"],
+      "properties": {
+        "terms_id": { "description": "판 id. 한 번 내면 바꾸지 않는다.", "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$", "x-member": { "pii": "none" } },
+        "kind": { "description": "동의 종류: 제3자 제공, 마케팅 수신.", "enum": ["third_party", "marketing"], "x-member": { "pii": "none" } },
+        "effective_from": { "description": "이 판이 지금의 판이 되는 날.", "type": "string", "format": "date", "x-member": { "pii": "none" } },
+        "recipients": { "description": "받는 자. 마케팅 수신 판에는 없다.", "type": "array", "items": { "$ref": "#/$defs/ConsentRecipient" }, "x-member": { "pii": "none" } },
+        "refusal_right": { "description": "동의를 거부할 권리.", "type": "string", "x-member": { "pii": "none" } },
+        "refusal_consequence": { "description": "거부의 불이익.", "type": "string", "x-member": { "pii": "none" } }
+      }
+    },
+    "Consent": {
+      "description": "회원이 동의서 판 하나에 준 지금의 동의 또는 철회.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["terms_id", "kind", "given", "at"],
+      "properties": {
+        "terms_id": { "description": "판 id.", "type": "string", "x-member": { "pii": "none" } },
+        "kind": { "description": "동의 종류.", "enum": ["third_party", "marketing"], "x-member": { "pii": "none" } },
+        "given": { "description": "동의했으면 true, 철회했으면 false.", "type": "boolean", "x-member": { "pii": "none" } },
+        "at": { "description": "동의하거나 철회한 시각.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+      }
+    },
+    "NewConsent": {
+      "description": "동의 또는 철회. 동의는 지금의 판에만 준다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["terms_id", "given"],
+      "x-member": { "request": true },
+      "properties": {
+        "terms_id": { "description": "판 id.", "type": "string", "minLength": 1, "maxLength": 63, "x-member": { "pii": "none" } },
+        "given": { "description": "동의면 true, 철회면 false.", "type": "boolean", "x-member": { "pii": "none" } }
+      }
     }
   }
 }
