@@ -13,13 +13,17 @@ use axum::{
     extract::{Path, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
+use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
+use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
+use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_identity_token::{IdentityTokenVerificationError, IdentityTokenVerifier};
 use foundation_shared_kernel::settings::non_blank;
+use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 /// The one definition of the domain's resources (root ADR-0664 §2).
@@ -126,6 +130,20 @@ impl Queries {
         zitadel_sub: &str,
     ) -> Result<Option<Value>, PersonalReadError> {
         let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
+        let member = self
+            .audited_member(&mut tx, zitadel_sub, "member.read")
+            .await?;
+        tx.commit().await.map_err(PersonalReadError::Audit)?;
+        Ok(member)
+    }
+
+    /// The member `zitadel_sub` with the audit event `action` that names them, in `tx`.
+    async fn audited_member(
+        &self,
+        tx: &mut PgConnection,
+        zitadel_sub: &str,
+        action: &str,
+    ) -> Result<Option<Value>, PersonalReadError> {
         let Some(member) = sqlx::query_scalar::<_, Value>(&self.me)
             .bind(zitadel_sub)
             .fetch_optional(&mut *tx)
@@ -137,19 +155,173 @@ impl Queries {
         let member_id = member["member_id"].as_str().unwrap_or_default().to_owned();
         let event_id = Uuid::now_v7();
         sqlx::query(
-            "SELECT audit.append($1, now(), 'member', $2, 'member.read', 'access', 'unlinked', NULL, $3, NULL, \
-             true, NULL, 'member', $4, NULL, $5, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
+            "SELECT audit.append($1, now(), 'member', $2, $3, 'access', 'unlinked', NULL, $4, NULL, \
+             true, NULL, 'member', $5, NULL, $6, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
         )
         .bind(event_id)
         .bind(event_id.to_string())
+        .bind(action)
         .bind(format!("member:{member_id}"))
         .bind(&member_id)
         .bind(json!({ "attributes": ["contact"] }))
         .execute(&mut *tx)
         .await
         .map_err(PersonalReadError::Audit)?;
-        tx.commit().await.map_err(PersonalReadError::Audit)?;
         Ok(Some(member))
+    }
+
+    /// Signs `zitadel_sub` up as a member with their own contact, and answers the new member, audited
+    /// as `member.create` in the same transaction; `None` when the sign-in already has a member.
+    ///
+    /// # Errors
+    /// The store cannot be written, or the audit event cannot be written (then nothing is kept).
+    pub async fn sign_up(
+        &self,
+        pool: &PgPool,
+        zitadel_sub: &str,
+        new: &NewMember,
+    ) -> Result<Option<Value>, PersonalReadError> {
+        let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
+        let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let added = sqlx::query(
+            "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2) ON CONFLICT (zitadel_sub) DO NOTHING",
+        )
+        .bind(member_id)
+        .bind(zitadel_sub)
+        .execute(&mut *tx)
+        .await
+        .map_err(PersonalReadError::Store)?;
+        if added.rows_affected() == 0 {
+            return Ok(None);
+        }
+        let given = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+        };
+        sqlx::query(
+            "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone) \
+             VALUES ($1, 1, $2, $3, $4, $5)",
+        )
+        .bind(contact_id)
+        .bind(member_id)
+        .bind(given(&new.contact.name))
+        .bind(given(&new.contact.email))
+        .bind(given(&new.contact.phone))
+        .execute(&mut *tx)
+        .await
+        .map_err(PersonalReadError::Store)?;
+        sqlx::query(
+            "INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 1, $2, $3)",
+        )
+        .bind(member_id)
+        .bind(new.kind.as_str())
+        .bind(contact_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(PersonalReadError::Store)?;
+        let member = self
+            .audited_member(&mut tx, zitadel_sub, "member.create")
+            .await?;
+        tx.commit().await.map_err(PersonalReadError::Audit)?;
+        Ok(member)
+    }
+
+    /// Joins the member `zitadel_sub` to the office the roster finds them in by `query`, making the
+    /// office on its first member, and answers the membership as it now stands. A member who already
+    /// holds that place in that office adds no version.
+    ///
+    /// # Errors
+    /// The store cannot be read or written.
+    pub async fn claim(
+        &self,
+        pool: &PgPool,
+        broker: &VerifyRealEstateBroker,
+        zitadel_sub: &str,
+        query: &BrokerVerifyQuery,
+    ) -> anyhow::Result<Claim> {
+        let Some(member_id) = sqlx::query_scalar::<_, Uuid>(
+            "SELECT m.member_id FROM member.member m JOIN member.member_current v ON v.member_id = m.member_id \
+             WHERE m.zitadel_sub = $1 AND v.left_at IS NULL",
+        )
+        .bind(zitadel_sub)
+        .fetch_optional(pool)
+        .await?
+        else {
+            return Ok(Claim::NotAMember);
+        };
+        let Ok(verification) = broker.execute(query).await else {
+            return Ok(Claim::RosterUnavailable);
+        };
+        let Some(found) = verification.found else {
+            let checked = verification
+                .checked
+                .iter()
+                .map(|source| source.as_str())
+                .collect();
+            return Ok(Claim::NoMatch(checked));
+        };
+        let Some(sigungu_code) = found.sigungu_code.as_deref() else {
+            return Ok(Claim::OfficeNotInRoster);
+        };
+        let verified_by = if found.roster_member_id.is_some() {
+            "registry"
+        } else {
+            "vworld_live"
+        };
+        let role = role(&found);
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, $2, $3) \
+             ON CONFLICT (sigungu_code, registration_no) DO NOTHING",
+        )
+        .bind(Uuid::now_v7())
+        .bind(sigungu_code)
+        .bind(&found.registration_no)
+        .execute(&mut *tx)
+        .await?;
+        let brokerage_id: Uuid = sqlx::query_scalar(
+            "SELECT brokerage_id FROM member.brokerage WHERE sigungu_code = $1 AND registration_no = $2",
+        )
+        .bind(sigungu_code)
+        .bind(&found.registration_no)
+        .fetch_one(&mut *tx)
+        .await?;
+        let current: Option<(i32, String, bool)> = sqlx::query_as(
+            "SELECT version, role, active FROM member.brokerage_membership_current \
+             WHERE brokerage_id = $1 AND member_id = $2",
+        )
+        .bind(brokerage_id)
+        .bind(member_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if !current
+            .as_ref()
+            .is_some_and(|(_, held, active)| *active && held == role)
+        {
+            sqlx::query(
+                "INSERT INTO member.brokerage_membership_version \
+                 (brokerage_id, member_id, version, role, active, verified_by, verified_roster_member_id) \
+                 VALUES ($1, $2, $3, $4, true, $5, $6)",
+            )
+            .bind(brokerage_id)
+            .bind(member_id)
+            .bind(current.map_or(1, |(version, _, _)| version + 1))
+            .bind(role)
+            .bind(verified_by)
+            .bind(found.roster_member_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        let membership: Value = sqlx::query_scalar(&self.membership)
+            .bind(brokerage_id)
+            .bind(member_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Claim::Joined(membership))
     }
 
     /// The office `brokerage_id` with its roster row's name and standing, or `None`.
@@ -186,10 +358,109 @@ impl Queries {
     }
 }
 
+/// A member's role in an office, from the roster row that found them: an office's 대표 represents it,
+/// a 중개보조원 assists, and every other registered person (공인중개사, 중개인) is a broker.
+fn role(found: &BrokerMatch) -> &'static str {
+    if found.position_name.as_deref() == Some("대표") {
+        "representative"
+    } else if found.member_kind_name.as_deref() == Some("중개보조원") {
+        "assistant"
+    } else {
+        "broker"
+    }
+}
+
+/// The body of a sign-up (`NewMember` of the contract).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewMember {
+    /// A person or a company.
+    pub kind: MemberKind,
+    /// The member's own contact.
+    pub contact: NewContact,
+}
+
+/// A member's kind.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemberKind {
+    /// A person.
+    Person,
+    /// A company.
+    Company,
+}
+
+impl MemberKind {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Company => "company",
+        }
+    }
+}
+
+/// A new contact's values (`NewContact` of the contract). No `Debug`: the values are personal.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewContact {
+    /// The name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The e-mail to reach them at.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// The phone to reach them at.
+    #[serde(default)]
+    pub phone: Option<String>,
+}
+
+/// The body of an office claim (`BrokerageClaim` of the contract): checked, never kept.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrokerageClaim {
+    /// The name on the roster.
+    pub name: String,
+    /// The 자격증번호, or none.
+    #[serde(default)]
+    pub license_no: Option<String>,
+    /// The office's 등록번호, or none.
+    #[serde(default)]
+    pub registration_no: Option<String>,
+}
+
+/// What an office claim came to.
+#[derive(Debug)]
+pub enum Claim {
+    /// The member holds the place: the membership as it now stands.
+    Joined(Value),
+    /// The sign-in has no member, or they left.
+    NotAMember,
+    /// The roster could not answer.
+    RosterUnavailable,
+    /// No one by that name and number: the sources that answered.
+    NoMatch(Vec<&'static str>),
+    /// Found only by the live register, which does not give the office's 시군구.
+    OfficeNotInRoster,
+}
+
+impl Claim {
+    /// The outcome's name, what a log may say of a claim.
+    #[must_use]
+    pub const fn outcome(&self) -> &'static str {
+        match self {
+            Self::Joined(_) => "joined",
+            Self::NotAMember => "not_a_member",
+            Self::RosterUnavailable => "roster_unavailable",
+            Self::NoMatch(_) => "no_match",
+            Self::OfficeNotInRoster => "office_not_in_roster",
+        }
+    }
+}
+
 /// Why a read of a person's values gave no answer.
 #[derive(Debug)]
 pub enum PersonalReadError {
-    /// The store could not be read.
+    /// The store could not be read or written.
     Store(sqlx::Error),
     /// The read's audit event could not be written, so nothing is answered (root ADR-0664 §5).
     Audit(sqlx::Error),
@@ -198,7 +469,7 @@ pub enum PersonalReadError {
 impl std::fmt::Display for PersonalReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Store(error) => write!(f, "the member store could not be read: {error}"),
+            Self::Store(error) => write!(f, "the member store failed: {error}"),
             Self::Audit(error) => write!(f, "the read's audit event could not be written: {error}"),
         }
     }
@@ -215,13 +486,16 @@ pub struct AppState {
     pub queries: Arc<Queries>,
     /// Verifies a member's sign-in token.
     pub verifier: Arc<IdentityTokenVerifier>,
+    /// Finds a person on the broker roster.
+    pub broker: VerifyRealEstateBroker,
 }
 
 /// The routes.
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/v1/members/me", get(me))
+        .route("/v1/members/me", get(me).post(sign_up))
+        .route("/v1/members/me/brokerages", post(claim))
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
             "/v1/brokerages/{brokerage_id}/members/{member_id}",
@@ -251,31 +525,113 @@ fn found(read: anyhow::Result<Option<Value>>, what: &str) -> Response {
     }
 }
 
-/// `GET /v1/members/me`: the member the sign-in token names (root ADR-0664 §8).
-async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(token) = bearer(&headers) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    let subject = match state.verifier.verify_subject(token).await {
-        Ok(subject) => subject,
-        Err(IdentityTokenVerificationError::Unauthorized) => {
-            return StatusCode::UNAUTHORIZED.into_response()
-        }
-        Err(IdentityTokenVerificationError::Infrastructure) => {
-            tracing::error!("the identity provider's keys could not be read");
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-    };
-    match state.queries.member(&state.pool, &subject).await {
-        Ok(Some(member)) => Json(member).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+/// The subject of the request's sign-in token, or the answer that refuses it.
+async fn subject(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
+    let token = bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    state
+        .verifier
+        .verify_subject(token)
+        .await
+        .map_err(|error| match error {
+            IdentityTokenVerificationError::Unauthorized => StatusCode::UNAUTHORIZED,
+            IdentityTokenVerificationError::Infrastructure => {
+                tracing::error!("the identity provider's keys could not be read");
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+        })
+}
+
+/// An answer that holds the member, as `status`; `none` when there is none.
+fn personal(
+    answer: Result<Option<Value>, PersonalReadError>,
+    status: StatusCode,
+    none: StatusCode,
+) -> Response {
+    match answer {
+        Ok(Some(member)) => (status, Json(member)).into_response(),
+        Ok(None) => none.into_response(),
         Err(PersonalReadError::Store(error)) => {
-            tracing::error!(error = %error, "a member read failed");
+            tracing::error!(error = %error, "the member store failed");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
         Err(PersonalReadError::Audit(error)) => {
-            tracing::error!(error = %error, "a member read's audit event could not be written");
+            tracing::error!(error = %error, "a member answer's audit event could not be written");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
+/// `GET /v1/members/me`: the member the sign-in token names (root ADR-0664 §8).
+async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    match subject(&state, &headers).await {
+        Ok(subject) => personal(
+            state.queries.member(&state.pool, &subject).await,
+            StatusCode::OK,
+            StatusCode::NOT_FOUND,
+        ),
+        Err(refused) => refused.into_response(),
+    }
+}
+
+/// `POST /v1/members/me`: signs the sign-in token's person up; `409` when they already are a member.
+async fn sign_up(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(new): Json<NewMember>,
+) -> Response {
+    match subject(&state, &headers).await {
+        Ok(subject) => personal(
+            state.queries.sign_up(&state.pool, &subject, &new).await,
+            StatusCode::CREATED,
+            StatusCode::CONFLICT,
+        ),
+        Err(refused) => refused.into_response(),
+    }
+}
+
+/// `POST /v1/members/me/brokerages`: joins the member to the office the roster finds them in.
+async fn claim(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<BrokerageClaim>,
+) -> Response {
+    let subject = match subject(&state, &headers).await {
+        Ok(subject) => subject,
+        Err(refused) => return refused.into_response(),
+    };
+    let query = match BrokerVerifyQuery::parse(
+        &body.name,
+        body.license_no.as_deref(),
+        body.registration_no.as_deref(),
+    ) {
+        Ok(query) => query,
+        Err(error) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "error": error.to_string() })),
+            )
+                .into_response()
+        }
+    };
+    let claimed = state
+        .queries
+        .claim(&state.pool, &state.broker, &subject, &query)
+        .await;
+    let outcome = claimed.as_ref().map_or("failed", Claim::outcome);
+    tracing::info!(outcome, "an office claim");
+    match claimed {
+        Ok(Claim::Joined(membership)) => Json(membership).into_response(),
+        Ok(Claim::NotAMember) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Claim::RosterUnavailable) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Ok(Claim::NoMatch(checked)) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "result": "no_match", "checked": checked })),
+        )
+            .into_response(),
+        Ok(Claim::OfficeNotInRoster) => StatusCode::CONFLICT.into_response(),
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "an office claim failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
 }
@@ -320,6 +676,12 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } }
         })
     };
+    let body = |schema: &str| {
+        json!({
+            "required": true,
+            "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } }
+        })
+    };
     let mut document = json!({
         "openapi": "3.1.0",
         "info": { "title": "Perfectory member API", "version": "1" },
@@ -334,6 +696,34 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
                         "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
                         "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 읽기 감사를 쓰지 못했다(감사 없이는 개인정보를 내보내지 않는다)." }
+                    }
+                },
+                "post": {
+                    "operationId": "signUp",
+                    "summary": "가입: 로그인 토큰의 사람을 회원으로 만든다.",
+                    "security": [{ "memberToken": [] }],
+                    "requestBody": body("NewMember"),
+                    "responses": {
+                        "201": answer("새 회원.", "Member"),
+                        "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
+                        "409": { "description": "이 로그인의 회원이 이미 있다." },
+                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다)." }
+                    }
+                }
+            },
+            "/v1/members/me/brokerages": {
+                "post": {
+                    "operationId": "claimBrokerage",
+                    "summary": "사무소 들기: 중개사 명부에서 본인을 찾아 그 사무소의 소속이 된다. 이미 그 소속이면 그대로 답한다.",
+                    "security": [{ "memberToken": [] }],
+                    "requestBody": body("BrokerageClaim"),
+                    "responses": {
+                        "200": answer("지금의 소속.", "BrokerageMembership"),
+                        "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
+                        "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
+                        "409": { "description": "실시간 등록부에서만 찾았다. 명부에 사무소가 오른 뒤(하루 이틀) 다시 든다." },
+                        "422": { "description": "질문이 틀렸거나(이름, 자격증번호·등록번호 중 하나), 명부에서 찾지 못했다." },
+                        "503": { "description": "로그인 토큰의 서명 키나 명부를 읽지 못했다." }
                     }
                 }
             },
@@ -425,6 +815,10 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .parse()
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
+    // shortcut: the roster alone; the live register gives no 시군구 to make an office from, so a person the
+    // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
+    let broker =
+        VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
     // shortcut: no graceful shutdown (a stop drops reads in flight), until the service is deployed.
@@ -434,6 +828,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             pool,
             queries,
             verifier: Arc::new(verifier),
+            broker,
         }),
     )
     .await?;
@@ -450,6 +845,24 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(AUTHORIZATION, HeaderValue::from_static(value));
         headers
+    }
+
+    #[test]
+    fn a_roster_row_names_the_members_role() {
+        let found = |kind: &str, position: &str| catalog_domain::real_estate_broker::BrokerMatch {
+            member_kind_name: Some(kind.to_owned()),
+            position_name: Some(position.to_owned()),
+            registration_no: "99999-2099-00001".to_owned(),
+            office_name: None,
+            office_status_name: None,
+            data_reference_date: None,
+            sigungu_code: Some("99999".to_owned()),
+            roster_member_id: Some(1),
+        };
+        assert_eq!(super::role(&found("공인중개사", "대표")), "representative");
+        assert_eq!(super::role(&found("공인중개사", "일반")), "broker");
+        assert_eq!(super::role(&found("중개인", "일반")), "broker");
+        assert_eq!(super::role(&found("중개보조원", "일반")), "assistant");
     }
 
     #[test]

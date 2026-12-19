@@ -1,5 +1,6 @@
 //! The member contract (root ADR-0664 §2): every property says whether it is personal, only a
-//! `Contact` holds personal values, and a contact's properties are the columns it is read from.
+//! `Contact` and the request bodies hold personal values, and a contact's properties are the columns
+//! it is read from.
 
 use std::error::Error;
 
@@ -24,9 +25,10 @@ fn every_property_is_marked_and_only_a_contact_holds_a_person() -> Result<(), Bo
                 MARKS.contains(&mark),
                 "{resource}.{name} has no x-member.pii of {MARKS:?}"
             );
+            let request = definition["x-member"]["request"] == true;
             assert!(
-                mark == "none" || resource == "Contact",
-                "{resource}.{name} is personal ({mark}) outside Contact"
+                mark == "none" || resource == "Contact" || request,
+                "{resource}.{name} is personal ({mark}) outside Contact and the request bodies"
             );
         }
     }
@@ -47,6 +49,22 @@ fn a_contacts_properties_are_its_columns() -> Result<(), Box<dyn Error>> {
     let mut properties = properties;
     properties.sort_unstable();
     assert_eq!(properties, columns);
+    Ok(())
+}
+
+#[test]
+fn a_new_contact_writes_a_contacts_properties_with_their_marks() -> Result<(), Box<dyn Error>> {
+    let schema = schema()?;
+    let contact = &schema["$defs"]["Contact"]["properties"];
+    let new = schema["$defs"]["NewContact"]["properties"]
+        .as_object()
+        .ok_or("the contract has no NewContact")?;
+    for (name, property) in new {
+        assert_eq!(
+            property["x-member"]["pii"], contact[name]["x-member"]["pii"],
+            "NewContact.{name} is not Contact.{name}"
+        );
+    }
     Ok(())
 }
 

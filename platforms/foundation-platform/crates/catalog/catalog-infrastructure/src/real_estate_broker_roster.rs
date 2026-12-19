@@ -15,7 +15,7 @@ macro_rules! find_sql {
     ($column:literal) => {
         concat!(
             "SELECT m.member_kind_name, m.position_name, m.registration_no, o.office_name,
-           o.status_name, m.data_reference_date
+           o.status_name, m.data_reference_date, m.sigungu_code, m.id
     FROM catalog.real_estate_broker_member m
     LEFT JOIN catalog.real_estate_broker_office o
       ON o.sigungu_code = m.sigungu_code AND o.registration_no = m.registration_no
@@ -38,6 +38,8 @@ type FoundRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    String,
+    i64,
 );
 
 /// Reads the current roster rows.
@@ -77,6 +79,8 @@ impl BrokerRegister for PgRealEstateBrokerRoster {
                 office_name,
                 office_status_name,
                 data_reference_date,
+                sigungu_code,
+                roster_member_id,
             )| BrokerMatch {
                 member_kind_name,
                 position_name,
@@ -84,6 +88,8 @@ impl BrokerRegister for PgRealEstateBrokerRoster {
                 office_name,
                 office_status_name,
                 data_reference_date,
+                sigungu_code: Some(sigungu_code),
+                roster_member_id: Some(roster_member_id),
             },
         ))
     }

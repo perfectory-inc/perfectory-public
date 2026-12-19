@@ -1,9 +1,17 @@
 //! The member reads on the migrated schema with synthetic people and a synthetic roster office
 //! (root ADR-0664 §3): a member reads their own card and offices, a left member reads as none, an
-//! office reads its name from the roster's current row, and a membership answers while it holds.
+//! office reads its name from the roster's current row, and a membership answers while it holds; a
+//! sign-in signs up once, and a member joins the office the roster finds them in, once.
 
+use std::sync::Arc;
+
+use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
+use catalog_domain::real_estate_broker::BrokerVerifyQuery;
+use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
-use foundation_member_api::{schema, PersonalReadError, Queries};
+use foundation_member_api::{
+    schema, Claim, MemberKind, NewContact, NewMember, PersonalReadError, Queries,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -11,7 +19,7 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 const ROSTER_KEY: (&str, &str) = ("99999", "99999-2099-00001");
 
-async fn roster_office(pool: &PgPool) -> TestResult {
+async fn roster_office(pool: &PgPool) -> TestResult<i64> {
     let load: i64 = sqlx::query_scalar(
         "INSERT INTO catalog.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id,
              office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
@@ -29,8 +37,27 @@ async fn roster_office(pool: &PgPool) -> TestResult {
     .bind(load)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(load)
 }
+
+/// The office's 대표 on the roster, licence `LICENSE`: the roster row's id.
+async fn roster_representative(pool: &PgPool, load: i64) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO catalog.real_estate_broker_member (sigungu_code, registration_no, registration_key,
+             member_name, name_key, member_kind_name, license_no, license_key, position_name, loaded_by_load_id)
+         VALUES ($1, $2, replace($2, '-', ''), $3, $3, '공인중개사', $4, $4, '대표', $5) RETURNING id",
+    )
+    .bind(ROSTER_KEY.0)
+    .bind(ROSTER_KEY.1)
+    .bind(ROSTER_NAME)
+    .bind(LICENSE)
+    .bind(load)
+    .fetch_one(pool)
+    .await?)
+}
+
+const ROSTER_NAME: &str = "합성 중개사";
+const LICENSE: &str = "209999999";
 
 async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
@@ -179,6 +206,80 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
             .membership(&pool, unlisted, member_id)
             .await?
             .is_none());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_signs_up_once_and_joins_the_office_the_roster_finds_them_in() -> TestResult {
+    run_in_disposable_database("member_sign_up", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let load = roster_office(&pool).await?;
+        let roster_row = roster_representative(&pool, load).await?;
+        sqlx::query(
+            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let new = NewMember {
+            kind: MemberKind::Person,
+            contact: NewContact {
+                name: Some("합성 회원".to_owned()),
+                email: Some("member@example.com".to_owned()),
+                phone: Some(" 010-0000-0000 ".to_owned()),
+            },
+        };
+
+        let me = queries
+            .sign_up(&pool, "synthetic-sub-1", &new)
+            .await?
+            .ok_or("no member")?;
+        assert_eq!(me["kind"], "person");
+        assert_eq!(me["contact"]["phone"], "010-0000-0000");
+        assert_eq!(me["brokerages"], serde_json::json!([]));
+        assert!(queries.sign_up(&pool, "synthetic-sub-1", &new).await?.is_none());
+        let created: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.create'",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(created, 1);
+
+        let broker =
+            VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
+        let ask = |license: &str| BrokerVerifyQuery::parse(ROSTER_NAME, Some(license), None);
+        assert!(matches!(
+            queries.claim(&pool, &broker, "synthetic-sub-1", &ask("200000000")?).await?,
+            Claim::NoMatch(checked) if checked == vec!["registry"]
+        ));
+        assert!(matches!(
+            queries.claim(&pool, &broker, "no-such-sub", &ask(LICENSE)?).await?,
+            Claim::NotAMember
+        ));
+        for _ in 0..2 {
+            let Claim::Joined(membership) =
+                queries.claim(&pool, &broker, "synthetic-sub-1", &ask(LICENSE)?).await?
+            else {
+                return Err("the roster's representative did not join".into());
+            };
+            assert_eq!(membership["member_id"], me["member_id"]);
+            assert_eq!(membership["role"], "representative");
+        }
+        // The second claim added nothing; the one version names the roster row that proved it.
+        let versions: Vec<(i32, Option<String>, Option<i64>)> = sqlx::query_as(
+            "SELECT version, verified_by, verified_roster_member_id FROM member.brokerage_membership_version",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(versions, vec![(1, Some("registry".to_owned()), Some(roster_row))]);
+        let office: uuid::Uuid =
+            sqlx::query_scalar("SELECT brokerage_id FROM member.brokerage").fetch_one(&pool).await?;
+        let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
+        assert_eq!(read["office_name"], "합성 중개사무소");
+        assert_eq!(read["members"][0]["role"], "representative");
         Ok(())
     })
     .await

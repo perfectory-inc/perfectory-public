@@ -109,6 +109,8 @@ mod tests {
             office_name: None,
             office_status_name: None,
             data_reference_date: None,
+            sigungu_code: None,
+            roster_member_id: None,
         }
     }
 

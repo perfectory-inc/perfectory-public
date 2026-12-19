@@ -46,6 +46,11 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
             if on_member(statement):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
+    def test_on_it_the_member_role_adds_and_never_rewrites(self):
+        for name, statement in statements():
+            if on_member(statement):
+                self.assertRegex(statement, r"^GRANT (USAGE|SELECT|INSERT) ON ", f"{name}: {statement}")
+
     def test_the_member_role_is_granted_on_it(self):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}
                             for _name, statement in statements()))

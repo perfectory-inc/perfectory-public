@@ -239,6 +239,8 @@ fn matching(
         office_name: text(row, "bsnmCmpnm"),
         office_status_name: None,
         data_reference_date: text(row, "lastUpdtDt"),
+        sigungu_code: None,
+        roster_member_id: None,
     })
 }
 

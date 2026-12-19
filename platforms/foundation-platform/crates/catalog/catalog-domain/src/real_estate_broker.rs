@@ -104,6 +104,11 @@ pub struct BrokerMatch {
     pub office_status_name: Option<String>,
     /// The provider's 데이터기준일자 of the row that matched.
     pub data_reference_date: Option<String>,
+    /// The office's 시군구 코드, the other half of its roster key; the live register does not give it.
+    pub sigungu_code: Option<String>,
+    /// The roster row that matched, when the roster answered: the roster is append-only, so the id
+    /// names that row for good (what a member's place in an office was checked against).
+    pub roster_member_id: Option<i64>,
 }
 
 /// Where a check looked.
