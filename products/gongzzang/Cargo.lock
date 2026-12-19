@@ -767,19 +767,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
-name = "business-verification-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "byteorder"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1506,7 +1493,6 @@ dependencies = [
  "async-trait",
  "audit-log-domain",
  "bigdecimal",
- "business-verification-domain",
  "chrono",
  "featured-content-domain",
  "gongzzang-outbox",
@@ -1516,7 +1502,6 @@ dependencies = [
  "listing-report-domain",
  "listing-review-domain",
  "outbox-event-domain",
- "search-history-domain",
  "serde_json",
  "shared-kernel",
  "sqlx",
@@ -3355,19 +3340,6 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
-
-[[package]]
-name = "search-history-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
 
 [[package]]
 name = "security-framework"

@@ -33,13 +33,6 @@ impl IdPrefix for ListingPhotoMarker {
     const PREFIX: &'static str = "lph";
 }
 
-/// `SearchHistory` aggregate ID marker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SearchHistoryMarker;
-impl IdPrefix for SearchHistoryMarker {
-    const PREFIX: &'static str = "srh";
-}
-
 /// `AnalysisReport` aggregate ID marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AnalysisReportMarker;
@@ -76,18 +69,6 @@ impl IdPrefix for OutboxEventMarker {
 pub struct AdminActionMarker;
 impl IdPrefix for AdminActionMarker {
     const PREFIX: &'static str = "ada";
-}
-
-/// `BusinessVerification` aggregate ID marker.
-///
-/// The persisted identifier keeps the compact `bvq_...` prefix defined by the
-/// shared three-character ID wire format. Public Rust names remain explicit.
-/// 사업자 인증 큐 — 4-status workflow (`pending`/`approved`/`rejected`/
-/// `needs_more_info`) + version OCC + 24h SLA.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BusinessVerificationMarker;
-impl IdPrefix for BusinessVerificationMarker {
-    const PREFIX: &'static str = "bvq";
 }
 
 /// `ListingReview` aggregate ID marker.
@@ -272,13 +253,6 @@ mod tests {
     }
 
     #[test]
-    fn new_search_history_id_has_srh_prefix() {
-        let id: Id<SearchHistoryMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("srh_"));
-    }
-
-    #[test]
     fn new_analysis_report_id_has_rpt_prefix() {
         let id: Id<AnalysisReportMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
@@ -304,13 +278,6 @@ mod tests {
         let id: Id<AdminActionMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
         assert!(id.as_str().starts_with("ada_"));
-    }
-
-    #[test]
-    fn new_business_verification_id_has_compact_prefix() {
-        let id: Id<BusinessVerificationMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("bvq_"));
     }
 
     #[test]
