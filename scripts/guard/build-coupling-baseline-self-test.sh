@@ -221,4 +221,31 @@ image_feature="$test_root/image-feature"
 make_image_fixture "$image_feature" yes "" ', features = ["fixtures"]'
 expect_rejected "a feature a normal dependency switches on compiles a read the image lacks" "$image_feature" 0 5
 
+# A context above the workspace (the Gongzzang API's: the repository root, so a platform contract is in it): the run
+# names the workspace by --manifest-path, files keep their repository paths, and an inline module's file child
+# (`mod http { pub mod x; }`, src/http/x.rs) is walked.
+make_rooted_fixture() {
+  local dir="$1" copy_contracts="$2"
+  make_image_fixture "$dir" yes "" ""
+  mkdir -p "$dir/ws/app/src/http"
+  printf 'mod http {\n    pub mod x;\n}\nfn main() {}\n' >"$dir/ws/app/src/main.rs"
+  printf 'pub const X: &str = include_str!("../../../contracts/c.json");\n' >"$dir/ws/app/src/http/x.rs"
+  {
+    printf 'FROM rust:1 AS build\nWORKDIR /r\nCOPY ws/Cargo.toml ws/\nCOPY ws/app ws/app\nCOPY ws/lib ws/lib\n'
+    [ "$copy_contracts" = yes ] && printf 'COPY ws/contracts ws/contracts\n'
+    printf 'RUN cargo build --locked --release --manifest-path ws/Cargo.toml -p app\n'
+  } >"$dir/ws/Dockerfile.rooted"
+  printf 'services:\n  app:\n    build:\n      context: .\n      dockerfile: ws/Dockerfile.rooted\n' >"$dir/compose.yml"
+  fixture_git "$dir" add -A
+  fixture_git "$dir" -c commit.gpgsign=false commit -q -m rooted
+}
+
+rooted_holds="$test_root/rooted-holds"
+make_rooted_fixture "$rooted_holds" yes
+expect_accepted "a context above the workspace that holds what an inline module's child compiles in" "$rooted_holds" 0 6
+
+rooted_lacks="$test_root/rooted-lacks"
+make_rooted_fixture "$rooted_lacks" no
+expect_rejected "a context above the workspace whose image lacks what an inline module's child compiles in" "$rooted_lacks" 0 6
+
 echo "OK build-coupling-baseline-self-test"

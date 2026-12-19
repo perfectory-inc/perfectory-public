@@ -176,7 +176,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         _, dockerfile, context, _ = self.module.GONGZZANG_BUILDS["gongzzang-api"]
         api = self.module.dockerfile_inputs(dockerfile, context)
         self.assertIn("platforms/foundation-platform/config/land-categories.contract.json", api)
-        self.assertIn(".dockerignore", api)
+        self.assertIn(posixpath.normpath(f"{TREE}/{dockerfile}.dockerignore"), api)
         self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(f"{TREE}/{dockerfile}"))) for path in api))
         self.assertTrue(all(part not in ("..", ".") for path in api for part in path.split("/")), api)
 

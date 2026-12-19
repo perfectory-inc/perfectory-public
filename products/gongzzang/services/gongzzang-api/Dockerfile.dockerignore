@@ -1,0 +1,9 @@
+# The Gongzzang API image's context is the repository root (its Dockerfile): only its workspace and the platform
+# contract shared-kernel compiles in, never a build's target directory.
+*
+!products/gongzzang/Cargo.toml
+!products/gongzzang/Cargo.lock
+!products/gongzzang/crates/
+!products/gongzzang/services/
+!platforms/foundation-platform/config/land-categories.contract.json
+**/target

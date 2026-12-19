@@ -195,10 +195,12 @@ BUILD_DEFINITIONS = ("scripts/deploy/foundation-release-build.py", "scripts/depl
 def dockerfile_inputs(dockerfile: str, context: str) -> list[str]:
     """Repository paths and globs an image is built from: what its Dockerfile copies from the build context (never a
     stage's or another image's files, never a download, which the Dockerfile pins), the Dockerfile itself, the
-    context's .dockerignore and BUILD_DEFINITIONS."""
+    context's .dockerignore, the Dockerfile's own (`<Dockerfile>.dockerignore`, which BuildKit reads first) and
+    BUILD_DEFINITIONS."""
     tree = PLATFORM_TREE.relative_to(ROOT).as_posix()
     base = posixpath.normpath(f"{tree}/{context}")
-    inputs = [posixpath.normpath(f"{tree}/{dockerfile}"), posixpath.normpath(f"{base}/.dockerignore"), *BUILD_DEFINITIONS]
+    inputs = [posixpath.normpath(f"{tree}/{dockerfile}"), posixpath.normpath(f"{base}/.dockerignore"),
+              posixpath.normpath(f"{tree}/{dockerfile}.dockerignore"), *BUILD_DEFINITIONS]
     text = (PLATFORM_TREE / dockerfile).read_text(encoding="utf-8").replace("\\\n", " ")
     for line in text.splitlines():
         words = line.split()

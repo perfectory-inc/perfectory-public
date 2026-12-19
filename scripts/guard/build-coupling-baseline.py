@@ -12,8 +12,9 @@ compiled the crate from the checkout, where the file exists, so nothing failed b
 build-coupling-baseline.sh counts these reads; this is the same inventory, followed into the images.
 For every tracked Dockerfile that runs `cargo build` or `cargo chef cook`:
 
-- its build context is the one a tracked compose file builds it with (`build: context/dockerfile`), or the
-  one the release builds its own images with (scripts/deploy/foundation-release-admission.py RELEASE_IMAGES);
+- its build context is the one a tracked compose file builds it with (`build: context/dockerfile`), the
+  one the release builds its own images with (scripts/deploy/foundation-release-admission.py RELEASE_IMAGES), or
+  the one the AWS images build Gongzzang's with (scripts/deploy/aws-images-build.py GONGZZANG_BUILDS);
 - the crates compiled are the `-p` packages and every workspace path dependency they reach through
   normal and build dependencies, with Cargo's feature unification (a dev-dependency's feature,
   such as `test-fixtures`, is not on in a release build);
@@ -257,6 +258,8 @@ def compiled_sources(root: Path, crate: dict, features: set[str], tracked: set[s
         sources[path] = excluded
         file = PurePosixPath(path)
         own_dir = file.parent if is_root or file.name == "mod.rs" else file.parent / file.stem
+        # Compiled inline modules (`mod name { ... }`), whose file children live in a directory of their name.
+        inline: list[tuple[int, int, str]] = []
         for match in MOD.finditer(masked):
             if any(start <= match.start() < end for start, end in excluded):
                 continue
@@ -264,24 +267,27 @@ def compiled_sources(root: Path, crate: dict, features: set[str], tracked: set[s
             gated = [CFG.match(attr.strip()) for attr in re.findall(r"#\[[^\]]*\]", attributes)]
             compiled = all(cfg_true(gate.group(1), features) for gate in gated if gate)
             if match.group(3) == "{":
-                if not compiled:
-                    depth, end = 0, match.end(3) - 1
-                    for index in range(match.end(3) - 1, len(masked)):
-                        depth += {"{": 1, "}": -1}.get(masked[index], 0)
-                        if depth == 0:
-                            end = index + 1
-                            break
-                    excluded.append((match.start(), end if depth == 0 else len(masked)))
+                depth, end = 0, len(masked)
+                for index in range(match.end(3) - 1, len(masked)):
+                    depth += {"{": 1, "}": -1}.get(masked[index], 0)
+                    if depth == 0:
+                        end = index + 1
+                        break
+                if compiled:
+                    inline.append((match.start(), end, match.group(2)))
+                else:
+                    excluded.append((match.start(), end))
                 continue
             if not compiled:
                 continue
             explicit = PATH_ATTR.search(attributes)
             name = match.group(2)
+            parent = own_dir.joinpath(*[n for start, end, n in sorted(inline) if start < match.start() < end])
             candidates = ([norm(file.parent / explicit.group(1))] if explicit
-                          else [norm(own_dir / f"{name}.rs"), norm(own_dir / name / "mod.rs")])
+                          else [norm(parent / f"{name}.rs"), norm(parent / name / "mod.rs")])
             found = next((c for c in candidates if c in tracked), None)
             if found is None:
-                raise ValueError(f"{path}: `mod {name};` names none of {candidates} (an inline module's file child is not followed)")
+                raise ValueError(f"{path}: `mod {name};` names none of {candidates}")
             pending.append((found, False))
     return sources
 
@@ -363,7 +369,12 @@ def builds(dockerfile_text: str) -> list[dict]:
                 packages = [words[i + 1] for i, w in enumerate(words[:-1]) if w in ("-p", "--package")]
                 packages += [w.split("=", 1)[1] for w in words if w.startswith("--package=")]
                 features = {f for i, w in enumerate(words[:-1]) if w in ("-F", "--features") for f in re.split(r"[ ,]", words[i + 1]) if f}
+                # The workspace a run builds, relative to its working directory: `--manifest-path`'s, else that directory.
+                manifests = [words[i + 1] for i, w in enumerate(words[:-1]) if w == "--manifest-path"]
+                manifests += [w.split("=", 1)[1] for w in words if w.startswith("--manifest-path=")]
+                manifest = str(PurePosixPath(manifests[0]).parent) if manifests else "."
                 found.append({"packages": packages, "features": features, "default": "--no-default-features" not in words,
+                              "manifest": manifest,
                               "all": "--workspace" in words or "--all" in words,
                               "copies": list(stage["copies"]), "workdir": stage["workdir"]})
     return found
@@ -478,12 +489,28 @@ def release_contexts(root: Path, tracked: set[str]) -> dict[str, set[str]]:
     return found
 
 
+AWS_IMAGES = "scripts/deploy/aws-images-build.py"
+
+
+def aws_image_contexts(root: Path, tracked: set[str]) -> dict[str, set[str]]:
+    """Dockerfile -> context of the AWS images' Gongzzang builds (GONGZZANG_BUILDS, platform-relative), as repository
+    paths."""
+    if AWS_IMAGES not in tracked:
+        return {}
+    text = (root / AWS_IMAGES).read_text(encoding="utf-8")
+    block = re.search(r"^GONGZZANG_BUILDS = \{(.*?)^\}", text, re.M | re.S)
+    found: dict[str, set[str]] = {}
+    for dockerfile, context in re.findall(r'\(\s*"[^"]+",\s*"([^"]+)",\s*"([^"]+)",', block.group(1) if block else ""):
+        found.setdefault(norm(RELEASE_PLATFORM / dockerfile), set()).add(norm(RELEASE_PLATFORM / context))
+    return found
+
+
 def check(root: Path) -> list[str]:
     tracked_list = git_files(root)
     tracked = set(tracked_list)
     tracked_dirs = {str(parent) for path in tracked_list for parent in PurePosixPath(path).parents if str(parent) != "."}
     contexts = compose_contexts(root, tracked_list)
-    for dockerfile, found in release_contexts(root, tracked).items():
+    for dockerfile, found in [*release_contexts(root, tracked).items(), *aws_image_contexts(root, tracked).items()]:
         contexts.setdefault(dockerfile, set()).update(found)
     walked: dict[tuple[str, frozenset[str]], dict] = {}
     errors = []
@@ -497,13 +524,14 @@ def check(root: Path) -> list[str]:
         for context in sorted(contexts[dockerfile]):
             ignore_file = f"{dockerfile}.dockerignore" if f"{dockerfile}.dockerignore" in tracked else f"{context}/.dockerignore".lstrip("/")
             patterns = ignore_patterns((root / ignore_file).read_text(encoding="utf-8")) if ignore_file in tracked else []
-            try:
-                workspace = Workspace(root, context, tracked)
-            except (OSError, ValueError, KeyError) as error:
-                errors.append(f"{dockerfile} (context {context}): {error}")
-                continue
             seen: set[tuple[str, int]] = set()
             for run in runs:
+                directory = norm(PurePosixPath(context or ".") / run["manifest"]) or ""
+                try:
+                    workspace = Workspace(root, directory, tracked)
+                except (OSError, ValueError, KeyError) as error:
+                    errors.append(f"{dockerfile} (context {context}): {error}")
+                    continue
                 packages = list(workspace.crates) if run["all"] or not run["packages"] else run["packages"]
                 try:
                     compiled = workspace.compiled(packages, run["features"], run["default"])

@@ -11,13 +11,6 @@
 # that needs more from the root has to say so here, which is the point: a context is auditable.
 *
 !rust-toolchain.toml
-# The Gongzzang API image (products/gongzzang/services/gongzzang-api/Dockerfile): its workspace and the platform
-# contract shared-kernel compiles in.
-!products/gongzzang/Cargo.toml
-!products/gongzzang/Cargo.lock
-!products/gongzzang/crates/
-!products/gongzzang/services/
-!platforms/foundation-platform/config/land-categories.contract.json
 !tools/verify-image/Dockerfile
 # The checksum-pinned actionlint release (aqua.yaml, aqua-checksums.json) and the script that installs it.
 # The image warms aqua's root at build time so `workflow-policy` can run with no network; copying the
