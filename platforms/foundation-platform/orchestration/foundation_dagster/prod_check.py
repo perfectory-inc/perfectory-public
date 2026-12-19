@@ -71,8 +71,9 @@ artifact, where a worker reads them with gh.
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
   (replace, substr, concat), so none is taken.
 - metric-stats: one CloudWatch metric's statistics over a window (`namespace`, `metric`, `dimensions`: an object of
-  names to values, `stats`: 1-5 of Average, Sum, SampleCount, Minimum, Maximum and pNN, `minutes` 1-1440, `period` in
-  seconds, a whole number of minutes, the whole window by default), by this file's own GetMetricData query; the reader
+  names to values, `stats`: 1-5 of Average, Sum, SampleCount, Minimum, Maximum and pNN, `minutes` 1-44640 (a month, so a
+  daily metric reaches back to a month's start), `period` in seconds, a whole number of minutes, the whole window by
+  default, at most 1440 periods in the window), by this file's own GetMetricData query; the reader
   policy reads every metric, and a metric holds numbers, never a line.
 - asset-checks (SSOT 2, 2026-12-18): the newest evaluations of one check of one declared table's Dagster asset (`table`,
   `check`, `limit` 1-20), or of one collect lane's asset (`lane` in place of `table`: its done check's summary), each with its run, status, time, verdict and metadata (contract_key_unique's sample of
@@ -1038,10 +1039,12 @@ def metric_stats(args, context):
     if not (isinstance(stats, list) and 1 <= len(stats) <= 5
             and all(isinstance(stat, str) and (stat in METRIC_STATISTICS or METRIC_PERCENTILE.match(stat)) for stat in stats)):
         raise Refused(f"stats is 1 to 5 of {', '.join(METRIC_STATISTICS)} and pNN")
-    minutes = bounded(args, "minutes", 1, 1440, 60)
-    period = bounded(args, "period", 60, 86400, minutes * 60)
+    minutes = bounded(args, "minutes", 1, 31 * 1440, 60)
+    period = bounded(args, "period", 60, 86400, min(minutes * 60, 86400))
     if period % 60:
         raise Refused("period is a whole number of minutes, in seconds")
+    if minutes * 60 // period > 1440:
+        raise Refused("the window holds at most 1440 periods: a longer window takes a longer period")
     end = datetime.datetime.fromtimestamp(int(context.now()), datetime.timezone.utc)
     queries = [{"Id": f"m{at}", "Label": stat, "MetricStat": {
         "Metric": {"Namespace": namespace, "MetricName": metric,

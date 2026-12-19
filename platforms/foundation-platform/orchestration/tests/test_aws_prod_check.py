@@ -926,8 +926,13 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                          [{"Name": "ClusterName", "Value": "c"}, {"Name": "ServiceName", "Value": "t"}])
         self.assertEqual((first["EndTime"] - first["StartTime"]).total_seconds(), 5400)
         self.assertEqual(cloudwatch.asked[1]["NextToken"], "n")
+        # A month back by day (the budget's notices of a month), and never more than 1440 periods.
+        code, _ = run(["metric-stats", json.dumps({**args, "minutes": 31 * 1440, "period": 86400})],
+                      clients={"cloudwatch": CloudWatch([{"MetricDataResults": []}])})
+        self.assertEqual(code, 0)
         for bad in ({"namespace": "AWS/ECS"}, {**args, "stats": ["p95", "Median"]}, {**args, "period": 90},
-                    {**args, "dimensions": {"ServiceName": 'a"b'}}, {**args, "stats": []}):
+                    {**args, "dimensions": {"ServiceName": 'a"b'}}, {**args, "stats": []},
+                    {**args, "minutes": 31 * 1440 + 1}, {**args, "minutes": 1441, "period": 60}):
             code, lines = run(["metric-stats", json.dumps(bad)], clients={"cloudwatch": CloudWatch([])})
             self.assertEqual(code, prod_check.REFUSED, bad)
             self.assertEqual(cloudwatch.asked[2:], [])
