@@ -65,6 +65,16 @@ class TheContractsAgree(unittest.TestCase):
         self.assertIn("contract.retired_host_units.pattern", playbook)
         self.assertIn("contract.retired_host_units.keep", playbook)
 
+    def test_the_retired_host_s_paths_are_exact_and_never_the_owner_s_other_project(self) -> None:
+        paths = NODE["retired_host_paths"]["paths"]
+        self.assertEqual(len(paths), len(set(paths)))
+        for path in paths:
+            self.assertTrue(path.startswith("/") and not set("*?[") & set(path), path)
+            self.assertFalse(any(fnmatch.fnmatch(path, entry["path"]) or path.startswith(entry["path"].rstrip("*"))
+                                 for entry in NODE["foreign_data"]), path)
+        playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
+        self.assertIn('loop: "{{ contract.retired_host_paths.paths }}"', playbook)
+
     def test_every_agent_is_pinned_by_version_and_sha256(self) -> None:
         for name, agent in NODE["agents"].items():
             self.assertRegex(agent["sha256"], r"^[0-9a-f]{64}$", name)

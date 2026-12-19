@@ -168,6 +168,12 @@
       changed_when: true
       failed_when: false
 
+    - name: The retired data host's leftover paths are gone
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ contract.retired_host_paths.paths }}"
+
     - name: The installed NVIDIA driver
       ansible.builtin.command:
         argv: [dpkg-query, -W, "-f=${Version}", "{{ unit.driver.package }}"]
