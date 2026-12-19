@@ -19,7 +19,7 @@
 # with the base commit the event names.
 set -euo pipefail
 
-OSV_IMAGE="ghcr.io/google/osv-scanner-action:v2.7.1@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243"
+OSV_IMAGE="ghcr.io/google/osv-scanner-action:v2.8.0@sha256:eced84ac5c5c0556c38812adbeace2dce2d87ac0671b8732cd2b014465dd79f4"
 REPORT=target/supply-chain/osv-report.json
 LOCKFILES=('*Cargo.lock' '*pnpm-lock.yaml' '*requirements.txt')
 

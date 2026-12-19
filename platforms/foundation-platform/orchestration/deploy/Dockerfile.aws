@@ -16,7 +16,7 @@
 # lane's command resolves to, the files they include and the CODE_VERSION its shared modules declare
 # (aws/code_versions.py). It copies only what the versions read (test_code_versions holds every lane's parts under
 # these sources), so a change elsewhere does not rebuild this image; an included file it lacks fails the build.
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS code-versions
+FROM python:3.15.3-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS code-versions
 COPY Cargo.toml /platform/Cargo.toml
 COPY crates /platform/crates
 COPY services /platform/services
@@ -30,7 +30,7 @@ COPY config/land-categories.contract.json /platform/config/land-categories.contr
 COPY orchestration/foundation_dagster/__init__.py orchestration/foundation_dagster/job_code_version.py orchestration/foundation_dagster/code_versions.py /platform/orchestration/foundation_dagster/
 RUN PYTHONPATH=/platform/orchestration python3 -m foundation_dagster.code_versions --write /code-versions.json
 
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+FROM python:3.15.3-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
 
 # The code location's package (orchestration/foundation_dagster), for the code server, its runs and the processes
 # they start (a lane's credential process, a check).
