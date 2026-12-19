@@ -9,6 +9,7 @@ cd "$(dirname "$0")/../.."
 
 checker="$(pwd -P)/scripts/catalog/declared_definitions.py"
 definitions="platforms/foundation-platform/definitions"
+platform_definitions="platforms/foundation-platform/platform/definitions"
 inputs=(
   "scripts/catalog/declared_definitions.py"
   "scripts/catalog/definition.v1.schema.json"
@@ -63,6 +64,8 @@ fixture() {
     mkdir -p "$root/$(dirname "$path")"
     cp "$path" "$root/$path"
   done
+  mkdir -p "$root/$platform_definitions"
+  cp "$platform_definitions"/*.json "$root/$platform_definitions/"
   # The HUB family files hold definitions of their own (root ADR-0551), and every source contract's silver_refresh
   # block gives its Silver refresh lane's prefixes (SSOT 35).
   mkdir -p "$root/platforms/foundation-platform/infra/lakehouse/contracts"
@@ -90,7 +93,7 @@ elif edit == "twice":
     job = json.loads(with_jobs[0].read_text(encoding="utf-8"))["aws_jobs"][0]
     rewrite(with_jobs[1], lambda doc: doc["aws_jobs"].append(job))
 elif edit == "stale-order":
-    rewrite(definitions / "platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
+    rewrite(root / "platforms/foundation-platform/platform/definitions/platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
 elif edit == "foreign-check":
     with_assets = [p for p in groups if json.loads(p.read_text(encoding="utf-8")).get("assets")]
     node = json.loads(with_assets[0].read_text(encoding="utf-8"))["assets"][0]["id"]

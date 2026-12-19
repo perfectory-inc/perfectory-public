@@ -9,7 +9,7 @@
 # holds only once that key is gone: it can write under any prefix, so it is revoked before the new pairs are set, and
 # the prefix is checked empty in between (root ADR-0294 path B).
 #
-# A tooling bucket, outside root ADR-0626 rule 9's data names (definitions/platform.definition.json
+# A tooling bucket, outside root ADR-0626 rule 9's data names (platform/definitions/platform.definition.json
 # buckets_reason). It sits in this stack because this is the stack cloudflare-apply.yml applies to make R2
 # buckets; the lakehouse bucket's resources do not read anything here, nor this anything of theirs.
 
