@@ -8,7 +8,7 @@ import unittest
 
 SPARK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SPARK / "jobs"))
-from platform_contracts import current_row_latest, load_lakehouse_contract
+from platform_contracts import current_row_latest, load_lakehouse_contract  # noqa: E402
 
 TABLE = "silver.building_permit_annex_parking"
 SOURCE = SPARK.parents[2] / "datasets/silver/building-permit-annex-parking/hub-building-permit-annex-parking-source-objects.json"
