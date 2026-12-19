@@ -111,9 +111,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description A parcel a lot number names. */
+        /** @description A parcel a lot number or a road address names. */
         LotHit: {
-            /** @description The dong's name and the lot number, as a person writes it. */
+            /**
+             * @description The dong's name and the lot number, or the road's and the building number, as a person
+             *     writes it.
+             */
             label: string;
             /** @description Its place. */
             place_id: string;
@@ -227,11 +230,14 @@ export interface components {
             /** @description `complex`, `region` or `factory`. */
             kind: string;
         };
-        /** @description The answer: names grouped by kind, and the parcels a lot number names. */
+        /** @description The answer: names grouped by kind, and the parcels a lot number or a road address names. */
         SearchResponse: {
             /** @description One group per kind, in the contract's order, each nearest first when a centre was given. */
             groups: components["schemas"]["SearchGroup"][];
-            /** @description The parcels of the lot number the query ends with, in the dongs its words name. */
+            /**
+             * @description The parcels of the number the query ends with: as a lot number in the dongs its words name,
+             *     then as a building number on the roads they name.
+             */
             lots: components["schemas"]["LotHit"][];
             /** @description The query as read. */
             query: string;

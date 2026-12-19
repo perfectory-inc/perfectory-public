@@ -28,7 +28,13 @@
     "versions_table": "place_versions",
     "redirected_status": "redirected"
   },
-  "regions": {
+  "roads": {
+  "kind": "road",
+  "titles": "silver.building_register_title",
+  "table": "road_addresses"
+ },
+ "roads_reason": "Owner 2026-12-20: search takes a road address as it takes a lot number. A road is a name of kind road in the index, one per 시군구 and 도로명, and no group of its own (it is not in kinds): the service asks for it only with the words typed before a building number, as it asks for a dong before a lot number. Its building numbers are the copy's road_addresses: every building's road address the building register's current titles give (search_name_stage roads.sql, the address resolver's one reading of a register road address), with the served parcel it stands on, of the index's 시도.",
+ "regions": {
     "kind": "region",
     "codes": "silver.legal_dong_code_current",
     "current_status": "current",

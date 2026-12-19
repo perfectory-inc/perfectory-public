@@ -9739,7 +9739,7 @@
         "append_only",
         "(name_id, version_seq) unique",
         "of the current rows: name_id is kind:<source key>",
-        "of the current rows: kind is complex, region or factory",
+        "of the current rows: kind is complex, region, factory or road",
         "of the current rows: name is not empty"
       ],
       "load": {

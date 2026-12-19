@@ -3,7 +3,8 @@
 //! Every source is read at its pin by its contract's one rendering of its current rows: the
 //! industrial complexes (`gold.industrial_complex_profile`, its codes already the current ones) and
 //! their boundaries' centres, the 법정동 of the newest code list and the 읍면동 boundaries' centres, and
-//! the factories each parcel's Gold holds with its place id. The shared whole-table build diffs the
+//! the factories each parcel's Gold holds with its place id, and the road names of the building
+//! register's road addresses (`roads.sql`). The shared whole-table build diffs the
 //! result by `name_id` and appends the names that moved and a removal marker for a name that left
 //! (`build.sql`).
 
@@ -24,7 +25,7 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_SEARCH_NAME.table_name;
@@ -39,18 +40,31 @@ pub const DONG_NAMES: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The factories of each parcel, with its place id.
 pub const FACTORIES: &str = "gold.parcel_factory";
+/// The building register's titles: their road addresses.
+pub const TITLES: lakehouse_domain::TableName = crate::place_identity_stage::TITLE_TABLE;
 /// What a build reads, each at its pin.
-pub const INPUTS: [&str; 5] = [
+pub const INPUTS: [&str; 6] = [
     COMPLEXES,
     COMPLEX_SHAPES,
     REGION_SHAPES,
     DONG_NAMES.as_str(),
     FACTORIES,
+    TITLES.as_str(),
 ];
 const BUILD_SQL: &str = include_str!("search_name_stage/build.sql");
+/// Every building's road address on the register: `search_road_addresses(<titles table>)`.
+///
+/// Read once for the road names here and for their building numbers in the search service's copy.
+/// Runs after the address resolver's macros ([`ADDRESS_SQL`], `place_register_road`).
+pub const ROADS_SQL: &str = include_str!("search_name_stage/roads.sql");
+/// The macros [`ROADS_SQL`] reads, in the order they are made.
+pub const ADDRESS_SQL: [&str; 2] = [
+    crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
+    crate::place_identity_stage::ADDRESS_SQL,
+];
 
 /// Each input, the temporary table [`load`] leaves it in, and the columns read.
-const READS: [(&str, &str, &[&str]); 5] = [
+const READS: [(&str, &str, &[&str]); 6] = [
     (
         COMPLEXES,
         "search_complexes",
@@ -80,6 +94,11 @@ const READS: [(&str, &str, &[&str]); 5] = [
         FACTORIES,
         "search_factories",
         &["pnu", "factories_json", "place_id"],
+    ),
+    (
+        TITLES.as_str(),
+        "search_titles",
+        &["pnu", "road_address_raw"],
     ),
 ];
 
@@ -129,7 +148,7 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
 ///
 /// # Errors
 /// Returns an error when `DuckDB` refuses a statement, or a row breaks the table's gates: an empty
-/// name, a kind outside the three, two rows of one `name_id`.
+/// name, a kind outside the four, two rows of one `name_id`.
 pub fn build(
     connection: &Connection,
     source_snapshot_id: &str,
@@ -148,6 +167,12 @@ pub fn build(
         "{source_snapshot_id:?} is not a snapshot id"
     );
     connection
+        .execute_batch(&format!(
+            "{}\n{}\n{ROADS_SQL}",
+            ADDRESS_SQL[0], ADDRESS_SQL[1]
+        ))
+        .context("DuckDB failed to read the road addresses")?;
+    connection
         .execute_batch(
             &BUILD_SQL
                 .replace("@exists@", crate::legal_dong_code_snapshot_stage::EXISTS)
@@ -156,7 +181,7 @@ pub fn build(
         )
         .context("DuckDB failed to build the search names")?;
     let (rows, keys, empty, unknown): (i64, i64, i64, i64) = connection.query_row(
-        "SELECT count(*), count(DISTINCT name_id),            count(*) FILTER (WHERE coalesce(name, '') = ''),            count(*) FILTER (WHERE kind NOT IN ('complex', 'region', 'factory'))          FROM built",
+        "SELECT count(*), count(DISTINCT name_id),            count(*) FILTER (WHERE coalesce(name, '') = ''),            count(*) FILTER (WHERE kind NOT IN ('complex', 'region', 'factory', 'road'))          FROM built",
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
