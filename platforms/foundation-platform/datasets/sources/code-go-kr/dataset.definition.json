@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/code_go_kr_legal_dong_collect.rs",
-        "platforms/foundation-platform/infra/lakehouse/contracts/code-go-kr-legal-dong.contract.json"
+        "platforms/foundation-platform/datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json"
       ],
       "endpoint_catalog_group": "code_go_kr",
       "unmapped_status": "collected_only"
