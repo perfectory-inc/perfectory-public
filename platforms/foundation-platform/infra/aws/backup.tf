@@ -14,6 +14,10 @@
 
 locals {
   backup = local.contract.backup
+  # The catalog's database (infra/aws-lakekeeper database.tf) is backed up and drilled with the platform's: same plan,
+  # same vaults, same monthly restore test. Named, not looked up, so this stack plans before that one exists.
+  catalog_database = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).databases.instance
+  catalog_database_arn = "arn:aws:rds:${local.contract.region}:${local.contract.account.id}:db:${local.catalog_database.identifier}"
 }
 
 resource "aws_backup_vault" "platform" {
@@ -65,6 +69,21 @@ resource "aws_backup_selection" "platform" {
   resources    = [aws_db_instance.platform.arn]
 }
 
+resource "aws_backup_selection" "catalog" {
+  name         = "catalog-database"
+  plan_id      = aws_backup_plan.platform.id
+  iam_role_arn = aws_iam_role.backup.arn
+  resources    = [local.catalog_database_arn]
+}
+
+# A drill's restored copy holds a whole database: a group with no rule, so no task reaches it (neither the platform's
+# tasks, which the database's own group lets in, nor the catalog's), until it is deleted after the validation window.
+resource "aws_security_group" "restore_drill" {
+  name        = "${local.project}-restore-drill"
+  description = "A restore drill's copy of a database: no rule, reached by nothing"
+  vpc_id      = aws_vpc.platform.id
+}
+
 resource "aws_backup_restore_testing_plan" "platform" {
   name                         = local.backup.restore_test.plan
   schedule_expression          = local.backup.restore_test.schedule
@@ -84,11 +103,26 @@ resource "aws_backup_restore_testing_selection" "platform" {
   protected_resource_type   = "RDS"
   iam_role_arn              = aws_iam_role.backup.arn
   protected_resource_arns   = [aws_db_instance.platform.arn]
-  # The private network has no default VPC to fall back on, so the restore goes where the database is.
+  # The private network has no default VPC to fall back on, so the restore goes into the database's subnets.
   restore_metadata_overrides = {
     dbInstanceClass     = local.database.instance_class
     dbSubnetGroupName   = aws_db_subnet_group.platform.name
-    vpcSecurityGroupIds = jsonencode([aws_security_group.database.id])
+    vpcSecurityGroupIds = jsonencode([aws_security_group.restore_drill.id])
+  }
+  validation_window_hours = local.backup.restore_test.validation_window_hours
+}
+
+resource "aws_backup_restore_testing_selection" "catalog" {
+  name                      = "catalog_database"
+  restore_testing_plan_name = aws_backup_restore_testing_plan.platform.name
+  protected_resource_type   = "RDS"
+  iam_role_arn              = aws_iam_role.backup.arn
+  protected_resource_arns   = [local.catalog_database_arn]
+  # In the subnet group it lives in (the platform's).
+  restore_metadata_overrides = {
+    dbInstanceClass     = local.catalog_database.instance_class
+    dbSubnetGroupName   = aws_db_subnet_group.platform.name
+    vpcSecurityGroupIds = jsonencode([aws_security_group.restore_drill.id])
   }
   validation_window_hours = local.backup.restore_test.validation_window_hours
 }

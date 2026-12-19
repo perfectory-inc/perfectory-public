@@ -105,5 +105,30 @@ class BothDatabasesKeepTheirDailyBackupsAlike(unittest.TestCase):
         self.assertEqual(CONTRACT["backup"]["daily"]["retention_days"], 35)
 
 
+class EveryDatabaseIsBackedUpAndDrilledMonthly(unittest.TestCase):
+    def test_the_platform_s_and_the_catalog_s_instances_are_in_the_plan_and_the_restore_test(self) -> None:
+        # The catalog's database had automated backups alone and had never been restored (2026-12-19).
+        resources = aws_stack.stack()["resource"]
+        catalog = "${local.catalog_database_arn}"
+        backed_up = {arn for selection in resources["aws_backup_selection"].values() for arn in selection["resources"]}
+        drilled = {arn for selection in resources["aws_backup_restore_testing_selection"].values()
+                   for arn in selection["protected_resource_arns"]}
+        for found in (backed_up, drilled):
+            self.assertEqual(found, {"${aws_db_instance.platform.arn}", catalog})
+        named = aws_stack.stack()["locals"]["catalog_database_arn"]
+        self.assertTrue(named.endswith(":db:${local.catalog_database.identifier}"), named)
+        restore = resources["aws_backup_restore_testing_selection"]["catalog"]["restore_metadata_overrides"]
+        self.assertEqual(restore["dbInstanceClass"], "${local.catalog_database.instance_class}")
+        # Each copy lands in a group no rule names, so no task reaches a restored database.
+        for selection in resources["aws_backup_restore_testing_selection"].values():
+            self.assertEqual(selection["restore_metadata_overrides"]["vpcSecurityGroupIds"],
+                             "${jsonencode([aws_security_group.restore_drill.id])}")
+        rules = {address: value for address, value in aws_stack.blocks()
+                 if address.startswith(("aws_vpc_security_group_ingress_rule.", "aws_vpc_security_group_egress_rule."))}
+        self.assertFalse([address for address, value in rules.items() if "restore_drill" in json.dumps(value)])
+        self.assertNotIn("ingress", resources["aws_security_group"]["restore_drill"])
+        self.assertNotIn("egress", resources["aws_security_group"]["restore_drill"])
+
+
 if __name__ == "__main__":
     unittest.main()
