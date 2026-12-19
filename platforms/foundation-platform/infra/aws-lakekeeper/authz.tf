@@ -7,7 +7,7 @@
 locals {
   authz = local.env.authz
   # The version contract's pin, as compose files spell it; the task runs it by the index digest.
-  authz_image = replace("ghcr.io/openfga/openfga:v1.14.2@sha256:38857bdc425316ebe6dabd1cde52e05c48e6e8bff781713b7c36da8d5ed68205", "/:[^:/@]+@/", "@")
+  authz_image = replace("ghcr.io/openfga/openfga:v1.23.1@sha256:f13741663ffebe9ad606fe9f6ed8b38120f55555cf91cdc6e7f322f642517f54", "/:[^:/@]+@/", "@")
   authz_database_environment = [
     { name = "OPENFGA_DATASTORE_ENGINE", value = "postgres" },
     # Host and database only; the login and its password come apart (they overwrite the URI's).
