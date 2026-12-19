@@ -81,10 +81,10 @@ artifact, where a worker reads them with gh.
   `limit` 1-100 snapshots, `property`: only the snapshots whose summary has it), read as the check task's reader
   principal (contract checks.catalog_principal), which selects every declared table and writes none: the table's
   current snapshot and schema, then its snapshots newest first with their summaries. Nothing reads a row.
-- r2-list (W134d): the objects and bytes under one prefix of the serving area (`prefix`, under the area's prefix,
-  config/naming.contract.json; contract checks.r2_list), grouped by its first `depth` path segments past the prefix
+- r2-list (W134d): the objects and bytes under one prefix of one of its areas (`prefix`, under an area's prefix,
+  config/naming.contract.json; contract checks.r2_list areas: serving first, the default, then Bronze and the tables), grouped by its first `depth` path segments past the prefix
   (1-6, default 2), the `limit` largest groups (1-1000, default 200) and then their total. Its R2 credentials are the
-  credential vendor's, through its one read-only alias for the checks (object-read-only on the area's prefix, no
+  credential vendor's, through its one read-only alias for the checks (object-read-only on the areas' prefixes, no
   writer); they stay in the task, and a row holds key prefixes, counts and bytes alone.
 - load-test (root ADR-0649): one instance of a load test scenario of config/load-test.contract.json (`scenario`; the
   launcher adds `instance`, `instances`, `start_at` and `run`, its execution's name), run by k6 (the image's, pinned
@@ -146,9 +146,10 @@ QUERY_WAIT_SECONDS = 600
 DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
 LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
 LOAD_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "read-paths.js"
-# The area r2-list reads (contract checks.r2_list.area), as the naming contract spells its prefix.
-SERVING_PREFIX = json.loads((PLATFORM_ROOT / "config" / "naming.contract.json").read_text(encoding="utf-8"))["areas"][
-    json.loads(CONTRACT.read_text(encoding="utf-8"))["checks"]["r2_list"]["area"]]["prefix"]
+# The areas r2-list reads (contract checks.r2_list.areas, the first its default), as the naming contract spells them.
+R2_LIST_PREFIXES = tuple(
+    json.loads((PLATFORM_ROOT / "config" / "naming.contract.json").read_text(encoding="utf-8"))["areas"][area]["prefix"]
+    for area in json.loads(CONTRACT.read_text(encoding="utf-8"))["checks"]["r2_list"]["areas"])
 # The launcher's execution name, which names a load test's results prefix (checks.load.results).
 RUN_NAME = re.compile(r"^prod-check-[0-9]{1,20}$")
 # How far from now the launcher's start_at may be: its delay is minutes, and a clock this far off is not one to trust.
@@ -1089,10 +1090,9 @@ def r2_reader(context):
 
 
 def r2_list(args, context):
-    area = SERVING_PREFIX
-    prefix = args.get("prefix", area)
-    if not (isinstance(prefix, str) and LITERAL.fullmatch(prefix) and prefix.startswith(area) and ".." not in prefix):
-        raise Refused(f"prefix is a key prefix under {area}")
+    prefix = args.get("prefix", R2_LIST_PREFIXES[0])
+    if not (isinstance(prefix, str) and LITERAL.fullmatch(prefix) and prefix.startswith(R2_LIST_PREFIXES) and ".." not in prefix):
+        raise Refused(f"prefix is a key prefix under one of {', '.join(R2_LIST_PREFIXES)}")
     depth = bounded(args, "depth", 1, 6, 2)
     limit = bounded(args, "limit", 1, 1000, 200)
     bucket, s3 = r2_reader(context)

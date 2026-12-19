@@ -1004,23 +1004,28 @@ class R2ListCountsTheServingArea(unittest.TestCase):
         self.assertEqual(lines[1]["groups"], 2)
 
     def test_a_prefix_outside_the_area_is_refused_and_a_vendor_without_a_reader_fails(self):
-        for prefix in ("bronze/", "serving/../bronze/", 'serving/"'):
+        for prefix in ("bronze/", "tables/"):
+            r2 = R2([])
+            code, _ = run(["r2-list", json.dumps({"prefix": prefix})], clients={"lambda": Lambda(VENDED)}, r2=r2)
+            self.assertEqual((code, r2.listed["Prefix"]), (0, prefix))
+        for prefix in ("control/", "serving/../control/", 'serving/"', "bronz"):
             code, lines = run(["r2-list", json.dumps({"prefix": prefix})], clients={"lambda": Lambda(VENDED)}, r2=R2([]))
             self.assertEqual(code, prod_check.REFUSED, prefix)
         code, lines = run(["r2-list", "{}"], clients={"lambda": Lambda({"inert": "r2-mint-token"})}, r2=R2([]))
         self.assertEqual(code, prod_check.FAILED)
         self.assertIn("r2-mint-token", lines[-1]["unfinished"])
 
-    def test_the_alias_reads_the_serving_area_alone_and_only_the_check_role_invokes_it(self):
+    def test_the_alias_reads_its_areas_alone_and_only_the_check_role_invokes_it(self):
         lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
-        self.assertIn("(local.check_r2_list) = { write_prefixes = [] read_prefixes = [local.check_r2_list_prefix] }", lanes)
+        self.assertIn("(local.check_r2_list) = { write_prefixes = [] read_prefixes = local.check_r2_list_prefixes }", lanes)
         self.assertIn("local.contract.checks.r2_list.vend_alias", aws_stack.references(aws_stack.body("local.check_r2_list")))
-        self.assertIn("local.contract.checks.r2_list.area", aws_stack.references(aws_stack.body("local.check_r2_list_prefix")))
-        self.assertEqual(prod_check.SERVING_PREFIX, "serving/")
+        self.assertIn("local.contract.checks.r2_list.areas", aws_stack.references(aws_stack.body("local.check_r2_list_prefixes")))
+        # Serving first (the default), then what a Deep Archive copy would hold; never control/ or work/.
+        self.assertEqual(prod_check.R2_LIST_PREFIXES, ("serving/", "bronze/", "tables/"))
         self.assertIn("local.check_r2_list", aws_stack.references(aws_stack.body("aws_lambda_alias.check_r2_list")))
         role = statements("data.aws_iam_policy_document.check_r2_list", STACK)
-        self.assertEqual(role["AskTheVendorForTheServingAreasReader"]["actions"], ["lambda:InvokeFunction"])
-        self.assertEqual(role["AskTheVendorForTheServingAreasReader"]["resources"], ["${aws_lambda_alias.check_r2_list.arn}"])
+        self.assertEqual(role["AskTheVendorForTheListedAreasReader"]["actions"], ["lambda:InvokeFunction"])
+        self.assertEqual(role["AskTheVendorForTheListedAreasReader"]["resources"], ["${aws_lambda_alias.check_r2_list.arn}"])
         callers = [path.name for path in STACK.glob("*.tf") if "aws_lambda_alias.check_r2_list.arn" in path.read_text(encoding="utf-8")]
         self.assertEqual(callers, ["check.tf"])
 
