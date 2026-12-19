@@ -8,10 +8,11 @@ READINESS_TIMEOUT_SECONDS="${READINESS_TIMEOUT_SECONDS:-90}"
 # The migrator must apply every migration the area ships: the expected count is the
 # migrations directory, never a number written here.
 MIGRATIONS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../migrations" && pwd)"
-# The workload provisioner grants every capability the principal policy lists, so the count is the
-# policy's, not a number here: 2026-11-12 #1335 gave gongzzang-api a second capability and a
-# hard-coded 4 refused the grant it made.
+# The workload provisioner makes every principal and grants every capability the principal policy lists, so the counts
+# are the policy's, not numbers here: 2026-11-12 #1335 gave gongzzang-api a second capability and a hard-coded 4
+# refused the grant it made; 2026-12-19 removing a principal failed on another hard-coded 4.
 WORKLOAD_POLICY="$(cd "$(dirname "${BASH_SOURCE[0]}")/../config" && pwd)/workload-principal-policy.v1.json"
+EXPECTED_WORKLOAD_PRINCIPALS="$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["principals"]))' "${WORKLOAD_POLICY}")"
 EXPECTED_WORKLOAD_GRANTS="$(python3 -c 'import json, sys; print(sum(len(p["capabilities"]) for p in json.load(open(sys.argv[1]))["principals"]))' "${WORKLOAD_POLICY}")"
 expected_migration_count="$(find "${MIGRATIONS_DIR}" -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')"
 
@@ -136,7 +137,7 @@ postcondition() {
       ;;
     identity-workload-provisioner)
       database_bool "
-        SELECT (SELECT count(*) FROM identity.service_principal) = 4
+        SELECT (SELECT count(*) FROM identity.service_principal) = ${EXPECTED_WORKLOAD_PRINCIPALS}
           AND (SELECT count(*) FROM identity.service_capability_grant) = ${EXPECTED_WORKLOAD_GRANTS}
           AND (SELECT count(*) FROM identity.outbox_event
                WHERE type = 'identity.service_principal.capability_granted.v1') >= ${EXPECTED_WORKLOAD_GRANTS}
@@ -224,7 +225,7 @@ provisioner_psql() {
 
 verify_provisioner_acl() {
   provisioner_psql "
-    SELECT count(*) = 4 FROM identity.service_principal;
+    SELECT count(*) = ${EXPECTED_WORKLOAD_PRINCIPALS} FROM identity.service_principal;
     BEGIN;
     UPDATE identity.service_principal SET display_name = display_name WHERE false;
     SELECT count(*) FROM identity.service_capability_grant;
