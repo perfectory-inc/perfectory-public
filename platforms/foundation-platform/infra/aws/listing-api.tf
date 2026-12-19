@@ -33,12 +33,19 @@ data "aws_secretsmanager_secret" "listing_api_tunnel" {
   name = local.listing_api.tunnel_secret
 }
 
+# The Access service token the listing API shows the member API's edge (infra/identity-edge listing-api-edge.tf), by its
+# full ARN for the same reason.
+data "aws_secretsmanager_secret" "listing_api_member_access" {
+  name = local.listing_api.member_access_secret
+}
+
 resource "aws_cloudwatch_log_group" "listing_api" {
   name              = local.listing_api.task.log_group
   retention_in_days = local.contract.ecs.log_retention_days
 }
 
-# Execution: pull, write its log, inject its database password, the tunnel token and its catalog client. The task has no
+# Execution: pull, write its log, inject its database password, the tunnel token, its catalog client, the platform
+# project's id (the audience of a member's token) and its Access token to the member API. The task has no
 # role of its own: neither container calls AWS.
 resource "aws_iam_role" "listing_api_execution" {
   name                 = local.contract.listing_api.task.execution_role
@@ -55,7 +62,8 @@ data "aws_iam_policy_document" "listing_api_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_tunnel.arn]
+    resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_tunnel.arn,
+    aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_api_member_access.arn]
   }
   statement {
     sid       = "InjectItsCatalogClient"
@@ -109,10 +117,19 @@ resource "aws_ecs_task_definition" "listing_api" {
         { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
         { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
+        # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
+        # which offices they hold, as the member task verifies (member-api.tf).
+        { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = "https://${local.member_api.hostname}" },
       ]
       secrets = concat(
         [{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
         [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
+        [
+          { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_id::" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_secret::" },
+        ],
       )
       # The image has Python and no curl: the health route, which reads nothing.
       healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.listing_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
