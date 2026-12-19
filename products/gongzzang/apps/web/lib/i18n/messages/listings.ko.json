@@ -4,7 +4,17 @@
       "title": "매물 검색"
     },
     "search": {
-      "placeholder": "지역명을 검색해 주세요"
+      "placeholder": "지역명을 검색해 주세요",
+      "loading": "찾는 중…",
+      "empty": "찾은 것이 없습니다",
+      "failed": "검색하지 못했습니다. 잠시 뒤 다시 해 주세요",
+      "unavailable": "이 결과는 열 수 없습니다",
+      "group": {
+        "lot": "지번",
+        "complex": "산업단지",
+        "region": "지역",
+        "factory": "공장"
+      }
     },
     "filter": {
       "category": "매물 분류",
