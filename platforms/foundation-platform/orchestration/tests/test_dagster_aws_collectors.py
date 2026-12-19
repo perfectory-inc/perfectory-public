@@ -97,6 +97,20 @@ def load(contract=None, step_retry=ONE_ATTEMPT):
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
+def client_most(platform):
+    """{client: its most connections}: its pool times its most tasks, a number or the contract path of its autoscaling
+    max_tasks (database.connection_budget)."""
+    def tasks(value):
+        if isinstance(value, int):
+            return value
+        node = platform
+        for key in value.split("."):
+            node = node[key]
+        return node
+    return {name: client["per_task"] * tasks(client["tasks"])
+            for name, client in platform["database"]["connection_budget"]["clients"].items()}
+
+
 class OneAssetAndOneSensorPerLane(unittest.TestCase):
     def test_every_lane_has_its_assets(self):
         # SSOT 19: every lane runs here, the host runs none.
@@ -1464,28 +1478,50 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         costs = {job_id: queue["worker_connections"] + lane_pool(job_id) for job_id in lanes}
         costs["lakehouse maintenance"] = queue["maintenance_connections"]
         database = platform["database"]
-        budget = (database["max_connections"] * platform["alarms"]["database"]["connections_percent"] // 100
-                  - database["reserved_connections"] - queue["service_connections"]
-                  - sum(database["gongzzang_app"]["connections"].values()))
+        budget = database["max_connections"] - database["reserved_connections"] - sum(client_most(platform).values())
         return costs, budget
 
-    def test_the_queue_limit_is_the_most_runs_whose_worst_case_fits_under_the_alarm(self):
-        # Root ADR-0630 §4-§5 (2026-12-03 note): 32 lanes after the root switch would hold 163 connections at once,
-        # past the alarm (120) and max_connections (150); the queue limit comes from the budget, not the lane count.
+    def test_the_queue_limit_is_the_most_runs_that_fit_beside_every_other_login(self):
+        # Every login to the instance in one budget (database.connection_budget, coordinator 2026-12-20): the runs'
+        # worst case at the queue's limit, every other client at its most and the reserved ones stay within
+        # max_connections, and one run more would not.
         costs, budget = self.run_costs()
         worst = sorted(costs.values(), reverse=True)
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
-        self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits under the alarm")
+        self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits")
         self.assertGreater(sum(worst[:limit + 1]), budget, "one run more would not: the limit is the most that fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (17, 98, 95))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (12, 77, 75))
 
-    def test_gongzzang_s_share_is_its_pools_as_the_code_sizes_them(self):
-        # Owner decision 8 (2026-12-19): a pool grown in code without its share here would pass the alarm unseen.
-        shares = load()[1].contract()["database"]["gongzzang_app"]["connections"]
-        api, web = ((PLATFORM.parents[1] / "products/gongzzang" / path).read_text(encoding="utf-8")
-                    for path in ("services/gongzzang-api/src/startup.rs", "apps/web/lib/session/db.ts"))
-        self.assertEqual(re.findall(r"\.max_connections\((\d+)\)", api), [str(shares["api"])])
-        self.assertEqual(re.findall(r"DB_POOL_MAX = (\d+);", web), [str(shares["web"])])
+    def test_each_pool_in_the_budget_is_where_its_code_or_task_sets_it(self):
+        # A pool grown where it is set, without its share here, would pass the budget unseen.
+        clients = load()[1].contract()["database"]["connection_budget"]["clients"]
+        root = PLATFORM.parents[1]
+
+        def text(path):
+            return (root / path).read_text(encoding="utf-8")
+
+        pinned = {
+            "gongzzang_api": (r"\.max_connections\((\d+)\)", "products/gongzzang/services/gongzzang-api/src/startup.rs"),
+            "gongzzang_web": (r"DB_POOL_MAX = (\d+);", "products/gongzzang/apps/web/lib/session/db.ts"),
+            "staff_identity_api": (r"\.max_connections\((\d+)\)\s*\.connect_lazy",
+                                   "platforms/identity-platform/services/identity-api/src/state.rs"),
+            "staff_dawneer": (r"\.max_connections\((\d+)\)", "consoles/dawneer/server/src/main.rs"),
+            "listing_api": (r"PgPoolOptions::new\(\)\s*(?://[^\n]*\s*)?\.max_connections\((\d+)\)",
+                            "platforms/foundation-platform/services/foundation-listing-api/src/lib.rs"),
+            "member_api": (r"PgPoolOptions::new\(\)\s*(?://[^\n]*\s*)?\.max_connections\((\d+)\)",
+                           "platforms/foundation-platform/services/foundation-member-api/src/lib.rs"),
+        }
+        for name, (pattern, path) in pinned.items():
+            self.assertEqual(re.findall(pattern, text(path)), [str(clients[name]["per_task"])], name)
+        # The services whose pool their task sets read the budget itself.
+        for name, variable, stack in (("zitadel", "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", "identity.tf"),
+                                      ("staff_foundation_api", "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "staff.tf")):
+            self.assertIn(f'{{ name = "{variable}", value = tostring(local.contract.database.connection_budget.clients.'
+                          f'{name}.per_task) }}', (PLATFORM / "infra" / "aws" / stack).read_text(encoding="utf-8"), name)
+        # A client counted at one task runs as one: no autoscaling entry gives it more.
+        platform = load()[1].contract()
+        for name in ("listing_api", "member_api", "gongzzang_app", "staff"):
+            self.assertNotIn("scaling", platform[name].get("service", {}), name)
 
     def test_runs_past_the_limit_wait_in_the_queue(self):
         _, collect_lane = load()

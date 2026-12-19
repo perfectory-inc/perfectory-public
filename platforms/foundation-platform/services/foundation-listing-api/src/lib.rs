@@ -687,6 +687,8 @@ impl ListingApiSettings {
 /// The store does not connect, the address does not parse or bind, or the server fails.
 pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     let pool = PgPoolOptions::new()
+        // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
+        .max_connections(4)
         .connect(&settings.database_url)
         .await
         .context("the listing store does not connect")?;
