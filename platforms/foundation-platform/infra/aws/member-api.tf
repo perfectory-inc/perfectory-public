@@ -3,6 +3,7 @@
 #   api          foundation-member-api on the loopback (api_port), from the release's code-location image. It reads the
 #                store as its own database role, the only role on the schema member, and verifies a member's token with
 #                the public issuer's published keys for the platform project (its audience, identity.secrets.results).
+#                A contact's columns are sealed by one KMS key and a phone found by the HMAC of another (keys).
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
 # Nothing comes in to the task: the tunnel is its one way in. It reads no lakehouse table, so it has no catalog client.
 
@@ -30,8 +31,8 @@ resource "aws_cloudwatch_log_group" "member_api" {
 }
 
 # Execution: pull, write its log, inject its database password, the tunnel token and the platform project's id (the
-# audience; from the identity results, as the staff task's, staff.tf). The task has no role of its own: neither container
-# calls AWS.
+# audience; from the identity results, as the staff task's, staff.tf). The api container's own calls to AWS are KMS's
+# alone, as the task role (member_api below).
 resource "aws_iam_role" "member_api_execution" {
   name                 = local.contract.member_api.task.execution_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -58,6 +59,101 @@ resource "aws_iam_role_policy" "member_api_execution" {
   policy = data.aws_iam_policy_document.member_api_execution.json
 }
 
+# The task's own role: it seals and opens a contact's columns and finds a phone by its HMAC (contract
+# member_api.keys), each key's use granted by the key's own policy alone, to this role.
+resource "aws_iam_role" "member_api" {
+  name                 = local.contract.member_api.task.task_role
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+locals {
+  # What the account's root does with a key: administer it, never use it (as the audit witness key's, audit.tf).
+  member_key_administration = ["kms:CancelKeyDeletion", "kms:CreateAlias", "kms:DeleteAlias", "kms:Describe*",
+    "kms:DisableKey", "kms:EnableKey", "kms:EnableKeyRotation", "kms:DisableKeyRotation", "kms:Get*", "kms:List*",
+    "kms:PutKeyPolicy", "kms:RevokeGrant", "kms:ScheduleKeyDeletion", "kms:TagResource", "kms:UntagResource",
+  "kms:UpdateAlias", "kms:UpdateKeyDescription"]
+}
+
+data "aws_iam_policy_document" "member_contact_key" {
+  statement {
+    sid       = "TheAccountAdministersTheKey"
+    actions   = local.member_key_administration
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.contract.account.id}:root"]
+    }
+  }
+  # The member task seals and opens with it itself: no service stands between the service and KMS.
+  statement {
+    sid       = "TheMemberTaskSealsAndOpens"
+    actions   = ["kms:Encrypt", "kms:Decrypt"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.member_api.task.task_role}"]
+    }
+  }
+}
+
+resource "aws_kms_key" "member_contact" {
+  description             = "Seals a member contact's name, email and phone in their columns (root ADR-0664 §4)."
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+  policy                  = data.aws_iam_policy_document.member_contact_key.json
+}
+
+resource "aws_kms_alias" "member_contact" {
+  name          = local.member_api.keys.contact
+  target_key_id = aws_kms_key.member_contact.key_id
+}
+
+data "aws_iam_policy_document" "member_lookup_key" {
+  statement {
+    sid       = "TheAccountAdministersTheKey"
+    actions   = local.member_key_administration
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.contract.account.id}:root"]
+    }
+  }
+  statement {
+    sid       = "TheMemberTaskFindsAPhone"
+    actions   = ["kms:GenerateMac"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.member_api.task.task_role}"]
+    }
+  }
+}
+
+# An HMAC key: KMS turns no HMAC key's material over, so a phone's lookup value stays the same for as long as the key.
+resource "aws_kms_key" "member_lookup" {
+  description              = "The keyed hash a member contact's phone is found by (root ADR-0664 §4)."
+  key_usage                = "GENERATE_VERIFY_MAC"
+  customer_master_key_spec = "HMAC_256"
+  deletion_window_in_days  = 30
+  policy                   = data.aws_iam_policy_document.member_lookup_key.json
+}
+
+resource "aws_kms_alias" "member_lookup" {
+  name          = local.member_api.keys.lookup
+  target_key_id = aws_kms_key.member_lookup.key_id
+}
+
 # No way in; out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The tasks' group gives it HTTPS out (the
 # issuer's keys) and the database's port.
 resource "aws_security_group" "member_api" {
@@ -82,6 +178,7 @@ resource "aws_ecs_task_definition" "member_api" {
   cpu                      = local.member_api_service.size.cpu
   memory                   = local.member_api_service.size.memory
   execution_role_arn       = aws_iam_role.member_api_execution.arn
+  task_role_arn            = aws_iam_role.member_api.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -97,6 +194,9 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value = "127.0.0.1:${local.member_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value = "postgres://${local.foundation.member_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-api" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
+        { name = "AWS_REGION", value = local.contract.region },
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member.arn}:password::" },
