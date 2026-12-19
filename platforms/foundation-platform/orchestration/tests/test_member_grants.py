@@ -34,8 +34,8 @@ IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.
 IMPORT_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_member_import",
-    "GRANT SELECT ON TABLE member.consent_terms, member.member_current, member.contact_current TO foundation_member_import",
-    "GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, member.consent, "
+    "GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import",
+    "GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, "
     "member.identity_verification, member.gongzzang_import TO foundation_member_import",
     "GRANT USAGE ON SCHEMA audit TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "

@@ -5,8 +5,9 @@
 //!
 //! Each active old member becomes a Zitadel user whose id is the old user id's digits (so a second run finds the same
 //! user, and the erasure run takes it as a subject), with no password and an unverified e-mail whose code is not sent:
-//! the first sign-in verifies it. In the store they become a person with a sealed contact, the HMAC of their CI and
-//! their marketing consent as the old service recorded it. A later run appends what changed, and records a leaving
+//! the first sign-in verifies it. In the store they become a person with a sealed contact and the HMAC of their CI.
+//! One person (one CI) is one member; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
+//! Consents are not moved: the sign-up asks again. A later run appends what changed, and records a leaving
 //! (in the erasure ledger first, as `DELETE /v1/members/me` does) for a member the old service no longer holds as
 //! active. Then every member is read back and compared with the copy. Only counts leave the command.
 
@@ -43,16 +44,25 @@ pub struct OldMember {
     pub phone: Option<String>,
     /// The CI their identity verification returned, and when.
     pub ci: Option<(String, DateTime<Utc>)>,
-    /// When they last agreed to a marketing terms version.
-    pub marketing: Option<DateTime<Utc>>,
+    /// When the old service last changed them: whose record is newest among one person's.
+    pub last_active: Option<DateTime<Utc>>,
 }
+
+/// The domain of the e-mail Zitadel is given for a member made without one (it requires one): reserved, never
+/// delivered (RFC 2606), and unverified; the member confirms their own at their first sign-in.
+pub const NO_EMAIL_DOMAIN: &str = "no-email.invalid";
 
 /// Where an old member signs in: a Zitadel user.
 #[async_trait]
 pub trait Directory: Send + Sync {
-    /// Makes the user `user_id` for `member` unless it is there. `Ok(false)` when Zitadel holds the e-mail for
-    /// another user, or refuses it.
-    async fn ensure(&self, user_id: &str, member: &OldMember, email: &str) -> anyhow::Result<bool>;
+    /// Makes the user `user_id` for `member` with `email`, or with none, unless it is there. `Ok(false)` when Zitadel
+    /// holds the e-mail for another user or refuses it; never for no e-mail.
+    async fn ensure(
+        &self,
+        user_id: &str,
+        member: &OldMember,
+        email: Option<&str>,
+    ) -> anyhow::Result<bool>;
 }
 
 /// The Zitadel subject of the old user `user_id`: its 128 bits in decimal, digits as Zitadel's own ids are.
@@ -121,20 +131,32 @@ impl ZitadelDirectory {
 
 #[async_trait]
 impl Directory for ZitadelDirectory {
-    async fn ensure(&self, user_id: &str, member: &OldMember, email: &str) -> anyhow::Result<bool> {
-        let name = member
-            .name
-            .clone()
-            .unwrap_or_else(|| email.split('@').next().unwrap_or(email).to_owned());
+    async fn ensure(
+        &self,
+        user_id: &str,
+        member: &OldMember,
+        email: Option<&str>,
+    ) -> anyhow::Result<bool> {
+        let name = member.name.clone().unwrap_or_else(|| {
+            email
+                .and_then(|email| email.split('@').next())
+                .unwrap_or("회원")
+                .to_owned()
+        });
         let (family, given) = profile_names(&name);
+        // Without an e-mail the sign-in name is the id, and the e-mail one that goes nowhere.
+        let (username, address) = email.map_or_else(
+            || (user_id.to_owned(), format!("{user_id}@{NO_EMAIL_DOMAIN}")),
+            |email| (email.to_owned(), email.to_owned()),
+        );
         let encode = |value: &str| base64::engine::general_purpose::STANDARD.encode(value);
         let body = json!({
             "userId": user_id,
-            "username": email,
+            "username": username,
             "organization": { "orgId": self.organization },
             "profile": { "givenName": given, "familyName": family, "displayName": name },
             // The code comes back to us and is dropped: no mail goes out until the member signs in.
-            "email": { "email": email, "returnCode": {} },
+            "email": { "email": address, "returnCode": {} },
             "metadata": [
                 { "key": "source", "value": encode(&self.source) },
                 { "key": "gongzzang_user", "value": encode(&member.user_id.to_string()) },
@@ -157,11 +179,11 @@ impl Directory for ZitadelDirectory {
                     .context("Zitadel did not answer GetUserByID")?;
                 match found.status().as_u16() {
                     200 => Ok(true),
-                    404 => Ok(false),
+                    404 if email.is_some() => Ok(false),
                     status => bail!("Zitadel refused GetUserByID: HTTP {status}"),
                 }
             }
-            400 => Ok(false),
+            400 if email.is_some() => Ok(false),
             status => bail!("Zitadel refused AddHumanUser: HTTP {status}"),
         }
     }
@@ -172,12 +194,17 @@ impl Directory for ZitadelDirectory {
 pub struct Report {
     /// Members made this run.
     pub imported: u64,
-    /// Members whose contact, CI or consent this run appended to.
+    /// Members whose contact or CI this run appended to.
     pub changed: u64,
     /// Members the run found as they were.
     pub unchanged: u64,
     /// Members the old service no longer holds as active, whose leaving this run recorded.
     pub left: u64,
+    /// Old users who are another's same person by their CI: not made, their record is the newest one's member.
+    pub merged: u64,
+    /// Members held without the e-mail the copy gives (another member's, or someone else's in Zitadel): they confirm
+    /// one at their first sign-in.
+    pub email_dropped: u64,
     /// Old members not made, by why.
     pub skipped: BTreeMap<String, u64>,
     /// Members read back and found as the copy holds them.
@@ -283,14 +310,13 @@ type OldRow = (
     Option<DateTime<Utc>>,
 );
 
-/// The old members, each with their newest verification and their newest marketing agreement. Fails on a terms
-/// type the contract does not sort into moved or not.
+/// The old members, each with their newest verification. Fails on a terms type or a realm the contract does not
+/// name.
 ///
 /// # Errors
 /// A terms type is not sorted, or the copy cannot be read.
 pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<Vec<OldMember>> {
-    let marketing = names(&contract["terms_types"]["marketing"]);
-    let known = &marketing | &names(&contract["terms_types"]["not_moved"]);
+    let known = names(&contract["terms_types"]["not_moved"]);
     let types: Vec<String> =
         sqlx::query_scalar("SELECT DISTINCT type FROM gz_core.terms_version ORDER BY 1")
             .fetch_all(source)
@@ -323,31 +349,27 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
             "SELECT u.id, u.active, coalesce(nullif(btrim(v.verified_name), ''), \
                     nullif(btrim(coalesce(u.last_name, '') || coalesce(u.first_name, '')), '')), \
                     nullif(btrim(u.email_address), ''), nullif(btrim(v.phone_number), ''), nullif(btrim(v.ci), ''), \
-                    v.verified_at, m.agreed_at \
+                    v.verified_at, u.last_modified_at \
              FROM gz_core.users u \
              LEFT JOIN LATERAL (SELECT * FROM gz_core.user_pass_verification p WHERE p.user_id = u.id \
                                 ORDER BY p.version DESC LIMIT 1) v ON true \
-             LEFT JOIN LATERAL (SELECT max(a.agreed_at) AS agreed_at FROM gz_core.user_terms_agreement a \
-                                JOIN gz_core.terms_version t ON t.id = a.terms_version_id \
-                                WHERE a.user_id = u.id AND t.type = ANY($1)) m ON true \
-             WHERE u.realm = $2 \
+             WHERE u.realm = $1 \
              ORDER BY u.id",
         )
-        .bind(marketing.into_iter().collect::<Vec<_>>())
         .bind(member_realm)
         .fetch_all(source)
         .await?;
     Ok(rows
         .into_iter()
         .map(
-            |(user_id, active, name, email, phone, ci, verified_at, marketing)| OldMember {
+            |(user_id, active, name, email, phone, ci, verified_at, last_active)| OldMember {
                 user_id,
                 active,
                 name,
                 email,
                 phone: phone.filter(|phone| !phone_digits(phone).is_empty()),
                 ci: ci.zip(verified_at),
-                marketing,
+                last_active,
             },
         )
         .collect())
@@ -362,13 +384,54 @@ struct Contact {
 }
 
 impl Contact {
-    fn of(member: &OldMember) -> Self {
+    fn of(member: &OldMember, email: Option<&str>) -> Self {
         Self {
             name: member.name.clone(),
-            email: member.email.clone(),
+            email: email.map(str::to_owned),
             phone: member.phone.clone(),
         }
     }
+}
+
+/// Settles who is whom before anything is written. Each person (one CI) is one member: the user already made, else
+/// the most recently active, else the first by id; the others are merged into it, not made. Each e-mail is one
+/// member's, chosen the same way; the others are made without it. The active members to make or follow, how many
+/// merged, and the user ids whose e-mail goes.
+fn settle<'a>(
+    members: &'a [OldMember],
+    made: &BTreeMap<Uuid, Uuid>,
+) -> (Vec<&'a OldMember>, u64, BTreeSet<Uuid>) {
+    let mut ranked: Vec<&OldMember> = members.iter().filter(|member| member.active).collect();
+    ranked.sort_by_key(|member| {
+        (
+            !made.contains_key(&member.user_id),
+            std::cmp::Reverse(member.last_active),
+            member.user_id,
+        )
+    });
+    let (mut people, mut merged) = (BTreeSet::new(), 0);
+    let kept: Vec<&OldMember> = ranked
+        .into_iter()
+        .filter(|member| match &member.ci {
+            Some((ci, _)) if !people.insert(ci.as_str()) => {
+                merged += 1;
+                false
+            }
+            _ => true,
+        })
+        .collect();
+    let mut emails = BTreeSet::new();
+    let dropped = kept
+        .iter()
+        .filter(|member| {
+            member
+                .email
+                .as_deref()
+                .is_some_and(|email| !emails.insert(email.to_lowercase()))
+        })
+        .map(|member| member.user_id)
+        .collect();
+    (kept, merged, dropped)
 }
 
 async fn seal(
@@ -451,17 +514,17 @@ async fn current_contact(
     Ok(Some((contact_id, version, contact)))
 }
 
-/// Writes the CI's HMAC and the marketing consent the member lacks; whether it wrote one.
-async fn write_verification_and_consent(
+/// Writes the CI's HMAC the member lacks; whether it wrote it.
+async fn write_verification(
     tx: &mut PgConnection,
     vault: &dyn Vault,
     member_id: Uuid,
     member: &OldMember,
-    marketing_terms: &str,
 ) -> anyhow::Result<bool> {
-    let mut wrote = false;
-    if let Some((ci, verified_at)) = &member.ci {
-        wrote |= sqlx::query(
+    let Some((ci, verified_at)) = &member.ci else {
+        return Ok(false);
+    };
+    Ok(sqlx::query(
             "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, $3) \
              ON CONFLICT (member_id) DO NOTHING",
         )
@@ -471,31 +534,20 @@ async fn write_verification_and_consent(
         .execute(&mut *tx)
         .await?
         .rows_affected()
-            > 0;
-    }
-    if let Some(agreed_at) = member.marketing {
-        let recorded: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM member.consent WHERE member_id = $1 AND terms_id = $2 AND recorded_at = $3)",
-        )
-        .bind(member_id)
-        .bind(marketing_terms)
-        .bind(agreed_at)
-        .fetch_one(&mut *tx)
-        .await?;
-        if !recorded {
-            sqlx::query(
-                "INSERT INTO member.consent (consent_id, member_id, terms_id, given, recorded_at) VALUES ($1, $2, $3, true, $4)",
-            )
-            .bind(Uuid::now_v7())
-            .bind(member_id)
-            .bind(marketing_terms)
-            .bind(agreed_at)
-            .execute(&mut *tx)
-            .await?;
-            wrote = true;
-        }
-    }
-    Ok(wrote)
+        > 0)
+}
+
+/// Whether a member already holds `member`'s CI (one who left and is not erased yet, say).
+async fn held(pool: &PgPool, vault: &dyn Vault, member: &OldMember) -> anyhow::Result<bool> {
+    let Some((ci, _)) = &member.ci else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.identity_verification WHERE ci_hmac = $1)",
+    )
+    .bind(vault.identity(ci).await?)
+    .fetch_one(pool)
+    .await?)
 }
 
 async fn audit(
@@ -519,14 +571,14 @@ async fn audit(
     Ok(())
 }
 
-/// Makes `member` with the Zitadel subject `sub`: the member, its import marker, its first contact and version, its CI
-/// and consent, and the audit row.
+/// Makes `member` with the Zitadel subject `sub` and `email`: the member, its import marker, its first contact and
+/// version, its CI, and the audit row.
 async fn create(
     tx: &mut PgConnection,
     vault: &dyn Vault,
     member: &OldMember,
+    email: Option<&str>,
     sub: &str,
-    marketing_terms: &str,
 ) -> anyhow::Result<()> {
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
@@ -542,13 +594,21 @@ async fn create(
     .bind(member_id)
     .execute(&mut *tx)
     .await?;
-    write_contact(tx, vault, member_id, contact_id, 1, &Contact::of(member)).await?;
+    write_contact(
+        tx,
+        vault,
+        member_id,
+        contact_id,
+        1,
+        &Contact::of(member, email),
+    )
+    .await?;
     sqlx::query("INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 1, 'person', $2)")
             .bind(member_id)
             .bind(contact_id)
             .execute(&mut *tx)
             .await?;
-    write_verification_and_consent(tx, vault, member_id, member, marketing_terms).await?;
+    write_verification(tx, vault, member_id, member).await?;
     audit(tx, member_id, "create", &json!({ "imported": true })).await?;
     Ok(())
 }
@@ -563,7 +623,6 @@ pub async fn import(
     directory: &dyn Directory,
     ledger: &dyn ErasureLedger,
     members: &[OldMember],
-    marketing_terms: &str,
 ) -> anyhow::Result<Report> {
     let mut report = Report::default();
     let made: BTreeMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
@@ -579,40 +638,48 @@ pub async fn import(
         .map(|member| member.user_id)
         .collect();
     let left = left_members(pool).await?;
-    for member in members.iter().filter(|member| member.active) {
+    let (kept, merged, mut emailless) = settle(members, &made);
+    report.merged = merged;
+    for member in kept {
         // A member who left is erased or being erased: nothing of them is written again, not even their Zitadel user.
         if left.contains(&member.user_id) {
             *report.skipped.entry("left".to_owned()).or_default() += 1;
             continue;
         }
-        let Some(email) = member.email.as_deref() else {
-            *report.skipped.entry("no_email".to_owned()).or_default() += 1;
+        // A person a member already holds by their CI is not made twice.
+        if !made.contains_key(&member.user_id) && held(pool, vault, member).await? {
+            report.merged += 1;
             continue;
-        };
+        }
         let sub = subject(member.user_id);
+        let mut email = member
+            .email
+            .as_deref()
+            .filter(|_| !emailless.contains(&member.user_id));
         if !directory.ensure(&sub, member, email).await? {
-            *report
-                .skipped
-                .entry("email_taken_or_refused".to_owned())
-                .or_default() += 1;
-            continue;
+            // Zitadel holds the e-mail for someone else, or refuses it: the member is made without it.
+            emailless.insert(member.user_id);
+            email = None;
+            ensure!(
+                directory.ensure(&sub, member, None).await?,
+                "Zitadel refused user {sub} without an e-mail"
+            );
         }
         let mut tx = pool.begin().await?;
         let changed = if let Some(&member_id) = made.get(&member.user_id) {
-            let wanted = Contact::of(member);
             let mut changed = false;
             if let Some((contact_id, version, contact)) =
                 current_contact(&mut tx, vault, member_id).await?
             {
+                // An e-mail once dropped stays so: the member confirms their own at sign-in.
+                let wanted = Contact::of(member, email.filter(|_| contact.email.is_some()));
                 if contact != wanted {
                     write_contact(&mut tx, vault, member_id, contact_id, version + 1, &wanted)
                         .await?;
                     changed = true;
                 }
             }
-            changed |=
-                write_verification_and_consent(&mut tx, vault, member_id, member, marketing_terms)
-                    .await?;
+            changed |= write_verification(&mut tx, vault, member_id, member).await?;
             if changed {
                 audit(&mut tx, member_id, "modify", &json!({ "changed": true })).await?;
                 report.changed += 1;
@@ -621,7 +688,7 @@ pub async fn import(
             }
             changed
         } else {
-            create(&mut tx, vault, member, &sub, marketing_terms).await?;
+            create(&mut tx, vault, member, email, &sub).await?;
             report.imported += 1;
             true
         };
@@ -654,7 +721,7 @@ pub async fn import(
         }
         tx.commit().await?;
     }
-    report.compared = compare(pool, vault, members, marketing_terms).await?;
+    (report.compared, report.email_dropped) = compare(pool, vault, members).await?;
     Ok(report)
 }
 
@@ -670,14 +737,13 @@ async fn left_members(pool: &PgPool) -> sqlx::Result<BTreeSet<Uuid>> {
     .collect())
 }
 
-/// Reads every member the import made back and compares it with the copy; how many matched. Fails on the first
-/// that does not, naming no value.
+/// Reads every member the import made back and compares it with the copy: how many matched, and how many of them are
+/// held without the copy's e-mail. Fails on the first that does not match, naming no value.
 async fn compare(
     pool: &PgPool,
     vault: &dyn Vault,
     members: &[OldMember],
-    marketing_terms: &str,
-) -> anyhow::Result<u64> {
+) -> anyhow::Result<(u64, u64)> {
     let made: BTreeMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
         "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import",
     )
@@ -686,7 +752,7 @@ async fn compare(
     .into_iter()
     .collect();
     let left = left_members(pool).await?;
-    let mut compared = 0;
+    let (mut compared, mut emailless) = (0, 0);
     let mut conn = pool.acquire().await?;
     for member in members.iter().filter(|member| member.active) {
         let Some(&member_id) = made.get(&member.user_id) else {
@@ -698,10 +764,15 @@ async fn compare(
         let (_, _, contact) = current_contact(&mut conn, vault, member_id)
             .await?
             .with_context(|| format!("member {member_id} has no contact"))?;
+        // Held with the copy's e-mail, or with none where it was dropped.
+        let email = member.email.as_deref().filter(|_| contact.email.is_some());
         ensure!(
-            contact == Contact::of(member),
+            contact == Contact::of(member, email),
             "member {member_id}'s contact reads back otherwise than the copy"
         );
+        if email.is_none() && member.email.is_some() {
+            emailless += 1;
+        }
         if let Some((ci, _)) = &member.ci {
             let stored: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1",
@@ -714,23 +785,9 @@ async fn compare(
                 "member {member_id}'s CI reads back otherwise than the copy"
             );
         }
-        if let Some(agreed_at) = member.marketing {
-            let recorded: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT FROM member.consent WHERE member_id = $1 AND terms_id = $2 AND recorded_at = $3 AND given)",
-            )
-            .bind(member_id)
-            .bind(marketing_terms)
-            .bind(agreed_at)
-            .fetch_one(&mut *conn)
-            .await?;
-            ensure!(
-                recorded,
-                "member {member_id}'s marketing consent reads back otherwise than the copy"
-            );
-        }
         compared += 1;
     }
-    Ok(compared)
+    Ok((compared, emailless))
 }
 
 /// Runs `import-gongzzang`: checks the copy against the contract, reads it, imports.
@@ -739,9 +796,6 @@ async fn compare(
 /// The contract, the copy, Zitadel, the vault, the ledger or the store fails; see [`import`].
 pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let contract = contract()?;
-    let marketing_terms = contract["marketing_terms_id"]
-        .as_str()
-        .context("the import contract names no marketing_terms_id")?;
     let source = PgPoolOptions::new()
         .max_connections(1)
         .connect(&settings.source_database_url)
@@ -770,20 +824,50 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
             .to_owned(),
     )?;
     let ledger = erasure::S3Ledger::new(&settings.erasure_ledger).await?;
-    import(
-        &pool,
-        &vault,
-        &directory,
-        &ledger,
-        &members,
-        marketing_terms,
-    )
-    .await
+    import(&pool, &vault, &directory, &ledger, &members).await
 }
 
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
+
+    fn old(n: u128, ci: &str, email: &str, day: u32) -> super::OldMember {
+        super::OldMember {
+            user_id: Uuid::from_u128(n),
+            active: true,
+            name: None,
+            email: Some(email.to_owned()),
+            phone: None,
+            ci: Some((ci.to_owned(), chrono::DateTime::UNIX_EPOCH)),
+            last_active: chrono::DateTime::from_timestamp(i64::from(day) * 86_400, 0),
+        }
+    }
+
+    #[test]
+    fn one_person_is_one_member_and_an_email_one_members() {
+        let members = [
+            old(1, "a", "x@example.com", 1),
+            old(2, "a", "y@example.com", 2),
+            old(3, "b", "X@example.com", 3),
+        ];
+        // Nothing made yet: the newest of person a (2) is kept, and 3 is newer than 2 for the e-mail of 1 only.
+        let (kept, merged, dropped) = super::settle(&members, &std::collections::BTreeMap::new());
+        let ids: Vec<u128> = kept.iter().map(|member| member.user_id.as_u128()).collect();
+        assert_eq!((ids, merged), (vec![3, 2], 1));
+        assert!(
+            dropped.is_empty(),
+            "1 is merged, so its e-mail is no one else's"
+        );
+        // Once 1 is made it stays person a's member, and its e-mail stays its own.
+        let made = std::collections::BTreeMap::from([(Uuid::from_u128(1), Uuid::nil())]);
+        let (kept, merged, dropped) = super::settle(&members, &made);
+        let ids: Vec<u128> = kept.iter().map(|member| member.user_id.as_u128()).collect();
+        assert_eq!((ids, merged), (vec![1, 3], 1));
+        assert_eq!(
+            dropped,
+            std::collections::BTreeSet::from([Uuid::from_u128(3)])
+        );
+    }
 
     #[test]
     fn a_subject_is_the_old_id_in_digits() {
