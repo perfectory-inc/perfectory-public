@@ -15,7 +15,7 @@ TABLE = "silver.building_register_master"
 
 class RegisterMasterContractTest(unittest.TestCase):
     def test_measured_master_layout(self):
-        source = json.loads((SPARK.parents[2] / "datasets/silver/building-register-master/hub-building-register-master-source-objects.json")
+        source = json.loads((SPARK.parents[1] / "datasets/silver/building-register-master/hub-building-register-master-source-objects.json")
                             .read_text(encoding="utf-8"))
         # Measured 2026-10-30: every one of 621,193 rows of the 2026-10 edition has 64 columns.
         self.assertEqual((source["column_count"], source["inner_file"]), (64, "mart_djy_02.txt"))

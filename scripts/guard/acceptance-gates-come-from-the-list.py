@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """An acceptance gate's numbers live in its one list and nowhere else.
 
-`platforms/foundation-platform/infra/lakehouse/contracts/acceptance-gates.contract.json` declares every bound
+`platforms/foundation-platform/contracts/lakehouse/acceptance-gates.contract.json` declares every bound
 that accepts or refuses data as one ODCS v3.1.0 DataQuality entry (`type: custom`, `engine: foundation`), its
 numbers in `implementation.thresholds` (one ODCS operator each) and `implementation.arguments`, every number
 with its unit and reason. This checker holds three things:
@@ -49,10 +49,10 @@ import re
 import sys
 
 AREA = "platforms/foundation-platform"
-LIST = f"{AREA}/infra/lakehouse/contracts/acceptance-gates.contract.json"
+LIST = f"{AREA}/contracts/lakehouse/acceptance-gates.contract.json"
 SCHEMA_VERSION = "foundation-platform.acceptance_gates.v1"
 CHECK_MODULES = f"{AREA}/orchestration/foundation_dagster"
-TABLES = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+TABLES = f"{AREA}/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 # The keys a keyed gate's thresholds may be named by: the kind `implementation.keyedBy` says, and the declared
 # object whose keys they are (a file and its top-level field).
 KEY_SOURCES = {

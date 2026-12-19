@@ -41,7 +41,7 @@ use crate::bronze_object_storage::BronzeObjectStorageWriter;
 
 /// The writer's contract: when it closes an object.
 pub const CONTRACT_JSON: &str =
-    include_str!("../../../../infra/lakehouse/contracts/bronze-line-objects.contract.json");
+    include_str!("../../../../contracts/lakehouse/bronze-line-objects.contract.json");
 
 const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";

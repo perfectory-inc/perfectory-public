@@ -17,7 +17,7 @@ use foundation_shared_kernel::settings::{self, non_blank};
 use serde::{Deserialize, Serialize};
 
 const REPORT_SCHEMA_VERSION: &str = "foundation-platform.building_hub_bulk_collection_plan.v1";
-const DEFAULT_ENDPOINT_CATALOG_PATH: &str = "docs/catalog/public-source-endpoint-catalog.v1.json";
+const DEFAULT_ENDPOINT_CATALOG_PATH: &str = "contracts/public-source-endpoint-catalog.v1.json";
 const DEFAULT_OUTPUT_PATH: &str = "target/audit/building-hub-bulk-collection-plan.json";
 const DEFAULT_BASE_URI: &str = "https://www.hub.go.kr";
 const DEFAULT_TERMS_URL: &str = "https://www.hub.go.kr/portal/opn/lps/idx-lgcpt-pvsn-srvc-list.do";

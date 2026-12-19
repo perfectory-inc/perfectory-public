@@ -22,11 +22,11 @@ COPY config/naming.contract.json /workspace/config/naming.contract.json
 # The broker check's live VWorld register reads its credential names from here.
 COPY config/environment-variable-naming.contract.json /workspace/config/environment-variable-naming.contract.json
 # lakehouse-domain derives the HUB family lanes' Silver tables from their family files.
-COPY infra/lakehouse/contracts/hub-lane-family-*.v1.json /workspace/infra/lakehouse/contracts/
+COPY contracts/lakehouse/hub-lane-family-*.v1.json /workspace/contracts/lakehouse/
 # What a PNU is: foundation-shared-kernel compiles it in (SSOT item 3).
-COPY infra/lakehouse/contracts/pnu.contract.json /workspace/infra/lakehouse/contracts/pnu.contract.json
+COPY contracts/lakehouse/pnu.contract.json /workspace/contracts/lakehouse/pnu.contract.json
 # lakehouse-infrastructure snapshot_pin.rs compiles in the reader tags (SSOT program item 11).
-COPY infra/lakehouse/contracts/lakehouse-maintenance.contract.json /workspace/infra/lakehouse/contracts/lakehouse-maintenance.contract.json
+COPY contracts/lakehouse/lakehouse-maintenance.contract.json /workspace/contracts/lakehouse/lakehouse-maintenance.contract.json
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
     if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
     && cargo build --locked --release -p foundation-api --bin foundation-api --bin foundation-migrate \

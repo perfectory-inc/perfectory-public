@@ -197,9 +197,9 @@ fn a_selected_module_is_found_by_its_repository_path() {
     assert_eq!(
         repo_path(
             foundation,
-            &[".", "infra/lakehouse/spark/tests", "test_gold_rebuild.py"]
+            &[".", "scripts/lakehouse/tests", "test_gold_rebuild.py"]
         ),
-        "platforms/foundation-platform/infra/lakehouse/spark/tests/test_gold_rebuild.py"
+        "platforms/foundation-platform/scripts/lakehouse/tests/test_gold_rebuild.py"
     );
     assert_eq!(
         repo_path(
@@ -960,7 +960,7 @@ fn foundation_python_plan_preserves_provider_and_discovers_spark_tests() {
             "unittest",
             "discover",
             "-s",
-            "infra/lakehouse/spark/tests",
+            "scripts/lakehouse/tests",
             "-p",
             "test_*.py",
         ],

@@ -26,7 +26,7 @@ const ORCHESTRATION_SCHEMA_VERSION: &str =
     "foundation-platform.public_data_bronze_lane_orchestration.v1";
 const DEFAULT_OUTPUT_PATH: &str =
     "target/audit/public-data-bronze-lane-orchestration-evidence.json";
-const DEFAULT_LANE_REGISTRY_PATH: &str = "docs/catalog/public-data-bronze-lane-registry.v1.json";
+const DEFAULT_LANE_REGISTRY_PATH: &str = "contracts/public-data-bronze-lane-registry.v1.json";
 
 pub async fn run() -> anyhow::Result<()> {
     let config = OrchestratorConfig::from_env()?;

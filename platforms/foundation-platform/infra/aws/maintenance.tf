@@ -8,7 +8,7 @@
 
 locals {
   maintenance       = local.contract.maintenance
-  maintenance_aws   = jsondecode(file("${path.module}/../lakehouse/contracts/lakehouse-maintenance.contract.json")).aws
+  maintenance_aws   = jsondecode(file("${path.module}/../../contracts/lakehouse/lakehouse-maintenance.contract.json")).aws
   maintenance_spark = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.maintenance.spark_family}"
   # The catalog client it injects: the maintenance principal's parameters and the catalog's address (by full ARN, as ECS
   # takes a parameter of the same Region by name or ARN).

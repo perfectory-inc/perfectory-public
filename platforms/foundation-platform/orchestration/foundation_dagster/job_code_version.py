@@ -109,7 +109,7 @@ def _version_of(relatives: list[str], platform: pathlib.Path, digest_of=None) ->
 
 
 # The rule of what in a contract cannot change a row (#2163): the Gold code version's own.
-REBUILD_CONTRACT = "infra/lakehouse/contracts/gold-panel-rebuild.contract.json"
+REBUILD_CONTRACT = "contracts/lakehouse/gold-panel-rebuild.contract.json"
 
 
 def without_row_neutral(document, rule: dict, name: str):

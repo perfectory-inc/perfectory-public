@@ -25,7 +25,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -37,7 +37,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -61,7 +61,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],
       "unscheduled": "replaced"
     },
@@ -73,7 +73,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],

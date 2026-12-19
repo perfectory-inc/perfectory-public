@@ -25,9 +25,9 @@ trap cleanup EXIT
 git -C "$test_root" init -q
 git -C "$test_root" config user.name fixture-policy-test
 git -C "$test_root" config user.email fixture-policy-test@example.invalid
-mkdir -p "$test_root/platforms/foundation-platform/infra/lakehouse/spark/fixtures/bronze"
-fixture="$test_root/platforms/foundation-platform/infra/lakehouse/spark/fixtures/bronze/sample.jsonl"
-pretty_fixture="$test_root/platforms/foundation-platform/infra/lakehouse/spark/fixtures/bronze/sample.json"
+mkdir -p "$test_root/platforms/foundation-platform/scripts/lakehouse/fixtures/bronze"
+fixture="$test_root/platforms/foundation-platform/scripts/lakehouse/fixtures/bronze/sample.jsonl"
+pretty_fixture="$test_root/platforms/foundation-platform/scripts/lakehouse/fixtures/bronze/sample.json"
 unknown_fixture="$test_root/products/example/tests/fixtures/real.json"
 load_registry="$test_root/products/gongzzang/tests/load/scenarios.v1.json"
 
@@ -76,7 +76,7 @@ git -C "$test_root" add capture.rs
 assert_rejected provider-rust-fixture "live-looking provider file ID"
 git -C "$test_root" rm -q -f capture.rs
 
-source_contract="$test_root/platforms/foundation-platform/infra/lakehouse/contracts/example-source-objects.json"
+source_contract="$test_root/platforms/foundation-platform/contracts/lakehouse/example-source-objects.json"
 mkdir -p "$(dirname "$source_contract")"
 printf '{"objects":[{"object_key":"bronze/%s.zip"}],"comment":"%s"}\n' \
   "$provider_id" "$provider_id" >"$source_contract"

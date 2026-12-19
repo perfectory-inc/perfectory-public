@@ -42,5 +42,5 @@ rules:
       A source contract names no request spacing: a collector waits only on the provider's answers.
     paths:
       include:
-        - "/platforms/foundation-platform/infra/lakehouse/contracts/*.json"
+        - "/platforms/foundation-platform/contracts/lakehouse/*.json"
     pattern-regex: '"[A-Za-z0-9_]*[Ss][Pp][Aa][Cc][Ii][Nn][Gg][A-Za-z0-9_]*"\s*:'

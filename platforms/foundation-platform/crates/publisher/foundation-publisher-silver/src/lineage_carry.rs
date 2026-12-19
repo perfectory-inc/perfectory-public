@@ -1,6 +1,6 @@
 //! The parcel lineage's carry walk.
 //!
-//! Ported once from `infra/lakehouse/spark/jobs/parcel_attribute_carry.py` (W81c): which earlier parcels a current
+//! Ported once from `scripts/lakehouse/jobs/parcel_attribute_carry.py` (W81c): which earlier parcels a current
 //! parcel may take a value from, nearest first, and the path its screen names.
 //!
 //! The walk follows one link back at a time while the chain is a single line of the official 1:1

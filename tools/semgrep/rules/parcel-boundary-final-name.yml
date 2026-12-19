@@ -39,5 +39,5 @@ rules:
         - /tools/semgrep/rules/parcel-boundary-final-name.rs
       exclude:
         - /platforms/*/migrations/
-        - /platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-production-shape.json
+        - /platforms/foundation-platform/contracts/lakehouse/lakehouse-production-shape.json
     pattern-regex: (?<!r2\.)(\bsilver\.parcel_boundaries\b|`silver`\.`parcel_boundaries`)

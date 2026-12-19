@@ -12,7 +12,7 @@
 //! Transverse Mercator would be wrong in ways nothing downstream can detect.
 //!
 //! The input is a JSONL file, as with `publish-administrative-boundary-postgis`. It is produced by
-//! `infra/lakehouse/spark/jobs/industrial_complex_boundaries_silver_to_postgis_handoff.py`, which is
+//! `scripts/lakehouse/jobs/industrial_complex_boundaries_silver_to_postgis_handoff.py`, which is
 //! the only reader that can open this table: `complex_id` is filled by the Silver *writer* from its
 //! join against `silver.industrial_complex`, so the Bronze-to-Silver handoff export leaves it
 //! null, and `crate::lakehouse_snapshot_scan` decodes only string/long/date/timestamp/decimal

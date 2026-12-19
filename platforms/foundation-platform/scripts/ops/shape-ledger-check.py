@@ -39,7 +39,7 @@ from pathlib import Path
 
 RELEASE = Path(os.environ.get("FOUNDATION_SHAPE_LEDGER_RELEASE", "/opt/foundation-platform/current"))
 STATE = Path(os.environ.get("FOUNDATION_SHAPE_LEDGER_STATE", "/var/lib/foundation-shape-ledger"))
-LAKEHOUSE = "infra/lakehouse/contracts/lakehouse-production-shape.json"
+LAKEHOUSE = "contracts/lakehouse/lakehouse-production-shape.json"
 POSTGRES = "config/postgres-production-shape.json"
 
 
@@ -139,7 +139,7 @@ def publish(files: dict[str, str], now: datetime, previous: dict | None) -> tupl
 # The layout measure is the one lakehouse_maintenance re-sorts a table on, table_layout.py
 # beside this script; both bounds are acceptance gates, their numbers and reasons in
 # contracts/acceptance-gates.contract.json.
-CONTRACTS = "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+CONTRACTS = "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 sys.path.append(str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[2] / "orchestration/foundation_dagster"))
 import acceptance_gates  # noqa: E402

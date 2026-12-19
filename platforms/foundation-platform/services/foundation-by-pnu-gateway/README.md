@@ -143,16 +143,16 @@ Gold 는 AWS 판 표 `gold.building_profile`(`gold_building_profile_versions_bui
 다섯 Silver 원천의 판을 고정하고 자연키를 검증해 PNU당 건물·층·호를 묶는다.
 
 Foundation 디렉터리에서 기존 Python CI 스위트로 순수 계약을 검증한다. `cargo xtask verify
-foundation`의 `infra/lakehouse/spark/tests` 디렉터리 커버리지는 필지와 건물 검사를 함께
+foundation`의 `scripts/lakehouse/tests` 디렉터리 커버리지는 필지와 건물 검사를 함께
 발견한다. 별도의 Java·PySpark CI 환경은 추가하지 않는다.
 
 ```bash
-python3 -m unittest discover -s infra/lakehouse/spark/tests -p 'test_building_panel*.py'
+python3 -m unittest discover -s scripts/lakehouse/tests -p 'test_building_panel*.py'
 ```
 
 실제 Spark 컨테이너 검증은 개발 산출물로 실행하고 측정 결과를 PR에 기록한다. 합성
 Silver 입력으로 셔플 순서·내용 지문·중복 거부·미연결 호를 검사한 결과가
-`infra/lakehouse/spark/tests/fixtures/building_panel_gold_row.json`이다. Rust 문서 조립 검사도 같은 Gold 행을
+`scripts/lakehouse/tests/fixtures/building_panel_gold_row.json`이다. Rust 문서 조립 검사도 같은 Gold 행을
 읽어 Catalog UUID 함수와 공개 DTO 일치를 검증한다. 운영 데이터의 읽기·굽기와 이
 합성 식별자 검증은 구분해 보고한다.
 

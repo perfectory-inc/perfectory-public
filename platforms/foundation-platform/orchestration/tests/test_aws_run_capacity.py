@@ -25,7 +25,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 STRATEGY = aws_stack.contract()["ecs"]["run_capacity_provider_strategy"]
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 GRAPH = PLATFORM / "docs" / "catalog" / "pipeline-graph.v1.json"
-CONTRACTS = PLATFORM / "infra" / "lakehouse" / "contracts"
+CONTRACTS = PLATFORM / "contracts" / "lakehouse"
 # The kind builds of run-gold-versions, each its job (its lane's BUILD) and its partitioning.
 KINDS = PLATFORM / "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
 # One kind as rustfmt writes it: `pub(crate) const NAME: KindBuild = KindBuild { ... };`.

@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 pub(crate) const PARCEL_SOURCE_CONTRACT: &str =
     include_str!("../../../datasets/silver/parcel-boundary/vworld-parcel-source-objects.json");
 pub(crate) const REBUILD_CONTRACT: &str =
-    include_str!("../../../infra/lakehouse/contracts/gold-panel-rebuild.contract.json");
+    include_str!("../../../contracts/lakehouse/gold-panel-rebuild.contract.json");
 /// The acceptance gate a commit's loss of current rows is judged by.
 pub(crate) const ROW_LOSS_GATE: &str = "gold_row_loss";
 /// The acceptance gate a commit's share of changed keys is judged by.

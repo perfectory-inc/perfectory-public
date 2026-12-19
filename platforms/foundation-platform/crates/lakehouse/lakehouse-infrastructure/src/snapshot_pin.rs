@@ -11,7 +11,7 @@ use std::fmt;
 /// The lakehouse maintenance contract: its `snapshot_expiry.reader_pins.tags` are the reader tags
 /// (and its `current_table_first_fill`, `current_first_fill`).
 pub(crate) const MAINTENANCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/lakehouse-maintenance.contract.json");
+    include_str!("../../../../contracts/lakehouse/lakehouse-maintenance.contract.json");
 
 /// A reader tag the lakehouse maintenance contract declares (`snapshot_expiry.reader_pins.tags`).
 ///

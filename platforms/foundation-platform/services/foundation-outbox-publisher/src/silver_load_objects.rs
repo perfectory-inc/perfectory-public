@@ -46,7 +46,7 @@ use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_SILVER_LOAD";
 const MAINTENANCE_CONTRACT: &str =
-    include_str!("../../../infra/lakehouse/contracts/lakehouse-maintenance.contract.json");
+    include_str!("../../../contracts/lakehouse/lakehouse-maintenance.contract.json");
 /// Days kept between the horizon and the snapshot retention, so a record about to expire is not
 /// read as an answer.
 const HORIZON_MARGIN_DAYS: i64 = 2;
@@ -697,7 +697,7 @@ mod tests {
         }
         let horizon = snapshot_retain_days()? - super::HORIZON_MARGIN_DAYS;
         // cargo runs a test in its package directory.
-        let contracts = std::path::Path::new("../../infra/lakehouse/contracts");
+        let contracts = std::path::Path::new("../../contracts/lakehouse");
         for entry in std::fs::read_dir(contracts)? {
             let path = entry?.path();
             if path

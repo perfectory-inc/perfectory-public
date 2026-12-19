@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 checker="$(pwd -P)/scripts/guard/region-code-pairs-have-one-home.sh"
-definition="platforms/foundation-platform/infra/lakehouse/contracts/region-code-holders.json"
-contracts="platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+definition="platforms/foundation-platform/contracts/lakehouse/region-code-holders.json"
+contracts="platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 test_root="$(mktemp -d)"
 cleanup() {
   case "${test_root:-}" in
@@ -36,7 +36,7 @@ source="$(field 'next(n for n in d["source_tables"] if not n.startswith("$"))')"
 # and one ordinary table.
 make_repo() {
   local root="$1"
-  mkdir -p "$root/$(dirname "$definition")" "$root/platforms/foundation-platform/infra/lakehouse/spark/jobs" "$root/docs/adr"
+  mkdir -p "$root/$(dirname "$definition")" "$root/platforms/foundation-platform/scripts/lakehouse/jobs" "$root/docs/adr"
   cp "$definition" "$root/$definition"
   py - "$root/$contracts" "$home" "$derived" "$source" "${2:-}" <<'PY'
 import json, sys
@@ -53,7 +53,7 @@ elif extra:
     contracts["silver.second_crosswalk"] = {"columns": col("old_code", "new_code")}
 json.dump({"contracts": contracts}, open(path, "w", encoding="utf-8"))
 PY
-  printf '%s\n' 'def run(): pass' >"$root/platforms/foundation-platform/infra/lakehouse/spark/jobs/job.py"
+  printf '%s\n' 'def run(): pass' >"$root/platforms/foundation-platform/scripts/lakehouse/jobs/job.py"
 }
 expect_allowed() {
   bash "$checker" "$1" >/dev/null || {
@@ -81,7 +81,7 @@ expect_allowed "$clean" "정상: 정본·파생 표·문서·허용 경로"
 writer="$test_root/writer"
 make_repo "$writer"
 printf 'spark.sql("INSERT INTO lakehouse.%s SELECT * FROM pairs")\n' "$retired_crosswalk" \
-  >"$writer/platforms/foundation-platform/infra/lakehouse/spark/jobs/job.py"
+  >"$writer/platforms/foundation-platform/scripts/lakehouse/jobs/job.py"
 expect_rejected "$writer" "폐기된 대응표에 다시 쓰는 작업"
 
 # 3. A second table that stores code pairs outside the home.
@@ -93,7 +93,7 @@ expect_rejected "$second" "정본 밖에 짝을 저장하는 표"
 elsewhere="$test_root/elsewhere"
 make_repo "$elsewhere"
 printf 'INSERT INTO %s VALUES (1);\n' "$retired_transition" \
-  >"$elsewhere/platforms/foundation-platform/infra/lakehouse/spark/jobs/write.sql"
+  >"$elsewhere/platforms/foundation-platform/scripts/lakehouse/jobs/write.sql"
 expect_rejected "$elsewhere" "허용 경로 밖에서 폐기된 전이표를 부름"
 
 # 5. A retired file brought back.

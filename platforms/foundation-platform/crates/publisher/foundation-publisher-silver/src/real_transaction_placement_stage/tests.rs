@@ -1,4 +1,4 @@
-//! The placement rules on the Spark job's own cases (`infra/lakehouse/spark/tests/test_real_transaction_gold.py`,
+//! The placement rules on the Spark job's own cases (`scripts/lakehouse/tests/test_real_transaction_gold.py`,
 //! `DocumentSparkTest`), as far as they place a deal: synthetic codes and PNUs (prefix 99999). The
 //! national verdict against the served Gold is the slice's evidence; these hold the rules a verdict
 //! on one day's data may not exercise.

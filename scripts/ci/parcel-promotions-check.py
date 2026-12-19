@@ -53,7 +53,7 @@ def fetch(url: str) -> bytes | None:
 
 
 def editions_module(root: Path):
-    jobs = root / AREA / "infra/lakehouse/spark/jobs"
+    jobs = root / AREA / "scripts/lakehouse/jobs"
     spec = importlib.util.spec_from_file_location("vworld_parcel_editions", jobs / "vworld_parcel_editions.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

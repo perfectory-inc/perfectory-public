@@ -50,7 +50,7 @@ const VALID_SUMMARY_JSON: &str = r#"{
         "created_at_utc": "2026-05-14T05:27:05Z",
         "input": {
             "kind": "bronze_jsonl",
-            "path": "/workspace/infra/lakehouse/spark/fixtures/bronze/industrial_complexes.jsonl"
+            "path": "/workspace/scripts/lakehouse/fixtures/bronze/industrial_complexes.jsonl"
         },
         "target": {
             "kind": "parquet",

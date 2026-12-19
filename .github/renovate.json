@@ -84,7 +84,7 @@
     {
       "description": "The Spark version the lakehouse engine contract names is the apache/spark image one (the Spark runtime test asserts they are equal), so it moves in the same group branch as the image copies.",
       "customType": "regex",
-      "managerFilePatterns": ["/^platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine\\.contract\\.json$/"],
+      "managerFilePatterns": ["/^platforms/foundation-platform/contracts/lakehouse/lakehouse-engine\\.contract\\.json$/"],
       "matchStrings": ["\"spark\": \\{\\s*\"version\": \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
       "depNameTemplate": "apache/spark",
       "datasourceTemplate": "docker",

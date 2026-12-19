@@ -115,7 +115,7 @@ def scan_provider_file_ids(
     """Keep captures private while preserving measured object-key lineage."""
     pattern = re.compile(r"OPN" r"20[0-9A-Za-z_-]*")
     contract_path = re.compile(
-        r"(?:[^/]+/)*infra/lakehouse/contracts/[^/]+-source-objects\.json"
+        r"(?:[^/]+/)*contracts/lakehouse/[^/]+-source-objects\.json"
     )
 
     def without_object_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

@@ -34,14 +34,14 @@ def handoff_prefixes():
     """{Silver table: its load's handoff prefix} from the source contracts that declare one (the export writes each
     object's converted handoff there and the load reads it where it is)."""
     found = {}
-    for path in sorted([*(PLATFORM / "infra" / "lakehouse" / "contracts").glob("*-source-objects.json"),
+    for path in sorted([*(PLATFORM / "contracts" / "lakehouse").glob("*-source-objects.json"),
                         *(PLATFORM / "datasets").rglob("*-source-objects.json")]):
         document = json.loads(path.read_text(encoding="utf-8"))
         table = (document.get("silver_refresh") or {}).get("table")
         if table and document.get("handoff_prefix"):
             found[table] = document["handoff_prefix"] + "/"
     # The HUB family lanes' source contracts are derived in Rust (lakehouse-domain hub_lane_family.rs source_document).
-    for path in sorted((PLATFORM / "infra" / "lakehouse" / "contracts").glob("hub-lane-family-*.v1.json")):
+    for path in sorted((PLATFORM / "contracts" / "lakehouse").glob("hub-lane-family-*.v1.json")):
         for lane in json.loads(path.read_text(encoding="utf-8"))["lanes"]:
             found["silver." + lane.replace("-", "_")] = "work/hubgokr__" + lane.replace("-", "_") + "/"
     return found

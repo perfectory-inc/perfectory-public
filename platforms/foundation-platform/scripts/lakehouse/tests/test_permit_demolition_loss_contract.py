@@ -1,4 +1,4 @@
-"""The HUB 가설건축물 lane keys each row by its content and keeps its raw row."""
+"""The HUB 철거멸실관리대장 lane keys each row by its content and keeps its raw row."""
 
 import json
 from pathlib import Path
@@ -10,18 +10,23 @@ SPARK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SPARK / "jobs"))
 from platform_contracts import current_row_latest, load_lakehouse_contract  # noqa: E402
 
-TABLE = "silver.building_permit_temporary_building"
-SOURCE = SPARK.parents[2] / "datasets/silver/building-permit-temporary-building/hub-building-permit-temporary-building-source-objects.json"
+TABLE = "silver.building_permit_demolition_loss"
+SOURCE = SPARK.parents[1] / "datasets/silver/building-permit-demolition-loss/hub-building-permit-demolition-loss-source-objects.json"
 
 
-class PermitTemporaryBuildingContractTest(unittest.TestCase):
-    def test_measured_layout(self):
+class PermitDemolitionLossContractTest(unittest.TestCase):
+    def test_measured_demolition_layout(self):
         source = json.loads(SOURCE.read_text(encoding="utf-8"))
-        # Measured 2026-11-04: every one of 2,308,148 rows of the 2026-10 edition has 23 columns; column 0
-        # (the permit key) holds only 1,361,608 values, so the key is the row's own SHA-256.
+        # Measured 2026-11-04: every one of 462,774 rows of the 2026-10 edition has 34 columns and an
+        # empty column 0, so the key is the row's own SHA-256.
         self.assertEqual((source["column_count"], source["inner_file"], source["row_key"]),
-                         (23, "mart_kcy_08.txt", "sha256_of_row"))
-        self.assertEqual({name: column["index"] for name, column in source["columns"].items()}, {"permit_mgmt_key": 0, "sigungu_cd": 3, "bjdong_cd": 4, "san_gubun": 5, "bonbeon": 6, "bubeon": 7, "whole_building_area_m2": 11, "whole_floor_area_m2": 12, "plot_area_m2": 13, "existence_expiry_date": 14, "structure_code": 15, "structure_name": 16, "main_purpose_code": 17, "main_purpose_name": 18, "building_area_m2": 19, "total_floor_area_m2": 20, "ground_floor_count": 21})
+                         (34, "mart_kcy_07.txt", "sha256_of_row"))
+        self.assertEqual({name: column["index"] for name, column in source["columns"].items()}, {
+            "sigungu_cd": 3, "bjdong_cd": 4, "san_gubun": 5, "bonbeon": 6, "bubeon": 7,
+            "demolition_kind_code": 11, "demolition_kind_name": 12, "demolition_start_date": 13, "demolition_end_date": 14,
+            "demolition_loss_date": 15, "total_floor_area_m2": 16, "building_count": 17, "main_purpose_code": 18,
+            "main_purpose_name": 19, "structure_code": 20, "structure_name": 21,
+        })
         block = source["silver_refresh"]
         self.assertEqual((block["table"], block["compare"]["bucket_prefix_length"]), (TABLE, 0))
         contract = load_lakehouse_contract(TABLE)

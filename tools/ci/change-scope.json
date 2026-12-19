@@ -163,7 +163,7 @@
     "aws-plan.yml": {
       "$comment": "the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them), the edge stacks it validates (infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, the release-image check its script runs, and the apply workflow whose plan it is. A code change that only changes the images is not one: a pull request plans with main's newest release.",
       "paths": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/aws/**",
         "platforms/foundation-platform/infra/aws-ci/**",
         "platforms/foundation-platform/infra/aws-ci-root/**",
@@ -360,7 +360,7 @@
         "scripts/deploy/foundation-release-build.py",
         "scripts/deploy/foundation-release-admission.py",
         "platforms/foundation-platform/config/aws-platform.contract.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json",
+        "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json",
         "platforms/foundation-platform/services/foundation-api/Dockerfile",
         "consoles/dawneer/Dockerfile",
         "products/gongzzang/services/gongzzang-api/Dockerfile",
@@ -518,7 +518,7 @@
       {
         "name": "parcel-edition-promotion-is-readiness-gated",
         "paths": [
-          "platforms/foundation-platform/infra/lakehouse/spark/jobs/**",
+          "platforms/foundation-platform/scripts/lakehouse/jobs/**",
           "platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
         ]
       },
@@ -849,7 +849,7 @@
           "platforms/foundation-platform/orchestration/jobs.v1.json",
           "platforms/foundation-platform/generated/data-contracts/**",
           "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
-          "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json",
+          "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json",
           "platforms/foundation-platform/config/r2-connections.contract.json",
           "platforms/foundation-platform/contracts/schema-registry/registry.json",
           "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs",
@@ -911,7 +911,7 @@
         "paths": [
           "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json",
           "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
-          "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
+          "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
           "platforms/foundation-platform/contracts/schema-registry/**",
           "platforms/foundation-platform/scripts/schema_registry.py",
           "products/gongzzang/apps/web/components/panels/parcel/public-auction*.tsx"
@@ -922,7 +922,8 @@
         "paths": [
           "scripts/catalog/**",
           "platforms/foundation-platform/docs/catalog/**",
-          "platforms/foundation-platform/infra/lakehouse/**",
+          "platforms/foundation-platform/contracts/lakehouse/**",
+          "platforms/foundation-platform/scripts/lakehouse/**",
           "platforms/foundation-platform/migrations/**"
         ]
       },
@@ -931,7 +932,7 @@
         "paths": [
           "scripts/catalog/**",
           "platforms/foundation-platform/docs/catalog/**",
-          "platforms/foundation-platform/infra/lakehouse/**",
+          "platforms/foundation-platform/contracts/lakehouse/**",
           "platforms/foundation-platform/migrations/**",
           "platforms/foundation-platform/services/**",
           "platforms/foundation-platform/crates/**",
@@ -942,7 +943,7 @@
       {
         "name": "region-code-pairs-have-one-home-self-test",
         "paths": [
-          "platforms/foundation-platform/infra/lakehouse/contracts/**"
+          "platforms/foundation-platform/contracts/lakehouse/**"
         ]
       },
       {
@@ -996,7 +997,7 @@
           "**/*.tsx",
           "platforms/foundation-platform/jobs/platform.definition.json",
           "platforms/foundation-platform/config/naming.contract.json",
-          "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
+          "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
           "scripts/catalog/declared_definitions.py",
           "platforms/foundation-platform/infra/aws-lakekeeper/probes/**"
         ]

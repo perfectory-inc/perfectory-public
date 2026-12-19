@@ -8,7 +8,7 @@
 //! (`load_granularity`, `handoff_prefix`, `handoff_suffix`, `granularity_counts`, `objects`),
 //! filled from the served edition. Reading every edition's objects would put each parcel in once
 //! per edition. Python and the shell loaders read the same file through
-//! `infra/lakehouse/spark/jobs/vworld_parcel_editions.py`, which also checks it.
+//! `scripts/lakehouse/jobs/vworld_parcel_editions.py`, which also checks it.
 //!
 //! The served edition is the last promotion of the contract's ledger, followed by the host's
 //! promotions ledger where the host keeps one (`host_promotions_ledger`): the

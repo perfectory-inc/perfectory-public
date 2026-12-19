@@ -49,7 +49,7 @@ pub use crate::place_id_release_stage::CODE_CHANGE_METHOD as CODE_PAIR_METHOD;
 pub const RULES_VERSION: &str = "place-link.v1";
 
 const METHODS_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/parcel-lineage.contract.json");
+    include_str!("../../../../contracts/lakehouse/parcel-lineage.contract.json");
 
 /// A method line this stage places with.
 #[derive(Clone, Debug, Eq, PartialEq)]

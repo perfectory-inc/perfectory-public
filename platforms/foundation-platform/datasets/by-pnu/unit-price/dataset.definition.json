@@ -157,7 +157,7 @@
           "public_hostname": "unit-prices-preview.perfectory.io"
         }
       },
-      "spark_held_test": "infra/lakehouse/spark/tests/test_unit_price_panel_iceberg.py"
+      "spark_held_test": "scripts/lakehouse/tests/test_unit_price_panel_iceberg.py"
     }
   },
   "asset_checks": [

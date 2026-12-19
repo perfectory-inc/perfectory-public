@@ -47,7 +47,6 @@ COPY crates /src/crates
 COPY config /src/config
 COPY services /src/services
 COPY contracts /src/contracts
-COPY infra/lakehouse/contracts /src/infra/lakehouse/contracts
 COPY datasets /src/datasets
 RUN cargo chef prepare --recipe-path /src/recipe.json
 
@@ -65,12 +64,9 @@ COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
 COPY config /src/config
 COPY services /src/services
-# contracts/ holds the schema registry the publisher compiles in (include_str!).
+# contracts/ holds what the publisher compiles in (include_str!): the schema registry and the
+# lakehouse contracts.
 COPY contracts /src/contracts
-# Only the part of infra/ the Rust code compiles in (include_str! of the lakehouse contracts). The
-# Spark jobs, compose files and units beside it are not inputs of this build: copying all of infra/
-# rebuilt the publisher for a Spark .py change (2026-10-27, #881: 351 s).
-COPY infra/lakehouse/contracts /src/infra/lakehouse/contracts
 COPY datasets /src/datasets
 
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \

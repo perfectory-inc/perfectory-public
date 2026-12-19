@@ -167,7 +167,7 @@ fn live_write_is_off_unless_explicitly_enabled() {
 #[test]
 fn every_declared_dataset_is_registered_in_the_endpoint_catalog() -> anyhow::Result<()> {
     let catalog_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/catalog/public-source-endpoint-catalog.v1.json");
+        .join("../../contracts/public-source-endpoint-catalog.v1.json");
     let catalog: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&catalog_path)?)?;
     let endpoints = catalog["endpoints"]

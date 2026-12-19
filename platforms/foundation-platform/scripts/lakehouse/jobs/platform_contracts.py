@@ -19,12 +19,13 @@ from typing import Any
 CONTRACTS_SCHEMA_VERSION = "foundation-platform.lakehouse_contracts.v1"
 CONTRACTS_PATH_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_CONTRACTS_PATH"
 DEFAULT_CONTRACTS_PATH = (
-    Path(__file__).resolve().parents[2]
+    Path(__file__).resolve().parents[3]
     / "contracts"
+    / "lakehouse"
     / "industrial_complex_lakehouse_contracts.json"
 )
 
-PNU_CONTRACT_PATH = Path(__file__).resolve().parents[2] / "contracts" / "pnu.contract.json"
+PNU_CONTRACT_PATH = Path(__file__).resolve().parents[3] / "contracts" / "lakehouse" / "pnu.contract.json"
 
 
 def pnu_pattern() -> str:

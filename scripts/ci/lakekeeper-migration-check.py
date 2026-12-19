@@ -45,12 +45,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import change_scope  # noqa: E402
 import declared_definitions  # noqa: E402  (scripts/catalog, on the path change_scope set)
 
-CONTRACTS = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+CONTRACTS = f"{AREA}/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 JOB_DEFINITIONS = f"{AREA}/jobs"
 # Where the job definitions were at older commits (a base before the repository layout overhaul).
 OLD_DEFINITIONS = (f"{AREA}/definitions", f"{AREA}/platform/definitions")
 DATASETS = f"{AREA}/datasets"
-FAMILIES = f"{AREA}/infra/lakehouse/contracts"
+FAMILIES = f"{AREA}/contracts/lakehouse"
 CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
 DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
 PLATFORM = f"{AREA}/config/aws-platform.contract.json"

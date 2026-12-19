@@ -812,7 +812,7 @@ impl IcebergRestCatalog {
 
     /// Every load identity the `main` branch records as appended: the
     /// `foundation.ingest-batch-objects` summary property `append_batch_once`
-    /// (`infra/lakehouse/spark/jobs/lakehouse_ingest.py`) commits with the rows, read from the
+    /// (`scripts/lakehouse/jobs/lakehouse_ingest.py`) commits with the rows, read from the
     /// snapshots in `main`'s lineage exactly as that function reads them, so a caller can ask
     /// "is this load in the table readers see?" without starting Spark.
     ///

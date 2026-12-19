@@ -51,7 +51,7 @@
     "silver.parcel_number_change_history": "VWorld 필지고유번호변동연혁 (MK/30527), the official old PNU -> new PNU record the 법정동 code pairing reads as its official step. It is the provider's file, not a pairing: the decided code pairs go to silver.legal_dong_code_change, the parcel links the lineage derives to silver.parcel_lineage."
   },
   "lakehouse_contracts": [
-    "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+    "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
   ],
   "retired": [
     {
@@ -80,9 +80,9 @@
     }
   ],
   "retired_paths": [
-    "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_registry.py",
-    "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_predecessor_map.py",
-    "platforms/foundation-platform/infra/lakehouse/contracts/sigungu-canonical-crosswalk.contract.json"
+    "platforms/foundation-platform/scripts/lakehouse/jobs/legal_dong_code_registry.py",
+    "platforms/foundation-platform/scripts/lakehouse/jobs/legal_dong_predecessor_map.py",
+    "platforms/foundation-platform/contracts/lakehouse/sigungu-canonical-crosswalk.contract.json"
   ],
   "code_suffixes": [
     ".py",

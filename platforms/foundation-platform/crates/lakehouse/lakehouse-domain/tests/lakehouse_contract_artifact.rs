@@ -127,8 +127,9 @@ fn the_row_rule_picks_the_rows_the_artifact_sql_picks() -> TestResult {
     let path = contract_artifact_path()?
         .parent()
         .and_then(Path::parent)
-        .ok_or("the artifact lives under infra/lakehouse/contracts")?
-        .join("spark/tests/fixtures/current_rows_cases.json");
+        .and_then(Path::parent)
+        .ok_or("the artifact lives under contracts/lakehouse")?
+        .join("scripts/lakehouse/tests/fixtures/current_rows_cases.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
     let cases = fixture["cases"]
         .as_array()
@@ -169,10 +170,7 @@ fn contract_artifact_path() -> Result<std::path::PathBuf, &'static str> {
         .nth(3)
         .ok_or("catalog-domain manifest must live under crates/catalog/catalog-domain")?;
 
-    Ok(
-        workspace_root
-            .join("infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"),
-    )
+    Ok(workspace_root.join("contracts/lakehouse/industrial_complex_lakehouse_contracts.json"))
 }
 
 fn contract_json(contract: &LakehouseTableContract) -> Value {

@@ -82,7 +82,7 @@ const CLIENT_SECRET_ENV: &str = "LAKEHOUSE_RECONCILE_CLIENT_SECRET";
 const DECLARATION_ENV: &str = "LAKEHOUSE_RECONCILE_DECLARATION";
 const R2_CREDENTIAL_ENV: &str = "LAKEHOUSE_RECONCILE_R2_CREDENTIAL";
 const MAINTENANCE_CONTRACT: &str =
-    include_str!("../../../infra/lakehouse/contracts/lakehouse-maintenance.contract.json");
+    include_str!("../../../contracts/lakehouse/lakehouse-maintenance.contract.json");
 /// The table property naming the declared rebuild a table was made under.
 const REBUILD_PROPERTY: &str = REBUILD_MARK;
 

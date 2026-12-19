@@ -18,7 +18,7 @@ import re
 import unittest
 from pathlib import Path
 
-PLATFORM = Path(__file__).resolve().parents[4]
+PLATFORM = Path(__file__).resolve().parents[3]
 ROOTS = (
     PLATFORM / "crates" / "publisher",
     PLATFORM / "services" / "foundation-outbox-publisher" / "src",

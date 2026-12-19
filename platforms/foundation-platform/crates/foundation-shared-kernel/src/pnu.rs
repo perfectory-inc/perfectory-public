@@ -1,7 +1,7 @@
 //! Parcel Number Unit value object.
 //!
 //! A PNU is the canonical 19-digit parcel number its one contract defines
-//! (`infra/lakehouse/contracts/pnu.contract.json`, SSOT item 3): the kernel, every `DuckDB` engine
+//! (`contracts/lakehouse/pnu.contract.json`, SSOT item 3): the kernel, every `DuckDB` engine
 //! (`is_pnu`) and the Python jobs read that pattern, so no reader keeps a second meaning of PNU.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// The PNU contract, compiled in.
-const CONTRACT: &str = include_str!("../../../infra/lakehouse/contracts/pnu.contract.json");
+const CONTRACT: &str = include_str!("../../../contracts/lakehouse/pnu.contract.json");
 
 /// The contract's pattern, matched whole by every reader; empty if the compiled-in contract cannot
 /// be read (then [`is_pnu`] refuses every value, and this crate's tests refuse the contract).

@@ -16,7 +16,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-PROGRAM = Path(__file__).resolve().parents[4] / "orchestration" / "deploy" / "maintenance" / "spark_maintenance.py"
+PROGRAM = Path(__file__).resolve().parents[3] / "orchestration" / "deploy" / "maintenance" / "spark_maintenance.py"
 INPUT = "silver.synthetic_input"
 CONSUMER = "gold.synthetic_versions"
 GONE = "gold.synthetic_retired"
