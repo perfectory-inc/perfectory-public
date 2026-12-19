@@ -386,6 +386,8 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
         let lifecycle = Lifecycle::from_contract(&schema()?)?;
         let (leaving, staying) = (Uuid::now_v7(), Uuid::now_v7());
         let mut ids = Vec::new();
+        // Written under an older contract: the closed version keeps it.
+        let older = format!("{}#older", contract.id);
         for (owner, status) in [(leaving, "draft"), (leaving, "published"), (leaving, "closed"), (staying, "draft")] {
             let id = Uuid::now_v7();
             let now = json!(chrono::Utc::now());
@@ -397,7 +399,7 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
             if status != "draft" {
                 listing["published_at"] = now;
             }
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), None).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), None, Some(&older)).await?);
             ids.push(id);
         }
 
@@ -406,6 +408,13 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
         assert_eq!(erased, Erased { owners: 1, listings_closed: 2, already_closed: 1 });
         let again = erase_owners(&pool, &contract, &lifecycle, &[leaving]).await?;
         assert_eq!(again, Erased { owners: 1, listings_closed: 0, already_closed: 3 });
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM listing.listing_version WHERE status = 'closed' AND version = 2 AND contract = $1",
+        )
+        .bind(&older)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(kept, 2, "a closed version keeps its listing's contract");
         let newest: Vec<(Uuid, String, i32, Option<Uuid>)> = sqlx::query_as(
             "SELECT listing_id, status, version, owner_member_id FROM listing.listing_current ORDER BY listing_id",
         )

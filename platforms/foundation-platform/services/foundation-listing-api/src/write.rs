@@ -549,6 +549,8 @@ pub(crate) struct Write<'a> {
     pub(crate) brokerage: Option<Uuid>,
     pub(crate) before: Option<Value>,
     pub(crate) reason: Option<&'a str>,
+    /// The contract `$id` the version records; this contract's when `None`.
+    pub(crate) recorded: Option<&'a str>,
 }
 
 /// Appends `write`'s version with its outbox and audit events in one transaction; `false` when another write took its
@@ -565,6 +567,7 @@ pub(crate) async fn commit(
         &write.document,
         write.owner,
         write.brokerage,
+        write.recorded,
     )
     .await?
     {
@@ -686,6 +689,7 @@ pub async fn create(
             brokerage: params.brokerage_id,
             before: None,
             reason: None,
+            recorded: None,
         },
         StatusCode::CREATED,
     )
@@ -774,6 +778,7 @@ enum Change {
 /// `404` when there is no such listing or the caller is none of its parties, `428` without `If-Match`, `412` when it
 /// names another version, `409` when its status allows no such transition, `403` when the caller is not one who may
 /// make it.
+#[allow(clippy::too_many_lines)] // one request's checks in the order its refusals are answered
 async fn transition(
     state: &AppState,
     listing_id: Uuid,
@@ -793,6 +798,7 @@ async fn transition(
         document: current,
         owner,
         brokerage,
+        ..
     } = match held(&state.pool, listing_id).await {
         Ok(Some(held)) => held,
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
@@ -876,6 +882,7 @@ async fn transition(
             brokerage,
             before: Some(json!({ "version": version, "status": from })),
             reason: reason.as_deref(),
+            recorded: None,
         },
         StatusCode::OK,
     )

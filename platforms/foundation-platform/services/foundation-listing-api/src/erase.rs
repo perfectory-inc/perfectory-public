@@ -2,7 +2,7 @@
 //! for the listing store.
 //!
 //! Each listing a leaving member owns whose newest version is not closed gets one more version, the newest's copy
-//! closed (the contract's `erase` transition, by `system`), with its outbox event and one audit event of source
+//! (its fields, places and contract) closed (the contract's `erase` transition, by `system`), with its outbox event and one audit event of source
 //! `erasure`, in one transaction. A closed listing is left as it is, so a second run changes nothing.
 
 use std::collections::BTreeSet;
@@ -75,6 +75,7 @@ pub async fn erase_owners(
             document,
             owner,
             brokerage,
+            contract: recorded,
         }) = held(pool, listing_id).await?
         else {
             continue;
@@ -102,6 +103,7 @@ pub async fn erase_owners(
             brokerage,
             before: Some(json!({ "version": version, "status": from })),
             reason: None,
+            recorded: Some(&recorded),
         };
         if !commit(pool, contract, &write).await? {
             bail!("listing {listing_id} changed while it was closed; run again");
