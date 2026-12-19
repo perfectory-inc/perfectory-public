@@ -72,6 +72,8 @@ locals {
     { name = "ZITADEL_TLS_ENABLED", value = "false" },
     { name = "ZITADEL_DATABASE_POSTGRES_HOST", value = aws_db_instance.platform.address },
     { name = "ZITADEL_DATABASE_POSTGRES_PORT", value = tostring(aws_db_instance.platform.port) },
+    # Its pool, from the instance's one connection budget (contract database.connection_budget).
+    { name = "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", value = tostring(local.contract.database.connection_budget.clients.zitadel.per_task) },
     { name = "ZITADEL_DATABASE_POSTGRES_DATABASE", value = local.zitadel.database },
     { name = "ZITADEL_DATABASE_POSTGRES_USER_USERNAME", value = local.zitadel.username },
     { name = "ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE", value = "require" },

@@ -204,6 +204,8 @@ resource "aws_ecs_task_definition" "staff" {
         # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone the operator ledger's INSERT.
         { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=require&application_name=foundation-api" },
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
+        # Its pool, from the instance's one connection budget (contract database.connection_budget).
+        { name = "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.staff_foundation_api.per_task) },
         { name = "IDENTITY_API_BASE_URL", value = local.staff_identity_api },
         { name = "ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "RUST_LOG", value = "info" },

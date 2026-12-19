@@ -94,7 +94,9 @@ impl AppState {
     /// cannot complete.
     pub async fn production(config: ProductionConfig) -> anyhow::Result<Self> {
         let pool = PgPoolOptions::new()
-            .max_connections(10)
+            // The platform instance's one connection budget (foundation-platform aws-platform.contract.json
+            // database.connection_budget.clients.staff_identity_api).
+            .max_connections(4)
             .connect_lazy(&config.database_url)
             .context("IDENTITY_DATABASE_URL is invalid")?;
 
