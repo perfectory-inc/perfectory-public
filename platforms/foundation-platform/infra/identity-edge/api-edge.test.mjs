@@ -50,6 +50,21 @@ test("an undeclared path, method or an exhausted allowance never reaches a servi
   assert.equal(asked.length, 0);
 });
 
+test("our load test's token skips the allowance, a wrong one is counted, and neither reaches the service", async () => {
+  asked.length = 0;
+  const loaded = { ...env(false), LOAD_TOKEN: "load-secret", LOAD_TOKEN_HEADER: "Foundation-Load-Token" };
+  const ask = (token) => answer(new Request("https://api.example.test/v1/listings", { headers: { "foundation-load-token": token } }), loaded, send);
+  assert.equal((await ask("load-secret")).status, 200);
+  assert.equal((await ask("load-secreT")).status, 429);
+  assert.equal((await answer(new Request("https://api.example.test/v1/listings"), loaded, send)).status, 429);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].headers.get("foundation-load-token"), null);
+  // A Worker without its token counts every request, the header or not.
+  const tokenless = { ...env(false), LOAD_TOKEN_HEADER: "Foundation-Load-Token" };
+  const sent = new Request("https://api.example.test/v1/listings", { headers: { "foundation-load-token": "" } });
+  assert.equal((await answer(sent, tokenless, send)).status, 429);
+});
+
 test("Access refusing the token is a 502, not its login redirect", async () => {
   const refused = async () =>
     new Response(null, { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/x" } });

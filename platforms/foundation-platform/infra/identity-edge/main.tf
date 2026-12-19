@@ -18,6 +18,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "6.72.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "3.9.1"
+    }
   }
   # The edge stacks' state bucket under its own key; aws-stack.py passes bucket, key, endpoint and the
   # bucket's R2 key pair (config/aws-platform.contract.json ci.cloudflare).

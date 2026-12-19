@@ -1,7 +1,9 @@
 // The API platform's public edge (root ADR-0655 decision 6; contract api_edge). Its bindings, all from
 // infra/identity-edge api-edge.tf: ROUTES, the route table built from the services' OpenAPI documents
 // ({ origin, pattern, methods }); ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
-// service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance. No path is written here.
+// service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance; LOAD_TOKEN and LOAD_TOKEN_HEADER, our
+// load test's token and the header it comes in (a request carrying it is not counted, as at the by-PNU Workers'
+// edge-visitor). No path is written here.
 //
 // Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
 // with its ETag every time: the service answers 304 with no body while it is unchanged
@@ -27,9 +29,11 @@ export async function answer(request, env, send, store = null, later = () => {})
     const allow = [...new Set(matching.flatMap((r) => r.methods))].sort();
     return new Response(null, { status: 405, headers: { allow: allow.join(", ") } });
   }
-  const visitor = request.headers.get("cf-connecting-ip") ?? "unknown";
-  const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitor });
-  if (!success) return problem(429, "Too Many Requests", "This address has asked too often; wait a few seconds.");
+  if (!(await loadTest(request, env))) {
+    const visitor = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitor });
+    if (!success) return problem(429, "Too Many Requests", "This address has asked too often; wait a few seconds.");
+  }
 
   const headers = new Headers({
     "cf-access-client-id": env.ACCESS_CLIENT_ID,
@@ -66,6 +70,19 @@ export async function answer(request, env, send, store = null, later = () => {})
   }
   response.headers.delete("set-cookie");
   return response;
+}
+
+/** Whether `request` carries our load test's token. Both sides are hashed so the comparison runs over equal lengths
+ * whatever was sent, every byte compared (edge-visitor sameToken). */
+async function loadTest(request, env) {
+  const sent = env.LOAD_TOKEN_HEADER ? request.headers.get(env.LOAD_TOKEN_HEADER) : null;
+  if (sent === null || typeof env.LOAD_TOKEN !== "string" || env.LOAD_TOKEN === "") return false;
+  const encoder = new TextEncoder();
+  const [a, b] = await Promise.all([sent, env.LOAD_TOKEN].map((text) => crypto.subtle.digest("SHA-256", encoder.encode(text))));
+  const [left, right] = [new Uint8Array(a), new Uint8Array(b)];
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) difference |= left[index] ^ right[index];
+  return difference === 0;
 }
 
 /** `response`, or a bodiless 304 when the caller already holds its tag. */
