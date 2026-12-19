@@ -69,6 +69,7 @@ vars=(
   "NEXT_PUBLIC_RUM_SAMPLE_RATE=1"
   "ZITADEL_ISSUER=https://identity.gongzzang-preview.invalid"
   "ZITADEL_CLIENT_ID=gongzzang-web-preview"
+  "ZITADEL_ORGANIZATION_ID=gongzzang-web-preview"
   "ZITADEL_AUDIENCE=gongzzang-web-preview"
   "ZITADEL_REDIRECT_URI=${origin}/api/auth/callback"
   "DATABASE_URL=postgres://preview@session.gongzzang-preview.invalid:5432/gongzzang?sslmode=require"

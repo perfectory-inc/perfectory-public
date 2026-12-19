@@ -36,6 +36,7 @@ export default defineConfig({
         process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL ?? "http://localhost:18082",
       ZITADEL_ISSUER: process.env.ZITADEL_ISSUER ?? "http://localhost:8443",
       ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID ?? "ci-placeholder",
+      ZITADEL_ORGANIZATION_ID: process.env.ZITADEL_ORGANIZATION_ID ?? "ci-placeholder",
       ZITADEL_AUDIENCE: process.env.ZITADEL_AUDIENCE ?? "ci-placeholder",
       ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI ?? runtime.zitadelRedirectUri,
       DATABASE_URL:
