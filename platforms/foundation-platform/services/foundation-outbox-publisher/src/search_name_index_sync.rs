@@ -67,6 +67,7 @@ struct IndexContract {
     parcels: ParcelCopy,
     places: PlaceCopy,
     regions: RegionCopy,
+    roads: RoadCopy,
     settings: Settings,
 }
 
@@ -103,6 +104,23 @@ struct RegionCopy {
     current_status: String,
     table: String,
     moves_table: String,
+}
+
+/// The building numbers of the roads the index names: the register's titles they are read from, and
+/// the copy's table.
+#[derive(Debug, Deserialize)]
+struct RoadCopy {
+    titles: String,
+    table: String,
+}
+
+/// The snapshots the copy is written from: the registry's, the code-current table's and the
+/// register titles'.
+#[derive(Clone, Copy, Debug)]
+struct CopyHeads {
+    registry: i64,
+    codes: i64,
+    titles: i64,
 }
 
 /// What the sync index remembers: the table's commit the index holds, over which 시도.
@@ -279,19 +297,20 @@ fn removed_keys(
 /// renamed, so the service never opens half a file): of the registry at `head` and `scope`, the
 /// current parcel codes sorted by code, every place's current row and every version; of the
 /// index table's names already read (`search_versions`), the regions in force nationwide less the
-/// codes the code-current table at `codes_head` says moved, and those moves. Every current row is
-/// the table contract's rule.
+/// codes the code-current table at `codes_head` says moved, and those moves; of the register's
+/// titles at their head and `scope`, every building number of a road with the served parcel it stands
+/// on. Every current row is the table contract's rule.
 fn write_parcel_copy(
     connection: &Connection,
     contract: &IndexContract,
-    (head, codes_head): (i64, i64),
+    heads: CopyHeads,
     scope: &[String],
     path: &Path,
 ) -> anyhow::Result<usize> {
     let copy = &contract.parcels;
     let pinned = table_at(
         &copy.registry,
-        lakehouse_infrastructure::SnapshotPin::head(head),
+        lakehouse_infrastructure::SnapshotPin::head(heads.registry),
     )?;
     let source = with_contract_columns(connection, table_contract(&copy.registry)?, &pinned)?;
     let template = table_contract(&copy.registry)?
@@ -326,7 +345,7 @@ fn write_parcel_copy(
     let regions = &contract.regions;
     let codes_pinned = table_at(
         &regions.codes,
-        lakehouse_infrastructure::SnapshotPin::head(codes_head),
+        lakehouse_infrastructure::SnapshotPin::head(heads.codes),
     )?;
     let codes = with_contract_columns(connection, table_contract(&regions.codes)?, &codes_pinned)?;
     let names = table_contract(&contract.table)?
@@ -338,6 +357,7 @@ fn write_parcel_copy(
         )
         .replace(CURRENT_ROWS_SOURCE, "search_versions")
         .replace(CURRENT_ROWS_FILTER, &format!("kind = '{}'", regions.kind));
+    road_titles(connection, &contract.roads, heads.titles, scope)?;
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
@@ -359,6 +379,10 @@ fn write_parcel_copy(
            WHERE status <> '{in_force}' OR current_code IS DISTINCT FROM code; \
          CREATE TABLE parcel_copy.{moves_table} AS \
            SELECT * FROM serving_region_moves ORDER BY code; \
+         CREATE TABLE parcel_copy.{roads_table} AS \
+           SELECT r.sigungu, r.road_name, r.main_no, r.sub_no, r.pnu, c.place_id \
+           FROM search_road_addresses('serving_road_titles') r JOIN parcel_copy.{table} c USING (pnu) \
+           ORDER BY r.sigungu, r.road_name, r.main_no, r.sub_no, r.pnu; \
          CREATE TABLE parcel_copy.{regions_table} AS \
            SELECT n.legal_dong_code AS code, n.name, n.display_name AS full_name, n.lat, n.lon \
            FROM ({names}) n \
@@ -373,6 +397,7 @@ fn write_parcel_copy(
         in_force = regions.current_status,
         moves_table = regions.moves_table,
         regions_table = regions.table,
+        roads_table = contract.roads.table,
     ))?;
     let rows: i64 = {
         let check = Connection::open(&aside)?;
@@ -383,6 +408,50 @@ fn write_parcel_copy(
     std::fs::rename(&aside, path)
         .with_context(|| format!("failed to move the parcel copy to {}", path.display()))?;
     Ok(usize::try_from(rows)?)
+}
+
+/// Leaves `serving_road_titles`, the register titles' current rows at `head` with a road address, of
+/// `scope` (every 시도 when empty), and the macro that reads their road addresses
+/// (`search_road_addresses`).
+fn road_titles(
+    connection: &Connection,
+    roads: &RoadCopy,
+    head: i64,
+    scope: &[String],
+) -> anyhow::Result<()> {
+    let pinned = table_at(
+        &roads.titles,
+        lakehouse_infrastructure::SnapshotPin::head(head),
+    )?;
+    let source = with_contract_columns(connection, table_contract(&roads.titles)?, &pinned)?;
+    let in_scope = if scope.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " AND left(pnu, 2) IN ({})",
+            scope
+                .iter()
+                .map(|sido| format!("'{sido}'"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let current = table_contract(&roads.titles)?
+        .current_rows_sql_template()
+        .with_context(|| format!("{} keeps no versions per key", roads.titles))?
+        .replace(CURRENT_ROWS_COLUMNS, "pnu, road_address_raw")
+        .replace(CURRENT_ROWS_SOURCE, &source)
+        .replace(
+            CURRENT_ROWS_FILTER,
+            &format!("coalesce(road_address_raw, '') <> ''{in_scope}"),
+        );
+    let [values, address] = foundation_publisher_silver::search_name_stage::ADDRESS_SQL;
+    connection.execute_batch(&format!(
+        "{values}\n{address}\n{roads_sql}\n\
+         CREATE OR REPLACE TEMP TABLE serving_road_titles AS {current};",
+        roads_sql = foundation_publisher_silver::search_name_stage::ROADS_SQL,
+    ))?;
+    Ok(())
 }
 
 /// The engine's search-only key over the index: made once with the contract's uid, found after.
@@ -464,7 +533,7 @@ fn plan(
     head: i64,
     scope: &[String],
     held: Option<&SyncState>,
-    parcel_copy: Option<(&Path, (i64, i64))>,
+    parcel_copy: Option<(&Path, CopyHeads)>,
 ) -> anyhow::Result<(i64, Plan, usize, Option<usize>)> {
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
     let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
@@ -605,9 +674,23 @@ pub async fn run() -> anyhow::Result<()> {
                 .await?
                 .with_context(|| format!("{codes} does not exist"))?
                 .with_context(|| format!("{codes} holds no snapshot to copy region moves from"))?;
+            let titles = &contract.roads.titles;
+            let titles_head = catalog
+                .load_input_pin(
+                    foundation_publisher_core::lakehouse_catalog::contract_table(titles)?,
+                )
+                .await?
+                .with_context(|| format!("{titles} does not exist"))?
+                .with_context(|| {
+                    format!("{titles} holds no snapshot to copy road addresses from")
+                })?;
             Some((
                 dir.join(&contract.serving_files.parcels),
-                (registry_head, codes_head),
+                CopyHeads {
+                    registry: registry_head,
+                    codes: codes_head,
+                    titles: titles_head,
+                },
             ))
         }
         None => None,
@@ -710,6 +793,7 @@ mod tests {
     fn the_contract_reads() -> anyhow::Result<()> {
         let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)?;
         assert_eq!(contract.table, "gold.search_name");
+        assert_eq!(contract.roads.titles, "silver.building_register_title");
         assert_ne!(contract.index, contract.next_index);
         Ok(())
     }

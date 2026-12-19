@@ -1,7 +1,7 @@
 //! The names text search finds, one row a name.
 //!
 //! `gold.search_name` holds every name the search index serves: the industrial complexes, the
-//! 법정동 of every level, the registered factories. A build reads each source's current rows by its
+//! 법정동 of every level, the registered factories, the roads of the register's road addresses. A build reads each source's current rows by its
 //! contract's one rendering and the shared whole-table build appends the names whose digest moved
 //! and a removal marker for a name that left, so the index follows the changed names only. Born as a
 //! table of appended row versions under its own name: nothing is replaced.
@@ -57,7 +57,7 @@ pub const GOLD_SEARCH_NAME: LakehouseTableContract = LakehouseTableContract {
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &[
         "name_id is kind:<source key>",
-        "kind is complex, region or factory",
+        "kind is complex, region, factory or road",
         "name is not empty",
     ],
     load: LakehouseLoadUnit::Derived,

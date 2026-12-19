@@ -42,6 +42,14 @@ struct IndexContract {
     parcels: ParcelCopy,
     places: PlaceCopy,
     regions: RegionCopy,
+    roads: RoadCopy,
+}
+
+/// The roads the index names and the copy's table of their building numbers.
+#[derive(Debug, Deserialize)]
+struct RoadCopy {
+    kind: String,
+    table: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -118,6 +126,8 @@ pub struct AppState {
     kinds: Arc<[String]>,
     parcels: Option<Arc<Mutex<duckdb::Connection>>>,
     parcel_table: Arc<str>,
+    road_kind: Arc<str>,
+    road_table: Arc<str>,
     parcel_unit: Arc<str>,
     parcel_status: Arc<str>,
     places: Arc<PlaceCopy>,
@@ -160,7 +170,7 @@ impl AppState {
                 })?;
             Some(Arc::new(Mutex::new(connection)))
         } else {
-            tracing::warn!(path = %parcels_path.display(), "no registry copy: lot numbers, places and regions are not answered");
+            tracing::warn!(path = %parcels_path.display(), "no registry copy: lot numbers, road addresses, places and regions are not answered");
             None
         };
         let connections: ConnectionsContract = serde_json::from_str(CONNECTIONS_CONTRACT)
@@ -172,6 +182,8 @@ impl AppState {
             kinds: contract.kinds.into(),
             parcels,
             parcel_table: contract.parcels.table.into(),
+            road_kind: contract.roads.kind.into(),
+            road_table: contract.roads.table.into(),
             parcel_unit: contract.parcels.unit.into(),
             parcel_status: contract.parcels.status.into(),
             places: Arc::new(contract.places),

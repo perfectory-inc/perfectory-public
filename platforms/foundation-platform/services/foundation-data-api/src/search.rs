@@ -1,5 +1,6 @@
-//! `GET /v1/search`: names by kind from the search engine, lot numbers from the parcel copy, in one
-//! answer per keystroke.
+//! `GET /v1/search`: names by kind from the search engine, lot numbers and road addresses from the
+//! parcel copy, in one answer per keystroke (owner 2026-12-20: a road address is found as a lot
+//! number is).
 
 use std::sync::{Arc, Mutex};
 
@@ -9,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use meilisearch_sdk::search::SearchQuery;
+use meilisearch_sdk::search::{SearchQuery, SearchResults};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -20,7 +21,8 @@ const MAX_QUERY_CHARS: usize = 100;
 /// Names per kind when the caller names no limit, and the most it may ask.
 const DEFAULT_LIMIT: usize = 5;
 const MAX_LIMIT: usize = 20;
-/// Dongs a lot number is looked up in: the best few the engine found for the words before it.
+/// Dongs a lot number is looked up in, and roads a building number: the best few the engine found
+/// for the words before it.
 const LOT_DONGS: usize = 3;
 
 /// The query.
@@ -37,14 +39,15 @@ pub struct SearchParams {
     pub limit: Option<usize>,
 }
 
-/// The answer: names grouped by kind, and the parcels a lot number names.
+/// The answer: names grouped by kind, and the parcels a lot number or a road address names.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SearchResponse {
     /// The query as read.
     pub query: String,
     /// One group per kind, in the contract's order, each nearest first when a centre was given.
     pub groups: Vec<SearchGroup>,
-    /// The parcels of the lot number the query ends with, in the dongs its words name.
+    /// The parcels of the number the query ends with: as a lot number in the dongs its words name,
+    /// then as a building number on the roads they name.
     pub lots: Vec<LotHit>,
 }
 
@@ -82,14 +85,15 @@ pub struct NameHit {
     pub lon: Option<f64>,
 }
 
-/// A parcel a lot number names.
+/// A parcel a lot number or a road address names.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LotHit {
     /// The parcel's PNU.
     pub pnu: String,
     /// Its place.
     pub place_id: String,
-    /// The dong's name and the lot number, as a person writes it.
+    /// The dong's name and the lot number, or the road's and the building number, as a person
+    /// writes it.
     pub label: String,
 }
 
@@ -170,32 +174,34 @@ pub async fn search(
         .map(|kind| format!("kind = \"{kind}\""))
         .collect();
     let region_filter = "kind = \"region\"".to_owned();
+    let road_filter = format!("kind = \"{}\"", state.road_kind);
+    // A building number has no 산: `산 12` is a lot number only.
+    let typed_road = typed_lot.as_ref().filter(|typed| !typed.mountain);
     let sort: Vec<String> = near
         .map(|(lat, lon)| vec![format!("_geo({lat}, {lon}):asc")])
         .unwrap_or_default();
     let sort: Vec<&str> = sort.iter().map(String::as_str).collect();
     let mut multi = state.search.multi_search();
     for filter in &filters {
-        let mut kind_query = SearchQuery::new(&index);
-        kind_query
-            .with_query(&query)
-            .with_filter(filter)
-            .with_limit(limit);
-        if !sort.is_empty() {
-            kind_query.with_sort(&sort);
-        }
-        multi.with_search_query(kind_query.build());
+        multi.with_search_query(named(&index, &query, filter, limit, &sort));
     }
     if let Some(typed) = &typed_lot {
-        let mut dong_query = SearchQuery::new(&index);
-        dong_query
-            .with_query(&typed.place)
-            .with_filter(&region_filter)
-            .with_limit(LOT_DONGS * 2);
-        if !sort.is_empty() {
-            dong_query.with_sort(&sort);
-        }
-        multi.with_search_query(dong_query.build());
+        multi.with_search_query(named(
+            &index,
+            &typed.place,
+            &region_filter,
+            LOT_DONGS * 2,
+            &sort,
+        ));
+    }
+    if let Some(typed) = typed_road {
+        multi.with_search_query(named(
+            &index,
+            &typed.place,
+            &road_filter,
+            LOT_DONGS * 2,
+            &sort,
+        ));
     }
     let answered = multi.execute::<NameDocument>().await.map_err(|error| {
         tracing::warn!(%error, "the search engine did not answer");
@@ -218,28 +224,28 @@ pub async fn search(
                 .collect(),
         })
         .collect();
-    let lots = match (typed_lot, results.next(), state.parcels.clone()) {
+    let dongs = typed_lot.as_ref().and_then(|_| results.next());
+    let roads = typed_road.and_then(|_| results.next());
+    let lots = match (typed_lot, dongs, state.parcels.clone()) {
         (Some(typed), Some(dongs), Some(parcels)) => {
-            let dongs: Vec<(String, String)> = dongs
-                .hits
-                .into_iter()
-                .filter_map(|hit| {
-                    let code = hit.result.legal_dong_code?;
-                    lot::is_dong_code(&code).then_some((code, hit.result.display_name))
-                })
-                .take(LOT_DONGS)
-                .collect();
-            let table = state.parcel_table.clone();
-            tokio::task::spawn_blocking(move || lots_of(&parcels, &table, &dongs, &typed, limit))
-                .await
-                .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-                .map_err(|error| {
-                    tracing::warn!(%error, "the parcel copy did not answer");
-                    Refusal(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "lot numbers are unavailable".to_owned(),
-                    )
-                })?
+            let dongs = dongs_of(dongs);
+            let roads = roads.map(roads_of).unwrap_or_default();
+            let tables = (state.parcel_table.clone(), state.road_table.clone());
+            tokio::task::spawn_blocking(move || {
+                let mut hits = lots_of(&parcels, &tables.0, &dongs, &typed, limit)?;
+                let left = limit.saturating_sub(hits.len());
+                hits.extend(addresses_of(&parcels, &tables.1, &roads, &typed, left)?);
+                anyhow::Ok(hits)
+            })
+            .await
+            .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+            .map_err(|error| {
+                tracing::warn!(%error, "the parcel copy did not answer");
+                Refusal(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "lot numbers are unavailable".to_owned(),
+                )
+            })?
         }
         _ => Vec::new(),
     };
@@ -248,6 +254,55 @@ pub async fn search(
         groups,
         lots,
     }))
+}
+
+/// The dongs a lot number may lie in: the region hits with a legal-dong code.
+fn dongs_of(found: SearchResults<NameDocument>) -> Vec<(String, String)> {
+    found
+        .hits
+        .into_iter()
+        .filter_map(|hit| {
+            let code = hit.result.legal_dong_code?;
+            lot::is_dong_code(&code).then_some((code, hit.result.display_name))
+        })
+        .take(LOT_DONGS)
+        .collect()
+}
+
+/// The roads a building number may stand on: the road hits with their sigungu.
+fn roads_of(found: SearchResults<NameDocument>) -> Vec<Road> {
+    found
+        .hits
+        .into_iter()
+        .filter_map(|hit| {
+            Some(Road {
+                sigungu: hit.result.sigungu?,
+                name: hit.result.name,
+                shown: hit.result.display_name,
+            })
+        })
+        .take(LOT_DONGS)
+        .collect()
+}
+
+/// One query of the multi-search: the words among the names of one filter, nearest first when a
+/// centre came.
+fn named<'a, Http: meilisearch_sdk::request::HttpClient>(
+    index: &'a meilisearch_sdk::indexes::Index<Http>,
+    words: &'a str,
+    filter: &'a str,
+    limit: usize,
+    sort: &'a [&'a str],
+) -> SearchQuery<'a, Http> {
+    let mut query = SearchQuery::new(index);
+    query
+        .with_query(words)
+        .with_filter(filter)
+        .with_limit(limit);
+    if !sort.is_empty() {
+        query.with_sort(sort);
+    }
+    query.build()
 }
 
 /// The query as read.
@@ -332,6 +387,72 @@ pub fn lots_of(
     Ok(hits)
 }
 
+/// A road the engine found for the words before a building number.
+#[derive(Debug, Clone)]
+pub struct Road {
+    /// Its 시군구 code.
+    pub sigungu: String,
+    /// Its name (도로명).
+    pub name: String,
+    /// Its name as shown, with its 시군구.
+    pub shown: String,
+}
+
+/// The parcels of the building number `typed` on each of `roads`, at most `limit` in all.
+///
+/// # Errors
+/// The copy cannot be read.
+pub fn addresses_of(
+    parcels: &Arc<Mutex<duckdb::Connection>>,
+    table: &str,
+    roads: &[Road],
+    typed: &lot::Lot,
+    limit: usize,
+) -> anyhow::Result<Vec<LotHit>> {
+    let connection = parcels
+        .lock()
+        .map_err(|_| anyhow::anyhow!("the parcel copy's lock is poisoned"))?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT pnu, place_id, sub_no FROM {table} \
+         WHERE sigungu = ? AND road_name = ? AND main_no = ? AND sub_no = coalesce(?, sub_no) \
+         ORDER BY sub_no, pnu LIMIT ?"
+    ))?;
+    let mut hits = Vec::new();
+    let sub = typed.sub.map(i32::from);
+    for road in roads {
+        let left = i64::try_from(limit.saturating_sub(hits.len()))?;
+        if left == 0 {
+            break;
+        }
+        let rows = statement.query_map(
+            duckdb::params![road.sigungu, road.name, i32::from(typed.main), sub, left],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i32>(2)?,
+                ))
+            },
+        )?;
+        for row in rows {
+            let (pnu, place_id, sub_no) = row?;
+            let number = if sub_no == 0 {
+                typed.main.to_string()
+            } else {
+                format!("{}-{sub_no}", typed.main)
+            };
+            hits.push(LotHit {
+                pnu,
+                place_id,
+                label: format!("{} {number}", road.shown),
+            });
+        }
+    }
+    drop(statement);
+    drop(connection);
+    Ok(hits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,6 +493,57 @@ mod tests {
         assert_eq!(
             lots_of(&parcels, "parcel_codes", &dongs, &typed, 1)?.len(),
             1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_building_number_finds_its_parcels_on_each_road() -> anyhow::Result<()> {
+        let connection = duckdb::Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE road_addresses AS SELECT * FROM (VALUES \
+               ('99999', '가나대로', 12, 0, '9999910100100010000', 'p1'), \
+               ('99999', '가나대로', 12, 3, '9999910100100020000', 'p2'), \
+               ('99999', '가나대로', 13, 0, '9999910100100030000', 'p3'), \
+               ('99998', '가나대로', 12, 0, '9999910200100010000', 'p4')) \
+               AS t(sigungu, road_name, main_no, sub_no, pnu, place_id);",
+        )?;
+        let parcels = Arc::new(Mutex::new(connection));
+        let roads = vec![
+            Road {
+                sigungu: "99999".to_owned(),
+                name: "가나대로".to_owned(),
+                shown: "가상도 하나시 가나대로".to_owned(),
+            },
+            Road {
+                sigungu: "99998".to_owned(),
+                name: "가나대로".to_owned(),
+                shown: "가상도 두나시 가나대로".to_owned(),
+            },
+        ];
+        let typed = lot::parse("가나대로 12").ok_or_else(|| anyhow::anyhow!("not a number"))?;
+        let found: Vec<(String, String)> =
+            addresses_of(&parcels, "road_addresses", &roads, &typed, 10)?
+                .into_iter()
+                .map(|hit| (hit.place_id, hit.label))
+                .collect();
+        let want = [
+            ("p1", "가상도 하나시 가나대로 12"),
+            ("p2", "가상도 하나시 가나대로 12-3"),
+            ("p4", "가상도 두나시 가나대로 12"),
+        ];
+        assert_eq!(
+            found,
+            want.map(|(place, label)| (place.to_owned(), label.to_owned()))
+        );
+        let typed = lot::parse("가나대로 12-3").ok_or_else(|| anyhow::anyhow!("not a number"))?;
+        let found = addresses_of(&parcels, "road_addresses", &roads, &typed, 10)?;
+        assert_eq!(found.len(), 1, "a sub number names its building only");
+        assert_eq!(found[0].pnu, "9999910100100020000");
+        let typed = lot::parse("가나대로 12").ok_or_else(|| anyhow::anyhow!("not a number"))?;
+        assert_eq!(
+            addresses_of(&parcels, "road_addresses", &roads, &typed, 2)?.len(),
+            2
         );
         Ok(())
     }

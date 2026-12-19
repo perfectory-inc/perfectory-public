@@ -1,7 +1,8 @@
 -- The names text search serves (gold.search_name), one row a name.
 --
 -- Input: search_complexes, search_complex_shapes, search_region_shapes, search_dongs (the newest
--- 법정동 edition), search_factories: each source's current rows.
+-- 법정동 edition), search_factories, search_titles: each source's current rows; search_road_addresses
+-- (roads.sql).
 -- Output: built, the table's content columns then row_digest.
 
 -- A name's 초성 (one column the index searches): each Hangul syllable's
@@ -76,7 +77,16 @@ FROM (
         FROM search_factories)
   WHERE coalesce(trim(r.company_name), '') <> ''
   GROUP BY pnu, trim(r.company_name)
-) f;
+) f
+UNION ALL
+-- A road is one name in one 시군구, found for the words typed before a building number: the service
+-- reads its numbers from its own copy. Its place is the 시군구's centre.
+SELECT 'road:' || r.sigungu || ':' || r.road_name, 'road', r.road_name,
+       coalesce(d.full_name || ' ', '') || r.road_name, '[]',
+       left(r.sigungu, 2), r.sigungu, NULL, NULL, NULL, p.lon, p.lat
+FROM (SELECT DISTINCT sigungu, road_name FROM search_road_addresses('search_titles')) r
+LEFT JOIN search_dong_levels d ON d.level = 'sigungu' AND d.code = r.sigungu || '00000'
+LEFT JOIN search_region_points p ON p.scope_kind = 'sigungu' AND p.canonical_code = r.sigungu;
 
 CREATE OR REPLACE TABLE built AS
 SELECT name_id, kind, name, display_name, aliases_json, search_chosung(name) AS chosung, sido, sigungu,

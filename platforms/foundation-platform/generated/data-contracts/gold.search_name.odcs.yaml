@@ -103,7 +103,7 @@ schema:
       - type: "text"
         description: "of the current rows: name_id is kind:<source key>"
       - type: "text"
-        description: "of the current rows: kind is complex, region or factory"
+        description: "of the current rows: kind is complex, region, factory or road"
       - type: "text"
         description: "of the current rows: name is not empty"
       - type: "library"
