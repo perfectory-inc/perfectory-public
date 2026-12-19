@@ -136,9 +136,10 @@ def record(s3, bucket, ledger, lines, results, now):
 
 def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.request.urlopen):
     """DeleteUser (user service v2) for each subject that is a member: (deleted, already gone). A machine user (a
-    workload principal) or a user holding any project grant (staff: Admin, Operator) fails the task before anything is
-    deleted from it, so a run started with someone else's subject deletes nobody it should not. Zitadel finds its
-    instance by the issuer's host, as owner_password.py calls it."""
+    workload principal), a user holding any project grant (staff: Admin, Operator) or any Zitadel membership (a
+    manager of the instance, an organization or a project) fails the task before anything is deleted from it, so a run started with
+    someone else's subject deletes nobody it should not. Zitadel finds its instance by the issuer's host, as
+    owner_password.py calls it."""
     headers = {"Authorization": f"Bearer {token}", "Host": issuer_host, "X-Forwarded-Proto": "https",
                "Content-Type": "application/json"}
 
@@ -156,10 +157,14 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
             user = call("GET", f"/v2/users/{subject}").get("user") or {}
             if "human" not in user:
                 raise RuntimeError("a subject is not a human user: refused")
-            grants = call("POST", "/management/v1/users/grants/_search",
-                          {"queries": [{"userIdQuery": {"userId": subject}}]}).get("result") or []
-            if grants:
-                raise RuntimeError("a subject holds a project grant (staff): refused")
+            # A project grant (staff: Admin, Operator), then every Zitadel management role the user holds anywhere
+            # (instance, organization, project, project grant; ListUserMemberships).
+            for path, body, what in (
+                    ("/management/v1/users/grants/_search", {"queries": [{"userIdQuery": {"userId": subject}}]},
+                     "a project grant (staff)"),
+                    (f"/management/v1/users/{subject}/memberships/_search", {}, "a Zitadel membership")):
+                if call("POST", path, body).get("result"):
+                    raise RuntimeError(f"a subject holds {what}: refused")
             call("DELETE", f"/v2/users/{subject}")
             deleted += 1
         except urllib.error.HTTPError as error:

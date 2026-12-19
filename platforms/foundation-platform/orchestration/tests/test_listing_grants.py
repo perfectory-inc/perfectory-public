@@ -1,4 +1,5 @@
-"""The listing service's role appends to the listing store and never rewrites it (root ADR-0658 §4, §7).
+"""The listing service's role appends to the listing store and never rewrites it (root ADR-0658 §4, §7); only the
+erasure role deletes, and only what erasure needs (config/privacy-retention.contract.json).
 
 What failing this prevents (root ADR-0001): a grant file or a migration giving the listing role UPDATE or DELETE on a
 version, an outbox event or the audit chain, so a listing's history could be rewritten without a version or an audit
@@ -24,15 +25,36 @@ HELD = {
 }
 
 
+ERASER_ROLE = "foundation_listing_eraser"
+# The erasure role: closes a leaving owner's listings (a version, its outbox event, its audit event); it deletes nothing.
+ERASER_HELD = {
+    "SCHEMA listing": "USAGE",
+    "TABLE listing.listing_current": "SELECT",
+    "TABLE listing.listing_version": "SELECT, INSERT",
+    "SCHEMA catalog": "USAGE",
+    "TABLE catalog.outbox_event": "INSERT",
+    "SCHEMA audit": "USAGE",
+    "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
+    "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
+}
+
+
+def held_by(role):
+    held = {}
+    for name, statement in statements():
+        if role in grantees(statement) and statement.upper().startswith("GRANT"):
+            found = re.search(r"^GRANT (.*?) ON (.*?) TO ", statement)
+            assert found is not None, f"{name}: {statement}"
+            held[found.group(2)] = found.group(1)
+    return held
+
+
 class TheListingRoleAppendsAndNeverRewrites(unittest.TestCase):
     def test_it_holds_the_store_s_append_and_the_audit_door_alone(self):
-        held = {}
-        for name, statement in statements():
-            if LISTING_ROLE in grantees(statement) and statement.upper().startswith("GRANT"):
-                found = re.search(r"^GRANT (.*?) ON (.*?) TO ", statement)
-                self.assertIsNotNone(found, f"{name}: {statement}")
-                held[found.group(2)] = found.group(1)
-        self.assertEqual(held, HELD)
+        self.assertEqual(held_by(LISTING_ROLE), HELD)
+
+    def test_the_erasure_role_holds_what_erasure_needs_alone(self):
+        self.assertEqual(held_by(ERASER_ROLE), ERASER_HELD)
 
 
 if __name__ == "__main__":
