@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Proves area-registry.sh passes a clean tree and refuses a hand-written area list and an area no
-# change-scope workflow covers.
+# Proves area-registry.sh passes a clean tree and refuses a hand-written area list.
 set -euo pipefail
 . "$(dirname "$0")/lib/fixture-repo.sh"
 
@@ -14,10 +13,10 @@ fail() {
   exit 1
 }
 
-# Builds a clean fixture tree in $1: five synthetic areas, all covered by change-scope.
+# Builds a clean fixture tree in $1: five synthetic areas.
 build() {
   local repo="$1" dir
-  mkdir -p "$repo/tools/ci"
+  mkdir -p "$repo/tools"
   fixture_git "$repo" init -q --initial-branch=main
   {
     echo '{ "areas": ['
@@ -32,8 +31,6 @@ build() {
     mkdir -p "$repo/zone/$dir"
     printf 'synthetic\n' >"$repo/zone/$dir/README.txt"
   done
-  printf '{ "workflows": { "ci.yml": { "paths": ["zone/a1/**", "zone/a2/**", "zone/a3/**", "zone/a4/**", "zone/a5/**"] } } }\n' \
-    >"$repo/tools/ci/change-scope.json"
 }
 
 expect_refused() {
@@ -56,12 +53,5 @@ listed="$test_root/listed"
 build "$listed"
 printf 'AREAS = ["zone/a1", "zone/a2", "zone/a3", "zone/a4"]\n' >"$listed/areas.py"
 expect_refused "$listed" "areas.py names 4 of 5 areas by hand" listed
-
-# (b) an area no change-scope workflow watches or owns is refused.
-uncovered="$test_root/uncovered"
-build "$uncovered"
-printf '{ "workflows": { "ci.yml": { "paths": ["zone/a1/**", "zone/a2/**", "zone/a3/**", "zone/a4/**"] } } }\n' \
-  >"$uncovered/tools/ci/change-scope.json"
-expect_refused "$uncovered" "no workflow watches or owns area zone/a5/**" uncovered
 
 echo "OK area-registry-self-test"

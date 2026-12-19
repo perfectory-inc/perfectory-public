@@ -25,6 +25,8 @@ import declared_definitions  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = "tools/ci/change-scope.json"
+# The monorepo's areas: each must be watched by a scoped workflow or owned by an unscoped one.
+AREAS = "tools/areas.contract.json"
 SELECTOR = "scripts/ci/change_scope.py"
 WORKFLOWS = ".github/workflows"
 # A change to how scope is decided can change every decision.
@@ -319,6 +321,11 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
         for glob in entry.get("owns", []):
             if not any(glob_regex(glob).match(t) for t in tracked):
                 errors.append(f"{workflow}: owned glob `{glob}` names no tracked file (stale)")
+    claimed_globs = {glob for entry in scoped.values() for glob in entry.get("paths", [])} | {
+        glob for entry in unscoped.values() for glob in entry.get("owns", [])}
+    for area in json.loads((root / AREAS).read_text(encoding="utf-8"))["areas"]:
+        if f"{area['dir']}/**" not in claimed_globs:
+            errors.append(f"no workflow watches or owns area {area['dir']}/**")
     crates = contract.get("crates", {})
     for key, prefix in (("run_all", ""), ("run_all_in_workspace", "**/")):
         globs = crates.get(key)

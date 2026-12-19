@@ -20,7 +20,7 @@ REGISTRY = "tools/areas.contract.json"
 CHANGE_SCOPE = "tools/ci/change-scope.json"
 # A file may name every area when its subject is not the area list. Each entry says why.
 NOT_AN_AREA_LIST = {
-    # Per-workflow change inputs; checked below to cover every registry area instead.
+    # Per-workflow change inputs; scripts/ci/change_scope.py check holds them to cover every registry area.
     CHANGE_SCOPE,
     # Attaches verification config to each area; its test `areas_match_the_registry` (std-only,
     # no JSON parser to load the registry at run time) refuses a table that disagrees.
@@ -73,17 +73,6 @@ def main() -> int:
             failures.append(
                 f"{path} names {len(found)} of {len(dirs)} areas by hand; read {REGISTRY} instead"
             )
-
-    scope = json.loads((root / CHANGE_SCOPE).read_text(encoding="utf-8"))
-    claimed = {
-        path
-        for section, key in (("workflows", "paths"), ("unscoped", "owns"))
-        for workflow in scope.get(section, {}).values()
-        for path in workflow.get(key, [])
-    }
-    for directory in dirs:
-        if f"{directory}/**" not in claimed:
-            failures.append(f"{CHANGE_SCOPE}: no workflow watches or owns area {directory}/**")
 
     for failure in failures:
         print(f"FAIL area-registry: {failure}", file=sys.stderr)
