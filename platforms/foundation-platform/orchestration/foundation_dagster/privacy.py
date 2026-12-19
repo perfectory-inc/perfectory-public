@@ -70,10 +70,15 @@ def overdue(requests, results, erased, now, days):
 # ---------------------------------------------------------------- the stores
 
 
-def erase_members(members, url, run=subprocess.run):
-    """The member API's `erase` as the erasure role: {member_id: its line}."""
+def rejoin_days(terms):
+    """How long a leaving's CI HMAC stays for the rejoin check: rejoin_check's days."""
+    return next(kind["days"] for kind in terms["kinds"] if kind["kind"] == "rejoin_check")
+
+
+def erase_members(members, url, days, run=subprocess.run):
+    """The member API's `erase` as the erasure role, ending the rejoin checks older than `days`: {member_id: its line}."""
     env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url}
-    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", *members],
+    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", "--rejoin-days", str(days), *members],
                env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"erase exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
@@ -227,7 +232,8 @@ def definitions(platform=None, terms=None):
         s3 = session.client("s3")
         now = datetime.datetime.now(datetime.timezone.utc)
         requests, results = ledger(s3, bucket, entries)
-        lines = erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform)) if requests else {}
+        lines = (erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform), rejoin_days(terms))
+                 if requests else {})
         erased = {member for member, line in lines.items() if "skipped" not in line}
         closed = (erase_owners(sorted(erased), database_url(session.client("secretsmanager"), platform, "listing_eraser"))
                   if erased else {"listings_closed": 0})

@@ -531,6 +531,33 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_rejoin_check_ends_after_its_period() -> TestResult {
+    run_in_disposable_database("member_rejoin_expiry", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let old = member(&pool, "sub-old", false).await?;
+        let recent = member(&pool, "sub-recent", false).await?;
+        sqlx::query(
+            "INSERT INTO member.left_identity (member_id, ci_hmac, left_at)
+             VALUES ($1, decode(repeat('ab', 32), 'hex'), now() - interval '366 days'),
+                    ($2, decode(repeat('cd', 32), 'hex'), now() - interval '364 days')",
+        )
+        .bind(old)
+        .bind(recent)
+        .execute(&pool)
+        .await?;
+        // The run ends old checks even on a day no one is erased.
+        assert!(erasure::erase(&pool, &[], 365).await?.is_empty());
+        let kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
+            .fetch_all(&pool)
+            .await?;
+        assert_eq!(kept, [recent]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -> TestResult {
     run_in_disposable_database("member_erasure", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -591,7 +618,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         assert_eq!(versions, [(1, false), (2, true)], "a second leaving appends nothing");
 
         let unknown = Uuid::now_v7();
-        let lines = erasure::erase(&pool, &[leaving, unknown, leaving]).await?;
+        let lines = erasure::erase(&pool, &[leaving, unknown, leaving], 365).await?;
         assert_eq!(
             lines,
             [
@@ -620,7 +647,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .bind(leaving)
             .execute(&pool)
             .await?;
-        let lines = erasure::erase(&pool, &[leaving]).await?;
+        let lines = erasure::erase(&pool, &[leaving], 365).await?;
         assert_eq!(lines[0]["left_at_restored"], serde_json::json!(true));
         assert!(lines[0]["deleted"]
             .as_object()
@@ -632,6 +659,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .fetch_all(&pool)
         .await?;
         assert_eq!(events, ["member member.withdraw", "erasure member.leave"]);
+
         Ok(())
     })
     .await

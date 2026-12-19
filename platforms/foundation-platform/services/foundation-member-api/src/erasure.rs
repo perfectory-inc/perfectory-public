@@ -168,17 +168,25 @@ pub struct EraseSettings {
     /// The `foundation` database as the erasure role (`foundation_member_erase`).
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
+    /// Days a leaving's CI HMAC stays for the rejoin check: `rejoin_check`'s days in
+    /// `config/privacy-retention.contract.json`, which the erasure run passes.
+    #[arg(long = "rejoin-days")]
+    pub rejoin_days: u16,
     /// The members who left, by the erasure ledger.
     #[arg(required = true)]
     pub members: Vec<Uuid>,
 }
 
 /// Erases each of `members`, one line each in the order given: what it deleted, or `skipped: unknown` for an id the
-/// store never had.
+/// store never had. Then deletes every rejoin check older than `rejoin_days`, whoever left.
 ///
 /// # Errors
 /// The store refuses a read or a write (the members before it are erased; a second run finishes the rest).
-pub async fn erase(pool: &PgPool, members: &[Uuid]) -> anyhow::Result<Vec<Value>> {
+pub async fn erase(
+    pool: &PgPool,
+    members: &[Uuid],
+    rejoin_days: u16,
+) -> anyhow::Result<Vec<Value>> {
     let mut seen = BTreeSet::new();
     let mut lines = Vec::new();
     for &member_id in members.iter().filter(|member| seen.insert(**member)) {
@@ -245,6 +253,15 @@ pub async fn erase(pool: &PgPool, members: &[Uuid]) -> anyhow::Result<Vec<Value>
         }
         lines.push(line);
     }
+    let expired = sqlx::query(
+        "DELETE FROM member.left_identity WHERE left_at < now() - make_interval(days => $1)",
+    )
+    .bind(i32::from(rejoin_days))
+    .execute(pool)
+    .await
+    .context("ending the rejoin checks past their period")?
+    .rows_affected();
+    tracing::info!(expired, "rejoin checks past their period deleted");
     Ok(lines)
 }
 
@@ -259,7 +276,7 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
         .connect(&settings.database_url)
         .await
         .context("the member store does not connect")?;
-    erase(&pool, &settings.members).await
+    erase(&pool, &settings.members, settings.rejoin_days).await
 }
 
 #[cfg(test)]

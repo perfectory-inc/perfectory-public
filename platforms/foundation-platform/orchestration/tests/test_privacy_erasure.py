@@ -66,15 +66,15 @@ class TheLedger(unittest.TestCase):
 class TheStores(unittest.TestCase):
     def test_erase_answers_for_every_member_or_the_run_fails(self):
         def run(command, env, **_):
-            self.assertEqual(command[1], "erase")
+            self.assertEqual(command[1:4], ["erase", "--rejoin-days", "365"])
             self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", env)
             out = "\n".join(json.dumps(each) for each in [line("m1", "1"), {"member_id": "m2", "skipped": "unknown"}])
             return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})
 
-        found = privacy.erase_members(["m1", "m2"], "postgres://x", run=run)
+        found = privacy.erase_members(["m1", "m2"], "postgres://x", privacy.rejoin_days(privacy.retention()), run=run)
         self.assertEqual(found["m2"]["skipped"], "unknown")
         with self.assertRaises(RuntimeError):
-            privacy.erase_members(["m1", "m2", "m3"], "postgres://x", run=run)
+            privacy.erase_members(["m1", "m2", "m3"], "postgres://x", 365, run=run)
 
     def test_erase_owner_closes_the_erased_members_listings_or_the_run_fails(self):
         def run(command, env, **_):
