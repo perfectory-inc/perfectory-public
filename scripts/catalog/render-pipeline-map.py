@@ -144,10 +144,10 @@ def main() -> int:
     try:
         # The graph, and so the map and the example, are generated from the declared definitions where
         # they exist: read from them, and a missing copy is only not generated yet.
-        declared = (args.root / declared_definitions.DEFINITIONS).is_dir()
+        declared = (args.root / declared_definitions.JOB_DEFINITIONS).is_dir()
         if declared:
             graph = declared_definitions.generate(
-                *declared_definitions.read_definitions(args.root / declared_definitions.DEFINITIONS))[GRAPH.as_posix()]
+                *declared_definitions.read_definitions(args.root))[GRAPH.as_posix()]
             example = declared_definitions.dump(graph).encode('utf-8')
         else:
             graph = load(args.root, GRAPH)

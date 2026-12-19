@@ -7,7 +7,7 @@
 # account, allowed only infra/cdn/apply-policy.json), the zone with the edge apply token.
 # The values are read from the files that decide them, never copied here: the doors, their origins,
 # the caching and the budget from the front door contract, each gateway's public hostname from the
-# R2 connection contract (generated from platform/definitions/platform.definition.json).
+# R2 connection contract (generated from jobs/platform.definition.json).
 
 terraform {
   required_version = "1.13.11"

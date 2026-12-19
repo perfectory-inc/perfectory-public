@@ -145,7 +145,7 @@ class ThisTree(unittest.TestCase):
     def test_what_the_catalog_held_at_a_commit_is_its_declarations_tables(self):
         # Read from the commit's definitions; HEAD's must be the generated declaration's, or the reading is wrong.
         declared = set(__import__("json").loads((ROOT / check.DECLARATION).read_text(encoding="utf-8"))["tables"])
-        status = subprocess.run(["git", "status", "--porcelain", "--", check.DEFINITIONS], cwd=ROOT,
+        status = subprocess.run(["git", "status", "--porcelain", "--", check.JOB_DEFINITIONS, check.DATASETS], cwd=ROOT,
                                 capture_output=True, text=True, check=True).stdout
         if status.strip():
             self.skipTest("the definitions differ from HEAD")

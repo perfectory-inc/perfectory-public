@@ -33,7 +33,7 @@ scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
 
 - **실행**: 수집·변환 레인은 Dagster 자산이다(`orchestration/foundation_dagster`). 레인마다 Rust 발행기
   (`services/foundation-outbox-publisher`)의 명령 하나를 돌린다. 레인 목록과 실행 설정은
-  `config/aws-platform.contract.json`, 데이터셋과 그 사이의 간선은 `definitions/*.definition.json` 이 정본이고,
+  `config/aws-platform.contract.json`, 데이터셋과 그 사이의 간선은 `datasets/<층>/<이름>/dataset.definition.json` 과 `jobs/*.definition.json` 이 정본이고,
   파이프라인 그래프·작업 목록은 거기서 생성된다.
 - **바뀐 것만**: 레인의 코드 판(Dagster `code_version`)은 그 레인이 실제로 읽는 코드와 계약의 내용으로 정해진다.
   경로나 줄 배치가 바뀌어도 판은 같다. 판이 바뀐 레인과 입력이 바뀐 파티션만 다시 돈다.
@@ -58,7 +58,7 @@ scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
 | `crates/<맥락>/<이름>-{domain,application,infrastructure}` | 맥락별 Rust 라이브러리. domain 은 I/O 를 모른다 |
 | `services/<이름>` | 실행 파일 하나(HTTP 서버, CLI, Worker) |
 | `migrations/` | 영역 DB 마이그레이션(`YYYYMMDDHHMMSS_<이름>.sql`, `.claude/skills/add-migration`) |
-| `config/` · `contracts/` · `definitions/` | 사람이 고치는 계약. 생성물의 정본 |
+| `config/` · `contracts/` · `datasets/` · `jobs/` | 사람이 고치는 계약. 생성물의 정본(데이터는 datasets/, 작업은 jobs/) |
 | `docs/openapi/` · `docs/catalog/*.json` | 공개 계약과 카탈로그(생성물이거나 계약) |
 
 기술 선택과 고정한 판은 [TECH.md](./TECH.md) 와 [docs/technology-stack.md](./docs/technology-stack.md) 에 있다.

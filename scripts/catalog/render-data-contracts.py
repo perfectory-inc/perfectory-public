@@ -21,7 +21,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 LAKEHOUSE_CONTRACTS = PLATFORM / "infra" / "lakehouse" / "contracts" / "industrial_complex_lakehouse_contracts.json"
 GRAPH = PLATFORM / "docs" / "catalog" / "pipeline-graph.v1.json"
-OUTPUT = PLATFORM / "contracts" / "data"
+# Generated files only, apart from the hand-written contracts (repository layout overhaul).
+OUTPUT = PLATFORM / "generated" / "data-contracts"
 # v3.1.0, not the newest v3.2.0: the data catalog's ODCS ingest (DataHub 1.7) reads up to v3.1.
 API_VERSION = "v3.1.0"
 HEADER = (

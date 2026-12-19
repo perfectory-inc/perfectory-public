@@ -69,8 +69,7 @@ DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
 WIRE_STRING_ALLOWED = (
     ":(exclude)platforms/foundation-platform/contracts/schema-registry/**",
     # The registry's subjects are declared in their lanes' definitions.
-    ":(exclude)platforms/foundation-platform/definitions/**",
-    ":(exclude)platforms/foundation-platform/platform/definitions/**",
+    ":(exclude)platforms/foundation-platform/jobs/**",
     ":(exclude)platforms/foundation-platform/datasets/**",
     ":(exclude)platforms/foundation-platform/contracts/by-pnu-documents/**",
     ":(exclude)*.generated.ts",

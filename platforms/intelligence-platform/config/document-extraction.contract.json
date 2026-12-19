@@ -120,7 +120,7 @@
     "per_run_limit": 400,
     "run_time_budget_seconds": 3300
   },
-  "containers_means": "The containers the host's document jobs started themselves: their image, their cap and why. The host jobs were deleted on 2026-12-18 before their first run (SSOT item 24); a redesigned job reads these values again. foundation's memory budget reads memory_limit from here (definitions/intelligence-documents.definition.json host_memory, the guard every-container-has-a-memory-cap.sh); the job scripts read the rest. One at a time, after the Spark plan step and before the Spark append.",
+  "containers_means": "The containers the host's document jobs started themselves: their image, their cap and why. The host jobs were deleted on 2026-12-18 before their first run (SSOT item 24); a redesigned job reads these values again. foundation's memory budget reads memory_limit from here (datasets/intelligence/documents/dataset.definition.json host_memory, the guard every-container-has-a-memory-cap.sh); the job scripts read the rest. One at a time, after the Spark plan step and before the Spark append.",
   "containers": {
     "document_text": {
       "image": "intelligence-document-text:local",

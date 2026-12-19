@@ -66,8 +66,9 @@ COPY --from=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff09370
 # artifacts of root ADR-0418 are made before the build, as the release's are).
 COPY orchestration /opt/foundation-platform/current/orchestration
 COPY config /opt/foundation-platform/current/config
-COPY definitions /opt/foundation-platform/current/definitions
+COPY jobs /opt/foundation-platform/current/jobs
 COPY contracts /opt/foundation-platform/current/contracts
+COPY generated /opt/foundation-platform/current/generated
 COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/contracts
 COPY datasets /opt/foundation-platform/current/datasets
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog

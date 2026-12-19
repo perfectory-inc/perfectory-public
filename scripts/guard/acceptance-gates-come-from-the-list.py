@@ -28,7 +28,7 @@ with its unit and reason. This checker holds three things:
    `acceptance-gates: <why>` on its line or the line above.
 4. The serving SLOs hold the same rule in their own home. A serving bound (a
    by-PNU lane's cutover gate, a canary step's and a monitor's bounds, the bound every lane is held to) lives in
-   `platform/definitions/platform.definition.json` (its gateway artifact, `config/r2-connections.contract.json`) and
+   `jobs/platform.definition.json` (its gateway artifact, `config/r2-connections.contract.json`) and
    nowhere else: every file outside tests that reads one of those bounds by its name is held to rule 3, so a new
    SLO number written in code fails.
 
@@ -61,10 +61,9 @@ KEY_SOURCES = {
 MARKER = "acceptance-gates:"
 # The serving SLOs' home (rule 4): the platform definition's gateway artifact, the sections of it that hold
 # serving bounds, and the directories no source file is in.
-DEFINITIONS = f"{AREA}/definitions"
-PLATFORM_DEFINITIONS = f"{AREA}/platform/definitions"
+JOB_DEFINITIONS = f"{AREA}/jobs"
 DATASETS = f"{AREA}/datasets"
-DEFINITION = f"{PLATFORM_DEFINITIONS}/platform.definition.json"
+DEFINITION = f"{JOB_DEFINITIONS}/platform.definition.json"
 SERVING_ARTIFACT = f"{AREA}/config/r2-connections.contract.json"
 SERVING_SECTIONS = frozenset({"cutover_gate", "canary", "monitor", "by_pnu_lane_rule"})
 NOT_SOURCE = frozenset({"target", "node_modules", "__pycache__", ".venv", ".git"})
@@ -190,8 +189,7 @@ def agreement(root: pathlib.Path, declared: dict) -> list[str]:
             if table not in keys["table"]:
                 errors.append(f"gate {gate}: implementation.tables names {table!r}, no table of {TABLES}")
     gates = {entry.get("id") for entry in declared.get("gates", [])}
-    for path in [*sorted((root / DEFINITIONS).glob("*.definition.json")),
-                 *sorted((root / PLATFORM_DEFINITIONS).glob("*.definition.json")),
+    for path in [*sorted((root / JOB_DEFINITIONS).glob("*.definition.json")),
                  *sorted((root / DATASETS).rglob("dataset.definition.json"))]:
         for check in json.loads(path.read_text(encoding="utf-8")).get("asset_checks", []):
             if check.get("check") in gates:

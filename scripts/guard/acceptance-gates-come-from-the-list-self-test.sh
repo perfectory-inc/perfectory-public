@@ -160,9 +160,9 @@ expect "$repo" fail 'no evaluatedBy file reads its argument "floor"'
 # Rule 4: a file that reads a serving SLO by its name is held to the same rule; a concurrency is no bound.
 serving() {
   local repo="$1"
-  mkdir -p "$repo/$area/platform/definitions" "$repo/$area/crates/serving/src"
+  mkdir -p "$repo/$area/jobs" "$repo/$area/crates/serving/src"
   printf '{"artifacts": {"platforms/foundation-platform/config/r2-connections.contract.json": {"by_pnu_lane_rule": {"latency_p95_max_ms": 700}, "section_packs": {"cutover_gate": {"load_test": {"max_in_flight": 64}}}}}}\n' \
-    >"$repo/$area/platform/definitions/platform.definition.json"
+    >"$repo/$area/jobs/platform.definition.json"
 }
 
 repo="$test_root/serving-constant"
@@ -217,9 +217,9 @@ expect "$repo" fail "a sorted list of table names"
 
 repo="$test_root/definition-declares-a-gate"
 build "$repo"
-mkdir -p "$repo/$area/definitions"
+mkdir -p "$repo/$area/jobs"
 printf '{"asset_checks": [{"asset": "gold-synthetic-panel", "check": "synthetic_share", "blocking": true}]}\n' \
-  >"$repo/$area/definitions/synthetic.definition.json"
+  >"$repo/$area/jobs/synthetic.definition.json"
 expect "$repo" fail "asset check synthetic_share is an acceptance gate's"
 
 echo "acceptance-gates-come-from-the-list-self-test: ok"
