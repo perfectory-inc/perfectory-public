@@ -198,7 +198,6 @@ async fn async_main() -> Result<(), StartupError> {
     );
     let bookmarks_state = routes::bookmarks::BookmarksState {
         members: members.clone(),
-        listing_repo: listing_repo_shared.clone(),
     };
     let bookmarks_router: Router<()> = Router::new()
         .route(

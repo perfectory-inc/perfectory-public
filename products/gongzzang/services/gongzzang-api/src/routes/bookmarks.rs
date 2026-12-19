@@ -1,19 +1,16 @@
 //! `/listings/:id/bookmark` 와 `/me/bookmarks` — 매물 찜은 회원 서비스의 관심(`listing`)이에요.
 //!
-//! 멱등 — POST 는 이미 찜했으면 그대로, DELETE 는 없어도 성공. 재시도 안전.
-
-use std::str::FromStr;
-use std::sync::Arc;
+//! 매물 id 는 웹이 보여 주는 플랫폼 매물 id(UUID)예요. 멱등 — POST 는 이미 찜했으면 그대로, DELETE 는 없어도 성공.
+//! 매물 주인에게 찜을 알리는 일은 주인을 아는 플랫폼 매물 쪽 몫이에요(공개 매물에는 주인이 없어요).
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
-use listing_domain::repository::ListingRepository;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 use serde::Serialize;
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
+use uuid::Uuid;
 
-use super::members::{client, refused, tell_listing_owner, Members};
+use super::members::{client, refused, Members};
 use crate::http::problem::{problem, ProblemResponse};
 
 /// 회원 서비스의 관심 종류 중 매물.
@@ -22,10 +19,8 @@ const LISTING: &str = "listing";
 /// 핸들러 공유 상태.
 #[derive(Clone)]
 pub struct BookmarksState {
-    /// 회원 서비스 — 찜과 알림.
+    /// 회원 서비스 — 찜.
     pub members: Members,
-    /// 새 찜을 매물 주인에게 알리려고 주인을 찾아요.
-    pub listing_repo: Arc<dyn ListingRepository>,
 }
 
 /// `POST /listings/:id/bookmark` 응답.
@@ -45,30 +40,10 @@ pub async fn toggle_bookmark(
     Path(id): Path<String>,
 ) -> Result<(StatusCode, Json<ToggleBookmarkResponse>), ProblemResponse> {
     let listing_id = parse_listing_id(&id)?;
-    let (new, interest) = client(&state.members)?
-        .take_interest(auth.token.as_str(), LISTING, listing_id.as_str())
+    let (_, interest) = client(&state.members)?
+        .take_interest(auth.token.as_str(), LISTING, &listing_id.to_string())
         .await
         .map_err(|error| refused(&error))?;
-
-    // 새 찜일 때만 알려요 — 같은 요청을 되풀이해 남의 알림함을 채우지 못하게 (회원 서비스도 한 번만 받아요).
-    if new {
-        match state.listing_repo.find(&listing_id).await {
-            Ok(Some(listing)) if listing.owner_id != auth.member_id => {
-                tell_listing_owner(
-                    &state.members,
-                    listing.owner_id,
-                    "listing_bookmarked",
-                    &listing_id,
-                    Some(auth.member_id),
-                )
-                .await;
-            }
-            Ok(_) => {} // 본인 매물 또는 없는 매물
-            Err(error) => {
-                tracing::warn!(error = %error, "listing find for notification failed — proceeding");
-            }
-        }
-    }
 
     Ok((
         StatusCode::CREATED,
@@ -88,7 +63,7 @@ pub async fn delete_bookmark(
 ) -> Result<StatusCode, ProblemResponse> {
     let listing_id = parse_listing_id(&id)?;
     client(&state.members)?
-        .drop_interest(auth.token.as_str(), LISTING, listing_id.as_str())
+        .drop_interest(auth.token.as_str(), LISTING, &listing_id.to_string())
         .await
         .map_err(|error| refused(&error))?;
     Ok(StatusCode::NO_CONTENT)
@@ -130,8 +105,8 @@ pub async fn list_my_bookmarks(
     Ok(Json(MyBookmarksResponse { listings }))
 }
 
-fn parse_listing_id(id: &str) -> Result<Id<ListingIdMarker>, ProblemResponse> {
-    Id::<ListingIdMarker>::from_str(id).map_err(|e| {
+fn parse_listing_id(id: &str) -> Result<Uuid, ProblemResponse> {
+    Uuid::parse_str(id).map_err(|e| {
         problem(
             "validation",
             "listing id 가 유효하지 않아요",

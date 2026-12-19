@@ -13,6 +13,7 @@ import { getSession } from "@/lib/session/store";
 const LOGIN_ROUTE = ROUTES.login as Route;
 const LISTINGS_ROUTE = ROUTES.listings.index as Route;
 const COMPLEXES_ROUTE = ROUTES.complexes.index as Route;
+const BOOKMARKS_ROUTE = ROUTES.me.bookmarks as Route;
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,9 @@ export default async function AuthenticatedLayout({ children }: { children: Reac
           </Link>
           <Link href={COMPLEXES_ROUTE} className="text-sm text-[var(--color-muted)]">
             {t("nav.complexes")}
+          </Link>
+          <Link href={BOOKMARKS_ROUTE} className="text-sm text-[var(--color-muted)]">
+            {t("nav.bookmarks")}
           </Link>
         </nav>
         <NotificationBell />

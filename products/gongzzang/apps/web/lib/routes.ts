@@ -35,6 +35,7 @@ export const ROUTES = {
   },
   me: {
     notifications: "/me/notifications",
+    bookmarks: "/me/bookmarks",
   },
 } as const;
 

@@ -8,7 +8,8 @@
     "nav": {
       "label": "주요 메뉴",
       "listings": "매물",
-      "complexes": "산업단지"
+      "complexes": "산업단지",
+      "bookmarks": "관심 매물"
     }
   },
   "notFoundPage": {
@@ -104,11 +105,22 @@
     "photoNotice": "사진 업로드는 준비 중이에요 (SP4-iii-e 의 R2 통합 후 활성화 — FU 56)."
   },
   "bookmark": {
-    "added": "즐겨찾기 추가했어요",
-    "removed": "즐겨찾기 해제했어요",
-    "error": "즐겨찾기 처리 중 오류가 발생했어요",
-    "ariaAdd": "즐겨찾기 추가",
-    "ariaRemove": "즐겨찾기 해제"
+    "added": "관심 매물에 담았어요",
+    "removed": "관심 매물에서 뺐어요",
+    "error": "관심 매물을 바꾸지 못했어요",
+    "ariaAdd": "관심 매물에 담기",
+    "ariaRemove": "관심 매물에서 빼기",
+    "page": {
+      "title": "관심 매물",
+      "description": "담아 둔 매물이에요."
+    },
+    "list": {
+      "loading": "불러오는 중...",
+      "loadError": "관심 매물을 불러오지 못했어요.",
+      "empty": "담아 둔 매물이 없어요.",
+      "gone": "더 이상 볼 수 없는 매물이에요.",
+      "remove": "빼기"
+    }
   },
   "meta": {
     "title": "공짱 — 산업용 부동산 정보",

@@ -3,6 +3,7 @@ import { Badge } from "@gongzzang/ui";
 import { MEDIA_QUERIES_MAX } from "@gongzzang/ui/tokens.js";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
 import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
 import { fetchParcel, jibunOf } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
@@ -144,6 +145,9 @@ function ListingHeader({
         <Badge variant="outline">{tListings(`values.DealType.${data.deal_type}`)}</Badge>
         {data.price_negotiable && <Badge variant="outline">{tListings("card.negotiable")}</Badge>}
         {data.real_ownership_verified && <Badge variant="outline">{t("verified")}</Badge>}
+        <div className="ml-auto">
+          <BookmarkButton listingId={data.listing_id} />
+        </div>
       </div>
       <div className="text-[length:var(--text-title-lg)] font-semibold text-[var(--color-ink)]">
         {price}
