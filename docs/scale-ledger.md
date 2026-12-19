@@ -24,7 +24,7 @@ last_reviewed: 2026-12-20
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
 | S28 | 직원과 회원이 Zitadel 하나를 같이 쓴다(조직 분리는 진행 중) | 직원 신원 시스템을 따로(사내 IdP), 회원은 고객 신원 | 출시 전: 회원이 생긴 뒤 나누면 회원 신원을 옮기고 로그인을 다시 받아야 한다. 지금은 시험 계정뿐이다 | 미정 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
-| S31 | 메일은 SES SMTP IAM 사용자 키 하나, SES 샌드박스, DMARC p=none | 역할 기반 발송·키 교체, SES 운영 승인, DMARC 강제 | 출시 전: SES 운영 승인에 며칠 걸리고, 승인 전에는 회원에게 메일이 가지 않는다 | 0 | `platforms/foundation-platform/infra/aws-mail-root` |
+| S31 | 메일은 SES 샌드박스, DMARC p=none | SES 운영 승인, DMARC 강제(none → quarantine 25%·100% → reject) | 출시 전: SES 운영 승인에 며칠 걸리고, 승인 전에는 회원에게 메일이 가지 않는다 | 0 | `platforms/foundation-platform/infra/aws-mail-root` |
 | S32 | Zitadel 마스터키의 AWS 밖 사본 없음 | 오프사이트 키 보관과 분기 복원 연습 | 출시 전: 실사용자가 생긴 뒤 키를 잃으면 모든 신원을 잃는다 | 약 1 | `platforms/foundation-platform/infra/aws/identity.tf` |
 | S72 | main 에 직접 push, PR·머지 큐·필수 검사 없음 | PR, 머지 큐, 필수 검사 | 출시 날: 그때부터 main 이 곧 운영이다 | 0 | `scripts/guard/public-github-policy.sh`, `platforms/foundation-platform/infra/aws-ci-root/roles.tf` |
 | S73 | 개발 프로세스가 운영 R2·카탈로그에 쓸 수 있다(`FOUNDATION_PLATFORM_PRELAUNCH_SHARED`) | 개발 버킷의 local 프로필 | 외부 출시 전: 출시 뒤에는 개발 쓰기가 운영 데이터를 바꾼다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs` |
@@ -87,6 +87,7 @@ last_reviewed: 2026-12-20
 | S29 | 직원 MFA 강제(패스키·OTP, 12-20), 회원과 같은 Zitadel 인스턴스(조직만 분리), 외부 IdP 꺼짐, 비상 계정 없음 | 직원 신원 시스템 분리(별도 인스턴스나 직원 SSO), 비상(break-glass) 계정 | 직원이 늘거나 직원 SSO 를 들일 때 | 0 | `platforms/identity-platform/config/staff-login-policy.v1.json` |
 | S30 | 관리·로그인 토큰이 오래 산다 | 짧은 수명과 자동 교체 | 직원 증가, 보안 감사 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`identity.zitadel`) |
 | S33 | 직원 주체가 한 명이다 | 직원 디렉터리와 역할별 권한 | 직원을 들일 때 | 0 | `platforms/foundation-platform/config/ledger-dumps.contract.json` |
+| S83 | Zitadel 메일은 SES SMTP 자격(IAM 사용자 키 하나), 손으로 바꾼다(SSO 적용) | 키 자동 교체(Secrets Manager 교체 함수) | 키가 샜다는 신호, 보안 감사, 직원 증가 | 0 | `platforms/foundation-platform/infra/aws-mail-root/smtp.tf` |
 
 ### 세션, 검색, 서빙
 
