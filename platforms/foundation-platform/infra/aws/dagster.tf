@@ -748,7 +748,8 @@ resource "aws_cloudwatch_metric_alarm" "database_load" {
   namespace           = "AWS/RDS"
   metric_name         = each.value.metric
   dimensions          = { DBInstanceIdentifier = aws_db_instance.platform.identifier }
-  statistic           = each.value.statistic
+  statistic           = startswith(each.value.statistic, "p") ? null : each.value.statistic
+  extended_statistic  = startswith(each.value.statistic, "p") ? each.value.statistic : null
   period              = each.value.period_seconds
   evaluation_periods  = each.value.periods
   datapoints_to_alarm = each.value.periods

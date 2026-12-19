@@ -112,6 +112,8 @@ class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
             self.assertLessEqual(signal["period_seconds"] * signal["periods"], 7 * 86400, name)
             self.assertIn(signal["operator"], ("GreaterThanThreshold", "LessThanThreshold"), name)
             self.assertIn(signal["missing"], ("missing", "notBreaching"), name)
+            # The stacks send a pN as an extended statistic, anything else as a statistic.
+            self.assertRegex(signal["statistic"], r"^(Average|Minimum|Maximum|Sum|SampleCount|p\d+)$", name)
         for directory, contract in ((aws_stack.STACK, "local.contract"),
                                     (aws_stack.PLATFORM / "infra" / "aws-lakekeeper", "local.platform")):
             alarm = body("aws_cloudwatch_metric_alarm.database_load", directory)
