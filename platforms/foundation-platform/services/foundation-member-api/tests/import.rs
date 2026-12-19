@@ -4,7 +4,9 @@
 //! a marketing consent, once; a second run finds them unchanged, a changed e-mail is a new contact version, and a
 //! member the copy no longer holds as active is a leaving written to the ledger first, once.
 
-use std::{collections::BTreeMap, sync::Mutex};
+use std::collections::BTreeMap;
+
+use tokio::sync::Mutex;
 
 use async_trait::async_trait;
 use chrono::{TimeZone, Utc};
@@ -65,10 +67,11 @@ impl Directory for TestDirectory {
         if email == "taken@example.com" {
             return Ok(false);
         }
-        let mut users = self.0.lock().expect("users");
+        let mut users = self.0.lock().await;
         if !users.iter().any(|user| user == user_id) {
             users.push(user_id.to_owned());
         }
+        drop(users);
         Ok(true)
     }
 }
@@ -79,7 +82,7 @@ struct TestLedger(Mutex<Vec<Uuid>>);
 #[async_trait]
 impl ErasureLedger for TestLedger {
     async fn request(&self, member_id: Uuid) -> anyhow::Result<()> {
-        self.0.lock().expect("requests").push(member_id);
+        self.0.lock().await.push(member_id);
         Ok(())
     }
 }
@@ -137,7 +140,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
 
         let report = import::import(&pool, &vault, &directory, &ledger, &members, TERMS).await?;
         assert_eq!(report, counted(1, 0, 0, 0, 1));
-        assert_eq!(*directory.0.lock().expect("users"), ["1"]);
+        assert_eq!(*directory.0.lock().await, ["1"]);
         let (sub, kind, ci, consents): (String, String, i64, i64) = sqlx::query_as(
             "SELECT m.zitadel_sub, v.kind, (SELECT count(*) FROM member.identity_verification), \
                     (SELECT count(*) FROM member.consent WHERE given) \
@@ -164,7 +167,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member_current WHERE left_at IS NOT NULL")
             .fetch_one(&pool)
             .await?;
-        assert_eq!(*ledger.0.lock().expect("requests"), [member_id], "the ledger first, once");
+        assert_eq!(*ledger.0.lock().await, [member_id], "the ledger first, once");
         let events: Vec<String> = sqlx::query_scalar(
             "SELECT operation FROM audit.event WHERE source = 'member_import' AND object_id = $1 ORDER BY seq",
         )

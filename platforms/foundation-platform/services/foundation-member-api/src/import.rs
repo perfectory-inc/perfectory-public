@@ -1,6 +1,7 @@
-//! One-off, run again at will before launch (one-off: 옛 공짱 회원 이전 완료): the old Gongzzang's members, from the
-//! copy of its database restored for the run, into the member store and Zitadel
-//! (`config/gongzzang-member-import.contract.json`).
+//! The old Gongzzang's members, into the member store and Zitadel.
+//!
+//! One-off, run again at will before launch (one-off: 옛 공짱 회원 이전 완료), from the copy of the old database
+//! restored for the run (`config/gongzzang-member-import.contract.json`).
 //!
 //! Each active old member becomes a Zitadel user whose id is the old user id's digits (so a second run finds the same
 //! user, and the erasure run takes it as a subject), with no password and an unverified e-mail whose code is not sent:
@@ -205,13 +206,13 @@ pub struct ImportSettings {
     #[arg(long = "organization", env = "ZITADEL_ORGANIZATION", value_parser = non_blank)]
     pub organization: String,
     /// The KMS key that seals a contact.
-    #[arg(long = "contact-key", env = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value_parser = non_blank)]
+    #[arg(long = "contact-key", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEY, value_parser = non_blank)]
     pub contact_key: String,
     /// The KMS key that makes a phone's and a CI's HMAC.
-    #[arg(long = "lookup-key", env = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value_parser = non_blank)]
+    #[arg(long = "lookup-key", env = foundation_shared_kernel::settings::names::MEMBER_API_LOOKUP_KEY, value_parser = non_blank)]
     pub lookup_key: String,
     /// The erasure ledger (`s3://<bucket>/<requests prefix>`).
-    #[arg(long = "erasure-ledger", env = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value_parser = non_blank)]
+    #[arg(long = "erasure-ledger", env = foundation_shared_kernel::settings::names::MEMBER_API_ERASURE_LEDGER, value_parser = non_blank)]
     pub erasure_ledger: String,
 }
 
@@ -270,6 +271,18 @@ pub async fn check_columns(source: &PgPool, contract: &Value) -> anyhow::Result<
     Ok(())
 }
 
+/// An old user's id, whether active, name, email, phone, CI, when verified and when they last agreed to marketing.
+type OldRow = (
+    Uuid,
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<DateTime<Utc>>,
+    Option<DateTime<Utc>>,
+);
+
 /// The old members, each with their newest verification and their newest marketing agreement. Fails on a terms
 /// type the contract does not sort into moved or not.
 ///
@@ -287,7 +300,7 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
         unknown.is_empty(),
         "terms types the import contract does not sort: {unknown:?}"
     );
-    let rows: Vec<(Uuid, bool, Option<String>, Option<String>, Option<String>, Option<String>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> =
+    let rows: Vec<OldRow> =
         sqlx::query_as(
             "SELECT u.id, u.active, coalesce(nullif(btrim(v.verified_name), ''), \
                     nullif(btrim(coalesce(u.last_name, '') || coalesce(u.first_name, '')), '')), \
@@ -392,12 +405,15 @@ async fn write_contact(
 }
 
 /// The member's current contact: its id, version and values.
+/// A contact's id, version and sealed name, email and phone.
+type ContactRow = (Uuid, i32, Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>);
+
 async fn current_contact(
     tx: &mut PgConnection,
     vault: &dyn Vault,
     member_id: Uuid,
 ) -> anyhow::Result<Option<(Uuid, i32, Contact)>> {
-    let row: Option<(Uuid, i32, Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>)> = sqlx::query_as(
+    let row: Option<ContactRow> = sqlx::query_as(
         "SELECT c.contact_id, c.version, c.name, c.email, c.phone FROM member.member_current v \
          JOIN member.contact_current c ON c.contact_id = v.contact_id WHERE v.member_id = $1",
     )
@@ -483,6 +499,40 @@ async fn audit(
     Ok(())
 }
 
+/// Makes `member` with the Zitadel subject `sub`: the member, its import marker, its first contact and version, its CI
+/// and consent, and the audit row.
+async fn create(
+    tx: &mut PgConnection,
+    vault: &dyn Vault,
+    member: &OldMember,
+    sub: &str,
+    marketing_terms: &str,
+) -> anyhow::Result<()> {
+    let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
+        .bind(member_id)
+        .bind(sub)
+        .execute(&mut *tx)
+        .await
+        .context("a member could not be made")?;
+    sqlx::query(
+        "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id) VALUES ($1, $2)",
+    )
+    .bind(member.user_id)
+    .bind(member_id)
+    .execute(&mut *tx)
+    .await?;
+    write_contact(tx, vault, member_id, contact_id, 1, &Contact::of(member)).await?;
+    sqlx::query("INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 1, 'person', $2)")
+            .bind(member_id)
+            .bind(contact_id)
+            .execute(&mut *tx)
+            .await?;
+    write_verification_and_consent(tx, vault, member_id, member, marketing_terms).await?;
+    audit(tx, member_id, "create", &json!({ "imported": true })).await?;
+    Ok(())
+}
+
 /// Imports `members`: makes the new ones, appends what changed, records the leavings, and reads each back.
 ///
 /// # Errors
@@ -545,35 +595,7 @@ pub async fn import(
             }
             changed
         } else {
-            let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
-            sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
-                .bind(member_id)
-                .bind(&sub)
-                .execute(&mut *tx)
-                .await
-                .context("a member could not be made")?;
-            sqlx::query("INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id) VALUES ($1, $2)")
-                .bind(member.user_id)
-                .bind(member_id)
-                .execute(&mut *tx)
-                .await?;
-            write_contact(
-                &mut tx,
-                vault,
-                member_id,
-                contact_id,
-                1,
-                &Contact::of(member),
-            )
-            .await?;
-            sqlx::query("INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 1, 'person', $2)")
-                .bind(member_id)
-                .bind(contact_id)
-                .execute(&mut *tx)
-                .await?;
-            write_verification_and_consent(&mut tx, vault, member_id, member, marketing_terms)
-                .await?;
-            audit(&mut tx, member_id, "create", &json!({ "imported": true })).await?;
+            create(&mut tx, vault, member, &sub, marketing_terms).await?;
             report.imported += 1;
             true
         };
@@ -631,7 +653,7 @@ async fn compare(
         let Some(&member_id) = made.get(&member.user_id) else {
             continue;
         };
-        let (_, _, contact) = current_contact(&mut *conn, vault, member_id)
+        let (_, _, contact) = current_contact(&mut conn, vault, member_id)
             .await?
             .with_context(|| format!("member {member_id} has no contact"))?;
         ensure!(
@@ -743,9 +765,12 @@ mod tests {
     }
 
     #[test]
-    fn the_contract_sorts_every_column_it_reads() {
-        let contract = super::contract().expect("the contract is JSON");
-        for (table, columns) in contract["tables"].as_object().expect("tables") {
+    fn the_contract_sorts_every_column_it_reads() -> anyhow::Result<()> {
+        let contract = super::contract()?;
+        let tables = contract["tables"]
+            .as_object()
+            .ok_or_else(|| anyhow::anyhow!("tables"))?;
+        for (table, columns) in tables {
             let mapped = super::names(&columns["mapped"]);
             assert!(!mapped.is_empty(), "{table} maps nothing");
             assert!(
@@ -753,5 +778,6 @@ mod tests {
                 "{table} maps and drops one column"
             );
         }
+        Ok(())
     }
 }
