@@ -426,22 +426,7 @@
     "heartbeat_periods": 2,
     "timeout_seconds": 300,
     "memory_mb": 256,
-    "slo": {
-      "objective": 0.999,
-      "min_requests": 100,
-      "windows": [
-        {
-          "hours": 1,
-          "burn_rate": 14.4
-        },
-        {
-          "hours": 6,
-          "burn_rate": 6
-        }
-      ]
-    },
-    "slo_reason": "The multi-window burn-rate alert of the Google SRE workbook (Alerting on SLOs): 99.9% of a service's real requests answered without a 5xx, and the probe fails a service whose last hour burns the budget 14.4 times as fast (2% of a 30-day budget in an hour) or whose last six burn it 6 times as fast (5% in six hours); the workbook's 5-minute short windows are left out, as the probe runs every 15 minutes. A window of fewer than min_requests requests says nothing: before launch one 5xx of a handful is not an outage.",
-    "reason": "Root ADR-0327, coordinator 2026-12-18 and 2026-12-19: every public service of the platform is read from outside Cloudflare every quarter hour, as a user reads it (a synthetic check inside the system it watches misses that system's outage), and what its real requests met is judged against `slo`. What is watched is no hand list: config/public-services.v1.json, generated from the contracts (scripts/catalog/declared_definitions.py public_services), names every public hostname with its one health read (a Worker's deploy smoke, an API's and a door's own health) and refuses one without; a service with no task (an API at desired_count 0) is not watched until it runs. An EventBridge Scheduler schedule (GitHub's scheduled workflows run late or are dropped: GitHub docs, schedule; not a rule, which reaches a Lambda only through lambda:AddPermission, a ci.sharing call) starts a Lambda in this account (infra/aws/edge-probe.tf) that reads each by-PNU Worker with the unchanged scripts/ops/by-pnu-edge-probe.py (its gate samples through the credential vendor's read-only by-pnu-smoke alias), asks every other service its declared path, reads one tile of each current map release on the tile gateway as the web app does, and counts the 5xx share of the last hour and six hours of real requests: from CloudFront's default distribution metrics (free, us-east-1) for a service behind a front door, from Cloudflare's HTTP analytics (httpRequestsAdaptiveGroups, every plan; Cloudflare's error-rate alerts are Enterprise-only) for one that is not, once the analytics slot holds \"<zone id>:<token>\" of a token with Analytics Read alone. It puts ServiceFailed by service (its health failed or it burns its error budget too fast) and ServicesProbed in `namespace`; one CloudWatch alarm a watched service and one for a probe that read nothing in heartbeat_periods runs tell the alarm topic (the OK as every alarm's, alarms.ok_reason), which Chatbot carries to Slack. Cost: about 2,900 Lambda runs a month (free tier), GetMetricData of a few series a run (well under 1 USD), the analytics slot 0.40 USD, and per watched service one custom metric (0.30 USD) and one alarm (0.10 USD): about 4 USD a month with the heartbeat for the 8 public services that serve now (the data API's pair joins when it runs); CloudWatch Synthetics (several USD a service) was not used under the 500 USD cap."
+    "reason": "Root ADR-0327, coordinator 2026-12-18 and 2026-12-19 (owner's decision 5): every public service of the platform is read from outside Cloudflare every quarter hour, as a user reads it (a synthetic check inside the system it watches misses that system's outage), and a failed read alarms; no SLO burn rate is computed (a one-copy launch cannot hold 99.9%). What is watched is no hand list: config/public-services.v1.json, generated from the contracts (scripts/catalog/declared_definitions.py public_services), names every public hostname with its one health read (a Worker's deploy smoke, an API's and a door's own health) and refuses one without; a service with no task (an API at desired_count 0) is not watched until it runs. An EventBridge Scheduler schedule (GitHub's scheduled workflows run late or are dropped: GitHub docs, schedule; not a rule, which reaches a Lambda only through lambda:AddPermission, a ci.sharing call) starts a Lambda in this account (infra/aws/edge-probe.tf) that reads each by-PNU Worker with the unchanged scripts/ops/by-pnu-edge-probe.py (its gate samples through the credential vendor's read-only by-pnu-smoke alias), asks every other service its declared path, and reads one tile of each current map release on the tile gateway as the web app does. It puts ServiceFailed by service and ServicesProbed in `namespace`; one CloudWatch alarm a watched service and one for a probe that read nothing in heartbeat_periods runs tell the alarm topic (the OK as every alarm's, alarms.ok_reason), which Chatbot carries to Slack. Cost: about 2,900 Lambda runs a month (free tier), one custom metric a watched service plus ServicesProbed at 0.30 USD each and one alarm a watched service plus the heartbeat at 0.10 USD each: for the 8 public services that serve now 9 x 0.30 + 9 x 0.10 = 3.60 USD a month, 0.40 USD more for each service that starts (the data API's and the listing API's when they run); CloudWatch Synthetics (several USD a service) was not used under the 500 USD cap."
   },
   "alarms": {
     "topic": "perfectory-platform-alarms",
@@ -3285,6 +3270,11 @@
     "reason": "Root ADR-0658 §9 slice 6: the domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (loopback; the code location's image, which carries its DuckDB build and extensions) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads one listing from the store as database.foundation.listing_username, and the list from its copy of silver.listing_version, which it reads as catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads), generated into the declaration's services (scripts/catalog/declared_definitions.py service_grants), its client injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf). Nothing comes in to the task: the tunnel is its one way in."
   },
   "member_api": {
+    "health": {
+      "path": "/v1/consents/terms",
+      "status": 200
+    },
+    "health_reason": "The one read the edge probe asks of the member API on the API edge (config/public-services.v1.json, generated): the current consent terms, which anyone may read and which come from the member schema, so a 200 says the edge, the tunnel, the service and its database answer.",
     "service": {
       "name": "perfectory-platform-member-api",
       "size": {

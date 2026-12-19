@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import datetime
 import importlib.util
 import io
 import json
@@ -60,9 +59,8 @@ class FakeProbe:
         return {}
 
 
-def by_pnu(lane, door=None):
-    return {"hostname": f"{lane}.example.test", "health": {"kind": "by-pnu", "lane": lane}, "enabled": True,
-            **({"door": door} if door else {})}
+def by_pnu(lane):
+    return {"hostname": f"{lane}.example.test", "health": {"kind": "by-pnu", "lane": lane}, "enabled": True}
 
 
 def http(hostname, path, status):
@@ -209,61 +207,6 @@ class TheTileLane(unittest.TestCase):
         self.assertEqual(handler.tile_of(-180.0, 85.0, 3), (0, 0))
 
 
-NOW = datetime.datetime(2026, 12, 19, 6, 0, tzinfo=datetime.UTC)
-SLO = {"objective": 0.999, "min_requests": 100, "windows": [{"hours": 1, "burn_rate": 14.4}, {"hours": 6, "burn_rate": 6}]}
-
-
-class TheSlo(unittest.TestCase):
-    def test_a_service_fails_when_a_window_burns_its_budget_too_fast(self):
-        failures = handler.burn_failures({
-            "quiet": {1: (50.0, 40.0), 6: (99.0, 90.0)},
-            "fine": {1: (10000.0, 10.0), 6: (60000.0, 50.0)},
-            "fast": {1: (1000.0, 15.0), 6: (6000.0, 15.0)},
-            "slow": {1: (1000.0, 1.0), 6: (6000.0, 40.0)},
-        }, SLO)
-        self.assertEqual(failures["quiet"], [], "fewer than min_requests says nothing")
-        self.assertEqual(failures["fine"], [])
-        self.assertEqual(len(failures["fast"]), 1, "1.5% of an hour burns 15 times as fast")
-        self.assertEqual(len(failures["slow"]), 1, "0.67% of six hours burns its budget more than 6 times as fast")
-
-    def test_a_door_s_requests_come_from_its_distribution_s_own_metrics(self):
-        services = {"tiles_gw": {**http("tiles.example.test", "/x", 404), "door": "tiles"},
-                    "api.listing": http("api.example.test", "/v1/q", 200)}
-        cloudfront = mock.Mock()
-        cloudfront.get_paginator.return_value.paginate.return_value = [{"DistributionList": {"Items": [
-            {"Id": "E1", "Aliases": {"Items": ["tiles.example.test"]}}, {"Id": "E2", "Aliases": {"Items": ["other.test"]}}]}}]
-        recent, old = NOW - datetime.timedelta(minutes=30), NOW - datetime.timedelta(hours=3)
-        cloudwatch = mock.Mock()
-        cloudwatch.get_paginator.return_value.paginate.return_value = [{"MetricDataResults": [
-            {"Id": "r0", "Timestamps": [recent, old], "Values": [100.0, 300.0]},
-            {"Id": "e0", "Timestamps": [recent, old], "Values": [10.0, 0.0]}]}]
-        totals = handler.cloudfront_totals(services, [1, 6], NOW, cloudfront, cloudwatch)
-        self.assertEqual(totals, {"tiles_gw": {1: (100.0, 10.0), 6: (400.0, 10.0)}}, "the API is not behind a door")
-        queries = cloudwatch.get_paginator.return_value.paginate.call_args.kwargs["MetricDataQueries"]
-        self.assertEqual({q["MetricStat"]["Metric"]["MetricName"] for q in queries}, {"Requests", "5xxErrorRate"})
-        self.assertIn({"Name": "DistributionId", "Value": "E1"}, queries[0]["MetricStat"]["Metric"]["Dimensions"])
-
-    def test_a_service_without_a_door_is_counted_from_cloudflare_s_analytics(self):
-        services = {"tiles_gw": {**http("tiles.example.test", "/x", 404), "door": "tiles"},
-                    "api.listing": http("api.example.test", "/v1/q", 200)}
-        asked = []
-
-        def post(request):
-            asked.append(request)
-            groups = [{"count": 90, "dimensions": {"clientRequestHTTPHost": "api.example.test", "edgeResponseStatus": 200}},
-                      {"count": 10, "dimensions": {"clientRequestHTTPHost": "api.example.test", "edgeResponseStatus": 502}}]
-            return {"data": {"viewer": {"zones": [{"w1": groups, "w6": groups + groups}]}}}
-
-        totals = handler.cloudflare_totals(services, [1, 6], NOW, "zone-1:token-1", post)
-        self.assertEqual(totals, {"api.listing": {1: (100.0, 10.0), 6: (200.0, 20.0)}})
-        body = json.loads(asked[0].data)
-        self.assertEqual(body["variables"]["zone"], "zone-1")
-        self.assertEqual(body["variables"]["w1"]["clientRequestHTTPHost_in"], ["api.example.test"])
-        self.assertEqual(asked[0].get_header("Authorization"), "Bearer token-1")
-        with self.assertRaises(RuntimeError):
-            handler.cloudflare_totals(services, [1], NOW, "z:t", lambda request: {"errors": [{"message": "no"}]})
-
-
 spec = importlib.util.spec_from_file_location("declared_definitions_for_edge_probe",
                                               PLATFORM.parents[1] / "scripts/catalog/declared_definitions.py")
 declared = importlib.util.module_from_spec(spec)
@@ -287,12 +230,12 @@ class ThePublicServices(unittest.TestCase):
     def test_every_public_hostname_is_a_service_with_its_health(self):
         services = declared.public_services(self.HOSTS, self.DEPLOYS, self.DOORS, self.AWS)["services"]
         self.assertEqual(services["a_gw"], {"hostname": "a.example.test", "health": {"kind": "by-pnu", "lane": "a"},
-                                            "enabled": True, "door": "a"})
+                                            "enabled": True})
         self.assertEqual(services["b_gw"], {"hostname": "b.example.test", "enabled": True,
-                                            "health": {"kind": "http", "path": "/x", "status": 404}}, "no CloudFront door")
+                                            "health": {"kind": "http", "path": "/x", "status": 404}}, "the smoke's reason is left out")
         self.assertEqual(services["api_edge.one_api"]["health"], {"kind": "http", "path": "/v1/one", "status": 200})
         self.assertFalse(services["api_edge.two_api"]["enabled"], "an API with no task is not watched yet")
-        self.assertEqual(services["web_preview"]["door"], "web_preview")
+        self.assertEqual(services["web_preview"]["health"], {"kind": "http", "path": "/", "status": 200})
 
     def test_a_public_service_without_a_health_read_is_refused(self):
         with self.assertRaises(declared.DefinitionError):
@@ -308,7 +251,7 @@ class TheStack(unittest.TestCase):
         self.assertIn("for_each            = local.edge_probe_services", text)
         self.assertIn('treat_missing_data  = "breaching"', text, "a probe that stops running alarms")
         self.assertIn("aws_lambda_alias.by_pnu_smoke.arn", text, "the samples come through the existing read-only alias")
-        self.assertIn("aws_iam_role.edge_probe.arn", text, "the analytics slot's policy admits the probe alone")
+        self.assertNotIn("secretsmanager", text, "no SLO: the probe reads no analytics (owner's decision 5)")
         self.assertNotIn("edge_probe_lanes", text, "no hand list")
         self.assertFalse((PLATFORM.parents[1] / ".github/workflows/edge-probe.yml").exists())
 
@@ -322,7 +265,7 @@ class TheStack(unittest.TestCase):
         self.assertIn('"scripts/ops/by-pnu-edge-probe.py"', text)
         reads = (STACK / "edge-probe/handler.py").read_text(encoding="utf-8")
         for relative in ("config/load-test.contract.json", "config/cdn-front-door.contract.json",
-                         "config/public-services.v1.json", "config/aws-platform.contract.json"):
+                         "config/public-services.v1.json"):
             self.assertIn(f'"{relative}"', text)
             self.assertIn(relative, reads)
 
