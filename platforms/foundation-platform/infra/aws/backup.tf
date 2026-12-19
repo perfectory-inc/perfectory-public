@@ -4,7 +4,8 @@
 # keeps its own as long, infra/aws-lakekeeper database.tf), with point-in-time recovery over the same days. Monthly: this AWS Backup plan, a snapshot into this Region's vault kept
 # backup.monthly.delete_after_days; no copy in another Region (owner 2026-12-19). The drill:
 # AWS Backup restore testing restores the latest monthly snapshot as a new instance in the database's own subnet
-# group and security group, and deletes it when the restore completes. A job that fails tells the alarm topic.
+# group, checks its databases (restore-validation.tf) and deletes it after the validation window. A job that fails
+# tells the alarm topic.
 #
 # AWS Backup passes one role, AWS's managed policies for backups and restores on it, under the workload boundary:
 # backup.amazonaws.com assumes it for the plan's jobs, restore-testing.backup.amazonaws.com for the drill's
@@ -76,8 +77,9 @@ resource "aws_backup_selection" "catalog" {
   resources    = [local.catalog_database_arn]
 }
 
-# A drill's restored copy holds a whole database: a group with no rule, so no task reaches it (neither the platform's
-# tasks, which the database's own group lets in, nor the catalog's), until it is deleted after the validation window.
+# A drill's restored copy holds a whole database: a group of its own, so no task reaches it (neither the platform's
+# tasks, which the database's own group lets in, nor the catalog's) but the drill's content check
+# (restore-validation.tf), until it is deleted after the validation window.
 resource "aws_security_group" "restore_drill" {
   name        = "${local.project}-restore-drill"
   description = "A restore drill copy of a database"
@@ -128,26 +130,39 @@ resource "aws_backup_restore_testing_selection" "catalog" {
 }
 
 # A backup or restore job that ends badly tells the alarm topic, as a Chatbot custom notification published with
-# the role that publishes the alarms' OK (dagster.tf alarm_ok: sns:Publish on the topic only).
+# the role that publishes the alarms' OK (dagster.tf alarm_ok: sns:Publish on the topic only). A restore job's event
+# names its state status, not state (AWS Backup developer guide, "Restore testing validation"), so its rule is its own.
 resource "aws_cloudwatch_event_rule" "backup_failed" {
-  name        = "${local.project}-backup-failed"
-  description = "An AWS Backup job of the platform that failed (contract backup.failed_states)."
+  for_each    = { backup = "state", restore = "status" }
+  name        = each.key == "backup" ? "${local.project}-backup-failed" : "${local.project}-restore-failed"
+  description = "An AWS Backup ${each.key} job of the platform that failed (contract backup.failed_states)."
   event_pattern = jsonencode({
     source        = ["aws.backup"]
-    "detail-type" = ["Backup Job State Change", "Restore Job State Change"]
-    detail        = { state = local.backup.failed_states }
+    "detail-type" = each.key == "backup" ? ["Backup Job State Change"] : ["Restore Job State Change"]
+    detail        = { (each.value) = local.backup.failed_states }
   })
 }
 
 resource "aws_cloudwatch_event_target" "backup_failed" {
-  rule     = aws_cloudwatch_event_rule.backup_failed.name
+  for_each = aws_cloudwatch_event_rule.backup_failed
+  rule     = each.value.name
   arn      = aws_sns_topic.alarms.arn
   role_arn = aws_iam_role.alarm_ok.arn
   input_transformer {
-    input_paths = { kind = "$.detail-type", state = "$.detail.state", resource = "$.detail.resourceArn", time = "$.time" }
+    input_paths = { kind = "$.detail-type", state = "$.detail.${each.key == "backup" ? "state" : "status"}", resource = "$.detail.resourceArn", time = "$.time" }
     # A literal template, as the alarms' OK: jsonencode would escape a placeholder's angle brackets.
     input_template = <<-EOT
       {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "Backup failed: <kind>", "description": "<kind>: <state> for <resource> at <time>. AWS Backup console, Jobs."}}
     EOT
   }
+}
+
+moved {
+  from = aws_cloudwatch_event_rule.backup_failed
+  to   = aws_cloudwatch_event_rule.backup_failed["backup"]
+}
+
+moved {
+  from = aws_cloudwatch_event_target.backup_failed
+  to   = aws_cloudwatch_event_target.backup_failed["backup"]
 }

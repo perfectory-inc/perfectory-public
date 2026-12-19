@@ -1,0 +1,285 @@
+# The monthly restore drill's content check (backup.tf; orchestration/foundation_dagster/restore_validation.py): AWS Backup
+# calls a restore COMPLETED once the instance exists; this logs in to the copy and puts a verdict on the job
+# (PutRestoreValidationResult) before the validation window ends and the copy is deleted.
+#
+# A restore job of the plan that completes (AWS Backup developer guide, "Restore testing validation": the event's
+# detail names restoreTestingPlanArn only for a restore test) starts a state machine, which runs the check as one task
+# of the Dagster image (it holds psycopg2 and a botocore that has the call) with the event's detail as its one argument.
+# A state machine, not a Lambda: a rule reaches a Lambda only through a resource policy on it, and lambda:AddPermission
+# is a sharing call the apply role is refused (contract ci.sharing); Step Functions' runTask.sync is the check
+# launcher's pattern (check.tf). A check that ends badly, or a run that fails, tells the alarm topic.
+
+locals {
+  restore_validation = "${local.project}-restore-validation"
+  catalog_databases  = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).databases
+  # The databases each drilled instance must hold with their tables: the platform's two, and the catalog's two.
+  restore_expected_databases = {
+    (aws_db_instance.platform.identifier) = [local.database.name, local.database.foundation.name]
+    (local.catalog_database.identifier)   = [local.catalog_databases.catalog.name, local.catalog_databases.authz.name]
+  }
+}
+
+# Out: AWS's APIs over TLS (through the NAT) and a drill's copy. Nothing comes in.
+resource "aws_security_group" "restore_validation" {
+  name        = local.restore_validation
+  description = "The restore drill content check: no inbound"
+  vpc_id      = aws_vpc.platform.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "restore_validation_https" {
+  security_group_id = aws_security_group.restore_validation.id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "restore_validation_copy" {
+  security_group_id            = aws_security_group.restore_validation.id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  referenced_security_group_id = aws_security_group.restore_drill.id
+}
+
+# The copy's one way in: the check, on Postgres' port.
+resource "aws_vpc_security_group_ingress_rule" "restore_drill_from_validation" {
+  security_group_id            = aws_security_group.restore_drill.id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  referenced_security_group_id = aws_security_group.restore_validation.id
+}
+
+resource "aws_cloudwatch_log_group" "restore_validation" {
+  name              = "/${local.project}/restore-validation"
+  retention_in_days = local.contract.ecs.log_retention_days
+}
+
+resource "aws_iam_role" "restore_validation_execution" {
+  name                 = "${local.restore_validation}-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "restore_validation_execution" {
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.restore_validation.arn}:log-stream:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "restore_validation_execution" {
+  name   = "restore-validation-execution"
+  role   = aws_iam_role.restore_validation_execution.id
+  policy = data.aws_iam_policy_document.restore_validation_execution.json
+}
+
+# The check reads the copy's endpoint and the source's master secret (RDS names its managed secrets rds!db-...), and
+# writes one thing: a restore job's verdict.
+resource "aws_iam_role" "restore_validation" {
+  name                 = local.restore_validation
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "restore_validation" {
+  statement {
+    sid       = "FindTheCopyAndItsSource"
+    actions   = ["rds:DescribeDBInstances"]
+    resources = ["arn:aws:rds:${local.contract.region}:${local.contract.account.id}:db:*"]
+  }
+  statement {
+    sid       = "ReadTheSourcesMasterSecret"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:rds!db-*"]
+  }
+  statement {
+    sid       = "PutTheVerdict"
+    actions   = ["backup:PutRestoreValidationResult"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "restore_validation" {
+  name   = "restore-validation"
+  role   = aws_iam_role.restore_validation.id
+  policy = data.aws_iam_policy_document.restore_validation.json
+}
+
+resource "aws_ecs_task_definition" "restore_validation" {
+  family                   = local.restore_validation
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 512
+  task_role_arn            = aws_iam_role.restore_validation.arn
+  execution_role_arn       = aws_iam_role.restore_validation_execution.arn
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
+  container_definitions = jsonencode([{
+    name       = "restore-validation"
+    image      = var.dagster_image
+    essential  = true
+    entryPoint = ["python", "orchestration/foundation_dagster/restore_validation.py"]
+    environment = [
+      { name = "AWS_REGION", value = local.contract.region },
+      { name = "RESTORE_EXPECTED_DATABASES", value = jsonencode(local.restore_expected_databases) },
+    ]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.restore_validation.name
+        awslogs-region        = local.contract.region
+        awslogs-stream-prefix = "restore-validation"
+      }
+    }
+  }])
+}
+
+resource "aws_iam_role" "restore_validation_launcher" {
+  name                 = "${local.restore_validation}-launcher"
+  assume_role_policy   = data.aws_iam_policy_document.states_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "restore_validation_launcher" {
+  statement {
+    actions   = ["ecs:RunTask"]
+    resources = ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.restore_validation}:*"]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.platform.arn]
+    }
+  }
+  statement {
+    actions   = ["ecs:DescribeTasks", "ecs:StopTask"]
+    resources = ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task/${aws_ecs_cluster.platform.name}/*"]
+  }
+  statement {
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.restore_validation.arn, aws_iam_role.restore_validation_execution.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+  statement {
+    actions   = ["events:DescribeRule", "events:PutRule", "events:PutTargets"]
+    resources = ["arn:aws:events:${local.contract.region}:${local.contract.account.id}:rule/StepFunctionsGetEventsForECSTaskRule"]
+  }
+}
+
+resource "aws_iam_role_policy" "restore_validation_launcher" {
+  name   = "restore-validation-launcher"
+  role   = aws_iam_role.restore_validation_launcher.id
+  policy = data.aws_iam_policy_document.restore_validation_launcher.json
+}
+
+resource "aws_sfn_state_machine" "restore_validation" {
+  name     = local.restore_validation
+  role_arn = aws_iam_role.restore_validation_launcher.arn
+  type     = "STANDARD"
+  definition = jsonencode({
+    Comment       = "Checks a restore drill's copy and puts the verdict on its restore job."
+    QueryLanguage = "JSONata"
+    StartAt       = "CheckTheCopy"
+    States = {
+      CheckTheCopy = {
+        Type     = "Task"
+        Resource = "arn:aws:states:::ecs:runTask.sync"
+        Arguments = {
+          Cluster                  = aws_ecs_cluster.platform.arn
+          TaskDefinition           = aws_ecs_task_definition.restore_validation.arn
+          CapacityProviderStrategy = [for each in local.contract.ecs.run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
+          NetworkConfiguration = {
+            AwsvpcConfiguration = {
+              Subnets        = local.egress_subnets
+              SecurityGroups = [aws_security_group.restore_validation.id]
+              AssignPublicIp = "DISABLED"
+            }
+          }
+          Overrides = {
+            ContainerOverrides = [{
+              Name    = "restore-validation"
+              Command = "{% [$string($states.input.detail)] %}"
+            }]
+          }
+        }
+        # The copy lives the validation window; the check is minutes.
+        TimeoutSeconds = local.backup.restore_test.validation_window_hours * 3600
+        End            = true
+      }
+    }
+  })
+  depends_on = [aws_iam_role_policy.restore_validation_launcher]
+}
+
+resource "aws_cloudwatch_event_rule" "restore_completed" {
+  name        = "${local.project}-restore-test-completed"
+  description = "A restore test of the monthly drill completed: check its copy."
+  event_pattern = jsonencode({
+    source        = ["aws.backup"]
+    "detail-type" = ["Restore Job State Change"]
+    detail = {
+      status                = ["COMPLETED"]
+      restoreTestingPlanArn = [aws_backup_restore_testing_plan.platform.arn]
+    }
+  })
+}
+
+resource "aws_iam_role" "restore_validation_start" {
+  name                 = "${local.restore_validation}-start"
+  assume_role_policy   = data.aws_iam_policy_document.events_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "restore_validation_start" {
+  statement {
+    actions   = ["states:StartExecution"]
+    resources = [aws_sfn_state_machine.restore_validation.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "restore_validation_start" {
+  name   = "restore-validation-start"
+  role   = aws_iam_role.restore_validation_start.id
+  policy = data.aws_iam_policy_document.restore_validation_start.json
+}
+
+resource "aws_cloudwatch_event_target" "restore_completed" {
+  rule     = aws_cloudwatch_event_rule.restore_completed.name
+  arn      = aws_sfn_state_machine.restore_validation.arn
+  role_arn = aws_iam_role.restore_validation_start.arn
+}
+
+# A check that found the copy wanting, or could not run, ends its execution failed: the alarm topic hears it, as a
+# backup job's failure (backup.tf).
+resource "aws_cloudwatch_event_rule" "restore_validation_failed" {
+  name        = "${local.restore_validation}-failed"
+  description = "The restore drill's content check failed."
+  event_pattern = jsonencode({
+    source        = ["aws.states"]
+    "detail-type" = ["Step Functions Execution Status Change"]
+    detail = {
+      stateMachineArn = [aws_sfn_state_machine.restore_validation.arn]
+      status          = ["FAILED", "TIMED_OUT", "ABORTED"]
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "restore_validation_failed" {
+  rule     = aws_cloudwatch_event_rule.restore_validation_failed.name
+  arn      = aws_sns_topic.alarms.arn
+  role_arn = aws_iam_role.alarm_ok.arn
+  input_transformer {
+    input_paths    = { status = "$.detail.status", time = "$.time" }
+    input_template = <<-EOT
+      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "Restore check failed", "description": "The restore drill's content check ended <status> at <time>. AWS Backup console, Jobs, Restore jobs: its validation message; log group /${local.project}/restore-validation."}}
+    EOT
+  }
+}
