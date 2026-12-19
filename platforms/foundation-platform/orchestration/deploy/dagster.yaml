@@ -40,7 +40,7 @@ concurrency:
     granularity: run
     default_limit: 1
   runs:
-    max_concurrent_runs: 12
+    max_concurrent_runs: 17
 
 # Every run is an ECS task of its own. Its task definition is this one, not a copy of
 # the service's (dagster-aws 0.29.27: a `task_definition` mapping registers a definition from it): the

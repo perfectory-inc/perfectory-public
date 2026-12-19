@@ -17,7 +17,7 @@ In process with Dagster 1.13 (skipped where Dagster is not installed), collect_l
 - one run of a lane at a time, however it was started, and every lane at once: each lane's
   op is in its own pool, the AWS instance config gives a pool one slot and the queue no tag limit, and Dagster's own
   dequeue holds a lane's second run (its sensor's, its job's, the asset graph's) while another lane's run starts;
-  the queue's limit, beside every other login to the database: test_dagster_aws_connection_budget.py.
+  the queue's limit is the contract's formula and every lane fits under it.
 
 The lane behaviour is tested with the contract's pauses cleared: a pause is a state of the contract, not
 of what a running lane does.
@@ -28,6 +28,7 @@ import importlib
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -1441,6 +1442,50 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         # of it start. When this fails, Dagster holds a new pool at once and root ADR-0630 §3's note can go.
         self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")],
                                       seen=False)), 2)
+
+    def run_costs(self):
+        """What each run holds of the database at worst: a lane's run, its
+        worker's connections and its command's ledger pool as the contract declares it (sequential by default, a
+        concurrent lane its width plus one up to concurrent_max, none for a ledgerless lane); the maintenance's."""
+        _, collect_lane = load()
+        platform = collect_lane.contract()
+        queue = platform["dagster"]["run_queue"]
+        pool = json.loads((PLATFORM / "config" / "ledger-database.contract.json").read_text(encoding="utf-8"))["publisher_pool"]
+        lanes = platform["collect"]["lanes"]
+        self.assertLessEqual(set(queue["concurrent_lanes"]) | set(queue["ledgerless_lanes"]), set(lanes))
+        self.assertFalse(set(queue["concurrent_lanes"]) & set(queue["ledgerless_lanes"]))
+
+        def lane_pool(job_id):
+            if job_id in queue["ledgerless_lanes"]:
+                return 0
+            width = queue["concurrent_lanes"].get(job_id)
+            return pool["sequential"] if width is None else min(max(width + 1, pool["sequential"]), pool["concurrent_max"])
+
+        costs = {job_id: queue["worker_connections"] + lane_pool(job_id) for job_id in lanes}
+        costs["lakehouse maintenance"] = queue["maintenance_connections"]
+        database = platform["database"]
+        budget = (database["max_connections"] * platform["alarms"]["database"]["connections_percent"] // 100
+                  - database["reserved_connections"] - queue["service_connections"]
+                  - sum(database["gongzzang_app"]["connections"].values()))
+        return costs, budget
+
+    def test_the_queue_limit_is_the_most_runs_whose_worst_case_fits_under_the_alarm(self):
+        # Root ADR-0630 §4-§5 (2026-12-03 note): 32 lanes after the root switch would hold 163 connections at once,
+        # past the alarm (120) and max_connections (150); the queue limit comes from the budget, not the lane count.
+        costs, budget = self.run_costs()
+        worst = sorted(costs.values(), reverse=True)
+        limit = aws_concurrency()["runs"]["max_concurrent_runs"]
+        self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits under the alarm")
+        self.assertGreater(sum(worst[:limit + 1]), budget, "one run more would not: the limit is the most that fits")
+        self.assertEqual((limit, budget, sum(worst[:limit])), (17, 98, 95))
+
+    def test_gongzzang_s_share_is_its_pools_as_the_code_sizes_them(self):
+        # Owner decision 8 (2026-12-19): a pool grown in code without its share here would pass the alarm unseen.
+        shares = load()[1].contract()["database"]["gongzzang_app"]["connections"]
+        api, web = ((PLATFORM.parents[1] / "products/gongzzang" / path).read_text(encoding="utf-8")
+                    for path in ("services/gongzzang-api/src/startup.rs", "apps/web/lib/session/db.ts"))
+        self.assertEqual(re.findall(r"\.max_connections\((\d+)\)", api), [str(shares["api"])])
+        self.assertEqual(re.findall(r"DB_POOL_MAX = (\d+);", web), [str(shares["web"])])
 
     def test_runs_past_the_limit_wait_in_the_queue(self):
         _, collect_lane = load()
