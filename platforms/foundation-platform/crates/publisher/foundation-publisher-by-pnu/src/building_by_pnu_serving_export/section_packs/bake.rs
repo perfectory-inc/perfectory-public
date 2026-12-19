@@ -633,9 +633,13 @@ pub(super) async fn scan(
         Some(MAX_ROWS_PER_RUN),
         // Only the data files whose bounds of the column can hold the shard are opened (root
         // ADR-0164), and only the rows of the shard are kept.
+        // A row the resolver has not placed has no place unit: it is its PNU's shard's, where the
+        // bake refuses it, not every shard's (a 5-digit place-unit shard of 2026-12-18 kept over
+        // the row cap of unplaced rows alone, so splitting it never converged).
         config.pnu_prefix.as_deref().map(|prefix| KeptPrefix {
             column: shard_column,
             prefix,
+            null_falls_back_to: (shard_column != "pnu").then_some("pnu"),
         }),
     )
     .await?;

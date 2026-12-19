@@ -23,8 +23,10 @@ use parquet::arrow::arrow_reader::{
     RowSelector,
 };
 use parquet::arrow::ProjectionMask;
-use parquet::file::metadata::ParquetMetaData;
+use parquet::file::metadata::{ParquetMetaData, RowGroupMetaData};
 use serde_json::{Map as JsonMap, Value as JsonValue};
+
+use super::KeptPrefix;
 
 /// Iceberg `manifest_file.content` / `data_file.content` value for row data.
 const CONTENT_DATA: i64 = 0;
@@ -97,6 +99,42 @@ impl ScannedDataFile {
             prefix,
         )
     }
+
+    /// Whether the manifest proves that this file holds no row `kept` keeps, so the scan may skip
+    /// it: [`Self::excludes_prefix`] of the kept column, or, when the scan decides a row whose
+    /// column is null by a fallback column, no value of the column under the prefix and each of its
+    /// null rows proven outside the prefix by the fallback column.
+    pub fn excludes_kept(&self, kept: &KeptPrefix<'_>) -> bool {
+        let Some(fallback) = kept.null_falls_back_to else {
+            return self.excludes_prefix(kept.column, kept.prefix);
+        };
+        let Some(statistics) = self.column_statistics.get(kept.column) else {
+            return false;
+        };
+        no_value_under(
+            statistics.null_value_count,
+            self.record_count,
+            statistics.lower_bound.as_deref(),
+            statistics.upper_bound.as_deref(),
+            kept.prefix,
+        ) && (statistics.null_value_count == Some(0) || self.excludes_prefix(fallback, kept.prefix))
+    }
+}
+
+/// Whether no non-null value of a column of `rows` rows with these bounds starts with the ASCII
+/// `prefix`: every row is null, or the prefix's whole range lies outside the bounds (Iceberg's and
+/// Parquet's bounds both leave nulls out).
+pub(super) fn no_value_under(
+    null_count: Option<u64>,
+    rows: u64,
+    lower: Option<&[u8]>,
+    upper: Option<&[u8]>,
+    prefix: &str,
+) -> bool {
+    if prefix.is_empty() || !prefix.is_ascii() {
+        return false;
+    }
+    null_count == Some(rows) || values_exclude_prefix(lower, upper, prefix)
 }
 
 /// Whether values with these bounds hold none starting with the ASCII `prefix`: a null count of
@@ -109,7 +147,12 @@ pub(super) fn bounds_exclude_prefix(
     upper: Option<&[u8]>,
     prefix: &str,
 ) -> bool {
-    if prefix.is_empty() || !prefix.is_ascii() || null_count != Some(0) {
+    null_count == Some(0) && values_exclude_prefix(lower, upper, prefix)
+}
+
+/// Whether no value between both bounds starts with the ASCII `prefix`; false without both.
+fn values_exclude_prefix(lower: Option<&[u8]>, upper: Option<&[u8]>, prefix: &str) -> bool {
+    if prefix.is_empty() || !prefix.is_ascii() {
         return false;
     }
     let (Some(lower), Some(upper)) = (lower, upper) else {
@@ -441,7 +484,7 @@ pub fn decode_rows(
 pub(super) fn decode_rows_under(
     contract: &LakehouseTableContract,
     parquet_bytes: Vec<u8>,
-    prefix: Option<(&str, &str)>,
+    prefix: Option<KeptPrefix<'_>>,
     mut visit: impl FnMut(JsonMap<String, JsonValue>) -> bool,
 ) -> anyhow::Result<(u64, u64)> {
     let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(parquet_bytes))
@@ -484,24 +527,26 @@ pub(super) fn rows_not_handed_over(file_rows: u64, decoded: u64) -> anyhow::Resu
 /// whatever bytes they were handed.
 pub(super) fn keep_prefix<T>(
     builder: ArrowReaderBuilder<T>,
-    prefix: Option<(&str, &str)>,
+    prefix: Option<KeptPrefix<'_>>,
     deleted: &BTreeSet<u64>,
 ) -> anyhow::Result<(ArrowReaderBuilder<T>, u64)> {
-    let leaf = prefix.and_then(|(column, _)| {
+    let leaf_of = |column: &str| {
         builder
             .parquet_schema()
             .columns()
             .iter()
             .position(|leaf| leaf.path().parts() == [column])
-    });
+    };
+    let leaf = prefix.and_then(|kept| leaf_of(kept.column));
+    let fallback_leaf = prefix
+        .and_then(|kept| kept.null_falls_back_to)
+        .and_then(leaf_of);
     let mut group_skipped: u64 = 0;
     let mut read = Vec::new();
     let mut start: u64 = 0;
     for (index, group) in builder.metadata().row_groups().iter().enumerate() {
         let rows = u64::try_from(group.num_rows())?;
-        if leaf.is_some_and(|leaf| {
-            prefix.is_some_and(|(_, prefix)| row_group_excludes(group.column(leaf), prefix))
-        }) {
+        if prefix.is_some_and(|kept| row_group_excludes(group, rows, leaf, fallback_leaf, &kept)) {
             group_skipped = group_skipped
                 .checked_add(rows)
                 .context("skipped row count overflow")?;
@@ -521,21 +566,26 @@ pub(super) fn keep_prefix<T>(
         builder.with_row_selection(live_rows(&read, deleted)?)
     };
     let builder = builder.with_row_groups(read.iter().map(|&(index, ..)| index).collect());
-    let Some((_, prefix)) = prefix else {
+    let Some(kept) = prefix else {
         return Ok((builder, group_skipped));
     };
-    let builder = match leaf {
-        Some(leaf) => {
-            let mask = ProjectionMask::leaves(builder.parquet_schema(), [leaf]);
-            let prefix = prefix.to_owned();
-            let under = ArrowPredicateFn::new(mask, move |batch: RecordBatch| {
-                Ok(starts_with(batch.column(0), &prefix))
-            });
-            builder.with_row_filter(RowFilter::new(vec![Box::new(under)]))
-        }
-        None => builder,
-    };
-    Ok((builder, group_skipped))
+    let leaves = leaf.into_iter().chain(fallback_leaf).collect::<Vec<_>>();
+    if leaves.is_empty() {
+        return Ok((builder, group_skipped));
+    }
+    let mask = ProjectionMask::leaves(builder.parquet_schema(), leaves);
+    let (column, fallback, prefix) = (
+        kept.column.to_owned(),
+        kept.null_falls_back_to.map(str::to_owned),
+        kept.prefix.to_owned(),
+    );
+    let under = ArrowPredicateFn::new(mask, move |batch: RecordBatch| {
+        Ok(kept_mask(&batch, &column, fallback.as_deref(), &prefix))
+    });
+    Ok((
+        builder.with_row_filter(RowFilter::new(vec![Box::new(under)])),
+        group_skipped,
+    ))
 }
 
 /// The rows to decode of the row groups `read` (`(index, first row's file position, rows)`, in file
@@ -584,18 +634,50 @@ pub(super) fn visit_batch(
     Ok(true)
 }
 
-/// The filter mask of one string column: values starting with `prefix`, and nulls (kept so the
-/// contract check still meets them). A column of another type keeps every row.
-fn starts_with(values: &dyn Array, prefix: &str) -> BooleanArray {
-    let keep = |value: Option<&str>| Some(value.is_none_or(|value| value.starts_with(prefix)));
+/// The filter mask of a batch under a [`KeptPrefix`]: rows whose `column` starts with `prefix`,
+/// and rows whose `column` is null (or absent from the file) when the scan names no fallback or
+/// the `fallback` value starts with `prefix` or is null too (nulls are kept so the contract check
+/// still meets them). The same rows [`KeptPrefix`] admits.
+fn kept_mask(
+    batch: &RecordBatch,
+    column: &str,
+    fallback: Option<&str>,
+    prefix: &str,
+) -> BooleanArray {
+    let rows = batch.num_rows();
+    let marks = |name: &str| {
+        batch.column_by_name(name).map_or_else(
+            || vec![None; rows],
+            |values| prefix_marks(values.as_ref(), prefix),
+        )
+    };
+    let values = marks(column);
+    let fallback = fallback.map(marks);
+    values
+        .iter()
+        .enumerate()
+        .map(|(row, value)| {
+            Some(value.unwrap_or_else(|| {
+                fallback
+                    .as_ref()
+                    .is_none_or(|fallback| fallback[row].unwrap_or(true))
+            }))
+        })
+        .collect()
+}
+
+/// Per value of a string column, whether it starts with `prefix`, and `None` for a null. A column
+/// of another type marks every value as under the prefix.
+fn prefix_marks(values: &dyn Array, prefix: &str) -> Vec<Option<bool>> {
+    let mark = |value: Option<&str>| value.map(|value| value.starts_with(prefix));
     if let Some(strings) = values.as_string_opt::<i32>() {
-        strings.iter().map(keep).collect()
+        strings.iter().map(mark).collect()
     } else if let Some(strings) = values.as_string_opt::<i64>() {
-        strings.iter().map(keep).collect()
+        strings.iter().map(mark).collect()
     } else if let Some(strings) = values.as_string_view_opt() {
-        strings.iter().map(keep).collect()
+        strings.iter().map(mark).collect()
     } else {
-        BooleanArray::from(vec![true; values.len()])
+        vec![Some(true); values.len()]
     }
 }
 
@@ -604,19 +686,45 @@ fn starts_with(values: &dyn Array, prefix: &str) -> BooleanArray {
 /// exact (Parquet format: a truncated minimum is still a lower bound, a truncated maximum still an
 /// upper one; parquet-rs reads an unmarked writer's as inexact). The deprecated `min`/`max`, whose
 /// byte order older writers got wrong, are not proof.
-fn row_group_excludes(column: &parquet::file::metadata::ColumnChunkMetaData, prefix: &str) -> bool {
-    let Some(statistics) = column.statistics() else {
-        return false;
+///
+/// Of a scan with a fallback column, the group is left out when no value of the kept column (at
+/// `leaf`, absent from a file written before it existed: null in every row) is under the prefix
+/// and its nulls are none or the fallback column (at `fallback_leaf`) proves them all outside.
+fn row_group_excludes(
+    group: &RowGroupMetaData,
+    rows: u64,
+    leaf: Option<usize>,
+    fallback_leaf: Option<usize>,
+    kept: &KeptPrefix<'_>,
+) -> bool {
+    let statistics = |leaf: usize| {
+        group
+            .column(leaf)
+            .statistics()
+            .filter(|statistics| !statistics.is_min_max_deprecated())
+            .map(|statistics| {
+                (
+                    statistics.null_count_opt(),
+                    statistics.min_bytes_opt(),
+                    statistics.max_bytes_opt(),
+                )
+            })
     };
-    if statistics.is_min_max_deprecated() {
-        return false;
+    let excluded = |leaf: Option<usize>| {
+        leaf.and_then(statistics)
+            .is_some_and(|(nulls, min, max)| bounds_exclude_prefix(nulls, min, max, kept.prefix))
+    };
+    if kept.null_falls_back_to.is_none() {
+        return excluded(leaf);
     }
-    bounds_exclude_prefix(
-        statistics.null_count_opt(),
-        statistics.min_bytes_opt(),
-        statistics.max_bytes_opt(),
-        prefix,
-    )
+    let (nulls, none_under) = match leaf {
+        None => (Some(rows), true),
+        Some(leaf) => match statistics(leaf) {
+            Some((nulls, min, max)) => (nulls, no_value_under(nulls, rows, min, max, kept.prefix)),
+            None => return false,
+        },
+    };
+    none_under && (nulls == Some(0) || excluded(fallback_leaf))
 }
 
 /// Refuses a data file the table contract cannot read: a column the contract does not name, or a

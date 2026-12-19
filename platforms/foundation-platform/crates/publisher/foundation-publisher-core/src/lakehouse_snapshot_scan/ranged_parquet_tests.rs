@@ -26,7 +26,7 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 use super::{
     iceberg_scan::{self, ScannedDataFile},
     ranged_parquet::{self, coalesce, CoalescedRange, RangedDecode, COALESCE_GAP_BYTES},
-    LakehouseByteReader,
+    KeptPrefix, LakehouseByteReader,
 };
 
 const FIXTURE: LakehouseTableContract = LakehouseTableContract {
@@ -163,7 +163,7 @@ fn whole(bytes: &[u8], prefix: Option<&str>, limit: usize) -> anyhow::Result<(Ro
     let (decoded, skipped) = iceberg_scan::decode_rows_under(
         &FIXTURE,
         bytes.to_vec(),
-        prefix.map(|prefix| ("pnu", prefix)),
+        prefix.map(KeptPrefix::pnu),
         |row| {
             rows.push(row);
             rows.len() < limit
@@ -183,7 +183,7 @@ async fn ranged(
         &FIXTURE,
         reader,
         &data_file(&reader.bytes)?,
-        prefix.map(|prefix| ("pnu", prefix)),
+        prefix.map(KeptPrefix::pnu),
         &std::collections::BTreeSet::new(),
         |row| {
             rows.push(row);

@@ -15,6 +15,7 @@ use lakehouse_domain::{
 };
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use parquet::arrow::ArrowWriter;
+use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use super::{
     iceberg_scan::{data_files, ColumnStatistics, ScannedDataFile},
@@ -400,6 +401,7 @@ async fn a_prefix_on_a_column_the_table_lacks_is_refused() -> anyhow::Result<()>
         Some(KeptPrefix {
             column: "absent",
             prefix: "9",
+            null_falls_back_to: None,
         }),
     )
     .await;
@@ -571,15 +573,22 @@ fn decoding_hands_over_each_row_as_it_decodes_and_stops_when_told() -> anyhow::R
 
 /// A file in PNU order, `per_group` rows to a row group, its `label` empty.
 fn parquet_in_row_groups(pnus: &[&str], per_group: usize) -> anyhow::Result<Vec<u8>> {
+    let rows = pnus.iter().map(|pnu| (*pnu, None)).collect::<Vec<_>>();
+    labelled_parquet(&rows, per_group)
+}
+
+/// A file of `(pnu, label)` rows, `per_group` rows to a row group.
+fn labelled_parquet(rows: &[(&str, Option<&str>)], per_group: usize) -> anyhow::Result<Vec<u8>> {
     let schema = Arc::new(ArrowSchema::new(vec![
         Field::new("pnu", DataType::Utf8, false),
         Field::new("label", DataType::Utf8, true),
     ]));
-    let labels = pnus.iter().map(|_| None::<&str>).collect::<Vec<_>>();
+    let pnus = rows.iter().map(|(pnu, _)| *pnu).collect::<Vec<_>>();
+    let labels = rows.iter().map(|(_, label)| *label).collect::<Vec<_>>();
     let batch = RecordBatch::try_new(
         Arc::clone(&schema),
         vec![
-            Arc::new(StringArray::from(pnus.to_vec())) as ArrayRef,
+            Arc::new(StringArray::from(pnus)) as ArrayRef,
             Arc::new(StringArray::from(labels)) as ArrayRef,
         ],
     )?;
@@ -607,7 +616,7 @@ fn a_row_group_whose_statistics_exclude_the_prefix_is_not_decoded() -> anyhow::R
     let (decoded, skipped) = super::iceberg_scan::decode_rows_under(
         &FIXTURE,
         bytes.clone(),
-        Some(("pnu", "99999102")),
+        Some(KeptPrefix::pnu("99999102")),
         |row| {
             seen.push(row["pnu"].as_str().unwrap_or_default().to_owned());
             true
@@ -619,7 +628,7 @@ fn a_row_group_whose_statistics_exclude_the_prefix_is_not_decoded() -> anyhow::R
     let (decoded, skipped) = super::iceberg_scan::decode_rows_under(
         &FIXTURE,
         bytes.clone(),
-        Some(("pnu", "9999910")),
+        Some(KeptPrefix::pnu("9999910")),
         |_| true,
     )?;
     assert_eq!((decoded, skipped), (6, 0));
@@ -644,7 +653,7 @@ fn inside_a_row_group_only_the_rows_under_the_prefix_are_decoded() -> anyhow::Re
     let (decoded, skipped) = super::iceberg_scan::decode_rows_under(
         &FIXTURE,
         bytes,
-        Some(("pnu", "99999102")),
+        Some(KeptPrefix::pnu("99999102")),
         |row| {
             seen.push(row["pnu"].as_str().unwrap_or_default().to_owned());
             true
@@ -773,4 +782,172 @@ fn a_file_lacking_a_required_column_or_holding_an_unknown_one_is_still_refused(
             .unwrap_or_default();
     assert!(error.contains("unknown [\"label\"]"), "{error}");
     Ok(())
+}
+
+/// A shard of `label` (standing in for the bake's `place_unit`) whose null rows fall back to `pnu`.
+const fn placed(prefix: &str) -> KeptPrefix<'_> {
+    KeptPrefix {
+        column: "label",
+        prefix,
+        null_falls_back_to: Some("pnu"),
+    }
+}
+
+/// Every combination of a PNU in shard 9999910 or 9999920 with a label in either, or none: a row
+/// placed in its own region, one placed across the boundary, and an unplaced one.
+const PLACED_ROWS: &[(&str, Option<&str>)] = &[
+    ("9999910100100010000", Some("9999910100")),
+    ("9999910100100020000", Some("9999920100")),
+    ("9999910100100030000", None),
+    ("9999920100100010000", Some("9999920100")),
+    ("9999920100100020000", Some("9999910100")),
+    ("9999920100100030000", None),
+];
+
+fn json_row(pnu: &str, label: Option<&str>) -> JsonMap<String, JsonValue> {
+    let mut row = JsonMap::new();
+    row.insert("pnu".to_owned(), JsonValue::from(pnu));
+    row.insert(
+        "label".to_owned(),
+        label.map_or(JsonValue::Null, JsonValue::from),
+    );
+    row
+}
+
+#[test]
+fn a_fallback_moves_only_the_rows_without_a_value_to_their_fallback_shard() {
+    // The bake's documents before and after: a placed row is kept by the same shards (so every
+    // bake whose rows are all placed keeps the same rows and writes the same packs), and an
+    // unplaced row, which every shard kept, is kept by its PNU's shard alone, where the bake
+    // still refuses it. Every row is then in exactly one shard.
+    for &(pnu, label) in PLACED_ROWS {
+        let row = json_row(pnu, label);
+        let shards = ["9999910", "9999920"];
+        let old = shards
+            .iter()
+            .filter(|shard| {
+                KeptPrefix {
+                    null_falls_back_to: None,
+                    ..placed(shard)
+                }
+                .admits(&row)
+            })
+            .collect::<Vec<_>>();
+        let new = shards
+            .iter()
+            .filter(|shard| placed(shard).admits(&row))
+            .collect::<Vec<_>>();
+        match label {
+            Some(_) => assert_eq!(new, old, "{pnu} {label:?}"),
+            None => {
+                assert_eq!(old.len(), shards.len(), "{pnu}");
+                assert_eq!(new.len(), 1, "{pnu}");
+                assert!(pnu.starts_with(new[0]), "{pnu} in {new:?}");
+            }
+        }
+    }
+    // A row with neither value is still kept, for the keep-filter and the bake to refuse.
+    assert!(placed("9999910").admits(&JsonMap::new()));
+}
+
+#[test]
+fn a_fallback_scan_decodes_and_skips_by_both_columns() -> anyhow::Result<()> {
+    // One row a row group: a group is left out when its label proves it outside the shard and its
+    // nulls, if any, are proven outside by the PNU. What is decoded is what `admits` keeps.
+    let bytes = labelled_parquet(PLACED_ROWS, 1)?;
+    for shard in ["9999910", "9999920"] {
+        let mut seen = Vec::new();
+        let (decoded, skipped) = super::iceberg_scan::decode_rows_under(
+            &FIXTURE,
+            bytes.clone(),
+            Some(placed(shard)),
+            |row| {
+                seen.push(row["pnu"].as_str().unwrap_or_default().to_owned());
+                true
+            },
+        )?;
+        let expected = PLACED_ROWS
+            .iter()
+            .filter(|(pnu, label)| placed(shard).admits(&json_row(pnu, *label)))
+            .map(|(pnu, _)| (*pnu).to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(seen, expected, "shard {shard}");
+        assert_eq!((decoded, skipped), (3, 3), "shard {shard}");
+    }
+    // In one row group the row filter alone decides, by the same rule.
+    let (decoded, skipped) = super::iceberg_scan::decode_rows_under(
+        &FIXTURE,
+        labelled_parquet(PLACED_ROWS, 100)?,
+        Some(placed("9999920")),
+        |_| true,
+    )?;
+    assert_eq!((decoded, skipped), (3, 3));
+    Ok(())
+}
+
+fn labelled_file(
+    label: Option<(Option<&str>, Option<&str>, Option<u64>)>,
+    pnu: (&str, &str),
+) -> ScannedDataFile {
+    let mut file = file(Some(pnu.0), Some(pnu.1), Some(0));
+    file.record_count = 4;
+    if let Some((lower, upper, nulls)) = label {
+        file.column_statistics.insert(
+            "label".to_owned(),
+            ColumnStatistics {
+                lower_bound: lower.map(|value| value.as_bytes().to_vec()),
+                upper_bound: upper.map(|value| value.as_bytes().to_vec()),
+                null_value_count: nulls,
+            },
+        );
+    }
+    file
+}
+
+#[test]
+fn a_fallback_skips_a_file_whose_null_rows_its_fallback_bounds_exclude() {
+    let inside = ("9999910100100010000", "9999910999999999999");
+    let labels = Some("9999910100");
+    let cases = [
+        // (label statistics, pnu bounds, skipped by shard 9999920)
+        (Some((labels, labels, Some(0))), inside, true),
+        // Null labels whose PNUs lie outside the shard: skipped too, where every shard read it.
+        (Some((labels, labels, Some(2))), inside, true),
+        // Every label null (no bounds), every PNU outside.
+        (Some((None, None, Some(4))), inside, true),
+        // Null labels whose PNUs may be the shard's: read.
+        (
+            Some((labels, labels, Some(2))),
+            ("9999910100100010000", "9999920100100010000"),
+            false,
+        ),
+        // A label of the shard, or no label statistics: read.
+        (
+            Some((Some("9999920100"), Some("9999920100"), Some(0))),
+            inside,
+            false,
+        ),
+        (None, inside, false),
+        // An unrecorded null count: skipped only when the PNU bounds exclude whatever nulls exist.
+        (Some((labels, labels, None)), inside, true),
+        (
+            Some((labels, labels, None)),
+            ("9999910100100010000", "9999920100100010000"),
+            false,
+        ),
+    ];
+    for (label, pnu, skipped) in cases {
+        let file = labelled_file(label, pnu);
+        assert_eq!(
+            file.excludes_kept(&placed("9999920")),
+            skipped,
+            "{label:?} {pnu:?}"
+        );
+    }
+    // Without a fallback a file holding a null label is read by every shard, as before.
+    let nulls = labelled_file(Some((labels, labels, Some(2))), inside);
+    assert!(!nulls.excludes_kept(&KeptPrefix {
+        null_falls_back_to: None,
+        ..placed("9999920")
+    }));
 }
