@@ -13,7 +13,7 @@ use axum::{
     extract::{Path, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
@@ -25,6 +25,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
+
+mod inbox;
+
+pub use inbox::{NewNotification, Notified, UNREAD_COUNT_CAP};
 
 /// The one definition of the domain's resources (root ADR-0664 §2).
 pub const CONTRACT: &str = include_str!("../../../config/member.contract.json");
@@ -56,6 +60,24 @@ pub struct Queries {
     me: String,
     brokerage: String,
     membership: String,
+    /// The contract's target kinds (`Interest.target_kind`), what an interest or a notification is about.
+    target_kinds: Vec<String>,
+    /// The contract's notification kinds (`Notification.kind`).
+    notification_kinds: Vec<String>,
+}
+
+/// The values of the enum at `pointer` in `schema`.
+fn enumerated(schema: &Value, pointer: &str) -> anyhow::Result<Vec<String>> {
+    schema
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .and_then(|values| {
+            values
+                .iter()
+                .map(|value| value.as_str().map(str::to_owned))
+                .collect()
+        })
+        .with_context(|| format!("config/member.contract.json has no enum of strings at {pointer}"))
 }
 
 impl Queries {
@@ -115,6 +137,8 @@ impl Queries {
                  WHERE s.brokerage_id = $1 AND s.member_id = $2 AND s.active",
                 membership_object("s")
             ),
+            target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
+            notification_kinds: enumerated(schema, "/$defs/Notification/properties/kind/enum")?,
         })
     }
 
@@ -509,6 +533,19 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/members/me", get(me).post(sign_up))
         .route("/v1/members/me/id", get(me_id))
         .route("/v1/members/me/brokerages", post(claim))
+        .route("/v1/members/me/interests", get(inbox::interests))
+        .route(
+            "/v1/members/me/interests/{target_kind}/{target_id}",
+            put(inbox::take_interest).delete(inbox::drop_interest),
+        )
+        .route("/v1/members/me/notifications", get(inbox::notifications))
+        .route("/v1/members/me/notifications/unread", get(inbox::unread))
+        .route("/v1/members/me/notifications/read", post(inbox::read_all))
+        .route(
+            "/v1/members/me/notifications/{notification_id}/read",
+            post(inbox::read),
+        )
+        .route("/v1/members/{member_id}/notifications", post(inbox::notify))
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
             "/v1/brokerages/{brokerage_id}/members/{member_id}",
@@ -541,17 +578,18 @@ fn found(read: anyhow::Result<Option<Value>>, what: &str) -> Response {
 /// The subject of the request's sign-in token, or the answer that refuses it.
 async fn subject(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
     let token = bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
-    state
-        .verifier
-        .verify_subject(token)
-        .await
-        .map_err(|error| match error {
-            IdentityTokenVerificationError::Unauthorized => StatusCode::UNAUTHORIZED,
-            IdentityTokenVerificationError::Infrastructure => {
-                tracing::error!("the identity provider's keys could not be read");
-                StatusCode::SERVICE_UNAVAILABLE
-            }
-        })
+    state.verifier.verify_subject(token).await.map_err(refused)
+}
+
+/// The answer to a token that did not verify.
+fn refused(error: IdentityTokenVerificationError) -> StatusCode {
+    match error {
+        IdentityTokenVerificationError::Unauthorized => StatusCode::UNAUTHORIZED,
+        IdentityTokenVerificationError::Infrastructure => {
+            tracing::error!("the identity provider's keys could not be read");
+            StatusCode::SERVICE_UNAVAILABLE
+        }
+    }
 }
 
 /// An answer that holds the member, as `status`; `none` when there is none.
@@ -688,6 +726,27 @@ async fn membership(
     )
 }
 
+/// A path parameter that is a UUID.
+fn uuid_parameter(name: &str) -> Value {
+    json!({ "name": name, "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } })
+}
+
+/// A JSON answer of the component `schema`.
+fn answer(description: &str, schema: &str) -> Value {
+    json!({
+        "description": description,
+        "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } }
+    })
+}
+
+/// A required JSON request body of the component `schema`.
+fn body(schema: &str) -> Value {
+    json!({
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } }
+    })
+}
+
 /// The member API's `OpenAPI` 3.1 document (`docs/openapi/member.v1.json`): the contract's
 /// resources with their `x-` keys and notes left out (root ADR-0664 §2).
 ///
@@ -698,20 +757,6 @@ async fn membership(
 pub fn openapi_document() -> anyhow::Result<Value> {
     let Some(Value::Object(schemas)) = schema()?.get_mut("$defs").map(Value::take) else {
         bail!("config/member.contract.json has no $defs");
-    };
-    let uuid = json!({ "type": "string", "format": "uuid" });
-    let path = |name: &str| json!({ "name": name, "in": "path", "required": true, "schema": uuid });
-    let answer = |description: &str, schema: &str| {
-        json!({
-            "description": description,
-            "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } }
-        })
-    };
-    let body = |schema: &str| {
-        json!({
-            "required": true,
-            "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } }
-        })
     };
     let mut document = json!({
         "openapi": "3.1.0",
@@ -775,7 +820,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                 "get": {
                     "operationId": "brokerage",
                     "summary": "중개사무소 하나와 지금 소속된 회원. 상호와 영업 상태는 중개사 명부의 것.",
-                    "parameters": [path("brokerage_id")],
+                    "parameters": [uuid_parameter("brokerage_id")],
                     "responses": {
                         "200": answer("중개사무소.", "Brokerage"),
                         "404": { "description": "그런 중개사무소가 없다." }
@@ -786,7 +831,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                 "get": {
                     "operationId": "brokerageMembership",
                     "summary": "회원이 지금 이 중개사무소에 속해 있나. 매물 쓰기가 중개사의 소속을 묻는 곳.",
-                    "parameters": [path("brokerage_id"), path("member_id")],
+                    "parameters": [uuid_parameter("brokerage_id"), uuid_parameter("member_id")],
                     "responses": {
                         "200": answer("지금의 소속.", "BrokerageMembership"),
                         "404": { "description": "지금 속해 있지 않다." }
@@ -797,10 +842,14 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         "components": {
             "schemas": schemas,
             "securitySchemes": {
-                "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." }
+                "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." },
+                "serviceToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "플랫폼 서비스의 토큰 (Zitadel 서비스 계정, principal_kind service)." }
             }
         }
     });
+    if let Some(Value::Object(paths)) = document.get_mut("paths") {
+        paths.extend(inbox::openapi_paths());
+    }
     publish(&mut document);
     Ok(document)
 }

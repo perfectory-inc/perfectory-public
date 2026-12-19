@@ -1,7 +1,8 @@
 //! The member reads on the migrated schema with synthetic people and a synthetic roster office
 //! (root ADR-0664 §3): a member reads their own card and offices, a left member reads as none, an
 //! office reads its name from the roster's current row, and a membership answers while it holds; a
-//! sign-in signs up once, and a member joins the office the roster finds them in, once.
+//! sign-in signs up once, and a member joins the office the roster finds them in, once. A member keeps and drops
+//! interests by adding versions, and reads, counts and marks the notifications a service sends them.
 
 use std::sync::Arc;
 
@@ -10,7 +11,8 @@ use catalog_domain::real_estate_broker::BrokerVerifyQuery;
 use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
-    schema, Claim, MemberKind, NewContact, NewMember, PersonalReadError, Queries,
+    schema, Claim, MemberKind, NewContact, NewMember, NewNotification, Notified, PersonalReadError,
+    Queries,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -288,6 +290,87 @@ async fn a_member_signs_up_once_and_joins_the_office_the_roster_finds_them_in() 
         let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
         assert_eq!(read["office_name"], "합성 중개사무소");
         assert_eq!(read["members"][0]["role"], "representative");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_keeps_interests_and_reads_what_services_tell_them() -> TestResult {
+    run_in_disposable_database("member_inbox", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let owner = member(&pool, "synthetic-sub-owner", false).await?;
+        let fan = member(&pool, "synthetic-sub-fan", false).await?;
+        let left = member(&pool, "synthetic-sub-left", true).await?;
+        assert_eq!(queries.member_id(&pool, "synthetic-sub-fan").await?, Some(fan));
+        assert_eq!(queries.member_id(&pool, "synthetic-sub-left").await?, None);
+
+        // Taking twice keeps one version; dropping adds an inactive one, and taking again a third.
+        let (new, interest) = queries.take_interest(&pool, fan, "listing", "lst_synthetic_1").await?;
+        assert!(new);
+        assert_eq!(interest["target_id"], "lst_synthetic_1");
+        assert!(!queries.take_interest(&pool, fan, "listing", "lst_synthetic_1").await?.0);
+        queries.take_interest(&pool, fan, "parcel", "9999999999999999999").await?;
+        let held = queries.interests(&pool, fan, None).await?;
+        assert_eq!(held.as_array().map(Vec::len), Some(2));
+        let parcels = queries.interests(&pool, fan, Some("parcel")).await?;
+        assert_eq!(parcels[0]["target_id"], "9999999999999999999");
+        queries.drop_interest(&pool, fan, "listing", "lst_synthetic_1").await?;
+        queries.drop_interest(&pool, fan, "listing", "lst_synthetic_1").await?;
+        assert_eq!(queries.interests(&pool, fan, Some("listing")).await?, serde_json::json!([]));
+        assert!(queries.take_interest(&pool, fan, "listing", "lst_synthetic_1").await?.0);
+        let versions: Vec<(i32, bool)> = sqlx::query_as(
+            "SELECT version, active FROM member.interest_version WHERE target_kind = 'listing' ORDER BY version",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(versions, vec![(1, true), (2, false), (3, true)]);
+
+        // Every kind the contract names is one the store keeps.
+        let bookmarked = |actor: Option<Uuid>| NewNotification {
+            kind: "listing_bookmarked".to_owned(),
+            target_kind: "listing".to_owned(),
+            target_id: "lst_synthetic_1".to_owned(),
+            actor_member_id: actor,
+        };
+        for kind in schema()?["$defs"]["Notification"]["properties"]["kind"]["enum"]
+            .as_array()
+            .ok_or("no notification kinds")?
+        {
+            let new = NewNotification {
+                kind: kind.as_str().ok_or("not a string")?.to_owned(),
+                ..bookmarked(None)
+            };
+            assert_eq!(queries.notify(&pool, owner, &new).await?, Notified::Kept);
+        }
+        // One person's interest tells the owner once.
+        assert_eq!(queries.notify(&pool, owner, &bookmarked(Some(fan))).await?, Notified::Kept);
+        assert_eq!(queries.notify(&pool, owner, &bookmarked(Some(fan))).await?, Notified::Kept);
+        assert_eq!(queries.notify(&pool, left, &bookmarked(None)).await?, Notified::NoMember);
+        assert_eq!(
+            queries.notify(&pool, owner, &bookmarked(Some(Uuid::now_v7()))).await?,
+            Notified::NoActor
+        );
+        assert_eq!(queries.unread(&pool, owner).await?, 4);
+        let all = queries.notifications(&pool, owner, false, 50).await?;
+        let all = all.as_array().ok_or("not a list")?;
+        assert_eq!(all.len(), 4);
+        assert_eq!(all[0]["actor_member_id"], fan.to_string());
+        assert!(all[0]["read_at"].is_null());
+
+        let first: Uuid = all[0]["notification_id"].as_str().ok_or("no id")?.parse()?;
+        assert!(queries.read(&pool, owner, first).await?);
+        assert!(queries.read(&pool, owner, first).await?);
+        assert!(!queries.read(&pool, fan, first).await?);
+        assert_eq!(queries.unread(&pool, owner).await?, 3);
+        assert_eq!(queries.notifications(&pool, owner, true, 50).await?.as_array().map(Vec::len), Some(3));
+        assert_eq!(queries.read_all(&pool, owner, Some("listing_approved")).await?, 1);
+        assert_eq!(queries.read_all(&pool, owner, None).await?, 2);
+        assert_eq!(queries.read_all(&pool, owner, None).await?, 0);
+        assert_eq!(queries.unread(&pool, owner).await?, 0);
+        assert_eq!(queries.notifications(&pool, owner, false, 2).await?.as_array().map(Vec::len), Some(2));
         Ok(())
     })
     .await

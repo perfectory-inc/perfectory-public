@@ -96,6 +96,63 @@
         "phone": { "description": "연락용 전화번호.", "type": ["string", "null"], "x-member": { "pii": "contact" } }
       }
     },
+    "Interest": {
+      "description": "회원이 관심 둔 것 하나 (공짱의 찜). 대상은 id 로만 가리키고 이름은 대상의 도메인에서 읽는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_kind", "target_id", "since"],
+      "properties": {
+        "target_kind": { "description": "대상 종류: 매물, 필지, 경매, 제조업체, 산업단지.", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex"], "x-member": { "pii": "none" } },
+        "target_id": { "description": "대상 id: 매물은 listing_id, 필지는 PNU 처럼 대상 도메인의 id. 64자까지.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
+        "since": { "description": "관심을 둔 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+      }
+    },
+    "Notification": {
+      "description": "회원에게 온 알림 하나. 무엇에 관한 것인지 id 와 종류만 싣고, 이름·연락처는 싣지 않는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notification_id", "kind", "target_kind", "target_id", "actor_member_id", "read_at", "created_at"],
+      "properties": {
+        "notification_id": { "description": "알림 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "kind": { "description": "알림 종류: 매물 승인, 매물 반려, 누가 내 매물에 관심을 둠.", "enum": ["listing_approved", "listing_rejected", "listing_bookmarked"], "x-member": { "pii": "none" } },
+        "target_kind": { "description": "알림이 가리키는 대상의 종류 (Interest 와 같다).", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex"], "x-member": { "pii": "none" } },
+        "target_id": { "description": "알림이 가리키는 대상의 id.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
+        "actor_member_id": { "description": "알림을 낳은 회원 (관심을 둔 사람). 없으면 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } },
+        "read_at": { "description": "읽은 때. 안 읽었으면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } },
+        "created_at": { "description": "알림이 온 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+      }
+    },
+    "UnreadNotifications": {
+      "description": "안 읽은 알림 수 (배지).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count"],
+      "properties": {
+        "count": { "description": "안 읽은 알림 수. 1000 에서 멈춘다 (그 값은 그 이상).", "type": "integer", "minimum": 0, "maximum": 1000, "x-member": { "pii": "none" } }
+      }
+    },
+    "NotificationsMarked": {
+      "description": "한꺼번에 읽음으로 표시한 알림 수.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["marked"],
+      "properties": {
+        "marked": { "description": "이번에 읽음이 된 알림 수.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } }
+      }
+    },
+    "NewNotification": {
+      "description": "서비스가 회원에게 보내는 알림. 같은 사람이 같은 대상으로 낳은 알림은 한 번만 남는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target_kind", "target_id"],
+      "x-member": { "request": true },
+      "properties": {
+        "kind": { "description": "알림 종류.", "enum": ["listing_approved", "listing_rejected", "listing_bookmarked"], "x-member": { "pii": "none" } },
+        "target_kind": { "description": "대상 종류.", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex"], "x-member": { "pii": "none" } },
+        "target_id": { "description": "대상 id.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
+        "actor_member_id": { "description": "알림을 낳은 회원. 없으면 생략하거나 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } }
+      }
+    },
     "BrokerageClaim": {
       "description": "사무소 들기: 이름과 자격증번호 또는 등록번호 하나로 중개사 명부에서 본인을 찾고, 찾으면 그 사무소의 소속이 된다. 값은 확인에만 쓰고 남기지 않는다.",
       "type": "object",

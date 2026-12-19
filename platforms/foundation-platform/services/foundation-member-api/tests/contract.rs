@@ -76,3 +76,20 @@ fn the_roster_is_named_by_the_contract() -> Result<(), Box<dyn Error>> {
     assert!(Queries::from_contract(&wrong).is_err());
     Ok(())
 }
+
+#[test]
+fn a_notification_and_its_request_name_the_kinds_an_interest_does() -> Result<(), Box<dyn Error>> {
+    let schema = schema()?;
+    let enumeration = |resource: &str, property: &str| {
+        schema["$defs"][resource]["properties"][property]["enum"].clone()
+    };
+    let targets = enumeration("Interest", "target_kind");
+    assert!(targets.is_array());
+    assert_eq!(enumeration("Notification", "target_kind"), targets);
+    assert_eq!(enumeration("NewNotification", "target_kind"), targets);
+    assert_eq!(
+        enumeration("NewNotification", "kind"),
+        enumeration("Notification", "kind")
+    );
+    Ok(())
+}
