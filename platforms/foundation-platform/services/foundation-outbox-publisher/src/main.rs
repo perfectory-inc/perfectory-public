@@ -363,8 +363,8 @@ enum Command {
     ExportLandUseZoneCodeSilverHandoff,
     #[command(name = "export-land-use-zone-area-silver-handoff")]
     ExportLandUseZoneAreaSilverHandoff,
-    #[command(name = "export-juso-electronic-map-base-silver-handoff")]
-    ExportJusoElectronicMapBaseSilverHandoff,
+    #[command(name = "export-juso-road-address-silver-handoff")]
+    ExportJusoRoadAddressSilverHandoff,
     #[command(name = "export-land-individual-price-silver-handoff")]
     ExportLandIndividualPriceSilverHandoff,
     #[command(name = "export-land-characteristic-silver-handoff")]
@@ -952,9 +952,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLandUseZoneAreaSilverHandoff => {
             Box::pin(foundation_publisher_silver::land_use_zone_area_silver_export::run())
         }
-        Command::ExportJusoElectronicMapBaseSilverHandoff => Box::pin(
-            foundation_publisher_silver::juso_electronic_map_base_silver_export::run(),
-        ),
+        Command::ExportJusoRoadAddressSilverHandoff => {
+            Box::pin(foundation_publisher_silver::juso_road_address_silver_export::run())
+        }
         Command::ExportLandRightRegistrationSilverHandoff => {
             Box::pin(land_use_silver_export::run_land_right_registration())
         }

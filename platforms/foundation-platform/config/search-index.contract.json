@@ -30,10 +30,10 @@
   },
   "roads": {
   "kind": "road",
-  "titles": "silver.building_register_title",
+  "addresses": "silver.juso_road_address",
   "table": "road_addresses"
  },
- "roads_reason": "Owner 2026-12-20: search takes a road address as it takes a lot number. A road is a name of kind road in the index, one per 시군구 and 도로명, and no group of its own (it is not in kinds): the service asks for it only with the words typed before a building number, as it asks for a dong before a lot number. Its building numbers are the copy's road_addresses: every building's road address the building register's current titles give (search_name_stage roads.sql, the address resolver's one reading of a register road address), with the served parcel it stands on, of the index's 시도.",
+ "roads_reason": "Owner 2026-12-20: search takes a road address as it takes a lot number. A road is a name of kind road in the index, one per 시군구 and 도로명, and no group of its own (it is not in kinds): the service asks for it only with the words typed before a building number, as it asks for a dong before a lot number. Its building numbers are the copy's road_addresses: every building's road address the 주소정보 전자지도 gives (silver.juso_road_address, the official source; search_name_stage roads.sql), 지하 kept apart, with the served parcel it stands on, of the index's 시도. Coordinator 2026-12-20: the building register's titles are not the source of road addresses (buildings missing from the register, no 지하); the address resolver's place_register_road keeps reading them for its own matches.",
  "regions": {
     "kind": "region",
     "codes": "silver.legal_dong_code_current",

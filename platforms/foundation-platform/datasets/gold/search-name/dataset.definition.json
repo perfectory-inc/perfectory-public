@@ -7,14 +7,14 @@
       "id": "gold_search_name_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The names text search serves (publisher build-search-name-versions through run-gold-versions): gold.search_name, one row a name — each industrial complex with the words said for it, each 법정동 of the newest code list at its level, each company of the factories' Gold on its parcel with its place id, each road of the building register's road addresses once in its 시군구 — and the centre of its served boundary, each source read at its pin by its contract's current rows. DuckDB inside the publisher builds the whole table in one pass and the shared whole-table build appends the names whose digest moved and a removal marker for a name that left, one commit. Its one reader is the search index's sync.",
+      "description": "The names text search serves (publisher build-search-name-versions through run-gold-versions): gold.search_name, one row a name — each industrial complex with the words said for it, each 법정동 of the newest code list at its level, each company of the factories' Gold on its parcel with its place id, each road of the 주소정보 전자지도's road addresses (silver.juso_road_address) once in its 시군구 — and the centre of its served boundary, each source read at its pin by its contract's current rows. DuckDB inside the publisher builds the whole table in one pass and the shared whole-table build appends the names whose digest moved and a removal marker for a name that left, one commit. Its one reader is the search index's sync.",
       "pipeline_graph_edges": [
         "gold-industrial-complex-profile-to-gold-search-name",
         "gold-industrial-complex-boundary-to-gold-search-name",
         "gold-administrative-boundary-to-gold-search-name",
         "silver-legal-dong-code-to-gold-search-name",
         "gold-parcel-factory-to-gold-search-name",
-        "silver-building-register-title-to-gold-search-name"
+        "silver-juso-road-address-to-gold-search-name"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -116,14 +116,14 @@
       "description": "필지마다 현재 행의 공장 기록에서 회사 하나를 이름 한 줄로 만들고 그 필지의 place_id 를 싣는다."
     },
     {
-      "from": "silver-building-register-title",
+      "from": "silver-juso-road-address",
       "to": "gold-search-name",
       "relation": "feeds",
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
       ],
-      "description": "현재 표제부의 도로명주소를 주소 해석기와 같은 규칙(place_register_road)으로 읽어 시군구마다 도로 이름 한 줄을 만든다. 건물번호는 검색 서비스 사본(road_addresses)이 같은 읽기로 갖는다."
+      "description": "주소정보 전자지도의 도로명주소(도로명주소의 공식 원천)에서 시군구마다 도로 이름 한 줄을 만든다. 건물번호와 지하 여부는 검색 서비스 사본(road_addresses)이 같은 표에서 갖는다."
     },
     {
       "from": "gold-search-name",

@@ -1,18 +1,12 @@
--- Every building's road address the building register gives: its 시군구 (its title's PNU's), its
--- 도로명, its 건물번호 (main and sub, 0 when none) and the parcel it stands on. Read by the address
--- resolver's one reading of a register road address (place_register_road, address.sql), so a road
--- address names the parcel here that it names there. The search names take each road's name from it,
--- the search service's copy each building number.
+-- Every building's road address the 주소정보 전자지도 gives (silver.juso_road_address, the official
+-- source of road addresses): its 시군구, its 도로명, its 건물번호 (main and sub, 0 when none), whether
+-- it is underground (지하) and the parcel it stands on. The search names take each road's name from
+-- it, the search service's copy each building number.
 --
--- Input: the table named by `titles`, with the columns pnu and road_address_raw.
-CREATE OR REPLACE TEMP MACRO search_road_addresses(titles) AS TABLE
-SELECT DISTINCT left(pnu, 5) AS sigungu, road_name, main_no, sub_no, pnu
-FROM (
-  SELECT pnu,
-         regexp_extract(road_address_raw, place_register_road(), 2) AS road_name,
-         TRY_CAST(regexp_extract(road_address_raw, place_register_road(), 3) AS INTEGER) AS main_no,
-         coalesce(TRY_CAST(regexp_extract(road_address_raw, place_register_road(), 4) AS INTEGER), 0) AS sub_no
-  FROM query_table(titles)
-  WHERE pnu IS NOT NULL AND coalesce(road_address_raw, '') <> ''
-)
-WHERE road_name <> '' AND main_no IS NOT NULL;
+-- Input: the table named by `addresses`, the current rows with the columns pnu, sigungu_code,
+-- road_name, building_main_no, building_sub_no and underground.
+CREATE OR REPLACE TEMP MACRO search_road_addresses(addresses) AS TABLE
+SELECT DISTINCT sigungu_code AS sigungu, road_name, building_main_no AS main_no,
+       building_sub_no AS sub_no, underground, pnu
+FROM query_table(addresses)
+WHERE pnu IS NOT NULL AND coalesce(road_name, '') <> '';

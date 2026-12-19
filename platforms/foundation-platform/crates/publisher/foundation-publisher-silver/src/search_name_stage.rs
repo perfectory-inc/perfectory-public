@@ -3,8 +3,8 @@
 //! Every source is read at its pin by its contract's one rendering of its current rows: the
 //! industrial complexes (`gold.industrial_complex_profile`, its codes already the current ones) and
 //! their boundaries' centres, the 법정동 of the newest code list and the 읍면동 boundaries' centres, and
-//! the factories each parcel's Gold holds with its place id, and the road names of the building
-//! register's road addresses (`roads.sql`). The shared whole-table build diffs the
+//! the factories each parcel's Gold holds with its place id, and the road names of the 주소정보
+//! 전자지도's road addresses (`silver.juso_road_address`, `roads.sql`). The shared whole-table build diffs the
 //! result by `name_id` and appends the names that moved and a removal marker for a name that left
 //! (`build.sql`).
 
@@ -25,7 +25,7 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "2";
+pub const CODE_VERSION: &str = "3";
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_SEARCH_NAME.table_name;
@@ -40,8 +40,9 @@ pub const DONG_NAMES: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The factories of each parcel, with its place id.
 pub const FACTORIES: &str = "gold.parcel_factory";
-/// The building register's titles: their road addresses.
-pub const TITLES: lakehouse_domain::TableName = crate::place_identity_stage::TITLE_TABLE;
+/// Every building's road address, from the 주소정보 전자지도.
+pub const ROADS: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS.table_name;
 /// What a build reads, each at its pin.
 pub const INPUTS: [&str; 6] = [
     COMPLEXES,
@@ -49,19 +50,13 @@ pub const INPUTS: [&str; 6] = [
     REGION_SHAPES,
     DONG_NAMES.as_str(),
     FACTORIES,
-    TITLES.as_str(),
+    ROADS.as_str(),
 ];
 const BUILD_SQL: &str = include_str!("search_name_stage/build.sql");
-/// Every building's road address on the register: `search_road_addresses(<titles table>)`.
+/// Every building's road address: `search_road_addresses(<road address table>)`.
 ///
 /// Read once for the road names here and for their building numbers in the search service's copy.
-/// Runs after the address resolver's macros ([`ADDRESS_SQL`], `place_register_road`).
 pub const ROADS_SQL: &str = include_str!("search_name_stage/roads.sql");
-/// The macros [`ROADS_SQL`] reads, in the order they are made.
-pub const ADDRESS_SQL: [&str; 2] = [
-    crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
-    crate::place_identity_stage::ADDRESS_SQL,
-];
 
 /// Each input, the temporary table [`load`] leaves it in, and the columns read.
 const READS: [(&str, &str, &[&str]); 6] = [
@@ -96,9 +91,16 @@ const READS: [(&str, &str, &[&str]); 6] = [
         &["pnu", "factories_json", "place_id"],
     ),
     (
-        TITLES.as_str(),
-        "search_titles",
-        &["pnu", "road_address_raw"],
+        ROADS.as_str(),
+        "search_roads",
+        &[
+            "pnu",
+            "sigungu_code",
+            "road_name",
+            "building_main_no",
+            "building_sub_no",
+            "underground",
+        ],
     ),
 ];
 
@@ -167,10 +169,7 @@ pub fn build(
         "{source_snapshot_id:?} is not a snapshot id"
     );
     connection
-        .execute_batch(&format!(
-            "{}\n{}\n{ROADS_SQL}",
-            ADDRESS_SQL[0], ADDRESS_SQL[1]
-        ))
+        .execute_batch(ROADS_SQL)
         .context("DuckDB failed to read the road addresses")?;
     connection
         .execute_batch(

@@ -604,6 +604,18 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
                 member_matches: crate::land_use_zone_area_silver_export::converts_member,
             })
         }
+        // The juso base is two shapefile layers' attributes, joined: its own export, same
+        // environment names and summary, run once per 시도 as the CSV lanes are.
+        "export-juso-road-address-silver-handoff" => {
+            return Some(ExportCommand {
+                env_prefix: crate::juso_road_address_silver_export::ENV_PREFIX,
+                table: lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS
+                    .table_name
+                    .as_str(),
+                handoff_suffix: crate::juso_road_address_silver_export::HANDOFF_SUFFIX,
+                member_matches: crate::juso_road_address_silver_export::converts_member,
+            })
+        }
         _ => return None,
     };
     Some(ExportCommand {

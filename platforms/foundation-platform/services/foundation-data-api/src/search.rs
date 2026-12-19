@@ -413,9 +413,9 @@ pub fn addresses_of(
         .lock()
         .map_err(|_| anyhow::anyhow!("the parcel copy's lock is poisoned"))?;
     let mut statement = connection.prepare(&format!(
-        "SELECT pnu, place_id, sub_no FROM {table} \
+        "SELECT pnu, place_id, sub_no, underground FROM {table} \
          WHERE sigungu = ? AND road_name = ? AND main_no = ? AND sub_no = coalesce(?, sub_no) \
-         ORDER BY sub_no, pnu LIMIT ?"
+         ORDER BY underground, sub_no, pnu LIMIT ?"
     ))?;
     let mut hits = Vec::new();
     let sub = typed.sub.map(i32::from);
@@ -431,15 +431,22 @@ pub fn addresses_of(
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, i32>(2)?,
+                    row.get::<_, bool>(3)?,
                 ))
             },
         )?;
         for row in rows {
-            let (pnu, place_id, sub_no) = row?;
+            let (pnu, place_id, sub_no, underground) = row?;
             let number = if sub_no == 0 {
                 typed.main.to_string()
             } else {
                 format!("{}-{sub_no}", typed.main)
+            };
+            // An underground building's address says so (도로명주소 "지하 12").
+            let number = if underground {
+                format!("지하 {number}")
+            } else {
+                number
             };
             hits.push(LotHit {
                 pnu,
@@ -502,11 +509,12 @@ mod tests {
         let connection = duckdb::Connection::open_in_memory()?;
         connection.execute_batch(
             "CREATE TABLE road_addresses AS SELECT * FROM (VALUES \
-               ('99999', '가나대로', 12, 0, '9999910100100010000', 'p1'), \
-               ('99999', '가나대로', 12, 3, '9999910100100020000', 'p2'), \
-               ('99999', '가나대로', 13, 0, '9999910100100030000', 'p3'), \
-               ('99998', '가나대로', 12, 0, '9999910200100010000', 'p4')) \
-               AS t(sigungu, road_name, main_no, sub_no, pnu, place_id);",
+               ('99999', '가나대로', 12, 0, true, '9999910100100050000', 'p5'), \
+               ('99999', '가나대로', 12, 0, false, '9999910100100010000', 'p1'), \
+               ('99999', '가나대로', 12, 3, false, '9999910100100020000', 'p2'), \
+               ('99999', '가나대로', 13, 0, false, '9999910100100030000', 'p3'), \
+               ('99998', '가나대로', 12, 0, false, '9999910200100010000', 'p4')) \
+               AS t(sigungu, road_name, main_no, sub_no, underground, pnu, place_id);",
         )?;
         let parcels = Arc::new(Mutex::new(connection));
         let roads = vec![
@@ -530,6 +538,7 @@ mod tests {
         let want = [
             ("p1", "가상도 하나시 가나대로 12"),
             ("p2", "가상도 하나시 가나대로 12-3"),
+            ("p5", "가상도 하나시 가나대로 지하 12"),
             ("p4", "가상도 두나시 가나대로 12"),
         ];
         assert_eq!(

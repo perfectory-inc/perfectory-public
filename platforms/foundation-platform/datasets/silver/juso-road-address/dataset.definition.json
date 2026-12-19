@@ -1,0 +1,82 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "silver-refresh-juso-road-address",
+  "assets": [
+    {
+      "id": "silver-juso-road-address",
+      "type": "silver_table",
+      "title": "도로명주소",
+      "description": "주소정보 전자지도 base 의 건물마다 도로명주소 한 행: 지번으로 만든 PNU, 건물관리번호, 시군구·도로명코드·도로명, 지하 여부, 건물 본번·부번. 도로명주소의 공식 원천이며 검색 사본 road_addresses 가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/datasets/silver/juso-road-address/juso-road-address-source-objects.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "source-juso-electronic-map-bulk",
+      "to": "silver-juso-road-address",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "export-juso-road-address-silver-handoff",
+        "run-silver-refresh"
+      ],
+      "source_slugs": [
+        "jusogokr__electronic_map_base"
+      ],
+      "description": "base ZIP 의 TL_SPBD_BULD 와 TL_SPRD_MANAGE 속성(DBF)만 읽는다. 도형과 다른 층은 Bronze 에 남는다.",
+      "pnu_resolution": "pnu composed at Silver by the Rust juso export (export-juso-road-address-silver-handoff) from the building's 법정동 code (SIG_CD, EMD_CD, LI_CD), 산 flag and 지번, not a raw provider code; a parcel since merged, split or recoded reaches its place through the one place-id bridge, not a rule of each consumer"
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "silver-juso-road-address",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: its release covers the code list's 시도."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-juso-road-address",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: its release covers the code list's 시도."
+    }
+  ],
+  "asset_checks": [
+    {
+      "asset": "silver-juso-road-address",
+      "check": "current_key_unique",
+      "blocking": true
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "silver_refresh_juso_road_address",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "commits": "as_it_goes",
+      "description": "Silver refresh of the juso lane `juso-road-address`: pick the newest base month whose 시도 zips cover every 시도 the code list lists on its first day, read from the ZIP members measured beside the Bronze ledger, and, unless silver.juso_road_address already records it (`unchanged`), export each 시도 (buildings joined to their road names, the parcel's PNU from the lot number, 지하 from BULD_SE_CD), compare it, in the publisher's DuckDB, with the table's current rows one 시도 (compare bucket) at a time and append to main only the changed rows and a removal marker per vanished key (`changed`). Started when the juso collector lands a base, and daily as the fallback.",
+      "pipeline_graph_edges": [
+        "source-juso-electronic-map-bulk-to-silver-juso-road-address",
+        "silver-legal-dong-code-to-silver-juso-road-address",
+        "silver-legal-dong-code-change-to-silver-juso-road-address"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "The base is asked once (juso-electronic-map.contract.json base): a person places a month, so no change is owed until the next base or the daily-change replay this lane does not read yet."
+      }
+    }
+  ]
+}

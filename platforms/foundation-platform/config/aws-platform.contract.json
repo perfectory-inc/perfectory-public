@@ -2372,6 +2372,21 @@
           "DUCKDB_ROOT"
         ]
       },
+      "silver_refresh_juso_road_address": {
+        "role": "silver-juso-road-address",
+        "command": "run-silver-refresh",
+        "editions": true,
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "juso-road-address"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ]
+      },
       "silver_refresh_land_use_zone_area": {
         "role": "silver-land-use-zone-area",
         "command": "run-silver-refresh",
@@ -3339,7 +3354,8 @@
       "config/search-index.contract.json": [
         "table",
         "parcels.registry",
-        "regions.codes"
+        "regions.codes",
+        "roads.addresses"
       ]
     },
     "engine_image": "getmeili/meilisearch:v1.60.1",

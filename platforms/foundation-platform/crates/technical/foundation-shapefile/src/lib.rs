@@ -198,48 +198,7 @@ impl ShapefileFeature {
     /// null), a whole number as an integer, other numbers as numbers, a date as `YYYY-MM-DD`.
     #[must_use]
     pub fn attributes(&self) -> serde_json::Map<String, JsonValue> {
-        let number = |value: f64| {
-            if value.fract() == 0.0 && value.abs() < 9.0e15 {
-                #[allow(clippy::cast_possible_truncation)] // whole and below 2^53
-                let whole = value as i64;
-                json!(whole)
-            } else {
-                json!(value)
-            }
-        };
-        self.record
-            .clone()
-            .into_iter()
-            .map(|(name, value)| {
-                let value = match value {
-                    FieldValue::Character(text) => text
-                        .map(|text| {
-                            text.trim_matches(|c: char| c == '\0' || c.is_whitespace())
-                                .to_owned()
-                        })
-                        .filter(|text| !text.is_empty())
-                        .map_or(JsonValue::Null, JsonValue::String),
-                    FieldValue::Numeric(value) => value.map_or(JsonValue::Null, number),
-                    FieldValue::Float(value) => {
-                        value.map_or(JsonValue::Null, |value| number(f64::from(value)))
-                    }
-                    FieldValue::Integer(value) => json!(value),
-                    FieldValue::Double(value) | FieldValue::Currency(value) => number(value),
-                    FieldValue::Logical(value) => value.map_or(JsonValue::Null, JsonValue::Bool),
-                    FieldValue::Date(value) => value.map_or(JsonValue::Null, |date| {
-                        json!(format!(
-                            "{:04}-{:02}-{:02}",
-                            date.year(),
-                            date.month(),
-                            date.day()
-                        ))
-                    }),
-                    FieldValue::Memo(text) => JsonValue::String(text),
-                    FieldValue::DateTime(value) => JsonValue::String(format!("{value:?}")),
-                };
-                (name, value)
-            })
-            .collect()
+        record_attributes(self.record.clone())
     }
 
     /// Returns the EPSG:4326 `GeoJSON` geometry for this feature: a `MultiPolygon` for a polygon
@@ -347,6 +306,82 @@ impl ZipShapefileReader {
             &mut visitor,
         )
     }
+}
+
+/// Visits every record of one DBF stream in order without reading a shape: an attribute layer's
+/// columns, as [`ShapefileFeature::attributes`] gives them, from a ZIP member that cannot seek.
+///
+/// # Errors
+/// Returns an error for an unknown CPG, an invalid DBF header, a record that does not decode, a
+/// failed visitor, or fewer records than the header declares.
+pub fn for_each_dbf_record<D, F>(dbf: D, cpg_label: &str, mut visitor: F) -> anyhow::Result<u64>
+where
+    D: Read,
+    F: FnMut(serde_json::Map<String, JsonValue>) -> anyhow::Result<()>,
+{
+    let encoding = encoding_from_cpg(cpg_label.trim())?;
+    let mut reader = dbase::ReaderBuilder::new()
+        .with_encoding(EncodingRs::from(encoding))
+        .build(ForwardOnlySeek::new(dbf))
+        .context("failed to open forward-only DBF member with CPG encoding")?;
+    let expected = u64::from(reader.header().num_records);
+    let mut count = 0_u64;
+    for record in reader.iter_records() {
+        let record = record
+            .with_context(|| format!("failed to read DBF record at zero-based index {count}"))?;
+        visitor(record_attributes(record))
+            .with_context(|| format!("DBF record visitor failed at zero-based index {count}"))?;
+        count += 1;
+    }
+    if count != expected {
+        bail!("DBF declared {expected} records and held {count}");
+    }
+    Ok(count)
+}
+
+/// A DBF record's cells by column name, as JSON ([`ShapefileFeature::attributes`]).
+fn record_attributes(record: dbase::Record) -> serde_json::Map<String, JsonValue> {
+    let number = |value: f64| {
+        if value.fract() == 0.0 && value.abs() < 9.0e15 {
+            #[allow(clippy::cast_possible_truncation)] // whole and below 2^53
+            let whole = value as i64;
+            json!(whole)
+        } else {
+            json!(value)
+        }
+    };
+    record
+        .into_iter()
+        .map(|(name, value)| {
+            let value = match value {
+                FieldValue::Character(text) => text
+                    .map(|text| {
+                        text.trim_matches(|c: char| c == '\0' || c.is_whitespace())
+                            .to_owned()
+                    })
+                    .filter(|text| !text.is_empty())
+                    .map_or(JsonValue::Null, JsonValue::String),
+                FieldValue::Numeric(value) => value.map_or(JsonValue::Null, number),
+                FieldValue::Float(value) => {
+                    value.map_or(JsonValue::Null, |value| number(f64::from(value)))
+                }
+                FieldValue::Integer(value) => json!(value),
+                FieldValue::Double(value) | FieldValue::Currency(value) => number(value),
+                FieldValue::Logical(value) => value.map_or(JsonValue::Null, JsonValue::Bool),
+                FieldValue::Date(value) => value.map_or(JsonValue::Null, |date| {
+                    json!(format!(
+                        "{:04}-{:02}-{:02}",
+                        date.year(),
+                        date.month(),
+                        date.day()
+                    ))
+                }),
+                FieldValue::Memo(text) => JsonValue::String(text),
+                FieldValue::DateTime(value) => JsonValue::String(format!("{value:?}")),
+            };
+            (name, value)
+        })
+        .collect()
 }
 
 fn visit_features<T, D, F>(
@@ -841,7 +876,9 @@ fn numeric_param_in(params: &BTreeMap<&str, &str>, name: &str, expected: &[f64])
 mod tests {
     use std::io::{Cursor, Read, Write as _};
 
-    use super::{SequentialShapefileReader, SourceProjection, ZipShapefileReader};
+    use super::{
+        for_each_dbf_record, SequentialShapefileReader, SourceProjection, ZipShapefileReader,
+    };
     use anyhow::bail;
     use shapefile::{
         dbase::{self, encoding::EncodingRs, FieldName, FieldValue},
@@ -1200,6 +1237,31 @@ mod tests {
             Point::new(min_x + 10.0, min_y),
             Point::new(min_x, min_y),
         ]))
+    }
+
+    #[test]
+    fn a_dbf_alone_yields_its_records_in_order() -> anyhow::Result<()> {
+        let (_, _, dbf) = fixture_members()?;
+        let mut seen = Vec::new();
+        let count = for_each_dbf_record(dbf.as_slice(), "EUC-KR", |row| {
+            seen.push((row["PNU"].clone(), row["JIBUN"].clone()));
+            Ok(())
+        })?;
+        assert_eq!(count, 2);
+        assert_eq!(
+            seen,
+            [
+                (
+                    serde_json::json!("9999938029105800001"),
+                    serde_json::json!("산 580-1")
+                ),
+                (
+                    serde_json::json!("9999938029105810000"),
+                    serde_json::json!("581")
+                ),
+            ]
+        );
+        Ok(())
     }
 
     fn record(pnu: &str, jibun: &str) -> dbase::Record {

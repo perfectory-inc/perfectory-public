@@ -143,7 +143,7 @@ customProperties:
       - "gold.industrial_complex_boundary"
       - "gold.industrial_complex_profile"
       - "gold.parcel_factory"
-      - "silver.building_register_title"
+      - "silver.juso_road_address"
       - "silver.legal_dong_code"
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY name_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

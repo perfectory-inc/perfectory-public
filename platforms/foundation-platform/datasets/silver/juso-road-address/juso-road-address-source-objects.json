@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)와 그 옆의 ZIP 안 이름(catalog.bronze_object_member)에서 고른다. 주소정보 전자지도 base 는 시도마다 ZIP 하나이고, 안의 <시도코드>/TL_SPBD_BULD.shp 가 silver_refresh.member_name 에 맞는 객체가 후보다. 이름의 region 이 시도이고, 이름에 판이 없으므로 장부의 snapshot_date(base 달의 첫날)가 판이다. 판은 그 날짜에 법정동코드 목록(completeness.regions_from)이 현존으로 둔 시도를 빠짐없이, 그 밖의 시도 없이 덮는 판 중 가장 새것이다. 아직 잰 적 없는 객체가 있으면 판을 정할 수 없으므로 거부한다(scripts/ops/bronze-object-members.sh).",
+  "source": "bronze/source=jusogokr__electronic_map_base",
+  "why_this_file_exists": "도로명주소의 공식 원천은 주소정보 전자지도다: 건축물대장 표제부에는 대장에 없는 건물과 지하 구분이 빠진다. base ZIP 은 시도 하나씩, 이름은 체크섬뿐이라 어느 시도인지는 안 이름이 말한다. 시도 하나가 빠진 판을 올리면 완전해 보이면서 시도 하나가 사라진다.",
+  "handoff_prefix": "work/jusogokr__electronic_map_base",
+  "handoff_prefix_reason": "변환한 handoff 가 놓이는 곳. 쓰는 export 와 읽는 load 가 어긋나지 않게 여기 한 번 적는다.",
+  "handoff_suffix": ".parquet",
+  "handoff_suffix_reason": "export 가 이름을 짓고 refresh 가 같은 이름을 만든다. 표의 타입 그대로 Parquet 이다.",
+  "silver_refresh": {
+    "$comment": "AWS 레인 silver_refresh_juso_road_address 의 실행 값. 건물(TL_SPBD_BULD)마다 도로명(TL_SPRD_MANAGE, 시군구·도로명코드로 잇는다), 지하 여부(BULD_SE_CD 1), 건물 본번·부번, 지번으로 만든 PNU 한 행. 판은 load branch 에 통째로 올리고 compare 가 main 의 현재 행과 키(pnu, 건물관리번호)마다 비교해 바뀐 행과 사라진 키의 삭제 표시만 main 에 append 한다. 일변동분(update.juso.go.kr) 반영은 아직 없다: base 한 달이 판이다(scale-ledger S83).",
+    "lane": "juso-road-address",
+    "table": "silver.juso_road_address",
+    "source": "jusogokr__electronic_map_base",
+    "member_name": "^(?P<region>[0-9]{2})000/TL_SPBD_BULD\\.shp$",
+    "completeness": {
+      "load_granularity": "sido",
+      "regions_from": "silver.legal_dong_code"
+    },
+    "export": "export-juso-road-address-silver-handoff",
+    "compare": {
+      "content_columns": [
+        "sigungu_code",
+        "road_code",
+        "road_name",
+        "underground",
+        "building_main_no",
+        "building_sub_no"
+      ],
+      "bucket_prefix_length": 2
+    }
+  }
+}

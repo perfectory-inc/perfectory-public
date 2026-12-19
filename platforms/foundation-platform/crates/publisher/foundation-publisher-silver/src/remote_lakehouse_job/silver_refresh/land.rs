@@ -73,7 +73,9 @@ pub(in crate::remote_lakehouse_job) enum Completeness {
 pub(in crate::remote_lakehouse_job) struct LandRule {
     /// The one Bronze source slug the lane reads.
     pub source: String,
-    /// The member the export reads; for 시도 lanes, with the named groups `region` and `vintage`.
+    /// The member the export reads; for 시도 lanes, with the named groups `region` and `vintage`
+    /// (a 시도 lane whose member names no vintage takes the object's ledger snapshot date, as a
+    /// national lane does: the juso base names its 시도 folder only).
     pub member_name: String,
     pub completeness: Completeness,
     /// The regions a `Listed` release is; empty for the other completenesses.
@@ -97,6 +99,7 @@ impl LandRule {
             .with_context(|| format!("member_name {:?} is not a regex", self.member_name))?;
         let names: BTreeSet<&str> = regex.capture_names().flatten().collect();
         let wanted: BTreeSet<&str> = match self.completeness {
+            Completeness::Sido if !names.contains("vintage") => ["region"].into(),
             Completeness::Sido | Completeness::Listed => ["region", "vintage"].into(),
             Completeness::National => BTreeSet::new(),
         };
@@ -227,7 +230,7 @@ pub(in crate::remote_lakehouse_job) fn candidates(
             object
                 .object_key
                 .strip_prefix(&format!("bronze/source={}/", rule.source))
-                .is_some_and(|file| !file.contains('/') && file.ends_with(".zip")),
+                .is_some_and(|file| file.ends_with(".zip")),
             "{} is not a ZIP of {}",
             object.object_key,
             rule.source
@@ -243,11 +246,10 @@ pub(in crate::remote_lakehouse_job) fn candidates(
                         .context("the rule names a region")?
                         .as_str()
                         .to_owned(),
-                    captures
-                        .name("vintage")
-                        .context("the rule names a vintage")?
-                        .as_str()
-                        .to_owned(),
+                    captures.name("vintage").map_or_else(
+                        || object.snapshot_date.format("%Y%m%d").to_string(),
+                        |vintage| vintage.as_str().to_owned(),
+                    ),
                 )
             }
             Completeness::National => (

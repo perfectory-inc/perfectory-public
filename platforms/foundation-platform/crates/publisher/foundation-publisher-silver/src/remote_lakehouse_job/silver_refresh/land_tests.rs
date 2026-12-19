@@ -19,7 +19,7 @@ use super::*;
 const PRICE: &str = "vworldkr__land_individual_price";
 const ZONE: &str = "vworldkr__land_use_zone_code";
 
-const LAND_LANES: [&str; 11] = [
+const LAND_LANES: [&str; 12] = [
     "land-characteristic",
     "land-forest-ledger",
     "land-individual-price",
@@ -31,6 +31,7 @@ const LAND_LANES: [&str; 11] = [
     "land-use-zone-code",
     "real-estate-broker-office",
     "real-estate-broker-member",
+    "juso-road-address",
 ];
 
 fn rule() -> LandRule {
@@ -163,6 +164,63 @@ fn the_newest_vintage_covering_every_region_is_the_release() -> anyhow::Result<(
     assert_eq!(
         release.source_snapshot_id(&rule())?,
         "vworldkr-land-individual-price:20990201"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_sido_member_without_its_vintage_takes_the_ledger_date_under_a_nested_key() -> anyhow::Result<()>
+{
+    // The juso base: one zip per 시도 under its operation's folder, the 시도 folder its only name.
+    const JUSO: &str = "jusogokr__electronic_map_base";
+    let rule = LandRule {
+        source: JUSO.to_owned(),
+        member_name: r"^(?P<region>[0-9]{2})000/TL_SPBD_BULD\.shp$".to_owned(),
+        completeness: Completeness::Sido,
+        listed_regions: Vec::new(),
+        snapshot_label: "jusogokr-electronic-map-base".to_owned(),
+        handoff_prefix: format!("work/{JUSO}"),
+        handoff_suffix: ".parquet".to_owned(),
+    };
+    let measured = ["97", "98"]
+        .into_iter()
+        .map(|region| {
+            Ok(MeasuredObject {
+                object: LedgerObject {
+                    slug: JUSO.to_owned(),
+                    object_key: format!(
+                        "bronze/source={JUSO}/operation=juso_electronic_map_base/base-209912-{region}000.zip"
+                    ),
+                    snapshot_date: NaiveDate::from_ymd_opt(2099, 12, 1).context("valid day")?,
+                    provider_updated_at: None,
+                    size_bytes: 2048,
+                    checksum_sha256: "c".repeat(64),
+                },
+                reading: Reading::Zip(vec![
+                    "GRS80_UTMK.prj".to_owned(),
+                    format!("{region}000/TL_SPBD_BULD.shp"),
+                    format!("{region}000/TL_SPBD_BULD.dbf"),
+                    format!("{region}000/TL_SPRD_MANAGE.shp"),
+                ]),
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let candidates = land::candidates(
+        &rule,
+        &measured,
+        crate::juso_road_address_silver_export::converts_member,
+    )?;
+    assert!(candidates.refused.is_empty(), "{:?}", candidates.refused);
+    let release = land::select(&rule, &candidates.found, Some(&sido(&["97", "98"])?))?;
+    assert_eq!(release.vintage, "20991201");
+    assert_eq!(regions(&release), ["97", "98"]);
+    assert_eq!(
+        release.source_snapshot_id(&rule)?,
+        "jusogokr-electronic-map-base:20991201"
+    );
+    assert_eq!(
+        rule.handoff_key(&release.vintage, &release.objects[0].1)?,
+        format!("work/{JUSO}/20991201/base-209912-97000.parquet")
     );
     Ok(())
 }
@@ -715,6 +773,10 @@ fn members(lane: Lane) -> (&'static str, &'static [&'static str]) {
         "land-transfer-history" => ("AL_D157_97_20991231.csv", &["CH_D157_97_20991231.csv"]),
         "land-use-plan" => ("AL_D155_97_20991231.csv", &["AL_D154_97_20991231.shp"]),
         "land-use-zone-area" => ("AL_D032_00_20991231.shp", &["AL_D032_00_20991231.dbf"]),
+        "juso-road-address" => (
+            "97000/TL_SPBD_BULD.shp",
+            &["97000/TL_SPBD_BULD.dbf", "97000/TL_SPRD_MANAGE.shp"],
+        ),
         "real-estate-broker-office" => (
             "AL_D171_00_20991231.csv",
             &["AL_D172_00_20991231.csv", "AL_D170_00_20991231.shp"],
@@ -761,7 +823,10 @@ fn every_land_rule_reads_what_its_export_converts_and_nothing_beside_it() -> any
             );
             let captures = regex.captures(loaded).context("captures")?;
             assert_eq!(&captures["region"], "97");
-            assert_eq!(&captures["vintage"], "20991231");
+            // A member without its vintage takes the ledger's snapshot date (the juso base).
+            if let Some(vintage) = captures.name("vintage") {
+                assert_eq!(vintage.as_str(), "20991231");
+            }
         } else if rule.completeness == Completeness::Listed {
             let captures = regex.captures(loaded).context("captures")?;
             assert!(rule
