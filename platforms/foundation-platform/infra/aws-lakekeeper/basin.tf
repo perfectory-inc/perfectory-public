@@ -28,7 +28,7 @@ locals {
 
 resource "aws_ssm_parameter" "basin_served_tables" {
   name        = local.basin_parameter
-  description = "The Basin table each by-PNU bake lane still serves, by lane (probes/basin.py writes it)."
+  description = "The Basin table each by-PNU bake lane still serves, by lane (probes/basin.py writes it; root ADR-0564 §6-5)."
   type        = "String"
   tier        = "Intelligent-Tiering"
   value       = "{}"

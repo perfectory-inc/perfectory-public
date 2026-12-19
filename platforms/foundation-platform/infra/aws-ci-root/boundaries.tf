@@ -204,7 +204,7 @@ data "aws_iam_policy_document" "ceiling" {
 resource "aws_iam_policy" "ceiling" {
   name        = local.ci.ceiling
   path        = local.ci.root.path
-  description = "The permissions boundary of every CI role: the most CI can grant itself."
+  description = "The permissions boundary of every CI role: the most CI can grant itself (root ADR-0640)."
   policy      = data.aws_iam_policy_document.ceiling.json
 }
 
@@ -348,6 +348,6 @@ data "aws_iam_policy_document" "workload_boundary" {
 resource "aws_iam_policy" "workload_boundary" {
   name        = local.ci.boundary
   path        = local.ci.path
-  description = "The permissions boundary of every role the stacks CI applies make."
+  description = "The permissions boundary of every role the stacks CI applies make (root ADR-0627)."
   policy      = data.aws_iam_policy_document.workload_boundary.json
 }

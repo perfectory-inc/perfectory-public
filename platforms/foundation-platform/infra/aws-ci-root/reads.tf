@@ -46,7 +46,7 @@ data "aws_iam_policy_document" "reads" {
 resource "aws_iam_policy" "reads" {
   name        = "${trim(local.ci.root.path, "/")}-reads"
   path        = local.ci.root.path
-  description = "What the plan and apply roles read beside ReadOnlyAccess, and never read under it: a workload's data."
+  description = "What the plan and apply roles read beside ReadOnlyAccess, and never read under it: a workload's data (root ADR-0627 §3)."
   policy      = data.aws_iam_policy_document.reads.json
 }
 

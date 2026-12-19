@@ -23,7 +23,7 @@ locals {
 
 resource "aws_ssm_activation" "ai_node" {
   name               = local.ai_node_fixed.role
-  description        = "Registers ai-server as the AI node, once."
+  description        = "Registers ai-server as the AI node, once (root ADR-0643)."
   iam_role           = "${trim(local.ai_node_fixed.path, "/")}/${local.ai_node_fixed.role}"
   registration_limit = 1
   expiration_date    = local.ai_node.registration_open_until
@@ -38,7 +38,7 @@ resource "aws_ssm_activation" "ai_node" {
 # The activation's id and code as NAME=value lines, for the laptop to pipe, unseen, with scripts/ops/register-ai-node.sh.
 resource "aws_ssm_parameter" "ai_node_activation" {
   name        = "/${local.ai_node_fixed.parameters}/${local.ai_node.activation_parameter}"
-  description = "The AI node's one activation, piped with scripts/ops/register-ai-node.sh."
+  description = "The AI node's one activation, piped with scripts/ops/register-ai-node.sh (root ADR-0643)."
   type        = "SecureString"
   value       = "FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID=${aws_ssm_activation.ai_node.id}\nFOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE=${aws_ssm_activation.ai_node.activation_code}\n"
 
@@ -73,7 +73,7 @@ resource "aws_cloudwatch_log_group" "ai_node" {
 # silent_minutes, whatever stopped it (the node, its agent, its network, its credentials).
 resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
   alarm_name          = "${local.project}-ai-node-silent"
-  alarm_description   = "The AI node (${local.ai_node.host}) has sent no metric for ${local.ai_node.alarms.silent_minutes} minutes."
+  alarm_description   = "The AI node (${local.ai_node.host}) has sent no metric for ${local.ai_node.alarms.silent_minutes} minutes (root ADR-0643)."
   namespace           = "CWAgent"
   metric_name         = "mem_used_percent"
   dimensions          = { host = local.ai_node.host }
@@ -93,7 +93,7 @@ resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
 
 resource "aws_cloudwatch_metric_alarm" "ai_node_root_disk" {
   alarm_name          = "${local.project}-ai-node-root-disk"
-  alarm_description   = "The AI node's root file system is over ${local.ai_node.alarms.root_disk_percent} % full."
+  alarm_description   = "The AI node's root file system is over ${local.ai_node.alarms.root_disk_percent} % full (root ADR-0643)."
   namespace           = "CWAgent"
   metric_name         = "disk_used_percent"
   dimensions          = { host = local.ai_node.host, path = "/", fstype = "ext4" }

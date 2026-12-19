@@ -54,7 +54,7 @@ resource "aws_cloudwatch_metric_alarm" "log_signal" {
     check-latency        = { statistic = null, extended = "p95", threshold = local.alarms.check_latency_p95_ms, why = "OpenFGA's check p95 is near Lakekeeper's authorization deadline" }
   }
   alarm_name          = "${local.name}-${each.key}"
-  alarm_description   = "${local.env.title}: ${each.value.why}."
+  alarm_description   = "${local.env.title}: ${each.value.why} (root ADR-0624 §7)."
   namespace           = local.log_namespace
   metric_name         = each.key
   statistic           = each.value.statistic
@@ -83,7 +83,7 @@ resource "aws_cloudwatch_metric_alarm" "database" {
     }
   }
   alarm_name          = "${local.name}-database-${each.key}"
-  alarm_description   = "${local.env.title}: ${each.value.why}."
+  alarm_description   = "${local.env.title}: ${each.value.why} (root ADR-0624 §7)."
   namespace           = "AWS/RDS"
   metric_name         = each.value.metric
   dimensions          = { DBInstanceIdentifier = aws_db_instance.catalog.identifier }

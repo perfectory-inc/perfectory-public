@@ -55,7 +55,7 @@ resource "cloudflare_dns_record" "listing_api" {
   content    = "${cloudflare_zero_trust_tunnel_cloudflared.listing_api.id}.cfargotunnel.com"
   proxied    = true
   ttl        = 1
-  comment    = "Listing API tunnel"
+  comment    = "Listing API tunnel (root ADR-0658 §9)"
   depends_on = [cloudflare_zero_trust_access_application.listing_api]
 }
 

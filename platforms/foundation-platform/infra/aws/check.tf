@@ -58,7 +58,7 @@ data "aws_iam_policy_document" "reader" {
 
 resource "aws_iam_policy" "reader" {
   name        = local.contract.reader.policy
-  description = "What a read-only reader of the platform may read: its logs, its control plane's descriptions, its alarms and metrics, its costs and their anomaly monitors, its size recommendations."
+  description = "What a read-only reader of the platform may read (root ADR-0648): its logs, its control plane's descriptions, its alarms and metrics, its costs and their anomaly monitors, its size recommendations."
   policy      = data.aws_iam_policy_document.reader.json
 }
 
@@ -413,7 +413,7 @@ resource "aws_sfn_state_machine" "check" {
   role_arn = aws_iam_role.check_launcher.arn
   type     = "STANDARD"
   definition = jsonencode({
-    Comment       = "Runs one declared production check."
+    Comment       = "Runs one declared production check (root ADR-0648)."
     QueryLanguage = "JSONata"
     StartAt       = "OnlyADeclaredCheck"
     States = {

@@ -37,7 +37,7 @@ resource "aws_iam_policy" "ci" {
   for_each    = local.ci_policies
   name        = "${trim(local.ci.path, "/")}-${each.key}"
   path        = local.ci.path
-  description = "The CI roles' ${each.value.purpose}."
+  description = "The CI roles' ${each.value.purpose} (root ADR-0627)."
   policy      = each.value.document
 }
 

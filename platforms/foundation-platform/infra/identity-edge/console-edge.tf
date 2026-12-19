@@ -120,6 +120,6 @@ resource "cloudflare_dns_record" "console" {
   content    = "${cloudflare_zero_trust_tunnel_cloudflared.console.id}.cfargotunnel.com"
   proxied    = true
   ttl        = 1
-  comment    = "Dawneer console tunnel"
+  comment    = "Dawneer console tunnel (root ADR-0436)"
   depends_on = [cloudflare_zero_trust_access_application.console]
 }
