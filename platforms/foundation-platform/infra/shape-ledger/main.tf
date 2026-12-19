@@ -3,7 +3,7 @@
 # history append-only, and the custom domain CI reads it through anonymously. GitHub Actions applies
 # it (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py, root ADR-0637) with the
 # edge apply token; nobody clicks through the dashboard. The bucket name and the public origin are read
-# from the R2 connection contract (generated from definitions/platform.definition.json).
+# from the R2 connection contract (generated from platform/definitions/platform.definition.json).
 
 terraform {
   required_version = "1.13.11"
