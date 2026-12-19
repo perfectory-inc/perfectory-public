@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const QUALITY_RULES_FIXTURE: &str =
-    include_str!("../../../../docs/data-quality/lakehouse-quality-rules.v1.example.json");
+    include_str!("../../../../contracts/data-quality/lakehouse-quality-rules.v1.example.json");
 
 #[test]
 fn valid_summary_passes_the_published_rule_set() -> TestResult {

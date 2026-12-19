@@ -34,7 +34,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "매물 목록·개수 API",
-      "description": "루트 ADR-0658 조각 5: GET /v1/listings 가 게시된 매물을 id 가 새것부터 쪽마다, 개수와 함께 낸다. 매물 판 이력의 머리에서 공개 규칙(foundation-listing-api shown)으로 만든 사본을 읽고, 머리가 움직이면 다시 만든다(30초마다 확인). filter(CQL2-JSON)는 계약의 x-listing.filter 속성만 말하고(GET /v1/listings/queryables), 서비스가 사본 위에서 판정한다. bbox·f=geojson 은 매물마다 대표 장소의 현재 번호(장소 등록부)와 그 필지 경계의 중심점을 사본에 붙여 답한다. 장소 쪽 필터(place_id 조인)는 다음 단계.",
+      "description": "GET /v1/listings 가 게시된 매물을 id 가 새것부터 쪽마다, 개수와 함께 낸다. 매물 판 이력의 머리에서 공개 규칙(foundation-listing-api shown)으로 만든 사본을 읽고, 머리가 움직이면 다시 만든다(30초마다 확인). filter(CQL2-JSON)는 계약의 x-listing.filter 속성만 말하고(GET /v1/listings/queryables), 서비스가 사본 위에서 판정한다. bbox·f=geojson 은 매물마다 대표 장소의 현재 번호(장소 등록부)와 그 필지 경계의 중심점을 사본에 붙여 답한다. 장소 쪽 필터(place_id 조인)는 다음 단계.",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-listing-api/src/copy.rs",
         "platforms/foundation-platform/services/foundation-listing-api/src/filter.rs"

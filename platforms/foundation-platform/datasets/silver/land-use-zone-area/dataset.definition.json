@@ -66,7 +66,7 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 용도지역지구 도형 lane `land-use-zone-area` (root ADR-0169 ③): pick the newest vintage whose AL_D<layer>_00 shapefiles cover every layer the lane contract lists, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_use_zone_area already records it or a newer one (`unchanged`), export each layer (geometry reprojected to EPSG:4326 WKB), compare it, in the publisher's DuckDB, with the table's current rows one layer (compare bucket) at a time and append to main only the changed areas' rows and a removal marker per vanished area (lane contract compare.content_columns), and read it back (`changed`). A run that reaches its time limit leaves the layers it did not compare to the next run. Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 용도지역지구 도형 lane `land-use-zone-area` : pick the newest vintage whose AL_D<layer>_00 shapefiles cover every layer the lane contract lists, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_use_zone_area already records it or a newer one (`unchanged`), export each layer (geometry reprojected to EPSG:4326 WKB), compare it, in the publisher's DuckDB, with the table's current rows one layer (compare bucket) at a time and append to main only the changed areas' rows and a removal marker per vanished area (lane contract compare.content_columns), and read it back (`changed`). A run that reaches its time limit leaves the layers it did not compare to the next run. Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-land-use-zone-area",
         "silver-legal-dong-code-to-silver-land-use-zone-area",
@@ -74,7 +74,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (Bronze land use zones are collected daily; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): the Silver lane changed once. A month and a day without one is a lane that stopped.)"
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, a gap that is accepted, so no change is owed here meanwhile. Before the move: 1104 h (Bronze land use zones are collected daily; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): the Silver lane changed once. A month and a day without one is a lane that stopped.)"
       }
     }
   ]

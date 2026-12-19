@@ -95,7 +95,7 @@ class Fixture:
         number = old["revision"] + step
         entry["major"] = major
         entry["revision"] = {"major": major, "revision": number, "schema_version": f"{SUBJECT}.v{major}",
-                             "aliases": old.get("aliases", []), "decision": "ADR-0336",
+                             "aliases": old.get("aliases", []),
                              "reason": "a test revision", **revision}
         if not entry["revision"]["aliases"]:
             entry["revision"].pop("aliases")

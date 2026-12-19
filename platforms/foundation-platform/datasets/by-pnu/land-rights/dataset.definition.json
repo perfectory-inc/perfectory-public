@@ -75,7 +75,6 @@
         "revision": 1,
         "schema_version": "foundation-platform.parcel_land_rights_by_pnu.v1",
         "legacy": true,
-        "decision": "ADR-0093",
         "reason": "the first served document: the parcel panel's land_rights section and its land_right_total, the Gold columns as written"
       },
       "consumers": [

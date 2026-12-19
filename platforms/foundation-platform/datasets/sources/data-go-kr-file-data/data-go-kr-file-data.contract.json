@@ -42,7 +42,7 @@
   "beat": {
     "cron": "40 11 * * *",
     "timezone": "UTC",
-    "reason": "The beat of the files that name no own_job, collected together (data_go_kr_file_data, its AWS lane in overlap beside the host job: root ADR-0616 §7, W109g root switch PR-A): once a day at 11:40 UTC, the hour the host job runs. Each run asks the portal's metadata once per file and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+    "reason": "The beat of the files that name no own_job, collected together (data_go_kr_file_data, its AWS lane in overlap beside the host job: W109g root switch PR-A): once a day at 11:40 UTC, the hour the host job runs. Each run asks the portal's metadata once per file and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
   },
   "files": {
     "registered_factory": {

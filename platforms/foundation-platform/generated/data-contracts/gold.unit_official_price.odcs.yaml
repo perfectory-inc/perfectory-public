@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "PNU·건물마다 그 건물에 놓인 호들의 공시가격 이력을 판을 쌓는 표로: gold.unit_price 의 칸에 version_seq·row_state 를 더해 바뀐 (pnu, building_id) 의 행만 덧붙인다. 현재 행은 키마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 키는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 이름은 루트 ADR-0626 의 새 이름(호 공시가격)이다. AWS 에서 짓고(B5 W136), 표제부·전유부는 건물 프로필이 지은 판에 핀한다. 호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake)가 따라가는 건물 레인과 함께 이 표를 읽는다(W129). Lakekeeper 카탈로그의 표다: 빠져 있던 동안 빌드 레인에는 쓰기 권한이 없었다(W129 에서 바로잡음)."
+  purpose: "PNU·건물마다 그 건물에 놓인 호들의 공시가격 이력을 판을 쌓는 표로: gold.unit_price 의 칸에 version_seq·row_state 를 더해 바뀐 (pnu, building_id) 의 행만 덧붙인다. 현재 행은 키마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 키는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 이름은 새 이름(호 공시가격)이다. AWS 에서 짓고(B5 W136), 표제부·전유부는 건물 프로필이 지은 판에 핀한다. 호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake)가 따라가는 건물 레인과 함께 이 표를 읽는다(W129). Lakekeeper 카탈로그의 표다: 빠져 있던 동안 빌드 레인에는 쓰기 권한이 없었다(W129 에서 바로잡음)."
 team:
   name: "foundation-platform"
 servers:

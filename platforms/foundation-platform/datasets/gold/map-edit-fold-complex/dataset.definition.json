@@ -175,7 +175,7 @@
       "id": "gold_industrial_complex_boundary_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The served industrial-complex boundaries as a table of appended row versions (W135, root ADR-0618 addendum 6, ADR-0564 §1-§2; publisher build-industrial-complex-boundary-versions through run-gold-versions): gold.industrial_complex_boundary, the newest edition's current official boundaries joined to their complexes' codes with every applied complex edit of silver.map_edit_ledger (map_edit_fold_stage), computed whole by DuckDB inside the publisher and appended as the complexes whose row_digest changed, its commit recording its pins; no code is served twice (its blocking check). Its readers are the complex tile lane and the fold lane's judgment.",
+      "description": "The served industrial-complex boundaries as a table of appended row versions (W135; publisher build-industrial-complex-boundary-versions through run-gold-versions): gold.industrial_complex_boundary, the newest edition's current official boundaries joined to their complexes' codes with every applied complex edit of silver.map_edit_ledger (map_edit_fold_stage), computed whole by DuckDB inside the publisher and appended as the complexes whose row_digest changed, its commit recording its pins; no code is served twice (its blocking check). Its readers are the complex tile lane and the fold lane's judgment.",
       "pipeline_graph_edges": [
         "silver-industrial-complex-boundary-to-gold-industrial-complex-boundary",
         "silver-industrial-complex-to-gold-industrial-complex-boundary",
@@ -190,7 +190,7 @@
       "id": "complex_tile_bake",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The industrial-complex boundary tiles as the four tile assets of root ADR-0618 §2 on AWS (W135, addendum 6; publisher run-tile-step, tiles unit complex): one prefix, all, whose input version is gold.industrial_complex_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff, the merge gates it and the release publishes it and records the fold in the map-edit gateway.",
+      "description": "The industrial-complex boundary tiles as the four tile assets on AWS (W135; publisher run-tile-step, tiles unit complex): one prefix, all, whose input version is gold.industrial_complex_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff, the merge gates it and the release publishes it and records the fold in the map-edit gateway.",
       "pipeline_graph_edges": [
         "gold-industrial-complex-boundary-to-complex-tiles"
       ],

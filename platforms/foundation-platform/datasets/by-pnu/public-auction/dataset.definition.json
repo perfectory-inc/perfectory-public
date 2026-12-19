@@ -6,7 +6,7 @@
     {
       "id": "gold_public_auction_versions_build",
       "dagster_group": "gold",
-      "description": "공매 kind Gold as a table of appended row versions (ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-public-auction → publisher build-parcel-public-auction-versions): gold.parcel_public_auction_versions, the rounds open as of the build's instant on each PNU they are served under (auction_placement_stage: the located PNU carried to the current code, lineage successors, merges, the served edition's older code forms; a round no path leaves is counted, never served), soonest-closing first under the 256 KiB ceiling, with each named item's and announcement round's block once, in the form the schema registry's current revision describes (not Spark's bytes: the takeover verdict compares the documents as values and the switch re-bakes the lane once). Built whole from one read of its inputs on every run (time closes rounds with no input moving); only the PNUs whose digest changed are appended, each commit one version_seq and its instant (foundation.as-of). Since B5 of the Basin move (W136) it is gold.parcel_public_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
+      "description": "공매 kind Gold as a table of appended row versions (scripts/ops/gold-versions-build.sh parcel-public-auction → publisher build-parcel-public-auction-versions): gold.parcel_public_auction_versions, the rounds open as of the build's instant on each PNU they are served under (auction_placement_stage: the located PNU carried to the current code, lineage successors, merges, the served edition's older code forms; a round no path leaves is counted, never served), soonest-closing first under the 256 KiB ceiling, with each named item's and announcement round's block once, in the form the schema registry's current revision describes (not Spark's bytes: the takeover verdict compares the documents as values and the switch re-bakes the lane once). Built whole from one read of its inputs on every run (time closes rounds with no input moving); only the PNUs whose digest changed are appended, each commit one version_seq and its instant (foundation.as-of). Since B5 of the Basin move (W136) it is gold.parcel_public_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-to-gold-parcel-public-auction",
@@ -34,7 +34,7 @@
     {
       "id": "by_pnu_public_auction_bake",
       "dagster_group": "gold",
-      "description": "Reflect each new Gold snapshot of gold.parcel_public_auction (the own-producer public-auction kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-public-auction), as section packs: a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job so it bakes concurrently with the panel/parcel bake instead of waiting behind it in `by_pnu_serving_bake all`: a slow national parcel re-bake no longer holds public-auction serving for hours (2026-10-28). Own-producer because its servability is resolved at Gold: servable() keeps only the PNUs the served parcel edition carries, which the Gold build reads from Silver; the bake reads no parcel lane state, so a PNU of a parcel edition not served yet may 404 until the parcel lane catches up (accepted). Started when gold_public_auction_rebuild commits a new snapshot, and at 10:45 as the fallback, apart from the panel bake's 10:15 so the two clock starts do not crowd the host at once; each run's containers are its own one-offs (tools/semgrep/rules/batch-containers.yml). It does not take turns: one slot for at most two hours, which the folds run beside and FLOOR waits out (that bound was removed by root ADR-0605). One slot and MemoryMax=5G, so it runs beside the panel bake inside the host memory budget.",
+      "description": "Reflect each new Gold snapshot of gold.parcel_public_auction (the own-producer public-auction kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-public-auction), as section packs: a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job so it bakes concurrently with the panel/parcel bake instead of waiting behind it in `by_pnu_serving_bake all`: a slow national parcel re-bake no longer holds public-auction serving for hours (2026-10-28). Own-producer because its servability is resolved at Gold: servable() keeps only the PNUs the served parcel edition carries, which the Gold build reads from Silver; the bake reads no parcel lane state, so a PNU of a parcel edition not served yet may 404 until the parcel lane catches up (accepted). Started when gold_public_auction_rebuild commits a new snapshot, and at 10:45 as the fallback, apart from the panel bake's 10:15 so the two clock starts do not crowd the host at once; each run's containers are its own one-offs (tools/semgrep/rules/batch-containers.yml). It does not take turns: one slot for at most two hours, which the folds run beside and FLOOR waits out (that bound was removed). One slot and MemoryMax=5G, so it runs beside the panel bake inside the host memory budget.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-parcel-public-auction-to-parcel-public-auction-by-pnu-section-packs"
@@ -52,7 +52,7 @@
       "id": "gold-parcel-public-auction",
       "type": "gold_table",
       "title": "필지 공매 by-PNU 표(판을 쌓는 표)",
-      "description": "루트 ADR-0287 의 공매 by-PNU 표를 판을 쌓는 표로: gold.parcel_public_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 열린 회차를 싣고, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
+      "description": "공매 by-PNU 표를 판을 쌓는 표로: gold.parcel_public_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 열린 회차를 싣고, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -225,7 +225,7 @@
       "via": [
         "ADR-0564"
       ],
-      "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기, 루트 ADR-0564 §6-4, B5 W136). 넘겨받은 뒤 첫 굽기는 전량 세대다."
+      "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기). 넘겨받은 뒤 첫 굽기는 전량 세대다."
     }
   ],
   "by_pnu_lanes": {
@@ -243,7 +243,6 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_public_auction",
       "gold_table": "gold.parcel_public_auction",
-      "decision": "ADR-0295",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/onbid_kind_stage/tests.rs"
     }
   },
@@ -261,7 +260,6 @@
         "major": 1,
         "revision": 4,
         "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-        "decision": "ADR-0424",
         "reason": "each round photo gains its full-size original (rounds[].photos[].original: sha256, media_format, size_bytes), an optional object: the photo's own file is the provider's 178x134 thumbnail (measured 2026-11-06)",
         "aliases": [
           "foundation-platform.parcel_public_auction_by_pnu.v2"

@@ -76,7 +76,6 @@
         "major": 1,
         "revision": 2,
         "schema_version": "foundation-platform.industrial_complex_index.v1",
-        "decision": "ADR-0329",
         "reason": "hierarchy_level, parent_official_complex_code and parent_method, optional: where the complex sits in ILIS's tree and how its parent is known (official, or inferred from the code scheme until ILIS states it), so the list counts and sums the complexes of level 0 and not a complex and its parts twice"
       },
       "consumers": [
@@ -158,7 +157,6 @@
         "major": 1,
         "revision": 3,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "decision": "ADR-0329",
         "reason": "attributes.hierarchy_level, attributes.parent_official_complex_code and attributes.parent_method, optional: the Gold row's place in ILIS's tree and how its parent is known (official, or inferred from the code scheme until ILIS states it)"
       },
       "consumers": [

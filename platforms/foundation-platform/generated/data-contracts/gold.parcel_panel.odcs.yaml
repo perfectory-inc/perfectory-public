@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "루트 ADR-0096 R2 미리굽기 레인의 원천 표. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.parcel_profile 이 짓는다. 표는 R2 에 남아 있다."
+  purpose: "R2 미리굽기 레인의 원천 표. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.parcel_profile 이 짓는다. 표는 R2 에 남아 있다."
 team:
   name: "foundation-platform"
 servers:

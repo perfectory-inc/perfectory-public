@@ -11,7 +11,7 @@
       "title": "신선도·실행시간 기준",
       "description": "수집과 변환의 지연·실패 신호를 관측한다.",
       "evidence_refs": [
-        "platforms/foundation-platform/docs/observability/slo-policy.v1.example.json"
+        "platforms/foundation-platform/contracts/observability/slo-policy.v1.example.json"
       ],
       "surface_kind": "slo_objective"
     }

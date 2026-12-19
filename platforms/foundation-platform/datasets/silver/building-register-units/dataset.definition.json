@@ -29,7 +29,7 @@
       "source_slugs": [
         "hubgokr__building_register_exclusive_unit"
       ],
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes), not a raw provider code; subdivision convergence tracked by ADR-0288"
+      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes), not a raw provider code"
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -68,7 +68,7 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 전유부 lane `building-register-units` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_unit already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 전유부 lane `building-register-units` : pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_unit already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-unit",
         "silver-legal-dong-code-change-to-silver-building-register-unit",
@@ -77,7 +77,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once, on the 10-20 release.)"
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, a gap that is accepted, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once, on the 10-20 release.)"
       }
     }
   ]

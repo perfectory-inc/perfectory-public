@@ -26,8 +26,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json",
-        "ADR-0475"
+        "platforms/foundation-platform/datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json"
       ],
       "surface_kind": "scheduler"
     },
@@ -35,12 +34,10 @@
       "id": "source-juso-electronic-map-bulk",
       "type": "source_group",
       "title": "주소정보 전자지도",
-      "description": "주소정보 전자지도 11종(건물·출입구·건물군·도로구간·기초구간·실폭도로·국가기초구역·법정구역 시도·시군구·읍면동·리). 매달 손으로 신청하는 전자지도 내려받기 대신, 사장이 한 번 한 데이터 연계 신청의 승인키로 매일 변동분을 자동으로 받는다(ADR-0355 §3 을 고침). 승인키가 놓이기 전에는 수집 작업이 기다리고, 놓인 뒤 첫 일정의 run 이 측정이다. 받은 객체가 아직 0 이고 Silver 가 없어 planned 다.",
+      "description": "주소정보 전자지도 11종(건물·출입구·건물군·도로구간·기초구간·실폭도로·국가기초구역·법정구역 시도·시군구·읍면동·리). 매달 손으로 신청하는 전자지도 내려받기 대신, 사장이 한 번 한 데이터 연계 신청의 승인키로 매일 변동분을 자동으로 받는다. 승인키가 놓이기 전에는 수집 작업이 기다리고, 놓인 뒤 첫 일정의 run 이 측정이다. 받은 객체가 아직 0 이고 Silver 가 없어 planned 다.",
       "status": "planned",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "ADR-0355",
-        "ADR-0475",
         "platforms/foundation-platform/datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json"
       ],
       "endpoint_catalog_group": "juso_electronic_map_bulk",

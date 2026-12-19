@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "decision": "ADR-0402",
   "source": "bronze/source=hubgokr__building_permit_annex_parking",
   "measured_at_utc": "2026-11-04",
   "dataset_series": "mart_kcy_11",
@@ -59,7 +58,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_permit_annex_parking 의 실행 값. 판은 장부가 정한다. 관리허가대장PK(칸 0)는 모든 행에 있지만 58,823 행에 50,182 개라 행을 가르지 못한다. 그래서 ADR-0397 처럼 mgmt_key 는 행 글자의 SHA-256 이고(row_key), 관리허가대장PK 는 permit_mgmt_key 로 남겨 허가 레인과 잇는다. compare 가 main 의 현재 행과 키마다 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 6만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다. 2026-09 → 2026-10 은 새 행 121·사라진 행 113 이다. run 당 상한은 판 하나다.",
+    "$comment": "AWS 레인 silver_refresh_building_permit_annex_parking 의 실행 값. 판은 장부가 정한다. 관리허가대장PK(칸 0)는 모든 행에 있지만 58,823 행에 50,182 개라 행을 가르지 못한다. 그래서 mgmt_key 는 행 글자의 SHA-256 이고(row_key), 관리허가대장PK 는 permit_mgmt_key 로 남겨 허가 레인과 잇는다. compare 가 main 의 현재 행과 키마다 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 6만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다. 2026-09 → 2026-10 은 새 행 121·사라진 행 113 이다. run 당 상한은 판 하나다.",
     "lane": "building-permit-annex-parking",
     "table": "silver.building_permit_annex_parking",
     "roles": {

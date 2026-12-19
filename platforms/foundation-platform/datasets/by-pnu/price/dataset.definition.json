@@ -62,7 +62,6 @@
         "revision": 1,
         "schema_version": "foundation-platform.parcel_price_by_pnu.v1",
         "legacy": true,
-        "decision": "ADR-0085",
         "reason": "the first served document: the parcel panel's price section, the Gold JSON column as written"
       },
       "consumers": [

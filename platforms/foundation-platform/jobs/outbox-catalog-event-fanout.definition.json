@@ -11,7 +11,7 @@
       "title": "카탈로그 변경 전달",
       "description": "카탈로그 변경 이벤트를 제품 수신기로 전달한다.",
       "evidence_refs": [
-        "platforms/foundation-platform/docs/events/webhook/outbox-webhook-envelope.v1.example.json"
+        "platforms/foundation-platform/contracts/events/webhook/outbox-webhook-envelope.v1.example.json"
       ],
       "runtime_bindings": [
         {

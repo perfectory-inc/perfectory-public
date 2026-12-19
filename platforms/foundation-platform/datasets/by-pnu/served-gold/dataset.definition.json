@@ -6,7 +6,7 @@
     {
       "id": "gold_parcel_boundary_served_versions_build",
       "dagster_group": "gold",
-      "description": "The served parcel boundaries as a table of appended row versions (publisher build-parcel-boundary-served-versions through the AWS lane command run-gold-versions): gold.parcel_boundary, the edition as the source holds it (parcel geometry takes no edits), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build BOUNDARY_SERVED_BUILD, root ADR-0615 §7: the edition's rows read a 시도 at a time by its key ranges and never spooled, each 시군구 built from them) and appended as the parcels whose row_digest (PNU, geometry checksum, CRS, origin) changed, each 시도 its own commit (the head records every 시도's state, which the parcel tile bake's inputs read). Every commit records foundation.build-scope full or partial. A rehearsal (FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL_EDITION and _DIR) builds a candidate edition, writes every built row a 시도 to Parquet with its rows and SHA-256 in the summary, and commits nothing. Its reader is the parcel tile bake, so the build is no shadow: it reads its inputs' heads. Nothing to do when the base commit was built from the same pins, edition and code.",
+      "description": "The served parcel boundaries as a table of appended row versions (publisher build-parcel-boundary-served-versions through the AWS lane command run-gold-versions): gold.parcel_boundary, the edition as the source holds it (parcel geometry takes no edits), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build BOUNDARY_SERVED_BUILD: the edition's rows read a 시도 at a time by its key ranges and never spooled, each 시군구 built from them) and appended as the parcels whose row_digest (PNU, geometry checksum, CRS, origin) changed, each 시도 its own commit (the head records every 시도's state, which the parcel tile bake's inputs read). Every commit records foundation.build-scope full or partial. A rehearsal (FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL_EDITION and _DIR) builds a candidate edition, writes every built row a 시도 to Parquet with its rows and SHA-256 in the summary, and commits nothing. Its reader is the parcel tile bake, so the build is no shadow: it reads its inputs' heads. Nothing to do when the base commit was built from the same pins, edition and code.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-parcel-boundary-to-gold-parcel-boundary",
@@ -25,7 +25,7 @@
       "id": "gold-parcel-boundary-served",
       "type": "gold_table",
       "title": "필지 서빙본",
-      "description": "필지 경계 Silver 한 판을 원천 그대로 서빙하는 모습이다(필지 도형은 편집하지 않는다). 굽기 입력은 여러 조각으로 넘긴다(루트 ADR-0133 2항).",
+      "description": "필지 경계 Silver 한 판을 원천 그대로 서빙하는 모습이다(필지 도형은 편집하지 않는다). 굽기 입력은 여러 조각으로 넘긴다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -78,7 +78,7 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/tile_assets.rs",
         "platforms/foundation-platform/orchestration/foundation_dagster/tile_lane.py"
       ],
-      "description": "AWS 타일 레인 parcel_tile_bake(루트 ADR-0618 §2 의 자산 넷)가 접두(시도)마다 머리의 그 시도를 읽어 굽고, 시도마다 머리의 상태(행 수·digest 합)를 입력 버전으로 본다(§10). 레인이 멈춰 있는 동안(다각형 편집 접기 전환 전)은 아무도 읽지 않는다."
+      "description": "AWS 타일 레인 parcel_tile_bake(자산 넷)가 접두(시도)마다 머리의 그 시도를 읽어 굽고, 시도마다 머리의 상태(행 수·digest 합)를 입력 버전으로 본다(§10). 레인이 멈춰 있는 동안(다각형 편집 접기 전환 전)은 아무도 읽지 않는다."
     }
   ]
 }

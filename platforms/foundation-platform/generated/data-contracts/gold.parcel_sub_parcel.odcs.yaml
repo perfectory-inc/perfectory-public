@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "루트 ADR-0399 의 부속지번 by-PNU 표를 판을 쌓는 표로: gold.parcel_sub_parcels 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기): 입력의 머리로 짓는다."
+  purpose: "부속지번 by-PNU 표를 판을 쌓는 표로: gold.parcel_sub_parcels 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기): 입력의 머리로 짓는다."
 team:
   name: "foundation-platform"
 servers:

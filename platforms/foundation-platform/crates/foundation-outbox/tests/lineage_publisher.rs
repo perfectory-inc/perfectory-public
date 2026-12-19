@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 const LINEAGE_EVENT_FIXTURE: &str =
-    include_str!("../../../docs/events/lineage/lakehouse-lineage-event.v1.example.json");
+    include_str!("../../../contracts/events/lineage/lakehouse-lineage-event.v1.example.json");
 
 #[tokio::test]
 async fn lineage_publisher_posts_valid_event_to_receiver() -> TestResult {

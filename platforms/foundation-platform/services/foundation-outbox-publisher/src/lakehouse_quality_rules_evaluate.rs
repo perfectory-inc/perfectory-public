@@ -11,7 +11,7 @@ use lakehouse_domain::{evaluate_lakehouse_quality_rules, LakehouseQualityRules, 
 use crate::public_data_control_support::read_json;
 use foundation_shared_kernel::settings;
 
-const DEFAULT_RULES_PATH: &str = "docs/data-quality/lakehouse-quality-rules.v1.example.json";
+const DEFAULT_RULES_PATH: &str = "contracts/data-quality/lakehouse-quality-rules.v1.example.json";
 
 pub fn run() -> anyhow::Result<()> {
     let config = Config::from_env()?;

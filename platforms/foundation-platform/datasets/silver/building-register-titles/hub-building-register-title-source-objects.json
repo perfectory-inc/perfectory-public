@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "decision": "ADR-0169",
   "purpose": "표제부 Silver 레인(silver.building_register_title)의 규칙. 원천 판은 여기 적지 않는다: Bronze 장부가 갖고, 레인이 읽는다.",
   "beat": {
     "cron": "10 4 * * *",

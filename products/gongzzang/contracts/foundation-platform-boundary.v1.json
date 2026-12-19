@@ -229,7 +229,7 @@
       "classification": "extracted_vector_tile_tooling_asset"
     },
     {
-      "path": "docs/observability/api-drift-smoke-test.md",
+      "path": "contracts/observability/api-drift-smoke-test.md",
       "owner": "foundation-platform",
       "classification": "extracted_catalog_observability_asset"
     },

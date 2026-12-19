@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "decision": "ADR-0395",
   "source": "bronze/source=hubgokr__building_register_sub_parcel",
   "measured_at_utc": "2026-11-04",
   "dataset_series": "mart_djy_05",

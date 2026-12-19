@@ -62,7 +62,6 @@
         "revision": 2,
         "schema_version": "foundation-platform.parcel_forest_ledger_by_pnu.v2",
         "legacy": true,
-        "decision": "ADR-0320",
         "reason": "forest_ledger gains ownership_kind_name (소유구분명, #746), an optional field: an expansion of revision 1 served under its own string before the registry existed"
       },
       "consumers": [

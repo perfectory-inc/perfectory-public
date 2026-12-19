@@ -74,7 +74,6 @@
         "revision": 1,
         "schema_version": "foundation-platform.parcel_characteristics_by_pnu.v1",
         "legacy": true,
-        "decision": "ADR-0087",
         "reason": "the first served document: the parcel panel's characteristics section, the Gold JSON column as written"
       },
       "consumers": [

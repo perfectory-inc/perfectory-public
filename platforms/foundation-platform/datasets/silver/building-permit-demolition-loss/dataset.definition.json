@@ -11,8 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/datasets/silver/building-permit-demolition-loss/hub-building-permit-demolition-loss-source-objects.json",
-        "ADR-0397"
+        "platforms/foundation-platform/datasets/silver/building-permit-demolition-loss/hub-building-permit-demolition-loss-source-objects.json"
       ],
       "catalog": "lakekeeper"
     }
@@ -69,7 +68,7 @@
       "id": "silver_refresh_building_permit_demolition_loss",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver refresh of the 철거멸실관리대장 lane `building-permit-demolition-loss` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_permit_demolition_loss already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows in one bucket and append to main only the rows it has not held and a removal marker per row it no longer holds (each row keyed by its SHA-256) (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 철거멸실관리대장 lane `building-permit-demolition-loss` : pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_permit_demolition_loss already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows in one bucket and append to main only the rows it has not held and a removal marker per row it no longer holds (each row keyed by its SHA-256) (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-permit-demolition-loss",
         "silver-legal-dong-code-change-to-silver-building-permit-demolition-loss",
@@ -78,7 +77,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once.)"
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, a gap that is accepted, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once.)"
       }
     }
   ]

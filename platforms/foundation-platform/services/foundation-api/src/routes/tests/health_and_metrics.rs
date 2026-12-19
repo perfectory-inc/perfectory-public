@@ -391,7 +391,7 @@ fn metrics_body_renders_outbox_queue_metrics() {
 #[test]
 fn slo_policy_only_targets_exported_catalog_outbox_scope() -> Result<(), Box<dyn Error>> {
     let policy: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../docs/observability/slo-policy.v1.example.json"
+        "../../../../../contracts/observability/slo-policy.v1.example.json"
     ))?;
     let objectives = policy["objectives"]
         .as_array()

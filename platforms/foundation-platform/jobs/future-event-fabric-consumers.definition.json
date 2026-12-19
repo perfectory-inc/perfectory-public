@@ -13,7 +13,7 @@
       "blocking_reason": "Future Event Fabric consumers are not part of the initial AWS launch scope.",
       "target_state": "Future consumers subscribe through the Event Fabric contract without direct database reads.",
       "evidence_refs": [
-        "platforms/foundation-platform/docs/events/event-fabric-registry.v1.example.json"
+        "platforms/foundation-platform/contracts/events/event-fabric-registry.v1.example.json"
       ],
       "surface_kind": "missing_capability"
     }

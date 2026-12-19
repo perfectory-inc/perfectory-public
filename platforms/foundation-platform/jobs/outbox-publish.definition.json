@@ -11,7 +11,7 @@
       "title": "이벤트 계약 등록부",
       "description": "현재 webhook 및 향후 브로커 연결의 이벤트 계약을 기록한다.",
       "evidence_refs": [
-        "platforms/foundation-platform/docs/events/event-fabric-registry.v1.example.json"
+        "platforms/foundation-platform/contracts/events/event-fabric-registry.v1.example.json"
       ],
       "surface_kind": "event_fabric_registry"
     },
@@ -23,7 +23,7 @@
       "title": "공짱 이벤트 수신기",
       "description": "공짱에서 카탈로그 변경을 수신한다. 배포된 수신기 검증은 별도 증거가 필요하다.",
       "evidence_refs": [
-        "platforms/foundation-platform/docs/events/webhook"
+        "platforms/foundation-platform/contracts/events/webhook"
       ],
       "surface_kind": "consumer_receiver"
     },
@@ -35,7 +35,7 @@
       "title": "다우니어 이벤트 수신기",
       "description": "다우니어 수신 계약이며 실제 배포 상태는 확인되지 않았다.",
       "evidence_refs": [
-        "platforms/foundation-platform/docs/events/webhook"
+        "platforms/foundation-platform/contracts/events/webhook"
       ],
       "surface_kind": "consumer_receiver"
     }

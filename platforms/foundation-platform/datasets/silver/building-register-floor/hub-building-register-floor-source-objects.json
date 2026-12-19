@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "decision": "ADR-0169",
   "purpose": "건축물대장 층별개요 Silver 적재(silver.building_register_floor)의 규칙. 원천 판을 여기 적지 않는다: Bronze 장부가 고르고, 적재가 읽는다.",
   "source": "bronze/source=hubgokr__building_register_floor_overview",
   "load_granularity": "national",

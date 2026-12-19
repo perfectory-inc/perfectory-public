@@ -29,7 +29,7 @@
       "base_url_source": "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL",
       "policy_sources": [
         "contracts/platform-integration/allowed-call-matrix.v1.json",
-        "platforms/foundation-platform/docs/architecture/traffic-auth-policy-registry.v1.json"
+        "platforms/foundation-platform/contracts/traffic-auth-policy-registry.v1.json"
       ],
       "required_controls": [
         "cors_origin_allow_list",

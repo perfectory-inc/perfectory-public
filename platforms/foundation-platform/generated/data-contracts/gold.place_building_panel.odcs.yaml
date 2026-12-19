@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "루트 ADR-0646 §3 의 첫 Gold: place_id 마다 그 장소에 놓인 건축물대장 표제부를 모은다. 연결 표로만 읽고 PNU 칸이 없는 관계로만 잇는다(구조 가드). 아직 어떤 서빙도 읽지 않는 그림자다."
+  purpose: "첫 Gold: place_id 마다 그 장소에 놓인 건축물대장 표제부를 모은다. 연결 표로만 읽고 PNU 칸이 없는 관계로만 잇는다(구조 가드). 아직 어떤 서빙도 읽지 않는 그림자다."
 team:
   name: "foundation-platform"
 servers:

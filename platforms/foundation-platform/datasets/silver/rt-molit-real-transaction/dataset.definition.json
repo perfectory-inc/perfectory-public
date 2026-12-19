@@ -7,7 +7,7 @@
       "id": "rt_molit_real_transaction_silver",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver load of 국토교통부 실거래가 as the AWS lane of this id (run-rt-molit-real-transaction-silver, B3 of the Basin move, root ADR-0635 addendum; the publisher's DuckDB, rt_molit_silver_load.rs): the Bronze exports no commit of silver.real_transaction records, oldest landing first, each in its own commit, for its (dataset, 계약 달) the rows whose name is new or whose content changed (a cancellation is a new version of the same row) and a removal marker for a name the month's export no longer holds; the 법정동 code and PNU of each row from the one place-identity stage. The host's load script and its Spark job are gone (W136, host retirement B2).",
+      "description": "Silver load of 국토교통부 실거래가 as the AWS lane of this id (run-rt-molit-real-transaction-silver, B3 of the Basin move; the publisher's DuckDB, rt_molit_silver_load.rs): the Bronze exports no commit of silver.real_transaction records, oldest landing first, each in its own commit, for its (dataset, 계약 달) the rows whose name is new or whose content changed (a cancellation is a new version of the same row) and a removal marker for a name the month's export no longer holds; the 법정동 code and PNU of each row from the one place-identity stage. The host's load script and its Spark job are gone (W136, host retirement B2).",
       "pipeline_graph_edges": [
         "source-rt-molit-bulk-to-silver-real-transaction",
         "source-rt-molit-bulk-to-silver-real-transaction-rejected",

@@ -54,7 +54,7 @@
       "id": "gold-parcel-factory",
       "type": "gold_table",
       "title": "필지 등록공장 by-PNU 표(판을 쌓는 표)",
-      "description": "루트 ADR-0449 의 등록공장 by-PNU 표를 판을 쌓는 표로: gold.parcel_factories 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기): 입력의 머리로 짓는다.",
+      "description": "등록공장 by-PNU 표를 판을 쌓는 표로: gold.parcel_factories 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기): 입력의 머리로 짓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -146,7 +146,6 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_factory",
       "gold_table": "gold.parcel_factory",
-      "decision": "ADR-0449",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/factory_kind_stage/tests.rs"
     }
   },
@@ -164,7 +163,6 @@
         "major": 1,
         "revision": 1,
         "schema_version": "foundation-platform.parcel_factories_by_pnu.v1",
-        "decision": "ADR-0449",
         "reason": "the first document: the registered factories whose 공장주소 resolves to the parcel (회사명, 단지명, 생산품), from the newest edition of silver.registered_factory"
       },
       "consumers": [

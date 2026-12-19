@@ -244,7 +244,7 @@
       "id": "map_edit_ledger",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The store's new edits of both polygon units into silver.map_edit_ledger as the AWS lane of this id (W135, root ADR-0618 addendum 6; publisher run-map-edit-fold, step ledger): the gateway's unfolded edits of each unit the ledger does not hold, each pinned to the source state it was made over (the served snapshot of the release it was saved over and the Silver snapshots that build recorded, read at those snapshots: the lane's pinned_reads), appended once. It starts when the store's head moves (observed source map_edit_store, a sensor tick in the code server), so nothing runs without a staff edit. The two served versions builds follow the ledger. One writer of the ledger, as map_edit_stale is of the stale table (the host's two folds, map_edit_fold_admin and map_edit_fold_complex, were kept half an hour apart for it).",
+      "description": "The store's new edits of both polygon units into silver.map_edit_ledger as the AWS lane of this id (W135; publisher run-map-edit-fold, step ledger): the gateway's unfolded edits of each unit the ledger does not hold, each pinned to the source state it was made over (the served snapshot of the release it was saved over and the Silver snapshots that build recorded, read at those snapshots: the lane's pinned_reads), appended once. It starts when the store's head moves (observed source map_edit_store, a sensor tick in the code server), so nothing runs without a staff edit. The two served versions builds follow the ledger. One writer of the ledger, as map_edit_stale is of the stale table (the host's two folds, map_edit_fold_admin and map_edit_fold_complex, were kept half an hour apart for it).",
       "pipeline_graph_edges": [
         "map-edit-store-to-silver-map-edit-ledger",
         "gold-administrative-boundary-to-silver-map-edit-ledger",
@@ -263,7 +263,7 @@
       "id": "map_edit_stale",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The served heads' outcomes of both polygon units into gold.map_edit_stale as the AWS lane of this id (W135, root ADR-0618 addendum 6; publisher run-map-edit-fold, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records, map_edit_fold_stage); an edit whose outcome changed gets one row. It starts after a served versions build moved. Its newly stale edits are its lane's summary check newly_stale, which the shared check alarm sends (alerts.py).",
+      "description": "The served heads' outcomes of both polygon units into gold.map_edit_stale as the AWS lane of this id (W135; publisher run-map-edit-fold, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records, map_edit_fold_stage); an edit whose outcome changed gets one row. It starts after a served versions build moved. Its newly stale edits are its lane's summary check newly_stale, which the shared check alarm sends (alerts.py).",
       "pipeline_graph_edges": [
         "silver-map-edit-ledger-to-gold-map-edit-stale",
         "gold-map-edit-stale-to-map-edit-stale-alert",
@@ -283,7 +283,7 @@
       "id": "gold_administrative_boundary_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The served administrative boundaries as a table of appended row versions (W135, root ADR-0618 addendum 6, ADR-0564 §1-§2; publisher build-administrative-boundary-versions through run-gold-versions): gold.administrative_boundary, the newest 읍면동 boundary round with every applied admin edit of silver.map_edit_ledger (map_edit_fold_stage), computed whole by DuckDB inside the publisher on the shared Gold versions driver and appended as the units whose row_digest changed, its commit recording its pins. Its readers are the admin tile lane and the fold lane's judgment. Nothing to do when the base commit was built from the same pins and code.",
+      "description": "The served administrative boundaries as a table of appended row versions (W135; publisher build-administrative-boundary-versions through run-gold-versions): gold.administrative_boundary, the newest 읍면동 boundary round with every applied admin edit of silver.map_edit_ledger (map_edit_fold_stage), computed whole by DuckDB inside the publisher on the shared Gold versions driver and appended as the units whose row_digest changed, its commit recording its pins. Its readers are the admin tile lane and the fold lane's judgment. Nothing to do when the base commit was built from the same pins and code.",
       "pipeline_graph_edges": [
         "silver-administrative-boundary-to-gold-administrative-boundary",
         "silver-map-edit-ledger-to-gold-administrative-boundary",
@@ -298,7 +298,7 @@
       "id": "admin_tile_bake",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The admin boundary tiles as the four tile assets of root ADR-0618 §2 on AWS (W135, addendum 6; publisher run-tile-step, tiles unit admin): one prefix, all, whose input version is gold.administrative_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export), the merge gates it and the release publishes it and records the fold in the map-edit gateway, which retires the folded edits from the overlay.",
+      "description": "The admin boundary tiles as the four tile assets on AWS (W135; publisher run-tile-step, tiles unit admin): one prefix, all, whose input version is gold.administrative_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export), the merge gates it and the release publishes it and records the fold in the map-edit gateway, which retires the folded edits from the overlay.",
       "pipeline_graph_edges": [
         "gold-administrative-boundary-to-admin-tiles"
       ],

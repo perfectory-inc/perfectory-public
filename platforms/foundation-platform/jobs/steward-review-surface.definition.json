@@ -10,9 +10,7 @@
       "description": "사람이 검토 목록의 필지마다 후보와 근거를 보고 결정한다. 결정은 evidence_kind=steward 계보 행이 된다.",
       "status": "planned",
       "owner": "foundation-platform",
-      "evidence_refs": [
-        "ADR-0113"
-      ]
+      "evidence_refs": []
     }
   ],
   "dependencies": [

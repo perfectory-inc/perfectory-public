@@ -34,7 +34,7 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "The provider publishes sale notices on no fixed day (endpoint catalog expected_cadence irregular, group industrial_land_sale_notice); that the job runs and finishes is its done expectation.",
         "landed_within_hours": 30,
-        "landed_basis": "the board keeps a notice only while its provider lists it (endpoint catalog provider_retention, group industrial_land_sale_notice). On AWS the lane reads once a day like every collector (owner decision 2026-11-26, root ADR-0623 §1; industrial-land-sale-notice.contract.json sources beat): 30 h is one daily turn, its run and room for a late start; on the host it ran hourly and the bound was 24 h. How soon a post leaves the board is not measured."
+        "landed_basis": "the board keeps a notice only while its provider lists it (endpoint catalog provider_retention, group industrial_land_sale_notice). On AWS the lane reads once a day like every collector (owner decision 2026-11-26; industrial-land-sale-notice.contract.json sources beat): 30 h is one daily turn, its run and room for a late start; on the host it ran hourly and the bound was 24 h. How soon a post leaves the board is not measured."
       }
     },
     {
@@ -51,14 +51,14 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "The provider publishes board posts on no fixed day (endpoint catalog expected_cadence irregular, group industrial_land_sale_notice); that the job runs and finishes is its done expectation.",
         "landed_within_hours": 30,
-        "landed_basis": "the board keeps a notice only while its provider lists it (endpoint catalog provider_retention, group industrial_land_sale_notice). On AWS the lane reads once a day like every collector (owner decision 2026-11-26, root ADR-0623 §1; industrial-land-sale-notice.contract.json sources beat): 30 h is one daily turn, its run and room for a late start; on the host it ran hourly and the bound was 24 h. How soon a post leaves the board is not measured."
+        "landed_basis": "the board keeps a notice only while its provider lists it (endpoint catalog provider_retention, group industrial_land_sale_notice). On AWS the lane reads once a day like every collector (owner decision 2026-11-26; industrial-land-sale-notice.contract.json sources beat): 30 h is one daily turn, its run and room for a late start; on the host it ran hourly and the bound was 24 h. How soon a post leaves the board is not measured."
       }
     },
     {
       "id": "industrial_land_sale_notice_silver",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver load of the industrial land sale notice fetch attempts and attachments: on AWS the contract files' one Silver part runs industrial-land-sale-notice.contract.json's silver_files entry (run-data-go-kr-file-data-silver with JOB=industrial_land_sale_notice, DuckDB inside the publisher and its own Iceberg append to the Lakekeeper catalog, root ADR-0559). The detail objects of the sources that no commit of silver.industrial_land_sale_notice_fetch_attempt records, read from the Bronze ledger (plan-silver-load-objects), oldest first: the entry's one SQL makes the attachments in the store and one fetch-attempt row per notice, each table appends its new or changed keys (attachments by (source, notice, hash); one of the indexes the media_reconcile lane holds the store against), and each pass commits the attachments, then silver.industrial_land_sale_notice_fetch_attempt. The reconciler makes both tables. `unchanged` without starting the load when nothing is owed; no Spark.",
+      "description": "Silver load of the industrial land sale notice fetch attempts and attachments: on AWS the contract files' one Silver part runs industrial-land-sale-notice.contract.json's silver_files entry (run-data-go-kr-file-data-silver with JOB=industrial_land_sale_notice, DuckDB inside the publisher and its own Iceberg append to the Lakekeeper catalog). The detail objects of the sources that no commit of silver.industrial_land_sale_notice_fetch_attempt records, read from the Bronze ledger (plan-silver-load-objects), oldest first: the entry's one SQL makes the attachments in the store and one fetch-attempt row per notice, each table appends its new or changed keys (attachments by (source, notice, hash); one of the indexes the media_reconcile lane holds the store against), and each pass commits the attachments, then silver.industrial_land_sale_notice_fetch_attempt. The reconciler makes both tables. `unchanged` without starting the load when nothing is owed; no Spark.",
       "pipeline_graph_edges": [
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-fetch-attempt",
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-attachment"
@@ -74,7 +74,7 @@
       "id": "source-industrial-land-sale-notice",
       "type": "source_group",
       "title": "산업용지 분양공고",
-      "description": "산업용지 분양·처분·공급 공고와 그 첨부를 네 원천에서 받는다: 공장설립온라인 분양 및 처분신청 공고(가장 넓다, 하루 한 번, 사장 결정), ILIS 분양공고(전국 등록부, 매시), 한국산업단지공단 임대/분양 게시판(공단 자체 단지·임대, 매시), LH 토지 공고(data.go.kr, 활용신청 전까지 꺼짐). 루트 ADR-0603.",
+      "description": "산업용지 분양·처분·공급 공고와 그 첨부를 네 원천에서 받는다: 공장설립온라인 분양 및 처분신청 공고(가장 넓다, 하루 한 번, 사장 결정), ILIS 분양공고(전국 등록부, 매시), 한국산업단지공단 임대/분양 게시판(공단 자체 단지·임대, 매시), LH 토지 공고(data.go.kr, 활용신청 전까지 꺼짐).",
       "status": "partial",
       "owner": "foundation-platform",
       "evidence_refs": [],

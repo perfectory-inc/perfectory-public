@@ -23,7 +23,7 @@
       "id": "gold_place_id_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The place-id release as two tables of appended row versions (ADR-0564 §6-9; scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry and gold.place_id_bridge, the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk read from silver.legal_dong_code_current (SSOT item 1), computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. The tables took the replaced Golds' names, gold.place_id_registry and gold.place_id_bridge, in the Lakekeeper catalog: the build is no shadow and reads its inputs at their heads; an input with no snapshot yet makes the run wait. The changelog stays with the Spark release: only the Spark Golds' place_id_join.py reads it, and they retire with their versions tables' moves.",
+      "description": "The place-id release as two tables of appended row versions (scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry and gold.place_id_bridge, the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk read from silver.legal_dong_code_current (SSOT item 1), computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. The tables took the replaced Golds' names, gold.place_id_registry and gold.place_id_bridge, in the Lakekeeper catalog: the build is no shadow and reads its inputs at their heads; an input with no snapshot yet makes the run wait. The changelog stays with the Spark release: only the Spark Golds' place_id_join.py reads it, and they retire with their versions tables' moves.",
       "pipeline_graph_edges": [
         "silver-parcel-registry-to-gold-place-id-registry",
         "silver-administrative-boundary-to-gold-place-id-registry",
@@ -55,7 +55,7 @@
       "id": "gold-place-id-changelog",
       "type": "gold_table",
       "title": "ID 변경 내역",
-      "description": "발행마다 생김·사라짐·번호 바뀜·넘겨줌을 쌓았다(루트 ADR-0113 8항). 호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행(place_id_release_to_gold.py)을 지웠고 *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다. 읽던 것은 지운 Spark Gold 뿐이었다(W146 #2428). 옛 표는 쌓인 채 남는다.",
+      "description": "발행마다 생김·사라짐·번호 바뀜·넘겨줌을 쌓았다. 호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행(place_id_release_to_gold.py)을 지웠고 *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다. 읽던 것은 지운 Spark Gold 뿐이었다(W146 #2428). 옛 표는 쌓인 채 남는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -67,7 +67,7 @@
       "id": "gold-place-id-registry",
       "type": "gold_table",
       "title": "발행 ID 목록(판을 쌓는 표)",
-      "description": "루트 ADR-0113 §8 의 발행 ID 목록를 판을 쌓는 표로: gold.place_id_registry 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다.",
+      "description": "발행 ID 목록를 판을 쌓는 표로: gold.place_id_registry 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -80,7 +80,7 @@
       "id": "gold-place-id-bridge",
       "type": "gold_table",
       "title": "ID↔코드 연결표(판을 쌓는 표)",
-      "description": "루트 ADR-0113 §8 의 ID↔코드 연결표를 판을 쌓는 표로: gold.place_id_bridge 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다.",
+      "description": "ID↔코드 연결표를 판을 쌓는 표로: gold.place_id_bridge 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

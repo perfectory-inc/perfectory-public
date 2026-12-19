@@ -11,8 +11,7 @@
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "ADR-0317"
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ]
     }
   ]

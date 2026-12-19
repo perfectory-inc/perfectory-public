@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "decision": "ADR-0511",
   "source": "bronze/source=hubgokr__housing_permit_basis_outline",
   "measured_at_utc": "2026-11-11",
   "dataset_series": "mart_jty_01",

@@ -27,7 +27,6 @@
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "ADR-0550",
         "platforms/foundation-platform/migrations/20261112090000_a_broker_sign_up_is_checked_against_the_roster.sql"
       ],
       "tables": [

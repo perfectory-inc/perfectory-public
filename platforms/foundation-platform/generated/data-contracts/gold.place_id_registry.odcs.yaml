@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "루트 ADR-0113 §8 의 발행 ID 목록를 판을 쌓는 표로: gold.place_id_registry 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다."
+  purpose: "발행 ID 목록를 판을 쌓는 표로: gold.place_id_registry 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다."
 team:
   name: "foundation-platform"
 servers:

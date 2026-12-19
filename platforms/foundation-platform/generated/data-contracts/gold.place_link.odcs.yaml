@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "루트 ADR-0646 §2 의 2단계 결과 표: 원천 행마다 그 행의 날짜에 맞는 place_id 와 놓은 방법, 또는 못 놓은 이유를 한 줄씩 적는다. 열쇠는 (원천, 시도, 원천 행 열쇠)이고 PNU 는 내용 칸(source_pnu)일 뿐 열쇠가 아니다. 첫 조각은 건축물대장 표제부다."
+  purpose: "2단계 결과 표: 원천 행마다 그 행의 날짜에 맞는 place_id 와 놓은 방법, 또는 못 놓은 이유를 한 줄씩 적는다. 열쇠는 (원천, 시도, 원천 행 열쇠)이고 PNU 는 내용 칸(source_pnu)일 뿐 열쇠가 아니다. 첫 조각은 건축물대장 표제부다."
 team:
   name: "foundation-platform"
 servers:

@@ -10,10 +10,7 @@
       "description": "검토 목록의 투영과 스튜어드의 맡기·결정·승인·접힘 기록이다. 항목은 두 종류다: 필지 계보와 법정동 코드 짝. 정본은 레이크하우스 행이고, 이 표는 그 앞의 작은 입구다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
-      "evidence_refs": [
-        "ADR-0115",
-        "ADR-0263"
-      ],
+      "evidence_refs": [],
       "tables": [
         "catalog.lineage_review_claim",
         "catalog.lineage_review_item",
@@ -130,7 +127,7 @@
       "id": "gold-lineage-review-queue",
       "type": "gold_table",
       "title": "스튜어드 검토 큐(판을 쌓는 표)",
-      "description": "스튜어드 검토 큐를 판을 쌓는 표로: 은퇴한 Spark 큐 표의 칸에 version_seq·row_state 를 더해 바뀐 항목의 행만 덧붙인다. 현재 행은 (unit, subject_code) 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 항목은 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 넘겨받기 뒤로 스튜어드 순환이 접기 다음에 이 표를 짓고, 그 현재 행에서 unit 마다 쓴 넘김 파일로 스튜어드 DB 를 채운다. 계보 레인과 함께 Lakekeeper 로 옮기며 은퇴한 큐 표의 이름을 받았다(루트 ADR-0626 규칙 7, ADR-0635 2026-12-03 덧붙임, W121g).",
+      "description": "스튜어드 검토 큐를 판을 쌓는 표로: 은퇴한 Spark 큐 표의 칸에 version_seq·row_state 를 더해 바뀐 항목의 행만 덧붙인다. 현재 행은 (unit, subject_code) 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 항목은 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 넘겨받기 뒤로 스튜어드 순환이 접기 다음에 이 표를 짓고, 그 현재 행에서 unit 마다 쓴 넘김 파일로 스튜어드 DB 를 채운다. 계보 레인과 함께 Lakekeeper 로 옮기며 은퇴한 큐 표의 이름을 받았다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -237,7 +234,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules/pair_changes.rs"
       ],
-      "description": "날짜를 읽을 수 있는 모든 해의 공식 짝이(바닥 날짜 없음, 루트 ADR-0645 §4(a)) 날짜·이름 규칙 다음, 지번 단계보다 먼저 정한다: 동 단위 행이 새 코드 하나를 가리키거나, 필지 행이 옛 동의 필지를 모두 새 동 하나로 옮길 때. 공식 짝과 지번 근거가 다르게 정하면 아무것도 쓰지 않고 멈춘다. 표가 행을 가질 때만 켜진다."
+      "description": "날짜를 읽을 수 있는 모든 해의 공식 짝이(바닥 날짜 없음) 날짜·이름 규칙 다음, 지번 단계보다 먼저 정한다: 동 단위 행이 새 코드 하나를 가리키거나, 필지 행이 옛 동의 필지를 모두 새 동 하나로 옮길 때. 공식 짝과 지번 근거가 다르게 정하면 아무것도 쓰지 않고 멈춘다. 표가 행을 가질 때만 켜진다."
     },
     {
       "from": "silver-legal-dong-code",
@@ -298,7 +295,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs"
       ],
-      "description": "필지고유번호변동연혁(VWorld 30527)의 옛 PNU → 새 PNU 기록은 공식 계보다(parcel_number_change): 동 단위가 아니고, 날짜가 창 안이며(가장 이른 판 쌍은 이력의 처음부터), 두 끝이 모두 1:1 인 기록. 그 창에 기록이 늦게 더해지면 그 묶음을 다시 도출한다(루트 ADR-0329 §3 개정)."
+      "description": "필지고유번호변동연혁(VWorld 30527)의 옛 PNU → 새 PNU 기록은 공식 계보다(parcel_number_change): 동 단위가 아니고, 날짜가 창 안이며(가장 이른 판 쌍은 이력의 처음부터), 두 끝이 모두 1:1 인 기록. 그 창에 기록이 늦게 더해지면 그 묶음을 다시 도출한다."
     },
     {
       "from": "silver-building-register-title",
@@ -341,7 +338,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_steward_fold_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_data_commit.rs"
       ],
-      "description": "서 있는 스튜어드 결정을 evidence_kind=steward 계보 행으로 접는다. 모든 계보 소비자는 steward_resolved 로 읽는다(루트 ADR-0115 9항)."
+      "description": "서 있는 스튜어드 결정을 evidence_kind=steward 계보 행으로 접는다. 모든 계보 소비자는 steward_resolved 로 읽는다."
     },
     {
       "from": "silver-parcel-lineage",

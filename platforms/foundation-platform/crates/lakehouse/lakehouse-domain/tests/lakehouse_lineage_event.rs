@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const LINEAGE_EVENT_FIXTURE: &str =
-    include_str!("../../../../docs/events/lineage/lakehouse-lineage-event.v1.example.json");
+    include_str!("../../../../contracts/events/lineage/lakehouse-lineage-event.v1.example.json");
 
 #[test]
 fn accepts_the_published_lineage_fixture_without_mutating_it() -> TestResult {

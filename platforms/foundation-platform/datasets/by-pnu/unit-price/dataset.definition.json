@@ -59,7 +59,6 @@
   ],
   "by_pnu_lanes": {
     "unit-price": {
-      "decision": "ADR-0190",
       "pack_only": true,
       "pack_only_reason": "a lane of one kind of data is born serving from section packs: it never had an object lane, so its first publish is the pack-only cut-over gate and its Worker never reads objects",
       "gold_table": "gold.unit_official_price",
@@ -73,7 +72,7 @@
       "documents_follow_lane": "building",
       "documents_follow_lane_reason": "a unit's price is served under the PNU its building document carries it, and the Gold build places the units from the same register snapshots as the building Gold (gold-panel-rebuild.contract.json pins_from). This lane bakes in its own AWS lane (by_pnu_unit_price_bake) and only a Gold snapshot whose commit read the same register snapshots as the building Gold snapshot the building lane serves (services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs); otherwise it waits, so it does not publish units under PNUs the served building documents do not yet carry them under",
       "latency_p95_max_ms": 700,
-      "latency_p95_max_ms_reason": "the baseline's documents carry more than this lane's (the building document carried the unit price history until root ADR-0190), so a slow building read could hide a slow lane inside the increase bound. Gate (나) also holds this lane's own cold and warm p95 to an absolute bound: the slowest cold pack p95 a lane now serves measured at its cut-over (parcel generation 1, 1,379 ms from ai-server) The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's: on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
+      "latency_p95_max_ms_reason": "the baseline's documents carry more than this lane's (the building document used to carry the unit price history), so a slow building read could hide a slow lane inside the increase bound. Gate (나) also holds this lane's own cold and warm p95 to an absolute bound: the slowest cold pack p95 a lane now serves measured at its cut-over (parcel generation 1, 1,379 ms from ai-server) The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's: on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
       "connection": "lakehouse",
       "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
       "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
@@ -185,7 +184,6 @@
         "revision": 1,
         "schema_version": "foundation-platform.unit_price_by_pnu.v1",
         "legacy": true,
-        "decision": "ADR-0204",
         "reason": "the first served document: one building's priced units on one PNU, gold.unit_price.units_json as written"
       },
       "consumers": [

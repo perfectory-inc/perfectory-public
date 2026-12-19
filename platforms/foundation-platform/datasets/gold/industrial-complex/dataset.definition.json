@@ -11,7 +11,6 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "ADR-0456",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
       ],
       "surface_kind": "r2_baked_documents"
@@ -44,7 +43,7 @@
       "id": "industrial_complex_edge_export",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The industrial-complex edge (its own job since root ADR-0563 §3; scripts/ops/industrial-complex-edge-export.sh): the publisher reads the current rows of gold.industrial_complex_profile and gold.complex_document_facts, writes a create-only profile only for the complexes whose content hash differs from the one the edge index holds, and publishes a new index generation only when an entry changed (`changed`); otherwise it writes nothing (`unchanged`). No Spark, so it holds no spark slot: started when a build of the catalog (gold_complex_catalog_versions_build) or a run of the fact job (a complex's document facts) says it changed its table, and daily as the fallback for a hand-rebuilt Gold. A stopped run leaves profiles no index points at; the next run finds them byte-identical and publishes the index.",
+      "description": "The industrial-complex edge (its own job; scripts/ops/industrial-complex-edge-export.sh): the publisher reads the current rows of gold.industrial_complex_profile and gold.complex_document_facts, writes a create-only profile only for the complexes whose content hash differs from the one the edge index holds, and publishes a new index generation only when an entry changed (`changed`); otherwise it writes nothing (`unchanged`). No Spark, so it holds no spark slot: started when a build of the catalog (gold_complex_catalog_versions_build) or a run of the fact job (a complex's document facts) says it changed its table, and daily as the fallback for a hand-rebuilt Gold. A stopped run leaves profiles no index points at; the next run finds them byte-identical and publishes the index.",
       "pipeline_graph_edges": [
         "gold-industrial-complex-profile-to-industrial-complex-edge-documents",
         "gold-complex-document-facts-to-industrial-complex-edge-documents"
