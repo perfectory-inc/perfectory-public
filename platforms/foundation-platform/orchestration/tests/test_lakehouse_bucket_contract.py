@@ -17,6 +17,7 @@ NAMING = json.loads((ROOT / "config" / "naming.contract.json").read_text(encodin
 R2 = json.loads((ROOT / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
 BUCKET = R2["connections"]["lakehouse"]["expected_values"]["FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET"]
 RULES = CONTRACT["lifecycle"]["rules"]
+LOCK = json.loads((ROOT / "infra" / "cloudflare" / f"{BUCKET}.bucket-lock.json").read_text(encoding="utf-8"))
 # Root ADR-0634: the photo ladders are derived and deleted; every other form of a kept area is kept.
 DERIVED_FORMS = {("media", "rendition")}
 
@@ -59,6 +60,17 @@ class LifecycleList(unittest.TestCase):
         for name, area in NAMING["areas"].items():
             if area.get("bucket") == BUCKET and "expiry_days" in area:
                 self.assertEqual(deletes.get(area["prefix"]), area["expiry_days"] * 86400, name)
+
+
+class BucketLock(unittest.TestCase):
+    def test_bronze_is_locked_and_the_stack_applies_the_recorded_lock(self):
+        # The stack puts the lock whole, so the recorded file is what the bucket holds after an apply.
+        bronze = [rule for rule in LOCK["rules"] if rule["prefix"] == "bronze/" and rule["enabled"]]
+        self.assertEqual(len(bronze), 1)
+        self.assertIn(bronze[0]["condition"]["type"], {"Age", "Date", "Indefinite"})
+        stack = (ROOT / "infra" / "lakehouse-bucket" / "main.tf").read_text(encoding="utf-8")
+        self.assertIn('resource "cloudflare_r2_bucket_lock" "lakehouse"', stack)
+        self.assertIn("${local.bucket}.bucket-lock.json", stack)
 
 
 if __name__ == "__main__":

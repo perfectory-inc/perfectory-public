@@ -88,6 +88,8 @@ locals {
   bucket   = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   contract = jsondecode(file("${path.module}/../../config/lakehouse-bucket.contract.json"))
   rules    = local.contract.lifecycle.rules
+  # The bucket lock is read from the file the Bronze epoch also reads (bronze_epoch.rs), in the API's own shape.
+  lock = jsondecode(file("${path.module}/../cloudflare/${local.bucket}.bucket-lock.json"))
 }
 
 provider "cloudflare" {}
@@ -123,6 +125,27 @@ resource "cloudflare_r2_bucket_lifecycle" "lakehouse" {
       abort_multipart_uploads_transition = can(rule.abort_multipart_uploads_after_seconds) ? {
         condition = { type = "Age", max_age = rule.abort_multipart_uploads_after_seconds }
       } : null
+    }
+  ]
+}
+
+# The bucket lock as code: until now it was put by hand and only recorded in the file. Cloudflare's lock API also
+# takes the list whole and the provider cannot import it, so this is its one writer and its first apply puts the
+# recorded rules back unchanged. A lock rule beats a lifecycle rule and refuses a delete or an overwrite of a
+# Bronze object younger than its age; Bronze pages are written create-only, so no writer needs either.
+resource "cloudflare_r2_bucket_lock" "lakehouse" {
+  account_id  = var.account_id
+  bucket_name = cloudflare_r2_bucket.lakehouse.name
+  rules = [
+    for rule in local.lock.rules : {
+      id      = rule.id
+      enabled = rule.enabled
+      prefix  = rule.prefix
+      condition = {
+        type            = rule.condition.type
+        max_age_seconds = try(rule.condition.maxAgeSeconds, null)
+        date            = try(rule.condition.date, null)
+      }
     }
   ]
 }
