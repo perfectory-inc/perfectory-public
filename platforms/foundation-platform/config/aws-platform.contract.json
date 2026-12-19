@@ -2845,7 +2845,7 @@
       "building_register_titles_collect": {
         "role": "collect-building-register-titles",
         "command": "collect-building-hub-bulk",
-        "beat": "hub-building-register-title-source-objects.json#/beat",
+        "beat": "@datasets/silver/building-register-titles/hub-building-register-title-source-objects.json#/beat",
         "size": "medium",
         "handover": "none",
         "state": "ledger",
