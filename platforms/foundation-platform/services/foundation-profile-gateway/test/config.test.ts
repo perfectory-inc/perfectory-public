@@ -17,7 +17,8 @@ describe("generated Wrangler configuration", () => {
     expect(config.main).toBe("src/index.ts");
     expect(config.compatibility_date).toBe(gateway.compatibility_date);
     expect(config.workers_dev).toBe(false);
-    expect(config.keep_vars).toBe(true);
+    expect(config.keep_vars).toBeUndefined();
+    expect(config.vars).toEqual({ [gateway.allowed_origins_binding]: connectionContract.browser_origins.origins.join(",") });
     // The front door's origin is the Worker's custom domain; a door switched to CloudFront keeps the public
     // hostname off the Worker. A domain attached by hand in the dashboard leaves at the first
     // deploy with routes, because Wrangler's publish replaces the Worker's set (W123i).
@@ -34,7 +35,6 @@ describe("generated Wrangler configuration", () => {
         bucket_name: lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET,
       },
     ]);
-    expect(config.vars).toBeUndefined();
     // Workers Logs (r2-connections worker_observability, W141).
     expect(config.observability).toEqual(connectionContract.worker_observability.wrangler);
     expect(text).not.toMatch(/remote|account_id|access_key|secret/i);

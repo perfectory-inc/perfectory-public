@@ -33,6 +33,12 @@ export function render(contract, frontDoor = { doors: {} }) {
   if (hostnames.some((hostname) => typeof hostname !== "string" || hostname === "")) {
     throw new Error("profile_gateway.public_hostname(_aliases) must be non-empty strings");
   }
+  // The browser apps that may read this Worker (r2-connections browser_origins): set by the deploy, never by hand.
+  const origins = contract.browser_origins?.origins;
+  if (!Array.isArray(origins) || origins.length === 0 || origins.some((o) => URL.parse(o)?.origin !== o)) {
+    throw new Error("browser_origins.origins must be a non-empty list of origins");
+  }
+  const vars = { [gateway.allowed_origins_binding]: origins.join(",") };
   return `${JSON.stringify(
     {
       $schema: "node_modules/wrangler/config-schema.json",
@@ -40,7 +46,7 @@ export function render(contract, frontDoor = { doors: {} }) {
       main: "src/index.ts",
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
-      keep_vars: true,
+      vars,
       routes: hostnames.map((hostname) => ({ pattern: hostname, custom_domain: true })),
       r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
       // Workers Logs (r2-connections worker_observability, W141): the contract's setting, verbatim.

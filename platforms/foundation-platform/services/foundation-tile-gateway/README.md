@@ -75,6 +75,6 @@ test, build 검사를 실행한다. CI의 Node 검증 경로를 별도로 추가
 생성 구성은 계약의 alias와 서울 앞문(`config/cdn-front-door.contract.json` 의 `tiles` 문)의 원점 이름을 custom domain으로
 붙이고, 문이 `answered_by: cloudfront` 인 동안은 공개 hostname을 붙이지 않는다(그 이름은 CloudFront 배포를 가리키는
 DNS-only CNAME, 루트 ADR-0461). `workers_dev: false`로 닫는다. R2 bucket 이름은 `connections.tile_derivatives.expected_values`에서 읽는다.
-`keep_vars: true`는 운영 CORS 값을 보존하며 저장소에 실제 허용 origin이나 자격증명을 넣지 않는다.
+CORS 허용 origin 은 계약 `config/r2-connections.contract.json` 의 `browser_origins` 한 목록이고, 생성 구성의 `vars` 로 배포가 넣는다(손 설정·`keep_vars` 없음).
 
 배포와 Cloudflare/R2 계정 변경은 로컬 구현·검증에 포함하지 않는다.

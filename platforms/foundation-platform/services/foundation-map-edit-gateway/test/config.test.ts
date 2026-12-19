@@ -17,7 +17,7 @@ describe("generated Wrangler configuration", () => {
       main: "src/index.ts",
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
-      keep_vars: true,
+      vars: { [gateway.allowed_origins_binding]: connectionContract.browser_origins.origins.join(",") },
       routes: [gateway.public_hostname, ...gateway.public_hostname_aliases].map((pattern) => ({
         pattern, custom_domain: true,
       })),

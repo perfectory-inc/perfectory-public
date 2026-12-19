@@ -35,12 +35,12 @@ const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /// The version id the harness binds as production's version metadata.
 export const TEST_WORKER_VERSION = "11111111-1111-4111-8111-111111111111";
-/// The value of the CORS variable production sets outside the config (keep_vars), unless a test names its own.
+/// The value the harness gives the CORS variable in place of the contract's list, unless a test names its own.
 export const TEST_ALLOWED_ORIGIN = "https://app.example.test";
 
 /// Keys of a Wrangler config section that bind nothing into the Worker's `env`.
 const NOT_BINDINGS = new Set([
-  "$schema", "name", "main", "compatibility_date", "compatibility_flags", "workers_dev", "keep_vars",
+  "$schema", "name", "main", "compatibility_date", "compatibility_flags", "workers_dev",
   "define", "limits", "placement", "routes", "route", "env", "observability",
 ]);
 /// The binding kinds the harness gives a Worker as production does. A config that declares any
@@ -59,8 +59,7 @@ type Section = Record<string, unknown> & {
 };
 
 /// What production gives the Worker of one Wrangler config section: derived from the config, never
-/// listed by hand, plus the CORS variable the contract names, which production keeps outside the
-/// config (keep_vars).
+/// listed by hand, with the CORS variable set to the test origin.
 export interface ProductionBindings {
   compatibilityDate: string;
   compatibilityFlags: string[];
@@ -100,7 +99,7 @@ export function productionBindings(config: Section, env?: string): ProductionBin
   };
   const origins = lane === null ? undefined : gateways[lane]?.allowed_origins_binding;
   if (origins === undefined) throw new Error(`the contract names no CORS binding for the lane ${String(lane)}`);
-  const bindings: Record<string, unknown> = { [origins]: TEST_ALLOWED_ORIGIN, ...(section.vars ?? {}) };
+  const bindings: Record<string, unknown> = { ...(section.vars ?? {}), [origins]: TEST_ALLOWED_ORIGIN };
   if (section.version_metadata !== undefined) {
     bindings[section.version_metadata.binding] = { id: TEST_WORKER_VERSION, tag: "", timestamp: "" };
   }

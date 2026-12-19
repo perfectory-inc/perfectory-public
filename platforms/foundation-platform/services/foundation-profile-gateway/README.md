@@ -59,8 +59,8 @@ corepack pnpm run verify:local
    `workers.dev`에서 보장되지 않으므로 생성 구성은 `workers_dev: false`로 그 경로를 닫는다.
 7. 배포 뒤 로컬 소비자 `.env.local`의
    `FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL`에 Worker HTTPS 주소와 `/{object_key}` 틀을
-   넣는다. `FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS`는 따로 두는 앱 출처 목록이다. 값은 저장소나
-   작업 보고에 기록하지 않는다.
+   넣는다.
+   CORS 허용 origin 은 계약 `config/r2-connections.contract.json` 의 `browser_origins` 한 목록이고, 생성 구성의 `vars` 로 배포가 넣는다(손 설정·`keep_vars` 없음).
 
 배포와 대시보드 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 데이터 호스트가 main 을 배포한
 뒤 스스로 한다(루트 ADR-0175).

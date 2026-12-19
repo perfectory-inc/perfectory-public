@@ -18,14 +18,15 @@ describe("generated Wrangler configuration", () => {
     expect(config.main).toBe("src/index.ts");
     expect(config.compatibility_date).toBe(gateway.compatibility_date);
     expect(config.workers_dev).toBe(false);
-    expect(config.keep_vars).toBe(true);
     expect(config.r2_buckets).toEqual([
       {
         binding: gateway.r2_binding,
         bucket_name: lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET,
       },
     ]);
-    expect(config.vars).toBeUndefined();
+    // The CORS list comes from the contract and the deploy sets it (no keep_vars).
+    expect(config.keep_vars).toBeUndefined();
+    expect(config.vars).toEqual({ [gateway.allowed_origins_binding]: connectionContract.browser_origins.origins.join(",") });
     // Workers Paid: an explicit CPU limit from the contract, never the plan's default.
     expect(config.limits).toEqual({ cpu_ms: gateway.cpu_limit_ms });
     // Placed beside the bucket, by the contract's region hint.
@@ -76,7 +77,7 @@ describe("generated Wrangler configuration", () => {
     expect(env?.routes).toEqual([{ pattern: preview.public_hostname, custom_domain: true }]);
     expect([gateway.public_hostname, ...gateway.public_hostname_aliases]).not.toContain(preview.public_hostname);
     // Only the preview serves an unpublished generation.
-    expect(env?.vars).toEqual({ [gateway.section_packs.preview_binding]: "true" });
+    expect(env?.vars).toEqual({ ...(config.vars as object), [gateway.section_packs.preview_binding]: "true" });
     // The preview inherits the live CPU limit: the gate measures the Worker as it will run.
     expect((env as Record<string, unknown> | undefined)?.limits).toBeUndefined();
     // And runs where the live Worker runs, so the gate compares the two paths under one placement.
@@ -87,7 +88,6 @@ describe("generated Wrangler configuration", () => {
     expect((env as Record<string, unknown> | undefined)?.version_metadata).toEqual({
       binding: gateway.version_metadata_binding,
     });
-    expect(config.vars).toBeUndefined();
   });
 
   it("renders one Worker per host: a lane written as a host and a kind has none of its own", async () => {

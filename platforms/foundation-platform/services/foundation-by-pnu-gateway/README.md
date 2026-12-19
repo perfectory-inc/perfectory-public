@@ -122,9 +122,7 @@ corepack pnpm@12.21.0 run verify:local
 2. **Workers & Pages > Create application > Create Worker**에서 계약 이름의 Worker를 만든다.
 3. Worker **Settings > Bindings > Add > R2 bucket**에서 계약 이름의 binding 하나를 기존
    lakehouse bucket에 연결한다.
-4. **Settings > Variables and Secrets**에서 계약이 가리키는 CORS 변수에 쉼표 구분 앱 origin을
-   넣는다. `*`는 금지다. 생성 구성의 `keep_vars: true`가 저장소에 실제 origin을 복제하지 않고
-   Dashboard 값을 다음 Wrangler 배포에서도 보존한다.
+4. CORS 허용 origin 은 계약 `config/r2-connections.contract.json` 의 `browser_origins` 한 목록이고, 생성 구성의 `vars` 로 배포가 넣는다(손 설정·`keep_vars` 없음).
 5. zone **Rules > Settings > URL Normalization**에서 RFC-3986 incoming normalization을 켠다.
 6. Worker **Settings > Domains & Routes > Add > Custom Domain**에 계약의 building hostname을
    붙인다. Worker가 origin이 되는 Custom Domain이며 R2 bucket custom domain과 다르다.

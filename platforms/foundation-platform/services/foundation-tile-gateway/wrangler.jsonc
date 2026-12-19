@@ -4,7 +4,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-04-26",
   "workers_dev": false,
-  "keep_vars": true,
+  "vars": {
+    "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS": "https://gongzzang.app,https://next.gongzzang.app,http://localhost:3000"
+  },
   "routes": [
     {
       "pattern": "tiles-origin.perfectory.io",

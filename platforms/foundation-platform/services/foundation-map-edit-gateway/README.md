@@ -68,9 +68,9 @@ pnpm run build:check
 
 ## 배포
 
-평소에는 데이터 호스트가 main 을 배포한 뒤 D1 마이그레이션과 이 Worker 를 스스로 배포한다(루트 ADR-0175). 쓰기 토큰 secret 과 CORS 값은 처음 한 번 손으로 둔다.
+평소에는 데이터 호스트가 main 을 배포한 뒤 D1 마이그레이션과 이 Worker 를 스스로 배포한다(루트 ADR-0175). 쓰기 토큰 secret 은 처음 한 번 손으로 둔다. CORS 허용 origin 은 계약 `config/r2-connections.contract.json` 의 `browser_origins` 한 목록이고, 생성 구성의 `vars` 로 배포가 넣는다(손 설정·`keep_vars` 없음).
 
 배포와 Cloudflare 계정 변경은 로컬 구현·검증에 포함하지 않는다. 순서: `pnpm run config:render`
 → 검증 → `pnpm exec wrangler d1 migrations apply foundation-map-edits --remote` →
 `pnpm exec wrangler secret put FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN` →
-`pnpm exec wrangler deploy --var FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS:<값>`.
+`pnpm exec wrangler deploy`.

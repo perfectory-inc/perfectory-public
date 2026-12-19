@@ -17,14 +17,15 @@ describe("generated Wrangler configuration", () => {
     expect(config.main).toBe("src/index.ts");
     expect(config.compatibility_date).toBe(gateway.compatibility_date);
     expect(config.workers_dev).toBe(false);
-    expect(config.keep_vars).toBe(true);
     expect(config.r2_buckets).toEqual([
       {
         binding: gateway.r2_binding,
         bucket_name: lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET,
       },
     ]);
-    expect(config.vars).toBeUndefined();
+    // The CORS list comes from the contract and the deploy sets it (no keep_vars).
+    expect(config.keep_vars).toBeUndefined();
+    expect(config.vars).toEqual({ [gateway.allowed_origins_binding]: connectionContract.browser_origins.origins.join(",") });
     expect(text).not.toMatch(/remote|account_id|access_key|secret/i);
     expect(text).not.toContain('"*"');
   });

@@ -576,6 +576,14 @@
         "decision": "W141 (owner 2026-12-12, free features): every edge Worker of this contract (the tile, profile, map-edit and by-PNU gateways, the by-PNU previews too) keeps Workers Logs, Cloudflare's own store of each invocation's request, outcome, CPU time and console output, queried in the dashboard's Observability tab for seven days. Each renderer writes `wrangler` verbatim as the Worker's `observability` (https://developers.cloudflare.com/workers/observability/logs/workers-logs/).",
         "cost_reason": "Workers Paid includes 50 GB of ingestion and 10 GB-month of storage a billing cycle for Workers Logs, Workers Traces and the other Observability datasets together; beyond that $0.25/GB and $0.10/GB-month (https://developers.cloudflare.com/observability/pricing/, from 2026-12-01). The storage allowance covers about 43 GB of ingestion a cycle, tens of millions of invocations at about 1 KB each, far above what reaches the Workers behind the Seoul front door's cache and the visitor allowance (visitor_rate_limit) before launch, so every request is kept (head_sampling_rate 1). Lower it here, for every Worker at once, when Billable Usage nears the allowance."
       },
+      "browser_origins": {
+        "origins": [
+          "https://gongzzang.app",
+          "https://next.gongzzang.app",
+          "http://localhost:3000"
+        ],
+        "reason": "The browser apps that read the edge Workers of this contract (the tile, profile, map-edit and by-PNU gateways, the by-PNU previews too), the one list: each renderer writes it, comma-joined, as the Worker's variable its gateway block names in allowed_origins_binding, so the deploy sets it and nothing is kept by hand in the dashboard (no keep_vars: a variable the serving version has and the config lacks makes worker_autodeploy refuse the upload). The Gongzzang web on its launch and check addresses (identity-platform config/member-applications.v1.json redirect URIs) and on a developer's machine, which reads production's public data. Each origin is exactly its URL's origin: the Workers parse the variable strictly and answer 500 to every request when one field is not."
+      },
       "vector_tile_gateway": {
         "worker_name": "foundation-tile-gateway",
         "public_hostname": "tiles.perfectory.io",

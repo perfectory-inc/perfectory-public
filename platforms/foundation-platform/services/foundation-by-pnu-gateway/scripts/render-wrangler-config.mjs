@@ -87,6 +87,12 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
       throw new Error("the preview Worker must not share the live Worker's name or hostnames");
     }
   }
+  // The browser apps that may read this Worker (r2-connections browser_origins): set by the deploy, never by hand.
+  const origins = contract.browser_origins?.origins;
+  if (!Array.isArray(origins) || origins.length === 0 || origins.some((o) => URL.parse(o)?.origin !== o)) {
+    throw new Error("browser_origins.origins must be a non-empty list of origins");
+  }
+  const vars = { [gateway.allowed_origins_binding]: origins.join(",") };
   return `${JSON.stringify(
     {
       $schema: "node_modules/wrangler/config-schema.json",
@@ -94,7 +100,7 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
       main: "src/index.ts",
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
-      keep_vars: true,
+      vars,
       define,
       limits: { cpu_ms: cpuMs },
       placement: { region },
@@ -118,7 +124,7 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
                 version_metadata: versionMetadata,
                 ratelimits,
                 observability: contract.worker_observability.wrangler,
-                vars: { [packs.preview_binding]: "true" },
+                vars: { ...vars, [packs.preview_binding]: "true" },
               },
             },
           }),

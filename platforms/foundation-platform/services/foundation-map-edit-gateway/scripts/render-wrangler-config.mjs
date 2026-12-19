@@ -22,6 +22,12 @@ export function render(contract) {
       throw new Error(`map_edit_gateway.real_user_metrics.${key} must be a non-empty string`);
     }
   }
+  // The browser apps that may read this Worker (r2-connections browser_origins): set by the deploy, never by hand.
+  const origins = contract.browser_origins?.origins;
+  if (!Array.isArray(origins) || origins.length === 0 || origins.some((o) => URL.parse(o)?.origin !== o)) {
+    throw new Error("browser_origins.origins must be a non-empty list of origins");
+  }
+  const vars = { [gateway.allowed_origins_binding]: origins.join(",") };
   // No database_id: Wrangler provisions the database on first deploy and keeps it linked, so no
   // account-specific identifier is committed. The write token is a secret and never rendered.
   return `${JSON.stringify(
@@ -31,7 +37,7 @@ export function render(contract) {
       main: "src/index.ts",
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
-      keep_vars: true,
+      vars,
       routes: hostnames.map((hostname) => ({ pattern: hostname, custom_domain: true })),
       d1_databases: [
         {

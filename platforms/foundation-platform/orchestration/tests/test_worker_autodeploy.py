@@ -113,9 +113,10 @@ elif action == "versions view":
     print(json.dumps({"id": w[2], "annotations": {"workers/message": worker.get("messages", {}).get(w[2])},
                       "resources": {"bindings": worker["versions"][w[2]]}}))
 elif action == "versions upload":
-    # keep_vars: the variables of the latest upload, then the config's own.
+    # The latest upload's secrets and, under keep_vars alone, its variables; then the config's own variables.
     bindings = [b for b in worker["versions"][worker["latest"]]
-                if b["name"] not in os.environ.get("FIXTURE_DROP", "").split()]
+                if b["name"] not in os.environ.get("FIXTURE_DROP", "").split()
+                and (config.get("keep_vars") or b["type"] not in ("plain_text", "json"))]
     for key, value in (section.get("vars") or {}).items():
         bindings = [b for b in bindings if b["name"] != key] + [{"type": "plain_text", "name": key, "text": value}]
     version = str(uuid.uuid4())
@@ -447,9 +448,9 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         # The others were deployed all the same.
         self.assertIn(self.names["profile-gateway"][-1], self.acted_on("versions deploy"))
 
-    def test_a_version_that_lost_a_variable_is_never_deployed(self):
-        self.assertEqual(self.ci(FIXTURE_DROP="FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS"), 1)
-        self.assertEqual(self.acted_on("versions deploy"), [], "a version without its CORS value served")
+    def test_a_version_that_lost_a_secret_is_never_deployed(self):
+        self.assertEqual(self.ci(FIXTURE_DROP="A_SECRET"), 1)
+        self.assertEqual(self.acted_on("versions deploy"), [], "a version without its secret served")
         for names in self.names.values():
             self.assertTrue(self.cloud()[names[0]]["serving"].startswith("00000000-"))
 
