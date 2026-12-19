@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -18,8 +19,9 @@ R2 = json.loads((ROOT / "config" / "r2-connections.contract.json").read_text(enc
 BUCKET = R2["connections"]["lakehouse"]["expected_values"]["FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET"]
 RULES = CONTRACT["lifecycle"]["rules"]
 LOCK = json.loads((ROOT / "infra" / "cloudflare" / f"{BUCKET}.bucket-lock.json").read_text(encoding="utf-8"))
-# The photo ladders are derived and deleted; every other form of a kept area is kept.
-DERIVED_FORMS = {("media", "rendition")}
+# The photo ladders are derived and deleted, and so is a customer's photo upload not yet confirmed; every other form
+# of a kept area is kept.
+DERIVED_FORMS = {("media", "rendition"), ("media", "listing_photo_upload")}
 
 
 def kept_heads() -> list[str]:
@@ -69,6 +71,19 @@ class LifecycleList(unittest.TestCase):
         for name, area in NAMING["areas"].items():
             if area.get("bucket") == BUCKET and "expiry_days" in area:
                 self.assertEqual(deletes.get(area["prefix"]), area["expiry_days"] * 86400, name)
+
+
+class CustomerPhotos(unittest.TestCase):
+    def test_an_upload_expires_after_a_day_and_its_confirmed_copy_is_kept_and_private(self):
+        forms = NAMING["areas"]["media"]["forms"]
+        upload, kept = forms["listing_photo_upload"].split("{", 1)[0], forms["listing_photo"].split("{", 1)[0]
+        self.assertEqual({rule["prefix"]: rule.get("delete_after_seconds") for rule in RULES}.get(upload), 86400)
+        self.assertIn(kept, kept_heads())
+        self.assertFalse(kept.startswith(upload) or upload.startswith(kept))
+        # The parcel edge serves media publicly by one pattern; no key of the customers' photos is one of it.
+        served = re.compile(f"^(?:{R2['parcel_media']['path_pattern']})$")
+        for key in (f"{kept}{'0' * 64}.jpg", f"{upload}up_1"):
+            self.assertIsNone(served.match(key), key)
 
 
 class BucketLock(unittest.TestCase):

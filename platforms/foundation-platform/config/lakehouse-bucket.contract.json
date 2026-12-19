@@ -5,6 +5,12 @@
   "lifecycle": {
     "rules": [
       {
+        "id": "listing photo uploads media/listing-photo/pending/",
+        "prefix": "media/listing-photo/pending/",
+        "delete_after_seconds": 86400,
+        "reason": "A customer's photo upload, which the platform listing service copies to its content key at the confirm and never deletes (naming area media, form listing_photo_upload): one not confirmed within a day is gone."
+      },
+      {
         "id": "default multipart abort rule",
         "prefix": "",
         "abort_multipart_uploads_after_seconds": 604800,

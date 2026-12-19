@@ -1049,9 +1049,11 @@
             "display": "media/display/sha256/{sha256}.{extension}",
             "received": "media/received/sha256/{sha256}.{extension}",
             "document": "media/document/sha256/{sha256}.pdf",
-            "rendition": "media/rendition/ladder={ladder}/{sha256}/{width}.{format}"
+            "rendition": "media/rendition/ladder={ladder}/{sha256}/{width}.{format}",
+            "listing_photo": "media/listing-photo/sha256/{sha256}.{extension}",
+            "listing_photo_upload": "media/listing-photo/pending/{upload_id}"
           },
-          "reason": "one content-addressed store for every source; served by the parcel edge except received/"
+          "reason": "one content-addressed store for every source; served by the parcel edge except received/ and listing-photo/. listing-photo/ is the customers' own listing photos (coordinator 2026-12-20, item 12), private: a customer's upload is put at listing_photo_upload (a presigned PUT that signs its sha256), the platform listing service at its confirm copies it to listing_photo, the key of its bytes, and deletes nothing; the bucket's lifecycle rule expires listing_photo_upload after a day, and only the erasure run deletes a listing_photo. The customer photo copy (aws-platform.contract.json customer_photos) keeps listing_photo on S3."
         },
         "serving": {
           "bucket": "foundation-platform-lakehouse-prod",
