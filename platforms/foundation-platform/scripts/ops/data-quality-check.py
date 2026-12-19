@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the data contracts' executable checks and reports each result as a Dagster asset check.
 
-For every contract in contracts/data, its machine rules are read from the contract file itself and
+For every contract in generated/data-contracts, its machine rules are read from the contract file itself and
 run against the lakehouse with the publisher's DuckDB (`lakehouse-query`: the catalog's read-only token
 and the read-only key pair), each table read at its `main` snapshot:
 
@@ -71,7 +71,7 @@ from foundation_dagster.contract_rules import (ALLOWED_VALUES, COLUMNS_PRESENT, 
 from foundation_dagster import table_health  # noqa: E402  (the checks every table carries)
 
 RELEASE = pathlib.Path(os.environ.get("FOUNDATION_DATA_QUALITY_RELEASE", "/opt/foundation-platform/current"))
-CONTRACTS = RELEASE / "contracts" / "data"
+CONTRACTS = RELEASE / "generated" / "data-contracts"
 JOBS = RELEASE / "orchestration" / "jobs.v1.json"
 # The tables of the Lakekeeper catalog (generated from the pipeline graph): its endpoint is private
 # to the platform's VPC, so this host reads none of them, and the old catalog's copy of a switched table is frozen

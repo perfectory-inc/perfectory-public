@@ -46,19 +46,19 @@ import change_scope  # noqa: E402
 import declared_definitions  # noqa: E402  (scripts/catalog, on the path change_scope set)
 
 CONTRACTS = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-DEFINITIONS = f"{AREA}/definitions"
-PLATFORM_DEFINITIONS = f"{AREA}/platform/definitions"
+JOB_DEFINITIONS = f"{AREA}/jobs"
+# Where the job definitions were at older commits (a base before the repository layout overhaul).
+OLD_DEFINITIONS = (f"{AREA}/definitions", f"{AREA}/platform/definitions")
 DATASETS = f"{AREA}/datasets"
 FAMILIES = f"{AREA}/infra/lakehouse/contracts"
 CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
 DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
 PLATFORM = f"{AREA}/config/aws-platform.contract.json"
 JOBS = f"{AREA}/orchestration/jobs.v1.json"
-DATA_CONTRACTS = f"{AREA}/contracts/data"
+DATA_CONTRACTS = f"{AREA}/generated/data-contracts"
 # Where a reader of a column lives: code and the definitions consumers declare their reads in. A generated contract
 # artifact, a data contract and a document name a column without reading it.
-READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{DEFINITIONS}/*.definition.json",
-                f"{PLATFORM_DEFINITIONS}/*.definition.json",
+READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{JOB_DEFINITIONS}/*.definition.json",
                 f"{DATASETS}/*/dataset.definition.json"]
 
 
@@ -221,7 +221,7 @@ def held_at(root: Path, base: str) -> set[str]:
     contracts = (at_base(root, base, CONTRACTS) or {}).get("contracts", {})
     named = {declared_definitions.kebab(table.replace(".", "-")): table for table in contracts}
     held = {asset.get("table_name") or named.get(asset.get("id"))
-            for directory in (DEFINITIONS, PLATFORM_DEFINITIONS, DATASETS)
+            for directory in (JOB_DEFINITIONS, *OLD_DEFINITIONS, DATASETS)
             for definition in documents(directory, lambda name: name.endswith(".definition.json"))
             for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))

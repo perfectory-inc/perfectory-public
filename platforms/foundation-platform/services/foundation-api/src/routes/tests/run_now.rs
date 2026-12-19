@@ -77,7 +77,7 @@ impl OperatorActionLedger for RecordingLedger {
     }
 }
 
-/// A lane the generated job list declares (`definitions/*.definition.json` `aws_jobs`).
+/// A lane the generated job list declares (a definition's `aws_jobs` in `datasets/` or `jobs/`).
 const LANE: &str = "admin_boundary_release";
 
 fn post(lane: &str, body: &str, bearer: bool) -> Result<Request<Body>, axum::http::Error> {

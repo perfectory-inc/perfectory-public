@@ -8,8 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 checker="$(pwd -P)/scripts/catalog/declared_definitions.py"
-definitions="platforms/foundation-platform/definitions"
-platform_definitions="platforms/foundation-platform/platform/definitions"
+definitions="platforms/foundation-platform/jobs"
 inputs=(
   "scripts/catalog/declared_definitions.py"
   "scripts/catalog/definition.v1.schema.json"
@@ -60,21 +59,19 @@ fixture() {
     mkdir -p "$root/$(dirname "$path")"
     cp "$path" "$root/$path"
   done
-  mkdir -p "$root/$definitions" "$root/platforms/foundation-platform/contracts/data"
+  mkdir -p "$root/$definitions" "$root/platforms/foundation-platform/generated/data-contracts"
   cp "$definitions"/*.json "$root/$definitions/"
   # A dataset is a folder (repo overhaul v3): its definition and the contracts it holds.
   git ls-files 'platforms/foundation-platform/datasets/*.json' | while IFS= read -r path; do
     mkdir -p "$root/$(dirname "$path")"
     cp "$path" "$root/$path"
   done
-  mkdir -p "$root/$platform_definitions"
-  cp "$platform_definitions"/*.json "$root/$platform_definitions/"
   # The HUB family files hold definitions of their own, and every source contract's silver_refresh
   # block gives its Silver refresh lane's prefixes (SSOT 35).
   mkdir -p "$root/platforms/foundation-platform/infra/lakehouse/contracts"
   cp platforms/foundation-platform/infra/lakehouse/contracts/*.json "$root/platforms/foundation-platform/infra/lakehouse/contracts/"
   # The generator reads the data contracts a definition names (reads_data_contracts).
-  cp platforms/foundation-platform/contracts/data/*.odcs.yaml "$root/platforms/foundation-platform/contracts/data/"
+  cp platforms/foundation-platform/generated/data-contracts/*.odcs.yaml "$root/platforms/foundation-platform/generated/data-contracts/"
   git -C "$root" init -q
   git -C "$root" -c user.name=t -c user.email=t@example.invalid add -A
   git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qm fixture
@@ -82,8 +79,9 @@ fixture() {
   py - "$root" "$edit" <<'PY'
 import json, pathlib, subprocess, sys
 root, edit = pathlib.Path(sys.argv[1]), sys.argv[2]
-definitions = root / "platforms/foundation-platform/definitions"
-groups = sorted(p for p in definitions.glob("*.definition.json") if p.name != "platform.definition.json")
+definitions = root / "platforms/foundation-platform/jobs"
+groups = [*sorted(p for p in definitions.glob("*.definition.json") if p.name != "platform.definition.json"),
+          *sorted((root / "platforms/foundation-platform/datasets").rglob("dataset.definition.json"))]
 def rewrite(path, change):
     doc = json.loads(path.read_text(encoding="utf-8"))
     change(doc)
@@ -96,7 +94,7 @@ elif edit == "twice":
     job = json.loads(with_jobs[0].read_text(encoding="utf-8"))["aws_jobs"][0]
     rewrite(with_jobs[1], lambda doc: doc["aws_jobs"].append(job))
 elif edit == "stale-order":
-    rewrite(root / "platforms/foundation-platform/platform/definitions/platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
+    rewrite(root / "platforms/foundation-platform/jobs/platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
 elif edit == "foreign-check":
     with_assets = [p for p in groups if json.loads(p.read_text(encoding="utf-8")).get("assets")]
     node = json.loads(with_assets[0].read_text(encoding="utf-8"))["assets"][0]["id"]

@@ -231,10 +231,8 @@ fn unresolved_rows_group_by_reason_and_code_with_sorted_distinct_samples() -> an
 fn every_source_with_a_lane_feeds_the_queue_in_the_pipeline_graph() -> anyhow::Result<()> {
     let platform = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut files = Vec::new();
-    for directory in ["definitions", "platform/definitions"] {
-        for entry in std::fs::read_dir(platform.join(directory))? {
-            files.push(entry?.path());
-        }
+    for entry in std::fs::read_dir(platform.join("jobs"))? {
+        files.push(entry?.path());
     }
     // A dataset's definition: datasets/<layer>/<name>/dataset.definition.json.
     for layer in std::fs::read_dir(platform.join("datasets"))? {

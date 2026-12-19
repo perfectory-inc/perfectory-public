@@ -2,7 +2,7 @@
 """One declared definition per dataset group; every listed artifact is generated from them.
 
 A definition file (a dataset folder's `platforms/foundation-platform/datasets/<layer>/<name>/dataset.definition.json`,
-or `platforms/foundation-platform/platform/definitions/<group>.definition.json` for a group that is not a dataset; schema
+or `platforms/foundation-platform/jobs/<group>.definition.json` for a group that is not a dataset; schema
 `scripts/catalog/definition.v1.schema.json`) holds every fact of one group of datasets: its
 pipeline-graph nodes (the Dagster asset keys), the graph edges into them (their `deps`), the jobs that
 materialize them (the systemd unit Dagster launches), and its by-PNU lane, published schemas and host
@@ -46,9 +46,10 @@ REGISTRY = "platforms/foundation-platform/contracts/schema-registry/registry.jso
 MAP = "docs/data-pipeline-map.md"
 ENDPOINTS = "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
 EXAMPLE = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json"
-DEFINITIONS = "platforms/foundation-platform/definitions"
-# The definitions that are not a dataset (repo overhaul v3): the platform file and the platform-wide groups.
-PLATFORM_DEFINITIONS = "platforms/foundation-platform/platform/definitions"
+# The definitions that are not a dataset (repo overhaul v3): the platform file and every job group, in one flat folder.
+JOB_DEFINITIONS = "platforms/foundation-platform/jobs"
+# Where those were at older commits (`show` reads them): one flat folder, then the platform's own folder beside it.
+OLD_DEFINITIONS = ("platforms/foundation-platform/definitions", "platforms/foundation-platform/platform/definitions")
 # A dataset is a folder (repo overhaul v3): its definition is the folder's dataset.definition.json, its group the
 # file's `group`.
 DATASETS = "platforms/foundation-platform/datasets"
@@ -953,10 +954,9 @@ def write_definitions(directory, platform, definitions):
 
 
 def definition_files(root):
-    """{group: path} of every group's definition file under `root`: `<group>.definition.json` in DEFINITIONS and each
+    """{group: path} of every group's definition file under `root`: `<group>.definition.json` in JOB_DEFINITIONS and each
     dataset folder's DATASET_FILE, named by its `group`."""
-    files = {path.name[: -len(SUFFIX)]: path
-             for path in sorted([*(root / DEFINITIONS).glob(f"*{SUFFIX}"), *(root / PLATFORM_DEFINITIONS).glob(f"*{SUFFIX}")])
+    files = {path.name[: -len(SUFFIX)]: path for path in sorted((root / JOB_DEFINITIONS).glob(f"*{SUFFIX}"))
              if path.name != PLATFORM_FILE}
     for path in sorted((root / DATASETS).rglob(DATASET_FILE)):
         group = read_json(path).get("group")
@@ -967,11 +967,10 @@ def definition_files(root):
     return dict(sorted(files.items(), key=lambda item: item[0] + SUFFIX))
 
 
-def read_definitions(directory):
-    """The platform file and every group's definition: the definition files, then one per HUB family
+def read_definitions(root):
+    """The platform file and every group's definition under `root`: the definition files, then one per HUB family
     lane (`family_definitions`) from the family files of the same tree."""
-    root = directory.parents[len(pathlib.PurePosixPath(DEFINITIONS).parts) - 1]
-    platform = read_json(root / PLATFORM_DEFINITIONS / PLATFORM_FILE)
+    platform = read_json(root / JOB_DEFINITIONS / PLATFORM_FILE)
     definitions = {}
     for group, path in definition_files(root).items():
         definition = read_json(path)
@@ -1167,7 +1166,7 @@ GENERATED = (*SOURCE_ARTIFACTS, *PLATFORM_ARTIFACTS, *DERIVED_ARTIFACTS)
 
 def artifacts(root, renderers_root=None):
     """Path -> text of every generated artifact, from the definitions under `root`."""
-    documents = generate(*read_definitions(root / DEFINITIONS))
+    documents = generate(*read_definitions(root))
     files = {path: dump(document) for path, document in documents.items()}
     files.update(derived(root, documents, renderers_root))
     return {path: files[path] for path in GENERATED}
@@ -1187,7 +1186,7 @@ def with_generated(paths):
     paths = set(paths)
     generator = ("scripts/catalog/declared_definitions.py", "scripts/catalog/definition.v1.schema.json", AWS,
                  LISTING)
-    if any(path.startswith((DEFINITIONS + "/", PLATFORM_DEFINITIONS + "/", DATASETS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
+    if any(path.startswith((JOB_DEFINITIONS + "/", DATASETS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
         paths |= set(GENERATED)
     return paths
 
@@ -1202,7 +1201,7 @@ def check(root):
     """Problems; none when the definitions generate, git tracks no generated artifact, and the tree's
     copies (when present) are what the definitions generate now."""
     files = artifacts(root)
-    problems = [f"{path}: generated from {DEFINITIONS}; remove it from git: git rm --cached {path}"
+    problems = [f"{path}: generated from the definitions ({JOB_DEFINITIONS}, {DATASETS}); remove it from git: git rm --cached {path}"
                 for path in tracked(root, GENERATED)]
     problems += naming_problems(root, {path: json.loads(text) for path, text in files.items() if path in (NAMING, GRAPH, R2)})
     for path in definition_files(root).values():
@@ -1214,7 +1213,7 @@ def check(root):
     for path, text in files.items():
         target = root / path
         if target.exists() and target.read_bytes() != text.encode("utf-8"):
-            problems.append(f"{path}: differs from what {DEFINITIONS} generate; edit the definition, then run "
+            problems.append(f"{path}: differs from what the definitions generate; edit the definition, then run "
                             "python3 scripts/catalog/declared_definitions.py generate")
     return problems
 
@@ -1253,20 +1252,18 @@ def _git_input(root, data, *args):
 def show(root, rev, path):
     """The text of generated artifact `path` at commit `rev`: generated from that commit's definitions,
     or that commit's file before the definitions existed. Derived artifacts use this tree's renderers."""
-    has_definitions = subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{rev}:{DEFINITIONS}"],
-                                     capture_output=True, check=False).returncode == 0
-    if not has_definitions:
+    held_at = [directory for directory in (*OLD_DEFINITIONS, JOB_DEFINITIONS)
+               if subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{rev}:{directory}"],
+                                 capture_output=True, check=False).returncode == 0]
+    if not held_at:
         return _git(root, "show", f"{rev}:{path}").decode("utf-8")
     with tempfile.TemporaryDirectory() as scratch:
         tree = pathlib.Path(scratch)
-        directory = tree / DEFINITIONS
-        directory.mkdir(parents=True)
-        (tree / PLATFORM_DEFINITIONS).mkdir(parents=True)
-        for name, data in _files(root, rev, DEFINITIONS).items():
-            # A commit before the platform definitions moved holds the platform file with the rest.
-            (tree / PLATFORM_DEFINITIONS / name if name == PLATFORM_FILE else directory / name).write_bytes(data)
-        for name, data in _files(root, rev, PLATFORM_DEFINITIONS).items():
-            (tree / PLATFORM_DEFINITIONS / name).write_bytes(data)
+        (tree / JOB_DEFINITIONS).mkdir(parents=True)
+        # An older commit's flat folders, and the platform file's own, read as the one flat jobs folder.
+        for directory in held_at:
+            for name, data in _files(root, rev, directory).items():
+                (tree / JOB_DEFINITIONS / name).write_bytes(data)
         for name, data in _files(root, rev, DATASETS, DATASET_FILE, recursive=True).items():
             (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
             (tree / DATASETS / name).write_bytes(data)
@@ -1278,7 +1275,7 @@ def show(root, rev, path):
         if held.returncode == 0:
             (tree / CONTRACTS_PATH).parent.mkdir(parents=True, exist_ok=True)
             (tree / CONTRACTS_PATH).write_bytes(held.stdout)
-        documents = generate(*read_definitions(directory))
+        documents = generate(*read_definitions(tree))
         if path in documents:
             return dump(documents[path])
         (tree / ENDPOINTS).parent.mkdir(parents=True, exist_ok=True)
@@ -1292,7 +1289,7 @@ def show(root, rev, path):
 
 
 def measure(root):
-    platform, definitions = read_definitions(root / DEFINITIONS)
+    platform, definitions = read_definitions(root)
     documents = generate(platform, definitions)
     lanes = sorted(at(documents[R2], ("by_pnu_lanes",)))
     return {

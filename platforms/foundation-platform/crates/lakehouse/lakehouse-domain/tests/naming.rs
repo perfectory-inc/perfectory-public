@@ -89,7 +89,7 @@ fn the_rename_work_list_names_only_tables_the_contracts_still_declare() -> TestR
     assert!(
         stale.is_empty(),
         "the switch that renamed these deletes their work-list entries in \
-         platform/definitions/platform.definition.json naming.renames: {stale:?}"
+         jobs/platform.definition.json naming.renames: {stale:?}"
     );
     Ok(())
 }
