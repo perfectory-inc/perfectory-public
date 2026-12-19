@@ -141,12 +141,12 @@ class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
 
     def test_the_rule_matches_alarm_to_ok_of_every_alarm_of_the_stack(self):
         alarms = {address for address, _ in aws_stack.blocks() if address.startswith("aws_cloudwatch_metric_alarm.")}
-        self.assertEqual(alarms, set(self.ALARMS), "a new alarm joins local.alarm_arns")
-        named = references(body("local.alarm_arns"))
+        self.assertEqual(alarms, set(self.ALARMS), "a new alarm joins local.alarm_names")
+        named = references(body("local.alarm_names"))
         for address in self.ALARMS:
             self.assertTrue(any(reference.startswith(address) for reference in named), address)
         rule = body("aws_cloudwatch_event_rule.alarm_ok_after_alarm")
-        self.assertIn("local.alarm_arns", references(rule["event_pattern"]))
+        self.assertIn("local.alarm_names", references(rule["event_pattern"]))
         pattern = rule["event_pattern"]
         for word in ('"aws.cloudwatch"', '"CloudWatch Alarm State Change"', "previousState", '["ALARM"]', '["OK"]'):
             self.assertIn(word, pattern)
