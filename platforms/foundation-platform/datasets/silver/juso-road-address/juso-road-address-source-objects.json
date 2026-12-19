@@ -8,7 +8,7 @@
   "handoff_suffix": ".parquet",
   "handoff_suffix_reason": "export 가 이름을 짓고 refresh 가 같은 이름을 만든다. 표의 타입 그대로 Parquet 이다.",
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_juso_road_address 의 실행 값. 건물(TL_SPBD_BULD)마다 도로명(TL_SPRD_MANAGE, 시군구·도로명코드로 잇는다), 지하 여부(BULD_SE_CD 1), 건물 본번·부번, 지번으로 만든 PNU 한 행. 판은 load branch 에 통째로 올리고 compare 가 main 의 현재 행과 키(pnu, 건물관리번호)마다 비교해 바뀐 행과 사라진 키의 삭제 표시만 main 에 append 한다. 일변동분(update.juso.go.kr) 반영은 아직 없다: base 한 달이 판이다(scale-ledger S83).",
+    "$comment": "AWS 레인 silver_refresh_juso_road_address 의 실행 값. 건물(TL_SPBD_BULD)마다 도로명(TL_SPRD_MANAGE, 시군구·도로명코드로 잇는다), 지하 여부(BULD_SE_CD 1), 건물 본번·부번, 지번으로 만든 PNU 한 행. 판은 load branch 에 통째로 올리고 compare 가 main 의 현재 행과 키(pnu, 건물관리번호)마다 비교해 바뀐 행과 사라진 키의 삭제 표시만 main 에 append 한다. 일변동분(update.juso.go.kr) 반영은 아직 없다: base 한 달이 판이다(scale-ledger S84).",
     "lane": "juso-road-address",
     "table": "silver.juso_road_address",
     "source": "jusogokr__electronic_map_base",
