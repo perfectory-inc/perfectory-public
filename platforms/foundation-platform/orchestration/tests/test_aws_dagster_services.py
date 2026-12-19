@@ -103,9 +103,30 @@ class AFailingSensorIsNamed(unittest.TestCase):
         self.assertGreaterEqual(declared["window_minutes"], 15, "longer than a code server's restart in a deploy")
 
 
+class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
+    # RDS grows the disk alone; CPU, credits and latency wait for a class change, so both databases alarm on one list.
+    def test_both_stacks_alarm_on_every_signal_of_the_contract_s_one_list(self):
+        load = aws_stack.contract()["alarms"]["database"]["load"]
+        self.assertEqual(set(load), {"storage-low", "cpu", "cpu-credits-charged", "read-latency", "write-latency"})
+        for name, signal in load.items():
+            self.assertLessEqual(signal["period_seconds"] * signal["periods"], 7 * 86400, name)
+            self.assertIn(signal["operator"], ("GreaterThanThreshold", "LessThanThreshold"), name)
+            self.assertIn(signal["missing"], ("missing", "notBreaching"), name)
+        for directory, contract in ((aws_stack.STACK, "local.contract"),
+                                    (aws_stack.PLATFORM / "infra" / "aws-lakekeeper", "local.platform")):
+            alarm = body("aws_cloudwatch_metric_alarm.database_load", directory)
+            self.assertEqual(alarm["for_each"], "${%s.alarms.database.load}" % contract, directory)
+            self.assertEqual((alarm["metric_name"], alarm["threshold"], alarm["evaluation_periods"]),
+                             ("${each.value.metric}", "${each.value.threshold}", "${each.value.periods}"))
+        # The platform's disk alarm moved into the list under its own name, so the alarm is kept, not made again.
+        self.assertRegex((aws_stack.STACK / "dagster.tf").read_text(encoding="utf-8"),
+                         r'moved \{\s*from = aws_cloudwatch_metric_alarm\.database_storage_low\s*'
+                         r'to\s*= aws_cloudwatch_metric_alarm\.database_load\["storage-low"\]\s*\}')
+
+
 class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
     ALARMS = ("aws_cloudwatch_metric_alarm.dagster_not_running", "aws_cloudwatch_metric_alarm.near_limit",
-              "aws_cloudwatch_metric_alarm.database_storage_low", "aws_cloudwatch_metric_alarm.database",
+              "aws_cloudwatch_metric_alarm.database_load", "aws_cloudwatch_metric_alarm.database",
               "aws_cloudwatch_metric_alarm.nat_saturated", "aws_cloudwatch_metric_alarm.ai_node_silent",
               "aws_cloudwatch_metric_alarm.ai_node_root_disk", "aws_cloudwatch_metric_alarm.sensor_ticks_failing",
               "aws_cloudwatch_metric_alarm.edge_probe_lane", "aws_cloudwatch_metric_alarm.edge_probe_silent")

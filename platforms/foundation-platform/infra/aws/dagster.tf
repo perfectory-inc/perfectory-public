@@ -739,22 +739,28 @@ resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
-# The disk grows by itself (max_allocated_storage): RDS adds storage when less than 10 % is free. This alarm
-# is below that, so it fires only when the disk could not grow: at its ceiling, or within the six hours RDS
-# waits between two growths. A full disk stops Dagster and every collector at once.
-resource "aws_cloudwatch_metric_alarm" "database_storage_low" {
-  alarm_name          = "${local.project}-database-storage-low"
-  alarm_description   = "The platform database has less than 1 GiB free and its disk did not grow."
+# What only a person raises (contract alarms.database.load, the catalog's database alarms on the same list): the disk
+# at its ceiling, CPU, surplus credits and latency. A full disk stops Dagster and every collector at once.
+resource "aws_cloudwatch_metric_alarm" "database_load" {
+  for_each            = local.contract.alarms.database.load
+  alarm_name          = "${local.project}-database-${each.key}"
+  alarm_description   = "The platform database ${each.value.why}: ${each.value.then}."
   namespace           = "AWS/RDS"
-  metric_name         = "FreeStorageSpace"
+  metric_name         = each.value.metric
   dimensions          = { DBInstanceIdentifier = aws_db_instance.platform.identifier }
-  statistic           = "Minimum"
-  period              = 300
-  evaluation_periods  = 1
-  threshold           = 1073741824
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "missing"
+  statistic           = each.value.statistic
+  period              = each.value.period_seconds
+  evaluation_periods  = each.value.periods
+  datapoints_to_alarm = each.value.periods
+  threshold           = each.value.threshold
+  comparison_operator = each.value.operator
+  treat_missing_data  = each.value.missing
   alarm_actions       = [aws_sns_topic.alarms.arn]
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_storage_low
+  to   = aws_cloudwatch_metric_alarm.database_load["storage-low"]
 }
 
 # The run queue's limit is computed from max_connections and the measured connections of the service and of a run
@@ -797,7 +803,7 @@ locals {
   alarm_arns = concat(
     [for alarm in aws_cloudwatch_metric_alarm.dagster_not_running : alarm.arn],
     [for alarm in aws_cloudwatch_metric_alarm.near_limit : alarm.arn],
-    [aws_cloudwatch_metric_alarm.database_storage_low.arn],
+    [for alarm in aws_cloudwatch_metric_alarm.database_load : alarm.arn],
     [for alarm in aws_cloudwatch_metric_alarm.database : alarm.arn],
     [aws_cloudwatch_metric_alarm.nat_saturated.arn],
     [aws_cloudwatch_metric_alarm.sensor_ticks_failing.arn],
