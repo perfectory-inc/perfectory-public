@@ -62,6 +62,14 @@ run "the_owner_is_found_at_the_org_domain" {
     condition     = zitadel_user_grant.access_owner.user_id == "999999999999999999"
     error_message = "the Access grant goes to the owner"
   }
+  assert {
+    condition     = zitadel_user_grant.platform_owner.user_id == "999999999999999999" && contains(zitadel_user_grant.platform_owner.role_keys, "Admin")
+    error_message = "the owner holds the platform's Admin role, the first listing reviewer"
+  }
+  assert {
+    condition     = alltrue([for app in zitadel_application_oidc.console : app.access_token_role_assertion])
+    error_message = "a console's access token carries the platform roles the listing API reads"
+  }
 }
 
 # Nobody under either name: the plan stops at the results, never a silent null.
@@ -75,5 +83,5 @@ run "no_owner_stops_the_plan" {
     target = data.zitadel_human_users.owner_at_domain
     values = { user_ids = [] }
   }
-  expect_failures = [output.results, zitadel_user_grant.access_owner]
+  expect_failures = [output.results, zitadel_user_grant.access_owner, zitadel_user_grant.platform_owner]
 }
