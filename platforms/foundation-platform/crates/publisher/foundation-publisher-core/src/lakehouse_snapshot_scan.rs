@@ -300,14 +300,18 @@ impl ScannedRows {
 /// The rows a scan keeps when only values of one column under one prefix matter.
 ///
 /// The scan then drops every row whose `column` is a value outside the prefix — a row without a
-/// value is left to the keep-filter — and skips each data file whose manifest proves it holds no
-/// row the scan would keep, so the rows returned are the same whether a file was read or skipped.
+/// value is left to the keep-filter, or, with `null_falls_back_to`, decided the same way by that
+/// column — and skips each data file and row group whose statistics prove it holds no row the
+/// scan would keep, so the rows returned are the same whether a file was read or skipped.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KeptPrefix<'a> {
     /// Contract column whose value must start with `prefix`.
     pub column: &'a str,
     /// Leading text a kept value carries.
     pub prefix: &'a str,
+    /// Contract column that decides a row whose `column` is null: kept when its value starts with
+    /// `prefix` or is null too. `None` keeps every such row, in every shard.
+    pub null_falls_back_to: Option<&'a str>,
 }
 
 impl<'a> KeptPrefix<'a> {
@@ -317,14 +321,19 @@ impl<'a> KeptPrefix<'a> {
         Self {
             column: "pnu",
             prefix,
+            null_falls_back_to: None,
         }
     }
 
     fn admits(&self, row: &JsonMap<String, JsonValue>) -> bool {
-        match row.get(self.column) {
-            Some(JsonValue::String(value)) => value.starts_with(self.prefix),
-            _ => true,
-        }
+        let under = |column: &str| match row.get(column) {
+            Some(JsonValue::String(value)) => Some(value.starts_with(self.prefix)),
+            _ => None,
+        };
+        under(self.column).unwrap_or_else(|| {
+            self.null_falls_back_to
+                .is_none_or(|fallback| under(fallback).unwrap_or(true))
+        })
     }
 }
 
@@ -483,15 +492,13 @@ async fn scan_rows(
     read_file: impl Fn(&iceberg_scan::ScannedDataFile) -> bool,
 ) -> anyhow::Result<(ScannedRows, Vec<String>)> {
     if let Some(prefix) = prefix {
-        ensure!(
-            contract
-                .columns
-                .iter()
-                .any(|column| column.name == prefix.column),
-            "{} has no column {} to keep a prefix of",
-            contract.table_name,
-            prefix.column
-        );
+        for name in std::iter::once(prefix.column).chain(prefix.null_falls_back_to) {
+            ensure!(
+                contract.columns.iter().any(|column| column.name == name),
+                "{} has no column {name} to keep a prefix of",
+                contract.table_name,
+            );
+        }
     }
     let (data_files, deleted) = snapshot_files(lakehouse, snapshot).await?;
     let mut scanned = ScannedRows {
@@ -519,9 +526,7 @@ async fn scan_rows(
             .manifest_record_count
             .checked_add(data_file.record_count)
             .context("manifest record count overflow")?;
-        if prefix.is_some_and(|prefix| data_file.excludes_prefix(prefix.column, prefix.prefix))
-            || !read_file(data_file)
-        {
+        if prefix.is_some_and(|prefix| data_file.excludes_kept(&prefix)) || !read_file(data_file) {
             scanned.skipped_data_file_count += 1;
             scanned.skipped_record_count = scanned
                 .skipped_record_count
@@ -561,7 +566,7 @@ async fn scan_rows(
             contract,
             lakehouse,
             data_file,
-            prefix.map(|prefix| (prefix.column, prefix.prefix)),
+            prefix,
             deleted
                 .get(data_file.file_path.as_str())
                 .context("a data file the scan reads has no delete set")?,

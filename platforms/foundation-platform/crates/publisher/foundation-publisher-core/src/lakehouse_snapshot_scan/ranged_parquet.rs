@@ -26,7 +26,7 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use super::{
     iceberg_scan::{self, ScannedDataFile},
-    LakehouseByteReader,
+    KeptPrefix, LakehouseByteReader,
 };
 
 /// Bytes read from the end of a file before its footer is decoded, so that the footer length, the
@@ -62,7 +62,7 @@ pub(super) async fn decode_rows_under(
     contract: &LakehouseTableContract,
     lakehouse: &impl LakehouseByteReader,
     data_file: &ScannedDataFile,
-    prefix: Option<(&str, &str)>,
+    prefix: Option<KeptPrefix<'_>>,
     deleted: &BTreeSet<u64>,
     mut visit: impl FnMut(JsonMap<String, JsonValue>) -> bool,
 ) -> anyhow::Result<RangedDecode> {
