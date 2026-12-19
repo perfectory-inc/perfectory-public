@@ -93,7 +93,9 @@ if [ -z "$SOURCE_SNAPSHOT_ID" ] || [ -z "$VALID_FROM_UTC" ] || [ -z "$HANDOFF_PR
   exit 1
 fi
 
-mapfile -t objects < <(editions source-keys --edition "$EDITION") || { echo "원천 목록을 못 읽었다" >&2; exit 1; }
+keys="$(editions source-keys --edition "$EDITION")" || { echo "원천 목록을 못 읽었다" >&2; exit 1; }
+objects=()
+[ -z "$keys" ] || mapfile -t objects <<<"$keys"
 
 total=${#objects[@]}
 [ "$total" -gt 0 ] || { echo "변환할 객체가 없다" >&2; exit 1; }
