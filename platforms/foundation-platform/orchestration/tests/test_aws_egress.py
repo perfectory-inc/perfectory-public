@@ -136,6 +136,11 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
             [network] = aws_stack.stack(STACK)["resource"]["aws_ecs_service"][name]["network_configuration"]
             self.assertEqual(network["subnets"], "${local.egress_subnets}", name)
         self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["private_subnets"])
+        # Both Single-AZ databases are pinned to that zone too.
+        platform = aws_stack.stack(STACK)["resource"]["aws_db_instance"]["platform"]
+        self.assertEqual(platform["availability_zone"], "${local.database.multi_az ? null : local.contract.network.egress.nat.zone}")
+        catalog = aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["resource"]["aws_db_instance"]["catalog"]
+        self.assertEqual(catalog["availability_zone"], "${local.own.multi_az ? null : local.platform.network.egress.nat.zone}")
         self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["subnets"], "${sort(data.aws_subnets.private.ids)}")
 
     def test_lakekeeper_s_services_sit_in_their_single_az_database_s_zone(self) -> None:

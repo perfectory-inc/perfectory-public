@@ -154,6 +154,7 @@ resource "aws_db_instance" "platform" {
   # new class restarts the database for minutes, so its PR is merged when no run is in progress (root ADR-0630 §8).
   apply_immediately          = true
   multi_az                   = local.database.multi_az
+  availability_zone          = local.database.multi_az ? null : local.contract.network.egress.nat.zone # Single-AZ: the NAT's zone (contract network.egress.runs_zone_reason)
   backup_retention_period    = local.contract.backup.daily.retention_days
   copy_tags_to_snapshot      = true
   auto_minor_version_upgrade = true
