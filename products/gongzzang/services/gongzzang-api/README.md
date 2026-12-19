@@ -17,7 +17,7 @@ last_reviewed: 2026-11-05
   `notifications`, `auth_event`. 모듈 목록 정본은 `main.rs`의 `mod routes`.
 - `http/` — 문제 상세 형식, 요청 식별자, 변경 문맥 등 HTTP 공통
 - 인프라 모듈 — `startup`, `observability`, `photo_upload`,
-  `foundation_parcel_lookup`, `backend_authorization`, `backend_rate_limit`,
+  `backend_authorization`, `backend_rate_limit`,
   `traffic_auth_policy`
 - `bin/` — `generate-traffic-auth-policy`(정책 산출물 5종 재생성; CI가 어긋남 검사),
   `export-gongzzang-openapi`(`openapi.json` 생성),

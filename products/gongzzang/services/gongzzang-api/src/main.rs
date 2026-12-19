@@ -13,7 +13,6 @@ mod http {
     pub mod request_id;
 }
 
-mod foundation_parcel_lookup;
 mod observability;
 mod photo_upload;
 

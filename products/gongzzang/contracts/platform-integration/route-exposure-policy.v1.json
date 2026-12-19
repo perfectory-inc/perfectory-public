@@ -8,17 +8,6 @@
   "status": "active",
   "surfaces": [
     {
-      "id": "gongzzang.foundation_platform.catalog_http_client",
-      "exposure": "service_to_service_outbound",
-      "path": "services/gongzzang-api/src/foundation_parcel_lookup.rs",
-      "required_controls": [
-        "zitadel_workload_bearer_token_file",
-        "timeout",
-        "circuit_breaker",
-        "no_direct_database"
-      ]
-    },
-    {
       "id": "gongzzang.public_map.foundation_runtime_manifest_v2",
       "status": "planned",
       "exposure": "public_anonymous_cross_origin",

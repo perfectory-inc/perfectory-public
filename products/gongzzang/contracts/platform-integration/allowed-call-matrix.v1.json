@@ -20,8 +20,7 @@
       "protocol": "https",
       "methods": ["GET"],
       "allowed_surfaces": [
-        "/catalog/v1/vector-tiles/runtime-manifest",
-        "/catalog/v1/parcels/by-pnu/:pnu"
+        "/catalog/v1/vector-tiles/runtime-manifest"
       ],
       "traffic_policy_id": "gongzzang_api_to_foundation_catalog",
       "service_auth_policy_id": "gongzzang_api_to_foundation_api",

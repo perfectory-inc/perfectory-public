@@ -1,17 +1,15 @@
 use std::sync::Arc;
 
 use axum_client_ip::ClientIpSource;
-use parcel_lookup::{NoOpParcelInfoLookup, ParcelInfoLookup};
 use product_identity_infrastructure::jwks_cache::JwksCache;
 use product_identity_infrastructure::verifier::{JwtVerifier, Verifier};
 use sqlx::postgres::PgPoolOptions;
 
-use crate::foundation_parcel_lookup;
 use crate::http::client_address::{parse_client_ip_source, CLIENT_IP_SOURCE_ENV};
 use crate::photo_upload;
 use crate::routes;
 use crate::settings::Settings;
-use foundation_platform_client::{FoundationServiceAuth, MemberApiClient};
+use foundation_platform_client::{FoundationServiceAuth, ListingApiClient, MemberApiClient};
 use product_identity_infrastructure::middleware::{DevMembers, MemberDirectory};
 
 #[derive(Debug, thiserror::Error)]
@@ -92,45 +90,6 @@ pub fn is_production_env() -> bool {
     let settings = Settings::from_env();
     settings.app_env.as_deref() == Some("production")
         || settings.node_env.as_deref() == Some("production")
-}
-
-pub fn build_parcel_lookup(is_production: bool) -> Result<Arc<dyn ParcelInfoLookup>, StartupError> {
-    build_parcel_lookup_from_edge_base_url(
-        is_production,
-        optional_setting(Settings::from_env().foundation_platform_catalog_edge_base_url),
-    )
-}
-
-fn build_parcel_lookup_from_edge_base_url(
-    is_production: bool,
-    base_url: Option<String>,
-) -> Result<Arc<dyn ParcelInfoLookup>, StartupError> {
-    // Parcel detail is read from the public R2 edge, not the catalog/v1 API.
-    // The edge is a public CDN, so there is no workload token to configure.
-    if let Some(base_url) = base_url {
-        tracing::info!("parcel_lookup: R2 edge live");
-        return foundation_parcel_lookup::build_foundation_platform_parcel_info_lookup(&base_url)
-            .map_err(|error| {
-                production_config_error(format!(
-                    "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL invalid for parcel_lookup: {error}"
-                ))
-            });
-    }
-    build_noop_parcel_lookup(is_production)
-}
-
-fn build_noop_parcel_lookup(
-    is_production: bool,
-) -> Result<Arc<dyn ParcelInfoLookup>, StartupError> {
-    if is_production {
-        return Err(production_config_error(
-            "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL must be set for parcel_lookup because parcel detail is served from the R2 edge",
-        ));
-    }
-    tracing::warn!(
-        "parcel_lookup: FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL missing - NoOp empty result (dev only)"
-    );
-    Ok(Arc::new(NoOpParcelInfoLookup::new()))
 }
 
 fn build_foundation_service_auth(
@@ -335,14 +294,14 @@ pub fn build_members(
     dev_mode: bool,
 ) -> Result<(routes::members::Members, Arc<dyn MemberDirectory>), StartupError> {
     let settings = Settings::from_env();
-    let members = match optional_setting(settings.foundation_platform_member_api_base_url) {
+    let members = match optional_setting(settings.foundation_platform_api_base_url) {
         Some(base_url) => {
             let auth = build_foundation_service_auth(optional_setting(
                 settings.foundation_platform_workload_identity_token_file,
             ))?;
             let client = MemberApiClient::new(&base_url, auth).map_err(|error| {
                 production_config_error(format!(
-                    "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL invalid: {error}"
+                    "FOUNDATION_PLATFORM_API_BASE_URL invalid: {error}"
                 ))
             })?;
             Some(Arc::new(client))
@@ -354,11 +313,30 @@ pub fn build_members(
     } else {
         members.clone().ok_or_else(|| {
             production_config_error(
-                "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL must be set because a sign-in is a member of the platform member service",
+                "FOUNDATION_PLATFORM_API_BASE_URL must be set because a sign-in is a member of the platform member service",
             )
         })?
     };
     Ok((members, directory))
+}
+
+/// The listing API client, where a member's listing writes go; none in a dev server without the platform API.
+///
+/// # Errors
+///
+/// Returns a startup error when the platform API endpoint fails validation.
+pub fn build_listing_api() -> Result<Option<Arc<ListingApiClient>>, StartupError> {
+    optional_setting(Settings::from_env().foundation_platform_api_base_url)
+        .map(|base_url| {
+            ListingApiClient::new(&base_url)
+                .map(Arc::new)
+                .map_err(|error| {
+                    production_config_error(format!(
+                        "FOUNDATION_PLATFORM_API_BASE_URL invalid: {error}"
+                    ))
+                })
+        })
+        .transpose()
 }
 
 #[cfg(test)]

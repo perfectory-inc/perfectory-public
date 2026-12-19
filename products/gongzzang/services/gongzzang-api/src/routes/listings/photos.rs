@@ -21,7 +21,7 @@ use crate::photo_upload::{
 };
 use crate::routes::members::require_brokerage;
 
-use super::mutation::load_listing_for_actor;
+use super::owned::load_listing_for_actor;
 use super::state::ListingsState;
 
 #[path = "photo_events.rs"]
