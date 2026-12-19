@@ -60,7 +60,7 @@ class TheFirstRestoreDrill(unittest.TestCase):
         [backup] = [call for call in calls if call.startswith("backup start-backup-job")]
         self.assertIn(f"--backup-vault-name {CONTRACT['backup']['vault']}", backup)
         self.assertIn("role/perfectory-platform-backup", backup)
-        self.assertIn(f"DeleteAfterDays={CONTRACT['database']['backup_retention_days']}", backup)
+        self.assertIn(f"DeleteAfterDays={CONTRACT['backup']['daily']['retention_days']}", backup)
         [restore] = [call for call in calls if call.startswith("backup start-restore-job")]
         metadata = json.loads(restore.split("--metadata ", 1)[1].split(" --query", 1)[0])
         # AWS Backup refuses what the metadata call echoes back (DBSnapshotIdentifier, Port "0", InformationalOnly:*).
@@ -93,6 +93,16 @@ class TheFirstRestoreDrill(unittest.TestCase):
             result = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 1)
             self.assertNotIn("backup", (work / "calls").read_text(encoding="utf-8"))
+
+
+class BothDatabasesKeepTheirDailyBackupsAlike(unittest.TestCase):
+    def test_both_databases_keep_their_daily_backups_by_the_one_contract_value(self) -> None:
+        # Owner 2026-12-19: one daily rule; the catalog kept 7 days against the platform's 35 before.
+        platform = aws_stack.stack()["resource"]["aws_db_instance"]["platform"]
+        catalog = aws_stack.stack(aws_stack.STACK.parent / "aws-lakekeeper")["resource"]["aws_db_instance"]["catalog"]
+        self.assertEqual(platform["backup_retention_period"], "${local.contract.backup.daily.retention_days}")
+        self.assertEqual(catalog["backup_retention_period"], "${local.platform.backup.daily.retention_days}")
+        self.assertEqual(CONTRACT["backup"]["daily"]["retention_days"], 35)
 
 
 if __name__ == "__main__":

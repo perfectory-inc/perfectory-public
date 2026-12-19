@@ -3,7 +3,7 @@
 # retire once one restore on AWS has passed, and the monthly restore testing (backup.tf) first runs on 2027-01-02,
 # after the first monthly snapshot of 2027-01-01. AWS Backup has no call that starts a restore testing plan now, so this
 # takes the documented on-demand path with the same pieces: an on-demand backup of the instance into the plan's vault
-# with the plan's role, kept as the daily backups are (database.backup_retention_days), then a restore of that recovery
+# with the plan's role, kept as the daily backups are (backup.daily.retention_days), then a restore of that recovery
 # point with the restore testing selection's overrides (the instance's class, subnet group and security groups), and
 # the restored instance deleted once it is available. Every failed job also tells the alarm topic (backup.tf).
 #
@@ -16,7 +16,7 @@ contract="$(dirname "${BASH_SOURCE[0]}")/../../config/aws-platform.contract.json
 spec_text="$(python3 -I -c 'import json, sys
 c = json.load(open(sys.argv[1], encoding="utf-8"))
 print(c["region"]); print(c["database"]["identifier"]); print(c["database"]["instance_class"])
-print(c["backup"]["vault"]); print(c["database"]["backup_retention_days"]); print(c["account"]["id"])' "$contract")"
+print(c["backup"]["vault"]); print(c["backup"]["daily"]["retention_days"]); print(c["account"]["id"])' "$contract")"
 # A python3 on Windows (an operator's Git Bash) ends its lines with CR.
 mapfile -t spec <<<"${spec_text//$'\r'/}"
 region="${spec[0]}" instance="${spec[1]}" class="${spec[2]}" vault="${spec[3]}" keep_days="${spec[4]}" account="${spec[5]}"

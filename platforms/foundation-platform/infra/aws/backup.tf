@@ -1,7 +1,7 @@
 # Backups and the monthly restore drill (owner 2026-12-04, W127 plan §10 Q5; W130; contract backup.reason).
 #
-# Daily: the platform database's automated backups at database.backup_retention_days (dagster.tf), with
-# point-in-time recovery over the same days. Monthly: this AWS Backup plan, a snapshot into this Region's vault kept
+# Daily: the platform database's automated backups at backup.daily.retention_days (dagster.tf; the catalog's database
+# keeps its own as long, infra/aws-lakekeeper database.tf), with point-in-time recovery over the same days. Monthly: this AWS Backup plan, a snapshot into this Region's vault kept
 # backup.monthly.delete_after_days; no copy in another Region (owner 2026-12-19). The drill:
 # AWS Backup restore testing restores the latest monthly snapshot as a new instance in the database's own subnet
 # group and security group, and deletes it when the restore completes. A job that fails tells the alarm topic.

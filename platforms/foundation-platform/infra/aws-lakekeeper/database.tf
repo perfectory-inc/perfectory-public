@@ -94,7 +94,7 @@ resource "aws_db_instance" "catalog" {
   publicly_accessible         = false
   multi_az                    = local.own.multi_az
   # Automated backups are what point-in-time restore replays (to any second of the retention window).
-  backup_retention_period    = local.own.backup_retention_days
+  backup_retention_period    = local.platform.backup.daily.retention_days
   copy_tags_to_snapshot      = true
   auto_minor_version_upgrade = true
   deletion_protection        = true

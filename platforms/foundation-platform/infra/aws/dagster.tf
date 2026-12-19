@@ -154,7 +154,7 @@ resource "aws_db_instance" "platform" {
   # new class restarts the database for minutes, so its PR is merged when no run is in progress (root ADR-0630 §8).
   apply_immediately          = true
   multi_az                   = local.database.multi_az
-  backup_retention_period    = local.database.backup_retention_days
+  backup_retention_period    = local.contract.backup.daily.retention_days
   copy_tags_to_snapshot      = true
   auto_minor_version_upgrade = true
   # What the database itself shows (contract database.observability_reason): the operating system every

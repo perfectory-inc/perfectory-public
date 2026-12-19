@@ -53,10 +53,9 @@
       "max_allocated_storage_gb": 100,
       "master_username": "lakekeeper_admin",
       "max_connections": 150,
-      "multi_az": false,
-      "backup_retention_days": 7
+      "multi_az": false
     },
-    "reason": "Its own instance (root ADR-0624 decision 4 and §8), never the platform's shared micro: db.t4g.small (2 GiB; the shared micro fell to 84 MB freeable in dev's tests). multi_az false now, with automated backups kept 7 days and point-in-time restore to any second of them (owner 2026-11-27); true at launch (at_launch), which RDS does in place with no data move. max_connections 150 is set (not the memory formula's default), so the alarm's share is a number and the two logins' limits fit under it with the master's: the catalog's 40 is launch's 32 during a rolling deploy plus a migrate task's 8; authz's 70 is launch's 64 during a rolling deploy plus its migrate (kept at launch's size while one task each runs). Cost (AWS Price List, ap-northeast-2, 2026-11-27): 0.051 USD/h and gp3 0.131 USD/GB-month Single-AZ, 37.23 + 2.62 = 39.85 USD/month; Multi-AZ 0.102 and 0.262, 79.70 USD/month. Backups up to the database's size cost nothing."
+    "reason": "Its own instance (root ADR-0624 decision 4 and §8), never the platform's shared micro: db.t4g.small (2 GiB; the shared micro fell to 84 MB freeable in dev's tests). multi_az false now, with automated backups kept as the platform database's (aws-platform contract backup.daily, owner 2026-12-19: one backup rule for both databases) and point-in-time restore to any second of them; true at launch (at_launch), which RDS does in place with no data move. max_connections 150 is set (not the memory formula's default), so the alarm's share is a number and the two logins' limits fit under it with the master's: the catalog's 40 is launch's 32 during a rolling deploy plus a migrate task's 8; authz's 70 is launch's 64 during a rolling deploy plus its migrate (kept at launch's size while one task each runs). Cost (AWS Price List, ap-northeast-2, 2026-11-27): 0.051 USD/h and gp3 0.131 USD/GB-month Single-AZ, 37.23 + 2.62 = 39.85 USD/month; Multi-AZ 0.102 and 0.262, 79.70 USD/month. Backups up to the database's size cost nothing."
   },
   "identity": {
     "domain_prefix": "perfectory-lakekeeper-prod",
