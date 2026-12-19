@@ -274,7 +274,8 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         release = {"dagster_image": "i@sha256:" + "a" * 64, "dagster_service_image": "i@sha256:" + "b" * 64,
                    "maintenance_image": "i@sha256:" + "d" * 64, "runtime_image": "i@sha256:" + "c" * 64,
                    "raon_image": "i@sha256:" + "e" * 64, "console_image": "i@sha256:" + "f" * 64,
-                   "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64, "matching_image": None}
+                   "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64, "matching_image": None,
+                   "gongzzang_api_image": None, "gongzzang_web_image": "i@sha256:" + "1" * 64}
         out = io.StringIO()
         with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module, "images", return_value=release), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40), \
@@ -302,12 +303,13 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                                                                        "maintenance_image": "m", "runtime_image": "c",
                                                                        "raon_image": "x", "console_image": "y",
                                                                        "identity_image": "z", "tiles_image": "t",
-                                                                       "matching_image": "n"}), \
+                                                                       "matching_image": "n", "gongzzang_api_image": "g",
+                                                                       "gongzzang_web_image": "w"}), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
         self.assertEqual(sorted(values), ["ai_node_commit", "console_image", "dagster_image", "dagster_service_image",
-                                          "identity_image", "maintenance_image", "matching_image", "raon_image", "runtime_image",
-                                          "tiles_image"])
+                                          "gongzzang_api_image", "gongzzang_web_image", "identity_image", "maintenance_image",
+                                          "matching_image", "raon_image", "runtime_image", "tiles_image"])
         self.assertEqual(values["ai_node_commit"], "2" * 40)
 
     def test_the_ai_node_runs_the_newest_commit_that_changed_its_files(self) -> None:

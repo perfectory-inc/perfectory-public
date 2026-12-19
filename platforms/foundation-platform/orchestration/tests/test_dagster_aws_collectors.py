@@ -28,6 +28,7 @@ import importlib
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -1464,7 +1465,8 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         costs["lakehouse maintenance"] = queue["maintenance_connections"]
         database = platform["database"]
         budget = (database["max_connections"] * platform["alarms"]["database"]["connections_percent"] // 100
-                  - database["reserved_connections"] - queue["service_connections"])
+                  - database["reserved_connections"] - queue["service_connections"]
+                  - sum(database["gongzzang_app"]["connections"].values()))
         return costs, budget
 
     def test_the_queue_limit_is_the_most_runs_whose_worst_case_fits_under_the_alarm(self):
@@ -1475,7 +1477,15 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits under the alarm")
         self.assertGreater(sum(worst[:limit + 1]), budget, "one run more would not: the limit is the most that fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (20, 108, 107))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (17, 98, 95))
+
+    def test_gongzzang_s_share_is_its_pools_as_the_code_sizes_them(self):
+        # Owner decision 8 (2026-12-19): a pool grown in code without its share here would pass the alarm unseen.
+        shares = load()[1].contract()["database"]["gongzzang_app"]["connections"]
+        api, web = ((PLATFORM.parents[1] / "products/gongzzang" / path).read_text(encoding="utf-8")
+                    for path in ("services/gongzzang-api/src/startup.rs", "apps/web/lib/session/db.ts"))
+        self.assertEqual(re.findall(r"\.max_connections\((\d+)\)", api), [str(shares["api"])])
+        self.assertEqual(re.findall(r"DB_POOL_MAX = (\d+);", web), [str(shares["web"])])
 
     def test_runs_past_the_limit_wait_in_the_queue(self):
         _, collect_lane = load()

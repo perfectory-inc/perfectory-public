@@ -5,5 +5,7 @@
 !products/gongzzang/Cargo.lock
 !products/gongzzang/crates/
 !products/gongzzang/services/
+# gongzzang-migrate compiles the migrations in (sqlx::migrate!).
+!products/gongzzang/migrations/
 !platforms/foundation-platform/config/land-categories.contract.json
 **/target

@@ -146,8 +146,9 @@ class IdentityOnAws(unittest.TestCase):
                   and "local.tunnel_edge_port" in json.dumps(value)]
         # W130c: the staff task's, too, once it joins the console tunnel at the cutover (test_aws_staff_plane).
         # The data API task's and the listing API task's, each of which runs its own tunnel (data-api.tf, root
-        # ADR-0657 §3; listing-api.tf, root ADR-0658 §9).
-        self.assertEqual(tunnel, ["aws_vpc_security_group_egress_rule.data_api_tunnel", "aws_vpc_security_group_egress_rule.identity_tunnel",
+        # ADR-0657 §3; listing-api.tf, root ADR-0658 §9). Gongzzang's task, likewise (gongzzang.tf, owner decision 8).
+        self.assertEqual(tunnel, ["aws_vpc_security_group_egress_rule.data_api_tunnel", "aws_vpc_security_group_egress_rule.gongzzang_tunnel",
+                                  "aws_vpc_security_group_egress_rule.identity_tunnel",
                                   "aws_vpc_security_group_egress_rule.listing_api_tunnel", "aws_vpc_security_group_egress_rule.member_api_tunnel",
                                   "aws_vpc_security_group_egress_rule.staff_tunnel"])
 
