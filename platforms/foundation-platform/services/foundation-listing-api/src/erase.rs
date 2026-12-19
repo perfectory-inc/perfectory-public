@@ -25,7 +25,7 @@ use crate::{
 pub struct EraseSettings {
     /// The `foundation` database as the listing eraser role (`foundation_listing_eraser`), its password from
     /// `PGPASSWORD` when the URL has none.
-    #[arg(long = "database-url", env = "FOUNDATION_PLATFORM_LISTING_ERASE_DATABASE_URL", value_parser = non_blank)]
+    #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::LISTING_ERASE_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
     /// The members who left.
     #[arg(required = true)]

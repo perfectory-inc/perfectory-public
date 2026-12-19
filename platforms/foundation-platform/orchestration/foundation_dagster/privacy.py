@@ -8,10 +8,13 @@ follows the restore (the restore's runbook runs it before traffic comes back):
 1. the member API's `erase <member_id…>` as the erasure role foundation_member_erase: takes every id as left (it
    appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
    line a member (`skipped: unknown` for an id the store never had);
-2. Zitadel's DeleteUser for each erased member's subject the first time, or again when the member store lost rows
+2. the listing API's `erase-owner <member_id…>` as foundation_listing_eraser for every erased member: closes each
+   listing whose newest version is still open (a copy of it, status closed), so a restore's reopened listing closes
+   again;
+3. Zitadel's DeleteUser for each erased member's subject the first time, or again when the member store lost rows
    again (Zitadel's database is on the same instance, so a restore brings both back), through the state machine that
    starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf);
-3. a result per member under the ledger's results prefix when anything was deleted or none was written yet.
+4. a result per member under the ledger's results prefix when anything was deleted or none was written yet.
 
 A request with no result older than the deadline (request_deadline_days) fails the run, which tells Slack, and so
 does an id the member store does not know: the ledger, not the database, says who left.
@@ -32,6 +35,7 @@ from foundation_dagster import collect_lane
 KIND = "privacy"
 RETENTION = collect_lane.PLATFORM_ROOT / "config" / "privacy-retention.contract.json"
 MEMBER_API = "/opt/foundation-platform/release/foundation-member-api"
+LISTING_API = "/opt/foundation-platform/release/foundation-listing-api"
 
 
 def retention():
@@ -80,10 +84,22 @@ def erase_members(members, url, run=subprocess.run):
     return found
 
 
-def database_url(client, platform):
-    """The foundation database as the erasure role, over TLS."""
+def erase_owners(members, url, run=subprocess.run):
+    """The listing API's `erase-owner` as the listing eraser role: its one line of counts."""
+    env = {**os.environ, collect_lane.env_name("LISTING_ERASE_DATABASE_URL"): url}
+    done = run([LISTING_API, "erase-owner", *members], env=env, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(f"erase-owner exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
+    [counts] = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    if counts["owners"] != len(set(members)):
+        raise RuntimeError("erase-owner did not take every member it was given")
+    return counts
+
+
+def database_url(client, platform, role="member_erase"):
+    """The foundation database as one of the erasure roles (`<role>_secret` in the contract), over TLS."""
     secret = json.loads(client.get_secret_value(
-        SecretId=platform["database"]["foundation"]["member_erase_secret"])["SecretString"])
+        SecretId=platform["database"]["foundation"][f"{role}_secret"])["SecretString"])
     return "postgres://{}:{}@{}:{}/{}?sslmode=require&application_name=privacy-erasure".format(
         urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
         secret["host"], secret["port"], secret["dbname"])
@@ -202,7 +218,7 @@ def definitions(platform=None, terms=None):
 
     @asset(key=key, group_name=KIND, kinds={"postgres", "s3"},
            automation_condition=AutomationCondition.on_cron(platform["privacy"]["erase"]["cron"], cron_timezone="UTC"),
-           description="Every leaving in the erasure ledger, erased again from the member store and Zitadel "
+           description="Every leaving in the erasure ledger, erased again from the member store, its listings and Zitadel "
                        "(config/privacy-retention.contract.json).")
     def privacy_erasure(context):
         import boto3
@@ -213,6 +229,8 @@ def definitions(platform=None, terms=None):
         requests, results = ledger(s3, bucket, entries)
         lines = erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform)) if requests else {}
         erased = {member for member, line in lines.items() if "skipped" not in line}
+        closed = (erase_owners(sorted(erased), database_url(session.client("secretsmanager"), platform, "listing_eraser"))
+                  if erased else {"listings_closed": 0})
         subjects = sorted(line["zitadel_sub"] for line in lines.values() if changed(line, results))
         if subjects:
             delete_users(session.client("stepfunctions"), platform, subjects)
@@ -223,7 +241,8 @@ def definitions(platform=None, terms=None):
             raise RuntimeError(f"{unknown} leaving(s) of a member the store does not know, {len(late)} past the "
                                f"{terms['request_deadline_days']}-day deadline unerased")
         return MaterializeResult(metadata={"requests": len(requests), "erased": len(erased),
-                                           "skipped": len(lines) - len(erased), "results_written": len(written)})
+                                           "skipped": len(lines) - len(erased), "results_written": len(written),
+                                           "listings_closed": closed["listings_closed"]})
 
     sensor = AutomationConditionSensorDefinition(
         "privacy_erasure_automation", target=[key], run_tags=run_tags(platform),
