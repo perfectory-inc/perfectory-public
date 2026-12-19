@@ -38,7 +38,9 @@ artifact, where a worker reads them with gh.
   time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's two digits, or one 시군구's five: a smaller check
   that fits a small cost) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing, the only
   run of a bake launched here, and the industrial-complex profile export to hold that area's served documents to Gold,
-  writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). Every run
+  writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). A verifying lane checks.launch.lanes
+  does not name is launched as a whole run for the January launch check (contract checks.acceptance: its 시도 alone, at
+  its cost) once the acceptance names the owner's approval. Every run
   carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
   lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
   lane (owner 2026-12-17), no other write.
@@ -61,7 +63,9 @@ artifact, where a worker reads them with gh.
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
   estimated from its longest recent successful run (the owner's January list, 2026-12-17), and the preview of approving
   them all (coordinator 2026-12-19): the loads downstream of them, each lane's runs in Dagster's order, the totals and
-  the deployment's sensors and schedules; january_preview.py renders it beside the code that will run. No arguments.
+  the deployment's sensors and schedules, then the launch check that follows the plan (contract checks.acceptance:
+  each verifying lane once for one 시도, priced from its runs that verified it, else at its cost); january_preview.py
+  renders it beside the code that will run. No arguments.
 - logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
@@ -563,6 +567,34 @@ def code_changed_lanes(args, context):
     yield {"instigators": [{"kind": kind, "name": name, "status": status, "default": default, "runs": runs}
                            for kind, name, _, _, status, default, runs in
                            sorted(instigator_states(context, url), key=lambda state: state[:2])]}
+    yield {"acceptance": acceptance_plan(context, url)}
+
+
+def acceptance_plan(context, url):
+    """The January launch check (contract checks.acceptance, coordinator 2026-12-19), after every lane of the plan has
+    ended: each lane whose command verifies, run once for the acceptance's 시도, priced from its longest successful run
+    that verified that 시도, else at the cost each such run is held to, its hours then the time that cost allows
+    (`measured` false). The lanes are different jobs, so they run side by side: the hours are the longest one's."""
+    acceptance = context.contract["checks"]["acceptance"]
+    price, classes = context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"]
+    rows = []
+    for lane_id, lane in sorted(context.contract["collect"]["lanes"].items()):
+        if lane.get("command") not in collect_lane.VERIFYING_COMMANDS:
+            continue
+        runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id},
+                                          {"key": collect_lane.VERIFY_SIDO_TAG, "value": acceptance["sido"]}],
+                                 "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
+        spans = [(run["endTime"] - run["startTime"]) / 3600 for run in runs
+                 if run.get("endTime") and run.get("startTime") is not None]
+        if spans:
+            hours, usd = round(max(spans), 2), run_usd(classes[lane["size"]], max(spans), price)
+        else:
+            hours = round(collect_lane.run_seconds(context.contract, lane_id, acceptance["max_cost_usd"]) / 3600, 2)
+            usd = acceptance["max_cost_usd"]
+        rows.append({"lane": lane_id, "command": lane["command"], "size": lane["size"], "hours": hours, "usd": usd,
+                     "measured": bool(spans)})
+    return {"sido": acceptance["sido"], "approved": bool(acceptance.get("approved")), "lanes": rows,
+            "usd": round(sum(row["usd"] for row in rows), 2), "hours": max((row["hours"] for row in rows), default=0.0)}
 
 
 # The code location and repository that hold each job (launchRun's selector names them), and each job's run tags: a
@@ -617,12 +649,25 @@ def whole_run_seconds(lane, entry, platform):
     return collect_lane.run_seconds(platform, lane, entry["max_cost_usd"])
 
 
+def acceptance_entry(lane, args, context):
+    """The launch entry of the January launch check (contract checks.acceptance) for a lane checks.launch.lanes does not
+    name: a whole run of a lane whose command verifies, for the acceptance's 시도 alone and at its cost, once the
+    acceptance names the owner's approval; else None."""
+    acceptance = context.contract["checks"]["acceptance"]
+    lanes = context.contract["collect"]["lanes"]
+    if (lane in lanes and lanes[lane].get("command") in collect_lane.VERIFYING_COMMANDS and acceptance.get("approved")
+            and args.get("verify_sido") == acceptance["sido"]):
+        return {"scope": "whole", "max_cost_usd": acceptance["max_cost_usd"]}
+    return None
+
+
 def launch_run(args, context):
     lanes = context.contract["checks"]["launch"]["lanes"]
     lane = args.get("lane")
-    if lane not in lanes:
-        raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes)")
-    entry = lanes[lane]
+    entry = (lanes.get(lane) or acceptance_entry(lane, args, context)) if isinstance(lane, str) else None
+    if entry is None:
+        raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes), or a verifying lane for the "
+                      "approved launch check's 시도 (checks.acceptance)")
     if entry["scope"] != "whole" and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
         raise Refused("sido is one 시도's two digits: this lane's whole-country run is not launched here (owner 2026-12-17)")
     if entry["scope"] == "whole" and "sido" in args:

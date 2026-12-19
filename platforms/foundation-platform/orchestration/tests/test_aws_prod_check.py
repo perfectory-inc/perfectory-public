@@ -612,6 +612,32 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": area},
                                          platform=platform)[0], prod_check.REFUSED, area)
 
+    def test_the_launch_check_launches_a_verifying_lane_for_its_one_sido_once_approved(self):
+        # Coordinator 2026-12-19: after January's builds and bakes every verifying lane runs once for one 시도
+        # (checks.acceptance), the lanes checks.launch.lanes does not name only once the owner approved it.
+        platform = json.loads(json.dumps(CONTRACT))
+        verifying = next(entry for entry in platform["collect"]["lanes"].values()
+                         if entry.get("command") == prod_check.collect_lane.BAKE_COMMAND)
+        platform["collect"]["lanes"]["other"] = verifying
+        sido = platform["checks"]["acceptance"]["sido"]
+        args = {"lane": "other", "reason": "launch check", "verify_sido": sido}
+        code, _, sent = self.launch(args, platform=platform)
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        platform["checks"]["acceptance"]["approved"] = "owner 2027-01-02"
+        code, _, sent = self.launch(args, platform=platform)
+        self.assertEqual(code, 0)
+        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+        self.assertEqual(tags[prod_check.collect_lane.VERIFY_SIDO_TAG], sido)
+        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(
+            platform, "other", platform["checks"]["acceptance"]["max_cost_usd"])))
+        # Another 시도, a lane that verifies nothing, or no lane at all is no launch check.
+        for refused in ({**args, "verify_sido": "11"}, {**args, "lane": "legal_dong_code_current_x"},
+                        {**args, "lane": ["other"]}):
+            self.assertEqual(self.launch(refused, platform=platform)[0], prod_check.REFUSED, refused)
+        platform["collect"]["lanes"]["other"] = {**verifying, "command": "run-gold-versions"}
+        self.assertEqual(self.launch(args, platform=platform)[0], prod_check.REFUSED)
+
     def test_launch_run_runs_one_partition_of_a_partitioned_lane(self):
         platform = json.loads(json.dumps(CONTRACT))
         platform["checks"]["launch"]["lanes"]["lineage_stewardship"] = {"scope": "partition"}
@@ -827,7 +853,19 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(sorted(lines[2]["instigators"], key=lambda row: row["runs"]), [
             {"kind": "sensor", "name": "alerts", "status": "RUNNING", "default": "RUNNING", "runs": False},
             {"kind": "sensor", "name": f"{lane}_sensor", "status": "STOPPED", "default": "STOPPED", "runs": True}])
+        # Then the launch check: every verifying lane once for the acceptance's 시도, priced from its runs that verified it.
+        verifying = sorted(name for name, entry in lanes.items()
+                           if entry.get("command") in prod_check.collect_lane.VERIFYING_COMMANDS)
+        acceptance = lines[3]["acceptance"]
+        self.assertEqual([row["lane"] for row in acceptance["lanes"]], verifying)
+        self.assertTrue(all(row["measured"] and row["hours"] == 2.0 for row in acceptance["lanes"]))
+        self.assertEqual((acceptance["sido"], acceptance["approved"], acceptance["hours"]),
+                         (CHECKS["acceptance"]["sido"], False, 2.0))
+        self.assertEqual(acceptance["usd"], round(sum(row["usd"] for row in acceptance["lanes"]), 2))
         runs_sent = [payload for payload in sent if payload["query"] == prod_check.RUNS_QUERY]
+        self.assertIn({"tags": [{"key": "perfectory-platform/lane", "value": verifying[0]},
+                                {"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": CHECKS["acceptance"]["sido"]}],
+                       "statuses": ["SUCCESS"]}, [payload["variables"]["filter"] for payload in runs_sent])
         self.assertEqual(runs_sent[0]["variables"]["filter"],
                          {"tags": [{"key": "perfectory-platform/lane", "value": lane}], "statuses": ["SUCCESS"]})
         self.assertTrue(prod_check.STALE_QUERY.startswith("query "))

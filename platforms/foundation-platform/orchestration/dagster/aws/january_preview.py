@@ -15,6 +15,10 @@ cut into 시도, taking turns in its pool), after every lane of the plan it read
 collector's code change starts nothing (its beat runs it with the new code the next day). A lane with no recent
 successful run is priced from the lanes like it (prod_check.estimate) and marked 추정. The queue's limit on runs at
 once is not modelled: the hours are the least the plan takes.
+
+After the plan comes the launch check (contract checks.acceptance, prod_check.acceptance_plan): each lane whose command
+verifies, run once for one 시도 when every build and bake has ended, side by side, each priced from its runs that
+verified that 시도 or else at the cost it is held to (marked 상한).
 """
 
 from __future__ import annotations
@@ -133,6 +137,18 @@ def render(priced, head):
               f"| 지금 RUNNING(실행을 거는 것) | {len(running)} | {', '.join(running) or '-'} |",
               f"| 새 코드에만 있고 기본이 RUNNING(배포하면 저절로 돎) | {len(starting)} | {', '.join(starting) or '-'} |",
               f"| 배포본에만 있음(이름이 바뀌면 상태를 잃음) | {len(lost)} | {', '.join(lost) or '-'} |"]
+    acceptance = next((row["acceptance"] for row in priced if "acceptance" in row), None)
+    if acceptance:
+        lines += ["", f"| 출시 확인(위 계획이 다 끝난 뒤 한 번, 시도 {acceptance['sido']}) | 크기 | 1번 시간 | USD |",
+                  "|---|---|---|---|"]
+        for row in acceptance["lanes"]:
+            bound = "" if row["measured"] else " 상한"
+            lines.append(f"| {row['lane']} | {row['size']} | {row['hours']}h{bound} | {usd(row['usd'])}{bound} |")
+        lines.append(f"- 확인 {len(acceptance['lanes'])}번(레인마다 한 번, 서로 다른 작업이라 나란히), 합계 "
+                     f"{usd(acceptance['usd'])} USD, 걸리는 시간 최대 {acceptance['hours']}시간; 띄우기는 레인마다 "
+                     f"prod-check launch-run (verify_sido {acceptance['sido']}), "
+                     + ("승인됨" if acceptance["approved"] else
+                        "승인 전(checks.acceptance.approved 없음: launch.lanes 에 없는 레인은 거부)"))
     return lines
 
 

@@ -69,6 +69,21 @@ class TheSensors(unittest.TestCase):
         self.assertIn("실행 18번(레인마다 한 번, 시도로 나뉜 레인은 시도마다), 합계 4.40 USD", text)
         self.assertIn("b (size small median of 3)", text)
         self.assertIn("| 지금 RUNNING(실행을 거는 것) | 1 | sensor a_sensor |", text)
+        self.assertNotIn("출시 확인", text)
+
+    def test_the_launch_check_follows_the_plan_measured_or_at_its_cost(self):
+        priced = [{"lanes": 0, "total_usd_estimate": 0.0, "unpriced": [],
+                   "plan": {"runs": 0, "usd": 0.0, "usd_at_fits": 0.0, "hours": 0.0, "unpriced": [], "beat": []}},
+                  {"instigators": []},
+                  {"acceptance": {"sido": "28", "approved": False, "usd": 0.12, "hours": 1.62, "lanes": [
+                      {"lane": "a_bake", "size": "large", "hours": 0.3, "usd": 0.02, "measured": True},
+                      {"lane": "b_bake", "size": "large", "hours": 1.62, "usd": 0.1, "measured": False}]}}]
+        text = "\n".join(january_preview.render(priced, []))
+        self.assertIn("| 출시 확인(위 계획이 다 끝난 뒤 한 번, 시도 28) | 크기 | 1번 시간 | USD |", text)
+        self.assertIn("| a_bake | large | 0.3h | 0.02 |", text)
+        self.assertIn("| b_bake | large | 1.62h 상한 | 0.10 상한 |", text)
+        self.assertIn("확인 2번(레인마다 한 번, 서로 다른 작업이라 나란히), 합계 0.12 USD, 걸리는 시간 최대 1.62시간", text)
+        self.assertIn("승인 전", text)
 
 
 if __name__ == "__main__":

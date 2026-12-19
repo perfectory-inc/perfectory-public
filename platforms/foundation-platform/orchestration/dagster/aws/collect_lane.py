@@ -1101,6 +1101,11 @@ BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
 # The 시도 an attended bake verifies after it bakes (two digits): a sample of its Gold rows held to the served packs and
 # the live hostname, the served_matches_gold check (findings.py), the launch check of what a screen reads.
 VERIFY_SIDO_TAG = "perfectory-platform/verify-sido"
+# The commands whose attended run verifies the 시도 it names and reports served_matches_gold (findings.py): the bake's and
+# the industrial-complex profile export's (industrial_complex_gold_profile_export/verify.rs). The January launch check
+# (contract checks.acceptance) runs every lane of one of them.
+PROFILE_COMMAND = "export-industrial-complex-gold-profiles"
+VERIFYING_COMMANDS = (BAKE_COMMAND, PROFILE_COMMAND)
 APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval of a held load's run (code_change.held)
 
 
