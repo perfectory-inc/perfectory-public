@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by every registered job that runs the publisher (root ADR-0134 §3). Admission itself is
+# Sourced by every registered job that runs the publisher. Admission itself is
 # the root `ExecStartPre` drop-in; this binds the job's inputs to that same physical release:
 #
 #   <base>/releases/<sha>/scripts/ops/<this file>   the admitted, read-only source
@@ -33,12 +33,13 @@ RELEASE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" ||
   admitted_writer_refuse "not inside an installed release: ${RELEASE_ROOT}"
 admitted_writer_base="${BASH_REMATCH[1]}"
 RELEASE_ID="${BASH_REMATCH[2]}"
-# A run keeps the release it started with (root ADR-0441): an operator's run (a lane cut-over and
+# A run keeps the release it started with: an operator's run (a lane cut-over and
 # the units it starts) names that release in FOUNDATION_RUN_RELEASE, and a step of it is admitted on
 # it after a deploy moved `current` on. The name only admits the release this file physically is in;
 # it never points the job anywhere else, and the build output below is verified the same way.
+admitted_writer_current="$(readlink -e "${admitted_writer_base}/current" 2>/dev/null || true)"
 if [[ "${admitted_writer_require_current}" == yes &&
-      "$(readlink -e "${admitted_writer_base}/current" 2>/dev/null)" != "${RELEASE_ROOT}" &&
+      "${admitted_writer_current}" != "${RELEASE_ROOT}" &&
       "${FOUNDATION_RUN_RELEASE:-}" != "${RELEASE_ID}" ]]; then
   admitted_writer_refuse 'writer must execute the admitted current release, or the release its run started with'
 fi
@@ -99,13 +100,13 @@ PY
 SPARK_RELEASE_JARS="${admitted_writer_manifest%%$'\n'*}"
 # The tile bake runs the tippecanoe image this release built, not a tag built by hand.
 export FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TIPPECANOE_IMAGE="${admitted_writer_manifest##*$'\n'}"
-# The run's own release, for its ExecStopPost (scripts/ops/pinned-cleanup.sh, root ADR-0270 §3): a run
+# The run's own release, for its ExecStopPost (scripts/ops/pinned-cleanup.sh): a run
 # that outlives a deploy is cleaned up by this release, not by the one `current` names by then.
 if [[ "${admitted_writer_require_current}" == yes && -n "${RUNTIME_DIRECTORY:-}" ]]; then
   printf '%s\n' "${RELEASE_ROOT}" >"${RUNTIME_DIRECTORY%%:*}/release" ||
     admitted_writer_refuse 'cannot record the run release in RUNTIME_DIRECTORY'
 fi
-# Every step this run starts is of the same run (root ADR-0441): a child script that sources this
+# Every step this run starts is of the same run: a child script that sources this
 # file again is admitted on this release after a deploy moved `current` on, as an operator's run is.
 # 2026-11-11 04:31Z the source sweep's members step (bronze-object-members.sh, its own --current
 # check) was refused when the 04:2xZ deploy switched `current` mid-sweep, and the whole sweep failed.
@@ -118,5 +119,6 @@ export FOUNDATION_RUN_RELEASE="${RELEASE_ID}"
 #   lakehouse_run_log <file>
 # A file an earlier step of the run already made is closed to other accounts as it is.
 lakehouse_run_log() { [[ -e "$1" ]] || install -m 0640 /dev/null "$1"; [[ ! -f "$1" || ! -O "$1" ]] || chmod o-rwx "$1"; }
+# shellcheck disable=SC2034  # read by the job scripts that source this file
 readonly RELEASE_ROOT RELEASE_ID ARTIFACT_ROOT PUBLISHER_BIN RELEASE_JARS_DIR SPARK_RELEASE_JARS
-unset admitted_writer_base admitted_writer_require_current admitted_writer_manifest
+unset admitted_writer_base admitted_writer_require_current admitted_writer_manifest admitted_writer_current
