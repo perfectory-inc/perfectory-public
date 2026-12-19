@@ -21,7 +21,7 @@ gongzzang/
 ├── crates/*-domain           제품 도메인
 ├── packages/                 웹 공유 패키지
 ├── infra/                    로컬 Docker·Zitadel·엣지 정책 생성물
-└── docs/                     아키텍처 계약(JSON)
+└── contracts/                코드가 읽는 경계·연동 계약(JSON)
 ```
 
 ## 모노레포 내 위치

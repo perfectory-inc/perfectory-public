@@ -1,6 +1,6 @@
 //! Deserialization model for the traffic/auth policy registry SSOT.
 //!
-//! Mirrors the shape of `docs/architecture/traffic-auth-policy-registry.v1.json`.
+//! Mirrors the shape of `contracts/traffic-auth-policy-registry.v1.json`.
 //! Only the fields consumed by the generator are modeled; unknown fields are
 //! ignored so the hand-edited registry can carry documentation-only keys.
 

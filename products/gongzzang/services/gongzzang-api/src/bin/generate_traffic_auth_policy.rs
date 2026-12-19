@@ -1,6 +1,6 @@
 //! Generates the traffic/auth policy artifacts from the registry SSOT.
 //!
-//! Reads `docs/architecture/traffic-auth-policy-registry.v1.json` (hand-edited
+//! Reads `contracts/traffic-auth-policy-registry.v1.json` (hand-edited
 //! SSOT) and writes the five generated policy files. The `.rs` output is
 //! emitted verbatim; the two `.ts` and two `.json` outputs are emitted and then
 //! formatted with the repo's Biome so the committed artifacts reproduce
@@ -35,9 +35,9 @@ use edge_model::{
 use registry::{Registry, RouteRateProfile, EXPECTED_SCHEMA_VERSION};
 
 /// Header comment for `.ts` outputs (line-comment style).
-const TS_HEADER: &str = "// Generated from docs/architecture/traffic-auth-policy-registry.v1.json.\n// Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.\n";
+const TS_HEADER: &str = "// Generated from contracts/traffic-auth-policy-registry.v1.json.\n// Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.\n";
 /// Header comment for `.rs` outputs (doc-comment style).
-const RS_TRAFFIC_HEADER: &str = "//! Generated traffic/auth serving policy from docs/architecture/traffic-auth-policy-registry.v1.json.\n//! Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.\n";
+const RS_TRAFFIC_HEADER: &str = "//! Generated traffic/auth serving policy from contracts/traffic-auth-policy-registry.v1.json.\n//! Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.\n";
 
 fn main() -> ExitCode {
     let _ = tracing_subscriber::fmt::try_init();
@@ -107,7 +107,7 @@ fn run() -> Result<(), String> {
 }
 
 fn load_registry(root: &Path) -> Result<Registry, String> {
-    let path = root.join("docs/architecture/traffic-auth-policy-registry.v1.json");
+    let path = root.join("contracts/traffic-auth-policy-registry.v1.json");
     let text = std::fs::read_to_string(&path)
         .map_err(|error| format!("failed to read registry {}: {error}", path.display()))?;
     let registry: Registry = serde_json::from_str(&text)
@@ -643,7 +643,7 @@ fn render_edge_projection_json(registry: &Registry) -> Result<String, String> {
     let projection = EdgeProjection {
         generated: GENERATED_MARKER,
         schema_version: "gongzzang.traffic_auth_edge_policy_projection.v1",
-        source_registry: "docs/architecture/traffic-auth-policy-registry.v1.json",
+        source_registry: "contracts/traffic-auth-policy-registry.v1.json",
         projection_kind: "provider_neutral_edge_ingress",
         generated_targets: vec!["cloudfront", "aws_wafv2", "alb", "service_mesh"],
         public_route_rules: public_rules,
@@ -762,7 +762,7 @@ fn render_aws_waf_manifest_json(registry: &Registry) -> Result<String, String> {
         generated: GENERATED_MARKER,
         schema_version: "gongzzang.aws_wafv2_edge_policy_manifest.v1",
         source_projection: "infra/security/traffic-auth-edge-policy.generated.json",
-        source_registry: "docs/architecture/traffic-auth-policy-registry.v1.json",
+        source_registry: "contracts/traffic-auth-policy-registry.v1.json",
         scope_options: vec!["CLOUDFRONT", "REGIONAL"],
         rate_based_rules,
         blocked_query_shape_rules,

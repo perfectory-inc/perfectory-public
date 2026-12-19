@@ -7,7 +7,7 @@
   "repo_slug": "gongzzang",
   "decision_sources": [
     "ADR-0658",
-    "docs/architecture/foundation-platform-boundary.v1.json",
+    "contracts/foundation-platform-boundary.v1.json",
     "FP-ADR-0008"
   ],
   "policy_principles": [

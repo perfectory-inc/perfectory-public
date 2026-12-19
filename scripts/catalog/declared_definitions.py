@@ -420,7 +420,7 @@ BUCKET_SPELLINGS = (
     (AWS, r'"state_bucket": "([^"]+)"'),
     ("platforms/foundation-platform/.env.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
     ("platforms/foundation-platform/.env.local.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
-    ("products/gongzzang/docs/architecture/platform-integration/lakehouse-registry-policy.v1.json",
+    ("products/gongzzang/contracts/platform-integration/lakehouse-registry-policy.v1.json",
      r'"bucket_name": "([^"]+)"'),
 )
 WRANGLER_BUCKETS = ("platforms/foundation-platform/services/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')

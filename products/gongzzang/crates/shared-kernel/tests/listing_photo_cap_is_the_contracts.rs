@@ -10,7 +10,7 @@ use shared_kernel::media::{LISTING_PHOTO_MAX_BYTES, LISTING_PHOTO_MEDIA_PREFIX};
 fn the_listing_photo_cap_and_prefix_are_the_registry_contracts() {
     // cargo runs a test with the package root as its working directory.
     let text = std::fs::read_to_string(
-        "../../docs/architecture/platform-integration/lakehouse-registry-policy.v1.json",
+        "../../contracts/platform-integration/lakehouse-registry-policy.v1.json",
     )
     .expect("the lakehouse registry policy");
     let policy: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");

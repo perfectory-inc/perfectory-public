@@ -33,7 +33,7 @@ inputs=(
   "platforms/foundation-platform/config/lakekeeper-canary.contract.json"
   "platforms/foundation-platform/.env.example"
   "platforms/foundation-platform/.env.local.example"
-  "products/gongzzang/docs/architecture/platform-integration/lakehouse-registry-policy.v1.json"
+  "products/gongzzang/contracts/platform-integration/lakehouse-registry-policy.v1.json"
 )
 wranglers=(platforms/foundation-platform/services/*/wrangler*.jsonc)
 inputs+=("${wranglers[@]}")

@@ -68,6 +68,7 @@ gongzzang/
 ├── packages/                   TS 라이브러리
 │   ├── api-types/              OpenAPI 생성 타입
 │   └── ui/                     디자인 토큰·기본 부품
+├── contracts/                  코드가 읽는 경계·연동 계약(JSON)
 ├── infra/                      로컬 Docker·Zitadel·엣지 정책 생성물
 ├── migrations/                 sqlx migrate
 ├── scripts/                    CI·sqlx·웹 미리보기 스크립트

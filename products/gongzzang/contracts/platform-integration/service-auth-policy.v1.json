@@ -22,7 +22,7 @@
       },
       "authorization_policy": {
         "default_decision": "deny",
-        "allow_source": "docs/architecture/platform-integration/allowed-call-matrix.v1.json",
+        "allow_source": "contracts/platform-integration/allowed-call-matrix.v1.json",
         "allowed_call_id": "gongzzang_api_to_foundation_platform_catalog_read"
       },
       "runtime_files": [

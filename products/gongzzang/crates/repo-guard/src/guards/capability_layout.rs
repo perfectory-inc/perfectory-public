@@ -63,7 +63,7 @@ pub fn check_capability_layout(repo_root: &Path) -> Result<CapabilityLayoutRepor
 }
 
 fn check_product_ownership_contract(repo_root: &Path, crates_root: &Path) -> Result<(), String> {
-    let contract_path = repo_root.join("docs/architecture/foundation-platform-boundary.v1.json");
+    let contract_path = repo_root.join("contracts/foundation-platform-boundary.v1.json");
     let contract_text = fs::read_to_string(&contract_path)
         .map_err(|error| format!("failed to read {}: {error}", contract_path.display()))?;
     let contract: Value = serde_json::from_str(&contract_text)
@@ -197,7 +197,7 @@ mod tests {
         fn write_boundary_contract(&self, entries: &[(&str, &str)]) {
             let path = self
                 .root
-                .join("docs/architecture/foundation-platform-boundary.v1.json");
+                .join("contracts/foundation-platform-boundary.v1.json");
             fs::create_dir_all(path.parent().expect("contract must have a parent"))
                 .expect("contract parent must be created");
             let path_ownership = entries

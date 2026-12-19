@@ -113,7 +113,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # The drift step regenerates the five committed policy artifacts from the single registry
-    # SSOT (docs/architecture/traffic-auth-policy-registry.v1.json) and fails if
+    # SSOT (contracts/traffic-auth-policy-registry.v1.json) and fails if
     # any drifted. The generator shells out to Biome to format the .ts/.json
     # outputs, so pnpm install must run first.
     steps:

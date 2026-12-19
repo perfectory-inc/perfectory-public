@@ -43,7 +43,7 @@ Docker 실행 틀(모노레포 루트): `bash scripts/verify/cargo-verify.sh pro
 ## 생성 산출물 경로
 
 - **트래픽/인증 정책**: `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` —
-  정본 `docs/architecture/traffic-auth-policy-registry.v1.json`에서 산출물 6종을 다시 만든다.
+  정본 `contracts/traffic-auth-policy-registry.v1.json`에서 산출물 6종을 다시 만든다.
 - **OpenAPI**: `cargo run -p gongzzang-api --bin export-gongzzang-openapi -- services/gongzzang-api/openapi.json`
   이 utoipa 문서를 커밋된 `openapi.json`으로 쓴다. 같은 실행 파일의 시험이 커밋본과 생성본이 같은지 검사한다.
 - **OpenAPI → TS 타입**: `packages/api-types`의 `pnpm generate`는 `openapi.json`을 입력으로 요구하며

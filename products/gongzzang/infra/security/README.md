@@ -9,7 +9,7 @@ last_reviewed: 2026-12-17
 
 트래픽·인증 엣지 정책의 생성 산출물을 둔다.
 
-- `traffic-auth-edge-policy.generated.json`은 `docs/architecture/traffic-auth-policy-registry.v1.json`에서
+- `traffic-auth-edge-policy.generated.json`은 `contracts/traffic-auth-policy-registry.v1.json`에서
   생성한, 제공자에 묶이지 않는 엣지 유입 투영이다.
 - `aws-wafv2-edge-policy.generated.json`은 그 투영에서 나온 AWS WAFv2 규칙 목록이다.
 

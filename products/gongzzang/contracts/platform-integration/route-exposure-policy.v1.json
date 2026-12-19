@@ -28,7 +28,7 @@
       "path": "/catalog/v1/vector-tiles/runtime-manifest",
       "base_url_source": "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL",
       "policy_sources": [
-        "docs/architecture/platform-integration/allowed-call-matrix.v1.json",
+        "contracts/platform-integration/allowed-call-matrix.v1.json",
         "platforms/foundation-platform/docs/architecture/traffic-auth-policy-registry.v1.json"
       ],
       "required_controls": [
