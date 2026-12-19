@@ -206,6 +206,17 @@ pub async fn erase(pool: &PgPool, members: &[Uuid]) -> anyhow::Result<Vec<Value>
             .execute(&mut *tx)
             .await?;
         }
+        // The CI's HMAC stays apart for the rejoin check (rejoin_check) before its verification goes.
+        sqlx::query(
+            "INSERT INTO member.left_identity (member_id, ci_hmac, left_at) \
+             SELECT v.member_id, v.ci_hmac, l.left_at FROM member.identity_verification v \
+             JOIN LATERAL (SELECT max(left_at) AS left_at FROM member.member_version WHERE member_id = $1) l ON true \
+             WHERE v.member_id = $1 AND l.left_at IS NOT NULL ON CONFLICT DO NOTHING",
+        )
+        .bind(member_id)
+        .execute(&mut *tx)
+        .await
+        .context("keeping the rejoin check")?;
         let mut deleted = serde_json::Map::new();
         // A notification's reads go before it; a notification the member caused goes with theirs.
         for (table, statement) in [
