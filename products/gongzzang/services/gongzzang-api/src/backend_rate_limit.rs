@@ -19,13 +19,23 @@ use crate::http::client_address::client_address;
 use crate::http::problem::problem;
 use crate::route_policy::RoutePolicies;
 
-// A fixed window a key: one statement counts the request into its window and gives the count. Expired windows
-// read as absent; the API's sweep deletes them (session_store::sweep).
-const RATE_SQL: &str = "INSERT INTO rate_limit_window (key, window_start, hits, expires_at)
-     SELECT $1, w.start, 1, w.start + make_interval(secs => $2::double precision)
-     FROM (SELECT to_timestamp(floor(extract(epoch FROM now()) / $2) * $2) AS start) w
-     ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limit_window.hits + 1
-     RETURNING hits";
+// A sliding window a key, estimated from two fixed windows: this window's count plus the last window's,
+// weighted by how much of it the sliding window still covers (its requests taken as spread evenly), so a burst
+// across a window boundary cannot pass twice the limit. A window row lives two windows; the API's sweep deletes
+// expired rows (session_store::sweep_expired).
+const RATE_SQL: &str = "WITH w AS (
+       SELECT to_timestamp(floor(extract(epoch FROM now()) / $2) * $2) AS start,
+              extract(epoch FROM now()) / $2 - floor(extract(epoch FROM now()) / $2) AS elapsed
+     ), cur AS (
+       INSERT INTO rate_limit_window (key, window_start, hits, expires_at)
+       SELECT $1, w.start, 1, w.start + make_interval(secs => 2 * $2::double precision) FROM w
+       ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limit_window.hits + 1
+       RETURNING hits
+     )
+     SELECT (cur.hits + coalesce(prev.hits, 0) * (1 - w.elapsed))::double precision AS weighted
+     FROM cur CROSS JOIN w
+     LEFT JOIN rate_limit_window prev
+       ON prev.key = $1 AND prev.window_start = w.start - make_interval(secs => $2::double precision)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendRateKeyStrategy {
@@ -100,22 +110,27 @@ impl BackendRateLimiter for PgBackendRateLimiter {
         window_seconds: u64,
     ) -> Result<BackendRateDecision, BackendRateLimitError> {
         let window = i64::try_from(window_seconds.max(1)).unwrap_or(i64::MAX);
-        let hits: i32 = sqlx::query_scalar(RATE_SQL)
+        let weighted: f64 = sqlx::query_scalar(RATE_SQL)
             .bind(format!("api:{key}"))
             .bind(window)
             .fetch_one(&self.pool)
             .await
             .map_err(|error| BackendRateLimitError(error.to_string()))?;
-        Ok(decision(hits, limit))
+        Ok(decision(weighted, limit))
     }
 }
 
-/// A window's count against its limit: the request that makes the count pass the limit is refused.
-fn decision(hits: i32, limit: u32) -> BackendRateDecision {
-    let hits = u32::try_from(hits.max(0)).unwrap_or(u32::MAX);
+/// The sliding window's estimated count against its limit: the request that makes it pass the limit is refused.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the remainder is clamped to 0..=limit before it narrows"
+)]
+fn decision(weighted: f64, limit: u32) -> BackendRateDecision {
+    let limit_f = f64::from(limit);
     BackendRateDecision {
-        allowed: hits <= limit,
-        remaining: limit.saturating_sub(hits),
+        allowed: weighted <= limit_f,
+        remaining: (limit_f - weighted).floor().clamp(0.0, limit_f) as u32,
     }
 }
 
@@ -438,26 +453,20 @@ mod tests {
     }
 
     #[test]
-    fn the_request_that_passes_the_window_s_limit_is_refused() {
+    fn the_request_that_passes_the_sliding_window_s_limit_is_refused() {
+        let allowed = |remaining| BackendRateDecision {
+            allowed: true,
+            remaining,
+        };
+        assert_eq!(super::decision(3.0, 3), allowed(0));
+        assert_eq!(super::decision(1.0, 3), allowed(2));
+        // One request now and a full last window (3) half covered: 1 + 1.5.
+        assert_eq!(super::decision(2.5, 3), allowed(0));
         assert_eq!(
-            super::decision(3, 3),
-            BackendRateDecision {
-                allowed: true,
-                remaining: 0
-            }
-        );
-        assert_eq!(
-            super::decision(4, 3),
+            super::decision(3.5, 3),
             BackendRateDecision {
                 allowed: false,
                 remaining: 0
-            }
-        );
-        assert_eq!(
-            super::decision(1, 3),
-            BackendRateDecision {
-                allowed: true,
-                remaining: 2
             }
         );
     }

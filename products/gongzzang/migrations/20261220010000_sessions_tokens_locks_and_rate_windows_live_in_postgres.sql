@@ -22,7 +22,7 @@ create table single_flight_lock (
 );
 create index single_flight_lock_expires_at on single_flight_lock (expires_at);
 
--- 고정 창: 한 키의 한 창에 들어온 요청 수.
+-- 고정 창 하나에 들어온 요청 수: 이번 창과 지난 창 둘로 미끄러지는 창을 어림한다(한 줄은 두 창 동안 산다).
 create table rate_limit_window (
     key text not null,
     window_start timestamptz not null,
