@@ -170,7 +170,7 @@ data "aws_iam_policy_document" "apply_services" {
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
-      values   = ["backup.${local.region}.amazonaws.com", "backup.${local.contract.backup.copy_region}.amazonaws.com", "rds.${local.region}.amazonaws.com", "secretsmanager.${local.region}.amazonaws.com"]
+      values   = ["backup.${local.region}.amazonaws.com", "rds.${local.region}.amazonaws.com", "secretsmanager.${local.region}.amazonaws.com"]
     }
   }
 
@@ -244,7 +244,7 @@ data "aws_iam_policy_document" "apply_services" {
     condition {
       test     = "StringEquals"
       variable = "aws:RequestedRegion"
-      values   = [local.region, local.contract.backup.copy_region]
+      values   = [local.region]
     }
   }
 }
