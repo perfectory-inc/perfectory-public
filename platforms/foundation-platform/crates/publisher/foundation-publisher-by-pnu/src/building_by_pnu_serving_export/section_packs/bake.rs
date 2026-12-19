@@ -106,7 +106,7 @@ impl Pass {
     }
 
     /// The column a shard's prefix holds.
-    const fn shard_column(self) -> &'static str {
+    pub(super) const fn shard_column(self) -> &'static str {
         match self {
             Self::Documents => "place_unit",
             Self::Index => "pnu",
@@ -538,6 +538,7 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
     let (rows, gold_record_count, shard_read, removed) = scan(
         &config,
         Pass::Documents,
+        Pass::Documents.shard_column(),
         &renderer,
         &lakehouse,
         &snapshot,
@@ -614,10 +615,11 @@ pub(super) fn snapshot_provenance(snapshot: &IcebergSnapshotManifestList) -> Pac
 }
 
 /// The kept rows, the rows the whole snapshot holds (position deletes applied), and what the scan
-/// read.
+/// read: the rows under the shard's prefix of `shard_column`.
 pub(super) async fn scan(
     config: &BakeConfig,
     pass: Pass,
+    shard_column: &str,
     renderer: &Renderer,
     lakehouse: &TableReader,
     snapshot: &IcebergSnapshotManifestList,
@@ -629,10 +631,10 @@ pub(super) async fn scan(
         snapshot,
         |row| scan_keeps(config, renderer, probe, row),
         Some(MAX_ROWS_PER_RUN),
-        // Only the data files whose bounds of the pass's column can hold the shard are opened
-        // (root ADR-0164), and only the rows of the shard are kept.
+        // Only the data files whose bounds of the column can hold the shard are opened (root
+        // ADR-0164), and only the rows of the shard are kept.
         config.pnu_prefix.as_deref().map(|prefix| KeptPrefix {
-            column: pass.shard_column(),
+            column: shard_column,
             prefix,
         }),
     )
@@ -727,8 +729,16 @@ async fn bake_index(
     lakehouse: &TableReader,
     snapshot: &IcebergSnapshotManifestList,
 ) -> anyhow::Result<PackExportSummary> {
-    let (rows, _, read, removed) =
-        scan(config, Pass::Index, renderer, lakehouse, snapshot, None).await?;
+    let (rows, _, read, removed) = scan(
+        config,
+        Pass::Index,
+        Pass::Index.shard_column(),
+        renderer,
+        lakehouse,
+        snapshot,
+        None,
+    )
+    .await?;
     let mut summary = bake(config, store, provenance, &rows, &removed, renderer, None).await?;
     summary.read = Some(read);
     Ok(summary)

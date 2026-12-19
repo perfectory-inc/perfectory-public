@@ -139,9 +139,14 @@ pub async fn verify(
         sample_candidates_per_million: None,
         progress: None,
     };
+    // By `pnu`, not the documents' `place_unit`: the versions table is partitioned by the PNU's
+    // 시도 (truncate(2, pnu)), while `place_unit` is nullable (a removal marker, an unplaced row), so a
+    // file holding one null has no bounds to skip by and the 시도's check read the whole nation's
+    // table (Incheon, 2026-12-18: stopped at its 28 minutes).
     let (rows, _, _, _) = bake::scan(
         &config,
         Pass::Documents,
+        "pnu",
         &renderer,
         &lakehouse,
         &snapshot,
