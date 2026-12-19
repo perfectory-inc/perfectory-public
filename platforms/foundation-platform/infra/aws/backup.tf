@@ -80,7 +80,7 @@ resource "aws_backup_selection" "catalog" {
 # tasks, which the database's own group lets in, nor the catalog's), until it is deleted after the validation window.
 resource "aws_security_group" "restore_drill" {
   name        = "${local.project}-restore-drill"
-  description = "A restore drill's copy of a database: no rule, reached by nothing"
+  description = "A restore drill copy of a database"
   vpc_id      = aws_vpc.platform.id
 }
 
