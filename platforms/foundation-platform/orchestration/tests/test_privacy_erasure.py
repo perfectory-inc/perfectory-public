@@ -76,6 +76,18 @@ class TheStores(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             privacy.erase_members(["m1", "m2", "m3"], "postgres://x", run=run)
 
+    def test_erase_owner_closes_the_erased_members_listings_or_the_run_fails(self):
+        def run(command, env, **_):
+            self.assertEqual(command[:2], [privacy.LISTING_API, "erase-owner"])
+            self.assertIn("FOUNDATION_PLATFORM_LISTING_ERASE_DATABASE_URL", env)
+            out = json.dumps({"owners": len(command) - 2, "listings_closed": 3, "already_closed": 1})
+            return type("Done", (), {"returncode": 0, "stdout": out + "\n", "stderr": ""})
+
+        self.assertEqual(privacy.erase_owners(["m1", "m2"], "postgres://x", run=run)["listings_closed"], 3)
+        with self.assertRaises(RuntimeError):
+            privacy.erase_owners(["m1", "m2"], "postgres://x",
+                                 run=lambda *_, **__: type("Done", (), {"returncode": 1, "stdout": "", "stderr": "no"}))
+
     def test_zitadel_is_asked_again_only_after_a_first_erase_or_a_restore(self):
         results = {"old", "restored"}
         self.assertTrue(privacy.changed(line("new", "1"), results))
@@ -152,6 +164,12 @@ class OnlyTheRunMarksALeavingDone(unittest.TestCase):
         actions = {action for each in policy.values() for action in each["actions"]}
         self.assertFalse({"ecs:RunTask", "iam:PassRole"} & actions)
         self.assertEqual(policy["StartTheZitadelErase"]["resources"], ["${local.privacy_launcher}"])
+
+    def test_the_run_reads_the_two_erasure_roles_and_no_other_secret(self):
+        policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
+        reads = [each["resources"] for each in policy.values() if "secretsmanager:GetSecretValue" in each["actions"]]
+        self.assertEqual(reads, [["${aws_secretsmanager_secret.foundation_member_erase.arn}",
+                                  "${aws_secretsmanager_secret.foundation_listing_eraser.arn}"]])
 
     def test_the_launcher_overrides_the_subjects_alone(self):
         machine = aws_stack.body("aws_sfn_state_machine.privacy_erase")

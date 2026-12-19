@@ -25,9 +25,9 @@ resource "aws_iam_role" "privacy_erase" {
 
 data "aws_iam_policy_document" "privacy_erase" {
   statement {
-    sid       = "ReadTheErasureRole"
+    sid       = "ReadTheErasureRoles"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_member_erase.arn]
+    resources = [aws_secretsmanager_secret.foundation_member_erase.arn, aws_secretsmanager_secret.foundation_listing_eraser.arn]
   }
   statement {
     sid       = "ListTheLedger"
