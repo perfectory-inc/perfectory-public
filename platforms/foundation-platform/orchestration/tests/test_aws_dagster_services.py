@@ -127,12 +127,6 @@ class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
 
 
 class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
-    ALARMS = ("aws_cloudwatch_metric_alarm.dagster_not_running", "aws_cloudwatch_metric_alarm.near_limit",
-              "aws_cloudwatch_metric_alarm.database_load", "aws_cloudwatch_metric_alarm.database",
-              "aws_cloudwatch_metric_alarm.nat_saturated", "aws_cloudwatch_metric_alarm.ai_node_silent",
-              "aws_cloudwatch_metric_alarm.ai_node_root_disk", "aws_cloudwatch_metric_alarm.sensor_ticks_failing",
-              "aws_cloudwatch_metric_alarm.edge_probe_service", "aws_cloudwatch_metric_alarm.edge_probe_silent")
-
     def test_no_alarm_has_ok_actions(self):
         for address, value in aws_stack.blocks():
             if address.startswith("aws_cloudwatch_metric_alarm."):
@@ -140,16 +134,23 @@ class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
                 self.assertNotIn("insufficient_data_actions", value, address)
 
     def test_the_rule_matches_alarm_to_ok_of_every_alarm_of_the_stack(self):
-        alarms = {address for address, _ in aws_stack.blocks() if address.startswith("aws_cloudwatch_metric_alarm.")}
-        self.assertEqual(alarms, set(self.ALARMS), "a new alarm joins local.alarm_names")
-        named = references(body("local.alarm_names"))
-        for address in self.ALARMS:
-            self.assertTrue(any(reference.startswith(address) for reference in named), address)
+        # By the stack's name prefix, not a list: on 2026-12-19 the list of names passed the pattern's 2048 characters.
+        prefixes = ("${local.project}-", "${local.edge_probe_name}-")
+        alarms = [(address, value) for address, value in aws_stack.blocks()
+                  if address.startswith("aws_cloudwatch_metric_alarm.")]
+        self.assertTrue(alarms)
+        for address, value in alarms:
+            self.assertTrue(value["alarm_name"].startswith(prefixes), address)
+        self.assertEqual(body("local.alarm_name_prefix"), "${local.project}-")
         rule = body("aws_cloudwatch_event_rule.alarm_ok_after_alarm")
-        self.assertIn("local.alarm_names", references(rule["event_pattern"]))
         pattern = rule["event_pattern"]
-        for word in ('"aws.cloudwatch"', '"CloudWatch Alarm State Change"', "previousState", '["ALARM"]', '["OK"]'):
+        self.assertIn("local.alarm_name_prefix", references(pattern))
+        for word in ('"aws.cloudwatch"', '"CloudWatch Alarm State Change"', "previousState", '["ALARM"]', '["OK"]',
+                     "prefix"):
             self.assertIn(word, pattern)
+        lakekeeper = json.loads((aws_stack.STACK.parents[1] / "config" / "lakekeeper-prod.contract.json")
+                                .read_text(encoding="utf-8"))["name"]
+        self.assertFalse(f"{lakekeeper}-".startswith("perfectory-platform-"), "another stack's alarms stay out")
 
     def test_the_target_publishes_a_custom_notification_through_its_own_role(self):
         target = body("aws_cloudwatch_event_target.alarm_ok_after_alarm")
