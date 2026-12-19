@@ -390,6 +390,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _ = run(["asset-checks", json.dumps({"table": "silver.not_declared", "check": "c"})],
                       clients={"ecs": Ecs()}, urlopen=urlopen)
         self.assertEqual(code, 2)
+        lane = sorted(CONTRACT["collect"]["lanes"])[0]
+        code, _ = run(["asset-checks", json.dumps({"lane": lane, "check": "collected"})],
+                      clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(sent[-1].data)["variables"]["key"], {"path": ["collect", lane]})
+        for refused in ({"lane": "not_a_lane", "check": "c"}, {"table": table, "lane": lane, "check": "c"}):
+            code, _ = run(["asset-checks", json.dumps(refused)], clients={"ecs": Ecs()}, urlopen=urlopen)
+            self.assertEqual(code, 2)
 
     def instigators(self, action):
         sent = []

@@ -75,7 +75,7 @@ artifact, where a worker reads them with gh.
   seconds, a whole number of minutes, the whole window by default), by this file's own GetMetricData query; the reader
   policy reads every metric, and a metric holds numbers, never a line.
 - asset-checks (SSOT 2, 2026-12-18): the newest evaluations of one check of one declared table's Dagster asset (`table`,
-  `check`, `limit` 1-20), each with its run, status, time, verdict and metadata (contract_key_unique's sample of
+  `check`, `limit` 1-20), or of one collect lane's asset (`lane` in place of `table`: its done check's summary), each with its run, status, time, verdict and metadata (contract_key_unique's sample of
   duplicated keys, say), by this file's one query text: it changes nothing.
 - lake-snapshot: one declared table's metadata from the Lakekeeper catalog (`table`, one of the generated declaration's,
   `limit` 1-100 snapshots, `property`: only the snapshots whose summary has it), read as the check task's reader
@@ -362,14 +362,21 @@ CHECKS_QUERY = """query Checks($key: AssetKeyInput!, $check: String!, $limit: In
 
 
 def asset_checks(args, context):
-    table = args.get("table")
-    if table not in collect_lane.lakekeeper_declaration()["tables"]:
-        raise Refused("table is one of the catalog's declared tables (config/lakekeeper-declaration.v1.json)")
+    table, lane = args.get("table"), args.get("lane")
+    if lane is not None and table is None:
+        if lane not in context.contract["collect"]["lanes"]:
+            raise Refused("lane is one of the contract's collect lanes (collect.lanes)")
+        path = ["collect", lane]
+    elif table in collect_lane.lakekeeper_declaration()["tables"] and lane is None:
+        path = ["iceberg", *table.split(".", 1)]
+    else:
+        raise Refused("table is one of the catalog's declared tables (config/lakekeeper-declaration.v1.json), "
+                      "or lane one of the contract's collect lanes: one of the two")
     check = named(args, "check")
     if check is None:
         raise Refused("check names one of the table's asset checks")
     limit = bounded(args, "limit", 1, 20, 5)
-    data = graphql(context, CHECKS_QUERY, {"key": {"path": ["iceberg", *table.split(".", 1)]}, "check": check,
+    data = graphql(context, CHECKS_QUERY, {"key": {"path": path}, "check": check,
                                            "limit": limit})
     executions = data.get("assetCheckExecutions")
     if executions is None:
@@ -1266,7 +1273,7 @@ CHECKS = {
     "instigators": (instigators, ("action",)),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
-    "asset-checks": (asset_checks, ("table", "check", "limit")),
+    "asset-checks": (asset_checks, ("table", "lane", "check", "limit")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
     "r2-list": (r2_list, ("prefix", "depth", "limit", "bucket")),
     "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run")),
