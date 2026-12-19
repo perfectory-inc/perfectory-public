@@ -1,7 +1,7 @@
 {
   "_generated": "DO NOT EDIT - run cargo run -p gongzzang-api --bin generate-traffic-auth-policy",
   "schema_version": "gongzzang.traffic_auth_edge_policy_projection.v1",
-  "source_registry": "docs/architecture/traffic-auth-policy-registry.v1.json",
+  "source_registry": "contracts/traffic-auth-policy-registry.v1.json",
   "projection_kind": "provider_neutral_edge_ingress",
   "generated_targets": ["cloudfront", "aws_wafv2", "alb", "service_mesh"],
   "public_route_rules": [],

@@ -638,8 +638,7 @@ export interface components {
             /**
              * Format: uuid
              * @description The complex's one id: the `UUIDv5` derived from its official code, the same value `complex`
-             *     vector tiles publish as their feature id and Gold artifact keys are computed from
-             *    .
+             *     vector tiles publish as their feature id and Gold artifact keys are computed from.
              */
             id: string;
             /** @description Industry types the complex set out to attract, in the source's own words. */

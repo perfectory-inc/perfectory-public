@@ -1,4 +1,4 @@
-// Generated from docs/architecture/traffic-auth-policy-registry.v1.json.
+// Generated from contracts/traffic-auth-policy-registry.v1.json.
 // Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.
 
 import type { Options as KyOptions } from "ky";

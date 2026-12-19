@@ -4,72 +4,6 @@
  */
 
 export interface paths {
-    "/data-catalog/v1/entity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Reads one entity with its columns and one step of lineage either way. */
-        get: operations["getDataCatalogEntity"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/data-catalog/v1/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Finds datasets by name or description. */
-        get: operations["searchDataCatalog"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/data-catalog/v1/lanes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["awsLanes"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/data-catalog/v1/lanes/{lane_id}/run-now": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["runLaneNow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/data-catalog/v1/audit/events": {
         parameters: {
             query?: never;
@@ -121,6 +55,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/data-catalog/v1/entity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads one entity with its columns and one step of lineage either way. */
+        get: operations["getDataCatalogEntity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-catalog/v1/lanes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["awsLanes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-catalog/v1/lanes/{lane_id}/run-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["runLaneNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-catalog/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Finds datasets by name or description. */
+        get: operations["searchDataCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -129,6 +129,155 @@ export interface components {
         ApiErrorResponse: {
             /** @description Safe client-facing diagnostic. */
             error: string;
+        };
+        /**
+         * @description One digest of the record and its public witness: it covers the rows written
+         *     by transactions its `to_snapshot` sees and its `from_snapshot` did not.
+         */
+        AuditDigestView: {
+            /**
+             * Format: int64
+             * @description Its number; one more than the digest before.
+             */
+            digest_no: number;
+            /** @description The digest's SHA-256, lowercase hex: what the public log holds. */
+            digest_sha256: string;
+            /** @description The digest before's snapshot (`pg_snapshot`); absent for the first. */
+            from_snapshot?: string | null;
+            /**
+             * Format: date-time
+             * @description When it was made.
+             */
+            made_at: string;
+            /** @description The digest before's `digest_sha256`; absent for the first. */
+            previous_digest_sha256?: string | null;
+            /**
+             * Format: int64
+             * @description Its entry in the public Rekor log, once witnessed.
+             */
+            rekor_log_index?: number | null;
+            /**
+             * Format: int64
+             * @description How many rows it covers.
+             */
+            row_count: number;
+            /** @description The SHA-256 of those rows in `seq` order, lowercase hex. */
+            rows_sha256: string;
+            /** @description The snapshot it was made in. */
+            to_snapshot: string;
+        };
+        /** @description One page of the audit chain, newest first. */
+        AuditEventPage: {
+            /** @description Newest first, by `seq`. */
+            events: components["schemas"]["AuditEventView"][];
+            /**
+             * Format: int64
+             * @description The `before_seq` of the next page; absent on the last.
+             */
+            next_before_seq?: number | null;
+        };
+        /**
+         * @description One change in the audit chain. Names and mail are not here: the console adds
+         *     them from the identity API when it shows a row.
+         */
+        AuditEventView: {
+            /** @description `area.verb`, e.g. `operator_action.run_now`. */
+            action: string;
+            /** @description The source's own immutable id of the actor: `github:<id>` or `unix:<uid>@<host>`. */
+            actor_external?: string | null;
+            /** @description One of config/audit-events.contract.json `actor_kinds`. */
+            actor_kind: string;
+            /** @description The staff account that acted, for a staff actor. */
+            actor_staff_id?: string | null;
+            /** @description The staff account's Zitadel subject, when the source knew it. */
+            actor_subject?: string | null;
+            /** @description Whether the source verified the actor. */
+            actor_verified: boolean;
+            /** @description The changed keys after, or an execution's arguments. */
+            after?: Record<string, never> | null;
+            /** @description How it was applied: one of config/audit-events.contract.json `applied_via_kinds`. */
+            applied_via_kind?: string | null;
+            /** @description That way's number or id. */
+            applied_via_ref?: string | null;
+            /** @description The changed keys before. */
+            before?: Record<string, never> | null;
+            /** @description The id every event of one change shares. */
+            change_id?: string | null;
+            /** @description Why it failed or was refused. */
+            error?: string | null;
+            /** @description The event's id. */
+            event_id: string;
+            /** @description What it changed: its id. */
+            object_id: string;
+            /** @description What it changed: its kind, e.g. `job`, `lane`, `pull_request`, `commit`. */
+            object_type: string;
+            /**
+             * Format: date-time
+             * @description When it happened.
+             */
+            occurred_at: string;
+            /** @description Who ran it on the actor's behalf, e.g. `github-app:<id>`. */
+            on_behalf_of?: string | null;
+            /** @description One of config/audit-events.contract.json `operations`. */
+            operation: string;
+            /** @description Why, as the person wrote it. */
+            reason?: string | null;
+            /**
+             * Format: date-time
+             * @description When the chain took it; later than `occurred_at` for an imported event.
+             */
+            recorded_at: string;
+            /** @description One of config/audit-events.contract.json `results`. */
+            result: string;
+            /**
+             * Format: int64
+             * @description Its place in the record's order; a rolled-back write leaves a gap.
+             */
+            seq: number;
+            /** @description Where it came from: a source config/audit-events.contract.json `writers` names. */
+            source: string;
+            /** @description The one action's id inside its source. */
+            source_event_id: string;
+            /** @description The transaction that wrote it (`xid8`): the digest whose snapshot first sees it covers it. */
+            txid: string;
+        };
+        /** @description Where one importer has read its source to. */
+        AuditImportSource: {
+            /**
+             * Format: date-time
+             * @description When it last moved.
+             */
+            advanced_at: string;
+            /** @description The cursor, as the importer wrote it. */
+            cursor: string;
+            /** @description The source. */
+            source: string;
+            /** @description `running`, `waiting_for_credential` or `gap`. */
+            state: string;
+        };
+        /** @description Each importer's cursor and the newest digest. */
+        AuditImportStatusPage: {
+            latest_digest?: null | components["schemas"]["AuditDigestView"];
+            /** @description One per source an importer has written, by source. */
+            sources: components["schemas"]["AuditImportSource"][];
+        };
+        /**
+         * @description One lane of the AWS code location, as `orchestration/jobs.v1.json` `aws_jobs` declares it.
+         *
+         *     Its runs and their state are Dagster's (its own screen), never a list of this API's.
+         */
+        AwsLane: {
+            /** @description What it does. */
+            description: string;
+            /** @description The lane's id; its Dagster job is `<lane_id>_job`. */
+            lane_id: string;
+            /** @description The pipeline-graph edges it carries out. */
+            pipeline_graph_edges: string[];
+        };
+        /** @description Every declared lane, in the list's order. */
+        AwsLanes: {
+            /** @description The lanes. */
+            lanes: components["schemas"]["AwsLane"][];
         };
         /** @description One entity as a list, a search result or a graph node shows it. */
         DataCatalogEntity: {
@@ -198,154 +347,24 @@ export interface components {
             /** @description Stable opaque diagnostic. */
             error: string;
         };
-        /**
-         * @description One change in the audit chain. Names and mail are not here: the console adds
-         *     them from the identity API when it shows a row.
-         */
-        AuditEventView: {
-            /**
-             * Format: int64
-             * @description Its place in the record's order; a rolled-back write leaves a gap.
-             */
-            seq: number;
-            /** @description The event's id. */
-            event_id: string;
+        /** @description The ledger's record of a run-now request. */
+        RunNowRecorded: {
+            /** @description The staff member who asked. */
+            actor: string;
             /**
              * Format: date-time
-             * @description When it happened.
+             * @description When the request stops being started.
              */
-            occurred_at: string;
-            /**
-             * Format: date-time
-             * @description When the chain took it; later than `occurred_at` for an imported event.
-             */
-            recorded_at: string;
-            /** @description Where it came from: a source config/audit-events.contract.json `writers` names. */
-            source: string;
-            /** @description The one action's id inside its source. */
-            source_event_id: string;
-            /** @description `area.verb`, e.g. `operator_action.run_now`. */
-            action: string;
-            /** @description One of config/audit-events.contract.json `operations`. */
-            operation: string;
-            /** @description One of config/audit-events.contract.json `actor_kinds`. */
-            actor_kind: string;
-            /** @description The staff account that acted, for a staff actor. */
-            actor_staff_id?: string | null;
-            /** @description The staff account's Zitadel subject, when the source knew it. */
-            actor_subject?: string | null;
-            /** @description The source's own immutable id of the actor: `github:<id>` or `unix:<uid>@<host>`. */
-            actor_external?: string | null;
-            /** @description Whether the source verified the actor. */
-            actor_verified: boolean;
-            /** @description Who ran it on the actor's behalf, e.g. `github-app:<id>`. */
-            on_behalf_of?: string | null;
-            /** @description What it changed: its kind, e.g. `job`, `lane`, `pull_request`, `commit`. */
-            object_type: string;
-            /** @description What it changed: its id. */
-            object_id: string;
-            /** @description The changed keys before. */
-            before?: Record<string, never> | null;
-            /** @description The changed keys after, or an execution's arguments. */
-            after?: Record<string, never> | null;
-            /** @description Why, as the person wrote it. */
-            reason?: string | null;
-            /** @description How it was applied: one of config/audit-events.contract.json `applied_via_kinds`. */
-            applied_via_kind?: string | null;
-            /** @description That way's number or id. */
-            applied_via_ref?: string | null;
-            /** @description One of config/audit-events.contract.json `results`. */
-            result: string;
-            /** @description Why it failed or was refused. */
-            error?: string | null;
-            /** @description The id every event of one change shares. */
-            change_id?: string | null;
-            /** @description The transaction that wrote it (`xid8`): the digest whose snapshot first sees it covers it. */
-            txid: string;
-        };
-        /** @description One page of the audit chain, newest first. */
-        AuditEventPage: {
-            /** @description Newest first, by `seq`. */
-            events: components["schemas"]["AuditEventView"][];
-            /**
-             * Format: int64
-             * @description The `before_seq` of the next page; absent on the last.
-             */
-            next_before_seq?: number | null;
-        };
-        /** @description Where one importer has read its source to. */
-        AuditImportSource: {
-            /** @description The source. */
-            source: string;
-            /** @description The cursor, as the importer wrote it. */
-            cursor: string;
-            /** @description `running`, `waiting_for_credential` or `gap`. */
-            state: string;
-            /**
-             * Format: date-time
-             * @description When it last moved.
-             */
-            advanced_at: string;
-        };
-        /**
-         * @description One digest of the record and its public witness: it covers the rows written
-         *     by transactions its `to_snapshot` sees and its `from_snapshot` did not.
-         */
-        AuditDigestView: {
-            /**
-             * Format: int64
-             * @description Its number; one more than the digest before.
-             */
-            digest_no: number;
-            /** @description The digest before's snapshot (`pg_snapshot`); absent for the first. */
-            from_snapshot?: string | null;
-            /** @description The snapshot it was made in. */
-            to_snapshot: string;
-            /**
-             * Format: int64
-             * @description How many rows it covers.
-             */
-            row_count: number;
-            /** @description The SHA-256 of those rows in `seq` order, lowercase hex. */
-            rows_sha256: string;
-            /** @description The digest before's `digest_sha256`; absent for the first. */
-            previous_digest_sha256?: string | null;
-            /** @description The digest's SHA-256, lowercase hex: what the public log holds. */
-            digest_sha256: string;
-            /**
-             * Format: int64
-             * @description Its entry in the public Rekor log, once witnessed.
-             */
-            rekor_log_index?: number | null;
-            /**
-             * Format: date-time
-             * @description When it was made.
-             */
-            made_at: string;
-        };
-        /** @description Each importer's cursor and the newest digest. */
-        AuditImportStatusPage: {
-            /** @description One per source an importer has written, by source. */
-            sources: components["schemas"]["AuditImportSource"][];
-            latest_digest?: null | components["schemas"]["AuditDigestView"];
-        };
-        /**
-         * @description One lane of the AWS code location, as `orchestration/jobs.v1.json` `aws_jobs` declares it.
-         *
-         *     Its runs and their state are Dagster's (its own screen), never a list of this API's.
-         */
-        AwsLane: {
-            /** @description The lane's id; its Dagster job is `<lane_id>_job`. */
+            expires_at: string;
+            /** @description The request's id: the run's `foundation/operator_request` tag. */
+            id: string;
+            /** @description The lane asked to run. */
             lane_id: string;
-            /** @description What it does. */
-            description: string;
-            /** @description The pipeline-graph edges it carries out. */
-            pipeline_graph_edges: string[];
-        };
-        /** @description Every declared lane, in the list's order. */
-        AwsLanes: {
-            /** @description The lanes. */
-            lanes: components["schemas"]["AwsLane"][];
+            /**
+             * Format: date-time
+             * @description When it was asked.
+             */
+            requested_at: string;
         };
         /**
          * @description A request to run one lane once now.
@@ -357,25 +376,6 @@ export interface components {
             /** @description Why, in one line of 1 to 300 characters; kept in the append-only ledger. */
             reason: string;
         };
-        /** @description The ledger's record of a run-now request. */
-        RunNowRecorded: {
-            /** @description The request's id: the run's `foundation/operator_request` tag. */
-            id: string;
-            /** @description The lane asked to run. */
-            lane_id: string;
-            /** @description The staff member who asked. */
-            actor: string;
-            /**
-             * Format: date-time
-             * @description When it was asked.
-             */
-            requested_at: string;
-            /**
-             * Format: date-time
-             * @description When the request stops being started.
-             */
-            expires_at: string;
-        };
     };
     responses: never;
     parameters: never;
@@ -385,229 +385,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    getDataCatalogEntity: {
-        parameters: {
-            query: {
-                /** @description The entity's `urn`, exactly as a search result or a neighbour gave it. */
-                urn: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataCatalogNeighbourhood"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such entity */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description The data catalog is not configured or not reachable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    searchDataCatalog: {
-        parameters: {
-            query?: {
-                /** @description Words to find in names and descriptions; `*` or empty lists everything. */
-                q?: string;
-                /** @description Zero-based offset of the first result. */
-                start?: number;
-                /** @description Results per page, 1 to 50 (default 20). */
-                count?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataCatalogSearchPage"];
-                };
-            };
-            /** @description A page size outside 1..=50 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The data catalog is not configured or not reachable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    awsLanes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Every AWS lane the job list declares */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AwsLanes"];
-                };
-            };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read metadata */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The job list could not be read */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-        };
-    };
-    runLaneNow: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The lane's id in the AWS lanes of orchestration/jobs.v1.json */
-                lane_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RunNowRequest"];
-            };
-        };
-        responses: {
-            /** @description Recorded in the append-only ledger */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunNowRecorded"];
-                };
-            };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not operate lanes */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such lane in the job list */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description A reason that is not one line of 1 to 300 characters */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description The ledger could not be written; nothing was recorded */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-        };
-    };
     listAuditEvents: {
         parameters: {
             query?: {
@@ -802,6 +579,229 @@ export interface operations {
                 content?: never;
             };
             /** @description The audit chain could not be read */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getDataCatalogEntity: {
+        parameters: {
+            query: {
+                /** @description The entity's `urn`, exactly as a search result or a neighbour gave it. */
+                urn: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataCatalogNeighbourhood"];
+                };
+            };
+            /** @description No staff identity */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Principal may not read the data catalog */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such entity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The data catalog is not configured or not reachable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    awsLanes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every AWS lane the job list declares */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AwsLanes"];
+                };
+            };
+            /** @description Staff identity credential is missing or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Principal may not read metadata */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job list could not be read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalApiErrorResponse"];
+                };
+            };
+        };
+    };
+    runLaneNow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The lane's id in the AWS lanes of orchestration/jobs.v1.json */
+                lane_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunNowRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded in the append-only ledger */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNowRecorded"];
+                };
+            };
+            /** @description Staff identity credential is missing or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Principal may not operate lanes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such lane in the job list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description A reason that is not one line of 1 to 300 characters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The ledger could not be written; nothing was recorded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalApiErrorResponse"];
+                };
+            };
+        };
+    };
+    searchDataCatalog: {
+        parameters: {
+            query?: {
+                /** @description Words to find in names and descriptions; `*` or empty lists everything. */
+                q?: string;
+                /** @description Zero-based offset of the first result. */
+                start?: number;
+                /** @description Results per page, 1 to 50 (default 20). */
+                count?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataCatalogSearchPage"];
+                };
+            };
+            /** @description A page size outside 1..=50 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description No staff identity */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Principal may not read the data catalog */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The data catalog is not configured or not reachable */
             503: {
                 headers: {
                     [name: string]: unknown;

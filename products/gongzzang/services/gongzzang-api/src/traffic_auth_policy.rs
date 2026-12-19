@@ -1,4 +1,4 @@
-//! Generated traffic/auth serving policy from docs/architecture/traffic-auth-policy-registry.v1.json.
+//! Generated traffic/auth serving policy from contracts/traffic-auth-policy-registry.v1.json.
 //! Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.
 
 use crate::backend_rate_limit::{BackendRateKeyStrategy, BackendRateRule};
