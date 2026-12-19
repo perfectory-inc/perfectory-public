@@ -2761,7 +2761,7 @@
       "vworld_parcel_edition": {
         "role": "collect-vworld-parcel-edition",
         "command": "collect-vworld-parcel-edition",
-        "beat": "vworld-parcel-source-objects.json#/beat",
+        "beat": "@datasets/silver/parcel-boundary/vworld-parcel-source-objects.json#/beat",
         "size": "small",
         "handover": "none",
         "state": "ledger",

@@ -209,7 +209,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         # 2026-12-03, W121d option a: derived from the contract, never listed here).
         handoffs = handoff_prefixes()
         declaration = json.loads((PLATFORM / "config" / "lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))
-        parcel = json.loads((PLATFORM / "infra" / "lakehouse" / "contracts" / "vworld-parcel-source-objects.json")
+        parcel = json.loads((PLATFORM / "datasets/silver/parcel-boundary/vworld-parcel-source-objects.json")
                             .read_text(encoding="utf-8"))["accepted_editions"]
         for name, lane in lanes().items():
             # A load lane may write tables only (W121: the lineage stewardship lane), and so may a beat lane the catalog

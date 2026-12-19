@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 
 repository_root="$(pwd -P)"
 guard="$repository_root/scripts/guard/parcel-edition-promotion-is-readiness-gated.sh"
-real="platforms/foundation-platform/infra/lakehouse/contracts/vworld-parcel-source-objects.json"
+real="platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
 test_root="$(mktemp -d)"
 if command -v cygpath >/dev/null 2>&1; then test_root="$(cygpath -m "$test_root")"; fi
 cleanup() {

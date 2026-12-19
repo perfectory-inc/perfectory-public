@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts" / "load" / "vworld-parcel-handoff-export.sh"
-CONTRACT = ROOT / "infra" / "lakehouse" / "contracts" / "vworld-parcel-source-objects.json"
+CONTRACT = ROOT / "datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
 
 
 class SourceObjectContractTest(unittest.TestCase):

@@ -11,7 +11,7 @@ set -euo pipefail
 
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 jobs="$root/platforms/foundation-platform/infra/lakehouse/spark/jobs"
-contract="${2:-$root/platforms/foundation-platform/infra/lakehouse/contracts/vworld-parcel-source-objects.json}"
+contract="${2:-$root/platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json}"
 
 py() { if command -v python3 >/dev/null 2>&1; then python3 "$@"; else python "$@"; fi; }
 

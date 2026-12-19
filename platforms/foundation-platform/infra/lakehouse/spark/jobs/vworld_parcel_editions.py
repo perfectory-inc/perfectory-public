@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 SCHEMA_VERSION = 2
-CONTRACT_PATH = Path(__file__).resolve().parents[2] / "contracts" / "vworld-parcel-source-objects.json"
+CONTRACT_PATH = Path(__file__).resolve().parents[4] / "datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
 CONTRACT_ENV = "VWORLD_PARCEL_SOURCE_CONTRACT"
 EDITION = re.compile(r"^(\d{4})(0[1-9]|1[0-2])$")
 GRANULARITIES = ("sido", "sigungu")

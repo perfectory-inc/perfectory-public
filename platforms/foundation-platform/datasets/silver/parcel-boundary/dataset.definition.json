@@ -40,7 +40,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/vworld-parcel-source-objects.json"
+        "platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
       ],
       "surface_kind": "scheduler"
     },
