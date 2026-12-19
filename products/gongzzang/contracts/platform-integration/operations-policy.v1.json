@@ -1,7 +1,6 @@
 {
   "schema_version": "gongzzang.platform_integration.operations_policy.v1",
   "platform_naming": {
-    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",

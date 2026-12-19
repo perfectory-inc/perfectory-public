@@ -1,22 +1,10 @@
 {
   "schema_version": "gongzzang.foundation_platform_boundary.v1",
   "platform_naming": {
-    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
   "phase": "final_horizontal_platform_boundaries_enforced",
-  "decision_sources": [
-    "GZ-ADR-0030",
-    "GZ-ADR-0031",
-    "GZ-ADR-0034",
-    "GZ-ADR-0036",
-    "GZ-ADR-0037",
-    "GZ-ADR-0038",
-    "FP-ADR-0004",
-    "FP-ADR-0008"
-  ],
-  "sequencing_source": "GZ-ADR-0034",
   "allowed_integration_contracts": [
     {
       "kind": "http_api",

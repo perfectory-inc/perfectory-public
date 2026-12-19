@@ -1,7 +1,6 @@
 {
   "schema_version": "gongzzang.platform_integration.allowed_call_matrix.v1",
   "platform_naming": {
-    "decision_source": "GZ-ADR-0048",
     "canonical_platform_slug": "foundation-platform"
   },
   "repo_slug": "gongzzang",
@@ -26,7 +25,6 @@
       ],
       "traffic_policy_id": "gongzzang_api_to_foundation_catalog",
       "service_auth_policy_id": "gongzzang_api_to_foundation_api",
-      "decision_reference": "GZ-ADR-0034",
       "required_controls": [
         "zitadel_workload_bearer_token_file",
         "timeout",
@@ -46,7 +44,6 @@
       "protocol": "https",
       "methods": ["GET"],
       "allowed_surfaces": ["foundation-platform-catalog-read-api"],
-      "decision_reference": "GZ-ADR-0030",
       "required_controls": ["not_yet_launched"]
     }
   ],

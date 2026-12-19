@@ -86,7 +86,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0113"
+        "products/gongzzang/services/gongzzang-api/src/foundation_parcel_lookup.rs"
       ],
       "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다."
     },
@@ -96,7 +96,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0113"
+        "products/gongzzang/services/gongzzang-api/src/foundation_parcel_lookup.rs"
       ],
       "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다."
     },
@@ -106,7 +106,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0113"
+        "products/gongzzang/services/gongzzang-api/src/foundation_parcel_lookup.rs"
       ],
       "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다."
     }

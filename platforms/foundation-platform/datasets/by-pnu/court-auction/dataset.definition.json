@@ -307,7 +307,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0575"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
       "description": "계획: 매각공고의 머리(장소·시각·담당계 전화)를 회차 상세에 싣는다. 지금은 어느 빌드도 이 표를 읽지 않는다 — 옛 Spark Gold 도 공고 줄(sale_notice_item)만 읽었다. 싣거나 적재를 멈출지는 정리 원장의 한 줄이다(W136)."
     },
@@ -387,7 +387,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "ADR-0564"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기). 넘겨받은 뒤 첫 굽기는 전량 세대다."
     }

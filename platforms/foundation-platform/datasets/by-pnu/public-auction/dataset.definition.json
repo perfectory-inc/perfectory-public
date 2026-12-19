@@ -223,7 +223,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "ADR-0564"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기). 넘겨받은 뒤 첫 굽기는 전량 세대다."
     }

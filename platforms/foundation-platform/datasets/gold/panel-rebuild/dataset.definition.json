@@ -199,7 +199,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "ADR-0113"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
       ],
       "description": "속성을 parcel_id 로 붙이고 스냅숏마다 ID 목록·연결 파일·변경 내역을 낸다."
     },
