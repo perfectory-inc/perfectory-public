@@ -25,9 +25,10 @@ VENDOR = ["aws_lambda_function.r2_vend", "aws_secretsmanager_secret_policy.r2_mi
           "data.aws_iam_policy_document.r2_vend"]
 BRONZE = re.compile(r"^bronze/source=[a-z0-9]+__[a-z0-9_]+/$")
 # The content-addressed media forms (config/naming.contract.json areas.media.forms): the prefixes a collector stores into.
-MEDIA = tuple(sorted(form.split("sha256/")[0] for form in json.loads(
-    (PLATFORM / "config" / "naming.contract.json").read_text(encoding="utf-8"))["areas"]["media"]["forms"].values()
-    if "/sha256/" in form))
+MEDIA_FORMS = json.loads((PLATFORM / "config" / "naming.contract.json").read_text(encoding="utf-8"))["areas"]["media"]["forms"]
+# A customer's listing photos are the listing service's, never a collector's.
+MEDIA = tuple(sorted(form.split("sha256/")[0] for name, form in MEDIA_FORMS.items()
+                     if "/sha256/" in form and name != "listing_photo"))
 
 
 def handoff_prefixes():
