@@ -7,7 +7,7 @@ import unittest
 
 SPARK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SPARK / "jobs"))
-from platform_contracts import load_lakehouse_contract, spark_sql_type
+from platform_contracts import load_lakehouse_contract, spark_sql_type  # noqa: E402
 
 class ApartmentPriceContractTest(unittest.TestCase):
     def test_measured_layout_and_consumed_positions(self):
