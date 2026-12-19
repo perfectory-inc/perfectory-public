@@ -1005,7 +1005,8 @@ pub fn read_object(
 /// The staging table of what `staged` appends to its table; its name and how many rows.
 ///
 /// Its changed keys against the current rows of `compared_with` (`<staging>_changed`), or every
-/// row. `compared_with` is the table's rows the pass shows this object (`PassRows::current`).
+/// row. `compared_with` is the table's rows the pass shows this object (`PassRows::current`); `rederived`: the run
+/// loads its objects again under a new code version (`silver_changes::changed_of`).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -1014,6 +1015,7 @@ pub fn appended(
     contract: &LakehouseTableContract,
     compared_with: &str,
     staged: &StagedTable,
+    rederived: bool,
 ) -> anyhow::Result<(String, u64)> {
     match staged.keep {
         Keep::Every => Ok((staged.staged.clone(), staged.rows)),
@@ -1027,6 +1029,7 @@ pub fn appended(
                 Some(compared_with),
                 (&staged.staged, &out),
                 &compared,
+                rederived,
             )?;
             Ok((out, rows))
         }

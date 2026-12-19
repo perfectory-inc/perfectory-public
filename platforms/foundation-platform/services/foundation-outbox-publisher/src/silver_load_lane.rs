@@ -181,6 +181,11 @@ impl TablePass {
         self.rows.current()
     }
 
+    /// Whether the run loads its objects again under a new code version (`code_change::rebuild`).
+    pub(crate) const fn rederives(&self) -> bool {
+        self.derivation.is_some()
+    }
+
     /// The snapshot the pass commits on; `None` for a table with none.
     pub(crate) const fn head(&self) -> Option<i64> {
         self.head

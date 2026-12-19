@@ -282,7 +282,13 @@ impl Run {
                     )?;
                     (out, rows)
                 } else {
-                    appended(stage, table_contract, pass.current(), table)?
+                    appended(
+                        stage,
+                        table_contract,
+                        pass.current(),
+                        table,
+                        pass.rederives(),
+                    )?
                 };
                 let result = result_checks(stage, table_contract, &rows_table)?;
                 (rows_table, rows, result)

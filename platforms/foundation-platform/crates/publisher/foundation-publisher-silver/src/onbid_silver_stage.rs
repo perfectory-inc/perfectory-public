@@ -951,7 +951,8 @@ pub fn item_changes(
 /// `onbid_changed`: the rows of a compared table whose key is new or whose content changed.
 ///
 /// A row is compared with the current rows of its key in `compared_with` (the table's rows the pass
-/// shows this object).
+/// shows this object); `rederived`: the run loads its objects again under a new code version
+/// (`silver_changes::changed_of`).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -959,6 +960,7 @@ pub fn compared_changes(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     compared_with: &str,
+    rederived: bool,
 ) -> anyhow::Result<u64> {
     let mut compared = table_key(contract)?;
     compared.extend(content_columns(contract));
@@ -968,6 +970,7 @@ pub fn compared_changes(
         Some(compared_with),
         ("onbid_rows", "onbid_changed"),
         &compared,
+        rederived,
     )
 }
 

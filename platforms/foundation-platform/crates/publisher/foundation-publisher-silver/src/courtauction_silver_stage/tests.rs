@@ -18,8 +18,8 @@ use lakehouse_domain::{
 };
 
 use super::{
-    appended_search, commit_order, planned_objects, read_object, CourtAuctionSource, Keep,
-    PlannedObject, Role, StagedTable, PLAN_SCHEMA, ROLES,
+    appended, appended_search, commit_order, planned_objects, read_object, CourtAuctionSource,
+    Keep, PlannedObject, Role, StagedTable, PLAN_SCHEMA, ROLES,
 };
 use crate::duckdb_parquet_stage::{contract_table, sql_path, DuckDbParquetStage};
 use crate::onbid_silver_stage::write;
@@ -1344,6 +1344,74 @@ fn a_re_add_after_a_removal_in_one_pass_is_appended() -> anyhow::Result<()> {
         properties(&stage, &out)?,
         [(2, false)],
         "against the head alone the re-add is lost"
+    );
+    Ok(())
+}
+
+/// Photos of one case read by two objects of one collector run: their snapshot is the same, and the row
+/// of the higher line is current. Under a re-derivation the other object's differing row is no longer
+/// appended (2026-12-16: one object re-derived five times appended its 10 photos each time); a newer
+/// read and a new photo still are, and a load of what is new keeps every changed row.
+#[test]
+fn a_re_derived_read_that_is_not_current_is_not_appended_again() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let table = "silver.court_auction_item_photo";
+    let photo = contract(table)?;
+    let row = |hash: char, sequence: i32, record: &str, line: i32| {
+        format!(
+            "SELECT 'B999999' AS court_office_code, '2099타경99999' AS case_no, '{}' AS sha256, \
+             {sequence}::INTEGER AS sequence, 'jpeg' AS media_format, '{record}' AS source_record_id, \
+             {line}::INTEGER AS source_line_number, '20990102T030405Z' AS source_snapshot_id",
+            hash.to_string().repeat(64)
+        )
+    };
+    contract_table(
+        stage.connection(),
+        photo,
+        "head_fixture",
+        &[
+            row('a', 2, "object-part1", 9),
+            row('c', 1, "object-part1", 1),
+        ]
+        .join(" UNION ALL "),
+    )?;
+    let pass = PassRows::open(&stage, photo, Some("head_fixture"))?;
+    contract_table(
+        stage.connection(),
+        photo,
+        "ca_court_auction_item_photo",
+        &[
+            row('a', 1, "object-part2", 1),
+            row('b', 1, "object-part2", 2),
+            row('c', 3, "object-part2", 5),
+        ]
+        .join(" UNION ALL "),
+    )?;
+    let staged = StagedTable {
+        table,
+        keep: Keep::Changed,
+        staged: "ca_court_auction_item_photo".to_owned(),
+        rows: 3,
+    };
+    let hashes = |out: &str| -> anyhow::Result<Vec<String>> {
+        let mut statement = stage
+            .connection()
+            .prepare(&format!("SELECT left(sha256, 1) FROM {out} ORDER BY 1"))?;
+        let found = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(found)
+    };
+    let (out, rows) = appended(&stage, photo, pass.current(), &staged, false)?;
+    assert_eq!(
+        (rows, hashes(&out)?),
+        (3, vec!["a".to_owned(), "b".to_owned(), "c".to_owned()])
+    );
+    let (out, rows) = appended(&stage, photo, pass.current(), &staged, true)?;
+    assert_eq!(
+        (rows, hashes(&out)?),
+        (2, vec!["b".to_owned(), "c".to_owned()])
     );
     Ok(())
 }
