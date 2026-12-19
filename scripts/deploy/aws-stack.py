@@ -837,23 +837,31 @@ def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
 # --- the presubmit plan and the alarm ---------------------------------------------------------------------
 
 
-def plan_every_stack(commit: str) -> tuple[str, bool]:
+def plan_every_stack(commit: str, sso_empty: bool = False) -> tuple[str, bool]:
     """Every AWS stack (`ci.stacks` and the CI identity's fixed layer) planned without the lock with the images of
-    release `commit`: (the Markdown of their names, whether every plan succeeded)."""
+    release `commit`: (the Markdown of their names, whether every plan succeeded). With `sso_empty` (a worker branch's
+    presubmit), a stack only SSO applies must also plan empty, as main's aws-apply requires of it: a change to it lands
+    only after its SSO apply (2026-12-20: descriptions edited in infra/aws-ci-root passed the branch's plan and stopped
+    every aws-apply of main). check-plans leaves it out: its failure rolls infra/aws-ci back, which an SSO change is not."""
     parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's.", ""]
     ok = True
-    for name in [name for name, stack in stacks(contract()).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")]:
+    for name, stack in [(name, stack) for name, stack in stacks(contract()).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")]:
         summary = work_root() / f"{name}.summary.md"
         summary.parent.mkdir(parents=True, exist_ok=True)
         summary.unlink(missing_ok=True)
+        sso_only = sso_empty and stack["applied_by"] not in APPLIED_IN_CI
         try:
-            main(["plan", name, "--commit", commit, "--no-lock", "--summary", str(summary)])
+            code = main(["plan", name, "--commit", commit, "--no-lock", "--summary", str(summary),
+                         *(["--require-no-changes"] if sso_only else [])])
         except SystemExit as stopped:
             print(stopped, file=sys.stderr, flush=True)
             ok = False
             parts.append(f"#### `{name}`: the plan failed (its errors are in the job's log)\n")
             continue
         parts.append(summary.read_text(encoding="utf-8"))
+        if code:
+            ok = False
+            parts.append(f"#### `{name}`: only an SSO apply makes these changes; apply it with SSO before this lands\n")
     return "\n".join(parts), ok
 
 
@@ -912,7 +920,7 @@ def presubmit(ref: str) -> int:
         return 0 if validate_every_stack() else 1
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
         raise fail("no plan role: the plan role trusts this repository's worker branches (refs/heads/w/*) only")
-    body, ok = plan_every_stack(newest(ref))
+    body, ok = plan_every_stack(newest(ref), sso_empty=True)
     # The edge stacks are not planned on a worker branch: their plan needs the edge tokens, which only main's
     # environment holds; they are validated, and the daily plan tells their drift.
     ok = validate_every_stack(edge_only=True) and ok

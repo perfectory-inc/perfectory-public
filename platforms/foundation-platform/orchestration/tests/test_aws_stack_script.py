@@ -385,6 +385,20 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
         self.assertFalse(set(planned) & set(contract["ci"]["cloudflare"]["stacks"]))
         self.assertIn("#### `ci-root`", body)
 
+    def test_a_change_only_sso_applies_fails_the_branch_s_plan(self) -> None:
+        def plan(argv: list[str]) -> int:
+            pathlib.Path(argv[argv.index("--summary") + 1]).write_text(f"#### `{argv[1]}`\n", encoding="utf-8")
+            return 3 if argv[1] == "ci-root" and "--require-no-changes" in argv else 0
+
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        with mock.patch.object(self.module, "main", side_effect=plan) as planned, mock.patch.object(self.module, "work_root", return_value=work):
+            body, ok = self.module.plan_every_stack("1" * 40, sso_empty=True)
+        self.assertFalse(ok)
+        self.assertIn("only an SSO apply", body)
+        required = [call.args[0][1] for call in planned.call_args_list if "--require-no-changes" in call.args[0]]
+        self.assertEqual(required, ["ci-root"])
+
     def test_the_self_check_fails_when_a_stack_does_not_plan(self) -> None:
         for ok, code in ((True, 0), (False, 1)):
             with mock.patch.object(self.module, "plan_every_stack", return_value=("names", ok)), redirect_stdout(io.StringIO()):
@@ -685,7 +699,7 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
                 mock.patch.object(module, "plan_every_stack", return_value=("plans", False)) as plan, \
                 mock.patch.object(module, "validate_every_stack", return_value=True), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["presubmit"]), 1, "a plan that fails keeps the change out of main")
-        plan.assert_called_once()
+        plan.assert_called_once_with("a" * 40, sso_empty=True)
         self.assertIn("plans", summary.read_text(encoding="utf-8"))
 
     def test_the_roots_no_stack_names_are_validated_and_their_tests_run(self) -> None:
