@@ -62,6 +62,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   member: "회원 읽기",
   listing: "매물 쓰기",
   erasure: "탈퇴 삭제",
+  member_import: "옛 공짱 회원 가져오기",
 };
 
 export const RESULT_LABELS: Record<string, string> = {
