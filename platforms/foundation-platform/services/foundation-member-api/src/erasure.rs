@@ -211,6 +211,7 @@ pub async fn erase(pool: &PgPool, members: &[Uuid]) -> anyhow::Result<Vec<Value>
             ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
             ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
             ("brokerage_membership_version", "DELETE FROM member.brokerage_membership_version WHERE member_id = $1"),
+            ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
             ("contact_version", "DELETE FROM member.contact_version WHERE member_id = $1 OR contact_id IN \
               (SELECT contact_id FROM member.member_version WHERE member_id = $1 AND contact_id IS NOT NULL)"),
         ] {

@@ -25,11 +25,18 @@
       "stores": ["member.interest_version", "member.notification", "member.notification_read", "member.brokerage_membership_version", "gongzzang.session"]
     },
     {
+      "kind": "identity_verification",
+      "on_leave": "erase",
+      "days": 0,
+      "basis": "개인정보 보호법 제21조. The HMAC of the CI a verification returned, never the CI; what a leaving keeps of it is rejoin_check's.",
+      "stores": ["member.identity_verification"]
+    },
+    {
       "kind": "member_anchor",
       "on_leave": "id_only",
       "days": null,
-      "basis": "Holds the member id, its Zitadel subject and when it left; once the Zitadel user is deleted the subject names nobody. The tombstone the erasure run checks against.",
-      "stores": ["member.member", "member.member_version"]
+      "basis": "Holds the member id, its Zitadel subject and when it left (and an imported member's old Gongzzang user id); once the Zitadel user is deleted the subject names nobody. The tombstone the erasure run checks against.",
+      "stores": ["member.member", "member.member_version", "member.gongzzang_import"]
     },
     {
       "kind": "consent_record",
