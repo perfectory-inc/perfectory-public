@@ -12,7 +12,7 @@
 # configured projects actually resolve; re-deriving that from the config here would
 # recreate the mirrored-pattern problem this check exists to catch. `--static-parse`
 # (Vitest 4.1+) parses the files instead of importing them, so collection cannot
-# touch Redis or any other backing service.
+# touch the database or any other backing service.
 #
 # Run from the gongzzang workspace root, after `pnpm install`.
 set -euo pipefail

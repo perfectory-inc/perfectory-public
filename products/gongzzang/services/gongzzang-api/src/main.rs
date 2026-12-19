@@ -20,6 +20,7 @@ mod photo_upload;
 mod backend_authorization;
 mod backend_rate_limit;
 mod route_policy;
+mod session_store;
 mod settings;
 mod startup;
 mod traffic_auth_policy;

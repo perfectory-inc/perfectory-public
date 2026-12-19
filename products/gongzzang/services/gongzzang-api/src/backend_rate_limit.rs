@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 #[cfg(test)]
 use std::time::{Duration, Instant};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use axum::body::Body;
@@ -14,29 +13,29 @@ use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use deadpool_redis::redis;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 
 use crate::http::client_address::client_address;
 use crate::http::problem::problem;
 use crate::route_policy::RoutePolicies;
 
-const RATE_LUA: &str = r#"
-local key = KEYS[1]
-local now = tonumber(ARGV[1])
-local window_ms = tonumber(ARGV[2])
-local limit = tonumber(ARGV[3])
-redis.call("ZREMRANGEBYSCORE", key, 0, now - window_ms)
-local count = redis.call("ZCARD", key)
-if count >= limit then
-  return {0, 0}
-end
-local seq = redis.call("INCR", key .. ":seq")
-redis.call("EXPIRE", key .. ":seq", math.ceil(window_ms / 1000) + 60)
-redis.call("ZADD", key, now, now .. ":" .. seq)
-redis.call("PEXPIRE", key, window_ms)
-return {1, limit - count - 1}
-"#;
+// A sliding window a key, estimated from two fixed windows: this window's count plus the last window's,
+// weighted by how much of it the sliding window still covers (its requests taken as spread evenly), so a burst
+// across a window boundary cannot pass twice the limit. A window row lives two windows; the API's sweep deletes
+// expired rows (session_store::sweep_expired).
+const RATE_SQL: &str = "WITH w AS (
+       SELECT to_timestamp(floor(extract(epoch FROM now()) / $2) * $2) AS start,
+              extract(epoch FROM now()) / $2 - floor(extract(epoch FROM now()) / $2) AS elapsed
+     ), cur AS (
+       INSERT INTO rate_limit_window (key, window_start, hits, expires_at)
+       SELECT $1, w.start, 1, w.start + make_interval(secs => 2 * $2::double precision) FROM w
+       ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limit_window.hits + 1
+       RETURNING hits
+     )
+     SELECT (cur.hits + coalesce(prev.hits, 0) * (1 - w.elapsed))::double precision AS weighted
+     FROM cur CROSS JOIN w
+     LEFT JOIN rate_limit_window prev
+       ON prev.key = $1 AND prev.window_start = w.start - make_interval(secs => $2::double precision)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendRateKeyStrategy {
@@ -91,68 +90,47 @@ impl BackendRateLimitState {
     }
 }
 
-pub struct RedisBackendRateLimiter {
-    pool: Arc<deadpool_redis::Pool>,
+pub struct PgBackendRateLimiter {
+    pool: sqlx::PgPool,
 }
 
-impl RedisBackendRateLimiter {
+impl PgBackendRateLimiter {
     #[must_use]
-    pub const fn new(pool: Arc<deadpool_redis::Pool>) -> Self {
+    pub const fn new(pool: sqlx::PgPool) -> Self {
         Self { pool }
     }
 }
 
-pub struct AllowAllBackendRateLimiter;
-
 #[async_trait]
-impl BackendRateLimiter for AllowAllBackendRateLimiter {
-    async fn check(
-        &self,
-        _key: &str,
-        limit: u32,
-        _window_seconds: u64,
-    ) -> Result<BackendRateDecision, BackendRateLimitError> {
-        Ok(BackendRateDecision {
-            allowed: true,
-            remaining: limit,
-        })
-    }
-}
-
-#[async_trait]
-impl BackendRateLimiter for RedisBackendRateLimiter {
+impl BackendRateLimiter for PgBackendRateLimiter {
     async fn check(
         &self,
         key: &str,
         limit: u32,
         window_seconds: u64,
     ) -> Result<BackendRateDecision, BackendRateLimitError> {
-        let mut conn = self
-            .pool
-            .get()
+        let window = i64::try_from(window_seconds.max(1)).unwrap_or(i64::MAX);
+        let weighted: f64 = sqlx::query_scalar(RATE_SQL)
+            .bind(format!("api:{key}"))
+            .bind(window)
+            .fetch_one(&self.pool)
             .await
             .map_err(|error| BackendRateLimitError(error.to_string()))?;
-        let now_ms = u64::try_from(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|error| BackendRateLimitError(error.to_string()))?
-                .as_millis(),
-        )
-        .map_err(|error| BackendRateLimitError(error.to_string()))?;
-        let result: (i64, i64) = redis::cmd("EVAL")
-            .arg(RATE_LUA)
-            .arg(1)
-            .arg(format!("rate:{key}"))
-            .arg(now_ms)
-            .arg(window_seconds.saturating_mul(1000))
-            .arg(limit)
-            .query_async(&mut conn)
-            .await
-            .map_err(|error| BackendRateLimitError(error.to_string()))?;
-        Ok(BackendRateDecision {
-            allowed: result.0 == 1,
-            remaining: u32::try_from(result.1.max(0)).unwrap_or(u32::MAX),
-        })
+        Ok(decision(weighted, limit))
+    }
+}
+
+/// The sliding window's estimated count against its limit: the request that makes it pass the limit is refused.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the remainder is clamped to 0..=limit before it narrows"
+)]
+fn decision(weighted: f64, limit: u32) -> BackendRateDecision {
+    let limit_f = f64::from(limit);
+    BackendRateDecision {
+        allowed: weighted <= limit_f,
+        remaining: (limit_f - weighted).floor().clamp(0.0, limit_f) as u32,
     }
 }
 
@@ -471,6 +449,25 @@ mod tests {
         assert_eq!(
             limiter.last_key().as_deref(),
             Some("test:session:sub-rate-1")
+        );
+    }
+
+    #[test]
+    fn the_request_that_passes_the_sliding_window_s_limit_is_refused() {
+        let allowed = |remaining| BackendRateDecision {
+            allowed: true,
+            remaining,
+        };
+        assert_eq!(super::decision(3.0, 3), allowed(0));
+        assert_eq!(super::decision(1.0, 3), allowed(2));
+        // One request now and a full last window (3) half covered: 1 + 1.5.
+        assert_eq!(super::decision(2.5, 3), allowed(0));
+        assert_eq!(
+            super::decision(3.5, 3),
+            BackendRateDecision {
+                allowed: false,
+                remaining: 0
+            }
         );
     }
 }

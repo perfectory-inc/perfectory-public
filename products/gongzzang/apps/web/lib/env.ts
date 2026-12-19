@@ -46,7 +46,8 @@ const isProductionPublicUrl = (value: string) => {
 };
 
 const productionPublicUrlMessage = "must use a public https URL in production";
-const productionRedisUrlMessage = "must use a non-loopback rediss URL in production";
+const productionDatabaseUrlMessage =
+  "must be a non-loopback postgres URL with an sslmode in production";
 
 const requiredUrl = z.string().url();
 
@@ -54,18 +55,20 @@ const requiredProductionPublicUrl = requiredUrl.refine(isProductionPublicUrl, {
   message: productionPublicUrlMessage,
 });
 
-const requiredProductionRedisUrl = requiredUrl.refine(
+const requiredProductionDatabaseUrl = requiredUrl.refine(
   (value) => {
     if (!isProduction) {
       return true;
     }
     const parsedUrl = new URL(value);
     return (
-      parsedUrl.protocol === "rediss:" && !loopbackHostnames.has(parsedUrl.hostname.toLowerCase())
+      (parsedUrl.protocol === "postgres:" || parsedUrl.protocol === "postgresql:") &&
+      !loopbackHostnames.has(parsedUrl.hostname.toLowerCase()) &&
+      parsedUrl.searchParams.has("sslmode")
     );
   },
   {
-    message: productionRedisUrlMessage,
+    message: productionDatabaseUrlMessage,
   },
 );
 
@@ -161,7 +164,8 @@ const ServerEnvSchema = PublicEnvSchema.extend({
   ZITADEL_CLIENT_ID: requiredZitadelIdentifier,
   ZITADEL_AUDIENCE: requiredZitadelIdentifier,
   ZITADEL_REDIRECT_URI: isProduction ? requiredProductionPublicUrl : requiredUrl,
-  REDIS_URL: isProduction ? requiredProductionRedisUrl : requiredUrl,
+  // The gongzzang database: sessions, denied tokens, refresh locks and rate windows (lib/session/db.ts).
+  DATABASE_URL: isProduction ? requiredProductionDatabaseUrl : requiredUrl,
   SESSION_SECRET: requiredSessionSecret,
   // services/gongzzang-api /internal/auth/event shared secret. A mismatch yields 401
   // responses and missing audit events. Production must source this from
@@ -189,7 +193,7 @@ const parsed = Schema.safeParse({
   ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID,
   ZITADEL_AUDIENCE: process.env.ZITADEL_AUDIENCE,
   ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI,
-  REDIS_URL: process.env.REDIS_URL,
+  DATABASE_URL: process.env.DATABASE_URL,
   SESSION_SECRET: process.env.SESSION_SECRET,
   INTERNAL_AUTH_SECRET: process.env.INTERNAL_AUTH_SECRET,
 });

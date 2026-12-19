@@ -13,17 +13,16 @@ use tower_http::trace::TraceLayer;
 
 use crate::backend_authorization::{enforce_backend_roles, BackendAuthorizationState};
 use crate::backend_rate_limit::{
-    self, enforce_backend_rate_limit, AllowAllBackendRateLimiter, BackendRateLimitState,
-    RedisBackendRateLimiter,
+    self, enforce_backend_rate_limit, BackendRateLimitState, PgBackendRateLimiter,
 };
 use crate::route_policy::RoutePolicies;
 use crate::settings::Settings;
 use crate::startup::{
     build_client_ip_source, build_internal_auth_secret, build_parcel_lookup,
-    build_photo_download_issuer, build_photo_upload_issuer, build_redis_pool_shared,
-    build_verifier, connect_postgres, is_production_env, required_setting, StartupError,
+    build_photo_download_issuer, build_photo_upload_issuer, build_verifier, connect_postgres,
+    is_production_env, required_setting, StartupError,
 };
-use crate::{http, routes, startup, traffic_auth_policy};
+use crate::{http, routes, session_store, startup, traffic_auth_policy};
 
 pub async fn run() -> ExitCode {
     match async_main().await {
@@ -65,13 +64,8 @@ async fn async_main() -> Result<(), StartupError> {
     };
 
     let verifier = build_verifier(dev_mode, is_production)?;
-    let redis_pool_shared = build_redis_pool_shared(is_production)?;
     let backend_rate_limiter: Arc<dyn backend_rate_limit::BackendRateLimiter> =
-        if let Some(redis_pool) = &redis_pool_shared {
-            Arc::new(RedisBackendRateLimiter::new(redis_pool.clone()))
-        } else {
-            Arc::new(AllowAllBackendRateLimiter)
-        };
+        Arc::new(PgBackendRateLimiter::new(pool.clone()));
     // One table from the registry, looked up by the route axum matched (route_policy.rs).
     let route_policies = RoutePolicies::new(traffic_auth_policy::BACKEND_ROUTE_POLICIES);
     let backend_rate_limit_state =
@@ -81,14 +75,11 @@ async fn async_main() -> Result<(), StartupError> {
     let client_ip_source = build_client_ip_source(is_production)?;
 
     let jti_denylist: Option<Arc<dyn product_identity_infrastructure::jti_denylist::JtiDenylist>> =
-        redis_pool_shared.as_ref().map(|pool| {
-            let dl: Arc<dyn product_identity_infrastructure::jti_denylist::JtiDenylist> = Arc::new(
-                product_identity_infrastructure::jti_denylist::RedisJtiDenylist::new(
-                    pool.as_ref().clone(),
-                ),
-            );
-            dl
-        });
+        Some(Arc::new(
+            product_identity_infrastructure::jti_denylist::PgJtiDenylist::new(pool.clone()),
+        ));
+    // Expired sessions, denials, locks and rate windows read as absent; this deletes them.
+    tokio::spawn(session_store::sweep_expired(pool.clone()));
 
     let auth_state = AuthState {
         verifier,
@@ -105,7 +96,6 @@ async fn async_main() -> Result<(), StartupError> {
 
     let health_state = routes::health::HealthState {
         pool: auth_event_state.pool.clone(),
-        redis_pool: redis_pool_shared,
     };
 
     let public: Router<()> = routes::health::public_router(health_state, !is_production);

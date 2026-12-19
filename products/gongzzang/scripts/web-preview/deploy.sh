@@ -71,7 +71,7 @@ vars=(
   "ZITADEL_CLIENT_ID=gongzzang-web-preview"
   "ZITADEL_AUDIENCE=gongzzang-web-preview"
   "ZITADEL_REDIRECT_URI=${origin}/api/auth/callback"
-  "REDIS_URL=rediss://session.gongzzang-preview.invalid:6379"
+  "DATABASE_URL=postgres://preview@session.gongzzang-preview.invalid:5432/gongzzang?sslmode=require"
   "SESSION_SECRET=${session_secret}"
   "INTERNAL_AUTH_SECRET=${internal_auth_secret}"
 )
