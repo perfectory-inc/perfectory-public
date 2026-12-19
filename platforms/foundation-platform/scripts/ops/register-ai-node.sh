@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Registers this host as the AI node, a Systems Manager hybrid node, once (root ADR-0643). It runs as root from
+# Registers this host as the AI node, a Systems Manager hybrid node, once. It runs as root from
 # stdin, the activation's two NAME=value lines exported before it in the same stream, so the code is on no command
 # line, screen or file. Needs an open activation (aws-platform.contract.json ai_node.registration_open_until). From
 # the laptop's Git Bash, after `aws sso login --profile perfectory-platform-prod-admin`:
@@ -29,7 +29,8 @@ agent_sha256=7894f86a1d19dda791394ebc651daaa51d3d2c36a9d53a20f98adaf1b386d92f
 node_id() { sed -n 's/.*"ManagedInstanceID":"\([^"]*\)".*/\1/p' "${registration}"; }
 
 if [[ -s "${registration}" ]]; then
-  printf 'register-ai-node: registered (already) %s\n' "$(node_id)"
+  node="$(node_id)"
+  printf 'register-ai-node: registered (already) %s\n' "${node}"
   exit 0
 fi
 id="${FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID:-}"
@@ -57,4 +58,5 @@ fi
 amazon-ssm-agent -register -y -id "${id}" -code "${code}" -region "${region}" >/dev/null 2>&1 </dev/null
 unset code
 systemctl restart amazon-ssm-agent </dev/null
-printf 'register-ai-node: registered %s\n' "$(node_id)"
+node="$(node_id)"
+printf 'register-ai-node: registered %s\n' "${node}"
