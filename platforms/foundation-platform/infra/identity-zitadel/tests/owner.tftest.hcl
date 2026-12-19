@@ -107,6 +107,10 @@ run "a_provider_is_made_once_its_client_is_put" {
     target = data.zitadel_human_users.owner_at_domain
     values = { user_ids = [] }
   }
+  override_resource {
+    target = zitadel_org.members
+    values = { id = "888888888888888888" }
+  }
   assert {
     condition     = keys(zitadel_org_idp_google.member) == ["google"] && length(zitadel_org_idp_oidc.member) == 0 && length(zitadel_org_idp_oauth.member) == 0
     error_message = "a provider is made once both halves of its client are put, and no other"
@@ -118,5 +122,13 @@ run "a_provider_is_made_once_its_client_is_put" {
   assert {
     condition     = zitadel_login_policy.members.allow_register && zitadel_login_policy.members.allow_external_idp && !zitadel_login_policy.staff.allow_register && !zitadel_login_policy.staff.allow_external_idp
     error_message = "members register and use providers in their own organization; the staff's stays closed"
+  }
+  assert {
+    condition     = zitadel_login_policy.staff.force_mfa && length(coalesce(zitadel_login_policy.staff.idps, [])) == 0
+    error_message = "staff sign in with a second factor and no social provider"
+  }
+  assert {
+    condition     = zitadel_machine_user.member_import.org_id == "888888888888888888" && output.member_import.organization == "888888888888888888"
+    error_message = "the member import makes its users in the members' organization"
   }
 }

@@ -623,24 +623,25 @@ resource "terraform_data" "smtp_test" {
 }
 
 # The old Gongzzang members' import (one-off: 옛 공짱 회원 이전 완료; config/gongzzang-member-import.contract.json): a
-# machine user that makes the imported members' users in the organization members sign in to. ORG_USER_MANAGER is
-# Zitadel's narrowest role that may add a user (user.write); it holds no instance, project or other organization's
-# right. Its token expires on its own, and the user, membership and token go with the import after the final run.
+# machine user in the members' organization (zitadel_org.members) that makes the imported members' users there.
+# ORG_USER_MANAGER is Zitadel's narrowest role that may add a user (user.write); it holds no instance, project or other
+# organization's right. Its token expires on its own, and the user, membership and token go with the import after the
+# final run.
 resource "zitadel_machine_user" "member_import" {
-  org_id            = local.org_id
+  org_id            = zitadel_org.members.id
   user_name         = "member-import"
   name              = "MemberImport"
   access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
 }
 
 resource "zitadel_org_member" "member_import" {
-  org_id  = local.org_id
+  org_id  = zitadel_org.members.id
   user_id = zitadel_machine_user.member_import.id
   roles   = ["ORG_USER_MANAGER"]
 }
 
 resource "zitadel_personal_access_token" "member_import" {
-  org_id          = local.org_id
+  org_id          = zitadel_org.members.id
   user_id         = zitadel_machine_user.member_import.id
   expiration_date = "2027-03-31T00:00:00Z"
 }
@@ -650,6 +651,6 @@ output "member_import" {
   sensitive = true
   value = {
     token        = zitadel_personal_access_token.member_import.token
-    organization = local.org_id
+    organization = zitadel_org.members.id
   }
 }
