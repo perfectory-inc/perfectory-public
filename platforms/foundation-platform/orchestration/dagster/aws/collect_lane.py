@@ -541,17 +541,18 @@ def emits_events(job_id, job_list=None):
                for edge in graph["edges"])
 
 
-def contract_file(name):
-    """The file a lane's pointer names: `@<path>` under the platform root, else a file of infra/lakehouse/contracts."""
-    return PLATFORM_ROOT / name[1:] if name.startswith("@") else LAKEHOUSE_CONTRACTS / name
+def contract_value(reference):
+    """The value `<file>#<JSON pointer>` names; `@<path>` is under the platform root, else infra/lakehouse/contracts."""
+    name, _, pointer = reference.partition("#")
+    path = PLATFORM_ROOT / name[1:] if name.startswith("@") else LAKEHOUSE_CONTRACTS / name
+    return resolve(json.loads(path.read_text(encoding="utf-8")), pointer)
 
 
 def beat(lane):
     """(cron, timezone) of the lane's beat, from the pointer into its source contract: a file of
     infra/lakehouse/contracts, or `@<path>` of a file under the platform root (the V-World and HUB sweeps' beats live
     with their daily collection in the endpoint catalog, W123g), as source_secret_fields names a canonical file."""
-    name, _, pointer = lane["beat"].partition("#")
-    declared = resolve(json.loads(contract_file(name).read_text(encoding="utf-8")), pointer)
+    declared = contract_value(lane["beat"])
     return declared["cron"], declared["timezone"]
 
 
@@ -560,8 +561,7 @@ def freshness_days(lane):
     contract (`freshness`); None for a lane that states none."""
     if "freshness" not in lane:
         return None
-    name, _, pointer = lane["freshness"].partition("#")
-    days = resolve(json.loads(contract_file(name).read_text(encoding="utf-8")), pointer)
+    days = contract_value(lane["freshness"])
     if isinstance(days, bool) or not isinstance(days, int) or days < 1:
         raise ValueError(f"{lane['freshness']} is not a whole number of days")
     return days
@@ -913,10 +913,7 @@ def credential_process_answer(credentials, role="writer"):
 def declared_name(value):
     """An environment name as the contract gives it: the name, or `@<file>#<JSON pointer>` to it in another file
     under the platform root (the V-World credential names live only in the naming contract)."""
-    if not value.startswith("@"):
-        return value
-    name, _, pointer = value[1:].partition("#")
-    return resolve(json.loads((PLATFORM_ROOT / name).read_text(encoding="utf-8")), pointer)
+    return contract_value(value) if value.startswith("@") else value
 
 
 def source_keys(client, platform, lane):
