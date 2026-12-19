@@ -16,7 +16,7 @@ locals {
   backup = local.contract.backup
   # The catalog's database (infra/aws-lakekeeper database.tf) is backed up and drilled with the platform's: same plan,
   # same vaults, same monthly restore test. Named, not looked up, so this stack plans before that one exists.
-  catalog_database = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).databases.instance
+  catalog_database     = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).databases.instance
   catalog_database_arn = "arn:aws:rds:${local.contract.region}:${local.contract.account.id}:db:${local.catalog_database.identifier}"
 }
 
