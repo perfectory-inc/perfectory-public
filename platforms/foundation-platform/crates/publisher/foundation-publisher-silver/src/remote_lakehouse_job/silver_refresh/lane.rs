@@ -231,9 +231,8 @@ impl Lane {
 
     pub(in crate::remote_lakehouse_job) fn contract(self) -> anyhow::Result<LaneContract> {
         let (name, text) = self.contract_source();
-        LaneContract::parse(self, text).with_context(|| {
-            format!("infra/lakehouse/contracts/{name} is not a valid lane contract")
-        })
+        LaneContract::parse(self, text)
+            .with_context(|| format!("contracts/lakehouse/{name} is not a valid lane contract"))
     }
 }
 
@@ -294,7 +293,7 @@ fn derived_hand_lanes() -> &'static Result<Vec<HandLane>, String> {
             .iter()
             .map(|&(file, text)| {
                 let named: Named<'static> = serde_json::from_str(text).map_err(|error| {
-                    format!("infra/lakehouse/contracts/{file} names no silver_refresh lane and table: {error}")
+                    format!("contracts/lakehouse/{file} names no silver_refresh lane and table: {error}")
                 })?;
                 Ok(HandLane {
                     id: named.silver_refresh.lane,

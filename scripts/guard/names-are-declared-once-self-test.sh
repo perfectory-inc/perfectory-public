@@ -18,7 +18,7 @@ fail() {
 build() {
   local repo="$1" literal="$2"
   mkdir -p "$repo/platforms/foundation-platform/config" \
-    "$repo/platforms/foundation-platform/infra/lakehouse/contracts" \
+    "$repo/platforms/foundation-platform/contracts/lakehouse" \
     "$repo/platforms/foundation-platform/src" "$repo/platforms/foundation-platform/tests" \
     "$repo/platforms/foundation-platform/migrations"
   fixture_git "$repo" init -q --initial-branch=main
@@ -26,7 +26,7 @@ build() {
 {"role_suffixes": ["changes"],
  "renames": {"tables": {"silver.synthetic_rows": "silver.synthetic_row"}, "not_recreated": ["gold.synthetic_panel"]}}
 JSON
-  cat >"$repo/platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json" <<'JSON'
+  cat >"$repo/platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json" <<'JSON'
 {"contracts": {"gold.synthetic_lane": {}, "silver.land_synthetic": {}}}
 JSON
   printf 'const TABLE: &str = "%s";\n' "$literal" >"$repo/platforms/foundation-platform/src/lane.rs"

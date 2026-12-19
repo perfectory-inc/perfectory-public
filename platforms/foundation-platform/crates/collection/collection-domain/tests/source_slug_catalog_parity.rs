@@ -19,14 +19,14 @@ use serde_json::Value;
 type TestResult = Result<(), Box<dyn Error>>;
 
 const LEGACY_NON_PROVIDER_SENTINELS: [&str; 1] = ["mixed_public_source"];
-/// Every `docs/catalog/*.json` that carries a provider label, discovered rather than listed.
+/// Every `contracts/*.json` that carries a provider label, discovered rather than listed.
 ///
 /// A hand-written list is the defect this crate exists to remove: a fifth catalog document that
 /// grows a `provider` key would be silently unscanned. The directory is the collector, so the set
 /// widens on its own. Documents with no provider label at all are skipped here and asserted
 /// non-empty only for those that do carry one.
 fn provider_documents() -> Result<Vec<PathBuf>, Box<dyn Error>> {
-    let dir = workspace_root()?.join("docs/catalog");
+    let dir = workspace_root()?.join("contracts");
     let mut found = Vec::new();
     for entry in std::fs::read_dir(&dir)? {
         let path = entry?.path();
@@ -150,7 +150,7 @@ fn every_provider_document_uses_registered_labels_or_named_sentinel() -> TestRes
         }
     }
     // The discovery must not silently match nothing: a drop to zero would make this test vacuous
-    // rather than failing. The count is not pinned; `docs/catalog` owns which documents exist.
+    // rather than failing. The count is not pinned; `contracts/` owns which documents exist.
     assert!(
         documents_with_labels > 0,
         "expected catalog documents carrying provider labels, found none"
@@ -317,7 +317,7 @@ fn vworld_ned_dataset_slug_map_targets_exist_in_catalog() -> TestResult {
 }
 
 fn catalog_path() -> Result<PathBuf, &'static str> {
-    Ok(workspace_root()?.join("docs/catalog/public-source-endpoint-catalog.v1.json"))
+    Ok(workspace_root()?.join("contracts/public-source-endpoint-catalog.v1.json"))
 }
 
 fn workspace_root() -> Result<PathBuf, &'static str> {

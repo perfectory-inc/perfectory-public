@@ -2,7 +2,7 @@
 """Writes the merge-on-read parity fixture the Rust snapshot scan is held to.
 
 Two Iceberg tables take the same writes through Spark and the pinned Iceberg runtime
-(infra/lakehouse/contracts/lakehouse-engine.contract.json): three range-ordered appends, then the
+(contracts/lakehouse/lakehouse-engine.contract.json): three range-ordered appends, then the
 incremental Gold `MERGE` (gold_incremental.merge_sql's shape: update, delete, insert) twice. One
 table is copy-on-write, the other merge-on-read, so the second carries real position delete files
 and delete manifests. `expected.json` records Spark's own read of each (they must be equal), where

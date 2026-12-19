@@ -80,7 +80,7 @@ fn valid_summary_value() -> Value {
         "created_at_utc": "2026-05-14T05:27:05Z",
         "input": {
             "kind": "bronze_jsonl",
-            "path": "/workspace/infra/lakehouse/spark/fixtures/bronze/industrial_complexes.jsonl"
+            "path": "/workspace/scripts/lakehouse/fixtures/bronze/industrial_complexes.jsonl"
         },
         "target": {
             "kind": "parquet",
@@ -146,7 +146,7 @@ fn valid_parcel_boundary_summary_value() -> Value {
         "created_at_utc": "2026-05-18T05:27:05Z",
         "input": {
             "kind": "silver_handoff_jsonl",
-            "path": "/workspace/infra/lakehouse/spark/fixtures/silver_handoff/vworld_parcel_boundaries.jsonl"
+            "path": "/workspace/scripts/lakehouse/fixtures/silver_handoff/vworld_parcel_boundaries.jsonl"
         },
         "target": {
             "kind": "parquet",

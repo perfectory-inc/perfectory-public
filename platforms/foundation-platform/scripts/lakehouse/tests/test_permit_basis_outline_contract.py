@@ -15,7 +15,7 @@ TABLE = "silver.building_permit_basis_outline"
 
 class PermitBasisOutlineContractTest(unittest.TestCase):
     def test_measured_permit_layout(self):
-        source = json.loads((SPARK.parents[2] / "datasets/silver/building-permit-basis-outline/hub-building-permit-basis-outline-source-objects.json")
+        source = json.loads((SPARK.parents[1] / "datasets/silver/building-permit-basis-outline/hub-building-permit-basis-outline-source-objects.json")
                             .read_text(encoding="utf-8"))
         # Measured 2026-10-30: every one of 6,527,521 rows of the 2026-10 edition has 41 columns.
         self.assertEqual((source["column_count"], source["inner_file"]), (41, "mart_kcy_01.txt"))

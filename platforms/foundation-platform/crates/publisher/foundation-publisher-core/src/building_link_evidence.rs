@@ -11,7 +11,7 @@ use sqlx::PgPool;
 
 /// Shared relationship policy read by the Spark Gold writer and this serving boundary.
 const BUILDING_UNIT_HANDOFF_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/building-unit-handoff.json");
+    include_str!("../../../../contracts/lakehouse/building-unit-handoff.json");
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

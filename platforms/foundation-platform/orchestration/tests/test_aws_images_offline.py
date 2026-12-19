@@ -188,19 +188,19 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
 
     def test_an_image_s_inputs_are_what_its_dockerfile_copies_and_the_build_s_definitions(self) -> None:
         publisher = self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2])
-        for expected in (f"{TREE}/crates", f"{TREE}/Cargo.lock", f"{TREE}/services", f"{TREE}/infra/lakehouse/contracts",
+        for expected in (f"{TREE}/crates", f"{TREE}/Cargo.lock", f"{TREE}/services", f"{TREE}/contracts",
                          f"{TREE}/{PUBLISHER[1]}", f"{TREE}/.dockerignore", *self.module.BUILD_DEFINITIONS):
             self.assertIn(expected, publisher)
         self.assertFalse([path for path in publisher if "://" in path], "a pinned download is the Dockerfile's own")
         runtime = self.module.dockerfile_inputs(RUNTIME[1], RUNTIME[2])
         self.assertIn(f"{TREE}/migrations", runtime)
         self.assertIn(f"{TREE}/orchestration/jobs.v1.json", runtime)
-        self.assertIn(f"{TREE}/infra/lakehouse/contracts/hub-lane-family-*.v1.json", runtime)
+        self.assertIn(f"{TREE}/contracts/lakehouse/hub-lane-family-*.v1.json", runtime)
 
     def test_a_change_touches_an_image_by_path_by_directory_or_by_glob(self) -> None:
         runtime = self.module.dockerfile_inputs(RUNTIME[1], RUNTIME[2])
         self.assertTrue(self.module.touches({f"{TREE}/crates/x/src/lib.rs"}, runtime))
-        self.assertTrue(self.module.touches({f"{TREE}/infra/lakehouse/contracts/hub-lane-family-a.v1.json"}, runtime))
+        self.assertTrue(self.module.touches({f"{TREE}/contracts/lakehouse/hub-lane-family-a.v1.json"}, runtime))
         self.assertTrue(self.module.touches({"scripts/deploy/foundation-release-admission.py"}, runtime))
         self.assertFalse(self.module.touches({f"{TREE}/orchestration/deploy/Dockerfile.maintenance"}, runtime))
         self.assertFalse(self.module.touches({f"{TREE}/orchestration/foundation_dagster/definitions.py"},
@@ -244,7 +244,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         self.assertEqual(sorted(self.taken({f"{TREE}/crates/x/src/lib.rs"}, record)), ["maintenance"])
         # The extension files the code location carries, and this script, which builds every image.
         self.assertNotIn("code-location", self.taken(
-            {f"{TREE}/infra/lakehouse/contracts/duckdb-extensions.contract.json"}, record))
+            {f"{TREE}/contracts/lakehouse/duckdb-extensions.contract.json"}, record))
         self.assertEqual(self.taken({"scripts/deploy/aws-images-build.py"}, record), {})
 
     def test_the_matching_image_is_built_only_when_its_own_files_change(self) -> None:

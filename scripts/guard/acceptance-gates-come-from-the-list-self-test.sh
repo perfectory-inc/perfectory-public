@@ -17,13 +17,13 @@ fail() {
 }
 
 area=platforms/foundation-platform
-list=$area/infra/lakehouse/contracts/acceptance-gates.contract.json
+list=$area/contracts/lakehouse/acceptance-gates.contract.json
 code=$area/src/synthetic_gate.py
 
 # A fixture tree in $1: one gate, its Python reader, and a Dagster check module.
 build() {
   local repo="$1"
-  mkdir -p "$repo/$area/infra/lakehouse/contracts" "$repo/$area/src" "$repo/$area/orchestration/foundation_dagster"
+  mkdir -p "$repo/$area/contracts/lakehouse" "$repo/$area/src" "$repo/$area/orchestration/foundation_dagster"
   cat >"$repo/$list" <<'JSON'
 {"schema_version": "foundation-platform.acceptance_gates.v1",
  "gates": [{"id": "synthetic_share", "name": "Synthetic share", "type": "custom", "engine": "foundation",
@@ -48,7 +48,7 @@ PY
     return "ok"  # 0.25 in a comment is no bound
 ' >"$repo/$area/orchestration/foundation_dagster/synthetic_checks.py"
   printf '{"contracts": {"gold.synthetic_panel": {}, "gold.synthetic_kind": {}}}\n' \
-    >"$repo/$area/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+    >"$repo/$area/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 }
 
 # Makes the fixture's gate one keyed by $4 (table when not given), its thresholds named $2 (a JSON object body)

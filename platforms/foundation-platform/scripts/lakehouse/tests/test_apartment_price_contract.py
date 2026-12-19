@@ -11,7 +11,7 @@ from platform_contracts import load_lakehouse_contract, spark_sql_type  # noqa: 
 
 class ApartmentPriceContractTest(unittest.TestCase):
     def test_measured_layout_and_consumed_positions(self):
-        path = SPARK.parents[2] / "datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json"
+        path = SPARK.parents[1] / "datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json"
         self.assertTrue(path.is_file(), "the HUB layout contract is missing")
         c = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(c["schema_version"], 1)
@@ -26,13 +26,13 @@ class ApartmentPriceContractTest(unittest.TestCase):
         # One exporter (hub_register_silver_export) writes every HUB lane that names a handoff suffix, so the suffix
         # is read from the contracts, never pinned here: each of them names the same one.
         layouts = (json.loads(p.read_text(encoding="utf-8"))
-                   for p in [*(SPARK.parent / "contracts").glob("hub-*-source-objects.json"),
-                             *(SPARK.parents[2] / "datasets").rglob("hub-*-source-objects.json")])
+                   for p in [*(SPARK.parents[1] / "contracts" / "lakehouse").glob("hub-*-source-objects.json"),
+                             *(SPARK.parents[1] / "datasets").rglob("hub-*-source-objects.json")])
         self.assertEqual({x["handoff_suffix"] for x in layouts if "handoff_suffix" in x}, {c["handoff_suffix"]})
 
     def test_the_release_is_the_ledgers_not_the_contracts(self):
         # The contract keeps rules; which month loads is the Bronze ledger's.
-        c = json.loads((SPARK.parents[2] / "datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json").read_text(encoding="utf-8"))
+        c = json.loads((SPARK.parents[1] / "datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json").read_text(encoding="utf-8"))
         for hand_picked in ("selected_vintage", "objects", "granularity_counts"):
             self.assertNotIn(hand_picked, c)
         lane = c["silver_refresh"]

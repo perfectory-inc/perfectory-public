@@ -1,6 +1,6 @@
 //! The Iceberg package coordinates every lakehouse Spark submission uses.
 //!
-//! Read from `infra/lakehouse/contracts/lakehouse-engine.contract.json`, the same file the
+//! Read from `contracts/lakehouse/lakehouse-engine.contract.json`, the same file the
 //! Python jobs read, so a submission from Rust and a submission from a job cannot disagree
 //! about which Iceberg is loaded. They disagreed by construction before this existed: the
 //! version was written out in twelve places, raising it meant editing all twelve, and so it
@@ -16,7 +16,7 @@ use anyhow::{anyhow, bail, ensure, Context};
 use serde::{Deserialize, Serialize};
 
 const CONTRACT_JSON: &str =
-    include_str!("../../../../infra/lakehouse/contracts/lakehouse-engine.contract.json");
+    include_str!("../../../../contracts/lakehouse/lakehouse-engine.contract.json");
 const CONTRACT_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Deserialize)]

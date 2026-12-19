@@ -20,7 +20,7 @@ use parquet::arrow::ArrowWriter;
 use serde::Deserialize;
 
 /// Read when the test runs, not compiled in: the ledger is data, refreshed without a code change.
-const LEDGER: &str = "../../../infra/lakehouse/contracts/lakehouse-production-shape.json";
+const LEDGER: &str = "../../../contracts/lakehouse/lakehouse-production-shape.json";
 
 /// The 법정동 code table under its name on Basin, whose capture the ledger is: the root switch gave it
 /// its final name on the Lakekeeper catalog, and the frozen Basin copy still holds the

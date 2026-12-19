@@ -489,19 +489,12 @@ def fixture_verdicts(was: dict, now: dict, platform: pathlib.Path = PLATFORM_ROO
     return verdicts
 
 
-# What a tree's versions and fixtures read (Dockerfile.aws's code-versions stage copies the same, test_code_versions).
-SOURCES = ("Cargo.toml", "crates", "services", "infra/lakehouse/contracts", "contracts/schema-registry",
-           "config/aws-platform.contract.json", "datasets")
-
-
 def tree_at(commit: str, into: pathlib.Path, platform: pathlib.Path = PLATFORM_ROOT) -> pathlib.Path:
-    """The platform's SOURCES as they were at `commit`, under `into`: the base a change's verdicts compare with, read
-    from git, so nothing is recorded in the tree to go stale."""
-    # Run inside the platform, git archive holds the paths relative to it; a source the commit does not hold yet (a
-    # base before a folder was made) is left out, as git archive refuses a path it cannot find.
-    held = subprocess.run(["git", "ls-tree", "--name-only", commit, "--", *SOURCES], cwd=platform, check=True,
-                          capture_output=True, text=True).stdout.split()
-    archive = subprocess.run(["git", "archive", "--format=tar", commit, "--", *held], cwd=platform, check=True,
+    """The platform as it was at `commit`, under `into`: the base a change's verdicts compare with, read from git, so
+    nothing is recorded in the tree to go stale."""
+    # The whole platform, not a list of its folders: the base's lanes read the paths the base's own code names, which
+    # a change that moves a folder no longer names. Run inside the platform, git archive holds paths relative to it.
+    archive = subprocess.run(["git", "archive", "--format=tar", commit, "--", "."], cwd=platform, check=True,
                              capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(into, filter="data")

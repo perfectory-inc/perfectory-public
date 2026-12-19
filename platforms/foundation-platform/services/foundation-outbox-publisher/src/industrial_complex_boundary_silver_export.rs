@@ -3,7 +3,7 @@
 //! `silver.industrial_complex_boundary` had nineteen defined columns and nothing writing them.
 //! This command is the reading half of that producer: it opens the provider's boundary shapefile
 //! out of its Bronze zip, turns each polygon into the Silver row shape, and writes the JSONL
-//! handoff that `infra/lakehouse/spark/jobs/industrial_complex_boundaries_handoff_to_silver.py`
+//! handoff that `scripts/lakehouse/jobs/industrial_complex_boundaries_handoff_to_silver.py`
 //! loads.
 //!
 //! The zip holds an ESRI shapefile: `DAM_DAN.shp` carries the polygons, `DAM_DAN.dbf` carries one

@@ -15,8 +15,8 @@ last_reviewed: 2026-07-30
 
 ## 기준 문서
 
-- [공공 소스 엔드포인트 카탈로그](./public-source-endpoint-catalog.v1.json) — 무엇을 수집할 수 있는지
-- [Bronze 수집 레인 레지스트리](./public-data-bronze-lane-registry.v1.json) — 어떤 방식으로 실행하는지
+- [공공 소스 엔드포인트 카탈로그](../../contracts/public-source-endpoint-catalog.v1.json) — 무엇을 수집할 수 있는지
+- [Bronze 수집 레인 레지스트리](../../contracts/public-data-bronze-lane-registry.v1.json) — 어떤 방식으로 실행하는지
 
 ## 현재 카탈로그 규모
 
@@ -90,7 +90,7 @@ last_reviewed: 2026-07-30
 
 ## 수집 데이터 한글 목록
 
-> 사람이 보는 목록입니다. endpoint·dataset slug·Bronze source slug 같은 기술 식별자는 [공공 소스 엔드포인트 카탈로그](./public-source-endpoint-catalog.v1.json)에서 확인합니다.
+> 사람이 보는 목록입니다. endpoint·dataset slug·Bronze source slug 같은 기술 식별자는 [공공 소스 엔드포인트 카탈로그](../../contracts/public-source-endpoint-catalog.v1.json)에서 확인합니다.
 
 | 제공기관 | 데이터 종류 | 수집 데이터(한글명) | 수집 방식 | 국가 수집 허용 | 현재 상태 |
 |---|---|---|---|---:|---|

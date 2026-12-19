@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],
       "catalog": "lakekeeper"
     }
@@ -53,7 +53,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
+        "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in contracts/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
       }
     }
   ]

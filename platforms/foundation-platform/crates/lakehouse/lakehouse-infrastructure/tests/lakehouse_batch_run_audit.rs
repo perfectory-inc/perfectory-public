@@ -16,7 +16,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 const TEST_ADVISORY_LOCK_KEY: i64 = 0x6c61_6b65_686f_7573;
-const TEST_INPUT_PREFIX: &str = "/workspace/infra/lakehouse/spark/fixtures/bronze/%";
+const TEST_INPUT_PREFIX: &str = "/workspace/scripts/lakehouse/fixtures/bronze/%";
 const TEST_TARGET_PREFIX: &str = "/workspace/target/lakehouse/smoke/silver/%";
 
 /// Connection for this `#[ignore]`d live suite. A missing `DATABASE_URL` aborts
@@ -98,7 +98,7 @@ fn summary(suffix: &str, created_at: &str) -> Result<SparkRunSummary, chrono::Pa
         created_at_utc: parsed_utc(created_at)?,
         input: SparkRunInput {
             kind: "bronze_jsonl".to_owned(),
-            path: format!("/workspace/infra/lakehouse/spark/fixtures/bronze/{suffix}.jsonl"),
+            path: format!("/workspace/scripts/lakehouse/fixtures/bronze/{suffix}.jsonl"),
         },
         target: SparkRunTarget::Parquet {
             path: format!("/workspace/target/lakehouse/smoke/silver/{suffix}"),

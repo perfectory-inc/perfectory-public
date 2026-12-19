@@ -104,7 +104,7 @@ def _record_module():
 _record = _record_module()
 TARGET, DIGEST, SCHEMA, RECORD, BUILT = _record.TARGET, _record.DIGEST, _record.SCHEMA, _record.RECORD, _record.BUILT
 images_contract, push, index_digest, readable = _record.images_contract, _record.push, _record.index_digest, _record.readable
-EXTENSIONS_CONTRACT = PLATFORM_TREE / "infra" / "lakehouse" / "contracts" / "duckdb-extensions.contract.json"
+EXTENSIONS_CONTRACT = PLATFORM_TREE / "contracts" / "lakehouse" / "duckdb-extensions.contract.json"
 CODE_LOCATION_DOCKERFILE = "orchestration/deploy/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/deploy/Dockerfile.maintenance"
 MATCHING_DOCKERFILE = "orchestration/deploy/Dockerfile.matching"

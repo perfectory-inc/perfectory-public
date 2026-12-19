@@ -23,7 +23,7 @@ import sys
 from collections.abc import Callable
 
 CONTRACT = "tools/technology-versions.contract.json"
-DUCKDB_CONTRACT = "platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json"
+DUCKDB_CONTRACT = "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
 IMAGE_PINS = "tools/container-images.env"
 VERIFY_DOCKERFILE = "tools/verify-image/Dockerfile"
 XTASK_MAIN = "tools/xtask/src/main.rs"

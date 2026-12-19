@@ -12,10 +12,10 @@ rules:
       which the Rust contract artifact owns.
     paths:
       include:
-        - "/platforms/foundation-platform/infra/lakehouse/spark/jobs/*.py"
+        - "/platforms/foundation-platform/scripts/lakehouse/jobs/*.py"
       exclude:
         # The owner of the predicate.
-        - "/platforms/foundation-platform/infra/lakehouse/spark/jobs/platform_contracts.py"
+        - "/platforms/foundation-platform/scripts/lakehouse/jobs/platform_contracts.py"
     pattern-either:
       - patterns:
           - pattern-either:

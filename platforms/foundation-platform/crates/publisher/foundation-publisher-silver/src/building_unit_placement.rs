@@ -25,7 +25,7 @@ use serde::Deserialize;
 pub const CODE_VERSION: &str = "1";
 
 const HANDOFF_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/building-unit-handoff.json");
+    include_str!("../../../../contracts/lakehouse/building-unit-handoff.json");
 
 /// The nil UUID an application id may not be.
 const NIL_UUID: &str = "00000000-0000-0000-0000-000000000000";

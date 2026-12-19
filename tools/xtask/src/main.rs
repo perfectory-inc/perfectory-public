@@ -336,11 +336,11 @@ const AREAS: &[Area] = &[
                     "unittest",
                     "discover",
                     "-s",
-                    "infra/lakehouse/spark/tests",
+                    "scripts/lakehouse/tests",
                     "-p",
                     "test_*.py",
                 ],
-                covers: &["infra/lakehouse/spark/tests"],
+                covers: &["scripts/lakehouse/tests"],
             },
             // The suite below belonged to no runner until ADR-0011 (so did the dbt
             // contract tests, deleted with the dbt project by root ADR-0588).

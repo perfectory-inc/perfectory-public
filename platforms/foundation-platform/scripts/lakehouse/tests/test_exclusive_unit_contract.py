@@ -12,7 +12,7 @@ from platform_contracts import load_lakehouse_contract  # noqa: E402
 
 class ExclusiveUnitContractTest(unittest.TestCase):
     def test_measured_exclusive_unit_layout(self):
-        path = SPARK.parents[2] / "datasets/silver/building-register-exclusive-unit/hub-building-register-exclusive-unit-source-objects.json"
+        path = SPARK.parents[1] / "datasets/silver/building-register-exclusive-unit/hub-building-register-exclusive-unit-source-objects.json"
         assert path.is_file(), "the exclusive-unit source contract is missing"
         source = json.loads(path.read_text(encoding="utf-8"))
         assert source["column_count"] == 27

@@ -1,6 +1,6 @@
 //! The HUB `|` bulk files that are one lane each by a contract entry alone.
 //!
-//! A family file (`infra/lakehouse/contracts/hub-lane-family-*.v1.json`) holds one entry per lane:
+//! A family file (`contracts/lakehouse/hub-lane-family-*.v1.json`) holds one entry per lane:
 //! its ZIP member, its column count, the columns it names (index and the provider's word), how its
 //! key is made and its compare bucket width. Everything else a lane is made of is the same for every
 //! entry and derived here, as the by-PNU kind tables are from their lane lines:
@@ -29,15 +29,11 @@ use crate::lakehouse::{
 const FAMILY_FILES: [(&str, &str); 2] = [
     (
         "hub-lane-family-housing-permit.v1.json",
-        include_str!(
-            "../../../../infra/lakehouse/contracts/hub-lane-family-housing-permit.v1.json"
-        ),
+        include_str!("../../../../contracts/lakehouse/hub-lane-family-housing-permit.v1.json"),
     ),
     (
         "hub-lane-family-building-permit.v1.json",
-        include_str!(
-            "../../../../infra/lakehouse/contracts/hub-lane-family-building-permit.v1.json"
-        ),
+        include_str!("../../../../contracts/lakehouse/hub-lane-family-building-permit.v1.json"),
     ),
 ];
 

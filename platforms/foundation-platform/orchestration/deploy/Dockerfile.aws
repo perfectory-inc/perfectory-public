@@ -20,7 +20,7 @@ FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9
 COPY Cargo.toml /platform/Cargo.toml
 COPY crates /platform/crates
 COPY services /platform/services
-COPY infra/lakehouse/contracts /platform/infra/lakehouse/contracts
+COPY contracts/lakehouse /platform/contracts/lakehouse
 COPY datasets /platform/datasets
 COPY contracts/schema-registry /platform/contracts/schema-registry
 COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.json
@@ -69,7 +69,6 @@ COPY config /opt/foundation-platform/current/config
 COPY jobs /opt/foundation-platform/current/jobs
 COPY contracts /opt/foundation-platform/current/contracts
 COPY generated /opt/foundation-platform/current/generated
-COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/contracts
 COPY datasets /opt/foundation-platform/current/datasets
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
 # A load lane holds its tables to their data contracts with the quality job's own evaluation and its retry

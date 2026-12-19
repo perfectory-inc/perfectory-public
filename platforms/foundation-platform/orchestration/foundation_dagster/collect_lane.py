@@ -100,7 +100,7 @@ CODE_VERSION_ENV = env_name("CODE_VERSION")
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
 JOBS = PLATFORM_ROOT / "orchestration" / "jobs.v1.json"
 GRAPH = PLATFORM_ROOT / "docs" / "catalog" / "pipeline-graph.v1.json"
-LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "infra" / "lakehouse" / "contracts"
+LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "contracts" / "lakehouse"
 # What the Lakekeeper catalog holds and which lane holds which grant (generated), and the catalog's
 # production contract (its name names the principal slots).
 LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
@@ -538,7 +538,7 @@ def emits_events(job_id, job_list=None):
 
 
 def contract_value(reference):
-    """The value `<file>#<JSON pointer>` names; `@<path>` is under the platform root, else infra/lakehouse/contracts."""
+    """The value `<file>#<JSON pointer>` names; `@<path>` is under the platform root, else contracts/lakehouse."""
     name, _, pointer = reference.partition("#")
     path = PLATFORM_ROOT / name[1:] if name.startswith("@") else LAKEHOUSE_CONTRACTS / name
     return resolve(json.loads(path.read_text(encoding="utf-8")), pointer)
@@ -546,7 +546,7 @@ def contract_value(reference):
 
 def beat(lane):
     """(cron, timezone) of the lane's beat, from the pointer into its source contract: a file of
-    infra/lakehouse/contracts, or `@<path>` of a file under the platform root (the V-World and HUB sweeps' beats live
+    contracts/lakehouse, or `@<path>` of a file under the platform root (the V-World and HUB sweeps' beats live
     with their daily collection in the endpoint catalog, W123g), as source_secret_fields names a canonical file."""
     declared = contract_value(lane["beat"])
     return declared["cron"], declared["timezone"]

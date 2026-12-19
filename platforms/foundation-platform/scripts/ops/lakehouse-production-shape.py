@@ -27,8 +27,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 AREA = Path(__file__).resolve().parents[2]
-CONTRACTS = AREA / "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-LEDGER = AREA / "infra/lakehouse/contracts/lakehouse-production-shape.json"
+CONTRACTS = AREA / "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+LEDGER = AREA / "contracts/lakehouse/lakehouse-production-shape.json"
 SCHEMA_VERSION = "foundation-platform.lakehouse_production_shape.v1"
 
 # Iceberg primitive types in the contracts' logical vocabulary (platform_contracts.spark_sql_type).

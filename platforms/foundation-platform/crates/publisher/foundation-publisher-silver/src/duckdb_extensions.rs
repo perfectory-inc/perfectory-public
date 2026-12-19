@@ -3,7 +3,7 @@
 //! `DuckDB` inside the publisher reads Bronze objects and Iceberg tables on R2 through `httpfs`,
 //! `avro` and `iceberg`. They are not downloaded at run time: automatic install and load stay
 //! off, and the files travel in the release beside the executable, pinned by
-//! `infra/lakehouse/contracts/duckdb-extensions.contract.json`. The release build runs [`verify`]
+//! `contracts/lakehouse/duckdb-extensions.contract.json`. The release build runs [`verify`]
 //! in this release's publisher with no network before the release is signed, so an extension
 //! built for another `DuckDB`, a missing file or a load that reaches for the network fails the
 //! build and not a running job.
@@ -22,7 +22,7 @@ use duckdb::Connection;
 use serde::{Deserialize, Serialize};
 
 const CONTRACT_JSON: &str =
-    include_str!("../../../../infra/lakehouse/contracts/duckdb-extensions.contract.json");
+    include_str!("../../../../contracts/lakehouse/duckdb-extensions.contract.json");
 const CONTRACT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Deserialize)]

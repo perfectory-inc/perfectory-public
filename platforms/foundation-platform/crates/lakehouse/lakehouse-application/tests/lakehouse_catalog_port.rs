@@ -94,7 +94,7 @@ fn spark_summary() -> Result<SparkRunSummary, LakehouseError> {
         created_at_utc: parsed_utc("2026-05-14T05:27:05Z")?,
         input: SparkRunInput {
             kind: "bronze_jsonl".to_owned(),
-            path: "/workspace/infra/lakehouse/spark/fixtures/bronze/industrial_complexes.jsonl"
+            path: "/workspace/scripts/lakehouse/fixtures/bronze/industrial_complexes.jsonl"
                 .to_owned(),
         },
         target: SparkRunTarget::Parquet {

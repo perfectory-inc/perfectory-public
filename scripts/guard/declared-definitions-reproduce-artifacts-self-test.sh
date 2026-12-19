@@ -14,7 +14,7 @@ inputs=(
   "scripts/catalog/definition.v1.schema.json"
   "scripts/catalog/render-pipeline-map.py"
   "scripts/catalog/pipeline_graph.py"
-  "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
+  "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
   # The naming registry's consumers G1 holds to its areas.
   "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
   "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
@@ -22,7 +22,7 @@ inputs=(
   # The public services: each Worker's smoke and each door's health (PUBLIC_SERVICES).
   "platforms/foundation-platform/config/worker-deploys.contract.json"
   "platforms/foundation-platform/config/cdn-front-door.contract.json"
-  "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+  "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
   "platforms/foundation-platform/config/listing.contract.json"
   # The place attributes the listing filters take (LISTING_FILTERS) and the 지목 table their chips name.
   "platforms/foundation-platform/config/filter-catalog.contract.json"
@@ -68,8 +68,8 @@ fixture() {
   done
   # The HUB family files hold definitions of their own, and every source contract's silver_refresh
   # block gives its Silver refresh lane's prefixes (SSOT 35).
-  mkdir -p "$root/platforms/foundation-platform/infra/lakehouse/contracts"
-  cp platforms/foundation-platform/infra/lakehouse/contracts/*.json "$root/platforms/foundation-platform/infra/lakehouse/contracts/"
+  mkdir -p "$root/platforms/foundation-platform/contracts/lakehouse"
+  cp platforms/foundation-platform/contracts/lakehouse/*.json "$root/platforms/foundation-platform/contracts/lakehouse/"
   # The generator reads the data contracts a definition names (reads_data_contracts).
   cp platforms/foundation-platform/generated/data-contracts/*.odcs.yaml "$root/platforms/foundation-platform/generated/data-contracts/"
   git -C "$root" init -q

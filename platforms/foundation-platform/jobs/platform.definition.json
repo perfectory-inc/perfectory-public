@@ -7,7 +7,7 @@
       "description": "Every data job (SSOT 19, 2026-12-16): each is an AWS lane's job (aws_jobs), run by the AWS Dagster code location (orchestration/foundation_dagster), with the pipeline-graph edges it carries out (its lineage, read from docs/catalog/pipeline-graph.v1.json). Where and how a lane runs (its task, image, schedule, inputs) is config/aws-platform.contract.json collect.lanes; this list holds what the job is. The host's job list, its Airflow DAGs, host Dagster and systemd units were deleted with the host (SSOT 19).",
       "commits_means": "When a run commits what it writes. at_end: one commit when the run finishes, so a run stopped midway loses all its work. as_it_goes: it commits file by file, table by table or pack by pack, or writes nothing a stop could lose, so a stopped run loses at most the unit in progress and its next run continues. nothing (or absent): the job only reads, the start of each edge it carries. A load whose job commits as it goes runs on Fargate Spot and one that commits at the end on demand (collect_lane.run_tags, W136): orchestration/tests/test_aws_run_capacity.py refuses an as_it_goes load nothing shows to resume.",
       "disk_max_means": "The most its DuckDB stage holds on the task's disk: the stage opens only where that fits.",
-      "expected_outcome_means": "What a job is expected to produce, beside whether its unit succeeded. Every job is held to `done`: a run or check that ended `changed` or `unchanged` within one schedule period plus its time and wait limits and an hour (or `done_within_hours`, when longer), so a job that only waits, is skipped, is refused its pool, fails or is never started is reported. `changes_within_hours` is how long it may go without a run that ended `changed`, with its `basis` (the provider's release cadence of docs/catalog/public-source-endpoint-catalog.v1.json and what was measured); null names why no change is owed (`no_change_bound_reason`). The scheduler's runner appends every outcome it says to the outcome ledger (scripts/deploy/job_units.py OUTCOMES); the asset reconciler compares it with these bounds (scripts/ops/job_outcomes.py, job-outcomes.prom) and the foundation-job-outcomes rules call the job's owner with its runbook. orchestration/tests/test_job_outcomes.py refuses a job without it."
+      "expected_outcome_means": "What a job is expected to produce, beside whether its unit succeeded. Every job is held to `done`: a run or check that ended `changed` or `unchanged` within one schedule period plus its time and wait limits and an hour (or `done_within_hours`, when longer), so a job that only waits, is skipped, is refused its pool, fails or is never started is reported. `changes_within_hours` is how long it may go without a run that ended `changed`, with its `basis` (the provider's release cadence of contracts/public-source-endpoint-catalog.v1.json and what was measured); null names why no change is owed (`no_change_bound_reason`). The scheduler's runner appends every outcome it says to the outcome ledger (scripts/deploy/job_units.py OUTCOMES); the asset reconciler compares it with these bounds (scripts/ops/job_outcomes.py, job-outcomes.prom) and the foundation-job-outcomes rules call the job's owner with its runbook. orchestration/tests/test_job_outcomes.py refuses a job without it."
     },
     "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json": {
       "schema_version": 2,
@@ -25,7 +25,7 @@
         "silver.complex_parcel_memberships 및 gold.complex_spatial_locator는 생산자 없이 계약만 있어 연결선을 만들지 않는다.",
         "vworldkr__industrial_complex_profile·industrial_complex_boundary 및 ILIS 주소 근거는 실제 생산 코드에서 확인한 연결이다. 다른 sandan 원천까지 연결되었다고 추정하지 않는다.",
         "gold.building_panel·gold.parcel_panel의 by-PNU 서빙 내보내기(ADR-0096·0100)를 서빙 접점 노드로 추가했다. 이제 가드가 연결성(비-contract_only 표는 생산자·소비자 각 1개 이상)을 강제한다.",
-        "지역 코드 변경의 정본은 silver.legal_dong_code_change 하나다. ADR-0103 Wave 1 의 법정동코드 등록부와 저장된 시군구 대응표는 폐기했다: 읽는 곳이 없었고 운영 카탈로그에 표가 없었다. 시군구 대응표는 변경표의 view 이며 투영 파일이 그 파일 형태다. 폐기 대상 목록은 infra/lakehouse/contracts/region-code-holders.json 에 있다."
+        "지역 코드 변경의 정본은 silver.legal_dong_code_change 하나다. ADR-0103 Wave 1 의 법정동코드 등록부와 저장된 시군구 대응표는 폐기했다: 읽는 곳이 없었고 운영 카탈로그에 표가 없었다. 시군구 대응표는 변경표의 view 이며 투영 파일이 그 파일 형태다. 폐기 대상 목록은 contracts/lakehouse/region-code-holders.json 에 있다."
       ],
       "nodes": null,
       "edges": null
@@ -765,7 +765,7 @@
       "rule": "Every compose service states mem_limit. On the shared host, the caps of the services that stay up, plus the largest one-shot job, plus host_reserved, fit in physical_memory. Compose states literal caps or required parameters whose numeric values live in the referenced source contract; this file names those bindings, the host, which compose projects run there, and what is outside the caps.",
       "memory_parameters": {
         "FOUNDATION_PLATFORM_NATIVE_MEMORY_MIB": {
-          "contract": "platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json",
+          "contract": "platforms/foundation-platform/contracts/lakehouse/lakehouse-engine.contract.json",
           "json_path": [
             "execution_profile",
             "memory_mib"

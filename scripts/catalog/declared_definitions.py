@@ -44,7 +44,7 @@ R2 = "platforms/foundation-platform/config/r2-connections.contract.json"
 MEMORY = "tools/host-memory-budget.contract.json"
 REGISTRY = "platforms/foundation-platform/contracts/schema-registry/registry.json"
 MAP = "docs/data-pipeline-map.md"
-ENDPOINTS = "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
+ENDPOINTS = "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
 EXAMPLE = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json"
 # The definitions that are not a dataset (repo overhaul v3): the platform file and every job group, in one flat folder.
 JOB_DEFINITIONS = "platforms/foundation-platform/jobs"
@@ -86,7 +86,7 @@ JOB_TABLES = "platforms/foundation-platform/orchestration/job-tables.v1.json"
 JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
 # HUB family files: each entry is a Silver refresh lane whose definition is derived
 # here, as its table and source contracts are in Rust (lakehouse-domain `hub_lane_family`).
-FAMILY_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts"
+FAMILY_CONTRACTS = "platforms/foundation-platform/contracts/lakehouse"
 FAMILY_GLOB = "hub-lane-family-*.v1.json"
 LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
 # The R2 prefixes of every AWS lane (SSOT item 35), which tofu and the Dagster code location read: a lane states its own,
@@ -138,7 +138,7 @@ def kebab(name):
 # case, and the table name and its runtime binding are filled from the Rust contract artifact, never written.
 TABLE_TYPES = ("silver_table", "gold_table", "intelligence_table")
 TABLE_FIELDS = ("table_name", "runtime_bindings")
-CONTRACTS_PATH = "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+CONTRACTS_PATH = "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 
 
 def table_ids(root):
@@ -665,7 +665,7 @@ def writes_tables(job, edges, tables):
 
 # The node id suffix of a current table in the declaration; the table name is the artifact's.
 CURRENT_SUFFIX = "#current"
-CONTRACT_ARTIFACT = ROOT / "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+CONTRACT_ARTIFACT = ROOT / "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 
 
 def current_tables(tables):

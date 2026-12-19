@@ -13,7 +13,7 @@ from unittest.mock import patch
 SPARK_DIR = Path(__file__).resolve().parents[1]
 JOBS_DIR = SPARK_DIR / "jobs"
 # The folds ported from Spark jobs to Rust silver stages.
-STAGES_DIR = SPARK_DIR.parents[2] / "crates" / "publisher" / "foundation-publisher-silver" / "src"
+STAGES_DIR = SPARK_DIR.parents[1] / "crates" / "publisher" / "foundation-publisher-silver" / "src"
 sys.path.insert(0, str(JOBS_DIR))
 
 from platform_contracts import (  # noqa: E402
@@ -118,7 +118,7 @@ class PlatformContractsTest(unittest.TestCase):
                         load_lakehouse_contract("silver.parcel_boundary")
 
 
-PIPELINE_GRAPH = SPARK_DIR.parents[2] / "docs" / "catalog" / "pipeline-graph.v1.json"
+PIPELINE_GRAPH = SPARK_DIR.parents[1] / "docs" / "catalog" / "pipeline-graph.v1.json"
 def producers(graph: dict, tables: set[str]) -> set[tuple[str, str]]:
     """(job file name, table) for each job the pipeline graph says writes a versioned table."""
     nodes = {node["id"]: node.get("table_name") for node in graph["nodes"]}
@@ -537,8 +537,8 @@ class WriterAdmissionTest(unittest.TestCase):
         # A lane appends only the keys its release changed and a removal marker per vanished key: its table
         # keeps the newest version per key, so no lane writes a release whole.
         contracts = load_lakehouse_artifact()["contracts"]
-        lanes = sorted([*(SPARK_DIR.parent / "contracts").glob("*-source-objects.json"),
-                        *(SPARK_DIR.parents[2] / "datasets").rglob("*-source-objects.json")])
+        lanes = sorted([*(SPARK_DIR.parents[1] / "contracts" / "lakehouse").glob("*-source-objects.json"),
+                        *(SPARK_DIR.parents[1] / "datasets").rglob("*-source-objects.json")])
         checked = 0
         for path in lanes:
             refresh = json.loads(path.read_text(encoding="utf-8")).get("silver_refresh")
@@ -701,7 +701,7 @@ class LoadUnitTest(unittest.TestCase):
         """선언 안 한 표가 있으면 그 표는 조용히 기본값을 쓰게 된다."""
         artifact = json.loads(
             (
-                SPARK_DIR.parent / "contracts" / "industrial_complex_lakehouse_contracts.json"
+                SPARK_DIR.parents[1] / "contracts" / "lakehouse" / "industrial_complex_lakehouse_contracts.json"
             ).read_text(encoding="utf-8")
         )
         undeclared = [
@@ -754,7 +754,7 @@ class LoadUnitTest(unittest.TestCase):
             path = Path(root) / "contracts.json"
             artifact = json.loads(
                 (
-                    SPARK_DIR.parent / "contracts" / "industrial_complex_lakehouse_contracts.json"
+                    SPARK_DIR.parents[1] / "contracts" / "lakehouse" / "industrial_complex_lakehouse_contracts.json"
                 ).read_text(encoding="utf-8")
             )
             artifact["contracts"]["silver.parcel_boundary"].pop("load")

@@ -100,7 +100,7 @@ fn the_object_key_follows_the_bulk_layout_and_names_the_bytes_not_the_run() -> a
 #[test]
 fn the_dataset_is_registered_in_the_endpoint_catalog() -> anyhow::Result<()> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/catalog/public-source-endpoint-catalog.v1.json");
+        .join("../../contracts/public-source-endpoint-catalog.v1.json");
     let catalog: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
     let endpoints = catalog["endpoints"]
         .as_array()

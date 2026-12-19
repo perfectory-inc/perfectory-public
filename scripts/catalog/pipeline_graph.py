@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FOUNDATION = Path("platforms/foundation-platform")
 GRAPH = FOUNDATION / "docs/catalog/pipeline-graph.v1.json"
 EXAMPLE = GRAPH.with_name("pipeline-graph.v1.example.json")
-ENDPOINTS = FOUNDATION / "docs/catalog/public-source-endpoint-catalog.v1.json"
-CONTRACTS = FOUNDATION / "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+ENDPOINTS = FOUNDATION / "contracts/public-source-endpoint-catalog.v1.json"
+CONTRACTS = FOUNDATION / "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 SCHEMA_VERSION = 2
 DATA_RELATION = "feeds"
 # A parcel source (a silver table carrying `pnu`, fed from a source) reaches the current pnu only
@@ -118,7 +118,7 @@ def collection_classes(graph: dict, endpoints: list[dict]) -> dict[str, str]:
 
 def family_files(root: Path) -> list[Path]:
     """The HUB family files: each entry is a lane whose export the publisher resolves."""
-    return sorted((root / FOUNDATION / "infra/lakehouse/contracts").glob("hub-lane-family-*.v1.json"))
+    return sorted((root / FOUNDATION / "contracts/lakehouse").glob("hub-lane-family-*.v1.json"))
 
 
 def reconcile_inputs(root: Path) -> set[Path]:

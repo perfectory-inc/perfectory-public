@@ -14,8 +14,8 @@ last_reviewed: 2026-11-05
 | 목적 | 문서 |
 |---|---|
 | 사람이 읽는 전체 데이터 목록 | [Foundation 공공데이터 수집 카탈로그](../platforms/foundation-platform/docs/catalog/public-data-collection-catalog.md) |
-| 정확한 endpoint·source slug·수집 허용 여부 | [공공 소스 endpoint 카탈로그](../platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json) |
-| 실행 레인과 기본 실행 여부 | [Bronze 수집 레인 레지스트리](../platforms/foundation-platform/docs/catalog/public-data-bronze-lane-registry.v1.json) |
+| 정확한 endpoint·source slug·수집 허용 여부 | [공공 소스 endpoint 카탈로그](../platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json) |
+| 실행 레인과 기본 실행 여부 | [Bronze 수집 레인 레지스트리](../platforms/foundation-platform/contracts/public-data-bronze-lane-registry.v1.json) |
 
 ## 책임 경계
 

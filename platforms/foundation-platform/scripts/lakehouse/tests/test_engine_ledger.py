@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 JOBS = Path(__file__).resolve().parents[1] / "jobs"
-CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "lakehouse-engine.contract.json"
+CONTRACT = Path(__file__).resolve().parents[3] / "contracts" / "lakehouse" / "lakehouse-engine.contract.json"
 # How a job file starts a Spark session: itself, or through one of the session builders the jobs
 # define (`build_spark_session`, `build_session`). A file with none of them runs inside another
 # file's session.

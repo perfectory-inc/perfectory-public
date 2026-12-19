@@ -90,7 +90,7 @@ fn placed(mut row: JsonMap<String, JsonValue>) -> JsonMap<String, JsonValue> {
 fn spark_row() -> anyhow::Result<JsonMap<String, JsonValue>> {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")?;
     let path = Path::new(&manifest_dir)
-        .join("../../../infra/lakehouse/spark/tests/fixtures/building_panel_gold_row.json");
+        .join("../../../scripts/lakehouse/tests/fixtures/building_panel_gold_row.json");
     Ok(placed(serde_json::from_slice(&std::fs::read(path)?)?))
 }
 

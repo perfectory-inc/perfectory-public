@@ -8,7 +8,7 @@ ADR-0145 kept one home for code pairs and one for parcel pairs and retired the r
 keeps them retired: the next copy would look entirely reasonable to whoever adds it.
 
 Everything it knows comes from the definition file
-`platforms/foundation-platform/infra/lakehouse/contracts/region-code-holders.json`: the homes, the
+`platforms/foundation-platform/contracts/lakehouse/region-code-holders.json`: the homes, the
 column pairs that make a table a pair store, the retired holders and the paths that may still name
 one. It refuses
 
@@ -29,7 +29,7 @@ import re
 import sys
 from pathlib import Path
 
-DEFINITION = "platforms/foundation-platform/infra/lakehouse/contracts/region-code-holders.json"
+DEFINITION = "platforms/foundation-platform/contracts/lakehouse/region-code-holders.json"
 
 
 def table_problems(root: Path, definition: dict) -> list[str]:

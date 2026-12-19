@@ -5,7 +5,7 @@
   "rule_sets": [
     {
       "table": "silver.industrial_complex",
-      "table_contract_ref": "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json#/contracts/silver.industrial_complex",
+      "table_contract_ref": "contracts/lakehouse/industrial_complex_lakehouse_contracts.json#/contracts/silver.industrial_complex",
       "source_job": "industrial_complex_bronze_to_silver",
       "rules": [
         {
@@ -65,7 +65,7 @@
     },
     {
       "table": "gold.complex_catalog",
-      "table_contract_ref": "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json#/contracts/gold.complex_catalog",
+      "table_contract_ref": "contracts/lakehouse/industrial_complex_lakehouse_contracts.json#/contracts/gold.complex_catalog",
       "source_job": "industrial_complex_silver_to_gold",
       "rules": [
         {

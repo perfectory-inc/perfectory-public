@@ -864,7 +864,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, pathlib.Path(tempfile.gettempdir()),
                                        "refresh")
         catalog = pathlib.Path(env[f"{lane['env_prefix']}_ENDPOINT_CATALOG"])
-        self.assertEqual(catalog, collect_lane.PLATFORM_ROOT / "docs" / "catalog" / "public-source-endpoint-catalog.v1.json")
+        self.assertEqual(catalog, collect_lane.PLATFORM_ROOT / "contracts" / "public-source-endpoint-catalog.v1.json")
         # ...and the code location's image carries it (W121: the pairing rules were in the release, not the image).
         dockerfile = (collect_lane.PLATFORM_ROOT / "orchestration" / "deploy" / "Dockerfile.aws").read_text("utf-8")
         copied = [source for line in dockerfile.replace("\\\n", " ").splitlines()

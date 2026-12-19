@@ -4,7 +4,7 @@
 //!
 //! Their columns are the intelligence platform's contract
 //! (`platforms/intelligence-platform/config/document-extraction.contract.json` `outputs`) plus the
-//! run that appended them; a test in `infra/lakehouse/spark/tests` holds the two equal. Only the
+//! run that appended them; a test in `scripts/lakehouse/tests` holds the two equal. Only the
 //! intelligence jobs write these tables; foundation reads them, and its read for the complex panel
 //! is `gold.complex_document_facts`.
 

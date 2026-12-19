@@ -58,7 +58,7 @@
   },
   "engines": {
     "decision": "ADR-0559",
-    "purpose": "Which engine runs what, and the ledger of what is still on Spark. DuckDB inside the Rust publisher is the engine of every transform and query; Spark's one standing role is table maintenance, started once a day. `spark_sessions` lists every file of infra/lakehouse/spark/jobs that starts a Spark session, itself or through a session builder (test_engine_ledger.SESSION_START). No file joins it. A file leaves Spark by changing its line from `wave` to `moved`: the `engine_equality` verdict it moved on (the pull request, the rows compared, and the fingerprint both engines produced). 2026-11-11: the 실거래 Gold failed 26 times at a 20 GB JVM, the rt-molit Silver load ran out of heap, Trino was killed at its container cap, and one Spark pool held 18 jobs waiting.",
+    "purpose": "Which engine runs what, and the ledger of what is still on Spark. DuckDB inside the Rust publisher is the engine of every transform and query; Spark's one standing role is table maintenance, started once a day. `spark_sessions` lists every file of scripts/lakehouse/jobs that starts a Spark session, itself or through a session builder (test_engine_ledger.SESSION_START). No file joins it. A file leaves Spark by changing its line from `wave` to `moved`: the `engine_equality` verdict it moved on (the pull request, the rows compared, and the fingerprint both engines produced). 2026-11-11: the 실거래 Gold failed 26 times at a 20 GB JVM, the rt-molit Silver load ran out of heap, Trino was killed at its container cap, and one Spark pool held 18 jobs waiting.",
     "merge_commit": {
       "decision": "ADR-0561",
       "design": "ADR-0564",

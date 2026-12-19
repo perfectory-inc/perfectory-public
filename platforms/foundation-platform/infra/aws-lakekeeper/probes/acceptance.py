@@ -60,8 +60,8 @@ ACCEPTANCE_NAMESPACE = os.environ["ACCEPTANCE_NAMESPACE"]
 # The release image's own paths (Dockerfile.aws): the extension files the publisher loads, their contract, and the
 # table contracts.
 RELEASE_EXTENSIONS = "/opt/foundation-platform/release/duckdb-extensions"
-EXTENSIONS_CONTRACT = "/opt/foundation-platform/current/infra/lakehouse/contracts/duckdb-extensions.contract.json"
-TABLE_CONTRACTS = "/opt/foundation-platform/current/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+EXTENSIONS_CONTRACT = "/opt/foundation-platform/current/contracts/lakehouse/duckdb-extensions.contract.json"
+TABLE_CONTRACTS = "/opt/foundation-platform/current/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 LAKEKEEPER_CONTRACT = "/opt/foundation-platform/current/config/lakekeeper-prod.contract.json"
 # The DuckDB wheel, by hash (requirements-acceptance.in, compiled by uv; its version is duckdb-extensions.contract.json
 # duckdb_version, which scripts/catalog/sync-technology-versions.py writes there). It has no dependency.
@@ -967,7 +967,7 @@ T17_BATCH_COLUMNS = ("table", "releases_old_only", "releases_new_only", "upto", 
 # compared by Bronze object (lake-compare), not here.
 RELEASE_COLUMNS = ("vintage", "source_snapshot_id")
 # A dataset's lane contract lives in its dataset folder; the rest still in the contracts folder.
-LANE_CONTRACTS = ("/opt/foundation-platform/current/infra/lakehouse/contracts", "/opt/foundation-platform/current/datasets")
+LANE_CONTRACTS = ("/opt/foundation-platform/current/contracts/lakehouse", "/opt/foundation-platform/current/datasets")
 
 
 def release_lane_tables(directories=LANE_CONTRACTS):

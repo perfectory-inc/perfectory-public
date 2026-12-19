@@ -1,4 +1,4 @@
-"""The HUB 건축인허가 층별개요 lane keys each floor by its provider key and keeps its raw row."""
+"""The HUB 건축인허가 동별개요 lane keys each building by its provider key and keeps its raw row."""
 
 import json
 from pathlib import Path
@@ -10,22 +10,24 @@ SPARK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SPARK / "jobs"))
 from platform_contracts import current_row_latest, load_lakehouse_contract  # noqa: E402
 
-TABLE = "silver.building_permit_floor_overview"
-SOURCE = SPARK.parents[2] / "datasets/silver/building-permit-floor-overview/hub-building-permit-floor-overview-source-objects.json"
+TABLE = "silver.building_permit_building_outline"
+SOURCE = SPARK.parents[1] / "datasets/silver/building-permit-building-outline/hub-building-permit-building-outline-source-objects.json"
 
 
-class PermitFloorOverviewContractTest(unittest.TestCase):
-    def test_measured_floor_overview_layout(self):
+class PermitBuildingOutlineContractTest(unittest.TestCase):
+    def test_measured_building_outline_layout(self):
         source = json.loads(SOURCE.read_text(encoding="utf-8"))
-        # Measured 2026-11-04: every one of 15,041,597 rows of the 2026-10 edition has 24 columns and a
-        # distinct 관리층별개요PK in column 0, so that column is the key.
+        # Measured 2026-11-04: every one of 8,546,999 rows of the 2026-10 edition has 29 columns and a
+        # distinct 관리동별개요PK in column 0, so that column is the key.
         self.assertEqual((source["column_count"], source["inner_file"], source.get("row_key")),
-                         (24, "mart_kcy_03.txt", None))
+                         (29, "mart_kcy_02.txt", None))
         self.assertEqual({name: column["index"] for name, column in source["columns"].items()}, {
-            "mgmt_key": 0, "building_mgmt_key": 1, "permit_mgmt_key": 2, "sigungu_cd": 5, "bjdong_cd": 6,
-            "san_gubun": 7, "bonbeon": 8, "bubeon": 9, "structure_code": 13, "structure_name": 14,
-            "main_purpose_code": 15, "main_purpose_name": 16, "floor_no": 17, "floor_area_m2": 18,
-            "floor_kind_code": 19, "floor_kind_name": 20, "arch_kind_code": 21, "arch_kind_name": 22,
+            "mgmt_key": 0, "permit_mgmt_key": 1, "sigungu_cd": 4, "bjdong_cd": 5, "san_gubun": 6, "bonbeon": 7,
+            "bubeon": 8, "main_annex_code": 12, "main_annex_name": 13, "main_purpose_code": 14,
+            "main_purpose_name": 15, "unit_count": 16, "family_count": 17, "household_count": 18,
+            "structure_code": 19, "structure_name": 20, "roof_code": 21, "roof_name": 22, "building_area_m2": 23,
+            "total_floor_area_m2": 24, "far_floor_area_m2": 25, "passenger_elevator_count": 27,
+            "emergency_elevator_count": 28,
         })
         block = source["silver_refresh"]
         self.assertEqual((block["table"], block["compare"]["bucket_prefix_length"]), (TABLE, 2))

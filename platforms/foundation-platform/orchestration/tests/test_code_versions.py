@@ -64,7 +64,7 @@ def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1", tab
         f"{shared}/src/rules.rs": f'pub const CODE_VERSION: &str = "{rules}";\n'
                                   f'const TABLE: &str = include_str!("{table_at}");\npub fn apply() {{}}\n',
         f"{shared}/src/{table_at}": json.dumps(table or {"column": "pnu", "reason": "why"}),
-        "infra/lakehouse/contracts/gold-panel-rebuild.contract.json": json.dumps(
+        "contracts/lakehouse/gold-panel-rebuild.contract.json": json.dumps(
             {"code_version": {"row_neutral": {"keys": {"reason": "", "$comment": ""}}}}),
         f"{shared}/src/plumbing.rs": f'pub fn commit() {{ let _ = "{plumbing}"; }}\n',
         "config/aws-platform.contract.json": json.dumps({"collect": {"lanes": {"thing": {"command": "run-thing"}}}}),
@@ -99,7 +99,7 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory:
                 root = tree(pathlib.Path(directory), {
                     f"{folder}/rules.json": json.dumps({"column": column}),
-                    "infra/lakehouse/contracts/gold-panel-rebuild.contract.json": json.dumps({"code_version": {}})})
+                    "contracts/lakehouse/gold-panel-rebuild.contract.json": json.dumps({"code_version": {}})})
                 return job_code_version.lane_version([f"{folder}/rules.json"], root)
 
         self.assertEqual(version("config"), version("datasets/silver/thing"))
@@ -116,7 +116,7 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         def version(entry, files):
             with tempfile.TemporaryDirectory() as directory:
                 root = tree(pathlib.Path(directory), {
-                    **files, "infra/lakehouse/contracts/gold-panel-rebuild.contract.json": rebuild})
+                    **files, "contracts/lakehouse/gold-panel-rebuild.contract.json": rebuild})
                 return job_code_version.lane_version([entry], root)
 
         alone = version("config/rules.json", {"config/rules.json": json.dumps(old)})

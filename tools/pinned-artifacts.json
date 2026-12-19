@@ -34,6 +34,6 @@
   },
   "contracts": [
     "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-    "platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json"
+    "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
   ]
 }

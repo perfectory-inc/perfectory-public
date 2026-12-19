@@ -30,7 +30,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -42,7 +42,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/datasets/gold/lineage-stewardship/vworld-parcel-number-change-history.contract.json"
       ],
       "catalog": "lakekeeper"
@@ -110,7 +110,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],
       "catalog": "lakekeeper"
     },
@@ -122,7 +122,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],
       "catalog": "lakekeeper"
     },

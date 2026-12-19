@@ -1,6 +1,6 @@
 //! The acceptance gates' numbers, read from their one list.
 //!
-//! `infra/lakehouse/contracts/acceptance-gates.contract.json` declares every bound that accepts or
+//! `contracts/lakehouse/acceptance-gates.contract.json` declares every bound that accepts or
 //! refuses data as one ODCS v3.1.0 `DataQuality` entry: what the gate measures, its numbers, and each
 //! number's unit and reason. A gate's code asks this module for its numbers by the gate's id and
 //! never writes one itself (`scripts/guard/acceptance-gates-come-from-the-list.sh`); the Python
@@ -14,8 +14,7 @@ use std::sync::OnceLock;
 use anyhow::{anyhow, bail, Context};
 use serde_json::Value;
 
-const LIST: &str =
-    include_str!("../../../../infra/lakehouse/contracts/acceptance-gates.contract.json");
+const LIST: &str = include_str!("../../../../contracts/lakehouse/acceptance-gates.contract.json");
 const SCHEMA_VERSION: &str = "foundation-platform.acceptance_gates.v1";
 
 /// An ODCS v3.1.0 `DataQualityOperators` comparison of a measured number with one bound.

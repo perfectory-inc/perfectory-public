@@ -994,7 +994,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         platform = collect_lane.contract()
         job = "vworld_dataset_sweep"
         lane = platform["collect"]["lanes"][job]
-        catalog = json.loads((PLATFORM / "docs" / "catalog" / "public-source-endpoint-catalog.v1.json").read_text(
+        catalog = json.loads((PLATFORM / "contracts" / "public-source-endpoint-catalog.v1.json").read_text(
             encoding="utf-8"))
         per_run = catalog["daily_collections"]["source_sweep"]["selection_archive_max_files_per_run"]
         files = self.definition(module, f"{job}_files")

@@ -5,7 +5,7 @@ Every string literal shaped like a catalog table, `"<namespace>.<table>"` with a
 (`silver`, `gold`, and the two the switches fold into silver, `reference` and `intelligence`), in a tracked
 .rs/.py/.sql/.ts/.tsx file, resolves to one of:
   - a table of the Rust contracts (their committed artifact,
-    `platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json`);
+    `platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json`);
   - an old or a new name on the naming registry's rename work list (`naming.renames`);
   - a generated companion `<table>__<role>` of one of those.
 Test code is not read (a test's own synthetic names are its input), nor migrations (append-only history),
@@ -36,7 +36,7 @@ import subprocess
 import sys
 
 NAMING = "platforms/foundation-platform/config/naming.contract.json"
-CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+CONTRACTS = "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 NAMESPACES = ("silver", "gold", "reference", "intelligence")
 LITERAL = re.compile(r"""["'`]((?:%s)\.([a-z][a-z0-9_]*))["'`]""" % "|".join(NAMESPACES))
 # `<namespace>.<extension>`: a file name, not a table.

@@ -564,7 +564,7 @@ fn the_tile_range_matches_the_golden_ranges_python_computes() -> anyhow::Result<
     );
     let golden: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../infra/lakehouse/spark/tests/fixtures/tile_range_golden.json"),
+            .join("../../../scripts/lakehouse/tests/fixtures/tile_range_golden.json"),
     )?)?;
     assert_eq!(golden["buffer_pixels"].as_f64(), Some(BUFFER_PIXELS));
     let zoom = u8::try_from(golden["zoom"].as_u64().unwrap_or_default())?;

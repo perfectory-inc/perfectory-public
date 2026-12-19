@@ -98,7 +98,7 @@ const PROVENANCE_CATALOG: &str = "lakehouse";
 const INPUTS_SQL: &str = include_str!("parcel_lineage_stage/inputs.sql");
 const DERIVE_SQL: &str = include_str!("parcel_lineage_stage/derive.sql");
 const METHODS_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/parcel-lineage.contract.json");
+    include_str!("../../../../contracts/lakehouse/parcel-lineage.contract.json");
 
 /// What a link method is: the `grade` of its links.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

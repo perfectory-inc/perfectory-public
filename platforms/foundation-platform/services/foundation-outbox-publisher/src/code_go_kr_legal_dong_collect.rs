@@ -4,7 +4,7 @@
 //! so the response lands as a Bronze object with a canonical `source_slug`, a `sha256`,
 //! a `catalog.bronze_object` ledger row and the write-once `CreateOnly` policy of the
 //! [`BronzeCommitter`]. Nothing here reads the response beyond its HTTP status: the parser lives in
-//! `infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py`, and a response it cannot read stops the
+//! `scripts/lakehouse/jobs/code_go_kr_legal_dong.py`, and a response it cannot read stops the
 //! load there.
 //!
 //! One run sends two requests: the table's form page (for the session cookie) and the table itself
