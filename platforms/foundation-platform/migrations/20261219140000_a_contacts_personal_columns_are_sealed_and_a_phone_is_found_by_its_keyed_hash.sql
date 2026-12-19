@@ -18,10 +18,12 @@ $$;
 DROP VIEW member.contact_current;
 
 -- The table holds no value in these columns (the check above), so the rewrite is of no row anyone waits on.
--- squawk-ignore changing-column-type
 ALTER TABLE member.contact_version
+    -- squawk-ignore changing-column-type
     ALTER COLUMN name TYPE bytea USING NULL,
+    -- squawk-ignore changing-column-type
     ALTER COLUMN email TYPE bytea USING NULL,
+    -- squawk-ignore changing-column-type
     ALTER COLUMN phone TYPE bytea USING NULL,
     ADD COLUMN phone_lookup bytea CHECK ((phone_lookup IS NULL) = (phone IS NULL));
 
