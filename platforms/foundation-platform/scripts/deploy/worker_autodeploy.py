@@ -11,8 +11,8 @@
   must read every major of a registered subject that the serving version says it reads (Deploy.can_i_deploy);
 - per Worker: dependencies from the lockfile and `config:check`, D1 migrations when the entry has
   them, then for the preview Worker (when the gateway has one) and then production: upload a
-  version, refuse it unless it carries every variable and secret the version serving now has
-  (keep_vars inherits them from the latest upload, which need not be the one serving), move 100% to
+  version, refuse it unless it carries every secret the version serving now has (its variables are
+  the config's alone: keep_vars is refused, and a hand-set variable is dropped by name), move 100% to
   it, apply the config's routes, and hold it to the smoke (for a by-PNU Worker: capabilities, then
   the edge probe's GET-twice reads of every lane it serves and its media, root ADR-0327, against
   each lane's newest gate sample); a smoke that fails moves 100% back to the version that served before.
@@ -75,7 +75,6 @@ class Target:
     env: str | None  # the Wrangler env, None for production
     name: str
     hostname: str
-    declared_vars: frozenset[str]
     has_routes: bool
 
 
@@ -169,8 +168,10 @@ def _pointer(block: dict[str, Any], dotted: str) -> Any:
 
 
 def _target(label: str, env: str | None, section: dict[str, Any], name: str, hostname: str) -> Target:
-    vars_ = section.get("vars") or {}
-    return Target(label=label, env=env, name=name, hostname=hostname, declared_vars=frozenset(vars_),
+    # keep_vars inherits the latest upload's variables, which need not be the serving version's.
+    if section.get("keep_vars"):
+        raise Refused(65, f"{name}: keep_vars is set; the config's vars are a Worker's whole set of variables")
+    return Target(label=label, env=env, name=name, hostname=hostname,
                   has_routes=bool(section.get("routes") or section.get("route")))
 
 
@@ -360,22 +361,18 @@ class Deploy:
         return {b["name"]: (b["type"], json.dumps(b.get("text", b.get("json")), sort_keys=True)) for b in found}
 
     def same_settings(self, target: Target, before: str, after: str) -> None:
-        """Every variable and secret `before` serves with is on `after`, unchanged, unless the config
-        sets it. Names only in what it says."""
+        """Every secret `before` serves with is on `after`. Variables are the config's alone, so one
+        `before` has and the config lacks (set by hand) is dropped and named in the log."""
 
         old, new = self.bindings(target, before), self.bindings(target, after)
-        problems = []
-        for name, (kind, value) in sorted(old.items()):
-            if kind in SECRET_TYPES and new.get(name, ("",))[0] != kind:
-                problems.append(f"secret {name} is missing")
-            elif kind in VARIABLE_TYPES and name not in target.declared_vars and new.get(name) != (kind, value):
-                problems.append(f"variable {name} is {'missing' if name not in new else 'different'}")
-        for name, (kind, _) in sorted(new.items()):
-            if kind in VARIABLE_TYPES and name not in old and name not in target.declared_vars:
-                problems.append(f"variable {name} is new and not in the config")
-        if problems:
+        missing = [name for name, (kind, _) in sorted(old.items())
+                   if kind in SECRET_TYPES and new.get(name, ("",))[0] != kind]
+        if missing:
             raise Failed(f"{target.name}: the uploaded version {after} does not keep what {before} serves with "
-                         f"({'; '.join(problems)}); it was not deployed")
+                         f"({'; '.join(f'secret {name} is missing' for name in missing)}); it was not deployed")
+        dropped = [name for name, (kind, _) in sorted(old.items()) if kind in VARIABLE_TYPES and name not in new]
+        if dropped:
+            log(f"{target.name}: drops the variables the config does not set: {', '.join(dropped)}")
 
     def serving_message(self) -> str:
         """The message of production's serving version, read once; empty when the account lacks the Worker."""
