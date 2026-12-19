@@ -713,10 +713,10 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                     "longest_run_hours": 2.0, "cpu": size["cpu"],
                                     "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane]["size"],
                                     "peak_rss_mib": 700, "fits": fits, "usd_at_fits": at_fits,
-                                    "plan": {"step": 0, "runs": [1, 1]}})
+                                    "plan": {"step": 0, "runs": 1}})
         self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": [],
-                                    "plan": {"runs": [1, 1], "usd": [usd, usd], "usd_at_fits": [at_fits, at_fits],
-                                             "hours": [2.0, 2.0], "unpriced": [], "beat": []}})
+                                    "plan": {"runs": 1, "usd": usd, "usd_at_fits": at_fits, "hours": 2.0,
+                                             "unpriced": [], "beat": []}})
         # The deployment's sensors, the alarms' among them: the preview compares their names with the code's.
         self.assertEqual(sorted(lines[2]["instigators"], key=lambda row: row["runs"]), [
             {"kind": "sensor", "name": "alerts", "status": "RUNNING", "default": "RUNNING", "runs": False},

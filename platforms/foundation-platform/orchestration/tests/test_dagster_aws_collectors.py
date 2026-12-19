@@ -235,6 +235,32 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertEqual({sensor.minimum_interval_seconds for sensor in sensors}, {interval})
         self.assertGreater(interval, 30)
 
+    def test_the_approved_rebuilds_sensor_is_defined_only_while_an_approval_names_a_load_s_code_version(self):
+        # Coordinator 2026-12-19: the January run asks each approved load and each load below it once (approved_rebuilds).
+        module, collect_lane = load()
+        names = {sensor.name for sensor in module.defs.get_repository_def().sensor_defs}
+        self.assertNotIn(module.approved_rebuilds.SENSOR, names, "no approval, no sensor: the deployment's names stay")
+        job_id = "industrial_land_sale_notice_silver"
+        graph = module.defs.get_repository_def().asset_graph
+        version = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"])).code_version
+        real = collect_lane.contract
+
+        def approving():
+            platform = real()
+            for lane in switched(collect_lane, platform["collect"]["lanes"]).values():
+                lane.pop("paused", None)
+            platform["collect"]["step_retry"] = ONE_ATTEMPT
+            platform["checks"]["code_changed"]["approved"] = {job_id: {"version": version, "approved": "owner 2027-01",
+                                                                         "max_cost_usd": 0.1}}
+            return platform
+
+        module, collect_lane = load(contract=approving)
+        ask = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR)
+        self.assertEqual(ask.default_status, dagster.DefaultSensorStatus.RUNNING)
+        result = ask.evaluate_tick(dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(),
+                                                                definitions=module.defs))
+        self.assertEqual([request.job_name for request in result.run_requests], [module.lane_job_name(job_id)])
+
     def test_a_paused_lane_has_no_asset_no_sensor_and_no_read_check(self):
         _, collect_lane = load()
         real = collect_lane.contract

@@ -389,7 +389,7 @@ def runs_of(context, run_filter, limit, url=None):
 # and their latest materialization's labels: a probe of one 시도 that found another result (definitions.PROBE), a run
 # that left its new code version unread (outcome code_change.NOT_REBUILT).
 STALE_QUERY = """query Stale {
-  assetNodes { assetKey { path } jobNames opVersion dependencyKeys { path }
+  assetNodes { assetKey { path } jobNames opVersion dependencyKeys { path } partitionKeys
     staleCauses { key { path } category dependency { path } }
     assetMaterializations(limit: 1) { metadataEntries { label ... on TextMetadataEntry { text } } } }
 }"""
@@ -449,6 +449,24 @@ def lane_price(context, lane_id, assets, url):
             "usd_at_fits": None if hours is None or fits is None else run_usd(classes[fits], hours, price)}
 
 
+def estimate(rows, lanes, price, classes):
+    """Prices each row with no recent successful run from the lanes like it (owner's preview, coordinator 2026-12-19):
+    the median longest run of the priced rows whose lanes run the same command, else the same size class, marked
+    `estimated_from`; a row with neither stays unpriced."""
+    priced = [row for row in rows.values() if row["longest_run_hours"] is not None and not row.get("estimated_from")]
+    for row in rows.values():
+        if row["longest_run_hours"] is not None:
+            continue
+        lane = lanes[row["lane"]]
+        for field in ("command", "size"):
+            peers = sorted(other["longest_run_hours"] for other in priced if lanes[other["lane"]].get(field) == lane.get(field))
+            if peers:
+                hours = peers[len(peers) // 2]
+                row.update(longest_run_hours=hours, usd_estimate=run_usd(classes[row["size"]], hours, price),
+                           usd_at_fits=None, estimated_from=f"{field} {lane.get(field)} median of {len(peers)}")
+                break
+
+
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
     (code_change.held keeps such a load from running without the owner's approval), with the price of a national run
@@ -460,12 +478,15 @@ def code_changed_lanes(args, context):
     lanes = context.contract["collect"]["lanes"]
     url = webserver(context)
     nodes = (graphql(context, STALE_QUERY, {}, url).get("assetNodes")) or []
-    changed, assets_of = {}, {}
+    changed, assets_of, partitions = {}, {}, {}
     for node in nodes:
         path = node["assetKey"]["path"]
         for job in node.get("jobNames") or []:
             if job.endswith("_job") and job.removesuffix("_job") in lanes:
                 assets_of.setdefault(job.removesuffix("_job"), set()).add("/".join(path))
+                # A lane cut into 시도 runs once a 시도 (approved_rebuilds.py asks for each partition).
+                partitions[job.removesuffix("_job")] = max(partitions.get(job.removesuffix("_job"), 1),
+                                                           len(node.get("partitionKeys") or []))
         latest = (node.get("assetMaterializations") or [{}])[0].get("metadataEntries") or []
         unsettled = any(entry.get("label") == PROBE_LABEL and str(entry.get("text", "")).startswith("differs")
                       or entry.get("label") == "outcome" and entry.get("text") == code_change.NOT_REBUILT
@@ -494,23 +515,25 @@ def code_changed_lanes(args, context):
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": None,
                          "downstream_of": sorted(upstream.get(lane_id, set()) & (below | set(changed))),
                          **lane_price(context, lane_id, assets, url)}
+    estimate(rows, lanes, context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"])
+    # A lane's runs take turns (one run of a lane at a time: its op's pool), so its 시도 add up on the chain.
     steps, hours = january_preview.plan(set(changed), upstream, loads, {
-        lane_id: row["longest_run_hours"] for lane_id, row in rows.items()})
-    totals = {"usd": [0.0, 0.0], "usd_at_fits": [0.0, 0.0], "runs": [0, 0]}
+        lane_id: row["longest_run_hours"] and row["longest_run_hours"] * partitions.get(lane_id, 1)
+        for lane_id, row in rows.items()})
+    totals = {"usd": 0.0, "usd_at_fits": 0.0, "runs": 0}
     for lane_id, row in sorted(rows.items()):
         if lane_id in steps:
-            step, fewest, most = steps[lane_id]
-            row["plan"] = {"step": step, "runs": [fewest, most]}
-            for key, value in [("runs", 1), ("usd", row["usd_estimate"] or 0.0),
-                               ("usd_at_fits", row["usd_at_fits"] or row["usd_estimate"] or 0.0)]:
-                totals[key][0] += fewest * value
-                totals[key][1] += most * value
+            runs = partitions.get(lane_id, 1)
+            row["plan"] = {"step": steps[lane_id], "runs": runs}
+            totals["runs"] += runs
+            totals["usd"] += runs * (row["usd_estimate"] or 0.0)
+            totals["usd_at_fits"] += runs * (row["usd_at_fits"] or row["usd_estimate"] or 0.0)
         yield row
     priced = [row for lane_id, row in rows.items() if lane_id in changed]
     yield {"lanes": len(changed), "total_usd_estimate": round(sum(row["usd_estimate"] or 0.0 for row in priced), 2),
            "unpriced": sorted(row["lane"] for row in priced if row["usd_estimate"] is None),
-           "plan": {"runs": totals["runs"], "usd": [round(each, 2) for each in totals["usd"]],
-                    "usd_at_fits": [round(each, 2) for each in totals["usd_at_fits"]], "hours": list(hours),
+           "plan": {"runs": totals["runs"], "usd": round(totals["usd"], 2),
+                    "usd_at_fits": round(totals["usd_at_fits"], 2), "hours": hours,
                     "unpriced": sorted(lane_id for lane_id in steps if rows[lane_id]["usd_estimate"] is None),
                     "beat": sorted(set(changed) - loads)}}
     yield {"instigators": [{"kind": kind, "name": name, "status": status, "default": default, "runs": runs}

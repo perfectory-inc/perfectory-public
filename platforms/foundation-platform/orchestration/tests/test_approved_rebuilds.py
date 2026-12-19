@@ -1,0 +1,82 @@
+"""The owner's approved rebuilds (orchestration/dagster/aws/approved_rebuilds.py, coordinator 2026-12-19): each lane of
+the plan is asked for once, after the lanes of the plan it reads, so the runs are the lanes (and a lane cut into 시도,
+its 시도)."""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+import unittest
+from types import SimpleNamespace
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"))
+try:
+    import approved_rebuilds
+except ImportError:  # pragma: no cover - CI installs Dagster
+    approved_rebuilds = None
+
+# a and b approved; c reads both (a diamond through b too); d reads c; e is a collector reading a (not in the plan).
+UPSTREAM = {"b": {"a"}, "c": {"a", "b"}, "d": {"c"}, "e": {"a"}}
+LOADS = {"a", "b", "c", "d"}
+JOBS = {lane: f"{lane}_job" for lane in LOADS}
+
+
+class Instance:
+    """The runs of the plan that succeeded, as Dagster's instance answers the one read a tick."""
+
+    def __init__(self, *succeeded):
+        self.succeeded, self.reads = succeeded, 0
+
+    def get_runs(self, filters):
+        self.reads += 1
+        keys = filters.tags[approved_rebuilds.PLAN_TAG]
+        return [SimpleNamespace(tags=tags) for tags in self.succeeded if tags[approved_rebuilds.PLAN_TAG] in keys]
+
+
+@unittest.skipIf(approved_rebuilds is None, "Dagster is not installed here")
+class EachLaneOnce(unittest.TestCase):
+    def setUp(self):
+        self.rebuilds = approved_rebuilds
+        self.plan = approved_rebuilds.keys({"a": "v1", "b": "v2"}, UPSTREAM, LOADS)
+
+    def asked(self, instance, partitions=None):
+        return [(request.job_name, request.run_key.split("@")[0], request.partition_key) for request in
+                self.rebuilds.requests(instance, self.plan, UPSTREAM, partitions or {}, JOBS)]
+
+    def done(self, lane, partition=None):
+        tags = {self.rebuilds.PLAN_TAG: self.plan[lane]}
+        return {**tags, self.rebuilds.PARTITION_TAG: partition} if partition else tags
+
+    def test_the_plan_is_the_loads_below_an_approval_and_a_key_names_the_approvals_above_it(self):
+        self.assertEqual(set(self.plan), LOADS)
+        again = self.rebuilds.keys({"a": "v1", "b": "v2"}, UPSTREAM, LOADS)
+        self.assertEqual(self.plan, again, "a tick sees the same keys, so Dagster asks once")
+        later = self.rebuilds.keys({"a": "v1", "b": "v3"}, UPSTREAM, LOADS)
+        self.assertEqual(later["a"], self.plan["a"], "an approval below a lane does not ask it again")
+        self.assertNotEqual(later["d"], self.plan["d"])
+
+    def test_a_lane_is_asked_for_once_every_lane_of_the_plan_it_reads_has_succeeded(self):
+        instance = Instance()
+        self.assertEqual(self.asked(instance), [("a_job", "a", None)])
+        self.assertEqual(instance.reads, 1, "one read of the runs a tick")
+        self.assertEqual(self.asked(Instance(self.done("a"))), [("b_job", "b", None)])
+        self.assertEqual(self.asked(Instance(self.done("a"), self.done("b"))), [("c_job", "c", None)])
+        everything = Instance(*(self.done(lane) for lane in LOADS))
+        self.assertEqual(self.asked(everything), [])
+
+    def test_the_runs_are_the_lanes_and_a_lane_cut_into_sido_runs_once_a_sido(self):
+        partitions = {"c": ["11", "26"]}
+        asked, succeeded = [], []
+        for _ in range(10):
+            tick = self.asked(Instance(*succeeded), partitions)
+            asked += tick
+            succeeded += [self.done(lane, partition) for _, lane, partition in tick]
+        self.assertEqual(sorted(asked), [("a_job", "a", None), ("b_job", "b", None), ("c_job", "c", "11"),
+                                         ("c_job", "c", "26"), ("d_job", "d", None)])
+        # d waits for both 시도 of c, and only the 시도 left is asked for.
+        self.assertEqual(self.asked(Instance(self.done("a"), self.done("b"), self.done("c", "11")), partitions),
+                         [("c_job", "c", "26")])
+
+
+if __name__ == "__main__":
+    unittest.main()

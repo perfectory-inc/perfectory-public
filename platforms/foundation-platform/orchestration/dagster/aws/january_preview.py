@@ -10,13 +10,11 @@ takes, each run's price at its size and at the size its runs' peak memory needs 
 and schedules whose names the change moves (a name the deployment does not know starts at its code default, so one
 that defaults to RUNNING starts runs on its own; a name it loses takes its state with it).
 
-The plan follows the lanes' one condition (definitions.start_condition): a load starts when its own code changed
-(CODE_CHANGED, the approval lets it run) or an input's data version changed since its last start, once neither it nor
-any lane it reads is in progress. Each lane's sensor ticks on its own, so lanes whose turn comes at the same moment may
-start together (`together`: the most runs, a downstream candidate also runs before its inputs are rebuilt) or upstream
-first (the fewest); the preview gives both. A collector's code change starts nothing (its beat runs it with the new code
-the next day), and every rebuild is taken to change its rows, so each figure is an upper bound in that direction. The
-queue's limit on runs at once is not modelled: the hours are the least the plan takes.
+The plan is approved_rebuilds.py's: each approved load and each load below one runs once (a run per 시도 for a lane
+cut into 시도, taking turns in its pool), after every lane of the plan it reads has ended, so the hours are the plan's longest chain. A
+collector's code change starts nothing (its beat runs it with the new code the next day). A lane with no recent
+successful run is priced from the lanes like it (prod_check.estimate) and marked 추정. The queue's limit on runs at
+once is not modelled: the hours are the least the plan takes.
 """
 
 from __future__ import annotations
@@ -72,41 +70,18 @@ def order(lanes, upstream):
     return steps
 
 
-def simulate(started, lanes, upstream, loads, hours, together):
-    """({lane: runs}, hours until the last ends) when the loads in `started` are approved at once; `lanes` are those
-    the plan holds (`started` and what reads them), `hours` each lane's run (a missing one takes none)."""
-    pending, changed, running, now = set(started), set(), {}, 0.0
-    runs = dict.fromkeys(lanes, 0)
-    steps = order(lanes, upstream)
-    while True:
-        begun = []
-        for lane in sorted(lanes, key=lambda each: (steps[each], each)):
-            if lane in running or not (lane in pending or lane in changed):
-                continue
-            busy = set(running) | (set() if together else set(begun))
-            if not busy & upstream.get(lane, set()):
-                begun.append(lane)
-        for lane in begun:
-            pending.discard(lane)
-            changed.discard(lane)
-            runs[lane] += 1
-            running[lane] = now + (hours.get(lane) or 0.0)
-        if not running:
-            return runs, round(now, 2)
-        now = min(running.values())
-        for lane in [lane for lane, end in running.items() if end == now]:
-            del running[lane]
-            changed |= {reader for reader in lanes if reader in loads and lane in upstream.get(reader, set())}
-
-
 def plan(candidates, upstream, loads, hours):
-    """The plan's lanes: {lane: (step, fewest runs, most runs)}, and its (fewest, most) hours."""
+    """The plan of approving `candidates` (approved_rebuilds.py): {lane: its step} of each approved load and each load
+    below one, and the hours until the last ends, each lane starting when every lane of the plan it reads has ended
+    (`hours` each lane's run; a missing one takes none)."""
     started = {lane for lane in candidates if lane in loads}
     lanes = started | downstream(started, upstream, loads)
-    fewest, least_hours = simulate(started, lanes, upstream, loads, hours, together=False)
-    most, most_hours = simulate(started, lanes, upstream, loads, hours, together=True)
     steps = order(lanes, upstream)
-    return {lane: (steps[lane], fewest[lane], most[lane]) for lane in lanes}, (least_hours, most_hours)
+    finish = {}
+    for lane in sorted(lanes, key=lambda each: (steps[each], each)):
+        finish[lane] = max((finish[source] for source in upstream.get(lane, ()) if source in lanes),
+                           default=0.0) + (hours.get(lane) or 0.0)
+    return steps, round(max(finish.values(), default=0.0), 2)
 
 
 def renamed_instigators(deployed, head):
@@ -128,10 +103,6 @@ def usd(value):
     return "?" if value is None else f"{value:.2f}"
 
 
-def runs(fewest, most):
-    return str(most) if fewest == most else f"{fewest}~{most}"
-
-
 def render(priced, head):
     """The preview as Markdown lines: `priced` the code-changed-lanes rows, `head` the listing of the code that will run."""
     deployed = next(row for row in priced if "instigators" in row)["instigators"]
@@ -142,17 +113,18 @@ def render(priced, head):
     for row in sorted(lanes, key=lambda each: (each["plan"]["step"], each["lane"])):
         step = row["plan"]
         why = "하류(입력 바뀜)" if row.get("downstream_of") else "코드 바뀜(승인)"
-        total = (None if row["usd_estimate"] is None else
-                 f"{row['usd_estimate'] * step['runs'][0]:.2f}~{row['usd_estimate'] * step['runs'][1]:.2f}")
-        lines.append(f"| {step['step']} | {row['lane']} | {why} | {runs(*step['runs'])} | "
-                     f"{'?' if row['longest_run_hours'] is None else row['longest_run_hours']}h | "
-                     f"{row['size']} → {row.get('fits') or '?'} | {usd(row['usd_estimate'])} | "
-                     f"{usd(row.get('usd_at_fits'))} | {total or '?'} |")
-    lines += ["", f"- 레인 {len(lanes)}개, 실행 {runs(*summary['runs'])}번, "
-                  f"합계 {summary['usd'][0]:.2f}~{summary['usd'][1]:.2f} USD (맞는 크기면 "
-                  f"{summary['usd_at_fits'][0]:.2f}~{summary['usd_at_fits'][1]:.2f}), 걸리는 시간 최소 "
-                  f"{summary['hours'][0]}~{summary['hours'][1]}시간(한 번에 도는 실행 수 제한은 빼고 셈)",
-              f"- 값 없는 레인(최근 성공 실행 없음): {', '.join(summary['unpriced']) or '없음'}",
+        guess = " 추정" if row.get("estimated_from") else ""
+        total = None if row["usd_estimate"] is None else row["usd_estimate"] * step["runs"]
+        lines.append(f"| {step['step']} | {row['lane']} | {why} | {step['runs']} | "
+                     f"{'?' if row['longest_run_hours'] is None else row['longest_run_hours']}h{guess} | "
+                     f"{row['size']} → {row.get('fits') or '?'} | {usd(row['usd_estimate'])}{guess} | "
+                     f"{usd(row.get('usd_at_fits'))} | {usd(total)}{guess} |")
+    estimated = sorted(f"{row['lane']} ({row['estimated_from']})" for row in lanes if row.get("estimated_from"))
+    lines += ["", f"- 레인 {len(lanes)}개, 실행 {summary['runs']}번(레인마다 한 번, 시도로 나뉜 레인은 시도마다), "
+                  f"합계 {summary['usd']:.2f} USD (맞는 크기면 {summary['usd_at_fits']:.2f}), 걸리는 시간 최소 "
+                  f"{summary['hours']}시간(가장 긴 줄기; 한 번에 도는 실행 수 제한은 빼고 셈)",
+              f"- 추정한 레인(최근 성공 실행 없음, 비슷한 레인의 시간): {', '.join(estimated) or '없음'}",
+              f"- 값 없는 레인: {', '.join(summary['unpriced']) or '없음'}",
               f"- 다음 날 박자에 새 코드로 도는 수집 레인(승인으로 뜨지 않음): {', '.join(summary['beat']) or '없음'}"]
     starting, lost = renamed_instigators(deployed, head)
     running = sorted(f"{row['kind']} {row['name']}" for row in deployed if row["runs"] and row["status"] == "RUNNING")
