@@ -9,6 +9,7 @@
 //! sees the write at once; the list reads the lakehouse's copy (`copy`).
 
 mod copy;
+pub mod erase;
 pub mod filter;
 pub mod write;
 

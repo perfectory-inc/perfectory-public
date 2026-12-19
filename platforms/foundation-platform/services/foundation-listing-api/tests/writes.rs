@@ -2,7 +2,7 @@
 //! issuer and member service: a member creates a draft and owns it; a stranger sees none of it; a write names the
 //! version it changes; the owner submits, a reviewer finds it waiting and publishes and only then the public reads
 //! it; a member of its office edits it while the published version stays shown; and every write is one audit event in
-//! its transaction.
+//! its transaction. The erasure run closes a leaving member's open listings once, audited by ids alone.
 
 use std::sync::{Arc, OnceLock};
 
@@ -14,6 +14,8 @@ use axum::{
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_listing_api::{
+    append_in,
+    erase::{erase_owners, Erased},
     filter::Queryables,
     router, schema,
     write::{Lifecycle, Members, Writes},
@@ -368,4 +370,91 @@ async fn without_its_audit_event_no_version_is_kept() -> TestResult<()> {
         Ok(())
     })
     .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only() -> TestResult<()>
+{
+    run_in_disposable_database("listing_erase_owner", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        // The test's login writes the erasure source here, as foundation_listing_eraser does on AWS.
+        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('erasure', session_user, false)")
+            .execute(&pool)
+            .await?;
+        let contract = Contract::load()?;
+        let lifecycle = Lifecycle::from_contract(&schema()?)?;
+        let (leaving, staying) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut ids = Vec::new();
+        for (owner, status) in [(leaving, "draft"), (leaving, "published"), (leaving, "closed"), (staying, "draft")] {
+            let id = Uuid::now_v7();
+            let now = json!(chrono::Utc::now());
+            let mut listing = fields();
+            listing["listing_id"] = json!(id);
+            listing["version"] = json!(1);
+            listing["status"] = json!(status);
+            listing["updated_at"] = now.clone();
+            if status != "draft" {
+                listing["published_at"] = now;
+            }
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), None).await?);
+            ids.push(id);
+        }
+
+        // The leaving member's open listings close; the closed one and the other member's stay; a second run changes nothing.
+        let erased = erase_owners(&pool, &contract, &lifecycle, &[leaving, leaving]).await?;
+        assert_eq!(erased, Erased { owners: 1, listings_closed: 2, already_closed: 1 });
+        let again = erase_owners(&pool, &contract, &lifecycle, &[leaving]).await?;
+        assert_eq!(again, Erased { owners: 1, listings_closed: 0, already_closed: 3 });
+        let newest: Vec<(Uuid, String, i32, Option<Uuid>)> = sqlx::query_as(
+            "SELECT listing_id, status, version, owner_member_id FROM listing.listing_current ORDER BY listing_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let statuses = [("closed", 2, leaving), ("closed", 2, leaving), ("closed", 1, leaving), ("draft", 1, staying)];
+        let expected: Vec<_> = ids
+            .iter()
+            .zip(statuses)
+            .map(|(id, (status, version, owner))| (*id, status.to_owned(), version, Some(owner)))
+            .collect();
+        assert_eq!(newest, expected);
+        let (_, _, published) = ask(&app_without_writes(pool.clone())?, Method::GET, &format!("/v1/listings/{}", ids[1]), None, None, None).await?;
+        assert_eq!(published, Value::Null, "a closed listing is shown to no one");
+
+        // Each close is one audit event of source erasure naming its listing by id, with versions and statuses only.
+        let events: Vec<(String, String, String, Value, Value)> = sqlx::query_as(
+            "SELECT action, actor_kind, object_id, before, after FROM audit.event WHERE source = 'erasure' ORDER BY seq",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(events.len(), 2);
+        for (action, kind, object, before, after) in &events {
+            assert_eq!((action.as_str(), kind.as_str()), ("listing.erase", "system"));
+            assert!(ids[..2].iter().any(|id| id.to_string() == *object));
+            let keys = |value: &Value| value.as_object().map(|map| map.keys().cloned().collect::<Vec<_>>());
+            assert_eq!(keys(before), Some(vec!["status".to_owned(), "version".to_owned()]));
+            assert_eq!(
+                keys(after),
+                Some(vec!["brokerage_id".to_owned(), "status".to_owned(), "version".to_owned()])
+            );
+        }
+        let closes: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM catalog.outbox_event WHERE type = $1 AND payload->>'status' = 'closed' AND (payload->>'version')::int = 2",
+        )
+        .bind(foundation_listing_api::VERSION_APPENDED)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(closes, 2);
+        Ok(())
+    })
+    .await
+}
+
+fn app_without_writes(pool: PgPool) -> TestResult<Router> {
+    Ok(router(AppState {
+        pool,
+        copy: None,
+        queryables: Arc::new(Queryables::from_contract(&schema()?)?),
+        writes: None,
+    }))
 }

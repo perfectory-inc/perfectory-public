@@ -49,6 +49,8 @@ pub enum Party {
     Broker,
     /// A token holding a reviewer role.
     Reviewer,
+    /// The daily erasure run (`foundation-listing-api erase-owner`), never a request.
+    System,
 }
 
 /// One way a listing may change.
@@ -62,6 +64,14 @@ pub struct Transition {
     pub to: String,
     /// Who may make it.
     pub by: Vec<Party>,
+}
+
+impl Transition {
+    /// Whether a request may make it: one of `by` is a caller, not the system alone.
+    #[must_use]
+    pub fn routed(&self) -> bool {
+        self.by.iter().any(|party| *party != Party::System)
+    }
 }
 
 /// The contract's transitions and reviewer roles.
@@ -120,12 +130,12 @@ impl Lifecycle {
             .find(|t| t.action == action && t.from.as_deref() == from)
     }
 
-    /// Whether `action` is a transition of an existing listing (any `from`).
+    /// Whether `action` is a transition of an existing listing (any `from`) a request may make.
     #[must_use]
     pub fn acts(&self, action: &str) -> bool {
         self.transitions
             .iter()
-            .any(|t| t.action == action && t.from.is_some())
+            .any(|t| t.action == action && t.from.is_some() && t.routed())
     }
 }
 
@@ -483,12 +493,21 @@ fn fields(body: &[u8]) -> Result<serde_json::Map<String, Value>, Refusal> {
     }
 }
 
-/// One audit event of source `listing` in `tx` (root ADR-0658 §7).
+/// Who makes a write, as its audit event names it.
+#[derive(Clone, Copy)]
+pub(crate) enum Actor<'a> {
+    /// A member, by the token's subject: source `listing`, the actor verified.
+    Member(&'a str),
+    /// The erasure run: source `erasure`, its own, so it never writes an event that reads as the listing service's.
+    Erasure,
+}
+
+/// One audit event of `actor`'s source in `tx` (root ADR-0658 §7).
 #[allow(clippy::too_many_arguments)]
 async fn audit(
     tx: &mut PgConnection,
     action: &str,
-    actor: &str,
+    actor: Actor<'_>,
     listing_id: Uuid,
     before: Option<&Value>,
     after: &Value,
@@ -496,38 +515,49 @@ async fn audit(
 ) -> Result<(), sqlx::Error> {
     let event_id = Uuid::now_v7();
     let operation = if before.is_none() { "create" } else { "modify" };
+    let (source, kind, subject, verified) = match actor {
+        Actor::Member(subject) => ("listing", "unlinked", subject, true),
+        Actor::Erasure => ("erasure", "system", "erase-owner", false),
+    };
     sqlx::query(
-        "SELECT audit.append($1, now(), 'listing', $2, $3, $4, 'unlinked', NULL, $5, NULL, \
-         true, NULL, 'listing', $6, $7, $8, $9, NULL, NULL, 'succeeded', NULL, NULL)",
+        "SELECT audit.append($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
+         $12, NULL, 'listing', $6, $7, $8, $9, NULL, NULL, 'succeeded', NULL, NULL)",
     )
     .bind(event_id)
     .bind(event_id.to_string())
     .bind(format!("listing.{action}"))
     .bind(operation)
-    .bind(actor)
+    .bind(subject)
     .bind(listing_id.to_string())
     .bind(before)
     .bind(after)
     .bind(reason)
+    .bind(source)
+    .bind(kind)
+    .bind(verified)
     .execute(&mut *tx)
     .await
     .map(|_| ())
 }
 
 /// What one write appends.
-struct Write<'a> {
-    action: &'a str,
-    actor: &'a str,
-    document: Value,
-    owner: Option<Uuid>,
-    brokerage: Option<Uuid>,
-    before: Option<Value>,
-    reason: Option<&'a str>,
+pub(crate) struct Write<'a> {
+    pub(crate) action: &'a str,
+    pub(crate) actor: Actor<'a>,
+    pub(crate) document: Value,
+    pub(crate) owner: Option<Uuid>,
+    pub(crate) brokerage: Option<Uuid>,
+    pub(crate) before: Option<Value>,
+    pub(crate) reason: Option<&'a str>,
 }
 
 /// Appends `write`'s version with its outbox and audit events in one transaction; `false` when another write took its
 /// version first.
-async fn commit(pool: &PgPool, contract: &Contract, write: &Write<'_>) -> anyhow::Result<bool> {
+pub(crate) async fn commit(
+    pool: &PgPool,
+    contract: &Contract,
+    write: &Write<'_>,
+) -> anyhow::Result<bool> {
     let mut tx = pool.begin().await?;
     if !append_in(
         &mut tx,
@@ -650,7 +680,7 @@ pub async fn create(
         writes,
         Write {
             action: &transition.action,
-            actor: &caller.subject,
+            actor: Actor::Member(&caller.subject),
             document: Value::Object(document),
             owner: Some(member),
             brokerage: params.brokerage_id,
@@ -840,7 +870,7 @@ async fn transition(
         writes,
         Write {
             action,
-            actor: &caller.subject,
+            actor: Actor::Member(&caller.subject),
             document: Value::Object(document),
             owner,
             brokerage,
@@ -932,7 +962,7 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
     let mut actions: Vec<&str> = lifecycle
         .transitions
         .iter()
-        .filter(|t| t.from.is_some() && t.action != "edit")
+        .filter(|t| t.from.is_some() && t.action != "edit" && t.routed())
         .map(|t| t.action.as_str())
         .collect();
     actions.dedup();
@@ -1021,7 +1051,17 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("no publish"))?;
         assert_eq!(publish.by, [Party::Reviewer]);
         assert!(lifecycle.find("publish", Some("draft")).is_none());
-        assert!(lifecycle.acts("close") && !lifecycle.acts("create"));
+        assert!(lifecycle.acts("close") && !lifecycle.acts("create") && !lifecycle.acts("erase"));
+        for from in ["draft", "in_review", "rejected", "published"] {
+            let erase = lifecycle
+                .find("erase", Some(from))
+                .ok_or_else(|| anyhow::anyhow!("no erase from {from}"))?;
+            assert_eq!(
+                (erase.to.as_str(), erase.by.as_slice()),
+                ("closed", [Party::System].as_slice())
+            );
+        }
+        assert!(lifecycle.find("erase", Some("closed")).is_none());
         assert!(lifecycle.reviewers.contains("Operator"));
         Ok(())
     }
