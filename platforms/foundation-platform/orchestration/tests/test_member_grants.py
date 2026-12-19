@@ -2,7 +2,7 @@
 ADR-0664 §4). The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
 else (config/privacy-retention.contract.json).
 
-What failing this prevents (root ADR-0001): a lane run, the staff console or the listing service reading a person's
+What failing this prevents: a lane run, the staff console or the listing service reading a person's
 name, e-mail or phone because a grant file or a migration gave its role a right on the member schema; or the member
 service's role reaching data beyond the roster it joins.
 """
@@ -30,7 +30,7 @@ ERASE_GRANTS = {
     "member.notification_read, member.brokerage_membership_version TO foundation_member_erase",
 }
 # What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster)
-# and the audit chain's door for its read audit (ADR-0664 §5).
+# and the audit chain's door for its read audit.
 OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member", "SCHEMA audit",
            "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
            "text, jsonb, jsonb, text, text, text, text, text, uuid)"}

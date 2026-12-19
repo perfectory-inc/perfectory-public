@@ -1,8 +1,8 @@
-//! A source's Bronze ledger rows move with its collector (root ADR-0616 A1b, A4; coordinator 2026-11-28).
+//! A source's Bronze ledger rows move with its collector.
 //!
 //! The ledger (`catalog.source_catalog`, `ingestion_run`, `bronze_object`, `bronze_object_version`) is one
 //! place per source: the host's Postgres while its collector runs there, the AWS ledger (RDS) once its lane
-//! runs on AWS. The two are not connected (ADR-0616 A1b). A load that plans from the ledger
+//! runs on AWS. The two are not connected. A load that plans from the ledger
 //! (`plan-silver-load-objects`) on AWS must see the objects the host collected, so the rows move:
 //!
 //! - `export-bronze-ledger-rows` (the host job `bronze_ledger_export`): for every source the host's ledger
@@ -14,12 +14,12 @@
 //!   into this ledger in one transaction. A source row is matched by its id (the slug: root ADR-0626 rule 1,
 //!   `ON CONFLICT (slug)` would make a second row), runs and objects keep their ids and every timestamp, and
 //!   what is already there stays: a second import inserts nothing. An object whose dedupe key this ledger
-//!   already holds under another row is one more collection of it, and the ledger keeps every collection
-//!   (root ADR-0264): the older of the two is kept as a replaced row (`bronze_object_version`, change
-//!   `update`) and the newer is the current row. A host row newer than this ledger's replaces it as a
-//!   re-collection does (the row keeps its id and takes the export's values; the version trigger keeps the
-//!   row it replaced), so a source both sides collected imports whichever side collected last (W136,
-//!   2026-12-15: refusing it blocked every deploy for 7 hours on datagokr__pension_workplace).
+//!   already holds under another row is one more collection of it, and the ledger keeps every collection: the
+//!   older of the two is kept as a replaced row (`bronze_object_version`, change `update`) and the newer is
+//!   the current row. A host row newer than this ledger's replaces it as a re-collection does (the row keeps
+//!   its id and takes the export's values; the version trigger keeps the row it replaced), so a source both
+//!   sides collected imports whichever side collected last (W136, 2026-12-15: refusing it blocked every deploy
+//!   for 7 hours on datagokr__pension_workplace).
 //!
 //! Neither moves bytes: the objects are in R2 already, under the keys the rows name. An object's ZIP
 //! measurement and its members move with it (`bronze_object_measurement`, `bronze_object_member`;
@@ -27,7 +27,7 @@
 //! read every old ZIP again. The import places a measurement only on an object this ledger holds under the
 //! same id and not measured here yet, with its members in one statement (the completeness trigger checks
 //! each members statement). Rows of the loads that read the objects (`publication_revision`,
-//! `normalization_proposal`) stay on the host and move with those loads (root ADR-0616 A4): the export's
+//! `normalization_proposal`) stay on the host and move with those loads: the export's
 //! header counts them under `left_on_host`; those loads stay on the host until then.
 //!
 //! The catalog tables whose writer moved to AWS ride the same move once, one export per group
@@ -427,7 +427,7 @@ async fn place_measurements(
 }
 
 /// An object that did not insert: already here (same id), or another collection of a dedupe key this ledger
-/// holds under another row. Every collection is kept (root ADR-0264): the older of the two becomes the replaced
+/// holds under another row. Every collection is kept: the older of the two becomes the replaced
 /// row and the newer the current one, whichever side collected it.
 async fn place_object(
     tx: &mut Transaction<'_, Postgres>,

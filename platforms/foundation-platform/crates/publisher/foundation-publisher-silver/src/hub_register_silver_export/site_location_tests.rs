@@ -47,7 +47,7 @@ fn a_site_row_composes_its_pnu_from_the_legal_dong_not_the_administrative_one() 
     assert_eq!(rows[0]["pnu"], "9999900101100120003");
     assert_eq!(rows[1]["pnu"], "9999900101200120003");
     assert_eq!(rows[0]["admin_dong_cd"], "55500");
-    // An empty HUB 대지구분 names no lot kind, so no PNU is guessed (FP-ADR-0023).
+    // An empty HUB 대지구분 names no lot kind, so no PNU is guessed.
     assert!(rows[2]["pnu"].is_null());
     assert_eq!(rows[0]["representative_flag"], "1");
     assert_eq!(rows[0]["land_category_name"], "공장용지");

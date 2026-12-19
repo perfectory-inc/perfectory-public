@@ -17,7 +17,7 @@ import {
   type PackPlan,
 } from "../src/packs";
 
-// Root ADR-0325: a document past what one request may copy is served as pages. Page 1 is the
+// A document past what one request may copy is served as pages. Page 1 is the
 // entry's own member and answers the PNU's path; page n follows it in the body, found by the pack
 // header's pages table, and answers `<pnu>/<n>`. The 2026-10-28 stop it ends: one building
 // document of 268,404 compressed bytes refused the whole building lane. PNUs sit in the
@@ -133,7 +133,7 @@ async function answer(objects: Record<string, Uint8Array>, pnu: string, page: nu
 const base = packKey({ name: "documents", generation: 1 }, null, UNIT);
 const patchOne = packKey({ name: "documents", generation: 1 }, 1, UNIT);
 
-describe("a document past one request is served as pages (root ADR-0325)", () => {
+describe("a document past one request is served as pages", () => {
   beforeEach(() => forgetPacks());
 
   it("answers page 1 on the PNU's own path and page n from the pages table, one member each", async () => {

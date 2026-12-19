@@ -1,8 +1,8 @@
 """Every table of the Lakekeeper catalog is maintained by Iceberg's own procedures, with the contract's values, in the
-contract's order, with vended credentials only (root ADR-0632; orchestration/foundation_dagster/maintenance.py, the Spark
+contract's order, with vended credentials only (orchestration/foundation_dagster/maintenance.py, the Spark
 task's orchestration/deploy/maintenance/spark_maintenance.py).
 
-What failing this prevents (root ADR-0001): the state lakehouse-maintenance.contract.json was written against on
+What failing this prevents: the state lakehouse-maintenance.contract.json was written against on
 2026-08-30, 3,160 data files of 5 MB on average, snapshots never expired and orphan cleanup never run, growing again
 in the Lakekeeper catalog, where nothing maintained a table; and an expiry that falls back to Iceberg's five-day default
 because a table lacks the declared retention.
@@ -132,7 +132,7 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
                                         f"{PLATFORM_CONTRACT['ecs']['run_role_path']}"), role)
         self.assertTrue(role.endswith(PLATFORM_CONTRACT["maintenance"]["role"]))
         self.assertEqual(tags[collect_lane.KIND_TAG], maintenance.KIND)
-        # One maintenance run at a time by its op's own Dagster pool, one slot like every pool (root ADR-0630 §3-§4: the
+        # One maintenance run at a time by its op's own Dagster pool, one slot like every pool (the
         # queue limits by no tag).
         queue = (AWS.parent / "deploy" / "dagster.yaml").read_text(encoding="utf-8")
         self.assertIn("  pools:\n    granularity: run\n    default_limit: 1\n", queue, "one run a pool at a time")

@@ -76,7 +76,7 @@ describe("ComplexRow", () => {
   });
 
   it("does not offer to open a complex whose id the panel cannot accept", () => {
-    // Feeding the row a retired `now_v7()` id of the same complex (root ADR-0250). The row must
+    // Feeding the row a retired `now_v7()` id of the same complex. The row must
     // not become a click that 404s.
     renderRow(row({ lakehouse_complex_id: CATALOG_ID }));
 

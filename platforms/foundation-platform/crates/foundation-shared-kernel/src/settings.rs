@@ -1,7 +1,7 @@
 //! A program's settings, each declared once as a clap argument the environment gives.
 //!
 //! `#[arg(long = "…", env = NAME, value_parser = non_blank)]`: clap parses it, and it is described from the
-//! same declaration (root ADR-0410 R1, W126f).
+//! same declaration.
 //!
 //! What a command needs is what `describe-requirements` answers ([`requirements`]) and what clap refuses a
 //! run without, so the two cannot drift apart. 2026-11-21..24 the parcel registry's steps had moved into the

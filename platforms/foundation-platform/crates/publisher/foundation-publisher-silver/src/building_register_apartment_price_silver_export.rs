@@ -3,7 +3,7 @@
 use crate::hub_register_silver_export::{self, Layout};
 
 /// The lane's source contract, embedded once: the export reads its layout and the Silver refresh
-/// reads its release rules from these same bytes (root ADR-0169).
+/// reads its release rules from these same bytes.
 pub const CONTRACT_JSON: &str = include_str!(
     "../../../../datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json"
 );

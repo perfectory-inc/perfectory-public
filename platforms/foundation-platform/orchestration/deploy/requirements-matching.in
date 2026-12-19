@@ -1,4 +1,4 @@
-# The masked-lot training image's Python (root ADR-0662 §5, Dockerfile.matching): Splink fits the models' m and u on
+# The masked-lot training image's Python (Dockerfile.matching): Splink fits the models' m and u on
 # DuckDB (the engine the scoring runs on: the duckdb pin is duckdb-extensions.contract.json's, held by
 # scripts/catalog/sync-technology-versions.py), and Dagster Pipes' external half reports the trained models to the run
 # that started the task, at the AWS location's Dagster version. requirements-matching.txt is the lock with hashes,

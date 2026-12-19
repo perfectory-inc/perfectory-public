@@ -1,22 +1,16 @@
-//! Land-attribute ZIP to Silver Parquet handoff commands (root ADR-0083).
+//! Land-attribute ZIP to Silver Parquet handoff commands.
 //!
-//! Seven lanes share this module: the D155 per-parcel land-use plan attribute CSV
-//! (`silver.land_use_plan`), the LMIS zone code table (`silver.land_use_zone_code`), and
-//! the D151 per-parcel official land price CSV (`silver.land_individual_price`, root
-//! ADR-0085), plus the named AL_D195 CSV (`silver.land_characteristic`,
-//! root ADR-0087) and AL_D003 forest ledger CSV (`silver.land_forest_ledger`, root ADR-0088), and the AL_D157 event timeline (root ADR-0089) and AL_D006 land rights (root ADR-0091),
-//! and the AL_D161 land ownership (`silver.land_ownership`, root ADR-0360), and the AL_D171
-//! register of brokerage offices (`silver.real_estate_broker_office`) and the AL_D172 roster of
-//! their people (`silver.real_estate_broker_member`, root ADR-0511 §4).
-//! Either end may be a local path or an R2 object key; an R2 source is read by ranged
-//! request. The member is made UTF-8 by `encoding_rs` into the stage's directory (`provider_csv`,
-//! W126), and `DuckDB` maps its records onto the contract in one `SELECT` on every thread the
-//! engine has and writes the handoff as Parquet (W138, 2026-12-11: a land-use plan edition took
-//! four hours, its records mapped and gzipped one at a time on one core). The row shape is the
-//! lakehouse contract's column list — the CSV
-//! position mapping below is the only new fact, and a test holds it against the contract
-//! so the two cannot drift apart. Transport plumbing lives in `silver_handoff_io`,
-//! shared with the shapefile lane.
+//! Seven lanes share this module: the D155 per-parcel land-use plan attribute CSV (`silver.land_use_plan`), the LMIS zone code table
+//! (`silver.land_use_zone_code`), and the D151 per-parcel official land price CSV (`silver.land_individual_price`), plus the named
+//! AL_D195 CSV (`silver.land_characteristic`) and AL_D003 forest ledger CSV (`silver.land_forest_ledger`), and the AL_D157 event
+//! timeline and AL_D006 land rights, and the AL_D161 land ownership (`silver.land_ownership`), and the AL_D171 register of brokerage
+//! offices (`silver.real_estate_broker_office`) and the AL_D172 roster of their people (`silver.real_estate_broker_member`). Either
+//! end may be a local path or an R2 object key; an R2 source is read by ranged request. The member is made UTF-8 by `encoding_rs` into
+//! the stage's directory (`provider_csv`, W126), and `DuckDB` maps its records onto the contract in one `SELECT` on every thread the
+//! engine has and writes the handoff as Parquet (W138, 2026-12-11: a land-use plan edition took four hours, its records mapped and
+//! gzipped one at a time on one core). The row shape is the lakehouse contract's column list — the CSV position mapping below is the
+//! only new fact, and a test holds it against the contract so the two cannot drift apart. Transport plumbing lives in
+//! `silver_handoff_io`, shared with the shapefile lane.
 
 use std::{
     collections::BTreeMap,
@@ -170,7 +164,7 @@ const ZONE_CODE_LANE: Lane = Lane {
 };
 
 /// The D151 prefix also carries D150 DBF siblings; the member match keeps this lane on the
-/// named CSV and the DBF stays a named exclusion in Bronze (root ADR-0085).
+/// named CSV and the DBF stays a named exclusion in Bronze.
 const PRICE_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_INDIVIDUAL_PRICE",
     contract: &SILVER_LAND_INDIVIDUAL_PRICE,
@@ -422,7 +416,7 @@ const LAND_RIGHT_LANE: Lane = Lane {
     delimiter: Some(b'|'),
 };
 
-// The full AL_D161 CSV; the AL_D160 SHP/DBF siblings stay in Bronze (root ADR-0359 §4, ADR-0360).
+// The full AL_D161 CSV; the AL_D160 SHP/DBF siblings stay in Bronze.
 // One row per co-owner of the parcel, and per unit of a collective building standing on it. The
 // file names no person; 지목·토지면적·공시지가 are dropped because 토지특성 and 개별공시지가 own them.
 const LAND_OWNERSHIP_LANE: Lane = Lane {
@@ -496,7 +490,7 @@ const LAND_OWNERSHIP_LANE: Lane = Lane {
     delimiter: None,
 };
 
-/// Exports every parcel's owner rows through the shared handoff transport (root ADR-0360).
+/// Exports every parcel's owner rows through the shared handoff transport.
 ///
 /// # Errors
 /// Refuses header drift, ambiguous members, and failed IO.
@@ -552,7 +546,7 @@ pub async fn run_zone_code() -> anyhow::Result<()> {
     run_lane(&ZONE_CODE_LANE).await
 }
 
-/// Runs the D151 per-parcel official land price export (root ADR-0085).
+/// Runs the D151 per-parcel official land price export.
 ///
 /// # Errors
 /// Returns an error when configuration, the source layout, decoding, or publishing fails.
@@ -560,7 +554,7 @@ pub async fn run_price() -> anyhow::Result<()> {
     run_lane(&PRICE_LANE).await
 }
 
-// The 부동산중개업 lanes (root ADR-0511 §4) live beside this file; they are lanes of this module.
+// The 부동산중개업 lanes live beside this file; they are lanes of this module.
 #[path = "real_estate_broker_lanes.rs"]
 mod real_estate_broker_lanes;
 pub use real_estate_broker_lanes::{run_real_estate_broker_member, run_real_estate_broker_office};
@@ -600,7 +594,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         "export-real-estate-broker-office-silver-handoff" => &REAL_ESTATE_BROKER_OFFICE_LANE,
         "export-real-estate-broker-member-silver-handoff" => &REAL_ESTATE_BROKER_MEMBER_LANE,
         // The 용도지역지구 layers are shapefiles, not CSV: their own export, same environment
-        // names and summary, so the Silver refresh runs them as it runs these (root ADR-0362).
+        // names and summary, so the Silver refresh runs them as it runs these.
         "export-land-use-zone-area-silver-handoff" => {
             return Some(ExportCommand {
                 env_prefix: crate::land_use_zone_area_silver_export::ENV_PREFIX,
@@ -699,7 +693,7 @@ impl ExportConfig {
         })
     }
 
-    /// Derived, never passed (root ADR-0068): the key this run opened is the identity the
+    /// Derived, never passed: the key this run opened is the identity the
     /// re-run guard compares.
     fn source_record_id(&self) -> String {
         match &self.input {
@@ -986,7 +980,7 @@ fn mapping_select(
             continue;
         }
         if VERBATIM_COLUMNS.contains(&column.name) {
-            // Registered names and ratios are facts, including whitespace (ADR-0091).
+            // Registered names and ratios are facts, including whitespace.
             values.push(format!("nullif({raw}, '') AS {name}"));
             continue;
         }
@@ -1061,7 +1055,7 @@ fn mapping_select(
     ))
 }
 
-/// Registered names and ratios: kept as written, whitespace included (ADR-0091).
+/// Registered names and ratios: kept as written, whitespace included.
 const VERBATIM_COLUMNS: [&str; 6] = [
     "building_name",
     "dong_name",
@@ -1235,8 +1229,8 @@ mod tests {
                 .flatten()
                 .chain(LINEAGE_COLUMNS)
                 .collect();
-            // A removal marker's column is written by the release compare, never by the source
-            // (root ADR-0275); the export leaves it out and the load reads it as null.
+            // A removal marker's column is written by the release compare, never by the
+            // source; the export leaves it out and the load reads it as null.
             let removal = lane
                 .contract
                 .current_row_latest()

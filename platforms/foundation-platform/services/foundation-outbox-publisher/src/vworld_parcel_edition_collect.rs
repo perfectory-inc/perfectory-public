@@ -1,5 +1,5 @@
 //! `collect-vworld-parcel-edition`: the cadastral parcel edition collector of the AWS lane
-//! `vworld_parcel_edition` (root ADR-0148; ADR-0616 §7 overlap; W101c 2026-12-02).
+//! `vworld_parcel_edition` (ADR-0616 §7 overlap; W101c 2026-12-02).
 //!
 //! One run is what the host's collection script did (an AWS-only job since 2026-12-02), and one step more:
 //!
@@ -19,7 +19,7 @@
 //! The three provider steps stay their own commands and run as this binary's subprocesses, as the
 //! host's job runs them (`FOUNDATION_PLATFORM_OUTBOX_PUBLISHER_EXE` names another binary): their
 //! settings are their environment, and the V-World login is the lane's source key. A provider that
-//! refuses the account ends the ingest with 77 (root ADR-0363); the run then says it waits for the
+//! refuses the account ends the ingest with 77; the run then says it waits for the
 //! owner. Without `..._LIVE_WRITE=1` a run lists and says what it would collect, and collects
 //! nothing.
 
@@ -43,7 +43,7 @@ use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_VWORLD_PARCEL_EDITION";
-/// The exit status of an ingest whose provider refused the account (root ADR-0363).
+/// The exit status of an ingest whose provider refused the account.
 pub(crate) const ACCOUNT_REFUSED: i32 = 77;
 /// The line the run's summary starts with.
 const SUMMARY: &str = "vworld-parcel-edition-json";
@@ -230,7 +230,7 @@ pub(crate) async fn cycle(
     ))
 }
 
-/// The served edition against the newest one the contract and its accepted objects hold (root ADR-0490 §7), for the
+/// The served edition against the newest one the contract and its accepted objects hold, for the
 /// `served_edition_current` check (orchestration/foundation_dagster/findings.py): the host's readiness job raised it as
 /// `FoundationParcelServedEditionBehind` until the host retired (2026-12-17). The wait counts from the newest edition's
 /// `extracted_on.latest`, the day the provider finished it; the bound is `readiness.max_served_lag_days`.
@@ -445,7 +445,7 @@ impl Provider for Subcommands {
         std::fs::create_dir_all(&spool)
             .with_context(|| format!("failed to create {}", spool.display()))?;
         let one = Path::new("1");
-        // The provider reuses file numbers across editions, so the keys are the bytes (root ADR-0152).
+        // The provider reuses file numbers across editions, so the keys are the bytes.
         let content = Path::new("content_addressed");
         let status = self
             .step(
@@ -503,7 +503,7 @@ pub(crate) async fn accepted_editions(
 
 /// The parcel source contract as every reader reads it: the embedded contract with the editions the
 /// collector accepted laid over it (`with_accepted`), read through the lakehouse reader pair. The
-/// lineage derive and the pairing rules read their editions here (root ADR-0635), as the boundary
+/// lineage derive and the pairing rules read their editions here, as the boundary
 /// load does.
 ///
 /// # Errors

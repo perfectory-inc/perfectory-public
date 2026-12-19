@@ -67,7 +67,7 @@ class NotifyUnitFailure(unittest.TestCase):
         self.assertIn("런북: file:///runbook.md", text)
 
     def test_the_notice_names_the_units_owner(self):
-        # Root ADR-0445: 2026-11-01..07 nine failures were posted with nobody named, and sat for days.
+        # 2026-11-01..07 nine failures were posted with nobody named, and sat for days.
         fragment = self.dir / UNIT
         fragment.write_text("[Unit]\nX-Foundation-Owner=platform\n", encoding="utf-8")
         [call] = self.run_script(UNIT, STUB_FragmentPath=str(fragment))

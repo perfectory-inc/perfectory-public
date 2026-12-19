@@ -1,4 +1,4 @@
-//! A by-PNU lane served from section packs (root ADR-0147, ADR-0151).
+//! A by-PNU lane served from section packs.
 //!
 //! | command                                          | does                                    |
 //! |--------------------------------------------------|-----------------------------------------|
@@ -15,7 +15,7 @@
 //!
 //! Each command exists for every lane, with the lane's name in place of `building`
 //! (`export-parcel-by-pnu-section-packs`, `check-unit-price-gateway-version-health`, ...): the
-//! parcel lane and every lane the contract's `by_pnu_lanes` names (root ADR-0190). Environment
+//! parcel lane and every lane the contract's `by_pnu_lanes` names. Environment
 //! variables carry the lane's prefix (`FOUNDATION_PLATFORM_BUILDING_BY_PNU_SERVING_`,
 //! `FOUNDATION_PLATFORM_UNIT_PRICE_BY_PNU_SERVING_`).
 
@@ -118,7 +118,7 @@ const KINDS: [(&str, &str, PackCommandKind); 11] = [
 
 impl PackCommand {
     /// Every section pack command with its name: each kind for the parcel and building lanes and
-    /// every lane the contract's `by_pnu_lanes` names (root ADR-0190). `show-` is only for the
+    /// every lane the contract's `by_pnu_lanes` names. `show-` is only for the
     /// contract's lanes: `main` names the parcel and building lanes' state commands itself.
     ///
     /// # Errors

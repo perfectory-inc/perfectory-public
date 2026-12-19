@@ -120,7 +120,7 @@ describe("public auction media", () => {
     ]);
   });
 
-  // Root ADR-0336: major 1's strings, `.v1` (which every later revision of the major carries) and
+  // Major 1's strings, `.v1` (which every later revision of the major carries) and
   // the legacy `.v2`; no `.v3` is ever written for a revision.
   it("accepts every string of major 1, and rejects any other version", () => {
     for (const schema_version of [
@@ -162,7 +162,7 @@ describe("public auction media", () => {
   });
 });
 
-// Root ADR-0340 §7: a revision-3 document carries each item and announcement round once, beside the
+// A revision-3 document carries each item and announcement round once, beside the
 // rounds; the web joins them back onto every round that names them.
 describe("public auction blocks", () => {
   it("joins each round to its item and announcement round, and leaves an older round alone", async () => {

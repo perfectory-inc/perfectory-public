@@ -1,4 +1,4 @@
-//! The audit importer's parsing (root ADR-0569 §6): what a deploy and a host command become, and
+//! The audit importer's parsing: what a deploy and a host command become, and
 //! that reading them twice adds nothing.
 
 use std::collections::BTreeSet;

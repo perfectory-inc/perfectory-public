@@ -1,5 +1,5 @@
-//! The publisher's build of the place-id release as tables of appended row versions (root ADR-0564
-//! §6-9, ADR-0113 §8, ADR-0481): `build-place-id-versions`.
+//! The publisher's build of the place-id release as tables of appended row versions:
+//! `build-place-id-versions`.
 //!
 //! `DuckDB` inside the publisher computes both units of the registry and the bridge
 //! (`foundation_publisher_silver::place_id_release_stage`): the parcel unit from
@@ -16,8 +16,8 @@
 //! changelog is built: only the Spark Golds read the old one, and they and the Spark release were
 //! deleted (W146; host retirement B2, 2026-12-15).
 //!
-//! The tables took the replaced Golds' names in the Lakekeeper catalog (root ADR-0626 rule 7, B5 of
-//! the Basin move, root ADR-0635 addendum): the build is no shadow and reads its inputs at their
+//! The tables took the replaced Golds' names in the Lakekeeper catalog (B5 of
+//! the Basin move): the build is no shadow and reads its inputs at their
 //! heads (`gold_versions_commit::planned_inputs`), through the catalog its environment names (on
 //! AWS the lane's Lakekeeper client). An input with no snapshot yet makes the run wait.
 //!
@@ -71,7 +71,7 @@ const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIO
 
 /// `built` from the registry rows of one region or unit. `release_id` is the run's (`<unit>-` and
 /// the version), a stamp neither the digest nor the verdict reads; `row_digest` (the column the
-/// versions table adds, root ADR-0564 §2) is the SHA-256 of `to_json` of the content.
+/// versions table adds) is the SHA-256 of `to_json` of the content.
 const REGISTRY_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     SELECT unit, scope, place_id, status, current_code, redirect_to, \
       unit || '-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc, \
@@ -80,7 +80,7 @@ const REGISTRY_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     FROM built_registry;";
 
 /// `built` from the bridge rows of one region or unit, as [`REGISTRY_BUILT_SQL`]. A line with no
-/// method (a period the registry gave) digests as it did before the column (root ADR-0646 PR 3), so
+/// method (a period the registry gave) digests as it did before the column, so
 /// only the lines a code change touched are new versions.
 const BRIDGE_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     SELECT unit, scope, place_id, code, valid_from, valid_to, method, \
@@ -185,7 +185,7 @@ async fn build() -> anyhow::Result<()> {
     let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     // The catalog as the run's environment names it: on AWS the lane's Lakekeeper client, whose
-    // grants decide what it reads and writes (root ADR-0624 P6).
+    // grants decide what it reads and writes.
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let committer = LakehouseDataCommitter::from_env().await?;
 

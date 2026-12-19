@@ -11,14 +11,14 @@
 //!    baked with the same GDAL and tippecanoe runs as a full bake. Each dirty tile is taken from
 //!    it whole: it is rendered from scratch from every feature that can appear in it (OSM Tilekiln,
 //!    Mapbox MTS incremental), never merged feature by feature. A dirty tile it lacks is written
-//!    empty, the tile tombstone (ADR-0111 §3).
+//!    empty, the tile tombstone.
 //! 4. The patch is **cumulative**: the previous generation's tiles that are not dirty again are
 //!    copied over byte for byte, so a request reads at most the patch and the base.
 //! 5. Gate, create-only upload, then one append-only Catalog publication the runtime manifest
-//!    selects by its compare-and-swap (root ADR-0650). The client's tile URL names the patch
+//!    selects by its compare-and-swap. The client's tile URL names the patch
 //!    archive, `/<unit>-<release>/p<N>/{z}/{x}/{y}`; the Worker serves patch, tombstone or base.
 //!
-//! A unit falls back to a full bake (a new base, ADR-0111 §9) when the served snapshot has no
+//! A unit falls back to a full bake (a new base) when the served snapshot has no
 //! index under the same bake inputs, or the patch would hold more than the contract's share of the
 //! base's tiles.
 
@@ -85,7 +85,7 @@ impl PatchPolicy {
             policy.patch_infix.starts_with('.'),
             "the patch key part starts with a dot, which no source id holds"
         );
-        // The Catalog writes the URL the Worker parses (root ADR-0650): one prefix for both.
+        // The Catalog writes the URL the Worker parses: one prefix for both.
         ensure!(
             policy.path_segment_prefix == catalog_domain::TILE_PATCH_PATH_SEGMENT_PREFIX,
             "the contract's patch path segment {:?} is not the one the Catalog writes, {:?}",
@@ -118,7 +118,7 @@ fn base_stem(base_key: &str) -> anyhow::Result<&str> {
 }
 
 /// One patch publication over a base release and the cumulative archive it serves: rows of
-/// `catalog.vector_tile_patch`, which the runtime manifest selects (root ADR-0650).
+/// `catalog.vector_tile_patch`, which the runtime manifest selects.
 pub use catalog_infrastructure::{
     TilePatchArchive as PatchObject, TilePatchPublication as Publication,
 };
@@ -810,7 +810,7 @@ pub fn metadata(path: &Path) -> anyhow::Result<String> {
     Ok(pmtiles_feature_ids::open(path)?.get_metadata()?)
 }
 
-/// What a patch repeats of its base's header (root ADR-0323), so a client reads the patch as it
+/// What a patch repeats of its base's header, so a client reads the patch as it
 /// reads the base: the zooms, the bounds and the centre; and what decides whether a patch applies:
 /// how many tiles the base addresses and whether its tiles are gzip.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -905,7 +905,7 @@ pub struct PatchGate {
 
 /// ADR-0111 §8, for a patch: the header matches the layer; every feature in its maxzoom tiles is
 /// served; no removed feature is in it; every added or changed feature is, unless sub-pixel at
-/// `render_max_zoom` (ADR-0262).
+/// `render_max_zoom`.
 pub fn gate_patch(
     archive: &Path,
     layer: &ServedLayer,

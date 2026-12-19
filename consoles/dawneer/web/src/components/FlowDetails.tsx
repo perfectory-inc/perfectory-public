@@ -1,4 +1,4 @@
-// The side panel of the 데이터 흐름 screen (root ADR-0188): what a dataset is, the AWS lanes that make
+// The side panel of the 데이터 흐름 screen: what a dataset is, the AWS lanes that make
 // it with a run-now each, and its catalog entry with columns and lineage. A lane's runs, logs and
 // checks are Dagster's own screen, never copied here.
 import { useEffect, useRef, useState } from "react";

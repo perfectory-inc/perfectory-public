@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "decision": "ADR-0137",
-  "purpose": "Single source of truth for the CPU and memory the release admission gives each container it starts while it builds a release on the production host (root ADR-0134 §3, ADR-0137). scripts/deploy/foundation-release-admission.py reads it from the control checkout; tools/host-memory-budget.contract.json counts it as a one-shot job.",
+  "purpose": "Single source of truth for the CPU and memory the release admission gives each container it starts while it builds a release on the production host. scripts/deploy/foundation-release-admission.py reads it from the control checkout; tools/host-memory-budget.contract.json counts it as a one-shot job.",
   "builders": {
     "publisher": {
       "cpus": 2,
@@ -13,7 +13,7 @@
       "cpus": 2,
       "make_jobs": 2,
       "memory_limit": "1200m",
-      "memory_reason": "Measured on ai-server on 2026-10-03 with infra/tiles/tippecanoe/Dockerfile, the same buildkit image, 2 CPUs and MAKE_JOBS=2: anonymous memory peaked at 838,496,256 bytes (1.87GB with page cache) and the build took 114 s. 1200m is the anonymous peak x1.3 (root ADR-0138). make -j\"$(nproc)\" saw every host core inside the CPU-quota builder, so the job count is fixed here."
+      "memory_reason": "Measured on ai-server on 2026-10-03 with infra/tiles/tippecanoe/Dockerfile, the same buildkit image, 2 CPUs and MAKE_JOBS=2: anonymous memory peaked at 838,496,256 bytes (1.87GB with page cache) and the build took 114 s. 1200m is the anonymous peak x1.3. make -j\"$(nproc)\" saw every host core inside the CPU-quota builder, so the job count is fixed here."
     },
     "dependency_resolver": {
       "cpus": 2,
@@ -24,10 +24,10 @@
   "build_cache": {
     "min_free_bytes": 21474836480,
     "max_bytes": 16106127360,
-    "reason": "The publisher's dependency cache lives under /var/lib/perfectory on the host's root disk (the only root-owned path the admission accepts), and that disk ran out twice (2026-10-02). A new cache is exported only when, after it reaches max_bytes beside the kept one, at least min_free_bytes (20 GiB) stay free; an exported cache larger than max_bytes (15 GiB) is discarded instead of kept. Either way the release still builds; it only rebuilds the dependency layer next time (ADR-0155)."
+    "reason": "The publisher's dependency cache lives under /var/lib/perfectory on the host's root disk (the only root-owned path the admission accepts), and that disk ran out twice (2026-10-02). A new cache is exported only when, after it reaches max_bytes beside the kept one, at least min_free_bytes (20 GiB) stay free; an exported cache larger than max_bytes (15 GiB) is discarded instead of kept. Either way the release still builds; it only rebuilds the dependency layer next time."
   },
   "artifacts_from": "registry",
-  "artifacts_from_means": "Where release admission takes a release's executable, jars and images (root ADR-0276 §4, §10). server-build: it builds them, as before. registry: it pulls the release CI built and signed from GitHub's container registry by digest and verifies it offline before it installs anything (stage R3, once verify-registry has passed on ten releases, stage R2). Switching back is the rollback.",
+  "artifacts_from_means": "Where release admission takes a release's executable, jars and images. server-build: it builds them, as before. registry: it pulls the release CI built and signed from GitHub's container registry by digest and verifies it offline before it installs anything (stage R3, once verify-registry has passed on ten releases, stage R2). Switching back is the rollback.",
   "registry": {
     "package": "foundation-release",
     "read_delays_seconds": [1, 2, 4, 8, 16, 32],
@@ -36,6 +36,6 @@
     "ref": "refs/heads/main",
     "oidc_issuer": "https://token.actions.githubusercontent.com",
     "trusted_root": "tools/sigstore/public-good.trusted_root.json",
-    "reason": "Root ADR-0276 §3, §5: the package under the canonical repository's owner (tools/github/repository-identity.json) holds every release as <commit>-<image> and release-<commit>; the signature must name this workflow on this ref and the commit being installed. scripts/ci/release-push.sh writes the package this names; the trusted root is Sigstore's public-good instance, pinned, changed only by a pull request."
+    "reason": "the package under the canonical repository's owner (tools/github/repository-identity.json) holds every release as <commit>-<image> and release-<commit>; the signature must name this workflow on this ref and the commit being installed. scripts/ci/release-push.sh writes the package this names; the trusted root is Sigstore's public-good instance, pinned, changed only by a pull request."
   }
 }

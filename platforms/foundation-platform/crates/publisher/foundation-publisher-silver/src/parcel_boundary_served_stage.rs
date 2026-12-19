@@ -1,9 +1,9 @@
 //! The served parcel boundaries in `DuckDB` inside the publisher.
 //!
-//! Root ADR-0133 §2, ADR-0559; on the shared Gold versions driver (root ADR-0615 §7).
+//! Root ADR-0133 §2, ADR-0559; on the shared Gold versions driver.
 //!
 //! One cadastral edition of `silver.parcel_boundary` as the source holds it ([`ServedBoundaries`]):
-//! parcel geometry takes no staff edits (root ADR-0621 §1), so every served row is the edition's.
+//! parcel geometry takes no staff edits, so every served row is the edition's.
 //! It was the Spark job `parcel_boundary_served_gold.py`. This module also holds the bake handoff's
 //! line and the row digest.
 
@@ -87,7 +87,7 @@ const BUILD_SQL: &str = "INSERT INTO built \
 
 /// The served parcel boundaries as the shared driver builds them.
 ///
-/// `kind_versions_build` `BOUNDARY_SERVED_BUILD` (root ADR-0615 §7): the edition's rows read a 시도 at
+/// `kind_versions_build` `BOUNDARY_SERVED_BUILD`: the edition's rows read a 시도 at
 /// a time by its key ranges, and each 시군구 built from them. A moved edition or parcels pin builds
 /// every PNU.
 #[derive(Clone, Copy, Debug)]

@@ -227,8 +227,8 @@ def _build_import_env(
     env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_STAGING_DIR"] = str(paths.staging_dir)
     env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_COMMIT_BRONZE"] = "1"
     env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_DIRECT_TO_BRONZE"] = "1"
-    # VWorld reuses a file number across releases, so the key names the bytes (root ADR-0152,
-    # ADR-0170), as the daily sweep's VWorld lane keys what it lands (ADR-0168).
+    # VWorld reuses a file number across releases, so the key names the bytes,
+    # as the daily sweep's VWorld lane keys what it lands.
     env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BRONZE_KEY"] = "content_addressed"
     env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_SOURCE_SLUG"] = job.source_slug
     env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_SOURCE_NAME"] = (

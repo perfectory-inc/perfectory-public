@@ -8,7 +8,7 @@ import { LANES, packPolicy } from "../src/lane";
 import { documentSchemas, recordsReadableDocuments, subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
 
-// Root ADR-0336. 2026-10-27..29: the public auction document went from v1 to v2 (an optional media
+// 2026-10-27..29: the public auction document went from v1 to v2 (an optional media
 // index per round) and every reader that held its own copy of the version string broke on its own.
 // This Worker takes the subject's majors from the bundled registry: any revision of a major it
 // reads is served, and a major it does not read is an outage rather than a document no reader can
@@ -52,7 +52,7 @@ function manifest(documentSchema: string, patchSchema?: string): string {
   })}\n`;
 }
 
-describe("the public auction subject's majors come from the registry (root ADR-0336)", () => {
+describe("the public auction subject's majors come from the registry", () => {
   let runtime: Miniflare | undefined;
 
   afterEach(async () => {

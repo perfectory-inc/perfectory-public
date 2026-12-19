@@ -40,7 +40,7 @@ Thumbs.db
 # Internal agent plans/specs stay local; maintained decisions belong in docs/adr or runbooks.
 docs/superpowers/
 
-# Generated from platforms/foundation-platform/definitions (root ADR-0418): never committed.
+# Generated from platforms/foundation-platform/definitions: never committed.
 /platforms/foundation-platform/orchestration/jobs.v1.json
 /platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json
 /platforms/foundation-platform/config/r2-connections.contract.json

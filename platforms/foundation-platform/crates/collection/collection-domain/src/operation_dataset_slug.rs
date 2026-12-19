@@ -1,6 +1,6 @@
 //! Provider-native `operation -> dataset_slug` maps + the shared object-key operation-collapse rule.
 //!
-//! These are the single in-code SSOT (ADR 0014 D3) for the maps, and the SSOT for the collapse
+//! These are the single in-code SSOT for the maps, and the SSOT for the collapse
 //! predicate built on them (ADR 0016 Task T1.2, D-C / D-D).
 //!
 //! The provider-native `operation` (e.g. `getBrTitleInfo`, `getRTMSDataSvcAptTradeDev`, `ladfrlList`)
@@ -33,8 +33,8 @@
 
 /// Resolves a data.go.kr building-register `getBr*` `operation` to its canonical `dataset_slug`.
 ///
-/// Returns `None` for any operation outside the 10 owner-approved building-register operations
-/// (ADR 0014 §1.1). Callers must treat `None` as a hard error rather than inventing a slug.
+/// Returns `None` for any operation outside the 10 owner-approved building-register
+/// operations. Callers must treat `None` as a hard error rather than inventing a slug.
 #[must_use]
 pub fn building_register_dataset_slug(operation: &str) -> Option<&'static str> {
     match operation {
@@ -54,8 +54,8 @@ pub fn building_register_dataset_slug(operation: &str) -> Option<&'static str> {
 
 /// Resolves a data.go.kr real-transaction `getRTMSDataSvc*` `operation` to its `dataset_slug`.
 ///
-/// Returns `None` for any operation outside the 12 owner-approved real-transaction operations
-/// (ADR 0014 §1.2). Callers must treat `None` as a hard error rather than inventing a slug.
+/// Returns `None` for any operation outside the 12 owner-approved real-transaction
+/// operations. Callers must treat `None` as a hard error rather than inventing a slug.
 #[must_use]
 pub fn real_transaction_dataset_slug(operation: &str) -> Option<&'static str> {
     match operation {
@@ -88,8 +88,8 @@ pub fn standard_code_dataset_slug(operation: &str) -> Option<&'static str> {
     }
 }
 
-/// Resolves a data.go.kr 차세대 온비드 (KAMCO public sale) `operation` to its canonical `dataset_slug`
-/// (root ADR-0280).
+/// Resolves a data.go.kr 차세대 온비드 (KAMCO public sale) `operation` to its canonical
+/// `dataset_slug`.
 ///
 /// Returns `None` for any operation outside the five public-auction APIs; callers must treat `None` as a
 /// hard error rather than inventing a slug.
@@ -97,7 +97,7 @@ pub fn standard_code_dataset_slug(operation: &str) -> Option<&'static str> {
 pub fn onbid_dataset_slug(operation: &str) -> Option<&'static str> {
     match operation {
         "getRlstCltrList2" => Some("onbid_real_estate_item"),
-        // 물건상세 (data.go.kr 15157247, ADR-0296 §1). Registered as a source here; the collector
+        // 물건상세 (data.go.kr 15157247). Registered as a source here; the collector
         // does not yet fetch it (that is ADR-0296 Stage B). This map only collapses the Bronze key.
         "getRlstDtlInf2" => Some("onbid_real_estate_item_detail"),
         "getPbancList2" => Some("onbid_announcement"),
@@ -110,7 +110,7 @@ pub fn onbid_dataset_slug(operation: &str) -> Option<&'static str> {
     }
 }
 
-/// Resolves a data.go.kr LH 분양임대공고 `operation` (B552555) to its `dataset_slug` (root ADR-0603).
+/// Resolves a data.go.kr LH 분양임대공고 `operation` (B552555) to its `dataset_slug`.
 ///
 /// The land notice list is kept as answered; each notice's detail and supply list are kept together
 /// as one read.
@@ -130,7 +130,7 @@ pub fn lh_land_notice_dataset_slug(operation: &str) -> Option<&'static str> {
 
 /// Resolves a data.go.kr file-data `operation` (`fileData<공공데이터 번호>`, or `stdData<공공데이터 번호>`
 /// for a 표준데이터) to its canonical
-/// `dataset_slug` (root ADR-0280).
+/// `dataset_slug`.
 ///
 /// Returns `None` for any file the platform does not collect; callers must treat `None` as a hard
 /// error rather than inventing a slug.
@@ -138,7 +138,7 @@ pub fn lh_land_notice_dataset_slug(operation: &str) -> Option<&'static str> {
 pub fn file_data_dataset_slug(operation: &str) -> Option<&'static str> {
     match operation {
         "fileData15105482" => Some("registered_factory"),
-        // The other public bulk files (root ADR-0401). 15067652 is also the catalog's
+        // The other public bulk files. 15067652 is also the catalog's
         // railway_station_line endpoint: that endpoint is the same file's 관련노선 column.
         "fileData15116370" => Some("highway_access_point"),
         "fileData15097974" => Some("household_count"),
@@ -153,11 +153,11 @@ pub fn file_data_dataset_slug(operation: &str) -> Option<&'static str> {
         "fileData15004246" => Some("standard_land_price"),
         "fileData15112638" => Some("elevator_installation"),
         "fileData15117154" => Some("knowledge_industry_center"),
-        // Two workplace registers, every edition the portal still offers (root ADR-0604).
+        // Two workplace registers, every edition the portal still offers.
         "fileData15083277" => Some("pension_workplace"),
         "fileData15002150" => Some("employment_insurance_workplace"),
         // The three 표준데이터 the same collector asks through the dataset page's keyless download
-        // (`stdData<공공데이터 번호>`, root ADR-0453).
+        // (`stdData<공공데이터 번호>`).
         "stdData15021148" => Some("school_location"),
         "stdData15107736" => Some("university"),
         "stdData15013205" => Some("subway_station"),

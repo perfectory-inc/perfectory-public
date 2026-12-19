@@ -129,8 +129,8 @@ export function EntityView({
 }
 
 /**
- * Find data, read what it is, and walk its lineage one step at a time (root ADR-0117, ADR-0119).
- * It was the 데이터 카탈로그 page; it is now a tab of the 데이터 흐름 screen (root ADR-0188).
+ * Find data, read what it is, and walk its lineage one step at a time.
+ * It was the 데이터 카탈로그 page; it is now a tab of the 데이터 흐름 screen.
  */
 export function CatalogSearch({ client }: { client: DawneerClient }) {
   const [text, setText] = useState("");

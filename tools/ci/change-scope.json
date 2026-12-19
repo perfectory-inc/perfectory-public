@@ -1,5 +1,5 @@
 {
-  "$comment": "Which changed paths make each pull-request workflow do its work (root ADR-0202). The ONE place an area's inputs are written: workflows carry no `paths:` filter. A scoped workflow always starts and its required/* context always reports; its `scope` job runs scripts/ci/change_scope.py, and an untouched area finishes green in seconds. Implicit inputs, never listed here: the workflow file itself, every repository file the workflow names (scripts, contracts), and the selector and this file (those two run everything). Every repository file an area's sources name in quotes must be an input (checked). A pull request narrows against its base, and a push as one (root ADR-0313, scripts/ci/change_scope.py presubmit); a manual run and the nightly schedule, which every scoped workflow a pull request narrows keeps, run everything. `unscoped` workflows always run in full, each with the reason and the paths it owns; a changed path that no scoped input and no owner claims runs every scoped workflow. A `paths` item `@<name>` stands for every path of that workflow or guard (one level), so two entries that read the same tree write it once.",
+  "$comment": "Which changed paths make each pull-request workflow do its work. The ONE place an area's inputs are written: workflows carry no `paths:` filter. A scoped workflow always starts and its required/* context always reports; its `scope` job runs scripts/ci/change_scope.py, and an untouched area finishes green in seconds. Implicit inputs, never listed here: the workflow file itself, every repository file the workflow names (scripts, contracts), and the selector and this file (those two run everything). Every repository file an area's sources name in quotes must be an input (checked). A pull request narrows against its base, and a push as one (scripts/ci/change_scope.py presubmit); a manual run and the nightly schedule, which every scoped workflow a pull request narrows keeps, run everything. `unscoped` workflows always run in full, each with the reason and the paths it owns; a changed path that no scoped input and no owner claims runs every scoped workflow. A `paths` item `@<name>` stands for every path of that workflow or guard (one level), so two entries that read the same tree write it once.",
   "workflows": {
     "dawneer-ci.yml": {
       "paths": [
@@ -161,7 +161,7 @@
       ]
     },
     "aws-plan.yml": {
-      "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them, root ADR-0640), the edge stacks it validates (root ADR-0637: infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, the release-image check its script runs, and the apply workflow whose plan it is. A code change that only changes the images is not one: a pull request plans with main's newest release.",
+      "$comment": "the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them), the edge stacks it validates (infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, the release-image check its script runs, and the apply workflow whose plan it is. A code change that only changes the images is not one: a pull request plans with main's newest release.",
       "paths": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/aws/**",
@@ -203,7 +203,7 @@
       ]
     },
     "foundation-release-build.yml": {
-      "$comment": "Root ADR-0309: the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing (root ADR-0627 §5, 2026-12-02 W120 note), and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of aws-plan.yml but that workflow itself is an input here (checked, coordinator 2026-12-18): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
+      "$comment": "the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing, and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of aws-plan.yml but that workflow itself is an input here (checked, coordinator 2026-12-18): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
       "paths": [
         "platforms/identity-platform/migrations/**",
         "consoles/dawneer/Dockerfile",
@@ -280,7 +280,7 @@
     }
   },
   "postsubmit": {
-    "$comment": "What a push to a worker branch (w/**) leaves to the push to main: workflow -> the job ids that run only on a push to main, a manual run and the nightly one, or [\"*\"] for the whole workflow (its `push:` then names main only). A worker branch runs the fast checks: fmt, lint, the changed crates' unit tests, the guards (root ADR-0661 addendum 2026-12-18, 사장 12-18 CI 속도). The one list; scripts/ci/foundation_ci_scope.py reads it, and `check` keeps it true to the workflows.",
+    "$comment": "What a push to a worker branch (w/**) leaves to the push to main: workflow -> the job ids that run only on a push to main, a manual run and the nightly one, or [\"*\"] for the whole workflow (its `push:` then names main only). A worker branch runs the fast checks: fmt, lint, the changed crates' unit tests, the guards (사장 12-18 CI 속도). The one list; scripts/ci/foundation_ci_scope.py reads it, and `check` keeps it true to the workflows.",
     "foundation-ci.yml": [
       "compose-smoke",
       "static-release-toolchain-windows",
@@ -303,7 +303,7 @@
   },
   "jobs": {
     "foundation-ci.yml": {
-      "$comment": "Which changed path calls for which Foundation CI job (SSOT 34; root ADR-0056, ADR-0324). `every-gate`: a lock, the toolchain or the selection mechanism itself, which selects every gate. A gate absent from a run's selection takes no runner; scripts/ci/foundation_ci_scope.py reads this, and `check` holds every file a job's glob reaches to be an input of the workflow too.",
+      "$comment": "Which changed path calls for which Foundation CI job (SSOT 34). `every-gate`: a lock, the toolchain or the selection mechanism itself, which selects every gate. A gate absent from a run's selection takes no runner; scripts/ci/foundation_ci_scope.py reads this, and `check` holds every file a job's glob reaches to be an input of the workflow too.",
       "every-gate": [
         ".cargo/config.toml",
         ".github/actions/pinned-cache/action.yml",
@@ -382,7 +382,7 @@
     }
   },
   "crates": {
-    "$comment": "Which crates of a Cargo workspace a pull request verifies (root ADR-0269). `cargo xtask verify|integration <area> --affected` asks `change_scope.py crates --workspace <dir>`. A changed path selects the member whose directory holds it, then every member whose Rust sources name it (or a directory above it) in quotes, then every member that depends on those (nextest's rdeps()). A pull request, and a push read as one, narrows (root ADR-0313): the nightly run and a manual run verify every crate. A path matching `run_all` (from the repository root) or `run_all_in_workspace` (from the workspace directory), Rust outside every member, the selector or this file verifies every crate.",
+    "$comment": "Which crates of a Cargo workspace a pull request verifies. `cargo xtask verify|integration <area> --affected` asks `change_scope.py crates --workspace <dir>`. A changed path selects the member whose directory holds it, then every member whose Rust sources name it (or a directory above it) in quotes, then every member that depends on those (nextest's rdeps()). A pull request, and a push read as one, narrows: the nightly run and a manual run verify every crate. A path matching `run_all` (from the repository root) or `run_all_in_workspace` (from the workspace directory), Rust outside every member, the selector or this file verifies every crate.",
     "run_all": [
       "**/Cargo.lock",
       "rust-toolchain.toml",
@@ -416,7 +416,7 @@
     }
   },
   "guards": {
-    "$comment": "The one ordered list of guards scripts/guard/monorepo-guard.sh runs (root ADR-0207). `paths`: what can change the guard's verdict; its own script and .py, every repository file its scripts name (followed through named scripts), and for <guard>-self-test the scripts of <guard>, reads, are inputs without being listed. `always`: the guard reads every change, and why, with `budget_seconds`: what it may take on a CI runner, at most 60 (root ADR-0313; the runner fails a CI sweep over it). A pull request, and a push read as one, runs the guards whose inputs it touches; main, the daily run, a manual or local run, an unknown comparison, or a change to the runner, scripts/guard/lib or a selector run every guard; an edit of this file runs, besides, the guards whose entry it added or edited (2026-12-02/03: every edit ran all of them and required/repository hit its time limit). Checked by scripts/ci/test_guard_scope.py.",
+    "$comment": "The one ordered list of guards scripts/guard/monorepo-guard.sh runs. `paths`: what can change the guard's verdict; its own script and .py, every repository file its scripts name (followed through named scripts), and for <guard>-self-test the scripts of <guard>, reads, are inputs without being listed. `always`: the guard reads every change, and why, with `budget_seconds`: what it may take on a CI runner, at most 60 (the runner fails a CI sweep over it). A pull request, and a push read as one, runs the guards whose inputs it touches; main, the daily run, a manual or local run, an unknown comparison, or a change to the runner, scripts/guard/lib or a selector run every guard; an edit of this file runs, besides, the guards whose entry it added or edited (2026-12-02/03: every edit ran all of them and required/repository hit its time limit). Checked by scripts/ci/test_guard_scope.py.",
     "job_minutes": 35,
     "job_minutes_measured": "required/repository's time limit (.github/workflows/monorepo-guard.yml, checked by scripts/ci/guard_scope.py). A run of every guard (the nightly, a change to the runner or a selector), 2026-11-25..12-01: 16.0-18.6 min finished (5 runs); prometheus-rules-pass-their-tests-self-test 358-622 s is the slowest guard. 2026-12-02: apt-install-self-test's snapshot case read sixteen indexes from snapshot.ubuntu.com for 13+ min and #1906 was cancelled; it reads one now (measured 2.06 MB in 21 s against 34.3 MB in 256 s). A narrowed pull request run takes 2.5-5 min.",
     "run": [
@@ -900,7 +900,7 @@
       },
       {
         "name": "schema-registry",
-        "always": "Any tracked source file may spell a registered subject's versioned string by hand (root ADR-0336); the scan is one `git grep`, the rest reads the registry's few files.",
+        "always": "Any tracked source file may spell a registered subject's versioned string by hand; the scan is one `git grep`, the rest reads the registry's few files.",
         "budget_seconds": 15
       },
       {

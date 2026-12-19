@@ -1,20 +1,20 @@
-//! The regulation zones kind's Gold in `DuckDB` inside the publisher (root ADR-0362, ADR-0375).
+//! The regulation zones kind's Gold in `DuckDB` inside the publisher.
 //!
 //! A kind with its own producer, served on the parcel lane like a panel section but built from the
 //! zone polygons (`silver.land_use_zone_area`), not from the parcel panel. Root ADR-0559, ADR-0564;
-//! on the shared Gold versions driver (`kind_versions_build`, root ADR-0615 §7). It was the Spark job
+//! on the shared Gold versions driver (`kind_versions_build`). It was the Spark job
 //! `regulation_zones_silver_to_gold.py` with its standard-library overlap kernel (`zone_overlap.py`),
 //! which never committed a national build; this stage keeps its rules and measures overlaps with the
 //! spatial extension.
 //!
-//! What a PNU's document holds (`regulation_zones_json`): every zone of the zone table's current
-//! rows (the contract's `current_rows`, root ADR-0275) whose polygon covers part of the parcel's, in
-//! the provider's words: the layer's code and name, the zone's code and name,
-//! `<layer_code>:<zone_feature_id>:<sigungu_code>` (the id the zoning map tiles give the same zone,
-//! root ADR-0362 §5) and the date of the release the zone's current row came from. At most
-//! [`ZONE_PAGE_BOUND`] zones are listed; `zone_total` counts all. Only served parcels in at least one
-//! zone have a row, and the parcel's PNU and polygon come from the same served row, so nothing is
-//! re-keyed across a code change.
+//! What a PNU's document holds (`regulation_zones_json`): every zone of the zone table's current rows
+//! (the contract's `current_rows`) whose polygon covers part of the parcel's, in the provider's
+//! words: the layer's code and name, the zone's code and name,
+//! `<layer_code>:<zone_feature_id>:<sigungu_code>` (the id the zoning map tiles give the same zone)
+//! and the date of the release the zone's current row came from. At most [`ZONE_PAGE_BOUND`] zones
+//! are listed; `zone_total` counts all. Only served parcels in at least one zone have a row, and the
+//! parcel's PNU and polygon come from the same served row, so nothing is re-keyed across a code
+//! change.
 //!
 //! Which zones count: the overlap is area, never a shared edge or corner, and at least
 //! [`MIN_SHARE`] of the parcel or [`MIN_AREA_M2`]. Zone and parcel boundaries are drawn from
@@ -46,7 +46,7 @@ use crate::kind_versions_stage::{
 };
 use crate::parcel_nearby_stage::Source;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them.

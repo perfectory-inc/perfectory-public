@@ -1,4 +1,4 @@
-# A Bronze-object Silver load commits once per table per pass (root ADR-0631): its units (one object,
+# A Bronze-object Silver load commits once per table per pass: its units (one object,
 # or one export built from several) are compared one after another with the pass's rows
 # (`foundation_publisher_silver::silver_load_pass::PassRows`) and committed together by
 # `silver_load_lane::TablePass::commit`. A load file (`*_load.rs`, the publisher's naming of a
@@ -19,7 +19,7 @@ rules:
     severity: ERROR
     message: >-
       A load commits on its own. Add each unit's rows to the table's silver_load_lane::TablePass and
-      commit the pass once per table (root ADR-0631).
+      commit the pass once per table.
     paths:
       include:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/*_load.rs

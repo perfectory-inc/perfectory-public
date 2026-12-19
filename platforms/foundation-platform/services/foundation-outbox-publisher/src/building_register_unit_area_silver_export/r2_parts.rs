@@ -1,5 +1,5 @@
 //! 전유공용면적 Silver rows as Parquet handoff parts under an R2 manifest, the layout the hub
-//! part lanes load part by part and resume (root ADR-0391 addendum; ADR-0092, ADR-0357).
+//! part lanes load part by part and resume.
 //!
 //! The manifest is the one `silver_refresh::validate_manifest` checks: every part full but the
 //! last, named `part-NNNN.parquet` under one `run=`, rows that add up, published after the

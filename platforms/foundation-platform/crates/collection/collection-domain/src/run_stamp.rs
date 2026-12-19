@@ -1,4 +1,4 @@
-//! The run stamp a Bronze leaf may not carry (root ADR-0626 rule 5, G5).
+//! The run stamp a Bronze leaf may not carry (G5).
 //!
 //! A collector that put `YYYYMMDDtHHMMSSz` in its leaves made every retry a new key and a new ledger
 //! row (3,969 of them in 24 sources, F12), and its readers parsed the stamp back as the snapshot.

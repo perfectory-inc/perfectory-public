@@ -67,7 +67,7 @@ pub struct PhotoResponse {
     pub photo_id: String,
     /// R2 객체 키.
     pub r2_key: String,
-    /// 저장된 바이트의 sha256 — 있으면 표시 사다리가 그 해시 옆에 있어요 (root ADR-0427). 옛 id 키
+    /// 저장된 바이트의 sha256 — 있으면 표시 사다리가 그 해시 옆에 있어요. 옛 id 키
     /// 사진은 백필 전까지 `null`.
     pub content_sha256: Option<String>,
     /// 저장된 파일의 확장자 (`jpg`/`png`/`webp`).

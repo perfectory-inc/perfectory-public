@@ -1,4 +1,4 @@
-//! The switch of a takeover (root ADR-0564 §6-5): the one full bake of the versions table holds
+//! The switch of a takeover: the one full bake of the versions table holds
 //! every document to the one the replaced table's packs serve, and refuses any difference, also a
 //! served PNU the new table no longer answers.
 
@@ -132,7 +132,7 @@ async fn the_switch_check_runs_for_another_table_and_refuses_a_patch() -> anyhow
     Ok(())
 }
 
-/// Root ADR-0564 §6-5, 2026-12-10 addendum: a run on the Lakekeeper catalog whose packs serve
+/// A run on the Lakekeeper catalog whose packs serve
 /// another catalog's table must be told that table, and only the one the packs serve.
 #[tokio::test]
 async fn a_switch_across_catalogs_needs_the_served_basin_table_named() -> anyhow::Result<()> {

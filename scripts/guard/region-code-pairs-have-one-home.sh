@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Region code pairs have one home, parcel pairs another (root ADR-0145 §4). The rule and every name
+# Region code pairs have one home, parcel pairs another. The rule and every name
 # it checks live in the definition file the Python checker reads; this wrapper only finds Python.
 set -euo pipefail
 

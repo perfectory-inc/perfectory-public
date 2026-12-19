@@ -53,11 +53,11 @@ fn assert_one_embedded_migrator(migrator: &str) {
 #[test]
 fn foundation_ci_takes_its_inputs_and_preflights_the_static_release_toolchain() {
     let foundation_ci = read(".github/workflows/foundation-ci.yml");
-    // Area workflows take their inputs from the change-scope contract (root ADR-0202).
+    // Area workflows take their inputs from the change-scope contract.
     let change_scope: serde_json::Value =
         serde_json::from_str(&read("tools/ci/change-scope.json")).expect("parse change scope");
 
-    // Foundation CI is a scoped workflow too (root ADR-0313): its inputs are in the contract, and a
+    // Foundation CI is a scoped workflow too: its inputs are in the contract, and a
     // change to the contract itself reruns every scoped workflow. An `@<workflow>` item stands for
     // that workflow's paths (scripts/ci/change_scope.py expand_references, one level).
     let workflows = &change_scope["workflows"];

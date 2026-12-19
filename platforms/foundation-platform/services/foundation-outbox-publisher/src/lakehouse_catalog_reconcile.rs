@@ -1,5 +1,5 @@
-//! `reconcile-lakehouse-catalog`: the lakehouse catalog's reconciler (root ADR-0624 decision 10-4,
-//! P8, A4, A6), run as the operator by `infra/aws-lakekeeper` (`reconciler.tf`). It makes what the
+//! `reconcile-lakehouse-catalog`: the lakehouse catalog's reconciler
+//! (P8, A4, A6), run as the operator by `infra/aws-lakekeeper` (`reconciler.tf`). It makes what the
 //! declaration names:
 //!
 //! 1. bootstraps Lakekeeper once (the operator becomes its admin);
@@ -7,8 +7,7 @@
 //! 3. makes the declared namespaces;
 //! 4. makes the declared tables from their Rust table contracts, and sets on each the table
 //!    properties every declared table holds: its retention and target file size, which Iceberg's
-//!    own maintenance reads (`lakehouse-maintenance.contract.json` `aws.table_properties`, root
-//!    ADR-0632);
+//!    own maintenance reads (`lakehouse-maintenance.contract.json` `aws.table_properties`);
 //! 5. registers each lane's principal and grants it what the declaration says on each table, and
 //!    takes back from a declared lane a grant its declaration no longer holds: a lane that stops
 //!    reading or writing a table loses it in the deploy that says so (W136, 2026-12-15: two lanes
@@ -21,18 +20,18 @@
 //!    the catalog is refused until someone takes the protection off on purpose (upstream concepts
 //!    "Protection"; `force` would bypass it and also skip the soft deletion, so nothing here uses it).
 //!
-//! It brings a declared table to a changed contract in the deploy that carries the contract (root
-//! ADR-0124, 2026-12-10 addenda): it adds the optional columns the contract declares, each at its
-//! declared place (Iceberg schema evolution: a new schema of the same field ids and new ones for
-//! the added columns, no row rewritten); a table whose head was written under an older schema
-//! then gets the head's rows again under the current one (`reshape_start`, a snapshot of the same
-//! manifests that readers take for a compaction), since `DuckDB` reads a pinned snapshot under its
-//! own schema; and it starts the rebuild of a table whose declared rebuild
-//! (the environment contract's `reconciler.rebuild`) it was not made under: on a branch of the same
-//! table, `main` left as readers read it (2026-12-15 addendum 5). The lane that writes it loads the
-//! branch from Bronze (the rebuild's id is in its asset's code version, `collect_lane.code_version`)
-//! and publishes it when its contract passes. CI refuses any other change of a declared table's
-//! columns (`scripts/ci/lakekeeper-migration-check.py`).
+//! It brings a declared table to a changed contract in the deploy that carries the contract
+//! (2026-12-10 addenda): it adds the optional columns the contract declares, each at its declared
+//! place (Iceberg schema evolution: a new schema of the same field ids and new ones for the added
+//! columns, no row rewritten); a table whose head was written under an older schema then gets the
+//! head's rows again under the current one (`reshape_start`, a snapshot of the same manifests that
+//! readers take for a compaction), since `DuckDB` reads a pinned snapshot under its own schema; and
+//! it starts the rebuild of a table whose declared rebuild (the environment contract's
+//! `reconciler.rebuild`) it was not made under: on a branch of the same table, `main` left as
+//! readers read it (2026-12-15 addendum 5). The lane that writes it loads the branch from Bronze
+//! (the rebuild's id is in its asset's code version, `collect_lane.code_version`) and publishes it
+//! when its contract passes. CI refuses any other change of a declared table's columns
+//! (`scripts/ci/lakekeeper-migration-check.py`).
 //!
 //! It removes nothing else. What it would have to remove or change is drift: a namespace or table
 //! the declaration does not hold, a grant to a principal that is no declared lane, a declared table whose schema is not its contract's or
@@ -186,10 +185,10 @@ async fn deleted_tabulars(api: &Management, warehouse_id: &str) -> anyhow::Resul
 type Grant = (String, String);
 
 /// The Lakekeeper grant a declared privilege is: `select` and `write` are Lakekeeper's own; `pin`, a
-/// table a lane tags but does not load (a by-PNU bake pins the Gold snapshot it serves, root
-/// ADR-0146 §2), is `write`, because a tag is a table commit and Lakekeeper has no narrower grant
-/// that commits (select < write < modify). The declaration keeps `pin` apart so that what reads its
-/// `write` as "the lane that loads the table" (the AWS Dagster code) does not take a bake for a load.
+/// table a lane tags but does not load (a by-PNU bake pins the Gold snapshot it serves), is `write`,
+/// because a tag is a table commit and Lakekeeper has no narrower grant that commits (select < write
+/// < modify). The declaration keeps `pin` apart so that what reads its `write` as "the lane that
+/// loads the table" (the AWS Dagster code) does not take a bake for a load.
 fn lakekeeper_grant(privilege: &str) -> &str {
     if privilege == "pin" {
         "write"
@@ -198,7 +197,7 @@ fn lakekeeper_grant(privilege: &str) -> &str {
     }
 }
 
-/// The table properties every declared table holds (root ADR-0632).
+/// The table properties every declared table holds.
 ///
 /// `lakehouse-maintenance.contract.json` `aws.table_properties`: the retention Iceberg's
 /// `expire_snapshots` reads and the target size its `rewrite_data_files` reads.
@@ -209,7 +208,7 @@ fn declared_properties() -> anyhow::Result<BTreeMap<String, String>> {
         .context("lakehouse-maintenance.contract.json names no aws.table_properties")
 }
 
-/// How a current table's changes are written (root ADR-0656): merge-on-read, the only mode
+/// How a current table's changes are written: merge-on-read, the only mode
 /// duckdb-iceberg writes (its `DELETE`, `UPDATE` and `MERGE INTO` leave positional delete files
 /// and refuse a copy-on-write table).
 const CURRENT_TABLE_MODES: [(&str, &str); 3] = [
@@ -275,11 +274,11 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
             "{table}: not in a declared namespace {:?}",
             declaration.warehouse.namespaces
         );
-        // A current table (`<table>__current`, root ADR-0656) is its parent's contract under the
+        // A current table (`<table>__current`) is its parent's contract under the
         // companion name: the one lookup answers both.
         let contract = industrial_complex_lakehouse_contract_by_table_name(table)
             .with_context(|| format!("{table}: no table contract declares it"))?;
-        // G3 (root ADR-0626 §7): the reconciler is the only creator, so a name outside the rules is
+        // G3: the reconciler is the only creator, so a name outside the rules is
         // never created, an old name on the rename work list included: a switched table takes its
         // final name. Prevents the smoke tables production held in its catalog namespaces (F10).
         naming_registry()
@@ -392,7 +391,7 @@ struct Evolution {
 }
 
 /// Whether the reconciler makes `live` the contract's `wanted` by making it optional: the same name
-/// and type, required where the contract has it optional (root ADR-0124, 2026-12-11 addendum 4).
+/// and type, required where the contract has it optional.
 /// Iceberg's `UpdateSchema.makeColumnOptional` is that change and needs no
 /// `allowIncompatibleChanges`: every row written under the required column holds a value, which an
 /// optional one reads as it is. An identifier field stays required (spec, "Identifier Field IDs").
@@ -404,7 +403,7 @@ fn made_optional(live: &NestedField, wanted: &NestedField, identifiers: &[i32]) 
         && !identifiers.contains(&live.id)
 }
 
-/// The schema the reconciler gives a live table to bring it to its contract (root ADR-0124 §1, the
+/// The schema the reconciler gives a live table to bring it to its contract (the
 /// 2026-12-10 addenda, the 2026-12-11 addendum 4 and the 2026-12-18 addendum 6), and the columns it
 /// changes: the contract's columns in order, each live one as it is (its field id kept) or made
 /// optional where the contract has it optional, each one the live table lacks as a new optional
@@ -495,7 +494,7 @@ async fn commit_schema(
     Ok(())
 }
 
-/// A declared rebuild (root ADR-0124, 2026-12-10 addendum 3, 2026-12-15 addendum 5), started
+/// A declared rebuild, started
 /// without taking anything from readers: one commit on the rebuild's branch whose snapshot holds no
 /// file, made on `main`'s head and marked with the rebuild's `id`, which also marks the table so a
 /// later run leaves it (`IcebergRestCatalog::start_rebuild`). `main` keeps its rows until the lane

@@ -1,11 +1,11 @@
-//! The listings domain of the API platform (root ADR-0655 domain 2, ADR-0658).
+//! The listings domain of the API platform (root ADR-0655 domain 2).
 //!
 //! No listing field is spelled here. `config/listing.contract.json` declares them: every write is
 //! validated with it, the `OpenAPI` document publishes it, and a listing is stored as its shape in the
 //! `attributes` object beside the few columns no field redesign touches (`COLUMNS`). A read joins the
 //! two back into the contract's shape in the database, so a new field reaches the API by the contract
 //! alone. Postgres is the write record; every version goes out with its outbox event to the lakehouse,
-//! the history and analysis record (root ADR-0658 §1). A listing is read from Postgres, so its writer
+//! the history and analysis record. A listing is read from Postgres, so its writer
 //! sees the write at once; the list reads the lakehouse's copy (`copy`).
 
 mod copy;
@@ -29,7 +29,7 @@ use serde_json::{json, Map, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
-/// The one definition of a listing's fields (root ADR-0658 §1).
+/// The one definition of a listing's fields.
 pub const CONTRACT: &str = include_str!("../../../config/listing.contract.json");
 
 /// The contract's properties stored as columns of `listing.listing_version` (`x-listing.store:
@@ -55,7 +55,7 @@ macro_rules! shaped {
 
 pub use copy::{Listed, ListingCopy, Page};
 
-/// What the public sees of the listings in `versions` (root ADR-0658 §4).
+/// What the public sees of the listings in `versions`.
 ///
 /// Each one's newest published or closed version, when that one is published, narrowed by `and`
 /// (` AND …` or empty). A revision in draft or review never hides it; a close does. The one statement of the rule: the store's read of one
@@ -76,7 +76,7 @@ const NEWEST: &str = concat!(
     " FROM listing.listing_current WHERE listing_id = $1"
 );
 
-/// The type of the event every version is written with (root ADR-0658 §4).
+/// The type of the event every version is written with.
 pub const VERSION_APPENDED: &str = "listing.version.appended.v1";
 
 /// A listing's next version and its outbox event, in one statement: its columns from the document, the rest
@@ -385,7 +385,7 @@ fn feature_collection(listings: &[Arc<Listed>], number_matched: u64, next: &Valu
     })
 }
 
-/// `GET /v1/listings`: the published listings, newest id first, in pages (root ADR-0658 §1, slice 5).
+/// `GET /v1/listings`: the published listings, newest id first, in pages (slice 5).
 async fn listings(State(state): State<AppState>, Query(params): Query<ListParams>) -> Response {
     let limit = params.limit.unwrap_or(LIMIT.1);
     if !(1..=LIMIT.0).contains(&limit) {
@@ -460,7 +460,7 @@ async fn queryables(State(state): State<AppState>) -> Response {
         .into_response()
 }
 
-/// `GET /v1/listings/{listing_id}`: a published listing, `404` for any other (root ADR-0658 §5, §8).
+/// `GET /v1/listings/{listing_id}`: a published listing, `404` for any other.
 async fn listing(State(state): State<AppState>, Path(listing_id): Path<Uuid>) -> Response {
     match published(&state.pool, listing_id).await {
         Ok(Some(listing)) => Json(listing).into_response(),
@@ -474,8 +474,8 @@ async fn listing(State(state): State<AppState>, Path(listing_id): Path<Uuid>) ->
 
 /// The listing API's `OpenAPI` 3.1 document (`docs/openapi/listing.v1.json`).
 ///
-/// Its `Listing` schema is the contract with its `x-` keys and notes left out and its `$defs` lifted into the components
-/// (root ADR-0658 §2): `OpenAPI` 3.1 schemas are JSON Schema 2020-12.
+/// Its `Listing` schema is the contract with its `x-` keys and notes left out and its `$defs` lifted into the
+/// components: `OpenAPI` 3.1 schemas are JSON Schema 2020-12.
 ///
 /// # Errors
 /// The contract is not a JSON object.

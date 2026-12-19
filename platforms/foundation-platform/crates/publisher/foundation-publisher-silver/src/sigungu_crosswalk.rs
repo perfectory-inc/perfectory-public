@@ -1,16 +1,15 @@
-//! The 시군구 crosswalk the hub exports compose PNUs through (root ADR-0103, ADR-0142, ADR-0143,
-//! ADR-0145, ADR-0635).
+//! The 시군구 crosswalk the hub exports compose PNUs through.
 //!
 //! The HUB building-register feed carries the authority-current merged 시군구 code (12xxx,
 //! 전남광주통합특별시) while the cadastral map still keys parcels by the superseded codes (29xxx 광주
 //! / 46xxx 전남).
 //!
-//! **The crosswalk is a view of the code change table, not a record of its own (root ADR-0145).**
+//! **The crosswalk is a view of the code change table, not a record of its own.**
 //! `silver.legal_dong_code_change` is the one record of region code changes; the legal-dong
 //! pairing lane (`run-lineage-stewardship`) appends to it and writes the 시군구 view of it to
 //! [`CROSSWALK_TABLE`], one build per pairing, old → new: the pairs, the merged 시도 they govern, the
 //! full-table snapshot the build was made from and the change table snapshot it was read at (root
-//! ADR-0635: the view's rows, where the host wrote it as a projection file). [`hub_sigungu_crosswalk`]
+//! The view's rows, where the host wrote it as a projection file). [`hub_sigungu_crosswalk`]
 //! pins the tables it reads once ([`CrosswalkPins`]), reads the crosswalk at its head, takes the
 //! newest build by the table contract's edition order, and refuses
 //!
@@ -23,20 +22,20 @@
 //!   alone is not enough ([`confirm_change_table`]).
 //!
 //! The 27 hand pairs of `sigungu-crosswalk-baseline.json` are a test fixture only. The first live
-//! pairing run (2026-10-04) reproduced them, which retired the comparison against them (root
-//! ADR-0145 §3); the change table is the one record.
+//! pairing run (2026-10-04) reproduced them, which retired the comparison against them;
+//! the change table is the one record.
 //!
 //! Whether the collector still confirms the code.go.kr table is not this reader's question: it is
 //! the freshness of the collector's own asset (the AWS location's `FreshnessPolicy` on
 //! `collect/legal_dong_code_changes`, failing after `projection.max_age_days`; coordinator
-//! 2026-12-02, root ADR-0635).
+//! 2026-12-02).
 //!
 //! The hub's placeholder codes and the absent-시도 row bound are facts about the HUB feed, not about
 //! code changes; they live in `hub-register-feed.contract.json`.
 //!
 //! The kernel stays pure: it never reads infra files; every export layer loads the crosswalk here
 //! and passes it in. A 시도 the crosswalk governs is not commentary: every hub 시군구 code under it
-//! must have a mapping and an unmapped one stops the export by name (ADR-0142). Codes outside the
+//! must have a mapping and an unmapped one stops the export by name. Codes outside the
 //! governed 시도 pass through composition unchanged (identity), except the declared placeholder
 //! codes, which compose no PNU.
 //!
@@ -44,7 +43,7 @@
 //! has — an orphan, invisible to every NULL-share check. The [`SidoTally`] counts rows by 시도
 //! against the cadastral set the parcel source contract (`vworld-parcel-source-objects.json`)
 //! records, and refuses an export whose rows under one such 시도 exceed the hub feed contract's
-//! `absent_sido_row_bound` (ADR-0142).
+//! `absent_sido_row_bound`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -72,7 +71,7 @@ const BASELINE_FILE: &str = "sigungu-crosswalk-baseline.json";
 const HUB_FEED_FILE: &str = "hub-register-feed.contract.json";
 
 /// The 27 hand pairs, a test fixture. Old → new in the view's shape, so the repository holds code
-/// pairs in one direction (root ADR-0145).
+/// pairs in one direction.
 #[cfg(test)]
 #[derive(Deserialize)]
 struct Baseline {
@@ -119,12 +118,12 @@ struct ParcelSourceObject {
     granularity: String,
 }
 
-/// The declared table the pairing lane writes each build of the crosswalk to (root ADR-0635).
+/// The declared table the pairing lane writes each build of the crosswalk to.
 pub const CROSSWALK_TABLE: lakehouse_domain::TableName = SILVER_SIGUNGU_CROSSWALK.table_name;
 /// The code.go.kr full tables, the newest of which a current build was made from.
 pub const SNAPSHOT_TABLE: lakehouse_domain::TableName =
     crate::legal_dong_pairing_stage::SNAPSHOT_TABLE;
-/// The Iceberg table the crosswalk is a view of, and whose snapshot a build names (root ADR-0145).
+/// The Iceberg table the crosswalk is a view of, and whose snapshot a build names.
 pub const CHANGE_TABLE: lakehouse_domain::TableName = crate::legal_dong_pairing_stage::CHANGE_TABLE;
 use lakehouse_infrastructure::COMPACTION_OPERATION as COMPACTION;
 
@@ -165,7 +164,7 @@ fn five_digits(code: &str) -> bool {
 
 /// Loads the 시군구 crosswalk the hub exports compose through.
 ///
-/// Root ADR-0143 §5, ADR-0145, ADR-0635. The newest build of [`CROSSWALK_TABLE`] at its head, shown current against the newest code.go.kr full table and the change
+/// The newest build of [`CROSSWALK_TABLE`] at its head, shown current against the newest code.go.kr full table and the change
 /// table's history. The catalog is the run's (`CatalogSettings`: the lane's client on Lakekeeper).
 ///
 /// # Errors
@@ -191,7 +190,7 @@ pub async fn hub_sigungu_crosswalk() -> anyhow::Result<SigunguCrosswalk> {
 /// The tables the crosswalk is read from, pinned once per run.
 ///
 /// The crosswalk's head, the code snapshot table's head, and the change table's history. Every catalog read of the crosswalk,
-/// and so an edge of every job whose export composes PNUs through it (root ADR-0624 A1: the run's
+/// and so an edge of every job whose export composes PNUs through it (the run's
 /// list refuses any other table).
 pub struct CrosswalkPins {
     crosswalk: Option<i64>,
@@ -376,7 +375,7 @@ fn confirm_snapshot(
 /// Refuses a build the change table has moved past.
 ///
 /// Walking `main` from its head back to the snapshot the build names, every snapshot on the way
-/// must be a compaction (root ADR-0635, W121). The build may name a snapshot that expiry has since removed (30 days of compactions and no
+/// must be a compaction. The build may name a snapshot that expiry has since removed (30 days of compactions and no
 /// append): the walk accepts a retained compaction whose parent is the named one. A walk that
 /// ends anywhere else cannot show the build current, and is refused. A build that names no
 /// snapshot (`""`) was made while the table held none, and is current while it still holds none.
@@ -616,7 +615,7 @@ impl SidoTally {
         parcel_source: &str,
     ) -> anyhow::Result<Self> {
         let hub_feed = parse_hub_feed(hub_feed)?;
-        // The served edition's coverage: the 시도 the map carries (root ADR-0148).
+        // The served edition's coverage: the 시도 the map carries.
         let parcel_source: ParcelSource = serde_json::from_value(
             crate::vworld_parcel_source_contract::served_edition_view(parcel_source)?,
         )
@@ -691,7 +690,7 @@ impl SidoTally {
             bail!(
                 "Refusing the export: {rows} hub rows carry 시도 {sido}, which the cadastral parcel \
                  set does not carry and no merged 시도 governs (bound {}). Their PNUs would be \
-                 orphans. If a merger created it, the code.go.kr pairing (root ADR-0143) must \
+                 orphans. If a merger created it, the code.go.kr pairing must \
                  derive its pairs; if the hub uses it for no 시군구, declare it a placeholder in \
                  {HUB_FEED_FILE}.",
                 self.absent_sido_row_bound
@@ -870,7 +869,7 @@ mod tests {
             provenance.get("crosswalk_table").map(String::as_str),
             Some("silver.sigungu_crosswalk")
         );
-        // ADR-0142 의 거부는 그대로다: 다스리는 시도의 짝 없는 코드, 자리표시자.
+        // 거부는 그대로다: 다스리는 시도의 짝 없는 코드, 자리표시자.
         assert_eq!(
             crosswalk.resolve("12999"),
             Err(SigunguCrosswalkError::UnmappedGovernedSigungu(
@@ -1046,8 +1045,8 @@ mod tests {
     #[test]
     fn a_governed_code_missing_from_the_crosswalk_is_refused_by_the_tally_not_by_composition(
     ) -> anyhow::Result<()> {
-        // 시도 99 를 통합으로 선언하고 짝은 99110 하나만 둔다. 조립은 원천 코드 그대로(root ADR-0646
-        // PR 4a), 대응표의 거부는 시도 집계가 읽는 resolve 에 남아 고칠 파일을 이름으로 댄다.
+        // 시도 99 를 통합으로 선언하고 짝은 99110 하나만 둔다. 조립은 원천 코드 그대로,
+        // 대응표의 거부는 시도 집계가 읽는 resolve 에 남아 고칠 파일을 이름으로 댄다.
         let crosswalk = parse_crosswalk(BASELINE, HUB_FEED)?;
         assert_eq!(
             standard_pnu_from_hub_register_codes_via(

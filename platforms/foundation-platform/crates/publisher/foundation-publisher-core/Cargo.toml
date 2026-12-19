@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-core"
 version = "0.1.0"
-description = "What every outbox-publisher lane shares: control support, R2 key layout, gateway contracts, handoff manifests, lakehouse snapshot scans (root ADR-0200)."
+description = "What every outbox-publisher lane shares: control support, R2 key layout, gateway contracts, handoff manifests, lakehouse snapshot scans."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true

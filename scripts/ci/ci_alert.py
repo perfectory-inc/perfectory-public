@@ -4,13 +4,13 @@
   ci_alert.py decide  --workflow FILE --job NAME --count-title T --item-title T [--repository O/N]
   ci_alert.py publish --title TEXT --description TEXT
 
-main-health.yml (whether main is red, root ADR-0554), dependency-advisories.yml (repository drift,
-root ADR-0570), security-alerts.yml (the open security alerts on main, root ADR-0278) and read-only-access.yml
-(a data read AWS's ReadOnlyAccess adds that the floor does not refuse, root ADR-0627) decide by failing
+main-health.yml (whether main is red), dependency-advisories.yml (repository drift),
+security-alerts.yml (the open security alerts on main) and read-only-access.yml
+(a data read AWS's ReadOnlyAccess adds that the floor does not refuse) decide by failing
 their run and naming each finding in annotations. Until 2026-12-02
 the data host polled those runs anonymously and carried them to Slack through foundation-api's
-/metrics, Prometheus and Alertmanager (the host's service checks, retired 2026-12-04); that host is retiring
-(root ADR-0616, ADR-0625). Now the workflow itself says it, once per change:
+/metrics, Prometheus and Alertmanager (the host's service checks, retired 2026-12-04); that host is retiring.
+Now the workflow itself says it, once per change:
 
 - `decide` reads the verdict of this run's job and the last verdict #alerts heard: green when the job
   succeeded; red, with its findings, when it failed and left `failure` annotations titled --count-title
@@ -46,8 +46,8 @@ from redact import redact  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
 LOOKBACK = 10
-# Runs listed to find LOOKBACK verdicts: main-health.yml's runs after a gating run that did not fail watch nothing
-# (ADR-0661 덧붙임 2026-12-18), so verdicts sit among runs without one.
+# Runs listed to find LOOKBACK verdicts: main-health.yml's runs after a gating run that did not fail watch nothing,
+# so verdicts sit among runs without one.
 LISTED = 100
 # Times one GitHub request is asked while it answers a server error (gh_api).
 ATTEMPTS = 3

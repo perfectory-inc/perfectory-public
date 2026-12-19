@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Daily RUSTSEC check of every Cargo workspace on main (root ADR-0271). Each refused advisory is an
-# `advisory` annotation, which scripts/ci/security_alerts.py carries to Slack (root ADR-0278).
+# Daily RUSTSEC check of every Cargo workspace on main. Each refused advisory is an
+# `advisory` annotation, which scripts/ci/security_alerts.py carries to Slack.
 # Prevents: a new advisory or yank reaching main without a commit and being found by an unrelated
 # pull request hours later (2026-10-16/17, zip twice).
 #
@@ -49,7 +49,7 @@ check() {
     echo "REFUSED $dir" >&2
     cat "$log" >&2
     # In a GitHub run each advisory it names is also an `advisory` annotation, which
-    # scripts/ci/security_alerts.py reads from the daily run on main for #alerts (root ADR-0278):
+    # scripts/ci/security_alerts.py reads from the daily run on main for #alerts:
     # `<advisory id> cargo:<workspace>`, a yanked crate as `yanked:<crate>`.
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
       {
@@ -82,7 +82,7 @@ check() {
 }
 
 # The ids every one of <workspaces> runs reported as not encountered in <not-detected>, one id a line per run: an
-# ignore the graph no longer needs (root ADR-0414).
+# ignore the graph no longer needs.
 stale() {
   sort "$2" | uniq -c | awk -v n="$1" '$1 == n { print $2 }'
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves migration-approval-gates.sh refuses what it exists to refuse (root ADR-0259 §4). The replay
+# Proves migration-approval-gates.sh refuses what it exists to refuse. The replay
 # is #465's own migration, copied from the tree: merged with no declaration it is refused, as its
 # deploy was; declared without the day production got the setting it is refused; declared with it
 # it passes. A stale entry and a gate in another area's migrations are refused too.

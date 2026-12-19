@@ -54,7 +54,7 @@ pub enum CatalogMutationKind {
     PromoteTileLayerStatic,
     /// Return of one publication unit to its preserved same-revision dynamic release.
     RollbackTileLayerSource,
-    /// Birth of a publication unit whose first release is a lakehouse bake (root ADR-0374).
+    /// Birth of a publication unit whose first release is a lakehouse bake.
     RegisterLakehouseTileUnit,
 }
 

@@ -1,4 +1,4 @@
-"""The HUB 대수선 lane keys each row by its content and keeps its raw row (root ADR-0402)."""
+"""The HUB 대수선 lane keys each row by its content and keeps its raw row."""
 
 import json
 from pathlib import Path

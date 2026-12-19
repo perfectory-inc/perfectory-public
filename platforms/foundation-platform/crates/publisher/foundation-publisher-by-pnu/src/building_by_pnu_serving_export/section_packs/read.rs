@@ -1,8 +1,8 @@
-//! Which pack answers for a PNU, read the way the gateway reads it (root ADR-0147 §3, §4).
+//! Which pack answers for a PNU, read the way the gateway reads it.
 //!
 //! Per section: the newest patch whose unit list holds the PNU's unit and whose index holds the
 //! PNU, else the section's base pack. A PNU's unit is its legal dong, or the part of it the
-//! section generation's parts index cuts it into (root ADR-0163). The anchor section decides whether the PNU answers;
+//! section generation's parts index cuts it into. The anchor section decides whether the PNU answers;
 //! every other section must agree with it (a document beside a document, a tombstone or nothing
 //! beside a tombstone), and a disagreement is an error, never a partial document. The Worker
 //! (`foundation-by-pnu-gateway/src/packs.ts`, one source for both lanes) follows the
@@ -240,7 +240,7 @@ pub(super) async fn read_pack(store: &ByPnuServingStore, key: &str) -> anyhow::R
     Pack::read(&bytes).with_context(|| format!("{key} is not a readable section pack"))
 }
 
-/// The place the parcel lane's `places` index (root ADR-0646 §6.2) names for `pnu`.
+/// The place the parcel lane's `places` index names for `pnu`.
 ///
 /// `view` is a view of the parcel lane; the entry is read as the Worker reads it before any
 /// document.
@@ -331,7 +331,7 @@ pub fn resolve(packs: &UnitPacks, pnu: &str) -> anyhow::Result<Resolved> {
     let contract = packs.lane.section_packs()?;
     let anchor = &contract.anchor_section;
     let mut found = Vec::with_capacity(packs.sections.len());
-    // An index section is keyed by a PNU and never part of a document (root ADR-0646 §6.2).
+    // An index section is keyed by a PNU and never part of a document.
     for section in packs
         .sections
         .iter()
@@ -371,13 +371,13 @@ pub fn resolve(packs: &UnitPacks, pnu: &str) -> anyhow::Result<Resolved> {
 }
 
 /// The served bytes of a resolved document: the decompressed member exactly as the pack holds it,
-/// since the Worker hands the member out as it is (root ADR-0151). Never a re-serialisation: a
+/// since the Worker hands the member out as it is. Never a re-serialisation: a
 /// member that parses to the same document in other bytes (key order, spacing, a number's form)
 /// is another answer than the object's, and gate (가) must see it as one.
 ///
 /// # Errors
 /// Refuses fragments that do not join or are not a document of the lane under one of `schemas`
-/// (the versions the answering state serves, root ADR-0320).
+/// (the versions the answering state serves).
 pub fn joined_bytes(
     lane: ByPnuLane,
     schemas: &[&str],

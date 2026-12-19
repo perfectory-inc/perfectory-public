@@ -1,4 +1,4 @@
-//! The port a steward-facing API uses to read review items and record decisions (root ADR-0115).
+//! The port a steward-facing API uses to read review items and record decisions.
 //!
 //! Every write is one atomic call so the store can lock the item, rerun the domain rules against
 //! what is stored at that instant, and insert — two stewards deciding the same parcel at once
@@ -82,7 +82,7 @@ pub struct DecideCommand {
     pub decider: Uuid,
     /// The request's idempotency key.
     pub idempotency_key: String,
-    /// Run every check but store nothing (ADR-0115 §6).
+    /// Run every check but store nothing.
     pub dry_run: bool,
     /// The instant the checks run at.
     pub now: DateTime<Utc>,

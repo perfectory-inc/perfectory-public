@@ -1,4 +1,4 @@
-//! HUB exclusive-unit observations bridging management keys and unit labels (ADR-0094).
+//! HUB exclusive-unit observations bridging management keys and unit labels.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -97,7 +97,7 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -113,9 +113,9 @@ pub const SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT: LakehouseTableContract =
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
         current_row_predicate: None,
-        // A monthly release appends only its changed units and a removal marker per vanished unit
-        // (root ADR-0275, ADR-0318); a unit's version is its newest vintage's rows, and of a vintage
-        // loaded again, the later commit's (ADR-0328).
+        // A monthly release appends only its changed units and a removal marker per vanished unit; a
+        // unit's version is its newest vintage's rows, and of a vintage loaded again, the later
+        // commit's.
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
             key: &["mgmt_key"],
             newest_first: &["vintage", "ingested_at_utc"],

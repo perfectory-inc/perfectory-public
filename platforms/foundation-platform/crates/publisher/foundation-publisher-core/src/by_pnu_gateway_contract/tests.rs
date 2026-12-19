@@ -35,7 +35,7 @@ fn patch_bounds(change: impl FnOnce(&mut Value)) -> anyhow::Result<ByPnuServingP
 #[test]
 fn the_cumulative_bound_stays_under_the_measured_break_even_on_one_section_lanes(
 ) -> anyhow::Result<()> {
-    // Root ADR-0274 §2: the contract as written holds, with the lanes it names.
+    // The contract as written holds, with the lanes it names.
     assert!(by_pnu_serving_patch_policy().is_ok());
     let one_section = [("parcel", 1), ("building", 1)];
     check_patch_bounds(&patch_bounds(|_| {})?, &one_section).map_err(anyhow::Error::msg)?;
@@ -69,7 +69,7 @@ fn the_cumulative_bound_stays_under_the_measured_break_even_on_one_section_lanes
 
 #[test]
 fn a_lane_with_a_host_is_its_hosts_block_with_the_kind_in_its_paths() -> anyhow::Result<()> {
-    // Root ADR-0193 §4: the contract's vectors hold this rule and the Worker's to one answer.
+    // The contract's vectors hold this rule and the Worker's to one answer.
     let contract = written()?;
     let vectors = contract
         .pointer("/by_pnu_lane_rule/test_vectors")
@@ -129,7 +129,7 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
         ("host", json!("by_pnu_lanes")),
         ("kind", json!("Zoning")),
         ("gold_table", json!("gold.elsewhere")),
-        // Root ADR-0564 §6-1: only the versions table, and only beside its declaration.
+        // Only the versions table, and only beside its declaration.
         ("gold_table", json!("gold.parcel_zoning")),
         ("gold_table", json!("gold.parcel_zoning_versions")),
         ("versions_table", json!(false)),
@@ -142,7 +142,7 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
         );
     }
     // A kind that declares its versions table still bakes the replaced one, until its line
-    // names the versions table as its Gold (the take-over, root ADR-0564 §6-4).
+    // names the versions table as its Gold (the take-over).
     let mut shadow = lane.clone();
     shadow["versions_table"] = json!(true);
     assert_eq!(
@@ -158,7 +158,7 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
     );
     shadow["gold_table"] = json!("gold.parcel_price_versions");
     assert!(resolve_lane_entry("parcel-zoning", &shadow, &contract).is_err());
-    // A kind's document schema is the registry's (root ADR-0336): its line states none.
+    // A kind's document schema is the registry's: its line states none.
     for field in [
         "document_schema_version",
         "document_schema_version_reason",
@@ -171,7 +171,7 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
             "{field}"
         );
     }
-    // A lane written whole (root ADR-0190) is read as it is written, its document schema
+    // A lane written whole is read as it is written, its document schema
     // added from its subject; a schema stated on it is refused like a kind line's.
     let whole = json!({"pack_only": true, "worker_name": "w"});
     let resolved = resolve_lane_entry("unit-price", &whole, &contract)
@@ -210,7 +210,7 @@ fn the_zoning_lane_is_served_by_the_parcel_worker_under_its_own_paths() -> anyho
     );
     assert!(pack.document_schema_expands.is_empty());
     // The forest ledger gained ownership_kind_name (#746) under the legacy string `.v2`, which
-    // only added an optional field: a served `.v1` base takes its patches (root ADR-0320).
+    // only added an optional field: a served `.v1` base takes its patches.
     let forest = ByPnuLane::named("parcel-forest-ledger")?
         .and_then(ByPnuLane::pack_lane)
         .context("the contract names the forest ledger lane")?;
@@ -231,7 +231,7 @@ fn the_zoning_lane_is_served_by_the_parcel_worker_under_its_own_paths() -> anyho
 
 #[test]
 fn a_registered_lane_takes_its_document_schema_from_the_registry_alone() -> anyhow::Result<()> {
-    // Root ADR-0336. 2026-10-27..29: the public auction lane's version string sat in this
+    // 2026-10-27..29: the public auction lane's version string sat in this
     // contract, the web, the monitor's manifest record and the Worker's smoke, and its v1 -> v2
     // expansion broke each copy on its own. Its line now names none; the registry does.
     let auction = ByPnuLane::named("parcel-public-auction")?
@@ -276,8 +276,8 @@ fn a_versions_table_s_order_and_removal_columns_are_no_part_of_a_document() {
     assert!(pack_lane_content_column("nearby_json"));
 }
 
-/// The parcel and building lanes bake their panels' tables of appended row versions, built on AWS
-/// (root ADR-0564 §9, ADR-0646 PR 4a), and the unit price lane its prices' (root ADR-0190).
+/// The parcel and building lanes bake their panels' tables of appended row versions, built on
+/// AWS, and the unit price lane its prices'.
 #[test]
 fn every_host_lane_bakes_its_panels_versions_table() -> anyhow::Result<()> {
     let unit_price = ByPnuLane::named("unit-price")?.context("the unit price lane")?;

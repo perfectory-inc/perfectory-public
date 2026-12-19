@@ -34,7 +34,7 @@ use crate::polygonal_geometry::{
 ///
 /// Korea 2000 / Central Belt 2010, in metres. It is carried through unchanged: neither this
 /// workspace nor the writer image has a projection library, and reprojection belongs to `PostGIS` at
-/// the serving edge (root ADR-0042).
+/// the serving edge.
 pub const INDUSTRIAL_COMPLEX_BOUNDARY_SRID: i32 = 5186;
 
 /// `boundary_kind` for a boundary the authority itself published.

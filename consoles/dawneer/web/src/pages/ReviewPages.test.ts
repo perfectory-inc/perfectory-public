@@ -111,7 +111,7 @@ describe("a 법정동 item", () => {
   });
 });
 
-// Root ADR-0483 §5: the rows a parcel source could not place stand on the same review list.
+// The rows a parcel source could not place stand on the same review list.
 const reference: ReviewItem = {
   item_id: "00000000-0000-5000-8000-000000000003",
   kind: "place_reference",

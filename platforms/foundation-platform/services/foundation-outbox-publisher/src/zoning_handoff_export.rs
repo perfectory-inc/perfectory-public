@@ -1,10 +1,9 @@
-//! The regulation-zone tiles' handoff on AWS (unit `zoning`, root ADR-0373; root ADR-0618 addendum 7):
-//! one prefix per layer, each the handoff (`served_handoff`: create-only JSONL parts and a summary)
-//! of that layer's current rows in a committed snapshot of `silver.land_use_zone_area`, read
-//! through the lane's catalog client. The unit has no served Gold table and no staff edits: the Silver
-//! current rows are what the tiles show (root ADR-0373), so a layer's input version is its current rows'
-//! count and digest sum at the head, and a layer whose rows did not move keeps its cached archive (root
-//! ADR-0618 §3) while a changed one is baked again (root ADR-0316).
+//! The regulation-zone tiles' handoff on AWS (unit `zoning`): one prefix per layer, each the handoff
+//! (`served_handoff`: create-only JSONL parts and a summary) of that layer's current rows in a
+//! committed snapshot of `silver.land_use_zone_area`, read through the lane's catalog client. The unit
+//! has no served Gold table and no staff edits: the Silver current rows are what the tiles show, so a
+//! layer's input version is its current rows' count and digest sum at the head, and a layer whose rows
+//! did not move keeps its cached archive while a changed one is baked again.
 //!
 //! The feature id is `<layer_code>:<zone_feature_id>:<sigungu_code>`, the host's
 //! (`land_use_zone_area_tile_handoff.py`): unique, since the provider ships one area split at a 시군구
@@ -31,7 +30,7 @@ use crate::{
 
 /// The tile unit.
 pub(crate) const UNIT: &str = "zoning";
-/// The table the tiles show (root ADR-0373: no Gold copy).
+/// The table the tiles show (no Gold copy).
 pub(crate) const TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name;
 const JOB: &str = "zoning_tile_bake";
@@ -39,7 +38,7 @@ const JOB: &str = "zoning_tile_bake";
 const FEATURE_ID_PROPERTY: &str = "zone_id";
 /// The provider's own words, as the host's handoff gave them.
 const TILE_PROPERTIES: [&str; 4] = ["layer_code", "layer_name", "zone_code", "zone_name"];
-/// Every layer is reprojected to EPSG:4326 on its way into Silver (root ADR-0362 §4).
+/// Every layer is reprojected to EPSG:4326 on its way into Silver.
 const GEOMETRY_SRID: i32 = 4326;
 /// What a row's digest covers besides its layer: its key, its tile properties and its geometry.
 const DIGESTED: [&str; 6] = [

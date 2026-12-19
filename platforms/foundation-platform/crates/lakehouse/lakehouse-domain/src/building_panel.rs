@@ -1,4 +1,4 @@
-//! One row per PNU for independently published buildings, floors and units (ADR-0100).
+//! One row per PNU for independently published buildings, floors and units.
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -21,14 +21,14 @@ const COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
     // The building's parcel's place, decided once at the build by the one resolver
-    // (`place_id_join`, root ADR-0646 step 2): the by-PNU bake keys its packs by it (ADR-0646 PR 6).
+    // (`place_id_join`, root ADR-0646 step 2): the by-PNU bake keys its packs by it.
     // Null for a PNU the bridge does not place.
     LakehouseColumn {
         name: "place_id",
         logical_type: "string",
         required: false,
     },
-    // The resolver's columns beside the id (`place_id_join::fill_place_units`, ADR-0646 §6.3).
+    // The resolver's columns beside the id (`place_id_join::fill_place_units`).
     LakehouseColumn {
         name: "place_unit",
         logical_type: "string",
@@ -64,8 +64,8 @@ pub const GOLD_BUILDING_PANEL: LakehouseTableContract = LakehouseTableContract {
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        // Root ADR-0626 rule 7: its versions table, built on AWS by the publisher's DuckDB (root
-        // ADR-0646 PR 4a, W138), the building profile, the word of the parcel profile (owner 12-10).
+        // Its versions table, built on AWS by the publisher's DuckDB, the building profile, the word
+        // of the parcel profile (owner 12-10).
         twin: Some("gold.building_profile"),
     },
     columns: COLUMNS,

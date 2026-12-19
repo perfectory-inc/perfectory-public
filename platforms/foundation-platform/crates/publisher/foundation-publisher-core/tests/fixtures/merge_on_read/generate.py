@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the merge-on-read parity fixture the Rust snapshot scan is held to (root ADR-0344).
+"""Writes the merge-on-read parity fixture the Rust snapshot scan is held to.
 
 Two Iceberg tables take the same writes through Spark and the pinned Iceberg runtime
 (infra/lakehouse/contracts/lakehouse-engine.contract.json): three range-ordered appends, then the

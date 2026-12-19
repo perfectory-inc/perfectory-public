@@ -1,4 +1,4 @@
-# The Python of a lane's own ECS task (aws/task_lane.py): the RAON archives' task (root ADR-0170, 2026-12-03 W123h
+# The Python of a lane's own ECS task (aws/task_lane.py): the RAON archives' task (2026-12-03 W123h
 # note) and the tiles task (W135, Dockerfile.aws-tiles). The lane runner (aws/collect_lane.py, run by aws/task_lane.py
 # in the task) needs the AWS SDK for the lane's vended keys and source keys, and Dagster Pipes'
 # external half for its one report to the run that started the task. It is a venv of its own (/opt/lane) beside the

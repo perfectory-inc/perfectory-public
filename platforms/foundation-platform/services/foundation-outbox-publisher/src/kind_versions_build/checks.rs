@@ -3,11 +3,11 @@
 //!
 //! Every check a run can report is in [`declared`], read from the same places the run reads it, and
 //! `describe-checks` answers with it: the code location declares the checks from that answer, never
-//! from a list of its own (root ADR-0615 §7 note 2026-11-25). A check is reported as the Pipes
+//! from a list of its own. A check is reported as the Pipes
 //! `report_asset_check` message of the versions table ([`report`]), on a line that still carries
 //! [`CHECK_LINE_PREFIX`]: ai-server's runner fails a run that reports a check no declaration names,
 //! so the message goes out bare in the same PR that declares the checks (the lanes' Dagster assets on
-//! AWS, ADR-0616 §7 A5).
+//! AWS).
 
 use foundation_publisher_silver::kind_versions_stage::{national_verdict, ChangeExplanation};
 
@@ -172,7 +172,7 @@ pub(super) fn explaining(
 /// Judges the kind's checks of the whole build over what its 시도 gathered, reports each
 /// ([`report`]) and adds it to `results`; a blocking one past its bound refuses the
 /// build, before anything is appended. A bound is the acceptance gate the check names, at its threshold
-/// for the replaced table (`acceptance-gates.contract.json`, root ADR-0647).
+/// for the replaced table (`acceptance-gates.contract.json`).
 ///
 /// # Errors
 /// Returns the refusals, or an error when a check does not run or names a bound the contract lacks.

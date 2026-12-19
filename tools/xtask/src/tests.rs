@@ -117,7 +117,7 @@ fn shared_cargo_command_keeps_arguments_directory_and_user_settings() {
 }
 
 /// Every `cargo test` selection verify makes runs twice, under nextest and as doctests, with
-/// the same packages, features and exclusions (root ADR-0205). Dropping the doctest half, or
+/// the same packages, features and exclusions. Dropping the doctest half, or
 /// letting the two halves select differently, fails here.
 #[test]
 fn every_test_selection_runs_under_nextest_and_as_doctests() {
@@ -140,7 +140,7 @@ fn every_test_selection_runs_under_nextest_and_as_doctests() {
 }
 
 /// CI runs every workspace's tests under the nextest `ci` profile (`NEXTEST_PROFILE=ci` from
-/// scripts/ci/rust-setup.sh, root ADR-0269); nextest refuses to start when the profile is
+/// scripts/ci/rust-setup.sh); nextest refuses to start when the profile is
 /// missing, so a workspace without it would fail every CI run.
 #[test]
 fn every_verified_workspace_defines_the_nextest_ci_profile() {
@@ -156,7 +156,7 @@ fn every_verified_workspace_defines_the_nextest_ci_profile() {
     }
 }
 
-/// The suite answer is read exactly (root ADR-0269): a skip needs the selector to say so.
+/// The suite answer is read exactly: a skip needs the selector to say so.
 #[test]
 fn the_suite_selection_is_read_exactly() {
     assert_eq!(
@@ -190,7 +190,7 @@ fn the_suite_selection_is_read_exactly() {
 }
 
 /// A selection keeps exactly the discovered modules it names, by the repository path the
-/// selector prints (root ADR-0269): a module the change reaches must run.
+/// selector prints: a module the change reaches must run.
 #[test]
 fn a_selected_module_is_found_by_its_repository_path() {
     let foundation = AREAS.iter().find(|area| area.slug == "foundation").unwrap();
@@ -210,9 +210,9 @@ fn a_selected_module_is_found_by_its_repository_path() {
     );
 }
 
-/// Every workspace with more than one member keeps a hakari workspace-hack crate (root
-/// ADR-0269), so `-p` subsets and `--workspace` build dependencies with one feature set; one
-/// member has nothing to unify. A workspace that grows a second member without one fails here.
+/// Every workspace with more than one member keeps a hakari workspace-hack crate, so `-p`
+/// subsets and `--workspace` build dependencies with one feature set; one member has nothing
+/// to unify. A workspace that grows a second member without one fails here.
 #[test]
 fn every_multi_member_workspace_keeps_a_workspace_hack() {
     for area in AREAS {
@@ -250,8 +250,8 @@ fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// The selector's answer is read exactly; anything else is a failure, never a full or empty run
-/// (root ADR-0269).
+/// The selector's answer is read exactly; anything else is a failure, never a full or empty
+/// run.
 #[test]
 fn the_crate_selection_is_read_exactly() {
     assert_eq!(
@@ -370,7 +370,7 @@ fn an_affected_feature_gated_package_keeps_its_own_stage() {
 }
 
 /// Only cargo's "no library" answer excuses a failed doctest run; a failing doctest, or that
-/// answer mixed with any other error, still fails (root ADR-0205).
+/// answer mixed with any other error, still fails.
 #[test]
 fn only_a_missing_library_excuses_the_doctest_run() {
     assert!(no_doctest_targets(
@@ -392,7 +392,7 @@ fn only_a_missing_library_excuses_the_doctest_run() {
     ));
 }
 
-/// `--part` selects one half and nothing else parses (root ADR-0199).
+/// `--part` selects one half and nothing else parses.
 #[test]
 fn verify_parts_parse_strictly() {
     assert_eq!(verify_part(None, None), Some(VerifyPart::Whole));
@@ -410,7 +410,7 @@ fn verify_parts_parse_strictly() {
 }
 
 /// A workflow that runs one half of an area's verify runs the other half too, or the half it
-/// left out would stop running in CI while every check stayed green (root ADR-0199).
+/// left out would stop running in CI while every check stayed green.
 #[test]
 fn every_workflow_that_splits_verify_runs_both_halves() {
     let workflows = repo_root().join(".github/workflows");
@@ -478,9 +478,9 @@ fn unpaired_verify_parts(workflow: &str) -> Vec<String> {
     missing
 }
 
-/// A discover suite splits into exactly the modules discover itself would load (root
-/// ADR-0199): matching files at the root only, not helpers, not a plain subdirectory; a root
-/// with a package, or any other command shape, stays one process.
+/// A discover suite splits into exactly the modules discover itself would load: matching
+/// files at the root only, not helpers, not a plain subdirectory; a root with a package, or
+/// any other command shape, stays one process.
 #[test]
 fn a_discover_suite_splits_into_the_modules_discover_would_load() {
     let root = std::env::temp_dir().join(format!("xtask-split-{}", std::process::id()));
@@ -522,7 +522,7 @@ fn a_discover_suite_splits_into_the_modules_discover_would_load() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// The Python/Node side runs while cargo runs, not after it (root ADR-0199). Each side waits
+/// The Python/Node side runs while cargo runs, not after it. Each side waits
 /// for a signal only the other sends, so running them one after the other times out instead
 /// of passing; both sides' failures, and a panicking side, all land in the one log.
 #[test]
@@ -564,7 +564,7 @@ fn the_side_suites_run_beside_cargo_and_report_into_one_log() {
     assert!(log.failures[0].contains("python/node thread panicked"));
 }
 
-/// An authoritative gate reports every failure, not the first one (ADR-0012 rule 1).
+/// An authoritative gate reports every failure, not the first one.
 ///
 /// `verify` and the lanes used to exit at the first failing stage, so an auditor shown one
 /// failure could not tell whether it was the only one — and a twenty-minute lane had to be run
@@ -640,7 +640,7 @@ fn live_lane_runs_only_its_declared_targets_and_never_sweeps_the_workspace() {
 }
 
 /// Live lanes stay on `cargo test`, one process at a time per target, while `verify` moved to
-/// nextest (root ADR-0205). Their suites share one database and serialize on an in-process
+/// nextest. Their suites share one database and serialize on an in-process
 /// `TEST_LOCK`; nextest runs each test in its own process, where that lock serializes nothing.
 /// `lane_target_verdict` also reads libtest's summary, which nextest does not print.
 #[test]
@@ -965,7 +965,7 @@ fn foundation_python_plan_preserves_provider_and_discovers_spark_tests() {
             "test_*.py",
         ],
     );
-    // The suite ADR-0011 adopted (its dbt twin left with the dbt project, root ADR-0588).
+    // The suite ADR-0011 adopted (its dbt twin left with the dbt project).
     // Naming its discovery root here keeps the assertion honest about *which* trees the
     // harness took responsibility for, not merely how many commands it emits.
     assert_eq!(
@@ -1019,7 +1019,7 @@ fn foundation_python_plan_preserves_provider_and_discovers_spark_tests() {
 }
 
 /// A suite that claims nothing cannot be checked for completeness, and an
-/// unchecked claim is how four Python files ran nowhere (ADR-0011). The
+/// unchecked claim is how four Python files ran nowhere. The
 /// shell guard proves the claims cover every discovered file; this proves
 /// no suite ships without making one.
 #[test]

@@ -8,7 +8,7 @@ mod postgres_error;
 /// Adapter for canonical Catalog inputs consumed by Lakehouse materialization.
 pub mod catalog_materialization;
 
-/// When a current table never built may be built (root ADR-0656 §7).
+/// When a current table never built may be built.
 pub mod current_first_fill;
 
 /// Provider-neutral Iceberg REST catalog adapter.
@@ -26,7 +26,7 @@ pub mod outbound_http_error;
 /// PostgreSQL Lakehouse Registry adapters.
 pub mod lakehouse_registry;
 
-/// A snapshot read by id and what keeps it (root ADR-0338).
+/// A snapshot read by id and what keeps it.
 pub mod snapshot_pin;
 
 pub use catalog_materialization::CatalogIndustrialComplexMaterializationReader;

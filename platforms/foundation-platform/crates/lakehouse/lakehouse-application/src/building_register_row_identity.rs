@@ -11,7 +11,7 @@
 //! three spellings of one identity rule is how two of them end up different.
 //!
 //! The floor and unit-area tables no longer use the location id for new batches: they name a
-//! row by its natural key ([`natural_row_identity`], root ADR-0331). Older batches keep their
+//! row by its natural key ([`natural_row_identity`]). Older batches keep their
 //! location ids; nothing is rewritten.
 
 /// Names one Silver row: its kind, the object it came from, and the line within that object.
@@ -28,14 +28,12 @@ pub fn row_identity(kind: &str, source_record_id: &str, source_line_number: Opti
     )
 }
 
-/// One row's place in the natural-key ranking (root ADR-0331).
+/// One row's place in the natural-key ranking.
 ///
-/// 층별개요 and 전유공용면적 rows carry no row key: the only provider key is the register's
-/// `mgm_bldrgst_pk`, and one floor or one unit's floor holds several rows. A row is named by its identifying columns and its occurrence among the rows that share them,
-/// never by where it sat in a file: a new monthly file moves every line, and a location id made
-/// every row of every release look changed (21,189,570 floor rows against 29,754 that changed,
-/// ADR-0326). The occurrence is ranked by a fingerprint of the row's other columns, then by input
-/// order, so a file that lists the same rows in another order names them the same.
+/// 층별개요 and 전유공용면적 rows carry no row key: the only provider key is the register's `mgm_bldrgst_pk`, and one floor or one unit's floor holds several rows. A row is
+/// named by its identifying columns and its occurrence among the rows that share them, never by where it sat in a file: a new monthly file moves every line, and a
+/// location id made every row of every release look changed (21,189,570 floor rows against 29,754 that changed). The occurrence is ranked by a fingerprint of the row's
+/// other columns, then by input order, so a file that lists the same rows in another order names them the same.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct NaturalKeyRank {
     group: [u8; 8],

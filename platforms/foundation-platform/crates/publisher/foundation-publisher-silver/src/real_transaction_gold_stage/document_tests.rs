@@ -218,7 +218,7 @@ fn a_factory_parcel_carries_its_dongs_factory_deals_masked_ones_too() -> anyhow:
 
 #[test]
 fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Result<()> {
-    // Root ADR-0662: the deal is linked to 300 alone; 300-1, of the same 본번, shows nothing of it, and
+    // The deal is linked to 300 alone; 300-1, of the same 본번, shows nothing of it, and
     // the dong's comparable names 300 with the link's tier and accuracy.
     let (pick, neighbour, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
     let deals = rows(&[Deal::new("m-1", OTHER_NAME, "3**", "2098-04-02").land(800.0)]);

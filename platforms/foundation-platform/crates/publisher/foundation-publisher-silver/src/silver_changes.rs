@@ -1,4 +1,4 @@
-//! The changed rows a Silver load that left Spark appends (root ADR-0311, ADR-0559).
+//! The changed rows a Silver load that left Spark appends.
 //!
 //! Of a newest-per-key table: the staged rows whose key is new or whose content differs from the
 //! table's current rows at the head it pinned. The Spark loads called it `changed_only`; the
@@ -19,7 +19,7 @@ pub const LOAD_COLUMNS: [&str; 4] = [
 ];
 
 /// The table's removal column, as its contract's `current_row_latest.removal_column` names it:
-/// `None` for a table that keeps no removal markers (root ADR-0275).
+/// `None` for a table that keeps no removal markers.
 ///
 /// Lane SQL names the column only through this: 2026-11-27 22:06Z the court auction Silver load
 /// failed on its 법정동 follow, which named the item table's removal column over
@@ -335,7 +335,7 @@ pub(crate) fn changed_editions_of(
     Ok(u64::try_from(count)?)
 }
 
-/// The result checks of the rows a load appends of one object (root ADR-0559).
+/// The result checks of the rows a load appends of one object.
 ///
 /// Its unit reports them to Dagster: how many rows there are, how many repeat a key of the table's
 /// `(…) unique` quality gate, and how many miss a required column.
@@ -399,7 +399,7 @@ pub fn result_checks(
     })
 }
 
-/// The value of the removal column that marks a key removed (root ADR-0275): the contract's.
+/// The value of the removal column that marks a key removed: the contract's.
 pub const REMOVED: &str = REMOVED_MARKER;
 
 /// Builds `out` from `staged` of a newest-per-key table that keeps removal markers.
@@ -426,7 +426,7 @@ pub(crate) fn removal_changes_of(
 ///
 /// `within` is a predicate over the table's columns: the staged rows are compared with that part's
 /// current rows alone, and a marker goes to each of its keys the object no longer holds. The 실거래
-/// load's: an export is one dataset's whole month (root ADR-0349 §3).
+/// load's: an export is one dataset's whole month.
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.

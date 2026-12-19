@@ -1,4 +1,4 @@
-//! The V-World dataset sweep's plan as its AWS lane makes it (root ADR-0623 2026-12-03 W101e note, W123g,
+//! The V-World dataset sweep's plan as its AWS lane makes it (W123g,
 //! coordinator 2026-12-03): the listed files Bronze does not hold become the lane's Dagster partitions, one per
 //! provider release, and a run of partitions collects exactly those releases.
 //!
@@ -8,7 +8,7 @@
 //! on the number alone). A new upload under a held number is a new partition.
 //!
 //! The plan also says what Bronze lacks of everything listed, before any limit ([`unfetched_by_source`]): the host's
-//! "listed but not in Bronze" measure (root ADR-0514 §3), which the lane's Dagster check holds to its bound. It names
+//! "listed but not in Bronze" measure, which the lane's Dagster check holds to its bound. It names
 //! each file too, so the check leaves out the ones a run is fetching (W123m): only the lane knows its partitions.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,7 +60,7 @@ pub struct BronzeLacks {
     pub lacking: Vec<LackedFile>,
 }
 
-/// What Bronze lacks of one source's listed files (root ADR-0514 §3).
+/// What Bronze lacks of one source's listed files.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub struct Unfetched {
     /// How many listed files Bronze lacks.
@@ -68,7 +68,7 @@ pub struct Unfetched {
     /// Their listed bytes.
     pub bytes: u64,
     /// The oldest provider update among them; `None` when one has no date, which counts as the oldest (an unknown
-    /// age is never taken for a new one, root ADR-0514 §3).
+    /// age is never taken for a new one).
     pub oldest_listed: Option<NaiveDate>,
     /// Each of them, by its partition: the lane's check counts only those no run is fetching (W123m; a plan run
     /// failed every day on the RAON backlog an attended run was collecting).
@@ -129,8 +129,8 @@ pub fn release_key(file: &VWorldDatasetFileInventoryItem) -> String {
 }
 
 /// The listed files at `inventory` Bronze does not hold: the plan's, newest provider update first up to
-/// `max_new_bytes` listed bytes (root ADR-0606: the rest wait for the next plan), and all of them; the RAON selection
-/// archives left out (root ADR-0170).
+/// `max_new_bytes` listed bytes (the rest wait for the next plan), and all of them; the RAON selection
+/// archives left out.
 ///
 /// # Errors
 /// The inventory cannot be read, the ledger cannot be read, or two listed files share a release key.
@@ -187,7 +187,7 @@ pub struct ArchiveLacks {
     pub lacking: Vec<LackedFile>,
 }
 
-/// The RAON selection archives at `inventory` Bronze does not hold (root ADR-0170), as the evidence of the host's sweep
+/// The RAON selection archives at `inventory` Bronze does not hold, as the evidence of the host's sweep
 /// named them for its large-file lane: `selection_archives` of status `deferred_selection_archive` beside the listing's
 /// path, which `provider_acquisition_plan::read_blocked_file_rows` reads. The held check is the download path's own
 /// (`deferred_files`).
@@ -276,7 +276,7 @@ mod tests {
     use super::{unfetched_by_source, LackedFile};
 
     /// What Bronze lacks is counted per source before any limit, its oldest provider date the oldest, and one undated
-    /// file makes the date unknown, which counts as the oldest (root ADR-0514 §3; the host measure the AWS check keeps,
+    /// file makes the date unknown, which counts as the oldest (the host measure the AWS check keeps,
     /// incident 2026-10-09..11-11: 49 listed archives never reached Bronze and nothing rang).
     #[test]
     fn what_bronze_lacks_is_counted_per_source_with_its_oldest_date() {

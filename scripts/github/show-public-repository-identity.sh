@@ -3,7 +3,7 @@
 # repository. It validates but never edits the checked-in policy.
 #
 # The repository is public, so the identity is read from GitHub's REST API
-# without any credential (ADR-0136): no `gh`, no token, no netrc, no curlrc.
+# without any credential: no `gh`, no token, no netrc, no curlrc.
 # The host is fixed in the URL below; no environment variable can change it.
 set -euo pipefail
 

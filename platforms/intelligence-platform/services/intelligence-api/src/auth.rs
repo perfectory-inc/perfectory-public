@@ -26,7 +26,7 @@ pub struct InboundAuthConfig {
     pub required: bool,
     pub shared_token: Option<String>,
     pub principal: Option<InboundPrincipalConfig>,
-    /// `identity` mode: every protected call is decided by Identity (root ADR-0216).
+    /// `identity` mode: every protected call is decided by Identity.
     pub identity_policy: Option<Arc<dyn IdentityPolicyDecisionPort>>,
     pub allowed_origins: Vec<String>,
 }
@@ -96,7 +96,7 @@ impl std::fmt::Debug for InboundAuthConfig {
 /// - `"identity"` (production): the caller presents its Identity workload token; each protected
 ///   action is decided by Identity's `POST /identity/v1/policy/decisions` at
 ///   `INTELLIGENCE_IDENTITY_BASE_URL`. Who the caller is and what it may do come only from
-///   Identity's workload policy (root ADR-0216).
+///   Identity's workload policy.
 /// - `"shared-token"`: loopback-only local development. A bearer token and an explicitly bound
 ///   principal read from `INTELLIGENCE_INBOUND_SERVICE_*` variables. Request headers are never
 ///   used as identity or authorization input.
@@ -435,7 +435,7 @@ pub(crate) async fn authorize_with_identity(
 }
 
 /// Exact-path permission map covering both route namespaces per root
-/// ADR-0001 §6: the OpenAI-compatible surface stays at `/v1/...` (recorded
+/// The OpenAI-compatible surface stays at `/v1/...` (recorded
 /// exception) while platform-native routes live under `/intelligence/v1/...`.
 /// Unknown paths deny by default (`None` → 403).
 fn required_actions(path: &str) -> Option<Vec<PermissionAction>> {

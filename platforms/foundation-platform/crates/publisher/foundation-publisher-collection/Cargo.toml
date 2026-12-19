@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-collection"
 version = "0.1.0"
-description = "The outbox-publisher national collection lane: Bronze collection from public providers, plans, ledgers, ingest, rate control and Bronze catalog recovery (root ADR-0200)."
+description = "The outbox-publisher national collection lane: Bronze collection from public providers, plans, ledgers, ingest, rate control and Bronze catalog recovery."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true

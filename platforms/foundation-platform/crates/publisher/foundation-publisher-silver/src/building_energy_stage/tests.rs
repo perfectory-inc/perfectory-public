@@ -184,7 +184,7 @@ pub fn schema_paths(
     }
 }
 
-/// The lane's `spark_held_test` (root ADR-0418 §8c): the document this stage writes carries exactly
+/// The lane's `spark_held_test`: the document this stage writes carries exactly
 /// the fields of the subject's registered schema, as the deleted Spark job's test held it.
 #[test]
 fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {

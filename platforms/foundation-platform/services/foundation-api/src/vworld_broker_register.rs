@@ -1,4 +1,4 @@
-//! `VWorld`'s live 중개업자 register, `getEBBrokerInfo`, asked on a roster miss (root ADR-0550 §5).
+//! `VWorld`'s live 중개업자 register, `getEBBrokerInfo`, asked on a roster miss.
 //!
 //! The daily national file the roster is loaded from trails the register by a day or two. The
 //! API filters by 중개업자명 (`brkrNm`) and 등록번호 (`jurirno`) but returns the 자격증번호
@@ -21,7 +21,7 @@ const NAMING_CONTRACT: &str =
 const ENDPOINT: &str = "https://api.vworld.kr/ned/data/getEBBrokerInfo";
 /// The provider's largest page.
 const PAGE_ROWS: usize = 1_000;
-/// A name with more people than this is answered from the pages read (root ADR-0550 §5).
+/// A name with more people than this is answered from the pages read.
 const MAX_PAGES: usize = 3;
 /// The whole live question, every page included.
 const BUDGET: Duration = Duration::from_secs(3);

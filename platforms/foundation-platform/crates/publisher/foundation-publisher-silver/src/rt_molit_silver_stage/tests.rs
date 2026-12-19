@@ -1,5 +1,5 @@
 //! The load on synthetic RTMS API objects (시도 99, 2099 dates): the reader, the lots, the placement, the comparison
-//! and the plan. Silver reads the RTMS API objects only (root ADR-0348 addendum 2026-12-09); the reader's own cases
+//! and the plan. Silver reads the RTMS API objects only; the reader's own cases
 //! are in `api_pages/tests.rs`.
 
 use std::collections::BTreeMap;
@@ -318,7 +318,7 @@ fn the_plan_gives_each_object_its_dataset_month_and_landing_time() -> anyhow::Re
         ]
     );
     assert!(source.source_slugs().contains(&slug));
-    // Root ADR-0348 addendum 2026-12-09: a bulk export is no object of the Silver plan.
+    // A bulk export is no object of the Silver plan.
     let bulk = json!({
         "schema_version": PLAN_SCHEMA,
         "table": TABLE,

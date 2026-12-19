@@ -1,4 +1,4 @@
-//! Saving a polygon edit (ADR-0112): what this layer owns is that nothing invalid reaches the store.
+//! Saving a polygon edit: what this layer owns is that nothing invalid reaches the store.
 
 use std::sync::{Arc, Mutex};
 
@@ -104,7 +104,7 @@ async fn a_valid_upsert_and_delete_reach_the_store_as_checked() -> Result<(), Ap
     );
     assert_eq!(records[1].operation, MapEditOperation::Delete);
     assert!(records[1].geometry.is_none());
-    // Root ADR-0621 §3: every edit is pinned to the release its unit serves.
+    // Every edit is pinned to the release its unit serves.
     assert!(records
         .iter()
         .all(|record| record.base_release_id == RELEASE));
@@ -128,7 +128,7 @@ async fn a_unit_that_serves_no_release_takes_no_edit() {
 
 #[tokio::test]
 async fn a_parcel_edit_is_refused_before_the_store_is_asked() {
-    // Root ADR-0621 §1: parcel geometry is the legal record. A synthetic PNU (reserved 99999).
+    // Parcel geometry is the legal record. A synthetic PNU (reserved 99999).
     let store = Arc::new(RecordingStore::default());
     let use_case = use_case(store.clone());
     for (operation, geometry) in [("upsert", Some(square())), ("delete", None)] {

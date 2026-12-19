@@ -26,7 +26,7 @@ async function answer(path: string) {
   return proxy(new NextRequest(`http://localhost:3000${path}`));
 }
 
-describe("read-only preview (root ADR-0249)", () => {
+describe("read-only preview", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("keeps the login when the flag is not set", async () => {
@@ -60,7 +60,7 @@ describe("read-only preview (root ADR-0249)", () => {
     }
   });
 
-  it("serves the industrial-complex list without a session (root ADR-0456)", async () => {
+  it("serves the industrial-complex list without a session", async () => {
     vi.stubEnv(FLAG, "1");
     expect((await answer("/complexes")).status).toBe(200);
   });

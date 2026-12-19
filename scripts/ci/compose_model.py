@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The one way a guard reads Compose: the pinned Docker Compose's normalized model (root ADR-0422).
+"""The one way a guard reads Compose: the pinned Docker Compose's normalized model.
 
 `model(files, profiles)` runs `docker compose config` on a project's files the way the host starts
 them (later files override, includes merge, anchors and `!reset` resolve) and returns its JSON.
@@ -7,8 +7,7 @@ Interpolation, env files and path resolution are off, so a document carries `${N
 written and no local secret reaches it. `raw(path)` is one file as the pinned Conftest's YAML parser
 reads it, for what normalization hides (where an `include:` came from).
 
-Both binaries are the releases aqua.yaml pins, run from where aqua keeps them (scripts/ci/aqua.py, root
-ADR-0197 and its aqua addendum).
+Both binaries are the releases aqua.yaml pins, run from where aqua keeps them (scripts/ci/aqua.py).
 """
 
 from __future__ import annotations

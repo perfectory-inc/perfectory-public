@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run one step of prod's acceptance task (the dev rig, which had probes per principal, is retired: root ADR-0633; its
+# Run one step of prod's acceptance task (the dev rig, which had probes per principal, is retired; its
 # canary runs in CI, scripts/ci/lakekeeper-canary.py), and print its result
 # lines (probes/probe.py: JSON checks, never a token or a secret), then exit with the probe's own exit code.
 #
@@ -16,7 +16,7 @@ here="$(cd "$(dirname "$0")" && pwd -P)"
 # Git Bash on Windows: python3 there is Windows' own and reads C:/ paths, not /c/ ones.
 if command -v cygpath >/dev/null; then here="$(cygpath -m "$here")"; fi
 environment="${LAKEKEEPER_ENVIRONMENT:-prod}"
-case "$environment" in prod) ;; *) echo "LAKEKEEPER_ENVIRONMENT is prod (the dev rig is retired, root ADR-0633)" >&2; exit 2 ;; esac
+case "$environment" in prod) ;; *) echo "LAKEKEEPER_ENVIRONMENT is prod (the dev rig is retired)" >&2; exit 2 ;; esac
 contract="$here/../../config/lakekeeper-$environment.contract.json"
 platform="$here/../../config/aws-platform.contract.json"
 name="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["name"])' "$contract")"

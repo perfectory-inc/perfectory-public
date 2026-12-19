@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_nearby_by_pnu",
-  "description": "What is near a parcel (root ADR-0465), from its centroid: the nearest 공항, 철도역, 도시철도역, 초중등학교 and 대학 in the providers' words with the distance in metres on the WGS84 spheroid (null when the file has no located row), the 상가(상권) stores in the two H3 rings (resolution 9) around its cell, and the 고속도로 출입시설 of its 시군구 (at most 20, and their total; null when it has none).",
+  "description": "What is near a parcel, from its centroid: the nearest 공항, 철도역, 도시철도역, 초중등학교 and 대학 in the providers' words with the distance in metres on the WGS84 spheroid (null when the file has no located row), the 상가(상권) stores in the two H3 rings (resolution 9) around its cell, and the 고속도로 출입시설 of its 시군구 (at most 20, and their total; null when it has none).",
   "type": "object",
   "properties": {
     "schema_version": {

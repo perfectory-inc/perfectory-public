@@ -99,7 +99,7 @@ pub async fn create_listing(
 /// best-effort — 모든 단계 실패는 warn 로그 후 swallow. listing row 자체는
 /// `create_listing` 에서 이미 commit 됐고, denormalize 가 NULL 이어도 검색이
 /// 동작 안 할 뿐 (PNU 기준 검색은 가능). 값 옆에 Foundation 계약·스냅샷을 함께 적어
-/// 낡은 사본을 찾을 수 있게 한다 (root ADR-0223).
+/// 낡은 사본을 찾을 수 있게 한다.
 #[allow(clippy::cognitive_complexity)] // 3 분기 + 2 logging — 분해 시 가독성 떨어짐
 async fn populate_parcel_denormalize(state: &ListingsState, listing: &Listing) {
     let info = match state.parcel_lookup.lookup_by_pnu(&listing.parcel_pnu).await {
@@ -124,7 +124,7 @@ async fn populate_parcel_denormalize(state: &ListingsState, listing: &Listing) {
     };
 
     // A parcel whose source states no use cannot denormalize one; skipping mirrors the
-    // lookup-failure branch above rather than inventing a classification (root ADR-0070).
+    // lookup-failure branch above rather than inventing a classification.
     let Some(land_use_type) = info.land_use_type else {
         tracing::warn!(
             listing_id = %listing.id,
@@ -134,7 +134,7 @@ async fn populate_parcel_denormalize(state: &ListingsState, listing: &Listing) {
         return;
     };
     // A copy that cannot name its Foundation contract and snapshot can never be found stale,
-    // so none is written (root ADR-0223).
+    // so none is written.
     let Some(source) = info.source else {
         tracing::warn!(
             listing_id = %listing.id,

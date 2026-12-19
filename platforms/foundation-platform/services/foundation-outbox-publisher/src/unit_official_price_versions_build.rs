@@ -1,15 +1,15 @@
 //! `build-unit-official-price-versions`: each price vintage's unit prices, composed by `DuckDB`
 //! inside the publisher and compared into `silver.unit_official_price` (root ADR-0317 §5.3 and its
-//! 2026-12-10 addendum, ADR-0564 §6).
+//! 2026-12-10 addendum).
 //!
 //! The vintages are the ones the price table's commits record (its lane appends a vintage as its
-//! changed keys, root ADR-0311 2026-12-10). Those newer than the newest this table records are
+//! changed keys). Those newer than the newest this table records are
 //! composed oldest first, one commit each, so the table replays the history the prices hold and a
 //! held table takes the vintage after (append-only). Each is composed as the Spark join composed
 //! it (`unit_official_price_stage`): the prices and the exclusive units as they stood at the
-//! vintage (root ADR-0317 §3), at the heads this run read. The composition is the nation's and the
+//! vintage, at the heads this run read. The composition is the nation's and the
 //! compare writes only the keys whose row changed and a removal marker per vanished key (the
-//! common compare append of every Silver lane, `append_release`, root ADR-0599).
+//! common compare append of every Silver lane, `append_release`).
 //!
 //! A vintage waits until the exclusive units hold a release of its month or a later one: composed
 //! before its units arrived it would keep the older units for good, since a composed vintage is
@@ -17,7 +17,7 @@
 //! stood and is passed over, named in the summary.
 //!
 //! It replaced the Spark join (`unit_official_price.py`) and the one-time migration
-//! (`vintage_versions.py`) when the table moved to Lakekeeper (root ADR-0635 addendum).
+//! (`vintage_versions.py`) when the table moved to Lakekeeper.
 //!
 //! Each vintage is built by a child of this process ([`ONE_VINTAGE_ENV`]): a vintage's `DuckDB` takes
 //! most of the task's memory, and what one vintage held was not the next one's to take while the

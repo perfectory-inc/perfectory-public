@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { productionBindings, startGateway, TEST_WORKER_VERSION, wranglerConfig } from "./miniflare";
 
-// Root ADR-0327 §3. 2026-10-29: every cached onbid photo answered 500 on catalog.perfectory.io
+// 2026-10-29: every cached onbid photo answered 500 on catalog.perfectory.io
 // ("Can't modify immutable headers" in withVersion). Production binds version metadata; every test
 // started Miniflare without it, so no test ever set the version header on a cache hit. A test now
 // starts the gateway only through startGateway, which binds what the Wrangler config declares.
@@ -14,7 +14,7 @@ const lanes = readdirSync(new URL("../", import.meta.url))
   .map((name) => name.match(/^wrangler\.(.+)\.jsonc$/)?.[1])
   .filter((lane): lane is string => lane !== undefined);
 
-describe("the test harness binds what production binds (root ADR-0327 §3)", () => {
+describe("the test harness binds what production binds", () => {
   it("finds every lane's Wrangler config", () => {
     expect(lanes.sort()).toEqual(["building", "parcel", "unit-price"]);
   });

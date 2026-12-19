@@ -454,7 +454,7 @@ async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> T
 /// One unit changes but the manifest names every unit, because the gate rejects
 /// `next_unit_count <> publication_unit_count`. The carried unit keeps both its release and its
 /// serving generation: the value tracks one unit's source selection, and a carry-forward changes
-/// nothing about it (ADR-0014). Asserted rather than described because the gate used to demand
+/// nothing about it. Asserted rather than described because the gate used to demand
 /// `unit.serving_generation + 1` from every selected unit, which made per-unit invalidation
 /// meaningless — every publication invalidated every unit.
 #[tokio::test]

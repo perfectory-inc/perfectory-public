@@ -1,4 +1,4 @@
-"""A production check (root ADR-0648): one declared check of the platform, run in the check task, its result as JSON
+"""A production check: one declared check of the platform, run in the check task, its result as JSON
 lines in the check's log group.
 
 The launcher (infra/aws check.tf) starts the task with this file as its entry point and two arguments, nothing else:
@@ -86,7 +86,7 @@ artifact, where a worker reads them with gh.
   (1-6, default 2), the `limit` largest groups (1-1000, default 200) and then their total. Its R2 credentials are the
   credential vendor's, through its one read-only alias for the checks (object-read-only on the areas' prefixes, no
   writer); they stay in the task, and a row holds key prefixes, counts and bytes alone.
-- load-test (root ADR-0649): one instance of a load test scenario of config/load-test.contract.json (`scenario`; the
+- load-test: one instance of a load test scenario of config/load-test.contract.json (`scenario`; the
   launcher adds `instance`, `instances`, `start_at` and `run`, its execution's name), run by k6 (the image's, pinned
   in tools/technology-versions.contract.json) on orchestration/load/read-paths.js as execution segment
   instance/instances, from start_at (epoch milliseconds, so every instance starts together). It prints each metric of

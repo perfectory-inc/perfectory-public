@@ -1,4 +1,4 @@
-//! `retire-<lane>-superseded-pack-generations` (root ADR-0242): deletes the packs of every section
+//! `retire-<lane>-superseded-pack-generations`: deletes the packs of every section
 //! generation older than the one the manifest serves, once that one has been live for the
 //! contract's `superseded_generation_keep_days`. Until then the older generation is the rollback.
 //!

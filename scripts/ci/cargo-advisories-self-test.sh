@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves scripts/ci/cargo-advisories.sh can fail (root ADR-0271): a planted lockfile with a published
+# Proves scripts/ci/cargo-advisories.sh can fail: a planted lockfile with a published
 # advisory is refused and named, and a clean one passes. (Until 2026-12-04 it still tested the issue step
 # #1579 removed, so it failed every night and the check gave no verdict from 2026-12-01 or earlier; W123o.) The fixture workspaces are written here, not tracked: a tracked Cargo.lock with
 # a vulnerable crate would fail the repository OSV ratchet and this script's own default scan.
@@ -63,7 +63,7 @@ if bash "$script" check "$work/planted.md" "$work/planted" >"$work/planted.log" 
 fi
 grep -q 'RUSTSEC-2021-0003' "$work/planted.md" || fail "the summary does not name RUSTSEC-2021-0003"
 grep -q "planted" "$work/planted.md" || fail "the summary does not name the workspace"
-# In a GitHub run the advisory is also an annotation, which scripts/ci/security_alerts.py reads (root ADR-0278).
+# In a GitHub run the advisory is also an annotation, which scripts/ci/security_alerts.py reads.
 GITHUB_ACTIONS=true bash "$script" check "$work/annotated.md" "$work/planted" >"$work/annotated.log" 2>/dev/null || true
 grep -Fxq "::error title=advisory::RUSTSEC-2021-0003 cargo:$work/planted" "$work/annotated.log" \
   || fail "the advisory is not an annotation in a GitHub run"

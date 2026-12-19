@@ -1,4 +1,4 @@
-//! What a whole-table lane gives the shared versions build (root ADR-0615, revision 2026-11-26).
+//! What a whole-table lane gives the shared versions build (revision 2026-11-26).
 //!
 //! A Gold that no PNU keys (the industrial-complex catalog, keyed by its complex) is one partition:
 //! the shared build plans it as it plans every lane (the inputs' pins, a shadow's replaced build, the
@@ -12,7 +12,7 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::ResultCheck;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -28,7 +28,7 @@ pub struct WholeBuilt {
     pub source_snapshot_id: String,
 }
 
-/// The reference a whole-table stage reads `table`'s current rows through (root ADR-0656 §7).
+/// The reference a whole-table stage reads `table`'s current rows through.
 ///
 /// Its current table at the snapshot `pins` holds under the current table's name, or `table` at its
 /// pin when it keeps no versions per key. A versioned table's history is never read in its place.
@@ -61,7 +61,7 @@ pub trait WholeTableStage {
         pins: &BTreeMap<String, i64>,
         published_at_utc: &str,
     ) -> anyhow::Result<WholeBuilt>;
-    /// The lane's own checks of the result, run before the commit (root ADR-0615 §7): the same shape
+    /// The lane's own checks of the result, run before the commit: the same shape
     /// as a 시도 lane's, over the whole of `built`, `appended` and `current_rows`.
     fn result_checks(&self) -> Vec<ResultCheck> {
         Vec::new()

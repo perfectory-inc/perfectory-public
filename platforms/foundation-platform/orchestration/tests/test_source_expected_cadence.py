@@ -1,9 +1,9 @@
-"""Every collected endpoint declares its provider's release cadence (root ADR-0443).
+"""Every collected endpoint declares its provider's release cadence.
 
 The cadence is the provider's word and its evidence (`release`, `basis_ko`): what a definition's expected outcome
-(`changes_within_hours`, a Dagster FreshnessPolicy, root ADR-0480) is derived from and cites. Until 2026-12-18 the
+(`changes_within_hours`, a Dagster FreshnessPolicy) is derived from and cites. Until 2026-12-18 the
 catalog also held its own age and run bounds for foundation-api's /metrics; on AWS nothing read them, and the
-definitions are the one place a source's freshness is declared (ADR-0443 addendum).
+definitions are the one place a source's freshness is declared.
 """
 
 import json

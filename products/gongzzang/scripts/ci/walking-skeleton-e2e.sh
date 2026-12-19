@@ -44,7 +44,7 @@ sqlx migrate run --source migrations
 # was a second, private definition of "the gongzzang integration suite": it re-ran every unit test
 # `gongzzang-ci.yml` had already run, and it re-ran the twenty DB targets without being tied to the
 # lane, so the set xtask knew of was not the set this job executed (ADR-0010
-# 남은 부채 1, ADR-0011). The alias resolves `--manifest-path` against the caller's directory, so it
+# 남은 부채 1). The alias resolves `--manifest-path` against the caller's directory, so it
 # has to be invoked from the monorepo root — the same shape `cargo xtask live r2-lakehouse`
 # uses.
 monorepo_root="$(cd "$repo_root/../.." && pwd)"

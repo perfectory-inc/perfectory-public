@@ -1,10 +1,10 @@
-//! What every Bronze-object Silver load lane shares (root ADR-0559, ADR-0560; ADR-0624 A1): a table's part of
-//! a pass (`TablePass`: the head the pass commits on, read once, the rows its objects add, and one commit per
-//! table per pass that records every object of the pass and, for an index table, the media keys its rows name,
-//! root ADR-0631), and the lane's one command on AWS: the plan (`plan-silver-load-objects`' own code) and the
-//! load in passes of the contract's `max_objects` until nothing is owed, then the late check and the outcome line.
+//! What every Bronze-object Silver load lane shares: a table's part of a pass (`TablePass`: the head the pass
+//! commits on, read once, the rows its objects add, and one commit per table per pass that records every object of
+//! the pass and, for an index table, the media keys its rows name), and the lane's one command on AWS: the plan
+//! (`plan-silver-load-objects`' own code) and the load in passes of the contract's `max_objects` until nothing is
+//! owed, then the late check and the outcome line.
 //!
-//! A run does all its work and then ends (owner 2026-11-26, root ADR-0623): on AWS no schedule comes back for what
+//! A run does all its work and then ends: on AWS no schedule comes back for what
 //! one pass left, only a collector's next change, so a first fill (a switch's rebuild from Bronze) would otherwise
 //! stop at one pass. Each pass holds one plan's objects on disk and in the stage, the bound the host's run had.
 //! The industrial land sale notices (W109e) and the ILIS industrial-complex notices (W109f) run through it.
@@ -58,7 +58,7 @@ pub(crate) fn locked(
         .map_err(|_| anyhow::anyhow!("an earlier step of the load panicked"))
 }
 
-/// One table's part of a pass (root ADR-0631): the head the pass commits on, the objects the table records
+/// One table's part of a pass: the head the pass commits on, the objects the table records
 /// already, the rows the pass's units added (`PassRows`) and the objects they came from. A unit is one object,
 /// or one export built from several; [`Self::commit`] makes the table's one commit of the pass.
 pub(crate) struct TablePass {
@@ -68,7 +68,7 @@ pub(crate) struct TablePass {
     rows: PassRows,
     objects: Vec<String>,
     /// The code version the run re-derives under (`code_change::rebuild`): its objects are recorded under
-    /// it and its commit names it (root ADR-0120, 2026-12-10 addendum).
+    /// it and its commit names it.
     derivation: Option<String>,
     /// The table's rows at the head, read only by the commit's row account.
     head_rows: Option<String>,
@@ -135,7 +135,7 @@ impl TablePass {
     ) -> anyhow::Result<Self> {
         let table = contract.table_name;
         if let (Some(committer), Some(_)) = (committer, contract.current_table()) {
-            // Built here when it never was and its history is small (root ADR-0656 §7): the pass then
+            // Built here when it never was and its history is small: the pass then
             // reads it from its first run on, and never the history.
             committer.follow_current_of(contract).await?;
         }
@@ -171,7 +171,7 @@ impl TablePass {
 
     /// Where a unit counts the rows it read and did not pass on, each under its reason
     /// (`read(group, rows).dropped(group, reason, rows)`): the table's row account adds them to the
-    /// rows the commit appends (root ADR-0609, 2026-12-16 addendum 3).
+    /// rows the commit appends.
     pub(crate) fn unkept(&mut self) -> &mut RowAccount {
         &mut self.unkept
     }
@@ -221,7 +221,7 @@ impl TablePass {
 
     /// The table's one commit of the pass, on the head the pass opened on: the pass's rows as files named after
     /// its objects, and a snapshot recording every one of them, in its summary and, for after expiry, in a table
-    /// property of the same commit (root ADR-0624 P3). Nothing when the pass recorded no object for the table.
+    /// property of the same commit. Nothing when the pass recorded no object for the table.
     ///
     /// # Errors
     /// What `LakehouseDataCommitter::append_at_head` refuses (`HeadMoved` when another commit landed since the
@@ -306,7 +306,7 @@ pub(crate) fn unrecorded(objects: &[String], recorded: &BTreeSet<String>) -> Vec
 }
 
 /// The name a pass's files of `table` get: the same objects always name the same files, so a run that died
-/// leaves at most one pass's files behind (root ADR-0560 §2).
+/// leaves at most one pass's files behind.
 fn pass_file_name(table: &str, objects: &[String]) -> String {
     let sorted = objects.iter().collect::<BTreeSet<_>>();
     let mut digest = Sha256::new();
@@ -361,7 +361,7 @@ pub(crate) struct LanePlan<'a> {
     pub(crate) always_load: bool,
 }
 
-/// A pass that loaded and committed its objects and found what a person must see (root ADR-0349 §6: an export
+/// A pass that loaded and committed its objects and found what a person must see (an export
 /// whose unmasked lots link below the contract's bound): the run goes on with its next passes and fails after the
 /// last, as a late object does. W121g, 2026-12-08: the 실거래 catch-up stopped at the first such pass and left
 /// 4,720 objects owed until its inputs next changed.

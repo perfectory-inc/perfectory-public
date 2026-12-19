@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.industrial_complex_index major 1 revision 2",
-  "description": "Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge (root ADR-0456), complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.",
+  "description": "Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge, complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -111,7 +111,7 @@
               "inferred_code_scheme",
               null
             ],
-            "description": "How the parent is known: official (ILIS states it) or inferred_code_scheme (a level-1 code's first five characters and 0, a complex ILIS lists at level 0). An official value replaces an inferred one when ILIS states it (root ADR-0329)."
+            "description": "How the parent is known: official (ILIS states it) or inferred_code_scheme (a level-1 code's first five characters and 0, a complex ILIS lists at level 0). An official value replaces an inferred one when ILIS states it."
           },
           "profile_object_key": {
             "type": "string"

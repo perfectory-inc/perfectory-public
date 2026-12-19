@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_by_pnu_profile",
-  "description": "A parcel's document on the parcel edge (root ADR-0096): its zonings, official land price, cadastral characteristics, forest ledger, transfer history and land rights from gold.parcel_panel, with the Gold snapshot it was read from. Revision 2 adds the legal dong's names and the forest ledger's ownership kind name, both optional.",
+  "description": "A parcel's document on the parcel edge: its zonings, official land price, cadastral characteristics, forest ledger, transfer history and land rights from gold.parcel_panel, with the Gold snapshot it was read from. Revision 2 adds the legal dong's names and the forest ledger's ownership kind name, both optional.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -39,7 +39,7 @@
       ]
     },
     "legal_dong": {
-      "description": "The 법정동 the PNU's first ten digits are, by the code list's own names (root ADR-0113 §5); absent when the newest code list does not hold the code.",
+      "description": "The 법정동 the PNU's first ten digits are, by the code list's own names; absent when the newest code list does not hold the code.",
       "type": "object",
       "properties": {
         "name": {
@@ -320,11 +320,11 @@
       "type": "integer"
     },
     "attached_via": {
-      "description": "The sections that came from an older PNU through the parcel lineage, by section name (root ADR-0113 §6); absent when every section is the PNU's own.",
+      "description": "The sections that came from an older PNU through the parcel lineage, by section name; absent when every section is the PNU's own.",
       "type": "object"
     },
     "lineage": {
-      "description": "The parcel's lineage edges, both directions (root ADR-0113 §1); absent when it has none.",
+      "description": "The parcel's lineage edges, both directions; absent when it has none.",
       "type": "array",
       "items": {
         "type": "object",

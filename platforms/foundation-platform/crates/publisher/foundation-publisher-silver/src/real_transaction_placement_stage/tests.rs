@@ -20,7 +20,7 @@ pub fn pnu(code: &str, main: u32, sub: u32) -> String {
     format!("{code}1{main:04}{sub:04}")
 }
 
-/// `place_inference` as the contract holds it (root ADR-0662); `scored` gives 공장창고 a model of two
+/// `place_inference` as the contract holds it; `scored` gives 공장창고 a model of two
 /// comparisons, area exact (m 0.8, u 0.01) or else, and a sale 0..120 days after the deal (m 0.5,
 /// u 0.01) or else, whose p >= 0.9 measured 0.995 (Wilson low 0.992, over the 0.99 bar: linked) and
 /// 0.05..0.9 measured 0.4; otherwise no dataset is scored.
@@ -288,7 +288,7 @@ fn scored(connection: &Connection) -> anyhow::Result<Vec<Scored>> {
 
 #[test]
 fn a_masked_lot_is_linked_to_the_parcel_its_weights_single_out() -> anyhow::Result<()> {
-    // Root ADR-0662: 300 matches the area and was sold 29 days after the deal (w = log2 80 + log2 50);
+    // 300 matches the area and was sold 29 days after the deal (w = log2 80 + log2 50);
     // 300-1 and 301 match neither. p of 300 is about 0.9999, in the band that measured 0.995: linked.
     let (pick, neighbour, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
@@ -320,7 +320,7 @@ fn a_masked_lot_is_linked_to_the_parcel_its_weights_single_out() -> anyhow::Resu
 
 #[test]
 fn a_band_its_truths_left_unmeasured_links_nothing_and_says_so() -> anyhow::Result<()> {
-    // The training's rule (root ADR-0662 addendum): the 0.9..1 band's two truths disagree, so it
+    // The training's rule: the 0.9..1 band's two truths disagree, so it
     // carries no accuracy. 300 (p about 0.9999) is listed as a candidate whose accuracy is unmeasured.
     let (pick, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 301, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
@@ -352,7 +352,7 @@ fn a_band_its_truths_left_unmeasured_links_nothing_and_says_so() -> anyhow::Resu
 
 #[test]
 fn a_parcel_whose_history_rows_overlap_is_one_candidate_on_the_deal_day() -> anyhow::Result<()> {
-    // Root ADR-0662: the 토지이동이력 leaves an older row open (no erased_at) after a newer one. The
+    // The 토지이동이력 leaves an older row open (no erased_at) after a newer one. The
     // newer row's moved_at ends the older, so 300 is one candidate on the deal day, not two that
     // split its probability in half and leave the deal a candidate.
     let (pick, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 301, 0));
@@ -419,7 +419,7 @@ fn parcels_sold_together_are_one_bundle_and_no_deal_spreads_over_its_main_lot() 
 #[test]
 fn a_register_s_site_is_one_bundle_and_a_day_s_bundle_that_is_it_is_not_counted_twice(
 ) -> anyhow::Result<()> {
-    // Root ADR-0662: 300 is a register's main parcel and 300-1 its 부속지번; sold together on one day,
+    // 300 is a register's main parcel and 300-1 its 부속지번; sold together on one day,
     // they are a site and a day's bundle at once. One candidate, linked; two would split p in half.
     let (first, second, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
@@ -530,7 +530,7 @@ fn a_main_building_whose_floor_area_is_the_deal_s_links_the_parcel_it_stands_on(
 
 #[test]
 fn the_training_s_pairs_are_the_pairs_the_scoring_compares() -> anyhow::Result<()> {
-    // Root ADR-0662 §5: the export a model is trained on is the scoring's own pairs, one row per
+    // The export a model is trained on is the scoring's own pairs, one row per
     // (deal, candidate) with both sides' columns, so training and scoring never disagree on them.
     let (first, second) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
@@ -611,7 +611,7 @@ fn a_register_ahead_of_the_served_edition_is_read_on_the_served_parcels() -> any
 type Linked = (String, Option<String>, Option<String>, Option<String>);
 
 /// An apartment deal no parcel takes is linked to its 주택인허가 project by the first exact key that
-/// names any, only when it names one (root ADR-0662): evidence, never a place.
+/// names any, only when it names one: evidence, never a place.
 #[test]
 fn an_apartment_deal_no_parcel_takes_is_linked_to_the_one_project_an_exact_key_names(
 ) -> anyhow::Result<()> {

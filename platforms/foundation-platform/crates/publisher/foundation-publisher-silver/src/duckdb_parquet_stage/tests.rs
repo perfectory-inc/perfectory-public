@@ -1,4 +1,4 @@
-//! The publisher's data commit against a real Iceberg table (root ADR-0560 §8): `DuckDB` stages,
+//! The publisher's data commit against a real Iceberg table: `DuckDB` stages,
 //! `lakehouse_data_commit` appends through apache/iceberg-rust, and the publisher's own snapshot
 //! scan reads the rows back. The catalog is the library's in-memory one over local files, so the
 //! metadata, manifest lists and manifests are the real formats; the REST catalog and R2 are not
@@ -597,7 +597,7 @@ async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> 
 }
 
 /// A hub table keeps every source column in `raw_columns`, a list of text, and is partitioned by
-/// its edition (`vintage`): one release's rows are one file of one partition (root ADR-0599).
+/// its edition (`vintage`): one release's rows are one file of one partition.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_list_of_text_column_is_staged_and_appended() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
@@ -743,8 +743,8 @@ fn a_task_that_owns_its_disk_spills_into_what_its_declared_files_leave() {
     assert_eq!(super::ceiling_of(4 * GIB, true, Some(8 * GIB)), 0);
 }
 
-/// The 차세대 온비드 Silver load's first object into each of its eight empty tables (root
-/// ADR-0389), as `load-data-go-kr-onbid-silver` appends it.
+/// The 차세대 온비드 Silver load's first object into each of its eight empty tables, as
+/// `load-data-go-kr-onbid-silver` appends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_onbid_object_is_the_first_append_into_each_empty_table() -> anyhow::Result<()> {
     let tables = [
@@ -771,9 +771,9 @@ async fn an_onbid_object_is_the_first_append_into_each_empty_table() -> anyhow::
     Ok(())
 }
 
-/// The 국토교통부 실거래가 Silver load's first export into each of its two empty tables (root
-/// ADR-0389), as `load-rt-molit-real-transaction-silver` appends it: the lines not loaded commit first
-/// (root ADR-0364), then the rows. It was the Spark job's until that was deleted (host retirement B2).
+/// The 국토교통부 실거래가 Silver load's first export into each of its two empty tables, as
+/// `load-rt-molit-real-transaction-silver` appends it: the lines not loaded commit first, then the
+/// rows. It was the Spark job's until that was deleted (host retirement B2).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_transaction_export_is_the_first_append_into_each_empty_table() -> anyhow::Result<()>
 {
@@ -869,8 +869,8 @@ async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> a
     Ok(())
 }
 
-/// The data.go.kr file data Silver load's first edition into each of its fourteen empty tables
-/// (root ADR-0389), as `load-data-go-kr-file-data-silver` appends it.
+/// The data.go.kr file data Silver load's first edition into each of its fourteen empty
+/// tables, as `load-data-go-kr-file-data-silver` appends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_data_edition_is_the_first_append_into_each_empty_table() -> anyhow::Result<()> {
     let tables = [
@@ -903,8 +903,8 @@ async fn a_file_data_edition_is_the_first_append_into_each_empty_table() -> anyh
     Ok(())
 }
 
-/// The registered factory Silver load's first edition into its empty table (root ADR-0389), as
-/// the registered factories' lane (`run-data-go-kr-file-data-silver`, root ADR-0654) appends it.
+/// The registered factory Silver load's first edition into its empty table, as
+/// the registered factories' lane (`run-data-go-kr-file-data-silver`) appends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_registered_factory_edition_is_the_first_append_into_the_empty_table(
 ) -> anyhow::Result<()> {
@@ -919,8 +919,8 @@ async fn a_registered_factory_edition_is_the_first_append_into_the_empty_table(
     Ok(())
 }
 
-/// The lineage stewardship lane's first crosswalk build into its empty table (root ADR-0389,
-/// ADR-0635), as `run-lineage-stewardship` appends it: the build id is the load unit.
+/// The lineage stewardship lane's first crosswalk build into its empty table, as
+/// `run-lineage-stewardship` appends it: the build id is the load unit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crosswalk_build_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
     let table = contract("silver.sigungu_crosswalk")?;
@@ -933,7 +933,7 @@ async fn a_crosswalk_build_is_the_first_append_into_the_empty_table() -> anyhow:
     Ok(())
 }
 
-/// The lineage lane's first relation build into its empty table (root ADR-0389, ADR-0645 §2), as
+/// The lineage lane's first relation build into its empty table, as
 /// `run-lineage-stewardship` appends it: the build id is the load unit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_relation_build_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
@@ -953,7 +953,7 @@ async fn a_relation_build_is_the_first_append_into_the_empty_table() -> anyhow::
 
 /// 2026-11-20 11:43Z: the first file data load on `DuckDB` failed with `TableNotFound` on
 /// `silver.elevator_installation`, a table merged that day that no load had made yet. The Spark
-/// job created its table; a publisher load does too, on its first commit (root ADR-0564 §1), and
+/// job created its table; a publisher load does too, on its first commit, and
 /// leaves a table that exists as it is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_load_makes_the_table_no_load_has_made_yet() -> anyhow::Result<()> {
@@ -991,7 +991,7 @@ async fn a_load_makes_the_table_no_load_has_made_yet() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The parcel registry's first step into its empty table (root ADR-0389), as
+/// The parcel registry's first step into its empty table, as
 /// `load-parcel-registry` appends it: a commit that records the run's id.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_parcel_registry_step_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
@@ -1006,8 +1006,8 @@ async fn a_parcel_registry_step_is_the_first_append_into_the_empty_table() -> an
     Ok(())
 }
 
-/// The official parcel number changes' first file into the empty table (root ADR-0389), as
-/// the contract files' Silver part (`run-data-go-kr-file-data-silver`, root ADR-0654) appends it: a commit that records the file.
+/// The official parcel number changes' first file into the empty table, as
+/// the contract files' Silver part (`run-data-go-kr-file-data-silver`) appends it: a commit that records the file.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_parcel_number_change_file_is_the_first_append_into_the_empty_table() -> anyhow::Result<()>
 {
@@ -1022,7 +1022,7 @@ async fn a_parcel_number_change_file_is_the_first_append_into_the_empty_table() 
     Ok(())
 }
 
-/// Root ADR-0599 §4: what must outlive a snapshot's summary (a release's edition, root ADR-0328 §3)
+/// What must outlive a snapshot's summary (a release's edition)
 /// is a table property written by the commit that appends the release's rows. An append refused
 /// before its commit (`main` is not where the rows were compared) records neither the rows nor
 /// the property, and uploads nothing.
@@ -1146,15 +1146,15 @@ const NOTICE_ATTACHMENT: &str = "SELECT CAST(99001 AS BIGINT) AS notice_sequence
      to_timestamp(4071006246) AS fetched_at_utc, 'bronze/source=synthetic/detail-20990102t030405z-000.gz' AS source_record_id, \
      1 AS source_line_number, '20990102T030405Z' AS source_snapshot_id, to_timestamp(4071006245) AS ingested_at_utc";
 
-/// One synthetic row of each industrial land sale notice table (root ADR-0603), in contract order.
+/// One synthetic row of each industrial land sale notice table, in contract order.
 const SALE_NOTICE_READ: &str = "SELECT 'ilis' AS notice_source, '99001' AS notice_id, repeat('f', 64) AS list_fingerprint,      to_timestamp(4071006245) AS requested_at_utc, 200 AS http_status, 'read' AS read_outcome, 1 AS file_count,      1 AS files_stored, 'bronze/source=synthetic/detail-20990102t030405z-000.gz' AS source_record_id,      1 AS source_line_number, '20990102T030405Z' AS source_snapshot_id, to_timestamp(4071006245) AS ingested_at_utc";
 const SALE_NOTICE_ATTACHMENT: &str = "SELECT 'ilis' AS notice_source, '99001' AS notice_id, repeat('a', 64) AS sha256,      1 AS file_sequence, 'synthetic file' AS file_title, 'f1' AS provider_file_id, CAST(1234 AS BIGINT) AS provider_file_size,      'https://example.invalid/f1' AS source_url, 'pdf' AS media_format, CAST(1234 AS BIGINT) AS size_bytes,      to_timestamp(4071006246) AS fetched_at_utc, 'bronze/source=synthetic/detail-20990102t030405z-000.gz' AS source_record_id,      1 AS source_line_number, '20990102T030405Z' AS source_snapshot_id, to_timestamp(4071006245) AS ingested_at_utc";
 
-/// The ILIS notice Silver load's first object into each of its empty tables (root ADR-0389), as
-/// the file data part's JSON lines entry appends it, and the industrial land sale notice entry's (root
-/// ADR-0603, ADR-0654) the same way: a commit that records the object, pinned
-/// on the head the rows were computed against (none yet). An object with no row of a table is
-/// recorded too (an empty commit), and an object `main` records is not appended again.
+/// The ILIS notice Silver load's first object into each of its empty tables, as the file data part's
+/// JSON lines entry appends it, and the industrial land sale notice entry's the same way: a commit
+/// that records the object, pinned on the head the rows were computed against (none yet). An object
+/// with no row of a table is recorded too (an empty commit), and an object `main` records is not
+/// appended again.
 #[tokio::test(flavor = "multi_thread")]
 // One loop over the four tables; the first-load guard reads the append from this body itself
 // (test_silver_first_load_iceberg.py), so it is not split into a helper.
@@ -1278,7 +1278,7 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
     Ok(())
 }
 
-/// The Silver-to-Postgres loads read millions of rows through this (root ADR-0565): each row is one
+/// The Silver-to-Postgres loads read millions of rows through this: each row is one
 /// JSON object, handed over as it streams, and the first refusal stops the read.
 #[test]
 fn rows_stream_as_json_objects_and_a_refusal_stops_the_read() -> anyhow::Result<()> {
@@ -1301,7 +1301,7 @@ fn rows_stream_as_json_objects_and_a_refusal_stops_the_read() -> anyhow::Result<
     Ok(())
 }
 
-/// The industrial-complex Silver load (`load-industrial-complex-silver`, root ADR-0559): the stage's
+/// The industrial-complex Silver load (`load-industrial-complex-silver`): the stage's
 /// rows of a synthetic export are the first append into the empty table of the contract, its two
 /// decimal columns included, recorded under the export's input objects.
 #[tokio::test(flavor = "multi_thread")]
@@ -1346,7 +1346,7 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
             .await?,
     )?;
     assert_eq!((parent, added), (None, 2), "both complexes are added");
-    // Root ADR-0624 P3: the record outlives the summary that expiry removes, written by the same commit.
+    // The record outlives the summary that expiry removes, written by the same commit.
     let loaded = catalog
         .load_table(&TableIdent::from_strs(["silver", short_name(table)?])?)
         .await?;

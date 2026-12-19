@@ -41,8 +41,8 @@ pub struct BuildingRegisterUnitSourceRow {
     pub source_record_id: String,
     /// Provider unit management primary key (호 레벨, 표제부와 별도 체계).
     pub mgm_bldrgst_pk: String,
-    /// Standard 19-digit PNU (대지구분 1/2); `None` for block parcels (ADR 0023) and for rows
-    /// whose 시군구 is a declared hub placeholder (ADR-0142).
+    /// Standard 19-digit PNU (대지구분 1/2); `None` for block parcels and for rows
+    /// whose 시군구 is a declared hub placeholder.
     pub pnu: Option<String>,
     /// Whether the raw 시군구 code is a declared hub placeholder, which composes no PNU.
     pub sigungu_is_placeholder: bool,
@@ -61,8 +61,8 @@ pub struct BuildingRegisterUnitSourceRow {
     /// 1-based source line number inside the Bronze object when available.
     pub source_line_number: Option<u64>,
     /// Occurrence among the release's rows that share this unit's key, when the caller ranked a
-    /// release larger than one batch ([`unit_key_rank`]); `None` ranks within the batch (root
-    /// ADR-0347, as ADR-0331 for floors).
+    /// release larger than one batch ([`unit_key_rank`]); `None` ranks within the batch (as
+    /// ADR-0331 for floors).
     pub key_occurrence: Option<u32>,
 }
 
@@ -87,7 +87,7 @@ pub struct BuildingRegisterUnitSilverRow {
     pub unit_row_id: String,
     /// Provider unit management primary key.
     pub mgm_bldrgst_pk: String,
-    /// Standard 19-digit PNU (대지구분 1/2); null for block parcels (ADR 0023).
+    /// Standard 19-digit PNU (대지구분 1/2); null for block parcels.
     pub pnu: Option<String>,
     /// Register-internal parcel key (hub-native composition; **not** a PNU).
     /// Total for every row — the register's own join/scope key.
@@ -105,7 +105,7 @@ pub struct BuildingRegisterUnitSilverRow {
     /// Whitespace-compacted raw 호명 — collision-free matching designation
     /// (`D07-01호`, `아파트501`). Derived from `unit_name_raw`; null when empty.
     pub unit_designation: Option<String>,
-    /// Conservative normalized designation (ADR-0107 §1) — the cross-registry
+    /// Conservative normalized designation — the cross-registry
     /// matching form; null when the raw name normalizes to nothing.
     pub unit_designation_normalized: Option<String>,
     /// Canonical floor kind wire value.
@@ -119,9 +119,9 @@ pub struct BuildingRegisterUnitSilverRow {
     /// Automatic links are `parent_key` or `unresolved`; other historical methods require
     /// an active staff-approved normalization application.
     pub building_link_method: String,
-    /// Basic-outline row supplying the parent relationship, named by its key (root ADR-0347).
+    /// Basic-outline row supplying the parent relationship, named by its key.
     pub building_link_source_record_id: Option<String>,
-    /// SHA-256 of the basic-outline facts the link was decided from (root ADR-0347); the input
+    /// SHA-256 of the basic-outline facts the link was decided from; the input
     /// manifest's digest is the run summary's.
     pub building_link_input_sha256: Option<String>,
     /// Machine-readable reason the source parent is absent or rejected.
@@ -270,7 +270,7 @@ pub fn parse_building_register_unit_source_row_from_hub_bulk_text_line(
 
 /// Parses one hub.go.kr 전유부 TXT line with 시군구 crosswalk normalization.
 ///
-/// The crosswalk (`current_code → superseded_code`, ADR-0103) is applied
+/// The crosswalk (`current_code → superseded_code`) is applied
 /// before the standard PNU is composed. Codes absent from the crosswalk pass
 /// through unchanged; the hub-native `register_parcel_key` keeps the raw codes.
 ///
@@ -346,7 +346,7 @@ pub fn parse_building_register_unit_source_row_from_hub_bulk_text_line_via(
 /// The rank entry of one 전유부 row, for a caller that ranks a whole release before normalizing
 /// it row by row; feed the entries to
 /// [`natural_key_occurrences`](crate::building_register_row_identity::natural_key_occurrences)
-/// and set each row's `key_occurrence` (root ADR-0347).
+/// and set each row's `key_occurrence`.
 ///
 /// The unit's provider key (`mgm_bldrgst_pk`, 호 level) is its identity: 19,860,453 rows held
 /// 19,860,453 distinct keys in the 2026-10 release (measured), so the occurrence is 1 and the
@@ -609,7 +609,7 @@ fn build_silver_row(
         },
     });
     let mut row = BuildingRegisterUnitSilverRow {
-        // Named by the unit's key, never its file line: a monthly file moves every line (root ADR-0347).
+        // Named by the unit's key, never its file line: a monthly file moves every line.
         unit_row_id: natural_row_identity(
             "building-register-unit",
             &[record.mgm_bldrgst_pk.as_str()],
@@ -658,7 +658,7 @@ fn build_silver_row(
 /// ADR 0023 재유입 차단 불변식: 표준 `pnu`가 없는 행은 블록 필지(내부 키의
 /// 대지구분 자리가 `2`)뿐이어야 하고, 블록 필지는 표준 `pnu`를 가질 수 없다.
 /// 예외는 하나다: 시군구가 선언된 허브 자리표시자인 행은 대지구분과 무관하게 `pnu` 가
-/// 없어야 한다(ADR-0142). 조립 함수 드리프트를 소스에서 시끄럽게 잡는다.
+/// 없어야 한다. 조립 함수 드리프트를 소스에서 시끄럽게 잡는다.
 /// 전유부·전유공용면적 plan 공용.
 pub(crate) fn validate_pnu_block_invariant(
     pnu: Option<&str>,
@@ -929,7 +929,7 @@ mod tests {
             .columns
             .iter()
             .map(|column| column.name)
-            // the removal column is the release compare's, never a source row's (root ADR-0318)
+            // the removal column is the release compare's, never a source row's
             .filter(|name| *name != "row_state")
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
@@ -973,7 +973,7 @@ mod tests {
         )
         .is_err());
         assert!(validate_pnu_block_invariant(None, "9999900401000890004", false).is_err());
-        // 자리표시자 시군구(ADR-0142): 대지여도 pnu 가 없어야 하고, 있으면 거부.
+        // 자리표시자 시군구: 대지여도 pnu 가 없어야 하고, 있으면 거부.
         assert!(validate_pnu_block_invariant(None, "9999900401000890004", true).is_ok());
         assert!(validate_pnu_block_invariant(
             Some("9999900401100890004"),
@@ -998,7 +998,7 @@ mod tests {
         fields[FLOOR_NUMBER_INDEX] = "1".to_owned();
         let row = normalize_one(&fields.join("|"))?;
 
-        // 블록은 표준 PNU가 존재하지 않는다 — 날조 금지 (ADR 0023).
+        // 블록은 표준 PNU가 존재하지 않는다 — 날조 금지.
         assert_eq!(row.pnu, None);
         assert_eq!(row.register_parcel_key, "9999900901205290000");
         let jsonl = building_register_unit_silver_row_to_jsonl(&row)?;

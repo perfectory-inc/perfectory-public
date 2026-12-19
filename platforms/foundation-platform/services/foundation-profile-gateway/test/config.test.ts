@@ -19,7 +19,7 @@ describe("generated Wrangler configuration", () => {
     expect(config.workers_dev).toBe(false);
     expect(config.keep_vars).toBe(true);
     // The front door's origin is the Worker's custom domain; a door switched to CloudFront keeps the public
-    // hostname off the Worker (root ADR-0461). A domain attached by hand in the dashboard leaves at the first
+    // hostname off the Worker. A domain attached by hand in the dashboard leaves at the first
     // deploy with routes, because Wrangler's publish replaces the Worker's set (W123i).
     expect(config.routes).toEqual(
       [

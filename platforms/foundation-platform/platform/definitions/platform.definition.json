@@ -4,10 +4,10 @@
   "artifacts": {
     "platforms/foundation-platform/orchestration/jobs.v1.json": {
       "schema_version": "foundation-platform.orchestration_jobs.v1",
-      "description": "Every data job (root ADR-0118; SSOT 19, 2026-12-16): each is an AWS lane's job (aws_jobs), run by the AWS Dagster code location (orchestration/foundation_dagster), with the pipeline-graph edges it carries out (its lineage, read from docs/catalog/pipeline-graph.v1.json). Where and how a lane runs (its task, image, schedule, inputs) is config/aws-platform.contract.json collect.lanes; this list holds what the job is. The host's job list, its Airflow DAGs, host Dagster and systemd units were deleted with the host (SSOT 19).",
-      "commits_means": "When a run commits what it writes (root ADR-0301, ADR-0308). at_end: one commit when the run finishes, so a run stopped midway loses all its work. as_it_goes: it commits file by file, table by table or pack by pack, or writes nothing a stop could lose, so a stopped run loses at most the unit in progress and its next run continues. nothing (or absent): the job only reads, the start of each edge it carries. A load whose job commits as it goes runs on Fargate Spot and one that commits at the end on demand (collect_lane.run_tags, W136): orchestration/tests/test_aws_run_capacity.py refuses an as_it_goes load nothing shows to resume.",
-      "disk_max_means": "The most its DuckDB stage holds on the task's disk (root ADR-0622): the stage opens only where that fits.",
-      "expected_outcome_means": "What a job is expected to produce, beside whether its unit succeeded (root ADR-0480). Every job is held to `done`: a run or check that ended `changed` or `unchanged` within one schedule period plus its time and wait limits and an hour (or `done_within_hours`, when longer), so a job that only waits, is skipped, is refused its pool, fails or is never started is reported. `changes_within_hours` is how long it may go without a run that ended `changed`, with its `basis` (the provider's release cadence of docs/catalog/public-source-endpoint-catalog.v1.json and what was measured); null names why no change is owed (`no_change_bound_reason`). The scheduler's runner appends every outcome it says to the outcome ledger (scripts/deploy/job_units.py OUTCOMES); the asset reconciler compares it with these bounds (scripts/ops/job_outcomes.py, job-outcomes.prom) and the foundation-job-outcomes rules call the job's owner with its runbook. orchestration/tests/test_job_outcomes.py refuses a job without it."
+      "description": "Every data job (SSOT 19, 2026-12-16): each is an AWS lane's job (aws_jobs), run by the AWS Dagster code location (orchestration/foundation_dagster), with the pipeline-graph edges it carries out (its lineage, read from docs/catalog/pipeline-graph.v1.json). Where and how a lane runs (its task, image, schedule, inputs) is config/aws-platform.contract.json collect.lanes; this list holds what the job is. The host's job list, its Airflow DAGs, host Dagster and systemd units were deleted with the host (SSOT 19).",
+      "commits_means": "When a run commits what it writes. at_end: one commit when the run finishes, so a run stopped midway loses all its work. as_it_goes: it commits file by file, table by table or pack by pack, or writes nothing a stop could lose, so a stopped run loses at most the unit in progress and its next run continues. nothing (or absent): the job only reads, the start of each edge it carries. A load whose job commits as it goes runs on Fargate Spot and one that commits at the end on demand (collect_lane.run_tags, W136): orchestration/tests/test_aws_run_capacity.py refuses an as_it_goes load nothing shows to resume.",
+      "disk_max_means": "The most its DuckDB stage holds on the task's disk: the stage opens only where that fits.",
+      "expected_outcome_means": "What a job is expected to produce, beside whether its unit succeeded. Every job is held to `done`: a run or check that ended `changed` or `unchanged` within one schedule period plus its time and wait limits and an hour (or `done_within_hours`, when longer), so a job that only waits, is skipped, is refused its pool, fails or is never started is reported. `changes_within_hours` is how long it may go without a run that ended `changed`, with its `basis` (the provider's release cadence of docs/catalog/public-source-endpoint-catalog.v1.json and what was measured); null names why no change is owed (`no_change_bound_reason`). The scheduler's runner appends every outcome it says to the outcome ledger (scripts/deploy/job_units.py OUTCOMES); the asset reconciler compares it with these bounds (scripts/ops/job_outcomes.py, job-outcomes.prom) and the foundation-job-outcomes rules call the job's owner with its runbook. orchestration/tests/test_job_outcomes.py refuses a job without it."
     },
     "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json": {
       "schema_version": 2,
@@ -25,7 +25,7 @@
         "silver.complex_parcel_memberships 및 gold.complex_spatial_locator는 생산자 없이 계약만 있어 연결선을 만들지 않는다.",
         "vworldkr__industrial_complex_profile·industrial_complex_boundary 및 ILIS 주소 근거는 실제 생산 코드에서 확인한 연결이다. 다른 sandan 원천까지 연결되었다고 추정하지 않는다.",
         "gold.building_panel·gold.parcel_panel의 by-PNU 서빙 내보내기(ADR-0096·0100)를 서빙 접점 노드로 추가했다. 이제 가드가 연결성(비-contract_only 표는 생산자·소비자 각 1개 이상)을 강제한다.",
-        "지역 코드 변경의 정본은 silver.legal_dong_code_change 하나다(루트 ADR-0145). ADR-0103 Wave 1 의 법정동코드 등록부와 저장된 시군구 대응표는 폐기했다: 읽는 곳이 없었고 운영 카탈로그에 표가 없었다. 시군구 대응표는 변경표의 view 이며 투영 파일이 그 파일 형태다. 폐기 대상 목록은 infra/lakehouse/contracts/region-code-holders.json 에 있다."
+        "지역 코드 변경의 정본은 silver.legal_dong_code_change 하나다. ADR-0103 Wave 1 의 법정동코드 등록부와 저장된 시군구 대응표는 폐기했다: 읽는 곳이 없었고 운영 카탈로그에 표가 없었다. 시군구 대응표는 변경표의 view 이며 투영 파일이 그 파일 형태다. 폐기 대상 목록은 infra/lakehouse/contracts/region-code-holders.json 에 있다."
       ],
       "nodes": null,
       "edges": null
@@ -81,7 +81,7 @@
         "placement_reason": "the same bucket and the same Korean traffic as the building gateway (building_by_pnu_gateway.placement_reason, measured 2026-10-06): an R2 read is ~40 ms at Tokyo against ~190 ms at LAX. Placement travels with the uploaded version, so the parcel Worker's code phase rolls it out and back like any other change",
         "version_metadata_binding": "FOUNDATION_PLATFORM_WORKER_VERSION",
         "version_header": "Foundation-Worker-Version",
-        "version_header_reason": "as the building gateway's (root ADR-0157): a canary step counts its pinned reads by the version that answered them",
+        "version_header_reason": "as the building gateway's: a canary step counts its pinned reads by the version that answered them",
         "cpu_limit_ms": 50,
         "cpu_limit_reason": "as the building gateway's (Workers Paid, root ADR-0151 Revision): an explicit limit of the contract's, inherited by the preview so the gate measures what the live Worker runs",
         "object_key": {
@@ -116,7 +116,7 @@
         "manifest_cache_control": "no-cache, max-age=0",
         "manifest_edge_cache_seconds": 60,
         "pack_only": true,
-        "pack_only_reason": "root ADR-0274: the section-pack bake no longer writes the per-PNU objects, so after a pack bake they hold an older document and are no rollback lever; the Worker answers from packs or not at all, and a rollback publishes the previous pack state (the publish command with ROLLBACK_TO_PREVIOUS_PACK_STATE), never objects. The objects stay in R2 untouched: deleting them is an owner decision, no sooner than 30 days after this cut-over deployed (append-only)",
+        "pack_only_reason": "the section-pack bake no longer writes the per-PNU objects, so after a pack bake they hold an older document and are no rollback lever; the Worker answers from packs or not at all, and a rollback publishes the previous pack state (the publish command with ROLLBACK_TO_PREVIOUS_PACK_STATE), never objects. The objects stay in R2 untouched: deleting them is an owner decision, no sooner than 30 days after this cut-over deployed (append-only)",
         "section_packs": {
           "root": "serving/parcels/packs",
           "sections": [
@@ -128,7 +128,7 @@
             "places"
           ],
           "index_sections_reason": "root ADR-0646 §6.2 (PR 6), the PNU alias door: a document is packed under its place's birth unit and keyed by its place, so a request that names a PNU first reads the PNU's places entry ({place_id, place_unit}, under the PNU's own dong, keyed by the PNU) from the parcel lane's newest state, then the documents of that place. It is baked from the same gold.parcel_panel rows in the same run and generation as the parcel documents (both columns are the one resolver's), so every PNU the parcel lane serves is reachable by every lane's Worker. An index section is never joined into a document and holds no document of its own; a superseded PNU has no entry yet (cleanup ledger)",
-          "sections_reason": "the parcel document is already one joined document per PNU (zonings, price, characteristics, forest ledger, transfer history, land rights), and the building lane showed that the Worker must hand out the stored member as it is rather than join fragments per request (root ADR-0151); one section holds it whole",
+          "sections_reason": "the parcel document is already one joined document per PNU (zonings, price, characteristics, forest ledger, transfer history, land rights), and the building lane showed that the Worker must hand out the stored member as it is rather than join fragments per request; one section holds it whole",
           "preview_binding": "FOUNDATION_PLATFORM_PARCEL_PACK_PREVIEW",
           "canary": {
             "steps_percent": [
@@ -139,7 +139,7 @@
             ],
             "hold_seconds": 900,
             "min_requests_per_step": 200,
-            "reason": "as the building lane's (root ADR-0151 Revision, ADR-0157): a step holds 15 minutes, then needs min_requests_per_step pinned reads answered by the new version itself before its error rate, CPU and wall time are compared with the old one",
+            "reason": "as the building lane's (root ADR-0151 Revision): a step holds 15 minutes, then needs min_requests_per_step pinned reads answered by the new version itself before its error rate, CPU and wall time are compared with the old one",
             "analytics_min_coverage": 0.3,
             "analytics_min_coverage_reason": "as the building lane's: Workers analytics is sampled and late, so whether reads reached the new version is judged from the pinned answers and analytics only for CPU, cut-offs and errors",
             "synthetic_load": {
@@ -152,7 +152,7 @@
           "monitor": {
             "pnus": 20,
             "latency_p95_max_ms": 3000,
-            "reason": "as the building lane's: hourly (infra/systemd/foundation-by-pnu-serving-monitor@.timer, instance parcel), 20 PNUs the lane serves, half drawn anew each run from what its newest patches wrote and the rest from the gate sample (root ADR-0448), read from the live hostname and held to the document the lane serves (the packs once the manifest names them); a 5xx, a document that differs, or a p95 above the bound is an alert. The per-PNU objects are not compared: the section-pack bake no longer writes them, so after a pack bake they hold an older document (2026-10-17)"
+            "reason": "as the building lane's: hourly (infra/systemd/foundation-by-pnu-serving-monitor@.timer, instance parcel), 20 PNUs the lane serves, half drawn anew each run from what its newest patches wrote and the rest from the gate sample, read from the live hostname and held to the document the lane serves (the packs once the manifest names them); a 5xx, a document that differs, or a p95 above the bound is an alert. The per-PNU objects are not compared: the section-pack bake no longer writes them, so after a pack bake they hold an older document (2026-10-17)"
           },
           "preview_worker": {
             "wrangler_env": "preview",
@@ -162,15 +162,15 @@
         }
       },
       "parcel_media": {
-        "purpose": "content-addressed 미디어(경매·공매 공용, 내용해시 write-once)를 공개 서빙한다. 파일명이 곧 내용해시라 immutable·1년 캐시·egress 0 이고, 필지 엣지(parcel lane = catalog.perfectory.io)에서 해시 규칙 하나로 서빙한다(ADR-0296 §5 / ADR-0297 §5, 새 호스트·새 버킷 없음 — parcel_by_pnu_gateway 가 이미 바인딩한 lakehouse 버킷의 media/ 를 읽기만 한다 — 루트 ADR-0626 §6-1 의 미디어 저장소 하나: display/sha256(서빙하는 원본), document/sha256(법원 매각물건명세서, §6-3); received/ 는 서빙하지 않는다). 사진의 표시 크기는 볼 때 엣지에서 원본으로부터 만든다(루트 ADR-0634, display). SSOT: 미디어 키·형식 판정 = foundation-shared-kernel media.rs, 쓰기 접두어 = data-go-kr-onbid.contract.json media.object_prefix(media).",
+        "purpose": "content-addressed 미디어(경매·공매 공용, 내용해시 write-once)를 공개 서빙한다. 파일명이 곧 내용해시라 immutable·1년 캐시·egress 0 이고, 필지 엣지(parcel lane = catalog.perfectory.io)에서 해시 규칙 하나로 서빙한다(새 호스트·새 버킷 없음 — parcel_by_pnu_gateway 가 이미 바인딩한 lakehouse 버킷의 media/ 를 읽기만 한다 — 루트 ADR-0626 §6-1 의 미디어 저장소 하나: display/sha256(서빙하는 원본), document/sha256(법원 매각물건명세서, §6-3); received/ 는 서빙하지 않는다). 사진의 표시 크기는 볼 때 엣지에서 원본으로부터 만든다(display). SSOT: 미디어 키·형식 판정 = foundation-shared-kernel media.rs, 쓰기 접두어 = data-go-kr-onbid.contract.json media.object_prefix(media).",
         "lane": "parcel",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "path_pattern": "media/(?:display/sha256/[0-9a-f]{64}\\.(?:jpg|png|gif|webp|avif|pdf)|document/sha256/[0-9a-f]{64}\\.pdf)",
         "cache_control": "public, max-age=31536000, immutable",
-        "$max_source_pixels": "받은 이미지를 디코딩하기 전에 거부하는 픽셀 상한(압축 폭탄; 실측 최대 원본 4000×3000 = 12 MP). 저장소가 BMP·TIFF 의 PNG 표시 원본을 만들 때 쓴다(루트 ADR-0503). 루트 ADR-0634 전에는 renditions 안에 있었다.",
+        "$max_source_pixels": "받은 이미지를 디코딩하기 전에 거부하는 픽셀 상한(압축 폭탄; 실측 최대 원본 4000×3000 = 12 MP). 저장소가 BMP·TIFF 의 PNG 표시 원본을 만들 때 쓴다. 루트 ADR-0634 전에는 renditions 안에 있었다.",
         "max_source_pixels": 50000000,
         "decision": "ADR-0297",
-        "$display": "루트 ADR-0634. 화면의 사진 크기는 볼 때 엣지에서 원본으로부터 만든다: Cloudflare 이미지 변환의 URL 꼴 `/cdn-cgi/image/width=<폭>,fit=scale-down,format=<형식>/media/display/sha256/<해시>.<확장자>`, 존 perfectory.io 의 사진 호스트(앞문의 원천 catalog-origin.perfectory.io 와 미리보기 호스트)에서. 이 목록이 셋을 정한다: 웹의 URL 만들기 하나(photo-src.ts, edge-contract.test.ts 가 대조), infra/cdn 의 존 설정(변환 켜기·허용 원천)과 WAF 규칙(이 폭 × 형식의 옵션 접두사만 /cdn-cgi/image/ 를 지난다: 한 달의 고유 변환 ≤ 본 원본 × 폭). 형식은 URL 이 이름한다: 앞문 CloudFront 의 캐시 키에 Accept 가 없어 format=auto 는 형식 하나로 굳는다; 화면의 <picture> 가 AVIF 다음 WebP 를 낸다. max_width 는 형식의 한계다(Cloudflare 의 AVIF 1,200 px: https://developers.cloudflare.com/images/get-started/limits/). monthly_budget_usd 는 계정의 예산 알림 문턱에서 지금의 사용량 지출 위에 얹는 이미지 몫이다(대시보드 설정 하나, ADR-0634 §측정·값). 폭을 바꾸면 그달부터 새 고유 변환이다.",
+        "$display": "화면의 사진 크기는 볼 때 엣지에서 원본으로부터 만든다: Cloudflare 이미지 변환의 URL 꼴 `/cdn-cgi/image/width=<폭>,fit=scale-down,format=<형식>/media/display/sha256/<해시>.<확장자>`, 존 perfectory.io 의 사진 호스트(앞문의 원천 catalog-origin.perfectory.io 와 미리보기 호스트)에서. 이 목록이 셋을 정한다: 웹의 URL 만들기 하나(photo-src.ts, edge-contract.test.ts 가 대조), infra/cdn 의 존 설정(변환 켜기·허용 원천)과 WAF 규칙(이 폭 × 형식의 옵션 접두사만 /cdn-cgi/image/ 를 지난다: 한 달의 고유 변환 ≤ 본 원본 × 폭). 형식은 URL 이 이름한다: 앞문 CloudFront 의 캐시 키에 Accept 가 없어 format=auto 는 형식 하나로 굳는다; 화면의 <picture> 가 AVIF 다음 WebP 를 낸다. max_width 는 형식의 한계다(Cloudflare 의 AVIF 1,200 px: https://developers.cloudflare.com/images/get-started/limits/). monthly_budget_usd 는 계정의 예산 알림 문턱에서 지금의 사용량 지출 위에 얹는 이미지 몫이다(대시보드 설정 하나, ADR-0634 §측정·값). 폭을 바꾸면 그달부터 새 고유 변환이다.",
         "display": {
           "widths": [
             400,
@@ -187,7 +187,7 @@
               "format": "webp"
             }
           ],
-          "$source_formats": "The stored formats the edge transforms: Cloudflare reads JPEG, PNG, GIF and WebP sources on every plan, AVIF only on Enterprise (https://developers.cloudflare.com/images/get-started/limits/); a BMP or TIFF is stored as its PNG display master (root ADR-0503). A photo of another stored format is shown as stored.",
+          "$source_formats": "The stored formats the edge transforms: Cloudflare reads JPEG, PNG, GIF and WebP sources on every plan, AVIF only on Enterprise (https://developers.cloudflare.com/images/get-started/limits/); a BMP or TIFF is stored as its PNG display master. A photo of another stored format is shown as stored.",
           "source_formats": [
             "jpg",
             "png",
@@ -198,14 +198,14 @@
         }
       },
       "industrial_complex_documents": {
-        "purpose": "산업단지 문서를 필지 엣지(parcel lane = catalog.perfectory.io)에서 서빙한다(루트 ADR-0456). 제품 API 의 Postgres 사본을 거치지 않는다 — 레이크하우스가 중심이다. 목록 = index_object 한 장(모든 단지의 목록 칸과 그 단지 프로필의 키), 상세 = 단지마다의 Gold 프로필(profile_gateway.object_key 가 키·형식의 정본, create-only·immutable). 내보내기는 부분이다: 내용이 같은 단지는 지난 프로필을 그대로 가리키고, 바뀐 단지만 새 프로필을 쓴다. index_object 는 유일하게 덮어쓰는 객체이고, 쓰기 전에 같은 바이트를 index_history_dir/<generation>.json 에 create-only 로 남긴다(append-only 이력, by-PNU manifest·manifest-history 와 같은 모양). 읽기만 한다 — Worker 는 이 키들만 get 한다. 자리는 루트 ADR-0626 §6-1 의 serving/industrial_complex/ 다(2026-11-28 까지 gold/industrial-complex/).",
+        "purpose": "산업단지 문서를 필지 엣지(parcel lane = catalog.perfectory.io)에서 서빙한다. 제품 API 의 Postgres 사본을 거치지 않는다 — 레이크하우스가 중심이다. 목록 = index_object 한 장(모든 단지의 목록 칸과 그 단지 프로필의 키), 상세 = 단지마다의 Gold 프로필(profile_gateway.object_key 가 키·형식의 정본, create-only·immutable). 내보내기는 부분이다: 내용이 같은 단지는 지난 프로필을 그대로 가리키고, 바뀐 단지만 새 프로필을 쓴다. index_object 는 유일하게 덮어쓰는 객체이고, 쓰기 전에 같은 바이트를 index_history_dir/<generation>.json 에 create-only 로 남긴다(append-only 이력, by-PNU manifest·manifest-history 와 같은 모양). 읽기만 한다 — Worker 는 이 키들만 get 한다. 자리는 루트 ADR-0626 §6-1 의 serving/industrial_complex/ 다(2026-11-28 까지 gold/industrial-complex/).",
         "decision": "ADR-0456",
         "lane": "parcel",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "index_object": "serving/industrial_complex/index/current.json",
         "index_history_dir": "serving/industrial_complex/index",
         "profile_path_pattern": "serving/industrial_complex/profile/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json",
-        "profile_path_pattern_reason": "Worker 가 키를 짓지 않고 경로 규칙 하나로 읽는다(ADR-0274, parcel_media.path_pattern 과 같은 꼴). profile_gateway.object_key(root·artifact_id_pattern·suffix)가 정본이고, 둘이 같은지는 게이트웨이 시험 complex-documents.test.ts 가 잡는다.",
+        "profile_path_pattern_reason": "Worker 가 키를 짓지 않고 경로 규칙 하나로 읽는다(parcel_media.path_pattern 과 같은 꼴). profile_gateway.object_key(root·artifact_id_pattern·suffix)가 정본이고, 둘이 같은지는 게이트웨이 시험 complex-documents.test.ts 가 잡는다.",
         "index_cache_control": "no-cache, max-age=0",
         "index_cache_control_reason": "덮어쓰는 객체라 브라우저가 매번 ETag 로 다시 묻는다(바뀌지 않았으면 304). 프로필은 키가 내용마다 달라 profile_gateway.cache_control(immutable)이다."
       },
@@ -273,7 +273,7 @@
         },
         "over_max_delta_fraction": {
           "decision": "ADR-0346",
-          "reason": "Root ADR-0346 (addendum 2026-12-16, SSOT item 22): a change set over max_delta_fraction is past the measured break-even (cumulative_change_break_even_ratio), so a full bake is the cheaper way to publish it (building: 19 minutes, measured 2026-10-29). One rule says when it is no corruption: a Gold's rows follow from its code version, the bake's document schema revision and its input snapshots, which every commit of a table of appended row versions records (foundation.code-version, foundation.source-iceberg-snapshots), so the change goes full exactly when one of the three moved between the two commits (export-gold-versions-change-set names which). All three the same and the rows changed is a fingerprint drift or a wrong baseline (ADR-0099 §5), refused. 2026-12-16: gold.parcel_public_auction was refused five times by the hand list of explanations this rule replaces, 1,659 of 3,569 keys after all nine onbid Silver inputs moved."
+          "reason": "Root ADR-0346 (addendum 2026-12-16, SSOT item 22): a change set over max_delta_fraction is past the measured break-even (cumulative_change_break_even_ratio), so a full bake is the cheaper way to publish it (building: 19 minutes, measured 2026-10-29). One rule says when it is no corruption: a Gold's rows follow from its code version, the bake's document schema revision and its input snapshots, which every commit of a table of appended row versions records (foundation.code-version, foundation.source-iceberg-snapshots), so the change goes full exactly when one of the three moved between the two commits (export-gold-versions-change-set names which). All three the same and the rows changed is a fingerprint drift or a wrong baseline, refused. 2026-12-16: gold.parcel_public_auction was refused five times by the hand list of explanations this rule replaces, 1,659 of 3,569 keys after all nine onbid Silver inputs moved."
         },
         "pnu_prefix_length": 5,
         "tombstone_schema_version": "foundation-platform.by_pnu_serving_tombstone.v1",
@@ -287,10 +287,10 @@
         "format_version_reason": "root ADR-0646 §6.3 (PR 6), on root ADR-0204's layout: one format, whose header states key_length; its index entries are key_length + 9 bytes and every key of one pack has one length, printable ASCII without '/'. A document section's key is its pack unit (the place's birth unit, gold column place_unit, decided by the one resolver; it does not move when the place's code changes), the place id (36 characters), the 19-digit PNU of the Gold row it is of, then the lane's document_key_suffix when it has one (unit-price: a 36-character building id), so every reader finds a key's unit in the key and a place's documents sit side by side. An index section (index_sections) keys a PNU. Before launch the PNU-keyed format 1 is gone with no reader left (owner 12-12: no old versions side by side). max_key_bytes bounds a key so an index entry stays small",
         "manifest_section_packs_schema_version": 3,
         "manifest_section_packs_parted_schema_version": 4,
-        "manifest_section_packs_parted_schema_version_reason": "a section_packs block whose sections name a parts index is version 4 (root ADR-0163): a Worker that reads only 3 would look a parted dong up under its unparted key and miss, so it must refuse the block instead. A block without parts stays 3, so the daily bake of an unparted generation never needs a newer Worker",
+        "manifest_section_packs_parted_schema_version_reason": "a section_packs block whose sections name a parts index is version 4: a Worker that reads only 3 would look a parted dong up under its unparted key and miss, so it must refuse the block instead. A block without parts stays 3, so the daily bake of an unparted generation never needs a newer Worker",
         "parts": {
           "part_target_bytes": 131072,
-          "part_target_bytes_reason": "half of read_path.whole_pack_max_bytes (262144): a dong of total size S is cut into ceil(S / 131072) parts by hash, so a part averages at most 128 KiB and stays under the 256 KiB whole-read bound with room for the hash's spread; the bake refuses any part above whole_pack_max_bytes rather than serve it by head and range (root ADR-0163)",
+          "part_target_bytes_reason": "half of read_path.whole_pack_max_bytes (262144): a dong of total size S is cut into ceil(S / 131072) parts by hash, so a part averages at most 128 KiB and stays under the 256 KiB whole-read bound with room for the hash's spread; the bake refuses any part above whole_pack_max_bytes rather than serve it by head and range",
           "hash": "fnv1a32",
           "hash_definition": "FNV-1a, 32 bit: h = 0x811c9dc5; for each ASCII byte b of the key's anchor (a document key's 36-character place id, an index key's 19-digit PNU): h = (h xor b) * 0x01000193 mod 2^32. A key's part is h mod K, K the unit's part count, so every document of one place is in one part",
           "hash_test_vectors": [
@@ -338,7 +338,7 @@
         "cache_control": "public, max-age=31536000, immutable",
         "max_index_entries": 1000000,
         "freshness_budget_hours": 48,
-        "freshness_budget_hours_reason": "root ADR-0306: the hourly serving monitor (foundation-by-pnu-serving-monitor@<lane>) fails when a lane's served manifest was published longer ago than this. Every lane is refreshed by the one daily by_pnu_serving_bake (orchestration/jobs.v1.json, 10:15 UTC), whose every publish (patch, full or reflect) rewrites published_at_utc, and its Gold is rebuilt daily; so a healthy lane is at most about 24 h plus one bake old, and a full bake took 13 h and more (2026-10-23), which 36 h would report as a breach. 48 h is two daily turns: one whole missed turn fires it, on the second day. public-auction is collected hourly but rebuilt and baked daily like the rest, so it gets no tighter bound until it bakes more often. 2026-10-28: every lane served a 10-16..10-18 manifest for 10-12 days while each monitor run passed",
+        "freshness_budget_hours_reason": "the hourly serving monitor (foundation-by-pnu-serving-monitor@<lane>) fails when a lane's served manifest was published longer ago than this. Every lane is refreshed by the one daily by_pnu_serving_bake (orchestration/jobs.v1.json, 10:15 UTC), whose every publish (patch, full or reflect) rewrites published_at_utc, and its Gold is rebuilt daily; so a healthy lane is at most about 24 h plus one bake old, and a full bake took 13 h and more (2026-10-23), which 36 h would report as a breach. 48 h is two daily turns: one whole missed turn fires it, on the second day. public-auction is collected hourly but rebuilt and baked daily like the rest, so it gets no tighter bound until it bakes more often. 2026-10-28: every lane served a 10-16..10-18 manifest for 10-12 days while each monitor run passed",
         "edge_probe": {
           "decision": "ADR-0327",
           "reads": 2,
@@ -346,7 +346,7 @@
           "read_timeout_seconds": 20,
           "transport_tries": 3,
           "transport_tries_reason": "a read that gets no answer at all (a timeout, a reset connection) says nothing about the edge and is asked again, at most this many times, before it is a failure; any answer, whatever its status, type or bytes, is judged at once. 2026-11-11 01:37Z: the parcel gateway's preview deploy of 789e7bfd rolled back because read 2 of 2 of its factories document timed out at 20 s while read 1 passed and the Worker answers in 6 to 33 ms (Server-Timing total, measured at 03:10Z), as Argo Rollouts keeps a measurement error (consecutiveErrorLimit) apart from a failed measurement",
-          "user_agent": "perfectory-edge-probe/1 (root ADR-0327)",
+          "user_agent": "perfectory-edge-probe/1",
           "scan_documents": 20,
           "scan_documents_reason": "the probe reads a lane's gate sample (written on the host at the cut-over, so no PNU enters the repository) in order and holds the first entry the edge does not answer 404: a public auction ends and its PNU's document goes, so the first entry alone would alert on a lane that serves. At most this many single reads before the lane is a failure",
           "content": {
@@ -367,7 +367,7 @@
           }
         },
         "superseded_generation_keep_days": 7,
-        "superseded_generation_keep_days_reason": "root ADR-0242: a pack generation the manifest no longer names is kept this long after the generation that replaced it went live (the first manifest naming it), as the rollback, and then its objects are deleted by retire-<lane>-superseded-pack-generations: serving copies are rebuilt from Gold, which stays the source, so a second full copy is not kept for good",
+        "superseded_generation_keep_days_reason": "a pack generation the manifest no longer names is kept this long after the generation that replaced it went live (the first manifest naming it), as the rollback, and then its objects are deleted by retire-<lane>-superseded-pack-generations: serving copies are rebuilt from Gold, which stays the source, so a second full copy is not kept for good",
         "preview_query_parameter": "packs",
         "cloudflare_analytics": {
           "account_id_env": "FOUNDATION_PLATFORM_CLOUDFLARE_ACCOUNT_ID",
@@ -378,17 +378,17 @@
         },
         "read_path": {
           "whole_pack_max_bytes": 262144,
-          "whole_pack_max_bytes_reason": "the bound a part of a dong cut into parts (root ADR-0163) was held to so the Worker could read it whole; since root ADR-0233 the Worker reads every pack by head and range and a base bake no longer cuts, so it only bounds a patch over a generation baked in parts, and retires with the last such generation",
+          "whole_pack_max_bytes_reason": "the bound a part of a dong cut into parts was held to so the Worker could read it whole; since root ADR-0233 the Worker reads every pack by head and range and a base bake no longer cuts, so it only bounds a patch over a generation baked in parts, and retires with the last such generation",
           "request_cpu_budget": {
             "document_max_bytes": 262144,
             "pack_head_max_bytes": 1048576,
-            "reason": "root ADR-0233: every pack is read by one rule, its head (prefix, header and index, kept in isolate memory) then the one document by range, passed through as stored; a request's Worker CPU must not grow with the data, so the bytes a request copies are bounded here and the bake refuses a document or a pack head past them: a document (its gzip member) at most 256 KiB, a head at most 1 MiB. Measured 2026-10-14 on the served bytes: the largest document 256,326 bytes (building), the largest head 720,333 bytes (parcel bundle, about 25,700 entries). The Worker never decompresses a member: a client that does not accept gzip is answered by the edge's own conversion (gunzip cost 5.8 ms per decompressed MB in V8, and building documents reach 11.5 MB)",
+            "reason": "every pack is read by one rule, its head (prefix, header and index, kept in isolate memory) then the one document by range, passed through as stored; a request's Worker CPU must not grow with the data, so the bytes a request copies are bounded here and the bake refuses a document or a pack head past them: a document (its gzip member) at most 256 KiB, a head at most 1 MiB. Measured 2026-10-14 on the served bytes: the largest document 256,326 bytes (building), the largest head 720,333 bytes (parcel bundle, about 25,700 entries). The Worker never decompresses a member: a client that does not accept gzip is answered by the edge's own conversion (gunzip cost 5.8 ms per decompressed MB in V8, and building documents reach 11.5 MB)",
             "pages": {
               "decision": "ADR-0325",
               "page_target_bytes": 196608,
               "max_pages": 64,
               "request_path": "<prefix><pnu>/<page>, page a decimal from 2 to max_pages without a leading zero; the bare <prefix><pnu> is page 1",
-              "reason": "root ADR-0325: on 2026-10-28 one building document (a PNU of a large complex) compressed to 268,404 bytes, above document_max_bytes, and PackWriter refused it six times, so the whole building lane published nothing and served 585-hour-old documents. A document whose gzip member passes document_max_bytes is now served as pages instead: each page is a whole document of its own schema (building_by_pnu_page) naming its index and the page count, its member at most page_target_bytes (75% of document_max_bytes, the warning line of root ADR-0252 §6, so a page that grows by a quarter still fits), and the pack header's pages table names each page's member length, so a request still copies one member and the head it already holds. Measured 2026-10-28 on Gold (read-only, calibrated to the refused document): 17 building documents are above document_max_bytes (largest about 483 KB, 3 pages), 63 above 75% of it, 248 above half; every other is below 75 KB. max_pages bounds what a client follows; a document that cannot be paged within it is withheld (root ADR-0325 §4), never refused for the whole lane"
+              "reason": "on 2026-10-28 one building document (a PNU of a large complex) compressed to 268,404 bytes, above document_max_bytes, and PackWriter refused it six times, so the whole building lane published nothing and served 585-hour-old documents. A document whose gzip member passes document_max_bytes is now served as pages instead: each page is a whole document of its own schema (building_by_pnu_page) naming its index and the page count, its member at most page_target_bytes (75% of document_max_bytes, the warning line of root ADR-0252 §6, so a page that grows by a quarter still fits), and the pack header's pages table names each page's member length, so a request still copies one member and the head it already holds. Measured 2026-10-28 on Gold (read-only, calibrated to the refused document): 17 building documents are above document_max_bytes (largest about 483 KB, 3 pages), 63 above 75% of it, 248 above half; every other is below 75 KB. max_pages bounds what a client follows; a document that cannot be paged within it is withheld, never refused for the whole lane"
             }
           },
           "memory_budget_bytes": 33554432,
@@ -415,12 +415,12 @@
           "worker_cpu_increase_reason": "a canary step also holds the new version's CPU p99 to the old version's p99 plus this much, both read from Workers analytics over the step, so a version that doubles the cost of a cheap path is refused even while it stays under worker_cpu_p99_max_ms. 2026-10-06: the code phase's new version measured p99 5.67 ms against 3.70 ms for the old (+1.97 ms, the same object-path code moved from LAX to Tokyo placement), and single minutes of it reached 12.9 ms, so 4 ms admits a placement move and still refuses a path that adds a full old p99 on top",
           "comparison_reason": "the pack path is compared with the object path it replaces as served by the same preview Worker (its URL without the pack query): same code, same placement, edge copies named by its own version, both sides saying in Server-Timing where they answered from. 2026-10-07: compared with the production route, whose edge copies of the fixed sample earlier probes had warmed, the pack side read R2 for every cold read (5,816 of 5,816) while the object side could not say how it answered; cold p50 +42 ms and warm p50 +54 ms measured R2 reads against cache hits. The gate holds both sides' cold reads to cold_reads_not_from_r2_max_share, and only the preview's object path says where it answered from",
           "no_gzip_sample_size": 200,
-          "no_gzip_sample_reason": "the paired reads and the load phase ask for gzip as browsers do, so the pack answer must be the stored member passed through (Content-Encoding: gzip); a client that does not accept gzip is answered by the edge's conversion of that member (root ADR-0233: the Worker never decompresses), and 200 of the sample PNUs read that way must answer 200 without Content-Encoding and with the same content",
+          "no_gzip_sample_reason": "the paired reads and the load phase ask for gzip as browsers do, so the pack answer must be the stored member passed through (Content-Encoding: gzip); a client that does not accept gzip is answered by the edge's conversion of that member (the Worker never decompresses), and 200 of the sample PNUs read that way must answer 200 without Content-Encoding and with the same content",
           "slo": {
             "availability_min": 0.9995,
-            "availability_reason": "the owner's bound for the pack path: at most one failed answer in 2,000 for PNUs the lane serves, counted over the paired probe, the no-gzip sample and the load phase. It is the server's availability (root ADR-0459): the least of the share the Worker answered 200 to the client (an HTTP status or a broken body counts against it) and the share of the window's invocations Workers analytics records as success (clientDisconnected counts against it, since only the probe reads a preview). A read the client gave up on with no answer (timeout, connect, a stalled body) is the client's network and is reported, not counted (root ADR-0460): on 2026-11-09 energy (0.9992), permits (0.99947) and register-masters (0.999) failed this bound on 15 s client timeouts alone, 0 mismatches, while the Worker's slowest answer was 450 ms and analytics recorded every invocation as success, the clients reaching the edge at LAX",
+            "availability_reason": "the owner's bound for the pack path: at most one failed answer in 2,000 for PNUs the lane serves, counted over the paired probe, the no-gzip sample and the load phase. It is the server's availability: the least of the share the Worker answered 200 to the client (an HTTP status or a broken body counts against it) and the share of the window's invocations Workers analytics records as success (clientDisconnected counts against it, since only the probe reads a preview). A read the client gave up on with no answer (timeout, connect, a stalled body) is the client's network and is reported, not counted: on 2026-11-09 energy (0.9992), permits (0.99947) and register-masters (0.999) failed this bound on 15 s client timeouts alone, 0 mismatches, while the Worker's slowest answer was 450 ms and analytics recorded every invocation as success, the clients reaching the edge at LAX",
             "analytics_min_coverage": 0.9,
-            "analytics_min_coverage_reason": "the server's availability is judged on the invocations Workers analytics recorded, so they must cover at least this share of the preview reads the probe sent: below it the server was judged on too few of them. A read the client lost on its network (timeout, connect, a stalled body) is the network's and is reported, not gated (root ADR-0460): on 2026-11-09 parcel-building-permits generation 2 lost 261 of 15,000 load reads (1.74%) through LAX while analytics recorded 14,475 invocations, all success (96.5%, sampled); the paired reads were covered 98.7%",
+            "analytics_min_coverage_reason": "the server's availability is judged on the invocations Workers analytics recorded, so they must cover at least this share of the preview reads the probe sent: below it the server was judged on too few of them. A read the client lost on its network (timeout, connect, a stalled body) is the network's and is reported, not gated: on 2026-11-09 parcel-building-permits generation 2 lost 261 of 15,000 load reads (1.74%) through LAX while analytics recorded 14,475 invocations, all success (96.5%, sampled); the paired reads were covered 98.7%",
             "latency_max_increase_ms": {
               "cold": {
                 "p50": 50,
@@ -452,7 +452,7 @@
               "reason": "owner decision before launch: publish parcel documents/g1 although cold first reads are +214 ms at p50 and +206 ms at p95 (bound +50) and Worker CPU p99 is 10.9 ms (bound 10). Content matched for all 39,861,511 PNUs (gate 가) and for every probe answer; warm reads are 114 ms faster. Cause: parcel packs are large (median 1.67 MB, 3% within the 256 KiB one-read size), so a cold read takes two R2 round trips; splitting large packs is deferred by the owner"
             }
           ],
-          "latency_waivers_reason": "a waiver is the owner accepting one measurement, pinned by the evidence file's sha256: it accepts that file's latency and CPU verdict and nothing else (lane, generation, sample, environment and every compared answer must still hold), and a new measurement is judged again (root ADR-0162)"
+          "latency_waivers_reason": "a waiver is the owner accepting one measurement, pinned by the evidence file's sha256: it accepts that file's latency and CPU verdict and nothing else (lane, generation, sample, environment and every compared answer must still hold), and a new measurement is judged again"
         }
       },
       "building_by_pnu_gateway": {
@@ -468,7 +468,7 @@
         "placement": {
           "region": "aws:ap-northeast-1"
         },
-        "placement_reason": "the bucket's location is APAC and the Worker reads it on every cold answer, while this zone's Korean traffic enters at LAX. Measured 2026-10-06 from ai-server, 1,000 PNUs per run, live copy and preview at the same placement: an R2 read of an object read before takes ~190 ms run at LAX, ~40 ms at Tokyo (aws:ap-northeast-1), ~70 ms at Seoul (aws:ap-northeast-2) and ~120 ms at Singapore (aws:ap-southeast-1). At Tokyo a cold pack answer is within the cut-over bounds of the object path (ADR-0154); the object path's own edge-cache hits pay the LAX-Tokyo hop (warm p50 444 -> 553 ms), which is what makes the pack path's edge copies affordable to drop. Placement travels with the uploaded version (2026-10-06, a throwaway Worker split 50/50 between an unplaced version and one uploaded with this hint answered both unplaced and remote-NRT), so the canary's code phase rolls it out and back like any other change",
+        "placement_reason": "the bucket's location is APAC and the Worker reads it on every cold answer, while this zone's Korean traffic enters at LAX. Measured 2026-10-06 from ai-server, 1,000 PNUs per run, live copy and preview at the same placement: an R2 read of an object read before takes ~190 ms run at LAX, ~40 ms at Tokyo (aws:ap-northeast-1), ~70 ms at Seoul (aws:ap-northeast-2) and ~120 ms at Singapore (aws:ap-southeast-1). At Tokyo a cold pack answer is within the cut-over bounds of the object path; the object path's own edge-cache hits pay the LAX-Tokyo hop (warm p50 444 -> 553 ms), which is what makes the pack path's edge copies affordable to drop. Placement travels with the uploaded version (2026-10-06, a throwaway Worker split 50/50 between an unplaced version and one uploaded with this hint answered both unplaced and remote-NRT), so the canary's code phase rolls it out and back like any other change",
         "version_metadata_binding": "FOUNDATION_PLATFORM_WORKER_VERSION",
         "version_header": "Foundation-Worker-Version",
         "version_header_reason": "every answer names the Worker version that produced it (the version metadata binding's id), so a canary step counts its pinned reads by the version that actually served them instead of trusting Workers analytics to have counted them, which is sampled and minutes late (2026-10-06: 137 of 300). A version id is not a secret: Cloudflare's own version-override header that pins a request takes the same id",
@@ -509,7 +509,7 @@
         "manifest_cache_control": "no-cache, max-age=0",
         "manifest_edge_cache_seconds": 60,
         "pack_only": true,
-        "pack_only_reason": "as the parcel gateway's (root ADR-0274): the pack bake no longer writes the per-PNU objects, so the Worker answers from packs or not at all and a rollback publishes the previous pack state, never objects; the objects stay in R2 untouched until an owner decides, no sooner than 30 days after this cut-over deployed (append-only)",
+        "pack_only_reason": "as the parcel gateway's: the pack bake no longer writes the per-PNU objects, so the Worker answers from packs or not at all and a rollback publishes the previous pack state, never objects; the objects stay in R2 untouched until an owner decides, no sooner than 30 days after this cut-over deployed (append-only)",
         "section_packs": {
           "root": "serving/buildings/packs",
           "sections": [
@@ -539,7 +539,7 @@
           "monitor": {
             "pnus": 20,
             "latency_p95_max_ms": 3000,
-            "reason": "hourly (infra/systemd/foundation-by-pnu-serving-monitor@.timer, instance building), 20 PNUs the lane serves, half drawn anew each run from what its newest patches wrote and the rest from the gate sample (root ADR-0448), read from the live hostname and held to the document the lane serves (the packs once the manifest names them; the per-PNU objects are not compared, the section-pack bake no longer writes them): a 5xx, a document that differs, or a p95 above what the ai-server-to-edge path shows on a good hour (2026-10-05: about 1-3 s) is an alert"
+            "reason": "hourly (infra/systemd/foundation-by-pnu-serving-monitor@.timer, instance building), 20 PNUs the lane serves, half drawn anew each run from what its newest patches wrote and the rest from the gate sample, read from the live hostname and held to the document the lane serves (the packs once the manifest names them; the per-PNU objects are not compared, the section-pack bake no longer writes them): a 5xx, a document that differs, or a p95 above what the ai-server-to-edge path shows on a good hour (2026-10-05: about 1-3 s) is an alert"
           },
           "preview_worker": {
             "wrangler_env": "preview",
@@ -549,7 +549,7 @@
         }
       },
       "visitor_rate_limit": {
-        "decision": "W139b (coordinator 2026-12-12; root ADR-0649 2026-12-12 W139b addendum): every tile read and every by-PNU lane read that reaches its Worker counts against its visitor's allowance (a by-PNU Worker's media and complex documents are not counted: the journey's model has no number for them), kept by Cloudflare's Workers Rate Limiting binding (Workers Paid; the same counters as Cloudflare's rate limiting rules, approximate and per Cloudflare location). A front-door hit never reaches a Worker, so only what costs a Worker and R2 is counted.",
+        "decision": "W139b: every tile read and every by-PNU lane read that reaches its Worker counts against its visitor's allowance (a by-PNU Worker's media and complex documents are not counted: the journey's model has no number for them), kept by Cloudflare's Workers Rate Limiting binding (Workers Paid; the same counters as Cloudflare's rate limiting rules, approximate and per Cloudflare location). A front-door hit never reaches a Worker, so only what costs a Worker and R2 is counted.",
         "binding": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
         "period_seconds": 10,
         "namespace_ids": {
@@ -562,11 +562,11 @@
         "limits_reason": "Derived from the load test's model of one visitor (config/load-test.contract.json flows.journey), not typed here, so they follow the journey (coordinator 2026-12-12): a tile Worker allows the tiles of the heaviest look (every unit's viewport cells over every step that asks tiles; 315 when written) per period, so one visitor exploring a new area is never cut; a by-PNU Worker allows the requests of one parcel click (the parcel, the panel lanes and the building; 12 when written) for as many clicks as the shortest think time fits in a period (20 when written: 240). Korean mobile carriers put many subscribers behind one address (CGNAT), which is why the allowance is a fast visitor's and not an average one's.",
         "viewer_address_header": "CloudFront-Viewer-Address",
         "viewer_address_asn": 16509,
-        "viewer_address_reason": "Behind the Seoul front door (root ADR-0461) Cloudflare sees CloudFront's address, so the door forwards the visitor's (CloudFront-Viewer-Address, ip:port, by its origin request policy in infra/cdn) and the Worker keys on it when the request came from viewer_address_asn, Amazon's AS16509 (request.cf.asn, which Cloudflare sets and no client can). That trusts any sender inside AWS, not CloudFront alone (coordinator 2026-12-12): one there can name any visitor address, and so can rotate its own addresses anyway; the limit is a cost and abuse throttle, not access control, which this does not weaken. The stricter way, a shared secret CloudFront sends as an origin header and the Workers check, needs a value both applies know: no CI role may read a secret back (the ceiling's NoWorkloadData), so the edge apply would have to put it in Cloudflare's Secrets Store, which its token may not write today; it moves to that when the owner next changes the edge token for another reason (the cleanup ledger, root ADR-0649 2026-12-12 W139b addendum). Anything not from AS16509 is keyed on the address that connected (CF-Connecting-IP).",
+        "viewer_address_reason": "Behind the Seoul front door Cloudflare sees CloudFront's address, so the door forwards the visitor's (CloudFront-Viewer-Address, ip:port, by its origin request policy in infra/cdn) and the Worker keys on it when the request came from viewer_address_asn, Amazon's AS16509 (request.cf.asn, which Cloudflare sets and no client can). That trusts any sender inside AWS, not CloudFront alone (coordinator 2026-12-12): one there can name any visitor address, and so can rotate its own addresses anyway; the limit is a cost and abuse throttle, not access control, which this does not weaken. The stricter way, a shared secret CloudFront sends as an origin header and the Workers check, needs a value both applies know: no CI role may read a secret back (the ceiling's NoWorkloadData), so the edge apply would have to put it in Cloudflare's Secrets Store, which its token may not write today; it moves to that when the owner next changes the edge token for another reason (the cleanup ledger). Anything not from AS16509 is keyed on the address that connected (CF-Connecting-IP).",
         "ipv6_prefix_bits": 64,
         "ipv6_prefix_bits_reason": "One subscriber is given a /64 (RFC 6177), so an IPv6 visitor is counted by it, not by each of its addresses.",
         "load_token_header": "Foundation-Load-Token",
-        "load_token_reason": "Our own load tests (root ADR-0649) are many visitors from a few task addresses: each Worker's minted token (aws-platform checks.load.load_tokens, minted by the Workers deploy into the Worker and its slot) sent in this header skips the count. The front door forwards it (not in the cache key)."
+        "load_token_reason": "Our own load tests are many visitors from a few task addresses: each Worker's minted token (aws-platform checks.load.load_tokens, minted by the Workers deploy into the Worker and its slot) sent in this header skips the count. The front door forwards it (not in the cache key)."
       },
       "worker_observability": {
         "wrangler": {
@@ -627,9 +627,9 @@
           ],
           "patch_infix": ".patch-",
           "path_segment_prefix": "p",
-          "path_segment_reason": "Root ADR-0650: the runtime manifest names a patched unit's patch archive and its tile URL carries it, /<unit>-<release>/p<N>/{z}/{x}/{y}; the base alone is /<unit>-<release>/{z}/{x}/{y}. Both name bytes that never change (a release and a create-only cumulative patch, root ADR-0323 §4), so the Worker answers them with cache_control, a year immutable. A tile patch N does not hold is served from the base under the base URL's edge-cache key, so a new patch moves no edge copy of a tile it did not change.",
+          "path_segment_reason": "the runtime manifest names a patched unit's patch archive and its tile URL carries it, /<unit>-<release>/p<N>/{z}/{x}/{y}; the base alone is /<unit>-<release>/{z}/{x}/{y}. Both name bytes that never change (a release and a create-only cumulative patch), so the Worker answers them with cache_control, a year immutable. A tile patch N does not hold is served from the base under the base URL's edge-cache key, so a new patch moves no edge copy of a tile it did not change.",
           "max_patched_tile_ratio": 0.05,
-          "max_patched_tile_ratio_reason": "Root ADR-0111 §9's initial compaction point (5% of the base's tiles), under Mapbox Tiling Service's advice to retile in full above 15% changed. Above it the bake is a full one and makes a new base. The 202606 to 202609 editions moved 0.26% of PNUs in and out where no region was reorganized and 16.2% where one was (root ADR-0251): the first is a patch, the second a new base."
+          "max_patched_tile_ratio_reason": "Root ADR-0111 §9's initial compaction point (5% of the base's tiles), under Mapbox Tiling Service's advice to retile in full above 15% changed. Above it the bake is a full one and makes a new base. The 202606 to 202609 editions moved 0.26% of PNUs in and out where no region was reorganized and 16.2% where one was: the first is a patch, the second a new base."
         }
       },
       "map_edit_gateway": {
@@ -641,7 +641,7 @@
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
         "write_token_binding": "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN",
         "lane_write_token_binding": "FOUNDATION_PLATFORM_MAP_EDIT_LANE_WRITE_TOKEN",
-        "lane_write_token_reason": "A second writer token the gateway accepts beside write_token_binding (two keys, as a rotation holds them; each caller its own, coordinator 2026-12-09): the AWS tile lanes' (W135, root ADR-0618 addendum 6). The CI deploy mints it, sets it as this Worker's secret and puts it into the source slot map-edit-lane-write-token, never reading it back (config/aws-platform.contract.json collect.minted_source_secrets). It reads the edits and records folds; it never saves an edit. The first token stays with the host's foundation-api, which saves staff edits with it, until that service moves to AWS with its own minted token (W130). Unset, only the first token writes.",
+        "lane_write_token_reason": "A second writer token the gateway accepts beside write_token_binding (two keys, as a rotation holds them; each caller its own, coordinator 2026-12-09): the AWS tile lanes'. The CI deploy mints it, sets it as this Worker's secret and puts it into the source slot map-edit-lane-write-token, never reading it back (config/aws-platform.contract.json collect.minted_source_secrets). It reads the edits and records folds; it never saves an edit. The first token stays with the host's foundation-api, which saves staff edits with it, until that service moves to AWS with its own minted token (W130). Unset, only the first token writes.",
         "lane_read_token_binding": "FOUNDATION_PLATFORM_MAP_EDIT_LANE_READ_TOKEN",
         "lane_read_token_reason": "The map-edit ledger lane's token (W135; each caller its own, coordinator 2026-12-09): GET /edits/<unit> and nothing else, since the ledger lane only copies edits into silver.map_edit_ledger and never records a fold or saves an edit. Minted by the CI deploy into the source slot map-edit-lane-read-token as the tile lanes' token is; only the ledger lane's roles read that slot. Unset, the ledger lane cannot read the store.",
         "lane_observe_token_binding": "FOUNDATION_PLATFORM_MAP_EDIT_LANE_OBSERVE_TOKEN",
@@ -724,10 +724,10 @@
       },
       "by_pnu_lane_rule": {
         "decision": "ADR-0193",
-        "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). Everything else follows from it: its Gold table gold.<lane with - as _> (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via), its build (a line naming its own producer: gold-panel-rebuild.contract.json kind_tables; a section of the host panel: its AWS versions build from the section's one copy, land_section_stage.rs, root ADR-0193 addendum 2026-12-16), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
+        "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). Everything else follows from it: its Gold table gold.<lane with - as _> (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via), its build (a line naming its own producer: gold-panel-rebuild.contract.json kind_tables; a section of the host panel: its AWS versions build from the section's one copy, land_section_stage.rs), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
         "latency_p95_max_ms": 700,
-        "latency_p95_max_ms_reason": "every kind lane's pack-only gate (나) bound on its own cold and warm p95, with the host lane as its baseline (the same Worker and placement serve both): the slowest cold pack p95 a lane served at its cut-over (parcel generation 1, 1,379 ms from ai-server, root ADR-0162), so a slow host read cannot hide a slow kind inside the increase bound The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's (root ADR-0463): on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
-        "purpose": "A by_pnu_lanes entry that names a host and a kind writes only what differs per lane; everything else is its host's gateway block with the kind inserted as a path segment before the last by-pnu segment of request_path.prefix, request_path.capabilities, object_key.root, object_key.manifest_object and object_key.manifest_history_dir, and before the last packs segment of section_packs.root; one documents section; request_path.accepted_queries empty; its document schema is its subject in the schema registry (contracts/schema-registry, root ADR-0336), declared in the lane's definition (published_schemas): the line states no version, and a document that gains, loses or renames a field is a new revision there. The publisher (by_pnu_gateway_contract.rs resolve_lane_entry) and the Worker (lane.ts resolveLane) both apply it; these vectors hold both to it.",
+        "latency_p95_max_ms_reason": "every kind lane's pack-only gate (나) bound on its own cold and warm p95, with the host lane as its baseline (the same Worker and placement serve both): the slowest cold pack p95 a lane served at its cut-over (parcel generation 1, 1,379 ms from ai-server), so a slow host read cannot hide a slow kind inside the increase bound The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's: on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
+        "purpose": "A by_pnu_lanes entry that names a host and a kind writes only what differs per lane; everything else is its host's gateway block with the kind inserted as a path segment before the last by-pnu segment of request_path.prefix, request_path.capabilities, object_key.root, object_key.manifest_object and object_key.manifest_history_dir, and before the last packs segment of section_packs.root; one documents section; request_path.accepted_queries empty; its document schema is its subject in the schema registry (contracts/schema-registry), declared in the lane's definition (published_schemas): the line states no version, and a document that gains, loses or renames a field is a new revision there. The publisher (by_pnu_gateway_contract.rs resolve_lane_entry) and the Worker (lane.ts resolveLane) both apply it; these vectors hold both to it.",
         "test_vectors": [
           {
             "lane": "parcel-example",
@@ -772,15 +772,15 @@
         "uncapped": [
           {
             "what": "ollama.service",
-            "why": "A systemd service an operator installed by hand (2026-09-11), MemoryMax=infinity, listening on 0.0.0.0:11434; its cgroup peaked at 29.7 GiB. Replaced by intelligence-model-runtime-ollama.service (systemd_units, 24G, batch class, started only under a job that claims its memory, root ADR-0563): foundation-release.sh timers disables it when it holds no loaded model, and a later deploy retries when it does (root ADR-0478 §2). Until then a large model loaded beside a Spark load can exhaust the host."
+            "why": "A systemd service an operator installed by hand (2026-09-11), MemoryMax=infinity, listening on 0.0.0.0:11434; its cgroup peaked at 29.7 GiB. Replaced by intelligence-model-runtime-ollama.service (systemd_units, 24G, batch class, started only under a job that claims its memory): foundation-release.sh timers disables it when it holds no loaded model, and a later deploy retries when it does. Until then a large model loaded beside a Spark load can exhaust the host."
           },
           {
             "what": "ollama serve on *:11435 (perfectory's login session)",
-            "why": "A second Ollama an operator started by hand in a login session on 2026-09-19 to try qwen3.8 (ITP-ADR-0006), with its models on the HDD (/data/ollama-models, 99 GB, gpt-oss:120b among them). No unit, so no cap; idle on 2026-11-11 (22 MB). It is not part of any release; stopping it and removing its models is an operator's step (root ADR-0478 §2)."
+            "why": "A second Ollama an operator started by hand in a login session on 2026-09-19 to try qwen3.8, with its models on the HDD (/data/ollama-models, 99 GB, gpt-oss:120b among them). No unit, so no cap; idle on 2026-11-11 (22 MB). It is not part of any release; stopping it and removing its models is an operator's step."
           },
           {
             "what": "martin-static, martin-complex",
-            "why": "Started by hand with docker run (September 2026), in no compose file and no script, so this guard cannot see them: no memory cap, no log cap, restart no, host network listening on 0.0.0.0:3110 and 3111 with a healthcheck on port 3000 that has always failed. Measured 2026-10-29: 16.7MiB and 5.5MiB (peaks 57MiB and 56MiB over 13 days), no open connection; map tiles are served from R2 by the Worker (root ADR-0111 §10). Removing them was decided in root ADR-0112 §10 and ADR-0133 with the owner's go at the time it is done; root ADR-0343 §5 asks for it. Not capped in place: capping means recreating a container nothing uses. Measured again 2026-11-18 (W83c): still no connection, and every unit of the current runtime manifest and every active release addressed to tiles.perfectory.io; the deploy step retire-hand-started-martin (scripts/ops/retire-hand-started-martin.sh) removes them, and the PR after it reports both gone removes this entry."
+            "why": "Started by hand with docker run (September 2026), in no compose file and no script, so this guard cannot see them: no memory cap, no log cap, restart no, host network listening on 0.0.0.0:3110 and 3111 with a healthcheck on port 3000 that has always failed. Measured 2026-10-29: 16.7MiB and 5.5MiB (peaks 57MiB and 56MiB over 13 days), no open connection; map tiles are served from R2 by the Worker. Removing them was decided in root ADR-0112 §10 and ADR-0133 with the owner's go at the time it is done; root ADR-0343 §5 asks for it. Not capped in place: capping means recreating a container nothing uses. Measured again 2026-11-18 (W83c): still no connection, and every unit of the current runtime manifest and every active release addressed to tiles.perfectory.io; the deploy step retire-hand-started-martin (scripts/ops/retire-hand-started-martin.sh) removes them, and the PR after it reports both gone removes this entry."
           },
           {
             "what": "the identity signed-OIDC smoke's containers",
@@ -818,14 +818,14 @@
             "class": "batch",
             "memory_max": "24G",
             "measured_peak": "29655M",
-            "measured": "the hand-installed ollama.service this unit replaces, cgroup MemoryPeak 2026-09-11..11-11 (31,842,312,192 bytes, page cache of the model files included, with up to three models loaded at once); the 35B-A3B Q4 run of 2026-11-11 (16 ILIS notices, root ADR-0478) held 21.4 GB with 5.5 GB of the model on the GPU",
-            "headroom_why": "A decided bound, not 1.5 x the old peak: one model at a time (OLLAMA_MAX_LOADED_MODELS=1) and the largest is 23 GB, of which about 5.5 GB sits in VRAM; the model files are mapped, so under MemoryHigh the kernel drops their pages and reads them again instead of killing. 24G is the most one unit may hold beside every standing service and host_reserved, and the unit runs only under a job whose memory_claim names it, admitted against the host's available memory (root ADR-0563; it replaced holding the whole spark pool, root ADR-0478 §2)"
+            "measured": "the hand-installed ollama.service this unit replaces, cgroup MemoryPeak 2026-09-11..11-11 (31,842,312,192 bytes, page cache of the model files included, with up to three models loaded at once); the 35B-A3B Q4 run of 2026-11-11 (16 ILIS notices) held 21.4 GB with 5.5 GB of the model on the GPU",
+            "headroom_why": "A decided bound, not 1.5 x the old peak: one model at a time (OLLAMA_MAX_LOADED_MODELS=1) and the largest is 23 GB, of which about 5.5 GB sits in VRAM; the model files are mapped, so under MemoryHigh the kernel drops their pages and reads them again instead of killing. 24G is the most one unit may hold beside every standing service and host_reserved, and the unit runs only under a job whose memory_claim names it, admitted against the host's available memory (it replaced holding the whole spark pool)"
           }
         }
       },
       "compose_oom": {
         "decision": "ADR-0455",
-        "rule": "A compose service states oom_score_adj exactly when it is named here, with its class's value; every-container-has-a-memory-cap.sh compares the merged compose model with this list (root ADR-0455 §6). Docker has no memory.high; mem_limit is the hard cap every service already states. A service two host projects both run (the runtime project includes the lakehouse services) is named under each.",
+        "rule": "A compose service states oom_score_adj exactly when it is named here, with its class's value; every-container-has-a-memory-cap.sh compares the merged compose model with this list. Docker has no memory.high; mem_limit is the hard cap every service already states. A service two host projects both run (the runtime project includes the lakehouse services) is named under each.",
         "classes": {
           "critical": {
             "oom_score_adj": -900,
@@ -849,13 +849,13 @@
           "files": [
             "platforms/foundation-platform/docker-compose.yml"
           ],
-          "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
+          "why": "Ran on ai-server until the host's data plane was retired (thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
         },
         {
           "files": [
             "platforms/identity-platform/docker-compose.yml"
           ],
-          "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
+          "why": "Ran on ai-server until the host's data plane was retired (thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
         }
       ],
       "outside_scope": [
@@ -865,16 +865,16 @@
         },
         {
           "path_prefix": "consoles/",
-          "why": "A staff console's own compose file only builds its image, in CI, into the signed release (root ADR-0434); no console runs on the host since W130e (the AWS staff task runs it)."
+          "why": "A staff console's own compose file only builds its image, in CI, into the signed release; no console runs on the host since W130e (the AWS staff task runs it)."
         },
         {
           "path_prefix": "compose.verify-image.yml",
-          "why": "The verification image's compose file only builds it, in CI, into the signed release (root ADR-0601); nothing the release starts runs it. A host crate test is a one-off docker run under the shared test slot, not a service of a host project."
+          "why": "The verification image's compose file only builds it, in CI, into the signed release; nothing the release starts runs it. A host crate test is a one-off docker run under the shared test slot, not a service of a host project."
         }
       ]
     },
     "platforms/foundation-platform/contracts/schema-registry/registry.json": {
-      "$comment": "Root ADR-0336: the one registry of the schemas Foundation publishes to users and downstream. A subject is one kind of published document with one revision, the one its producer writes (2026-12-15 addendum: the best version is the first, no older revision stays beside it); a change replaces it with the next revision, held by scripts/schema_registry.py check --base to standard schema evolution: within its major FULL compatible with the revision it replaces (an optional field added leaves stored documents as they are; readers take a missing field as empty), still reading every string stored documents carry, and a rename or a removal is a new major. A document names its subject and major in `schema_version` (`<subject>.v<major>`), and from the first revision registered here on its revision in `schema_revision`; consumers check the subject and the major only. A revision marked `legacy` was served before the registry and keeps the string it was served under; `aliases` are the other strings of the major stored documents were served under before the registry, and no later major may take one. `consumers` is each reader's pact: the paths it reads, a `required` one being a path it cannot do without, which the revision must guarantee. Every kind lane (a by_pnu_lanes line with a host) has its subject here and states no version; the lanes written whole (the parcel and building documents and pages, the unit price) keep their earlier mechanism (their own document_schema_version, contracts/by-pnu-documents) until they are moved one at a time.",
+      "$comment": "the one registry of the schemas Foundation publishes to users and downstream. A subject is one kind of published document with one revision, the one its producer writes (2026-12-15 addendum: the best version is the first, no older revision stays beside it); a change replaces it with the next revision, held by scripts/schema_registry.py check --base to standard schema evolution: within its major FULL compatible with the revision it replaces (an optional field added leaves stored documents as they are; readers take a missing field as empty), still reading every string stored documents carry, and a rename or a removal is a new major. A document names its subject and major in `schema_version` (`<subject>.v<major>`), and from the first revision registered here on its revision in `schema_revision`; consumers check the subject and the major only. A revision marked `legacy` was served before the registry and keeps the string it was served under; `aliases` are the other strings of the major stored documents were served under before the registry, and no later major may take one. `consumers` is each reader's pact: the paths it reads, a `required` one being a path it cannot do without, which the revision must guarantee. Every kind lane (a by_pnu_lanes line with a host) has its subject here and states no version; the lanes written whole (the parcel and building documents and pages, the unit price) keep their earlier mechanism (their own document_schema_version, contracts/by-pnu-documents) until they are moved one at a time.",
       "schema_version": 1,
       "decision": "ADR-0336",
       "subjects": null
@@ -882,7 +882,7 @@
     "platforms/foundation-platform/config/naming.contract.json": {
       "schema_version": 1,
       "decision": "ADR-0626",
-      "$comment": "Root ADR-0626 §1: the one home of each kind of data name; every other spelling is generated from here or checked against it. Generated from platform.definition.json, never committed (root ADR-0418). Readers: collection-domain source_slug.rs (providers), lakehouse-domain naming.rs (table rules and renames; the guard G2 and the catalog reconciler's G3), scripts/catalog/declared_definitions.py (G1), scripts/guard/names-are-declared-once.py (G4).",
+      "$comment": "the one home of each kind of data name; every other spelling is generated from here or checked against it. Generated from platform.definition.json, never committed. Readers: collection-domain source_slug.rs (providers), lakehouse-domain naming.rs (table rules and renames; the guard G2 and the catalog reconciler's G3), scripts/catalog/declared_definitions.py (G1), scripts/guard/names-are-declared-once.py (G4).",
       "identifier": {
         "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
         "provider_id_max_length": 16,
@@ -945,7 +945,7 @@
           ],
           "display_name": "ILIS",
           "title_ko": "산업입지정보시스템",
-          "reason": "root ADR-0032 decision 3: registered before its collectors"
+          "reason": "registered before its collectors"
         },
         "codegokr": {
           "domains": [
@@ -953,7 +953,7 @@
           ],
           "display_name": "Administrative Standard Code",
           "title_ko": "행정표준코드관리시스템",
-          "reason": "root ADR-0143: the owner chose it as the legal-dong code change source"
+          "reason": "the owner chose it as the legal-dong code change source"
         },
         "courtauctiongokr": {
           "domains": [
@@ -969,7 +969,7 @@
           ],
           "display_name": "KICOX",
           "title_ko": "한국산업단지공단",
-          "reason": "root ADR-0603: its sale board carries the notices of the complexes it develops itself (owner 2026-11-22)"
+          "reason": "its sale board carries the notices of the complexes it develops itself (owner 2026-11-22)"
         }
       },
       "providers_reason": "Root ADR-0626 rule 1 and §3: a provider id is a fixed key, never derived from a host name at run time; the domains, display name and Korean title are its attributes. A provider is the access endpoint we call (its key, quota and politeness); the source system's name goes in the dataset. A key once written never changes.",
@@ -977,12 +977,12 @@
         "silver",
         "gold"
       ],
-      "namespaces_reason": "Root ADR-0626 rule 6: a namespace is the layer; reference and intelligence tables fold into silver at their component's switch.",
+      "namespaces_reason": "a namespace is the layer; reference and intelligence tables fold into silver at their component's switch.",
       "role_suffixes": [
         "changes",
         "current"
       ],
-      "role_suffixes_reason": "Root ADR-0626 rule 7: the only suffix of a table name is a generated companion `<table>__<role>`, which its parent's contract declares; __current holds a versioned table's current rows (root ADR-0656).",
+      "role_suffixes_reason": "the only suffix of a table name is a generated companion `<table>__<role>`, which its parent's contract declares; __current holds a versioned table's current rows.",
       "singular_words_ending_in_s": [
         "gas",
         "loss",
@@ -1005,7 +1005,7 @@
         "v[0-9]+",
         "[0-9]{6,8}"
       ],
-      "table_words_reason": "Root ADR-0626 rule 7: a table name is a singular head noun naming one row, in full English words, with no storage, version, date, environment or test word; history is `row_versions`, never the name. A last word ending in s is singular only when listed here.",
+      "table_words_reason": "a table name is a singular head noun naming one row, in full English words, with no storage, version, date, environment or test word; history is `row_versions`, never the name. A last word ending in s is singular only when listed here.",
       "buckets": {
         "foundation-platform-lakehouse-prod": {
           "purpose": "lakehouse",
@@ -1041,7 +1041,7 @@
           "status": "retiring"
         }
       },
-      "buckets_reason": "Root ADR-0626 rule 9: a data bucket is <owner>-<purpose>-<environment>, environment prod or dev, the one place a bucket name is spelled (the hyphens are DNS's: rule 3); the owner is the name's part before -<purpose>-<environment>. perfectory-sccache (CI's compiler cache, infra/lakehouse-bucket/ci-compiler-cache.tf) is a tooling bucket and outside these rules; other repositories' buckets are not listed.",
+      "buckets_reason": "a data bucket is <owner>-<purpose>-<environment>, environment prod or dev, the one place a bucket name is spelled (the hyphens are DNS's: rule 3); the owner is the name's part before -<purpose>-<environment>. perfectory-sccache (CI's compiler cache, infra/lakehouse-bucket/ci-compiler-cache.tf) is a tooling bucket and outside these rules; other repositories' buckets are not listed.",
       "areas": {
         "bronze": {
           "bucket": "foundation-platform-lakehouse-prod",
@@ -1062,7 +1062,7 @@
             "document": "media/document/sha256/{sha256}.pdf",
             "rendition": "media/rendition/ladder={ladder}/{sha256}/{width}.{format}"
           },
-          "reason": "one content-addressed store for every source (root ADR-0626 §6-1); served by the parcel edge except received/"
+          "reason": "one content-addressed store for every source; served by the parcel edge except received/"
         },
         "serving": {
           "bucket": "foundation-platform-lakehouse-prod",
@@ -1076,7 +1076,7 @@
           "prefix": "tables/",
           "class": "canonical",
           "status": "live",
-          "reason": "Lakekeeper's tables/<namespace>/<table>/ (root ADR-0624 §4-2)"
+          "reason": "Lakekeeper's tables/<namespace>/<table>/"
         },
         "work": {
           "bucket": "foundation-platform-lakehouse-prod",
@@ -1085,7 +1085,7 @@
           "class": "derived",
           "status": "live",
           "expiry_days": 7,
-          "reason": "scratch of one export: a Silver lane's parts of one Bronze object, under the run that wrote them (root ADR-0626 §6-1), expired by a lifecycle rule; replaces silver-handoff/"
+          "reason": "scratch of one export: a Silver lane's parts of one Bronze object, under the run that wrote them, expired by a lifecycle rule; replaces silver-handoff/"
         },
         "control": {
           "bucket": "foundation-platform-lakehouse-prod",
@@ -1205,8 +1205,8 @@
           "vworldkr__sandan_permitted_industry": "vworldkr__industrial_complex_permitted_industry",
           "vworldkr__sandan_profile": "vworldkr__industrial_complex_profile"
         },
-        "reason": "Root ADR-0626 §5: a temporary work list. A table keeps an old name only while it is listed here; its component's Lakekeeper switch PR (ADR-0624 A1) creates the new name, moves every reader, and deletes its entries. `not_recreated` tables are replaced by their versioned twin under the entity name. The block is deleted at A9.",
-        "sources_reason": "Root ADR-0626 §4: the dataset ids the Bronze epoch (§8 N2) renamed. Their Bronze objects, ledger rows and source_catalog rows carry the new id since the epoch (rekey-bronze-epoch moves them together and records the moves in its evidence manifest), but Silver and Gold rows written before it keep the old id and old key strings as data until their component's Lakekeeper switch rebuilds them from Bronze (root ADR-0624 10-6). A reader that must match such rows asks for a source's former ids here (collection-domain source_slug::former_source_slugs); each switch PR deletes the entries of its component, and the block is deleted at A9. An old id is never declared in the endpoint catalog again (G1)."
+        "reason": "a temporary work list. A table keeps an old name only while it is listed here; its component's Lakekeeper switch PR creates the new name, moves every reader, and deletes its entries. `not_recreated` tables are replaced by their versioned twin under the entity name. The block is deleted at A9.",
+        "sources_reason": "the dataset ids the Bronze epoch (§8 N2) renamed. Their Bronze objects, ledger rows and source_catalog rows carry the new id since the epoch (rekey-bronze-epoch moves them together and records the moves in its evidence manifest), but Silver and Gold rows written before it keep the old id and old key strings as data until their component's Lakekeeper switch rebuilds them from Bronze (root ADR-0624 10-6). A reader that must match such rows asks for a source's former ids here (collection-domain source_slug::former_source_slugs); each switch PR deletes the entries of its component, and the block is deleted at A9. An old id is never declared in the endpoint catalog again (G1)."
       }
     }
   },

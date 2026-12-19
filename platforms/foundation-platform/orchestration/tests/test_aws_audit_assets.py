@@ -1,8 +1,8 @@
-"""The audit chain's AWS assets (root ADR-0642; orchestration/foundation_dagster/audit.py): what a CloudTrail record and a
+"""The audit chain's AWS assets (orchestration/foundation_dagster/audit.py): what a CloudTrail record and a
 GitHub event become, that the platform's own work is left out, and that a digest the witness could not sign stays
 pending.
 
-What failing this prevents (root ADR-0001): a chain that records every ENI an AWS service attached (noise that hides a
+What failing this prevents: a chain that records every ENI an AWS service attached (noise that hides a
 person's change), a person's change left out because their role has no path, the request parameters of a call (which
 can carry a value nobody should keep) written into a record that cannot forget, and a digest marked witnessed whose
 signature failed. Synthetic identities only (99999).

@@ -1,4 +1,4 @@
-"""A catalog table whose writer moved to AWS is written in one place at a time (root ADR-0635; coordinator
+"""A catalog table whose writer moved to AWS is written in one place at a time (coordinator
 2026-12-03; its 2026-12-04 addendum, W130).
 
 The run that writes such a table moves to AWS and the table's rows go there once (the publisher's

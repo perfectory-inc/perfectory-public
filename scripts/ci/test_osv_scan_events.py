@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Only the runs that decide no deploy judge main's whole tree for advisories (root ADR-0628).
+"""Only the runs that decide no deploy judge main's whole tree for advisories.
 
 2026-12-01: seven advisories were published against lockfiles main already had (RUSTSEC-2026-0620 in
 consoles/dawneer, six npm GHSAs). Main's push runs judged the whole tree, so they turned red without a
@@ -69,7 +69,7 @@ def main() -> int:
     if failures:
         for failure in failures:
             print(f"FAIL osv-scan-events: {failure}")
-        print("An event that is not a report must judge only what its change brings (root ADR-0628).")
+        print("An event that is not a report must judge only what its change brings.")
         return 1
     print(f"OK osv-scan-events: {', '.join(sorted(reports))} judge the whole tree; every other event its change")
     return 0

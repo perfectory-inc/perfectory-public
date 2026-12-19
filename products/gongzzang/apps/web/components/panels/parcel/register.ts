@@ -28,7 +28,7 @@ defineKind({
     buildings: defineView<"parcel", BuildingsResponse>({
       component: ParcelBuildingsCard,
       fetcher: (id, signal) => fetchBuildings(id, signal),
-      // The units' prices are one document per building (root ADR-0204), named by the building ids
+      // The units' prices are one document per building, named by the building ids
       // this fetch returns, so the card asks them all at once when it arrives.
       staleTime: 5 * 60_000,
       links: [],

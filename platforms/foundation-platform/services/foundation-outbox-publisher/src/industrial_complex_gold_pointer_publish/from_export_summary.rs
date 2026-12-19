@@ -11,7 +11,7 @@
 //!
 //! Re-runs are safe. A complex whose pointer already names the version being published is counted
 //! and skipped, because the artifact id is a pure function of the Gold snapshot and the complex
-//! (root ADR-0036 decision 5) — already being at that version *is* the publication having happened.
+//! — already being at that version *is* the publication having happened.
 //! A pointer sitting at some other version is advanced with that version as the expected one, so a
 //! concurrent publish is detected rather than overwritten.
 
@@ -173,8 +173,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         store.storage_driver()
     );
     // A run pointed at a different bucket than the export wrote to would verify objects that are
-    // not the published ones. The export records the bucket it reached for exactly this comparison
-    // (root ADR-0039 decision 5).
+    // not the published ones. The export records the bucket it reached for exactly this
+    // comparison.
     ensure!(
         store.bucket() == summary.output_bucket.as_deref(),
         "the export wrote to bucket {:?} but this run reads bucket {:?}",
@@ -368,7 +368,7 @@ impl Config {
 
 /// Chooses the address template a pointer will carry.
 ///
-/// Root ADR-0037: writing an object is recording a fact and pointing consumers at it is a
+/// Writing an object is recording a fact and pointing consumers at it is a
 /// publication, so the address may be stated at export time or at publish time — but a publication
 /// without one is refused rather than guessed. `None` here is what makes the run stop.
 ///

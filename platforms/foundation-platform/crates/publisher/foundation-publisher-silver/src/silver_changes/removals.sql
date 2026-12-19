@@ -1,4 +1,4 @@
--- The rows of a newest-per-key table with removal markers to append (root ADR-0275, ADR-0311): every
+-- The rows of a newest-per-key table with removal markers to append: every
 -- staged key that is new or whose content differs from its current rows, and, when the object holds
 -- the whole list, one removal marker per key with a current row the pass no longer holds. It was
 -- `silver_release_compare.release_changes`: a key is compared by the multiset of its rows (the staged

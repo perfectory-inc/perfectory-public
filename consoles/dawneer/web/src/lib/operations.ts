@@ -1,4 +1,4 @@
-// What the 수집·적재 기록 tab derives from the pipeline graph's live overlay (root ADR-0165). The facts
+// What the 수집·적재 기록 tab derives from the pipeline graph's live overlay. The facts
 // are the platform's; this file only orders them and says the codes in Korean. A lane's runs are
 // Dagster's own screen.
 import type { PipelineGraph } from "../api/client";

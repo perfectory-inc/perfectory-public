@@ -23,7 +23,7 @@ export type ListingFilterSpec = {
   slider?: SliderSpec;
 };
 
-/** The listing filters, in the contract's order: the ones the platform's list takes in a CQL2 filter (root ADR-0658). */
+/** The listing filters, in the contract's order: the ones the platform's list takes in a CQL2 filter. */
 export const LISTING_FILTERS = catalog.filters as readonly ListingFilterSpec[];
 
 /** One control of the filter bar, read from the contract (SSOT item 4). */

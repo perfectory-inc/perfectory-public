@@ -1,4 +1,4 @@
-//! The 용도지역지구 areas (`VWorld` NA/24 `AL_D<layer>_00_<YYYYMMDD>` shapefiles, root ADR-0362): one
+//! The 용도지역지구 areas (`VWorld` NA/24 `AL_D<layer>_00_<YYYYMMDD>` shapefiles): one
 //! row per designated area of a served layer, its geometry in EPSG:4326 WKB. Per-parcel designations
 //! stay with `silver.land_use_plan`; this table is the regulation areas themselves, for the map.
 
@@ -20,7 +20,7 @@ const SILVER_LAND_USE_ZONE_AREA_COLUMNS: &[LakehouseColumn] = &[
     // `D032`: the layer the member name says (AL_D032_00_20260609.shp).
     column("layer_code", "string", true),
     // DBF `A1`: the 33-character area number the provider writes (issuing office, 시군구, notice,
-    // zone code and serial); unique within a layer in every release measured (root ADR-0362).
+    // zone code and serial); unique within a layer in every release measured.
     column("zone_feature_id", "string", true),
     column("layer_name", "string", false),
     column("sigungu_code", "string", false),
@@ -41,11 +41,11 @@ const SILVER_LAND_USE_ZONE_AREA_COLUMNS: &[LakehouseColumn] = &[
     column("source_record_id", "string", true),
     column("source_snapshot_id", "string", true),
     column("ingested_at_utc", "timestamp", true),
-    // `removed` on a removal marker (root ADR-0275, ADR-0311); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     column("row_state", "string", false),
 ];
 
-/// Regulation areas of the served 용도지역지구 layers (root ADR-0362).
+/// Regulation areas of the served 용도지역지구 layers.
 pub const SILVER_LAND_USE_ZONE_AREA: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.land_use_zone_area"),
     layer: LakehouseLayer::Silver,
@@ -53,12 +53,12 @@ pub const SILVER_LAND_USE_ZONE_AREA: LakehouseTableContract = LakehouseTableCont
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     // A monthly release appends only the areas whose content or geometry changed and a removal
-    // marker per vanished area (root ADR-0275, ADR-0311, ADR-0318), compared one layer at a time.
+    // marker per vanished area, compared one layer at a time.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         // The area number is not unique within a layer: an area split at a 시군구 boundary is two
         // polygons sharing `A1` (308 pairs in D036 of 20261009, measured 2026-11-05).
         key: &["layer_code", "zone_feature_id", "sigungu_code"],
-        // Then the commit instant: a vintage loaded again outranks its earlier load (ADR-0328).
+        // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: true,
@@ -81,9 +81,9 @@ pub const SILVER_LAND_USE_ZONE_AREA: LakehouseTableContract = LakehouseTableCont
 
 const GOLD_LAND_USE_ZONE_AREA_BY_TILE_COLUMNS: &[LakehouseColumn] = &[
     // The z10 tile a zone's box touches, widened by the patch buffer plus one pixel:
-    // `x * 1024 + y` (root ADR-0375 §2). One row per tile and zone.
+    // `x * 1024 + y`. One row per tile and zone.
     column("tile_key", "long", true),
-    // `<layer_code>:<zone_feature_id>`, the tile feature id (root ADR-0373).
+    // `<layer_code>:<zone_feature_id>`, the tile feature id.
     column("zone_id", "string", true),
     column("layer_code", "string", true),
     column("layer_name", "string", false),
@@ -107,7 +107,7 @@ const GOLD_LAND_USE_ZONE_AREA_BY_TILE_COLUMNS: &[LakehouseColumn] = &[
     column("row_state", "string", false),
 ];
 
-/// The regulation zones filed under each z10 tile they touch (root ADR-0375 §2).
+/// The regulation zones filed under each z10 tile they touch.
 ///
 /// The zoning tile handoff reads only the tiles a change touches. Append-only, maintained from
 /// the Silver rows appended since the snapshot it last maintained.

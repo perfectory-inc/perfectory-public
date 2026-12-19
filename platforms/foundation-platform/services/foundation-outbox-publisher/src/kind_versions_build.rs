@@ -1,12 +1,10 @@
-//! The publisher's one build of a parcel kind's Gold as a table of appended row versions (root
-//! ADR-0564 §3, §6): one `build-*-versions` command per `kinds::KIND_BUILDS` entry. `DuckDB` inside
-//! the publisher computes the kind
-//! (`foundation_publisher_silver::kind_versions_stage`, one stage per kind) and the publisher appends
-//! the keys that changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a kind line
-//! and a job. What a lane needs beyond its SQL is declared, never a driver of its own (root ADR-0615
-//! §7): inputs pinned to another Gold's build (the rebuild contract's `pins_from`), an input whose
-//! newest batch every commit records (`batch_input`), and checks of the whole build held before anything is appended
-//! (`national_checks`).
+//! The publisher's one build of a parcel kind's Gold as a table of appended row versions: one `build-*-versions`
+//! command per `kinds::KIND_BUILDS` entry. `DuckDB` inside the publisher computes the kind
+//! (`foundation_publisher_silver::kind_versions_stage`, one stage per kind) and the publisher appends the keys that
+//! changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a kind line and a job. What a lane
+//! needs beyond its SQL is declared, never a driver of its own: inputs pinned to another Gold's build (the rebuild
+//! contract's `pins_from`), an input whose newest batch every commit records (`batch_input`), and checks of the
+//! whole build held before anything is appended (`national_checks`).
 //!
 //! While a lane serves the Spark table its versions table replaces, the versions table is its shadow:
 //! its inputs are pinned to that table's build-tag commit (`planned_inputs`), so the takeover verdict
@@ -92,12 +90,12 @@ use replaced::{replaced_as_of, replaced_edition};
 
 pub(crate) const SUMMARY_ENV: &str =
     foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
-/// The 시도 a run is asked for, comma-separated (root ADR-0615 §2: the partition keys the
+/// The 시도 a run is asked for, comma-separated (the partition keys the
 /// orchestrator hands a run). A run of a table that commits a 시도 at a time names its one Dagster
 /// partition; only a rehearsal of one, which builds every row, and a table committed whole name none.
 pub(crate) const PARTITIONS_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_PARTITIONS";
 
-/// What a lane's reader reads, which says whether a run of the lane is a shadow (root ADR-0564 §6).
+/// What a lane's reader reads, which says whether a run of the lane is a shadow.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Serves {
     /// A by-PNU lane: the lane contract names the Gold it bakes.
@@ -107,9 +105,9 @@ pub(crate) enum Serves {
     Table(&'static str),
 }
 
-/// One lane's build: the versions table, what its reader reads (whether this run is a shadow, root
-/// ADR-0564 §6), the table whose columns it carries and whose build a shadow follows, and how the
-/// table is cut into the parts that carry state with the stage that computes it.
+/// One lane's build: the versions table, what its reader reads (whether this run is a shadow), the
+/// table whose columns it carries and whose build a shadow follows, and how the table is cut into
+/// the parts that carry state with the stage that computes it.
 pub(crate) struct KindBuild {
     pub table: &'static str,
     pub lane: Serves,
@@ -124,10 +122,10 @@ pub(crate) enum Partitioning {
     /// By 시도: a table keyed by PNU, built a 시군구 at a time.
     Sido {
         stage: &'static (dyn KindVersionsStage + Sync),
-        /// Whether each 시도 is its own commit (root ADR-0615 §2-4): the head then records every
+        /// Whether each 시도 is its own commit: the head then records every
         /// 시도's state, a run that died keeps the 시도 it had committed and the next run builds
         /// the rest. A lane is switched on its own; `false` is the one commit of the whole table.
-        // one-off: until every kind lane commits a 시도 at a time (ADR-0615 §6): the whole-table
+        // one-off: until every kind lane commits a 시도 at a time: the whole-table
         // branches of `run` go with it.
         per_sido_commits: bool,
     },
@@ -136,9 +134,9 @@ pub(crate) enum Partitioning {
     Whole {
         stage: &'static (dyn WholeTableStage + Sync),
         /// The content column that states a row's 시도, by which the takeover verdict picks the 시도
-        /// it compares row by row (root ADR-0564 §6-3): the key names none. `None` for a table
+        /// it compares row by row: the key names none. `None` for a table
         /// whose rows name no 시도 and that replaces no table a takeover compares (the served complex
-        /// boundaries: the table it replaces stayed in Basin, root ADR-0618 addendum 6).
+        /// boundaries: the table it replaces stayed in Basin).
         sido_column: Option<&'static str>,
     },
 }
@@ -252,10 +250,10 @@ async fn run_by_sido(
     ensure!(
         ranged.iter().all(|read| whole.contains(&read.input)),
         "{table} reads an input by its ranges that is not whole-table: a partial run has no spool \
-         of it to compare (root ADR-0615 §7)"
+         of it to compare"
     );
     // Once the lane is no shadow, the inputs its rebuild contract entry names in `pins_from` are
-    // read at the snapshots the host Gold's build read (root ADR-0190: a unit's price lies under the
+    // read at the snapshots the host Gold's build read (a unit's price lies under the
     // PNU the building Gold places the unit at); a shadow reads its replaced build's pins.
     if shadow.is_none() {
         pins.extend(host_pins(&catalog, kind.replaced).await?);
@@ -265,8 +263,7 @@ async fn run_by_sido(
         Err(why) => return held(&summary_path, kind.job, table.as_str(), &why),
     };
     // What the driver holds only for a table committed whole: a check that judges every 시도
-    // together, the batch a commit records, and an explanation judged over every 시도's diff (root
-    // ADR-0615 §7).
+    // together, the batch a commit records, and an explanation judged over every 시도's diff.
     let national = stage.national_checks();
     let declared = declared(kind)?;
     let batch_input = stage.batch_input();
@@ -275,7 +272,7 @@ async fn run_by_sido(
         !per_sido_commits
             || (national.is_empty() && batch_input.is_none() && explanation.is_none()),
         "{table} commits a 시도 at a time: a check of the whole build, a batch read or an explanation \
-         of a change holds only for a table committed whole (root ADR-0615 §7)"
+         of a change holds only for a table committed whole"
     );
     let base_batch = batch_input.and_then(|batch| {
         let base = base.as_ref()?;
@@ -321,9 +318,9 @@ async fn run_by_sido(
     let moved = base
         .as_ref()
         .map_or_else(BTreeSet::new, |base| versions::moved(base, &pins));
-    // A table that commits a 시도 at a time (root ADR-0615): the head says what each 시도 was built
+    // A table that commits a 시도 at a time: the head says what each 시도 was built
     // from, a 시도 already at the version this run would build is not built again, and a run is one
-    // Dagster partition (root ADR-0663 R4: a run of every 시도 would give them one data version).
+    // Dagster partition (a run of every 시도 would give them one data version).
     let requested = requested_partitions(settings::one(PARTITIONS_ENV)?.as_deref())?;
     ensure!(
         per_sido_commits == requested.is_some() || (rehearsal.is_some() && requested.is_none()),
@@ -392,11 +389,11 @@ async fn run_by_sido(
             || moved.iter().any(|input| whole.contains(&input.as_str()))
             || !base.pins.keys().all(|input| pins.contains_key(input))
             // Time moves a time-dependent kind's documents with no input moving: its every run is
-            // whole, from one read of its inputs (root ADR-0326: finding the change would read them
+            // whole, from one read of its inputs (finding the change would read them
             // twice), and appends only the keys whose digest changed.
             || as_of.is_some()
         });
-    // A moved code version or served edition explains a change of any size (root ADR-0346).
+    // A moved code version or served edition explains a change of any size.
     let moved_code_or_edition = base.as_ref().and_then(|base| {
         if code_change::moved(Some(&base.code_version), &code) {
             Some(format!("the code version moved to {code}"))
@@ -430,7 +427,7 @@ async fn run_by_sido(
         ),
         None => None,
     };
-    // The renderer and schema every changed document is held to (root ADR-0615 §7), loaded here for
+    // The renderer and schema every changed document is held to, loaded here for
     // the same reason. The lane's renderer is found by the table its lane bakes: the replaced
     // table while this one shadows it, this one once the lane took it over.
     let document_rules = match DocumentRules::load(kind.replaced).await? {
@@ -509,7 +506,7 @@ async fn run_by_sido(
     let connection = duck.connection();
     versions::keep_renumbered_codes(connection)?;
     let mut sidos = read.sidos.clone();
-    // What finding the changed keys took: once, nationally (root ADR-0615 §7).
+    // What finding the changed keys took: once, nationally.
     let mut targets_millis = 0_u64;
     if !every_pnu {
         let base = base.as_ref().context("a partial run has a base")?;
@@ -800,7 +797,7 @@ async fn run_by_sido(
             files.extend(sido_files);
             continue;
         }
-        // The 시도's own commit. Its bounds are the table's (root ADR-0564 §3-4), held to the 시도:
+        // The 시도's own commit. Its bounds are the table's, held to the 시도:
         // the rows it had are the head's record, or what a whole diff read.
         let rows_before = recorded
             .as_ref()
@@ -846,9 +843,8 @@ async fn run_by_sido(
                 continue;
             }
         }
-        let rows_after = rows_after.context(
-            "a 시도 built from its changed PNUs has its rows recorded at the head (root ADR-0615 §2-4)",
-        )?;
+        let rows_after = rows_after
+            .context("a 시도 built from its changed PNUs has its rows recorded at the head")?;
         // The 시도's own fingerprint goes on from the one the head records; a 시도 that held no row
         // starts at nothing. One appended before the table kept it stays unknown.
         let digest_before = match &recorded {
@@ -1060,8 +1056,7 @@ async fn run_by_sido(
     }
     let (fingerprint, current_records) = versions::after_digests(&commit, &diff, digests)?;
     // The kind's own explanation is judged at any size, so commits under the bound are recorded
-    // too: several in a row while the bake is behind must not sum past its bound unexplained
-    // (root ADR-0596).
+    // too: several in a row while the bake is behind must not sum past its bound unexplained.
     let recorded_explanation = whole_table_bounds(
         table.as_str(),
         base.as_ref(),
@@ -1157,16 +1152,15 @@ impl Phases {
 }
 
 /// A 시도 a refusal holds: its rows stay as the head records them, at the version it stood at, and
-/// the run goes on with the next 시도 (coordinator 2026-12-10, "always partial"; root ADR-0615
-/// 2026-12-10 addendum). The refusal is the table's failed check of its gate or of the 시도's result
-/// checks, and the run's summary names the 시도 and why; the next run that builds a new version
-/// judges it again.
+/// the run goes on with the next 시도 (coordinator 2026-12-10, "always partial"). The refusal is the
+/// table's failed check of its gate or of the 시도's result checks, and the run's summary names the
+/// 시도 and why; the next run that builds a new version judges it again.
 fn hold(table: &str, sido: &str, why: String) -> Value {
     println!("held 시도 {sido} of {table}: {why}");
     json!({"sido": sido, "why": why})
 }
 
-/// The pins the rebuild contract's `pins_from` of `replaced` names (root ADR-0190, ADR-0564 §6):
+/// The pins the rebuild contract's `pins_from` of `replaced` names:
 /// the snapshots the followed Gold's build read of those inputs; none when it names none.
 async fn host_pins(
     catalog: &IcebergRestCatalog,
@@ -1183,9 +1177,9 @@ async fn host_pins(
     let host_versions = lakehouse_domain::versions_of(host)
         .with_context(|| format!("{host} has no versions table to pin {replaced}'s inputs to"))?;
     // The followed build: once the followed Gold's versions table serves its readers itself (the
-    // building profile on AWS, root ADR-0646 PR 4a), that table's base commit, whose pins its build
+    // building profile on AWS), that table's base commit, whose pins its build
     // read (the build tag names it); while it shadows the host Gold, the host Gold's build-tag
-    // commit, as the shadow reads it (root ADR-0564 §6).
+    // commit, as the shadow reads it.
     let (source, build, recorded) = if serves_itself(host_versions) {
         // A followed table with no build yet is an input not ready: the run waits for its first
         // build, as for an input with no snapshot.

@@ -1,6 +1,6 @@
-//! 법원경매 매각물건명세서 PDF, once per version (root ADR-0575 §1-§3).
+//! 법원경매 매각물건명세서 PDF, once per version.
 //!
-//! Which versions is computed each run (root ADR-0352): the 물건상세 this run read whose
+//! Which versions is computed each run: the 물건상세 this run read whose
 //! specification the site's own screen would open, less the versions
 //! (`silver.court_auction_sale_specification_fetch_attempt`) already stored or gone, soonest opening first,
 //! at most the contract's per-run limit. A version is the specification's document id: the court
@@ -200,7 +200,7 @@ pub(crate) fn spec_of(specs: &SaleSpecifications, result: &JsonValue) -> Option<
 
 /// The versions this run asks: those of `offered` open on `today` that `reads` does not record as
 /// stored or gone, each version once, soonest opening first, then by key; at most `limit`. The same
-/// inputs always give the same list (root ADR-0352 §1).
+/// inputs always give the same list.
 pub(crate) fn frontier<'a>(
     offered: impl IntoIterator<Item = WantedSpec>,
     reads: impl IntoIterator<Item = &'a serde_json::Map<String, JsonValue>>,
@@ -671,7 +671,7 @@ mod tests {
             specs.reads_from,
             "silver.court_auction_sale_specification_fetch_attempt"
         );
-        // Public, as the court lets anyone download them (owner 2026-11-28, root ADR-0626 §6-3).
+        // Public, as the court lets anyone download them.
         let prefix = specs.prefix().expect("prefix");
         assert_eq!(prefix.as_str(), "media");
         assert_eq!(specs.viewer.base_url, "https://ecfs.scourt.go.kr");

@@ -26,7 +26,7 @@ describe("proxy public map access", () => {
   });
 
   it("sends an API proxy request without sid to login, with no public map rate check", async () => {
-    // The registry declares no public map route (listings are the platform's, root ADR-0658),
+    // The registry declares no public map route (listings are the platform's),
     // so every /api/proxy path needs a session.
     const req = new NextRequest("http://localhost:3000/api/proxy/listings/lst_1");
 

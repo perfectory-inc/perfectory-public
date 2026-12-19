@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.unit_price_by_pnu",
-  "description": "One building's priced units on one PNU (root ADR-0190, ADR-0204): each unit's official price history (공동주택·개별 호 공시가격), newest first, as gold.unit_price.units_json holds it. The building is its catalog id, the nil UUID for units no building holds.",
+  "description": "One building's priced units on one PNU: each unit's official price history (공동주택·개별 호 공시가격), newest first, as gold.unit_price.units_json holds it. The building is its catalog id, the nil UUID for units no building holds.",
   "type": "object",
   "properties": {
     "schema_version": {

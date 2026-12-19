@@ -6,8 +6,8 @@
 //! then 5, different ones each day ended on "error decoding response body". Each was a `failed`
 //! file, and one `failed` file fails the day's whole sweep, though the next run fetched them.
 //!
-//! A broken body is a lost connection: it slows the next ask down through the shared adaptive rate
-//! (root ADR-0629), never a fixed pause.
+//! A broken body is a lost connection: it slows the next ask down through the shared adaptive
+//! rate, never a fixed pause.
 
 use std::future::Future;
 

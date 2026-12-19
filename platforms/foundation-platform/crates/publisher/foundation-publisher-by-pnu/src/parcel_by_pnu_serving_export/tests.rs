@@ -166,7 +166,7 @@ async fn a_re_run_reuses_and_a_changed_document_is_refused_in_place() -> anyhow:
     std::fs::remove_dir_all(&root)?;
     assert_eq!(first, "created");
     assert_eq!(second, "reused");
-    // A changed document goes into a new patch generation (root ADR-0141); nothing overwrites.
+    // A changed document goes into a new patch generation; nothing overwrites.
     assert!(refused.is_err(), "changed bytes replaced a served object");
     assert_eq!(stored, artifact.body);
     Ok(())

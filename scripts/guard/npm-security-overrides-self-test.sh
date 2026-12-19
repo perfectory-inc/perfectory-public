@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Threat model: honest-mistake detection.
 # Prevents: the npm override renderer and checker losing a refusal unnoticed: every check is
-# shown to reject a planted violation in a throwaway git repository (root ADR-0158).
+# shown to reject a planted violation in a throwaway git repository.
 # Does not prevent: a maintainer deliberately changing the tests and the tool together.
 set -euo pipefail
 # The test's fixture repositories must not inherit a hook's binding to this checkout.

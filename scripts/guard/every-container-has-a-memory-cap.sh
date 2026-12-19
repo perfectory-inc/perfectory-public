@@ -4,8 +4,7 @@
 # What real incident does failing this prevent? On 2026-10-01 Trino had no container cap and its
 # image sized the heap from the whole host: it held 27.7GB of ai-server's 62GB while idle, on the
 # machine that also runs the Spark loads and the data catalog. Sixteen more containers had no cap,
-# so one leak in any of them could take the database and every timer down with it (root ADR-0118
-# §6).
+# so one leak in any of them could take the database and every timer down with it.
 #
 # The caps live in compose, with required parameters bound to their numeric source contracts.
 # tools/host-memory-budget.contract.json says
@@ -18,7 +17,7 @@
 # so only the largest counts.
 #
 # Some one-shot containers are started by code itself, not by compose: the lakehouse
-# tile bake's GDAL and tippecanoe (root ADR-0133 §3). Their caps live in the contract the code
+# tile bake's GDAL and tippecanoe. Their caps live in the contract the code
 # reads; `one_shot_contracts` names that contract and where its containers are, and this guard
 # counts each as a one-shot job. A container there without a `memory_limit` is a failure.
 #
@@ -31,7 +30,7 @@
 # unit with no MemoryMax, reached 33 GB of anonymous memory; the kernel's OOM killer ended it and the
 # PostgreSQL backup beside it lost its connection. `systemd_units` declares every unit file's class
 # and cap from its measured peak; scripts/ci/unit_memory.py renders MemoryHigh, MemoryMax and
-# OOMScoreAdjust from it, and this guard holds every unit to that rendering (root ADR-0455).
+# OOMScoreAdjust from it, and this guard holds every unit to that rendering.
 #
 # Two more limits share this inventory. Every service names the file's log cap (`logging: *log-cap`,
 # anchored once per file): on 2026-10-02 one uncapped json-file log reached 32GB and filled the
@@ -65,8 +64,8 @@ sys.path.insert(0, str(GUARD_ROOT / "scripts" / "ci"))
 import compose_model  # noqa: E402  (the guard's own repository, also for a fixture root)
 import unit_memory  # noqa: E402
 
-# What each service states (cap, log cap, restart, batch names) is the Rego in compose_host
-# (root ADR-0422), judged on the project as the pinned Compose merges it; this script adds the caps up.
+# What each service states (cap, log cap, restart, batch names) is the Rego in compose_host, judged on
+# the project as the pinned Compose merges it; this script adds the caps up.
 POLICY = GUARD_ROOT / "tools" / "conftest" / "compose"
 CONTRACT = "tools/host-memory-budget.contract.json"
 COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:[.-][a-z0-9_.-]+)?\.ya?ml")
@@ -255,7 +254,7 @@ for cap, label in contract_one_shots(contract):
         largest_job = (cap, label)
 
 project_caps: dict[str, dict[str, int]] = {}
-# Which host services the OOM killer takes last or first (root ADR-0455 §6); a service not named
+# Which host services the OOM killer takes last or first; a service not named
 # states no oom_score_adj.
 oom_section = contract.get("compose_oom") or {}
 oom_classes = oom_section.get("classes", {})
@@ -305,7 +304,7 @@ for project, on_host in groups:
         elif service.get("oom_score_adj") != oom_want:
             errors.append(
                 f"project {label}: service {service_name} states oom_score_adj {service.get('oom_score_adj')}, "
-                f"but {CONTRACT} compose_oom says {oom_want} (root ADR-0455 §6)"
+                f"but {CONTRACT} compose_oom says {oom_want}"
             )
         cap = caps.get(service_name)
         if cap is None:
@@ -344,8 +343,8 @@ def repository_file(relative: str, what: str) -> pathlib.Path:
 
 
 def unit_memory_max(units: pathlib.Path, service: str) -> int:
-    """MemoryMax of a job's service: its instance's own memory drop-in when it has one (root ADR-0574 §8:
-    an instance whose job holds less than its template), else the unit file it is installed from (a
+    """MemoryMax of a job's service: its instance's own memory drop-in when it has one
+    (an instance whose job holds less than its template), else the unit file it is installed from (a
     template for name@x)."""
     match = re.fullmatch(r"([a-z0-9-]+)(@[a-z0-9-]+)?\.service", service)
     if not match:
@@ -377,7 +376,7 @@ def contract_containers_cap(entry: dict) -> int:
 
 
 # Every systemd unit's MemoryHigh, MemoryMax and OOMScoreAdjust are its systemd_units entry's, and no
-# one cap alone can take what the standing services and host_reserved leave (root ADR-0455).
+# one cap alone can take what the standing services and host_reserved leave.
 if "systemd_units" in contract or (ROOT / unit_memory.DEFAULT_UNITS).is_dir():
     errors.extend(unit_memory.problems(ROOT, contract, physical - standing_total - reserved))
 

@@ -16,9 +16,9 @@ pub struct ListingParcelDenormalize {
     pub land_use_type: LandUseType,
     /// Zoning from the Foundation parcel document when available.
     pub zoning: Option<Zoning>,
-    /// Foundation contract the values were read under (root ADR-0223).
+    /// Foundation contract the values were read under.
     pub source_contract: String,
-    /// Foundation Gold snapshot the values were baked from: their as-of (root ADR-0223).
+    /// Foundation Gold snapshot the values were baked from: their as-of.
     pub source_snapshot_id: String,
 }
 
@@ -40,8 +40,8 @@ pub struct ListingPhotoSummary {
     pub photo_id: String,
     /// R2 object key.
     pub r2_key: String,
-    /// sha256 of the stored bytes: the photo's content-addressed key and its display ladder
-    /// (root ADR-0427). `None` for an id-key photo the backfill has not mapped yet.
+    /// sha256 of the stored bytes: the photo's content-addressed key and its display
+    /// ladder. `None` for an id-key photo the backfill has not mapped yet.
     pub content_sha256: Option<String>,
     /// Optional caption.
     pub caption: Option<String>,

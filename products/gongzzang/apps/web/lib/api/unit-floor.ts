@@ -1,7 +1,7 @@
 // apps/web/lib/api/unit-floor.ts
 //
 // A unit's floor as the screen shows it, composed from the values the data gives: the source's
-// floor kind and the number within it (root ADR-0193 §9). The data side does not format floors for
+// floor kind and the number within it. The data side does not format floors for
 // a screen, and the web does not read floors back out of formatted text — no regex over labels.
 // A bundle document (v2/v3) still carries only the server's `floor_label`; it is drawn as given,
 // in the order the document lists the units, until the bundle retires.

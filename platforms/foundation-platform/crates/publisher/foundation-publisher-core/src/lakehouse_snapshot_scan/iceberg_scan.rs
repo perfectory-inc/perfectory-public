@@ -54,7 +54,7 @@ pub struct ScannedDataFile {
     pub column_statistics: BTreeMap<String, ColumnStatistics>,
     /// Every field id the manifest recorded a column size for, ascending: the columns the file was
     /// written with (a nested column by its leaf ids). The production shape ledger reads this where
-    /// it read Trino's `$files.column_sizes` (root ADR-0259, ADR-0565).
+    /// it read Trino's `$files.column_sizes`.
     pub column_size_field_ids: Vec<i64>,
     /// The file's partition values, by partition field name, as text (`None` for a null): what
     /// Trino's `$partitions` grouped by. A table that is not partitioned records none.
@@ -80,7 +80,7 @@ impl ScannedDataFile {
     /// The proof needs every part: a recorded null count of zero (a null row lies outside the
     /// bounds, and a scan must still meet it to refuse it), a lower and an upper bound, and the
     /// prefix's whole range — `prefix` up to, not including, its successor — outside them. Any
-    /// part missing means the file is read (root ADR-0164).
+    /// part missing means the file is read.
     ///
     /// The prefix must be ASCII. Iceberg orders strings by UTF-16 code unit and the bounds are
     /// UTF-8 bytes; the two orders agree whenever one side of a comparison is ASCII, which is what
@@ -181,7 +181,7 @@ fn prefix_successor(prefix: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The manifests a snapshot's manifest list points at: those of data files, and those of delete
-/// files (a merge-on-read commit's, root ADR-0344).
+/// files (a merge-on-read commit's).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ManifestLocations {
     /// Manifests listing data files.
@@ -222,7 +222,7 @@ pub struct ScannedDeleteFile {
 ///
 /// Equality deletes and deletion vectors are refused, never skipped: a scan that passed over them
 /// would serve rows the table no longer holds. The Gold tables are format v2 and their only writer
-/// of deletes is Spark's merge-on-read `MERGE`, which writes position deletes (root ADR-0344).
+/// of deletes is Spark's merge-on-read `MERGE`, which writes position deletes.
 pub fn delete_files(manifest_avro: &[u8]) -> anyhow::Result<Vec<ScannedDeleteFile>> {
     let (_, entries) = avro_container(manifest_avro).context("failed to read Iceberg manifest")?;
     let mut delete_files = Vec::new();
@@ -240,13 +240,13 @@ pub fn delete_files(manifest_avro: &[u8]) -> anyhow::Result<Vec<ScannedDeleteFil
         ensure!(
             content == CONTENT_POSITION_DELETES,
             "Iceberg delete file {file_path} has content {content}; this scan applies position \
-             deletes only (equality deletes are refused, root ADR-0344)"
+             deletes only (equality deletes are refused)"
         );
         let file_format = string_field(file, "file_format")?;
         ensure!(
             file_format.eq_ignore_ascii_case(PARQUET_FILE_FORMAT),
             "Iceberg delete file {file_path} is {file_format}; this scan reads Parquet position \
-             deletes only (deletion vectors are refused, root ADR-0344)"
+             deletes only (deletion vectors are refused)"
         );
         let record_count = optional_integer_field(file, "record_count")?
             .context("Iceberg delete file is missing its record_count")?;
@@ -521,7 +521,7 @@ pub(super) fn rows_not_handed_over(file_rows: u64, decoded: u64) -> anyhow::Resu
 
 /// Narrows a Parquet reader to `column` values under `prefix`: the row groups whose statistics
 /// prove they hold none are left out, and the rest are filtered on `column` alone before any other
-/// column decodes. The file positions in `deleted` (its position deletes, root ADR-0344) are never
+/// column decodes. The file positions in `deleted` (its position deletes) are never
 /// decoded. Returns the narrowed builder and the rows of the row groups left out. Shared by the
 /// in-memory reader and the ranged one ([`super::ranged_parquet`]), so both keep the same rows
 /// whatever bytes they were handed.
@@ -1036,9 +1036,9 @@ mod tests {
         Ok(())
     }
 
-    /// The production shape ledger reads which columns each live file was written with from here
-    /// (root ADR-0259, ADR-0565): every field id `column_sizes` names, a nested column by its leaf
-    /// ids, once each; a file that records none has none; a deleted entry is not a live file.
+    /// The production shape ledger reads which columns each live file was written with from here:
+    /// every field id `column_sizes` names, a nested column by its leaf ids, once each; a file
+    /// that records none has none; a deleted entry is not a live file.
     #[test]
     fn data_files_name_every_field_id_a_column_size_is_recorded_for() -> anyhow::Result<()> {
         let schema = Schema::parse_str(
@@ -1124,7 +1124,7 @@ mod tests {
         Ok(())
     }
 
-    /// The parcel edition readiness reads rows per edition from here (root ADR-0565, where it asked
+    /// The parcel edition readiness reads rows per edition from here (where it asked
     /// Trino's `$partitions`): each live file's partition values by field name, a null as `None`.
     #[test]
     fn data_files_carry_their_partition_values() -> anyhow::Result<()> {

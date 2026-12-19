@@ -1,5 +1,5 @@
-//! The lineage lane's run markers (`silver.parcel_lineage_run`, root ADR-0645 2026-12-09 addendum):
-//! the first append into the empty table the first-load case table names (root ADR-0389), on a real
+//! The lineage lane's run markers (`silver.parcel_lineage_run`):
+//! the first append into the empty table the first-load case table names, on a real
 //! Iceberg table of its contract made by `empty_table` on the library's `MemoryCatalogBuilder` over
 //! local files.
 

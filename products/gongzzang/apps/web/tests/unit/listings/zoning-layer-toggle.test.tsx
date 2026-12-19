@@ -49,7 +49,7 @@ describe("zoning layer toggle", () => {
     fireEvent.click(greenbelt);
     expect(greenbelt.getAttribute("aria-pressed")).toBe("true");
     expect(codes(mb, "zoning-fill")).toEqual(["D032"]);
-    // Root ADR-0489: the low-zoom band draws the same zones and follows the same toggle.
+    // The low-zoom band draws the same zones and follows the same toggle.
     expect(codes(mb, "zoning@z10-outline")).toEqual(["D032"]);
 
     fireEvent.click(greenbelt);

@@ -1,6 +1,6 @@
 //! Contract tests for `VWorld` cadastral 2D Data API Bronze page planning.
 //!
-//! These assert the redesigned cadastral object key (Task 3 / T1.1, ADR 0016): the object key
+//! These assert the redesigned cadastral object key (Task 3 / T1.1): the object key
 //! drops `operation=GetFeature` (per-lane constant kept only in lineage), `filter_kind=attr`
 //! (a zero-information `const`), and `size=` (a request knob), and replaces the opaque
 //! `filter_sha256=<64hex>` with a HUMAN-READABLE scope key parsed from `attr_filter`

@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-/// Which fields a court auction object's PNU is assembled from (root ADR-0290 §8). The values come
+/// Which fields a court auction object's PNU is assembled from. The values come
 /// from the contract; what a PNU is, `pnu.contract.json` (`foundation_shared_kernel::pnu`).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct PnuAssembly {

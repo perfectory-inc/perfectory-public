@@ -2,7 +2,7 @@
 //! where the file carries an offset index, only the pages) of the row groups the scan decodes.
 //!
 //! A by-PNU shard used to download every data file it opened in full, though the row-group
-//! statistics and the PNU filter then threw most of it away undecoded (root ADR-0319). The
+//! statistics and the PNU filter then threw most of it away undecoded. The
 //! Parquet layout puts everything a reader needs to plan in the footer, so this is what every
 //! object-store Parquet reader does — Trino's `ParquetReader`, Spark's `ParquetFileReader`,
 //! DuckDB's `httpfs` and arrow-rs `ParquetObjectReader`: read the footer, plan, read the planned

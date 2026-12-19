@@ -1,4 +1,4 @@
-//! Points a by-PNU gateway at what was baked (root ADR-0096, ADR-0100, ADR-0141).
+//! Points a by-PNU gateway at what was baked.
 //!
 //! `publish-{parcel,building}-by-pnu-serving-manifest` moves the lane's one mutable object, the
 //! manifest. Four inputs, exactly one per run:
@@ -11,7 +11,7 @@
 //!   `reflected_gold_iceberg_snapshot_id`;
 //! - **rollback** — a manifest the history holds, accepted only when it is the live manifest
 //!   minus its newest patches, or its packs a step back to a previous pack generation still kept;
-//!   `ROLLBACK_TO_PREVIOUS_PACK_STATE=true` finds the previous pack state (root ADR-0274 §5). With
+//!   `ROLLBACK_TO_PREVIOUS_PACK_STATE=true` finds the previous pack state. With
 //!   `ROLLBACK_DRY_RUN=true` the rollback is checked and its manifest printed, nothing written.
 //!
 //! Every publish first stores the manifest it replaces, create-only, under the lane's manifest
@@ -68,7 +68,7 @@ pub fn document_schema_version(lane: ByPnuLane) -> &'static str {
     }
 }
 
-/// The schema registry revision the lane's export bakes now (root ADR-0336): its registered
+/// The schema registry revision the lane's export bakes now: its registered
 /// subject's current revision, `None` for a lane the registry does not list. Two revisions of one
 /// major share one `schema_version` string, so the name alone cannot say the documents moved.
 pub fn document_schema_revision(lane: ByPnuLane) -> Option<u32> {
@@ -79,7 +79,7 @@ pub fn document_schema_revision(lane: ByPnuLane) -> Option<u32> {
 }
 
 /// The document schemas a served state of the lane may hold and this release still serves and
-/// patches over (root ADR-0320): the one the export bakes, then the earlier versions it only adds
+/// patches over: the one the export bakes, then the earlier versions it only adds
 /// optional fields to (expand/contract). A document of an earlier one stays served as it is until
 /// the next whole generation re-renders every document under the newest.
 pub fn readable_document_schema_versions(lane: ByPnuLane) -> Vec<&'static str> {
@@ -318,7 +318,7 @@ pub async fn publish(
         require_gateway_reads(lane, gateway_base_url, manifest.schema_version).await?;
     }
     // Pin the snapshot the next change set is computed against before anyone relies on it, and
-    // release the older pins only once this manifest is live (root ADR-0146 §2).
+    // release the older pins only once this manifest is live.
     let snapshot_pins = SnapshotPins::for_output(&config.output).await?;
     let table = gold_table(lane);
     let pinned = pins::pin(
@@ -353,7 +353,7 @@ pub async fn publish(
     Ok(manifest)
 }
 
-/// The section packs are the pack lane's to move (root ADR-0147): an object publish carries the
+/// The section packs are the pack lane's to move: an object publish carries the
 /// block exactly as it is, and only a rollback may step it back or drop it.
 ///
 /// # Errors
@@ -440,7 +440,7 @@ pub async fn release_behind_live(store: &ByPnuServingStore, snapshot_pins: &Snap
     let released = pins::release_older(snapshot_pins, lane, gold_table(lane), &live_tag).await;
     tracing::info!(tag = %live_tag, released = ?released, "the live manifest's Gold snapshot is pinned");
     let bakes = pins::release_bake_pins(snapshot_pins, lane, gold_table(lane)).await;
-    tracing::info!(released = ?bakes, "the lane's bake pins are released (root ADR-0338)");
+    tracing::info!(released = ?bakes, "the lane's bake pins are released");
 }
 
 /// The oldest pin the live manifest names: the object lane's and the pack lane's reflected
@@ -560,7 +560,7 @@ fn new_base(
         published_at_utc: now(),
         verified_rebase: None,
         reflected_gold_snapshot_tag: None,
-        // An object bake never drops the packs the lane serves from (root ADR-0147).
+        // An object bake never drops the packs the lane serves from.
         section_packs: existing.and_then(|stored| stored.manifest.section_packs.clone()),
     })
 }
@@ -663,7 +663,7 @@ pub async fn full_from_summary(
 }
 
 /// The sharded national bake leaves no single export summary that names the whole generation.
-/// The bucket is the record (root ADR-0062): the listing supplies what exists, the bake states
+/// The bucket is the record: the listing supplies what exists, the bake states
 /// what must exist, and an evenly spaced sample proves the objects are this generation's
 /// documents of the stated Gold snapshot.
 pub async fn full_from_listing(
@@ -772,7 +772,7 @@ pub fn check_document(
 }
 
 /// The change set the delta job summarised (`by_pnu_panel_delta.py`), or the verified re-base
-/// (`verify-parcel-by-pnu-serving-rebase`, root ADR-0146 §1) found.
+/// (`verify-parcel-by-pnu-serving-rebase`) found.
 #[derive(Debug, Deserialize)]
 struct ChangeSetSummary {
     job_name: String,
@@ -1180,12 +1180,12 @@ pub async fn rollback(
         target.base_generation,
         served.base_generation
     );
-    // A pack-only lane's Worker reads no objects (root ADR-0274): a state from before its packs
+    // A pack-only lane's Worker reads no objects: a state from before its packs
     // would be an outage, and its objects hold older documents. Its lever is the previous pack state.
     ensure!(
         target.section_packs.is_some() || served.section_packs.is_none() || !lane.policy()?.pack_only,
         "{history_key} serves no section packs, and the {} lane is pack_only: it rolls back to its \
-         previous pack state, never to its per-PNU objects (root ADR-0274)",
+         previous pack state, never to its per-PNU objects",
         lane.noun()
     );
     // A rollback undoes the newest object patches or the newest pack state, one at a time; the
@@ -1245,7 +1245,7 @@ pub async fn rollback(
 struct GatewayCapabilities {
     unit: String,
     manifest_schema_versions: Vec<u32>,
-    /// The majors of each registered subject the gateway reads (root ADR-0336); a gateway built
+    /// The majors of each registered subject the gateway reads; a gateway built
     /// before the registry names none.
     #[serde(default)]
     document_schemas: std::collections::BTreeMap<String, Vec<u32>>,
@@ -1263,7 +1263,7 @@ pub async fn require_gateway_reads(
         |why| {
             format!(
                 "{why}; a v{schema_version} manifest would turn every request into a 503 — deploy \
-                 the gateway first (root ADR-0141)"
+                 the gateway first"
             )
         },
         |capabilities| {
@@ -1283,7 +1283,7 @@ pub async fn require_gateway_reads(
     .map(drop)
 }
 
-/// Can-i-deploy for a registered subject's documents (root ADR-0336, Pact's can-i-deploy over the
+/// Can-i-deploy for a registered subject's documents (Pact's can-i-deploy over the
 /// deployed consumer): before a publish records a major that none of `recorded` (what the served
 /// state records) is of, the lane's public gateway must say it reads that major. A major the lane
 /// already serves was asked about when it first went out. A lane whose subject the registry does
@@ -1309,7 +1309,7 @@ pub async fn require_gateway_reads_documents<'a>(
         |why| {
             format!(
                 "{why}; a {} major {major} document is one it cannot read — deploy the gateway \
-                 first (can-i-deploy, root ADR-0336)",
+                 first (can-i-deploy)",
                 subject.subject
             )
         },

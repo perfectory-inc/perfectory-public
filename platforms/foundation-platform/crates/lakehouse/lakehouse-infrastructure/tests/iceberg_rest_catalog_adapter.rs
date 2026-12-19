@@ -358,7 +358,7 @@ async fn ensure_table_returns_existing_snapshot_without_cloudflare_business_api(
     Ok(())
 }
 
-// ---- Tags that pin a served snapshot (root ADR-0146) ------------------------------------------
+// ---- Tags that pin a served snapshot ------------------------------------------
 //
 // Snapshot ids sit in the repository's synthetic namespace (`scripts/guard/public-fixture-safety.py`).
 
@@ -387,7 +387,7 @@ const STAGED: i64 = 999_990_000_000_000_004;
 
 #[tokio::test]
 async fn ingested_batch_objects_are_the_identities_main_records() -> Result<(), Box<dyn Error>> {
-    // Root ADR-0183: a load staged on its branch is not in the table readers see until published.
+    // A load staged on its branch is not in the table readers see until published.
     let server = MockServer::start().await;
     mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
     Mock::given(method("GET"))
@@ -428,7 +428,7 @@ async fn ingested_batch_objects_are_the_identities_main_records() -> Result<(), 
 #[tokio::test]
 async fn an_expired_ingest_record_is_read_from_the_durable_property() -> Result<(), Box<dyn Error>>
 {
-    // Root ADR-0332: the snapshot that appended fixture-load-a is expired; the maintenance job had
+    // The snapshot that appended fixture-load-a is expired; the maintenance job had
     // copied its record into a table property first, so the object still reads as loaded.
     let server = MockServer::start().await;
     mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
@@ -469,7 +469,7 @@ async fn the_ingest_commit_log_names_each_load_s_snapshot_and_every_held_instant
 ) -> Result<(), Box<dyn Error>> {
     // `unit_official_price.batch_commit_order`'s reads: main's records (a staged branch's not), the
     // durable copy of an expired one, and every held snapshot with its parent and instant. A copy its
-    // own commit wrote is named by its batch token (root ADR-0631): a live one is the summary's, an
+    // own commit wrote is named by its batch token: a live one is the summary's, an
     // expired one has no place in the order.
     let server = MockServer::start().await;
     mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
@@ -602,8 +602,8 @@ async fn a_branch_is_published_as_main_in_one_commit_only_as_a_fast_forward(
     Ok(())
 }
 
-/// ADR-0328: an edition's record outlives its snapshot summary. Without it, `refuse_older_edition`
-/// stops refusing an older vintage 30 days after the newer one landed (root ADR-0237 expiry).
+/// An edition's record outlives its snapshot summary. Without it, `refuse_older_edition`
+/// stops refusing an older vintage 30 days after the newer one landed.
 #[tokio::test]
 async fn publishing_a_branch_records_its_new_editions_as_table_properties_in_the_same_commit(
 ) -> Result<(), Box<dyn Error>> {
@@ -760,7 +760,7 @@ async fn a_compaction_that_keeps_its_delete_files_does_not_lose_rows() -> Result
     Ok(())
 }
 
-/// Root ADR-0564 §5: a table of appended row versions holds every version of a key, and its rows
+/// A table of appended row versions holds every version of a key, and its rows
 /// are the current ones its producer records (`foundation.current-records`), past a compaction.
 #[tokio::test]
 async fn a_versions_table_s_record_count_is_its_current_rows() -> Result<(), Box<dyn Error>> {
@@ -815,7 +815,7 @@ async fn a_snapshot_record_count_is_its_summary_total_records() -> Result<(), Bo
                 "snapshots": [
                     {"snapshot-id": TAGGED, "summary": {"operation": "overwrite", "total-records": "5945767"}},
                     {"snapshot-id": OTHER, "summary": {"operation": "overwrite"}},
-                    // A merge-on-read MERGE (root ADR-0344): 69,211 replaced rows still counted in
+                    // A merge-on-read MERGE: 69,211 replaced rows still counted in
                     // total-records, deleted by position (the parcel panel, 2026-11-08).
                     {"snapshot-id": MERGED, "summary": {"operation": "overwrite", "total-records": "39930722",
                                                         "total-position-deletes": "69211",
@@ -868,7 +868,7 @@ async fn a_snapshot_record_count_is_its_summary_total_records() -> Result<(), Bo
     Ok(())
 }
 
-/// Root ADR-0310: a bake pinned to the snapshot it started from reads that snapshot after `main`
+/// A bake pinned to the snapshot it started from reads that snapshot after `main`
 /// moved on (generation 5 of the parcel lane was thrown away after 15 h on 2026-10-24 because the
 /// bake read only the current snapshot); an expired pin is named as such.
 #[tokio::test]
@@ -1106,7 +1106,7 @@ async fn a_conflicting_tag_commit_is_an_error() -> Result<(), Box<dyn Error>> {
 }
 
 /// A token that may only read the catalog cannot pin: the refusal names the missing permission
-/// instead of a bare status (root ADR-0146 §2).
+/// instead of a bare status.
 #[tokio::test]
 async fn a_read_only_token_is_refused_naming_catalog_write() -> Result<(), Box<dyn Error>> {
     for status in [401, 403] {

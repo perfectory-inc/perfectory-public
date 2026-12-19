@@ -1,12 +1,12 @@
-//! The other public bulk files of the data.go.kr file data, one Silver table per file (root ADR-0401
-//! §3–4). `datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json` names each file's header,
-//! row key and place link; the load is `foundation-publisher-silver`'s `data_go_kr_file_data_stage`.
+//! The other public bulk files of the data.go.kr file data, one Silver table per file.
+//! `datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json` names each file's header, row
+//! key and place link; the load is `foundation-publisher-silver`'s `data_go_kr_file_data_stage`.
 //!
 //! Every table has one shape. A row keeps every raw column under its header name in
 //! `provider_fields_json` (the header is the contract's, so Iceberg names stay identifiers) and its
 //! key in `row_key`: the provider key's values when the file has one, else the SHA-256 of the row.
 //! An edition appends only its new and changed keys and one removal marker per key it no longer
-//! holds (root ADR-0318). A parcel file adds the PNU its place resolved to and how; a 법정동 or
+//! holds. A parcel file adds the PNU its place resolved to and how; a 법정동 or
 //! 행정동 file adds the code it links by.
 
 use crate::lakehouse::{
@@ -34,7 +34,7 @@ const LOAD: [LakehouseColumn; 5] = [
     column("source_line_number", "int", true),
     column("source_snapshot_id", "string", true),
     column("ingested_at_utc", "timestamp", true),
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     column("row_state", "string", false),
 ];
 
@@ -131,15 +131,15 @@ pub const SILVER_ADM_DONG_CODE_LINKAGE: LakehouseTableContract = table(
     false,
 );
 
-/// 한국교육시설안전원 전국초중등학교위치 (표준데이터 내려받기, root ADR-0453), one row per 학교ID, with the PNU its
+/// 한국교육시설안전원 전국초중등학교위치 (표준데이터 내려받기), one row per 학교ID, with the PNU its
 /// 지번 then 도로명 address resolved to.
 pub const SILVER_SCHOOL_LOCATION: LakehouseTableContract =
     table("silver.school_location", PARCEL_COLUMNS, false);
-/// 전국대학및전문대학정보 (표준데이터 내려받기, root ADR-0453), one row per (학교명, 본분교구분명), with the PNU its
+/// 전국대학및전문대학정보 (표준데이터 내려받기), one row per (학교명, 본분교구분명), with the PNU its
 /// address resolved to.
 pub const SILVER_UNIVERSITY: LakehouseTableContract =
     table("silver.university", PARCEL_COLUMNS, false);
-/// 전국도시철도역사정보 (표준데이터 내려받기, root ADR-0453), keyed by the row's SHA-256 (no provider key), with the
+/// 전국도시철도역사정보 (표준데이터 내려받기), keyed by the row's SHA-256 (no provider key), with the
 /// PNU its road address resolved to.
 pub const SILVER_SUBWAY_STATION: LakehouseTableContract =
     table("silver.subway_station", PARCEL_COLUMNS, true);

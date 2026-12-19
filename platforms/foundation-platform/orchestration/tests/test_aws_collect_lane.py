@@ -1,11 +1,11 @@
 """A collector on AWS runs as its lane says, from its state, and asks nothing when it is not ready
-(root ADR-0616 A3 and §7-§8, ADR-0623; aws/collect_lane.py).
+(aws/collect_lane.py).
 
 With the vendor, Secrets Manager, R2 and the publisher replaced:
 - which lanes run here: every overlap lane, a handoff lane only while its job is off on the host (a provider
   quota is never spent by two copies);
 - a lane's beat is the one its source contract declares, and every lane's pointer resolves;
-- a run's tags carry the lane's role and size class and no time number (ADR-0623 §3);
+- a run's tags carry the lane's role and size class and no time number;
 - a run starts from the newest aws/ state, else the newest host/ state, and with neither asks nothing;
 - the state goes back as a new object after every run that started its command, a failed one too, and never
   over an earlier key;
@@ -280,7 +280,7 @@ class Run(unittest.TestCase):
         self.assertEqual(len(store.puts), 1)
 
     def test_the_run_reads_its_command_s_peak_memory_whichever_launcher_ran_it(self):
-        # No launcher measures memory: collect reads it once the launch returns (root ADR-0574, W143).
+        # No launcher measures memory: collect reads it once the launch returns.
         with mock.patch.object(collect_lane, "peak_rss_kib", lambda: 2048):
             result, _ = self.collect(Store())
         self.assertEqual(result["report"].peak_rss_kib, 2048)
@@ -390,7 +390,7 @@ class ATableStateLane(unittest.TestCase):
         ilis = sorted([detail, "silver.industrial_complex_notice_attachment"])
         # Root ADR-0635 (S) adds its 59 tables; these four stay as decided.
         self.assertLessEqual(set(sale + ilis), set(declared["tables"]))
-        # Each versioned table is granted with its current table (root ADR-0656).
+        # Each versioned table is granted with its current table.
         def kept(*tables):
             return sorted({*tables, *(f"{table}__current" for table in tables)})
 
@@ -614,12 +614,12 @@ class WhatBronzeLacks(unittest.TestCase):
         bounds = {job_id: collect_lane.unfetched_within_hours(lane) for job_id, lane in LANES.items()
                   if collect_lane.unfetched_within_hours(lane)}
         self.assertEqual(bounds, {"vworld_dataset_sweep": 72})
-        self.assertIn("ADR-0514", LANES["vworld_dataset_sweep"]["files"]["unfetched_within_hours_reason"])
+        self.assertTrue(LANES["vworld_dataset_sweep"]["files"]["unfetched_within_hours_reason"])
 
 
 class TheLaneAsDeclared(unittest.TestCase):
     def test_a_lane_is_told_the_disk_its_job_declares(self):
-        # Root ADR-0622 2026-12-10 addendum: on the task's own disk the stage spills into what is free past it.
+        # On the task's own disk the stage spills into what is free past it.
         jobs = {"aws_jobs": [{"id": "a", "disk_max": "8G"}, {"id": "b"}, {"id": "c", "disk_max": "512M"}]}
         self.assertEqual(collect_lane.disk_environment("a", jobs), {collect_lane.DISK_MAX_ENV: str(8 << 30)})
         self.assertEqual(collect_lane.disk_environment("c", jobs), {collect_lane.DISK_MAX_ENV: str(512 << 20)})
@@ -635,7 +635,7 @@ class TheLaneAsDeclared(unittest.TestCase):
                       f"{collect_lane.DISK_MAX_ENV.removeprefix('FOUNDATION_PLATFORM_')};", stage)
 
     def test_a_lanes_task_disk_holds_what_its_job_declares(self):
-        # Root ADR-0622 2026-12-10 addendum: on the task's own disk DuckDB spills into what is free past the files its
+        # On the task's own disk DuckDB spills into what is free past the files its
         # job declares (disk_max) and bounds the spill itself (max_temp_directory_size). That the disk holds those files
         # is decided here, from the lane's size and its job, not measured again when the stage opens: a second measure
         # raced the first (run 6db916b9, 2026-12-10). Fargate's own disk is 20 GiB unless the size says more.
@@ -664,7 +664,7 @@ class TheLaneAsDeclared(unittest.TestCase):
             collect_lane.contract({"aws_jobs": []})
 
     def test_a_paused_lane_runs_nowhere_and_says_why(self):
-        """Root ADR-0626 §8 N2: the Bronze epoch pauses onbid's handoff lane while its host job stays off."""
+        """the Bronze epoch pauses onbid's handoff lane while its host job stays off."""
         for job_id, lane in LANES.items():
             self.assertIs(type(lane.get("paused", False)), bool, job_id)
             self.assertEqual(bool(lane.get("paused")), bool(lane.get("paused_reason")), job_id)
@@ -680,7 +680,7 @@ class TheLaneAsDeclared(unittest.TestCase):
             self.assertEqual(timezone, "UTC", job_id)
 
     def test_the_legal_dong_collector_is_held_fresh_to_the_crosswalk_s_age(self):
-        # Coordinator 2026-12-02 (root ADR-0635): the HUB exports' crosswalk no longer reads the collector's private
+        # Coordinator 2026-12-02: the HUB exports' crosswalk no longer reads the collector's private
         # state; the collector's own asset fails when no run confirmed the code table within projection.max_age_days.
         source = json.loads((collect_lane.PLATFORM_ROOT / "datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json").read_text(
             encoding="utf-8"))
@@ -727,7 +727,7 @@ class TheLaneAsDeclared(unittest.TestCase):
     def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
         # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,
         # the rt_address_key macro among them, and no shared text, so another lane's change re-derives nothing here.
-        # Root ADR-0653: its entry's texts and the CODE_VERSION of the shared placement that holds the macro.
+        # Its entry's texts and the CODE_VERSION of the shared placement that holds the macro.
         found = collect_lane.code_versions.parts(collect_lane.PLATFORM_ROOT, LANES["rt_molit_real_transaction_silver"])
         placement = "crates/publisher/foundation-publisher-silver/src/real_transaction_placement_stage.rs"
         self.assertIn("CREATE OR REPLACE MACRO rt_address_key",
@@ -746,17 +746,17 @@ class TheLaneAsDeclared(unittest.TestCase):
                              str(size["ephemeral_storage_gib"]) if "ephemeral_storage_gib" in size else None)
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
             self.assertTrue(role.endswith(f":role{CONTRACT['ecs']['run_role_path']}{collect_lane.lane_role_name(CONTRACT, lane)}"))
-            # A lane's kind is its job's group, a label of its runs (dagster.yaml has no tag limit, root ADR-0612): a
+            # A lane's kind is its job's group, a label of its runs (dagster.yaml has no tag limit): a
             # load started by its inputs is a Silver or, since B5 of the Basin move, a Gold build or its bake.
             expected = {"silver", "gold"} if collect_lane.started_by_inputs(lane) else {"collect"}
             self.assertIn(tags[collect_lane.KIND_TAG], expected, job_id)
             self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
-            # Root ADR-0623 2026-12-09 addendum: no lane carries retry tags. Its failed step is retried in the run by
+            # No lane carries retry tags. Its failed step is retried in the run by
             # the lanes' one RetryPolicy (collect.step_retry), and Dagster's run retries take only a dead worker.
             self.assertFalse([tag for tag in tags if "retr" in tag], job_id)
 
     def test_a_size_with_its_own_disk_asks_the_launcher_for_it(self):
-        # Root ADR-0635 P5: the parcel boundary load stages one sido (about 2.4 GB) and four ZIPs at a time.
+        # The parcel boundary load stages one sido (about 2.4 GB) and four ZIPs at a time.
         platform = json.loads(json.dumps(CONTRACT))
         lane = dict(next(iter(LANES.values())), size="xlarge")
         tags = collect_lane.run_tags(platform, next(iter(LANES)), lane)
@@ -787,7 +787,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertIsNone(collect_lane.load_cycle())
 
     def test_every_lane_refreshes_its_keys_through_the_sdk_whatever_its_run_time(self):
-        # One platform time limit for every lane (root ADR-0623 §1): the publisher asks the vendor again before the
+        # One platform time limit for every lane: the publisher asks the vendor again before the
         # keys expire, so no lane's run time can outlive them (the SDK side: r2/credential_tests.rs).
         work = pathlib.Path(tempfile.gettempdir()) / "w"
         keys = {name: "k" for name in CONTRACT["collect"]["source_secrets"]}
@@ -820,7 +820,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN"], "t")
         self.assertEqual(env[f"{lane['env_prefix']}_LIVE_WRITE"], "1")
         self.assertEqual(env["FOUNDATION_PLATFORM_RUN_USAGE"], "1", "measured as the host copy is measured")
-        # Root ADR-0653: the version a build records is its lane's, given by the run, never computed by the binary.
+        # The version a build records is its lane's, given by the run, never computed by the binary.
         self.assertEqual(env[collect_lane.CODE_VERSION_ENV], collect_lane.code_version(lane))
         self.assertEqual(env[f"{lane['env_prefix']}_METRICS_DIR"], str(work / "metrics_dir"))
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
@@ -846,7 +846,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertNotIn("enabled", collect_lane.job("silver_refresh_building_register_titles"), "it has no host copy")
 
     def test_a_build_records_its_asset_s_version_and_a_task_the_one_its_run_gave_it(self):
-        # Root ADR-0653: the version comes from the baked file where the run is; a lane's task runs in an image without
+        # The version comes from the baked file where the run is; a lane's task runs in an image without
         # it (the tile tools, RAON's), so its run passes the version (task_lane.version_environment) and the task uses it.
         lane = LANES["silver_refresh_building_register_titles"]
         work = pathlib.Path(tempfile.gettempdir()) / "w"
@@ -858,8 +858,8 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env[collect_lane.CODE_VERSION_ENV], "given")
 
     def test_a_release_file_a_command_reads_is_passed_by_its_path_under_the_platform_root(self):
-        # The parcel edition lane's endpoint catalog: the release's file, as the host's job passes it (root ADR-0556:
-        # the binary does not compile it in).
+        # The parcel edition lane's endpoint catalog: the release's file, as the host's job passes it
+        # (the binary does not compile it in).
         lane = LANES[VWORLD]
         env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, pathlib.Path(tempfile.gettempdir()),
                                        "refresh")
@@ -941,7 +941,7 @@ class AContractCheckedLoad(unittest.TestCase):
         found, calls = self.judge(lambda names: names)
         self.assertEqual([(table, check, passed, severity) for table, check, passed, severity, _ in found
                           if check == "contract_columns_present"], [(self.TABLE, "contract_columns_present", True, "ERROR")])
-        # The checks every table carries (root ADR-0609 addendum 2026-12-15) pass on a table that lost nothing.
+        # The checks every table carries pass on a table that lost nothing.
         health = {check: passed for _, check, passed, _, _ in found if check != "contract_columns_present"}
         self.assertTrue(health and all(health.values()), health)
         self.assertIn("contract_rows_by_sido", health)
@@ -968,7 +968,7 @@ class TheRunsListOfTables(unittest.TestCase):
     blank (W126f)."""
 
     def test_a_lane_s_tables_are_its_job_s_edges(self):
-        # Each versioned table with its current table (root ADR-0656), which the commit keeps with it; a load also
+        # Each versioned table with its current table, which the commit keeps with it; a load also
         # names the code tables its contract step reads (declared_definitions CHECK_READS).
         self.assertEqual(collect_lane.job_tables("industrial_land_sale_notice_silver"),
                          ["silver.industrial_land_sale_notice_attachment",
@@ -1032,7 +1032,7 @@ class EveryJobRunsSomewhere(unittest.TestCase):
         job_list = {"aws_jobs": [{"id": job_id, "pipeline_graph_edges": []}
                                              for job_id in ("laned", "lost", "held", "hushed")]}
         lanes = {"laned": {"handover": "none"},
-                 "held": {"handover": "none", "paused": True, "paused_reason": "the Bronze epoch (root ADR-0626)"},
+                 "held": {"handover": "none", "paused": True, "paused_reason": "the Bronze epoch"},
                  "hushed": {"handover": "none", "paused": True}}
         nowhere = collect_lane.runs_nowhere({"collect": {"lanes": lanes}}, job_list)
         self.assertEqual(nowhere, {"lost": "no AWS lane", "hushed": "paused with no paused_reason"})
@@ -1155,7 +1155,7 @@ class LoadsAfterLoads(unittest.TestCase):
 class TheCanonicalLoadFollowsItsGoldBuild(unittest.TestCase):
     """W130 (coordinator 2026-12-04, option A): the industrial-complex canonical load starts after the Gold build that
     writes the table it reads (W135's loads after loads), and the catalog outbox relay starts after it, since it writes
-    its row changes' events with the rows (root ADR-0636 §2)."""
+    its row changes' events with the rows."""
 
     def test_the_canonical_load_starts_after_the_gold_build_and_the_relay_after_it(self):
         self.assertIn("gold_complex_catalog_versions_build",
@@ -1165,7 +1165,7 @@ class TheCanonicalLoadFollowsItsGoldBuild(unittest.TestCase):
 
 
 class ADeclaredRebuild(unittest.TestCase):
-    """Root ADR-0124, 2026-12-10 addendum and 2026-12-15 addendum 5: the reconciler starts a table's rebuild on a branch
+    """the reconciler starts a table's rebuild on a branch
     in the apply that declares it; the id is in the code version of the table's asset, so Dagster runs its lane, which
     loads the branch, and its contract step publishes it."""
 
@@ -1264,7 +1264,7 @@ if __name__ == "__main__":
 
 class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
     """Every AWS run records its command's peak resident memory beside its size class's memory, and a run at 80% of it
-    is near its limit (root ADR-0574, W143): a lane's size is read from its runs, not set by hand."""
+    is near its limit: a lane's size is read from its runs, not set by hand."""
 
     def test_the_peak_is_set_beside_the_size_class_and_named_near_the_limit(self):
         platform = {"collect": {"size_classes": {"xlarge": {"cpu": 4096, "memory": 16384}}}}

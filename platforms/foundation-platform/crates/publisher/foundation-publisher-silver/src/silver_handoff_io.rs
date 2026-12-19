@@ -180,7 +180,7 @@ impl Seek for SeekableSource {
     }
 }
 
-/// The read-only lakehouse pair a Bronze input is read with (root ADR-0152).
+/// The read-only lakehouse pair a Bronze input is read with.
 ///
 /// On AWS a lane's writer pair holds only its own write prefixes, so a Bronze read with it was
 /// refused (W121e: the titles lane's first run on AWS, `failed to head R2 stream object`).

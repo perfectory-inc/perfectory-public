@@ -1,4 +1,4 @@
-"""The black-box probe of the live by-PNU edges (scripts/ops/by-pnu-edge-probe.py, root ADR-0327).
+"""The black-box probe of the live by-PNU edges (scripts/ops/by-pnu-edge-probe.py).
 
 A local HTTP server plays the edge: each path answers a list of responses in turn, the last repeated.
 2026-10-29 is the case it was built for: every onbid photo GET after the first answered 500.

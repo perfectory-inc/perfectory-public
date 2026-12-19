@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::document_facts::DocumentFacts;
 use crate::r2_layout::industrial_complex_gold_profile_key;
 
-/// The profile's subject in the schema registry (root ADR-0336, ADR-0456): its owner is the
+/// The profile's subject in the schema registry: its owner is the
 /// profile gateway's block of the connection contract, whose key layout the profile keeps.
 const PROFILE_SURFACE: &str = "profile_gateway";
 
@@ -78,7 +78,7 @@ pub(super) fn build(
 }
 
 /// Builds the immutable profile artifact for one Gold catalog row and the complex's admitted
-/// document facts, when it has any (schema revision 2, root ADR-0477).
+/// document facts, when it has any (schema revision 2).
 pub(super) fn build_with_facts(
     provenance: &GoldSnapshotProvenance,
     attributes: &JsonMap<String, JsonValue>,
@@ -130,7 +130,7 @@ pub(super) fn build_with_facts(
 /// Derives the artifact identity from the snapshot and complex it describes and the digest of its
 /// content.
 ///
-/// A UUIDv5 keeps `serving/industrial_complex/profile/{artifact_id}.json` (FP-ADR-0005) while
+/// A UUIDv5 keeps `serving/industrial_complex/profile/{artifact_id}.json` while
 /// making the address a function of what the object holds: a re-run of the same inputs is the same
 /// key and bytes (idempotent), and any other body is another key, so a create-only key is never
 /// asked to hold two bodies.

@@ -73,7 +73,7 @@ export async function setupMapboxRuntime(
   await waitForMapboxStyle(mb, isCancelled);
   if (isCancelled()) return;
 
-  // The runtime manifest (v2) is the one answer to what the map draws (root ADR-0225).
+  // The runtime manifest (v2) is the one answer to what the map draws.
   const runtimeManifest = await loadFoundationPlatformVectorTileRuntimeManifest();
   setupPolygonLayers(mb, onParcelClick, runtimeManifest, onComplexClick);
   setupListingPointLayer(mb, onListingClick);
@@ -165,7 +165,7 @@ export function setupPolygonLayers(
   // an industrial complex is the context a listing sits in, and it must never be what a user's
   // click or eye lands on instead of the parcel or the marker.
   setupComplexLayers(mb, runtime, onComplexClick);
-  // Regulation zones next: above the complex context, under the parcels (root ADR-0373).
+  // Regulation zones next: above the complex context, under the parcels.
   setupZoningLayers(mb, runtime);
   setupParcelLayers(mb, onParcelClick, runtime);
   setupAdminLayers(mb, runtime);
@@ -304,14 +304,14 @@ export function registerComplexClick(
       feature?.properties?.complex_id ?? (typeof feature?.id === "string" ? feature.id : undefined);
     if (typeof id === "string" && id.length > 0) onComplexClick(id);
   };
-  // The unit's own fill always, and the lower zoom bands' fills the map carries (root ADR-0489).
+  // The unit's own fill always, and the lower zoom bands' fills the map carries.
   const fills = new Set([
     foundationVectorFillLayerId("complex"),
     ...foundationVectorUnitLayerIds(mb, "complex", "fill"),
   ]);
   for (const layerId of fills) mb.on("click", layerId, handler);
   // An edited complex is drawn from the edit overlay while its base polygon is hidden, so the same
-  // click must work there too (root ADR-0112).
+  // click must work there too.
   if (mb.getLayer?.(mapEditOverlayFillLayerId("complex"))) {
     mb.on("click", mapEditOverlayFillLayerId("complex"), handler);
   }

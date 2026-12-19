@@ -109,7 +109,7 @@ pub async fn run_collection() -> anyhow::Result<()> {
 
 /// What one collection run landed: the jobs it ran, those that wrote a new object, those whose
 /// object Bronze already held and those that failed, whether it wrote at all, and each job's own
-/// report (the AWS lane's step records each file as its Dagster partition, root ADR-0623 W101e note).
+/// report (the AWS lane's step records each file as its Dagster partition).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CollectionLanded {
     pub(crate) selected: u64,
@@ -263,7 +263,7 @@ pub(crate) struct BuildingHubBulkCollectionIngestConfig {
     pub(crate) database: LedgerDatabase,
 }
 
-/// The settings of a HUB bulk collection ingest (root ADR-0410 R1).
+/// The settings of a HUB bulk collection ingest.
 #[derive(clap::Args, Clone, Debug)]
 pub struct BuildingHubBulkCollectionIngestSettings {
     #[arg(long = "building-hub-bulk-collection-plan-path", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_COLLECTION_PLAN_PATH, value_parser = non_blank, default_value = DEFAULT_COLLECTION_PLAN_PATH)]
@@ -309,7 +309,7 @@ impl BuildingHubBulkCollectionIngestConfig {
     }
 }
 
-/// The settings of a HUB bulk single-file ingest (root ADR-0410 R1).
+/// The settings of a HUB bulk single-file ingest.
 #[derive(clap::Args, Clone, Debug)]
 pub struct BuildingHubBulkIngestSettings {
     #[arg(long = "building-hub-bulk-provider", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER", value_parser = non_blank, default_value = "hub.go.kr")]
@@ -341,7 +341,7 @@ pub struct BuildingHubBulkIngestSettings {
 impl BuildingHubBulkIngestConfig {
     fn from_settings(given: BuildingHubBulkIngestSettings) -> anyhow::Result<Self> {
         // hub.go.kr / vworld.kr / mois / factoryon / juso.go.kr operations are already canonical snake_case
-        // (`dataset_slug == operation`, ADR 0014 D3), so the supplied source_slug must equal the
+        // (`dataset_slug == operation`), so the supplied source_slug must equal the
         // generated canonical `{providerid}__{operation}`. These three envs are otherwise wired
         // independently with no consistency check; validate them together so a stale source_slug
         // can never reach the write path.
@@ -855,7 +855,7 @@ where
         .await
         .context("failed to create hub.go.kr bulk ingestion run")?;
 
-    // Route the streaming write + record through the SINGLE Bronze committer (ADR 0016): it streams
+    // Route the streaming write + record through the SINGLE Bronze committer: it streams
     // the body write-once (`CreateOnly` / `If-None-Match: *`, computing sha256 in-flight), then
     // records the `bronze_object` row from that streamed checksum + size — and on a 412 collision
     // runs the streaming recovery (idempotent skip if the row exists, else GET-rehash + recover).
@@ -935,7 +935,7 @@ where
     })
 }
 
-/// The single Bronze committer instance (ADR 0016). Stateless, so a const is enough.
+/// The single Bronze committer instance. Stateless, so a const is enough.
 const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 
 /// Cache-Control header attached to every streamed Bronze bulk object.

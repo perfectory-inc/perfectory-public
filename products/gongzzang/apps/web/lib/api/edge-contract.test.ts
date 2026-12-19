@@ -34,8 +34,8 @@ const buildingVersion = readFileSync(
 ).match(/pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "([^"]+)";/)?.[1];
 
 describe("the web reads what the foundation publishes", () => {
-  // Root ADR-0112: the map polls the edit overlay of every unit staff can edit, and only those
-  // (parcel geometry takes none, root ADR-0621 §1).
+  // The map polls the edit overlay of every unit staff can edit, and only those
+  // (parcel geometry takes none).
   it("polls the edit overlay of exactly the units the edit store takes edits for", () => {
     expect([...MAP_EDIT_OVERLAY_UNITS].sort()).toEqual(
       Object.entries(connections.map_edit_gateway.units)
@@ -45,7 +45,7 @@ describe("the web reads what the foundation publishes", () => {
     );
   });
 
-  // Root ADR-0456: the complex index is on the parcel edge, the host the web reads parcels from.
+  // The complex index is on the parcel edge, the host the web reads parcels from.
   it("reads the industrial-complex index where the contract puts it, on the parcel edge", () => {
     const documents = connections.industrial_complex_documents;
     expect(COMPLEX_INDEX_PATH).toBe(documents.index_object);
@@ -65,7 +65,7 @@ describe("the web reads what the foundation publishes", () => {
   });
 
   // 2026-10-29: a web build that refused the public auction v2 document showed no auction at all.
-  // The lane's versions live in the schema registry (root ADR-0336), never on its contract line: the
+  // The lane's versions live in the schema registry, never on its contract line: the
   // web takes every string of every major the registry lists for the lane's subject.
   it.each([
     ["parcel-public-auction", PublicAuctionDocumentSchema],
@@ -90,7 +90,7 @@ describe("the web reads what the foundation publishes", () => {
     }
   });
 
-  // Root ADR-0634: the web builds the photo sizes the contract names, and only the option prefixes the
+  // The web builds the photo sizes the contract names, and only the option prefixes the
   // zone's WAF rule lets through (infra/cdn/photos.tf derives them from the same block).
   it("builds the photo display sizes the contract names and the edge lets through", () => {
     const display = connections.parcel_media.display as {

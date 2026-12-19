@@ -26,7 +26,7 @@ STRATEGY = aws_stack.contract()["ecs"]["run_capacity_provider_strategy"]
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 GRAPH = PLATFORM / "docs" / "catalog" / "pipeline-graph.v1.json"
 CONTRACTS = PLATFORM / "infra" / "lakehouse" / "contracts"
-# The kind builds of run-gold-versions, each its job (its lane's BUILD) and its partitioning (root ADR-0615).
+# The kind builds of run-gold-versions, each its job (its lane's BUILD) and its partitioning.
 KINDS = PLATFORM / "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
 # One kind as rustfmt writes it: `pub(crate) const NAME: KindBuild = KindBuild { ... };`.
 KIND = re.compile(r"const \w+: KindBuild = KindBuild \{(.*?)\n\};", re.S)
@@ -44,7 +44,7 @@ def refresh_units():
     """What a Silver refresh commits a release by, per table, from its lane contract as the refresh reads it
     (remote_lakehouse_job/silver_refresh): a land release staged object by object into its load branch (`member_name`,
     land.rs: a stopped run resumes at the first batch it does not hold), a compare committed bucket by bucket
-    (`bucket_prefix_length` above 0, root ADR-0318), a HUB family lane's own commit in the family's run, else None: the
+    (`bucket_prefix_length` above 0), a HUB family lane's own commit in the family's run, else None: the
     release in one commit."""
     units = {}
     for path in sorted([*CONTRACTS.glob("*-source-objects.json"), *(PLATFORM / "datasets").rglob("*-source-objects.json")]):
@@ -63,7 +63,7 @@ def refresh_units():
 
 def sido_commits():
     """Each kind build's job and whether it commits a 시도 at a time (`Partitioning::Sido` `per_sido_commits: true`,
-    root ADR-0615 §2-4: the head records each 시도's state and the next run builds the rest); a whole-table kind or a
+    the head records each 시도's state and the next run builds the rest); a whole-table kind or a
     `false` is the one commit of the whole table."""
     kinds = {}
     for block in KIND.findall(KINDS.read_text(encoding="utf-8")):

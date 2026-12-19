@@ -1,17 +1,17 @@
-//! `load-courtauction-go-kr-silver`: the 법원경매정보 Silver load (root ADR-0559).
+//! `load-courtauction-go-kr-silver`: the 법원경매정보 Silver load.
 //!
 //! The documents are root ADR-0280, ADR-0540 and ADR-0575's.
 //!
 //! the AWS lane's `run-court-auction-silver` runs it over the plan directories of its tables; the run's objects
-//! are one pass (root ADR-0631). `run-court-auction-silver` is the AWS lane's one command
-//! (`silver_load_lane::run_passes` over the same plans, root ADR-0635 §2). For each object, oldest first, `DuckDB` inside the publisher builds
+//! are one pass. `run-court-auction-silver` is the AWS lane's one command
+//! (`silver_load_lane::run_passes` over the same plans). For each object, oldest first, `DuckDB` inside the publisher builds
 //! the rows of every table its document writes (`foundation_publisher_silver::courtauction_silver_stage`),
 //! each compared with the table's rows the pass shows it (the head the table's pass opened on and the
 //! rows the objects before it added), and adds them to the table's pass: a newest-per-key table's
 //! changed keys, a read record's every row. Then, on the two search tables, the pass follows the
-//! 법정동 code changes since each one's last follow (root ADR-0329 §3, ADR-0416) under a follow
+//! 법정동 code changes since each one's last follow under a follow
 //! record. Last, each table commits once (`silver_load_lane::TablePass`), in the stage's
-//! `commit_order`, recording every object of the pass even when it holds no row (root ADR-0560).
+//! `commit_order`, recording every object of the pass even when it holds no row.
 //! These were `courtauction_go_kr.py`'s. The last stdout line is
 //! `courtauction-go-kr-duckdb-summary-json {json}`.
 //!
@@ -188,7 +188,7 @@ fn seconds(started: Instant) -> f64 {
     (started.elapsed().as_secs_f64() * 10.0).round() / 10.0
 }
 
-/// The run's pass of each table it writes (root ADR-0631), opened by the first unit that writes it.
+/// The run's pass of each table it writes, opened by the first unit that writes it.
 type Passes = BTreeMap<&'static str, TablePass>;
 
 struct Run {
@@ -202,7 +202,7 @@ struct Run {
 
 impl Run {
     /// `table`'s pass, opened by the first unit that writes it. A table is born on its first
-    /// commit (root ADR-0564 §1): the deploy's lakehouse migration leaves an absent table to the
+    /// commit: the deploy's lakehouse migration leaves an absent table to the
     /// load that makes it, as the Spark job made it. A read record keeps every row, so its pass
     /// compares nothing and reads no head.
     async fn pass<'p>(
@@ -315,12 +315,12 @@ impl Run {
         Ok(Value::Object(line))
     }
 
-    /// Places again the rows of a search table that the 법정동 code changes since its last follow
-    /// can move, and adds those whose placement moved to the table's pass (root ADR-0329 §3,
-    /// ADR-0416); the summary line, or `None` when the table was never loaded or its links are as of
-    /// the pin. The follow reads the head and every object of the pass, the rows it read after
-    /// their commits when each object committed alone. The pass records the follow even with no
-    /// row moved, so the next follow starts from this snapshot.
+    /// Places again the rows of a search table that the 법정동 code changes since its last follow can
+    /// move, and adds those whose placement moved to the table's pass; the summary line, or `None`
+    /// when the table was never loaded or its links are as of the pin. The follow reads the head and
+    /// every object of the pass, the rows it read after their commits when each object committed
+    /// alone. The pass records the follow even with no row moved, so the next follow starts from
+    /// this snapshot.
     async fn follow(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
@@ -488,7 +488,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         .context("DuckDB refused the court auction value readers")?;
     // One instant for the run, as the Spark job took one.
     let ingested_at = chrono::Utc::now();
-    // Root ADR-0288 §1: a 물건 is placed by the one resolver, on a search load and on a follow;
+    // A 물건 is placed by the one resolver, on a search load and on a follow;
     // its inputs are pinned once a run.
     let pins = PlacePins::pin(&catalog, served_snapshot_id()?).await?;
     place_identity_stage::load_reference(&*locked(&stage)?, &pins)?;
@@ -523,7 +523,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         "objects": loaded,
         "follows": follows,
         "seconds": seconds(started),
-        // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
+        // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
         // The stage's DuckDB limit this run (none: the engine contract's half, no cgroup to read).
         "duckdb_memory_limit_bytes": memory_limit,

@@ -1,5 +1,5 @@
 //! The parcel rows a pass stages carry their object's lineage, and the Spark job's gates refuse what
-//! it refused (root ADR-0148, ADR-0631).
+//! it refused.
 
 use chrono::{DateTime, Utc};
 use collection_domain::VWorldCadastralDedupedFeature;

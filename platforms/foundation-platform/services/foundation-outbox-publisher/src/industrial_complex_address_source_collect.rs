@@ -2,14 +2,14 @@
 //!
 //! The industrial-complex profile Bronze object carries no administrative location, so
 //! `export-industrial-complex-bronze-raw-jsonl` takes the location as an injected address
-//! resolution (root ADR-0033). Nothing produced that resolution: the only run that ever existed
+//! resolution. Nothing produced that resolution: the only run that ever existed
 //! used synthetic addresses. This command collects the source the resolution is derived from.
 //!
 //! `industryland.or.kr` is a registered provider (the naming registry, root ADR-0626; before it ADR-0032), so
 //! this is not a scratch download into a temporary directory: the raw responses land as Bronze
 //! objects with a canonical `source_slug`, a `sha256`, a `catalog.bronze_object` ledger row, and
 //! the write-once `CreateOnly` policy the [`BronzeCommitter`](collection_application::BronzeCommitter)
-//! enforces. Every object is content-qualified (`page-000001--sha256-<hex>.json`, root ADR-0152): the
+//! enforces. Every object is content-qualified (`page-000001--sha256-<hex>.json`): the
 //! provider answers the same request with new bytes from one day to the next, so a new answer lands
 //! beside the earlier ones and the same answer again is the same object. A run reports `changed`
 //! only when it recorded an answer the ledger did not hold.
@@ -23,7 +23,7 @@
 //!
 //! The request budget is the operator's, not this command's to spend: `..._MAX_REQUESTS` is a hard
 //! ceiling checked before the first request. There is no fixed spacing: the ILIS client asks at the
-//! provider's adaptive rate (root ADR-0629).
+//! provider's adaptive rate.
 
 use std::path::PathBuf;
 
@@ -51,7 +51,7 @@ use crate::page_collector::{collect_planned_pages, CollectablePage, PageCollecto
 use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
 
-/// Catalog-native provider label. `provider_id` derives `industrylandorkr` from it (root ADR-0032).
+/// Catalog-native provider label. `provider_id` derives `industrylandorkr` from it.
 const PROVIDER: &str = "industryland.or.kr";
 const DEFAULT_BASE_URI: &str = "https://www.industryland.or.kr";
 const DEFAULT_USER_AGENT: &str =
@@ -246,7 +246,7 @@ pub async fn run() -> anyhow::Result<()> {
         rate = %serde_json::to_string(&client.rate_evidence()).unwrap_or_default(),
         "ILIS industrial-complex address-source Bronze collection succeeded"
     );
-    // A new object is what starts the industrial-complex Silver load (root ADR-0565 §5); an
+    // A new object is what starts the industrial-complex Silver load; an
     // answer identical to the last one commits nothing and starts nothing.
     let changed = report.datasets.iter().any(|dataset| dataset.written);
     foundation_publisher_core::pipes::outcome(if changed { "changed" } else { "unchanged" }, None);
@@ -632,7 +632,7 @@ fn compile_plan(
     })
 }
 
-/// ILIS page lane declaration (ADR 0017).
+/// ILIS page lane declaration.
 struct IlisLane;
 
 impl PageCollectorLane for IlisLane {
@@ -643,7 +643,7 @@ impl PageCollectorLane for IlisLane {
     }
 
     fn candidate_key_override(&self) -> CandidateKeyOverride {
-        // `danji_cd` is the join key the whole address resolution is built on (root ADR-0020: the
+        // `danji_cd` is the join key the whole address resolution is built on (the
         // join is by code, never by name and never by geometry), so it is the candidate key.
         CandidateKeyOverride::LastDotSegmentEquals("danji_cd")
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The repository's OSV gate (root ADR-0414, revision 2026-11-25; root ADR-0628).
+# The repository's OSV gate.
 #
 #   osv-scan.sh               a pull request, a merge group or a push to main (CHANGE_SCOPE_EVENT,
 #                             CHANGE_SCOPE_BASE: the push's `before`) is judged by OSV-Scanner's own PR
@@ -10,7 +10,7 @@
 #                             main already had must not fail it (2026-12-01: seven did, every deploy
 #                             after ec6cf85e was refused). The runs that report (schedule, manual) scan
 #                             everything, `cargo xtask ci osv-gate`, whose `advisory` annotations page
-#                             #alerts (root ADR-0278); they decide no deploy.
+#                             #alerts; they decide no deploy.
 #   osv-scan.sh sarif <path>  the full scan of the checkout as SARIF, for code scanning; findings are
 #                             not a failure, a scan that did not complete is.
 #
@@ -79,7 +79,7 @@ case "${CHANGE_SCOPE_EVENT:-}" in
 esac
 
 # A gate that can no longer fail would pass every change: a planted advisory must be refused first
-# (smallvec 1.6.0 is RUSTSEC-2021-0003, measured in root ADR-0414).
+# (smallvec 1.6.0 is RUSTSEC-2021-0003).
 mkdir -p "$work/planted"
 git -C "$work/planted" init --quiet
 printf '%s\n' 'version = 3' '' '[[package]]' 'name = "smallvec"' 'version = "1.6.0"' \

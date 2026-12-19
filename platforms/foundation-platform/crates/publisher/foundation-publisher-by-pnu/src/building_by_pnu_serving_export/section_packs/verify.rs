@@ -2,7 +2,7 @@
 //!
 //! The launch check of what a screen reads: a seeded sample of the current Gold rows under one PNU
 //! prefix (`PNU_PREFIX`, a 시도's two digits or a 시군구's five), read at the snapshot the served packs reflect (it is
-//! pinned, root ADR-0146 §2), rendered as the bake renders them and held twice:
+//! pinned), rendered as the bake renders them and held twice:
 //!
 //! - to the document the lane's packs serve, read as every reader reads them (the expansion
 //!   probe's comparison: the version stamp and the source snapshot set aside, a null read as absent);

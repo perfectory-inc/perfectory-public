@@ -23,7 +23,7 @@ const uuidSchema = z.string().uuid();
 
 const safeGenerationSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-/** The tile URL path segment naming patch archive N is `p<N>` (Catalog OpenAPI `patch_generation`, root ADR-0650). */
+/** The tile URL path segment naming patch archive N is `p<N>` (Catalog OpenAPI `patch_generation`). */
 const PATCH_PATH_SEGMENT_PREFIX = "p";
 
 const runtimeTilesUrlTemplateSchema = z
@@ -210,7 +210,7 @@ function validateRuntimePublicationUnit(
   unit: z.infer<typeof RuntimePublicationUnitSchema>,
   ctx: z.RefinementCtx,
 ): void {
-  // Root ADR-0650: a static unit's URL names the patch archive the manifest selects, `p<N>`.
+  // A static unit's URL names the patch archive the manifest selects, `p<N>`.
   const patchGeneration =
     unit.source.kind === "static_pmtiles" ? unit.source.patch_generation : null;
   const routeSuffix =
@@ -283,7 +283,7 @@ export function resolveVectorTileAllowedOrigins(
   env: EnvLike = resolveVectorTileRuntimeEnv(),
 ): string[] {
   // The runtime manifest's host, and the tile host an environment names: the v2 manifest says
-  // where its tiles are only at run time, and connect-src is fixed before it (root ADR-0225).
+  // where its tiles are only at run time, and connect-src is fixed before it.
   const urls = [
     nonempty(env.NEXT_PUBLIC_TILES_MANIFEST_URL),
     resolveVectorTileRuntimeManifestUrl(env),
@@ -300,7 +300,7 @@ export function resolveVectorTileAllowedOrigins(
   return [...origins].sort();
 }
 
-/** Resolves the v2 Catalog runtime endpoint, the one manifest the map reads (root ADR-0225). */
+/** Resolves the v2 Catalog runtime endpoint, the one manifest the map reads. */
 export function resolveVectorTileRuntimeManifestUrl(
   env: EnvLike = resolveVectorTileRuntimeEnv(),
 ): string {

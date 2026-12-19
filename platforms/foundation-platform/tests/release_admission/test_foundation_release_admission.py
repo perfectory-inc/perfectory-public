@@ -1,4 +1,4 @@
-"""The release's images and their build arguments come from one definition (root ADR-0276 §2, ADR-0137).
+"""The release's images and their build arguments come from one definition.
 
 scripts/deploy/foundation-release-admission.py is what foundation-release-build.py and aws-images-build.py build
 from: each image's Dockerfile and context, and its job count from tools/release-build.contract.json.
@@ -34,7 +34,7 @@ class ReleaseImagesTests(unittest.TestCase):
             "publisher": {"CARGO_BUILD_JOBS": builders["publisher"]["cargo_build_jobs"]},
             "tippecanoe": {"MAKE_JOBS": builders["tippecanoe"]["make_jobs"]},
         })
-        # Every image the release builds has its own builder entry (ADR-0137).
+        # Every image the release builds has its own builder entry.
         self.assertLessEqual({name for name, _, _ in self.module.RELEASE_IMAGES}, set(self.module.build_args()))
 
     def test_a_malformed_build_contract_is_refused(self):

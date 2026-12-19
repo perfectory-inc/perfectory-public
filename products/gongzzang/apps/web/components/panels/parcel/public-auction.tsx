@@ -63,15 +63,15 @@ export function ParcelPublicAuctionCard({ rounds }: { rounds: PublicAuctionRound
 
 /** A round's onbid photos as a thumbnail grid and its appraisal reports as labeled PDF links. */
 function RoundMedia({ t, photos }: { t: Translate; photos: PublicAuctionRound["photos"] }) {
-  // Order is the source's own (root ADR-0070); partition preserves it within each group.
+  // Order is the source's own; partition preserves it within each group.
   const [images, appraisals] = partition(photos, (p) => p.media_kind === "photo");
   if (images.length === 0 && appraisals.length === 0) return null;
   return (
     <>
       <PhotoGrid
         store={parcelMediaStore()}
-        // The display sizes are made from the original when it has landed (root ADR-0424), else from
-        // the provider's thumbnail (root ADR-0634); the caption is the photo's own.
+        // The display sizes are made from the original when it has landed, else from
+        // the provider's thumbnail; the caption is the photo's own.
         photos={images.map((photo) => {
           const source = photo.original ?? photo;
           return { sha256: source.sha256, media_format: source.media_format, title: photo.title };
@@ -116,7 +116,7 @@ function rowsOf(t: Translate, r: PublicAuctionRound): [string, string][] {
   if (area.length > 0) rows.push([t("area"), area.join(" · ")]);
   const usage = r.usg_scls_ctgr_name ?? r.usg_mcls_ctgr_name ?? r.usg_lcls_ctgr_name;
   if (usage) rows.push([t("usage"), usage]);
-  // Root ADR-0340 §8: the rest of the round as the provider gives it, under its own item names.
+  // The rest of the round as the provider gives it, under its own item names.
   for (const key of ROUND_ROWS) {
     const value = shown(key, r[key]);
     if (value != null) rows.push([t(`fields.round.${key}`), value]);

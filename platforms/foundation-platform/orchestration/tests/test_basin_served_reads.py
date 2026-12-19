@@ -5,7 +5,7 @@ document its first whole generation changes to its Gold rows, so it reads its se
 packs reflect. Basin's paths are its own ids, so the Lakekeeper stack's resolver (infra/aws-lakekeeper/basin.tf,
 probes/basin.py), which alone holds Basin's token, writes {lane: table, snapshot, prefix, metadata file} to one SSM
 parameter; the credential vendor (infra/aws/r2-vend) mints a lane marked `basin_reads` read-only on its own entry's
-prefix; collect_lane hands the run the table, snapshot and metadata file. At A9 (root ADR-0624) every piece goes, and
+prefix; collect_lane hands the run the table, snapshot and metadata file. At A9 every piece goes, and
 this file fails while one is left.
 """
 
@@ -26,7 +26,7 @@ import aws_stack
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
 NAMING = PLATFORM / "config" / "naming.contract.json"
-# The bake's half (root ADR-0564 §6-5, 2026-12-10 addendum): the names it reads and the step that reads the table.
+# The bake's half: the names it reads and the step that reads the table.
 RUST_SETTINGS = PLATFORM / "crates" / "publisher" / "foundation-publisher-core" / "src" / "by_pnu_gateway_contract.rs"
 TAKEOVER = (PLATFORM / "crates" / "publisher" / "foundation-publisher-by-pnu" / "src" / "building_by_pnu_serving_export" /
             "section_packs" / "takeover.rs")
@@ -198,7 +198,7 @@ class TheStacksAgreeOnTheParameterAndBasinOffLeavesNothing(unittest.TestCase):
                          (["ssm:PutParameter"], ["${aws_ssm_parameter.basin_served_tables.arn}"]))
 
     def test_nothing_of_the_basin_read_is_left_once_basin_is_off(self):
-        # A9 (root ADR-0624): Basin off, and every piece above goes in the same change.
+        # A9: Basin off, and every piece above goes in the same change.
         self.assertTrue(leftovers(), "the guard sees the pieces while they exist")
         if not basin_on():
             self.assertEqual(leftovers(), [])

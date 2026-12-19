@@ -64,7 +64,7 @@ export function ListingMap() {
         gl: true,
         zoomControl: false,
         mapTypeControl: false,
-        // No data-source attribution on screen (root ADR-0428).
+        // No data-source attribution on screen.
         mapDataControl: false,
         disableKineticPan: false,
       } as naver.maps.MapOptions);

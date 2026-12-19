@@ -1,5 +1,5 @@
-//! What every lane's run settles before it computes (root ADR-0615 §7), and the bounds of a commit
-//! of the whole table (root ADR-0564 §3-4): the pieces of `run` that know nothing of a lane's
+//! What every lane's run settles before it computes, and the bounds of a commit
+//! of the whole table: the pieces of `run` that know nothing of a lane's
 //! stage.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,9 +61,9 @@ pub(super) fn content_columns(versions_contract: &LakehouseTableContract) -> Vec
         .collect()
 }
 
-/// What a lane's run settles before it computes anything (root ADR-0615 §7): whether it rehearses,
+/// What a lane's run settles before it computes anything: whether it rehearses,
 /// the catalog and the committer it writes with, the versions table's history and base commit, and
-/// the inputs it reads at (a shadow's are its replaced build's, root ADR-0564 §6).
+/// the inputs it reads at (a shadow's are its replaced build's).
 pub(super) struct Plan {
     pub(super) rehearsal: Option<Rehearsal>,
     pub(super) catalog_config: LakehouseCatalogConfig,
@@ -93,10 +93,10 @@ pub(super) async fn plan(
     served_edition: String,
 ) -> anyhow::Result<Plan> {
     let versions_contract = contract(table.as_str())?;
-    // A rehearsal reads with the reader's catalog token and writes nothing (root ADR-0618 §9).
+    // A rehearsal reads with the reader's catalog token and writes nothing.
     let rehearsal = Rehearsal::from_env()?;
     // The catalog as the run's environment names it: on AWS the lane's Lakekeeper client, whose
-    // grants decide what it reads and writes (root ADR-0624 P6); on the host its token.
+    // grants decide what it reads and writes; on the host its token.
     let settings = if rehearsal.is_some() {
         CatalogSettings::reader_from_env()?
     } else {

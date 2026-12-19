@@ -1,4 +1,4 @@
-"""The HUB 건축인허가 기본개요 lane keeps each permit's dates and its raw row (root ADR-0356)."""
+"""The HUB 건축인허가 기본개요 lane keeps each permit's dates and its raw row."""
 
 import json
 from pathlib import Path

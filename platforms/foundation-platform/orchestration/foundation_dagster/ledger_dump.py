@@ -1,5 +1,5 @@
 """A ledger's move to AWS by dump and restore, its first half on AWS (config/ledger-dumps.contract.json, W130): the
-identity ledger (owner D2 2026-12-08, root ADR-0644 2026-12-09 addendum) and the audit chain (W130 P3 with W136).
+identity ledger (owner D2 2026-12-08) and the audit chain (W130 P3 with W136).
 
 The host's job bronze_ledger_export dumped each ledger once, in its window, before it retired with the host (W136):
 `<LEDGER_EXPORTS><date>-<ledger>.dump`, `pg_dump --data-only --format=custom` of the contract's tables, and

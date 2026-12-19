@@ -2,9 +2,9 @@
 //!
 //! The list of lanes is the hand lanes' contract files and the HUB family files: a hand lane is a
 //! contract named in `HAND_FILES` (its export's environment is code); a family lane is an entry of
-//! a family file, with nothing in code (root ADR-0551). Everything else a lane runs with (its Silver table, the Bronze sources that make one release, the export
+//! a family file, with nothing in code. Everything else a lane runs with (its Silver table, the Bronze sources that make one release, the export
 //! command, the columns its compare reads) is the `silver_refresh` block of the lane's source
-//! contract, compiled in from the same release (root ADR-0169 §2–3). A VWorld land lane's block
+//! contract, compiled in from the same release. A VWorld land lane's block
 //! also holds the rule that reads its region and vintage from a ZIP member name and how many
 //! regions make a release (step 3, `land.rs`).
 use std::collections::BTreeMap;
@@ -156,7 +156,7 @@ const HAND_FILES: &[(&str, &str)] = &[
 /// VWorld land datasets.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::remote_lakehouse_job) enum Lane {
-    /// A HUB family lane: one entry of a family file (root ADR-0551).
+    /// A HUB family lane: one entry of a family file.
     Family(FamilyLane),
     /// A hand lane: one of `HAND_FILES`.
     Hand(HandLane),
@@ -318,13 +318,13 @@ pub(in crate::remote_lakehouse_job) enum ExportKind {
     /// counts judge the floor numbers), compared like the units.
     Floor,
     /// 전유공용면적: Parquet parts under a manifest from one staged ZIP, loaded part by part like the
-    /// hub part lanes (root ADR-0391 addendum).
+    /// hub part lanes.
     UnitArea,
     /// A national hub ZIP streamed from R2 into Parquet parts under a manifest in the work store.
     HubParts { env_prefix: &'static str },
     /// A VWorld land CSV ZIP streamed from R2 into one Parquet handoff per Bronze object in the work
-    /// store (`land_use_silver_export`, root ADR-0083); a release is one object per region, and
-    /// each release (edition) is exported in its own Dagster partition (root ADR-0652).
+    /// store (`land_use_silver_export`); a release is one object per region, and
+    /// each release (edition) is exported in its own Dagster partition.
     Land { env_prefix: &'static str },
 }
 
@@ -433,7 +433,7 @@ struct Document {
     handoff_prefix: Option<String>,
     #[serde(default)]
     handoff_suffix: Option<String>,
-    /// The hand-measured release a lane contract no longer carries (root ADR-0169 §2): present,
+    /// The hand-measured release a lane contract no longer carries: present,
     /// it would read as the release while the ledger decides.
     #[serde(default)]
     selected_vintage: Option<serde::de::IgnoredAny>,
@@ -469,12 +469,12 @@ struct Block {
     #[serde(default)]
     export_chunk_rows: Option<u32>,
     /// What a row's content is: every lane compares its release with the table's current rows and
-    /// appends only the changed keys and the vanished keys' removal markers (root ADR-0275, ADR-0318;
-    /// the last lane that appended its release whole, the prices, compares since 2026-12, ADR-0317).
+    /// appends only the changed keys and the vanished keys' removal markers (the last lane that
+    /// appended its release whole, the prices, compares since 2026-12).
     compare: CompareBlock,
     /// `object`: every Bronze object is a release of its own (월별 에너지: one usage month each,
-    /// a later ledger month may publish an earlier usage month again, root ADR-0396). Absent:
-    /// the newest complete provider month is the release (ADR-0169 §2).
+    /// a later ledger month may publish an earlier usage month again). Absent:
+    /// the newest complete provider month is the release.
     #[serde(default)]
     release_unit: Option<String>,
 }
@@ -485,13 +485,13 @@ struct CompareBlock {
     /// The columns a row's content is: never one the load writes (`data_reference_date` changes on
     /// every row of every release and made each row look changed, root ADR-0275 step 1).
     content_columns: Vec<String>,
-    /// How many leading characters of the key's first column name a compare bucket (root
-    /// ADR-0318): each bucket is compared and committed alone, so a run that runs out of time
-    /// resumes at the next one. 0 compares the release in one piece.
+    /// How many leading characters of the key's first column name a compare bucket: each
+    /// bucket is compared and committed alone, so a run that runs out of time resumes at the
+    /// next one. 0 compares the release in one piece.
     bucket_prefix_length: u32,
     /// `release`: only the buckets the release holds are compared, so a release that states one
-    /// usage month marks nothing of another month removed (root ADR-0396). Absent: every bucket
-    /// either side holds (ADR-0318).
+    /// usage month marks nothing of another month removed. Absent: every bucket
+    /// either side holds.
     #[serde(default)]
     bucket_scope: Option<String>,
     /// A key whose only differing content is `checksum_column` is unchanged when its two
@@ -521,7 +521,7 @@ struct CompletenessBlock {
     /// A 시도 lane: the table its 시도 come from, which must be the code list.
     #[serde(default)]
     regions_from: Option<String>,
-    /// A listed lane: the regions a release is (root ADR-0362).
+    /// A listed lane: the regions a release is.
     #[serde(default)]
     regions: Option<Vec<String>>,
 }
@@ -541,7 +541,7 @@ pub(in crate::remote_lakehouse_job) struct LaneContract {
     pub handoff_prefix: Option<String>,
     /// How a land lane finds its release in the ledger and names its handoffs.
     pub land: Option<LandRule>,
-    /// The columns the compare reads as a row's content (root ADR-0275).
+    /// The columns the compare reads as a row's content.
     pub compare_content: Vec<String>,
     /// The compare's bucket width (`CompareBlock::bucket_prefix_length`); 0 compares in one piece.
     pub compare_bucket_prefix_length: u32,

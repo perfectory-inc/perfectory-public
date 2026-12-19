@@ -1,4 +1,4 @@
-//! Bounded HTTP adapter for the map edit store Worker (ADR-0112).
+//! Bounded HTTP adapter for the map edit store Worker.
 //!
 //! The Worker (`foundation-map-edit-gateway`) owns the store and its contract checks; this adapter
 //! only carries an edit that already passed authorization and the topology checks, with the

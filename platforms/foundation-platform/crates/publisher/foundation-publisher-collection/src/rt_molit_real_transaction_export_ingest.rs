@@ -96,7 +96,7 @@ pub(crate) struct RtMolitExportIngestConfig {
     live_write: Option<String>,
 }
 
-/// The settings of an rt.molit.go.kr export ingest (root ADR-0410 R1).
+/// The settings of an rt.molit.go.kr export ingest.
 #[derive(clap::Args, Clone, Debug)]
 pub struct RtMolitExportIngestSettings {
     #[arg(long = "rt-molit-export-thing-code", env = "FOUNDATION_PLATFORM_RT_MOLIT_EXPORT_THING_CODE", value_parser = non_blank, default_value = DEFAULT_THING_CODE)]
@@ -231,10 +231,10 @@ pub(crate) fn rt_molit_dataset_slug(
         })
 }
 
-/// The provider said no outright (root ADR-0348 §3).
+/// The provider said no outright.
 ///
 /// An HTTP 403, or a page where JSON or CSV belongs (a block, notice, login or CAPTCHA page). A
-/// collector stops at once and waits before it asks again (root ADR-0446).
+/// collector stops at once and waits before it asks again.
 #[derive(Debug)]
 pub(crate) struct RtMolitRefusal(pub(crate) String);
 
@@ -246,7 +246,7 @@ impl std::fmt::Display for RtMolitRefusal {
 
 impl std::error::Error for RtMolitRefusal {}
 
-/// The provider is busy (HTTP 429 or a 5xx): worth asking again after a backoff (root ADR-0348 §3).
+/// The provider is busy (HTTP 429 or a 5xx): worth asking again after a backoff.
 #[derive(Debug)]
 pub(crate) struct RtMolitBusy(pub(crate) String);
 
@@ -316,8 +316,8 @@ impl RtMolitExportClient {
 
     /// The count check, then the CSV: two requests, each at the site's adaptive rate.
     ///
-    /// A busy answer, a timeout or a lost connection slows it down, a refusal never speeds it up
-    /// (root ADR-0629).
+    /// A busy answer, a timeout or a lost connection slows it down, a refusal never speeds it
+    /// up.
     pub(crate) async fn fetch_in_session(
         &self,
         session: &RtMolitSession,

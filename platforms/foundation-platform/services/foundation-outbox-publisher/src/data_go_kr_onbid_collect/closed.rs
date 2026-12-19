@@ -1,4 +1,4 @@
-//! Closed items (root ADR-0542): an item that left the list before its 물건상세 landed, owed one
+//! Closed items: an item that left the list before its 물건상세 landed, owed one
 //! until the provider answers, after the open items and within the same caps.
 
 use std::collections::BTreeSet;
@@ -25,11 +25,11 @@ pub(crate) struct ClosedReport {
     pub(crate) fetched: Vec<Fetched>,
 }
 
-/// How often a closed item is asked before it is let go (root ADR-0542): a detail whose media did
+/// How often a closed item is asked before it is let go: a detail whose media did
 /// not all land is asked again, an answer of no data settles it at once.
 pub(crate) const CLOSED_MAX_ASKS: u32 = 3;
 
-/// The 물건상세 of items that left the list before theirs landed (root ADR-0542), after the open
+/// The 물건상세 of items that left the list before theirs landed, after the open
 /// items and within what is left of the run's `per_run_limit` and the API's daily budget, in key
 /// order. An answer of no data means the provider withdrew it: settled now. A detail joins the
 /// run's media step like an open item's, and `settle_closed` lets it go once its media landed.
@@ -84,7 +84,7 @@ pub(crate) async fn collect_closed_details(
 }
 
 /// Lets go of the closed items whose detail's media all landed this run, and counts an ask on the
-/// rest, letting go at `CLOSED_MAX_ASKS` (root ADR-0542).
+/// rest, letting go at `CLOSED_MAX_ASKS`.
 pub(crate) fn settle_closed(
     state: &mut State,
     report: &mut ClosedReport,
@@ -107,7 +107,7 @@ pub(crate) fn settle_closed(
     report.owed = state.closed_owed.len();
 }
 
-/// Merges the closed items a seed names (root ADR-0542 §3: those Silver holds no 물건상세 for, from
+/// Merges the closed items a seed names (those Silver holds no 물건상세 for, from
 /// before the collector kept them) into `closed_owed`, skipping the listed ones. Returns how many
 /// were new.
 pub(crate) fn seed_closed(state: &mut State, seed: &[ItemKey]) -> usize {
@@ -123,7 +123,7 @@ pub(crate) fn seed_closed(state: &mut State, seed: &[ItemKey]) -> usize {
 }
 
 /// The items of the previous complete pass that left the list with no 물건상세 landed, owed one as
-/// closed items; an item still listed through another round, or detailed, is not (root ADR-0542 §1).
+/// closed items; an item still listed through another round, or detailed, is not.
 /// Runs before the new pass replaces `open_items`.
 pub(crate) fn owe_vanished(state: &mut State, current: &BTreeSet<ItemKey>) {
     if let Some(previous) = &state.open_items {
@@ -146,7 +146,7 @@ pub(crate) fn owe_vanished(state: &mut State, current: &BTreeSet<ItemKey>) {
     }
 }
 
-/// Reads the seed list of item keys at `path`, if any, into `closed_owed` (root ADR-0542 §3).
+/// Reads the seed list of item keys at `path`, if any, into `closed_owed`.
 ///
 /// # Errors
 /// The file does not read or is not a JSON list of item keys.

@@ -317,7 +317,7 @@ fn gate(archive_bytes: &[u8], layer: &ServedLayer, ids: &[&str]) -> anyhow::Resu
     gate_classified(archive_bytes, layer, ids, &[]).map(|gate| gate.digest)
 }
 
-/// The gate with the missing ids among `subpixel` classified sub-pixel (ADR-0262).
+/// The gate with the missing ids among `subpixel` classified sub-pixel.
 fn gate_classified(
     archive_bytes: &[u8],
     layer: &ServedLayer,
@@ -462,7 +462,7 @@ fn an_extra_id_at_maxzoom_is_refused_and_named() {
 #[test]
 fn a_missing_id_is_allowed_only_when_its_geometry_is_subpixel_and_is_listed() -> anyhow::Result<()>
 {
-    // ADR-0262: 9999900004 and 9999900005 are not in the archive.
+    // 9999900004 and 9999900005 are not in the archive.
     let ids = [
         "9999900001",
         "9999900002",
@@ -541,7 +541,7 @@ fn the_real_handoff_reader_classifies_a_missing_rows_geometry() -> anyhow::Resul
 fn the_join_run_of_parcels_is_bounded_after_its_partition_budget_and_refused_before_it(
 ) -> anyhow::Result<()> {
     let contract = BakeContract::parse(CONTRACT_JSON)?;
-    // Root ADR-0576: the run that only joins keeps the unit's limit, not the one-tool bound that
+    // The run that only joins keeps the unit's limit, not the one-tool bound that
     // stopped the first join run at 3,600 s (2026-11-20).
     let join = contract.tile_join_run_budget_seconds["parcels"];
     assert!(join > contract.partition_run_budget_seconds["parcels"]);
@@ -558,7 +558,7 @@ fn the_join_run_of_parcels_is_bounded_after_its_partition_budget_and_refused_bef
 fn the_contract_bakes_parcels_at_maxzoom_detail_13_and_refuses_another_range() -> anyhow::Result<()>
 {
     let contract = BakeContract::parse(CONTRACT_JSON)?;
-    // Root ADR-0492: cut to z17 at detail 13, the archive's unit is mapbox-gl's 8192-unit extent and
+    // Cut to z17 at detail 13, the archive's unit is mapbox-gl's 8192-unit extent and
     // one pixel at zoom 22; the ground precision of z16 at 14 (parcels, complex) and of z14 at 16
     // (zoning, which lost 642 zones wider than a pixel at the default 12 from 2026-11-03 to 11-07).
     for unit in ["parcels", "complex", "zoning"] {
@@ -827,7 +827,7 @@ fn tippecanoe_keeps_the_measured_flags_and_adds_only_temp_and_parallel_read() {
 
 #[test]
 fn only_one_spelling_makes_a_rehearsal_and_a_misspelt_one_is_refused() -> anyhow::Result<()> {
-    // ADR-0253: a rehearsal stops before the catalog; a typo must not silently bake and promote.
+    // A rehearsal stops before the catalog; a typo must not silently bake and promote.
     assert!(!rehearsal_flag(None)?);
     assert!(!rehearsal_flag(Some("0".to_owned()))?);
     assert!(rehearsal_flag(Some("1".to_owned()))?);
@@ -1028,8 +1028,8 @@ fn the_contract_registers_zoning_partitioned_by_its_layer_code() -> anyhow::Resu
     let zoning = contract
         .units_born_from_a_lakehouse_bake
         .get("zoning")
-        .context("the contract lets the first bake register zoning (root ADR-0374)")?;
-    // `D032` of `D032:<area number>`: each layer is its own archive (root ADR-0373, ADR-0316).
+        .context("the contract lets the first bake register zoning")?;
+    // `D032` of `D032:<area number>`: each layer is its own archive.
     assert_eq!(
         contract.partition_by_feature_id_prefix.get("zoning"),
         Some(&"D032".len())
@@ -1090,7 +1090,7 @@ fn zoning_starts_the_urban_facility_layers_at_z11_by_a_zoom_filter() -> anyhow::
     let at = args
         .iter()
         .position(|arg| arg == "-j")
-        .context("zoning bakes with a feature filter (root ADR-0375 §3)")?;
+        .context("zoning bakes with a feature filter")?;
     let filter: Value = serde_json::from_str(&args[at + 1])?;
     let codes: Vec<Value> = (142..=148).map(|code| json!(format!("D{code}"))).collect();
     let mut not_in = vec![json!("!in"), json!("layer_code")];
@@ -1318,7 +1318,7 @@ fn the_tile_bytes_gate_names_the_largest_tile_of_each_zoom_and_refuses_over_budg
 
 #[test]
 fn a_maxzoom_unit_is_at_most_a_pixel_at_render_max_zoom() -> anyhow::Result<()> {
-    // Root ADR-0485: complex, z16 tiles drawn to 22 at the default 12, was 4 px a unit at zoom 22.
+    // Complex, z16 tiles drawn to 22 at the default 12, was 4 px a unit at zoom 22.
     let complex = complex_layer();
     assert!(ensure_maxzoom_detail_reaches_render_max_zoom(&complex, None).is_err());
     ensure_maxzoom_detail_reaches_render_max_zoom(&complex, Some(14))?;
@@ -1366,7 +1366,7 @@ fn a_contract_maxzoom_is_a_web_mercator_zoom_and_agrees_with_the_unit_it_bears(
 #[tokio::test]
 async fn a_run_past_its_budget_defers_the_partitions_left_and_the_next_run_bakes_only_those(
 ) -> anyhow::Result<()> {
-    // Root ADR-0493: the national parcel bake (2026-10-13: GDAL 60 min and tippecanoe 109 min) does
+    // The national parcel bake (2026-10-13: GDAL 60 min and tippecanoe 109 min) does
     // not fit one 115-minute run; a run stops between partitions and the next one continues.
     let work = tempfile::tempdir()?;
     let root = work.path().join("parcels-partitions");
@@ -1407,7 +1407,7 @@ async fn a_run_past_its_budget_defers_the_partitions_left_and_the_next_run_bakes
 
 #[test]
 fn the_joined_archive_is_named_by_the_partition_archives_it_joins_in_any_order() {
-    // Root ADR-0576: a run finds the join an earlier run left for the same partitions, and a
+    // A run finds the join an earlier run left for the same partitions, and a
     // partition baked anew (another archive name) gives another joined archive.
     let root = Path::new("/w/parcels-partitions");
     let one = ("11".to_owned(), root.join("11").join("aa.pmtiles"));

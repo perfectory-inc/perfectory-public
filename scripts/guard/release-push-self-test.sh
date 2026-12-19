@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves scripts/ci/release-push.sh can fail (root ADR-0276 §5, §9): every image goes up by its own
+# Proves scripts/ci/release-push.sh can fail: every image goes up by its own
 # digest before the release tag; an image the registry holds under another digest fails and no
 # release tag follows it; the same release again is a pass; a release tag holding another manifest
 # is never replaced; a registry that answers "manifest unknown" for a while after a push (GHCR,

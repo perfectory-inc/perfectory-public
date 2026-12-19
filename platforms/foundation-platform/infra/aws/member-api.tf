@@ -129,7 +129,7 @@ data "aws_iam_policy_document" "member_contact_key" {
 }
 
 resource "aws_kms_key" "member_contact" {
-  description             = "Seals a member contact's name, email and phone in their columns (root ADR-0664 §4)."
+  description             = "Seals a member contact's name, email and phone in their columns."
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.member_contact_key.json
@@ -168,7 +168,7 @@ data "aws_iam_policy_document" "member_lookup_key" {
 
 # An HMAC key: KMS turns no HMAC key's material over, so a phone's lookup value stays the same for as long as the key.
 resource "aws_kms_key" "member_lookup" {
-  description              = "The keyed hash a member contact's phone is found by (root ADR-0664 §4)."
+  description              = "The keyed hash a member contact's phone is found by."
   key_usage                = "GENERATE_VERIFY_MAC"
   customer_master_key_spec = "HMAC_256"
   deletion_window_in_days  = 30

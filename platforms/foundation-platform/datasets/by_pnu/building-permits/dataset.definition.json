@@ -6,7 +6,7 @@
     {
       "id": "gold_parcel_building_permits_versions_build",
       "dagster_group": "gold",
-      "description": "건축인허가 kind Gold as a table of appended row versions (root ADR-0451, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-building-permits → publisher build-parcel-building-permits-versions): gold.parcel_building_permit from the parcel's current 건축인허가 기본개요 rows with their parking by 관리허가대장PK and one list per other file of the permit family (동별개요, 층별개요, 대지위치, 대수선, 가설건축물, 부설주차장, 공작물관리대장, 주택인허가 기본개요 by their own PNU, and 정기점검이력 through the one 표제부 its 관리건축물대장PK names), computed by DuckDB inside the publisher one 시도 at a time and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_building_permits_rebuild and gold.parcel_building_permits's writes ended with it; takeover_equal was equal in 시도 41 on run 20261124T082400Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows (a permit with its parking, a detail row, an inspection's link) or served parcels changed. It starts no Spark; it holds two slots of the host's heavy-work pool, as the lanes' other publisher builds (root ADR-0567: the pool moves with the orchestration, not the engine). by_pnu_parcel_building_permits_bake bakes its commits.",
+      "description": "건축인허가 kind Gold as a table of appended row versions (scripts/ops/gold-versions-build.sh parcel-building-permits → publisher build-parcel-building-permits-versions): gold.parcel_building_permit from the parcel's current 건축인허가 기본개요 rows with their parking by 관리허가대장PK and one list per other file of the permit family (동별개요, 층별개요, 대지위치, 대수선, 가설건축물, 부설주차장, 공작물관리대장, 주택인허가 기본개요 by their own PNU, and 정기점검이력 through the one 표제부 its 관리건축물대장PK names), computed by DuckDB inside the publisher one 시도 at a time and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_building_permits_rebuild and gold.parcel_building_permits's writes ended with it; takeover_equal was equal in 시도 41 on run 20261124T082400Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows (a permit with its parking, a detail row, an inspection's link) or served parcels changed. It starts no Spark; it holds two slots of the host's heavy-work pool, as the lanes' other publisher builds (the pool moves with the orchestration, not the engine). by_pnu_parcel_building_permits_bake bakes its commits.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-building-permit-basis-outline-to-gold-parcel-building-permit",
@@ -28,14 +28,14 @@
       "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "8G"
     },
     {
       "id": "by_pnu_parcel_building_permits_bake",
       "dagster_group": "gold",
-      "description": "Reflect each new commit of gold.parcel_building_permit (the own-producer 건축인허가 kind, root ADR-0451) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-building-permits), as section packs (root ADR-0147, ADR-0193 §9), exactly as the ownership bake. Its own job, as every own-producer kind's (root ADR-0303 §2). Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_building_permits_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one (root ADR-0564 §6-5), and at 11:15 as the fallback (root ADR-0171). Two slots and MemoryMax=5G, the ownership bake's bound (root ADR-0138).",
+      "description": "Reflect each new commit of gold.parcel_building_permit (the own-producer 건축인허가 kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-building-permits), as section packs, exactly as the ownership bake. Its own job, as every own-producer kind's. Nothing to do until the operator's first pack-only publish of the lane. Started when gold_parcel_building_permits_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one, and at 11:15 as the fallback. Two slots and MemoryMax=5G, the ownership bake's bound.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-parcel-building-permit-to-parcel-building-permits-by-pnu-section-packs"
@@ -43,7 +43,7 @@
       "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "4G"
     }
@@ -53,7 +53,7 @@
       "id": "gold-parcel-building-permits",
       "type": "gold_table",
       "title": "필지 건축인허가 by-PNU 표",
-      "description": "PNU마다 그 필지의 건축인허가 기본개요(건축구분·주용도, 대지·건축·연면적, 건축허가·착공예정·착공연기·실제착공·사용승인일, 그 허가의 주차장 대수)와 건축인허가의 다른 파일(동별개요·층별개요·대지위치·대수선·가설건축물·부설주차장·공작물관리대장)과 건축물 정기점검이력의 목록을 담는 데이터 종류 표(루트 ADR-0451). 계약의 종류 한 줄(parcel-building-permits)이 자기 생산자를 이름 짓고, silver.building_permit_basis_outline 의 현재 행과 같은 관리허가대장PK 의 silver.building_permit_parking 에서, 다른 파일은 행의 PNU 로(정기점검은 표제부의 PNU 로) 만든다(루트 ADR-0452, ADR-0464). 서빙 필지판의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기(루트 ADR-0564 §6-4) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_building_permit 를 굽는다.",
+      "description": "PNU마다 그 필지의 건축인허가 기본개요(건축구분·주용도, 대지·건축·연면적, 건축허가·착공예정·착공연기·실제착공·사용승인일, 그 허가의 주차장 대수)와 건축인허가의 다른 파일(동별개요·층별개요·대지위치·대수선·가설건축물·부설주차장·공작물관리대장)과 건축물 정기점검이력의 목록을 담는 데이터 종류 표. 계약의 종류 한 줄(parcel-building-permits)이 자기 생산자를 이름 짓고, silver.building_permit_basis_outline 의 현재 행과 같은 관리허가대장PK 의 silver.building_permit_parking 에서, 다른 파일은 행의 PNU 로(정기점검은 표제부의 PNU 로) 만든다. 서빙 필지판의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_building_permit 를 굽는다.",
       "status": "implemented",
       "unscheduled": "replaced",
       "owner": "foundation-platform",
@@ -65,7 +65,7 @@
       "id": "gold-parcel-building-permit",
       "type": "gold_table",
       "title": "필지 건축인허가 by-PNU 표(판을 쌓는 표)",
-      "description": "루트 ADR-0451 의 건축인허가 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_building_permits 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기, 루트 ADR-0564 §6-4): 입력의 머리로 짓는다.",
+      "description": "루트 ADR-0451 의 건축인허가 by-PNU 표를 판을 쌓는 표로: gold.parcel_building_permits 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기): 입력의 머리로 짓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -79,7 +79,7 @@
       "id": "parcel-building-permits-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 건축인허가 by-PNU 묶음 파일",
-      "description": "gold.parcel_building_permit 의 현재 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/building-permits/by-pnu/ 경로로 서빙한다(루트 ADR-0193, ADR-0451). 첫 발행은 자동 승격(루트 ADR-0435)이 한다.",
+      "description": "gold.parcel_building_permit 의 현재 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/building-permits/by-pnu/ 경로로 서빙한다. 첫 발행은 자동 승격이 한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -98,7 +98,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "현재 건축인허가 기본개요 행(관리허가대장PK 마다)을 서빙 법정동 코드로 다시 매겨 서빙 필지판의 PNU 에 접는다(DuckDB, 루트 ADR-0451). 행이 바뀐 PNU 만 다시 짓는다."
+      "description": "현재 건축인허가 기본개요 행(관리허가대장PK 마다)을 서빙 법정동 코드로 다시 매겨 서빙 필지판의 PNU 에 접는다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
     },
     {
       "from": "silver-building-permit-parking",
@@ -108,7 +108,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "주차장 대수를 같은 관리허가대장PK 의 인허가에 붙인다(루트 ADR-0452): 인허가의 시도 분할 안에서 전국을 한 번 조인한다. 주차장 행이 바뀐 인허가의 PNU 만 다시 짓는다."
+      "description": "주차장 대수를 같은 관리허가대장PK 의 인허가에 붙인다: 인허가의 시도 분할 안에서 전국을 한 번 조인한다. 주차장 행이 바뀐 인허가의 PNU 만 다시 짓는다."
     },
     {
       "from": "silver-building-maintenance-regular-inspection-history",
@@ -118,7 +118,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "정기점검이력은 PNU 가 없어 관리건축물대장PK 가 가리키는 표제부 하나의 필지에 놓인다(루트 ADR-0404 §2). 연결은 전국에서 한 번 정하고(작은 표, 상한이 있다) 시도로 나눈다."
+      "description": "정기점검이력은 PNU 가 없어 관리건축물대장PK 가 가리키는 표제부 하나의 필지에 놓인다. 연결은 전국에서 한 번 정하고(작은 표, 상한이 있다) 시도로 나눈다."
     },
     {
       "from": "silver-building-permit-annex-parking",
@@ -128,7 +128,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "부설주차장 행을 자기 PNU 의 필지에 목록으로 접는다(루트 ADR-0464)."
+      "description": "부설주차장 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-building-outline",
@@ -138,7 +138,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "동별개요 행을 자기 PNU 의 필지에 목록으로 접는다(루트 ADR-0464)."
+      "description": "동별개요 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-floor-overview",
@@ -148,7 +148,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "층별개요 행을 자기 PNU 의 필지에 목록으로 접는다(루트 ADR-0464)."
+      "description": "층별개요 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-major-repair",
@@ -158,7 +158,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "대수선 행을 자기 PNU 의 필지에 목록으로 접는다(루트 ADR-0464)."
+      "description": "대수선 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
     {
       "from": "silver-housing-permit-basis-outline",
@@ -168,7 +168,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "주택인허가 기본개요 행을 자기 PNU 의 필지에 승인일 새것부터 접는다(루트 ADR-0511)."
+      "description": "주택인허가 기본개요 행을 자기 PNU 의 필지에 승인일 새것부터 접는다."
     },
     {
       "from": "silver-building-permit-site-location",
@@ -178,7 +178,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "대지위치 행을 자기 PNU 의 필지에 목록으로 접는다(루트 ADR-0464)."
+      "description": "대지위치 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-structure-ledger",
@@ -188,7 +188,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "공작물관리대장 행을 자기 PNU 의 필지에 목록으로 접는다(루트 ADR-0464)."
+      "description": "공작물관리대장 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-temporary-building",
@@ -198,7 +198,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "가설건축물 행을 자기 PNU 의 필지에 존치기간 새것부터 접는다(루트 ADR-0464)."
+      "description": "가설건축물 행을 자기 PNU 의 필지에 존치기간 새것부터 접는다."
     },
     {
       "from": "silver-building-register-title",
@@ -208,7 +208,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "정기점검이력이 가리키는 표제부의 PNU 를 매 실행 현재 행에서 읽는다(루트 ADR-0404 §2): 표제부가 바뀌면 그 점검의 필지가 따라 움직인다. 점검이 이름 대는 키의 표제부만 읽는다."
+      "description": "정기점검이력이 가리키는 표제부의 PNU 를 매 실행 현재 행에서 읽는다: 표제부가 바뀌면 그 점검의 필지가 따라 움직인다. 점검이 이름 대는 키의 표제부만 읽는다."
     },
     {
       "from": "silver-parcel-boundary",
@@ -218,7 +218,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다(루트 ADR-0292). 들고 난 필지만 다시 짓는다."
+      "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다. 들고 난 필지만 다시 짓는다."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -228,7 +228,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
       ],
-      "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다(루트 ADR-0329 §3). 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
+      "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
     {
       "from": "gold-place-id-bridge",
@@ -249,7 +249,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs"
       ],
-      "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기, 루트 ADR-0564 §6-4). 넘겨받은 뒤 첫 굽기는 서빙 세대와 내용을 견주는 전량 세대다(§6-5)."
+      "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기). 넘겨받은 뒤 첫 굽기는 서빙 세대와 내용을 견주는 전량 세대다(§6-5)."
     }
   ],
   "by_pnu_lanes": {
@@ -324,7 +324,7 @@
         {
           "name": "web",
           "at": "products/gongzzang/apps/web/lib/api/building-permits.generated.ts",
-          "reason": "the parcel panel's 건축인허가 group (root ADR-0451, ADR-0452, ADR-0464): generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reason": "the parcel panel's 건축인허가 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {
               "path": "schema_version",

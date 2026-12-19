@@ -1,4 +1,4 @@
-# The audit chain's GitHub events' writer (root ADR-0642 §2 and its 2026-12-09 addendum; contract ci.audit): the
+# The audit chain's GitHub events' writer (contract ci.audit): the
 # workflow audit-events, in its own GitHub environment on main, lists the bucket's GitHub prefix and adds what it lacks.
 # The role is the fixed layer's (infra/aws-ci-root roles.tf); this is all it may do.
 

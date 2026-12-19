@@ -1,7 +1,7 @@
 //! The list's filter (root ADR-0658 slice 5): CQL2 in its JSON encoding, over its queryables alone.
 //!
 //! Basic CQL2 and `in`, over the properties the contract marks `x-listing.filter` and the place
-//! attributes of the filter catalog's `places` section (root ADR-0655 decision 4). Each queryable has one owner:
+//! attributes of the filter catalog's `places` section. Each queryable has one owner:
 //! a listing property is read from the listing's document, a place attribute from its place's row of
 //! `gold.place_filter_attribute` (its `x-filter.column`). A place attribute whose `x-filter.op` is
 //! `prefix` takes CQL2 `like` with a pattern of digits and a final `%`, and no other `like`.
@@ -21,7 +21,7 @@ pub const FILTER_LANG: &str = "cql2-json";
 /// The JSON Schema dialect of the queryables document.
 const SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
 
-/// The one filter catalog (root ADR-0655 E4): its `places` section declares the place attributes.
+/// The one filter catalog: its `places` section declares the place attributes.
 pub const FILTER_CATALOG: &str = include_str!("../../../config/filter-catalog.contract.json");
 
 /// Where a queryable's value is read.

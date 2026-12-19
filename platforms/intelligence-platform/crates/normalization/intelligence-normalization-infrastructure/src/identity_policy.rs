@@ -1,4 +1,4 @@
-//! Bounded HTTP adapter for Identity Platform policy decisions (root ADR-0216).
+//! Bounded HTTP adapter for Identity Platform policy decisions.
 //!
 //! Intelligence never decides who a caller is or what it may do: it forwards the caller's
 //! bearer to Identity's published `POST /identity/v1/policy/decisions` and trusts only the

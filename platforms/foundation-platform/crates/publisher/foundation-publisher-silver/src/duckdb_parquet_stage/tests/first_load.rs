@@ -1,4 +1,4 @@
-//! The parts of a first-load test (root ADR-0389): one synthetic row of a contract, its table made
+//! The parts of a first-load test: one synthetic row of a contract, its table made
 //! empty on the library's in-memory catalog, and the first append into it as a publisher Silver load
 //! appends it. Every first-load test of the publisher's own writers uses them.
 

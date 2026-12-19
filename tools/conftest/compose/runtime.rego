@@ -4,8 +4,8 @@
 # the final service and none of them needs the YAML-syntax bans the hand parser carried.
 #
 # Prevents: a host-root escape or a moved image. Mounting the engine socket or sharing the host's
-# PID/network namespace gives a container root on the host (ADR-0385 kept node-exporter and
-# cAdvisor off both for that reason); a published port without a loopback bind serves a dev
+# PID/network namespace gives a container root on the host (node-exporter and cAdvisor are
+# kept off both for that reason); a published port without a loopback bind serves a dev
 # database to the network; a literal secret lands in a public repository; and a tag without a
 # digest runs whatever the registry serves next.
 #

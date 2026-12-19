@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one area's verification inside the CI-equivalent Linux container, via the
-# single verification SSOT: `cargo xtask verify <area>` (ADR-0004). The harness
+# single verification SSOT: `cargo xtask verify <area>`. The harness
 # owns only Docker orchestration; fmt/clippy/test (+ native deps, + gongzzang's
 # two-stage contract) live in tools/xtask so local and CI cannot drift.
 # Usage: scripts/verify/cargo-verify.sh <area-dir>

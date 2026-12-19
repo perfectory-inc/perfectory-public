@@ -1,4 +1,4 @@
--- searches.sql's second statement before the declared shape of 2026-11-26 (root ADR-0616 §3-1):
+-- searches.sql's second statement before the declared shape of 2026-11-26:
 -- kept only as the oracle of the typed read's equality test. Parameters: {code_fields} (over
 -- `json_extract(item, ...)`), {lot_field}, {object_key}, {snapshot_id}, {ingested_at_epoch_seconds}.
 CREATE OR REPLACE TEMP TABLE ca_search_rows AS

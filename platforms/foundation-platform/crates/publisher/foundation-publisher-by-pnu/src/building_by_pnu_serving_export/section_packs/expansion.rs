@@ -1,7 +1,7 @@
-//! The first patch of a document schema that expands the served one (root ADR-0320).
+//! The first patch of a document schema that expands the served one.
 //!
 //! A version that only adds optional fields is patched over the served documents: the change set
-//! (Gold `row_digest`, ADR-0141) decides which documents the new version re-renders, and every
+//! (Gold `row_digest`) decides which documents the new version re-renders, and every
 //! other one stays served as the older version rendered it until the next whole generation. That
 //! is right only when the new renderer turns an unchanged Gold row into the same content as the
 //! served document. The records (`contracts/by-pnu-documents`) prove the shape half of the claim;
@@ -111,7 +111,7 @@ pub(super) async fn run(
          than the {schemas:?} documents they are served as (first: {differing:?}): the new version \
          changes documents no Gold row change marks, so it does not expand the served ones. Carry \
          the new field in the Gold rows it fills, or bake a whole generation \
-         (FOUNDATION_BY_PNU_BAKE_FORCE_FULL with a reason) (root ADR-0320)",
+         (FOUNDATION_BY_PNU_BAKE_FORCE_FULL with a reason)",
         outcome.compared - outcome.equal,
         outcome.compared,
         outcome.document_schema_version
@@ -147,7 +147,7 @@ pub(super) async fn compare(
         if changed.is_some_and(|changed| changed.contains(&key)) {
             continue;
         }
-        // Under its place key, in its place's birth unit, as the bake packs it (root ADR-0646 §6.3).
+        // Under its place key, in its place's birth unit, as the bake packs it.
         let (unit, document) = renderer.placed(provenance, row)?;
         by_dong.entry(unit).or_default().push(document);
     }
@@ -243,9 +243,9 @@ pub(super) async fn load_served_dong(
 /// Whether two documents of the lane say the same, whatever version and snapshot stamped them.
 ///
 /// The documents are read as the values they say (`foundation_publisher_core::json_values`, the one
-/// reading the takeover verdict also holds the Gold to; rules.txt "no Spark byte emulation", root
-/// ADR-0564 §6-5): a null member is the field's absence, a number its value, an instant its time;
-/// text, members and the order of a list stay as written.
+/// reading the takeover verdict also holds the Gold to; rules.txt "no Spark byte emulation"): a
+/// null member is the field's absence, a number its value, an instant its time; text, members and
+/// the order of a list stay as written.
 pub(super) fn same_content(served: &[u8], rendered: &[u8]) -> anyhow::Result<bool> {
     Ok(content(served)? == content(rendered)?)
 }

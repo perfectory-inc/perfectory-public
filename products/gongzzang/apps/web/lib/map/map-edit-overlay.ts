@@ -8,7 +8,7 @@ import {
 } from "@/lib/map/foundation-vector-fill-layers";
 
 /**
- * Admin polygon edits customers see before the next bake folds them into the tiles (root ADR-0112).
+ * Admin polygon edits customers see before the next bake folds them into the tiles.
  *
  * The base tiles stay what they are. For each edited feature the map hides the base polygon with a
  * layer filter (a feature tombstone) and draws the fresh polygon from the edit store's overlay in
@@ -52,8 +52,8 @@ export type MapEditOverlay = z.infer<typeof MapEditOverlaySchema>;
 
 /**
  * The polygon units staff can edit: the `map_edit_gateway.units` of the foundation connection
- * contract marked `editable`, which `edge-contract.test.ts` holds this list to (root ADR-0112).
- * Parcel geometry takes no edits, so the map polls no parcels overlay (root ADR-0621 §1).
+ * contract marked `editable`, which `edge-contract.test.ts` holds this list to.
+ * Parcel geometry takes no edits, so the map polls no parcels overlay.
  */
 export const MAP_EDIT_OVERLAY_UNITS = ["complex", "admin"] as const;
 

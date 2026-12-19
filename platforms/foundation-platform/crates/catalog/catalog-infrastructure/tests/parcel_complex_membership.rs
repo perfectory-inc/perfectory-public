@@ -1,5 +1,5 @@
-//! Disposable-Postgres proof that membership is a dated fact the database can police (ADR-0019),
-//! asserted by a record rather than computed from geometry (ADR-0020).
+//! Disposable-Postgres proof that membership is a dated fact the database can police,
+//! asserted by a record rather than computed from geometry.
 //!
 //! Every constraint this migration installs is asserted by planting a violation and requiring a
 //! refusal. A constraint observed only accepting valid rows has not been shown to constrain
@@ -674,7 +674,7 @@ const CATALOG_COPY_DROP_MIGRATION_VERSION: i64 = 20_261_014_021_000;
 /// The drop refuses a database whose copies still hold rows until the owner's approval is recorded,
 /// and drops them once it is.
 ///
-/// The server applies migrations by itself when main moves (root ADR-0159), so merging the drop
+/// The server applies migrations by itself when main moves, so merging the drop
 /// must not be what deletes production rows. Both halves are asserted: a gate observed only
 /// refusing would pass a migration that can never run, and one observed only passing would pass a
 /// gate that is not there.

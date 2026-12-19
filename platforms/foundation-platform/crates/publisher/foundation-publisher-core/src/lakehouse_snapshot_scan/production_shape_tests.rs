@@ -1,4 +1,4 @@
-//! The scan reads every data file shape a production table can hold (root ADR-0259 §3).
+//! The scan reads every data file shape a production table can hold.
 //!
 //! `lakehouse-production-shape.json` is production's catalog: each table's columns now and every
 //! earlier set of columns its Iceberg metadata records, the shapes its data files were written
@@ -23,7 +23,7 @@ use serde::Deserialize;
 const LEDGER: &str = "../../../infra/lakehouse/contracts/lakehouse-production-shape.json";
 
 /// The 법정동 code table under its name on Basin, whose capture the ledger is: the root switch gave it
-/// its final name on the Lakekeeper catalog (root ADR-0635), and the frozen Basin copy still holds the
+/// its final name on the Lakekeeper catalog, and the frozen Basin copy still holds the
 /// files of its first shape, which T17's compare reads with the new contract. Removed when Basin goes
 /// (root ADR-0626 N-last).
 /// names-are-declared-once: Basin's name of the frozen table the production shape ledger records.
@@ -32,11 +32,11 @@ const LEGAL_DONG_ON_BASIN: (&str, &str) = (
     "reference.legal_dong_code_snapshot",
 );
 
-/// The unit prices, whose versions shape took the entity's name on the Lakekeeper catalog (root ADR-0317
-/// 2026-12-10 addendum): the ledger's record of that name is the frozen Basin table of composed batches,
-/// and no reader reads its files with this contract, since the new table is composed from the price
-/// table, not copied. Removed when Basin goes (root ADR-0626 N-last).
-/// names-are-declared-once: the Lakekeeper table whose name the ledger records for another shape.
+/// The unit prices, whose versions shape took the entity's name on the Lakekeeper catalog: the ledger's
+/// record of that name is the frozen Basin table of composed batches, and no reader reads its files with
+/// this contract, since the new table is composed from the price table, not copied. Removed when Basin
+/// goes (root ADR-0626 N-last). names-are-declared-once: the Lakekeeper table whose name the ledger
+/// records for another shape.
 const RESHAPED_ON_LAKEKEEPER: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name;
 
@@ -154,7 +154,7 @@ fn scanned_tables() -> anyhow::Result<Vec<(&'static LakehouseTableContract, Tabl
         .iter()
         .filter(|contract| contract.columns.iter().all(|c| scan_reads(c.logical_type)))
         // A table of appended row versions that took its replaced Gold's own name on the Lakekeeper
-        // catalog (root ADR-0626 rule 7, the twin): the ledger's record of that name is the replaced
+        // catalog (the twin): the ledger's record of that name is the replaced
         // Basin table's, not this table's (W129, the ownership takeover). Removed when Basin goes.
         .filter(|contract| {
             lakehouse_domain::replaced_of(contract.table_name.as_str())

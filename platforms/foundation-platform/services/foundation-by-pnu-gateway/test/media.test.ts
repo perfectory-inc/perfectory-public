@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { startGateway, TEST_WORKER_VERSION } from "./miniflare";
 
-// The parcel edge serves content-addressed auction media by its hash path (root ADR-0296 §5 /
-// ADR-0297 §5): the URL path is the R2 key under the lakehouse bucket the lane already binds, the
-// file name is the content hash, so it answers public and immutable with no new host. The hash is a
-// synthetic 64-hex value (no real object); bytes are a stand-in — the read path never inspects them.
+// The parcel edge serves content-addressed auction media by its hash path: the URL path is the R2
+// key under the lakehouse bucket the lane already binds, the file name is the content hash, so it
+// answers public and immutable with no new host. The hash is a synthetic 64-hex value (no real
+// object); bytes are a stand-in — the read path never inspects them.
 const MEDIA = connectionContract.parcel_media;
 const BINDING = MEDIA.r2_binding;
 const HASH = "a".repeat(64);
@@ -51,7 +51,7 @@ describe("the parcel edge serves content-addressed media", () => {
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES);
 	});
 
-	// Root ADR-0634: no rendition ladder is served any more; a photo's display sizes are made at the edge
+	// No rendition ladder is served any more; a photo's display sizes are made at the edge
 	// from its stored file. A ladder object still in the bucket (until its prefix is deleted) is not served.
 	it("serves no rendition path, even one whose object is still stored", async () => {
 		if (runtime === undefined) throw new Error("Miniflare did not start");
@@ -63,8 +63,8 @@ describe("the parcel edge serves content-addressed media", () => {
 		expect((await get(key)).status).toBe(404);
 	});
 
-	// Root ADR-0503: a BMP or TIFF photo is kept as received under received/ and never served; its PNG
-	// display master in display/sha256/ is what the screens read (root ADR-0626 §6-1).
+	// A BMP or TIFF photo is kept as received under received/ and never served; its PNG
+	// display master in display/sha256/ is what the screens read.
 	it("never serves a kept source a browser cannot show, even when it is stored", async () => {
 		if (runtime === undefined) throw new Error("Miniflare did not start");
 		const bucket = await runtime.getR2Bucket(BINDING);
@@ -76,7 +76,7 @@ describe("the parcel edge serves content-addressed media", () => {
 		expect((await get(`media/display/sha256/${HASH}.bmp`)).status).toBe(404);
 	});
 
-	// Root ADR-0626 §6-3: the court's sale-specification PDFs are public (the owner, 2026-11-28).
+	// The court's sale-specification PDFs are public (the owner, 2026-11-28).
 	it("serves a court document by its hash path", async () => {
 		if (runtime === undefined) throw new Error("Miniflare did not start");
 		const bucket = await runtime.getR2Bucket(BINDING);
@@ -118,7 +118,7 @@ describe("the parcel edge serves content-addressed media", () => {
 it("serves a cached blob again with the Worker version header (cache hits have immutable headers)", async () => {
 	// 2026-10-28: the second GET of every photo answered 500 — the cache hit's headers are immutable and
 	// the version header was set on them. Production binds version metadata, and so does every test
-	// runtime (startGateway, root ADR-0327 §3).
+	// runtime (startGateway).
 	const runtime = await startGateway("parcel");
 	try {
 		const bucket = await runtime.getR2Bucket(BINDING);

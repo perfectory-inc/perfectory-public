@@ -3,7 +3,7 @@
 //! What real incident does failing this prevent? For six weeks the deployment host held 4 of the
 //! 33 migrations this binary shipped with. `/readyz` asked the database only `SELECT 1`, which
 //! succeeded the whole time, so the endpoint said ready, the container healthcheck passed, and
-//! the API answered 500 to every catalog request (root ADR-0071). The probe now compares applied
+//! the API answered 500 to every catalog request. The probe now compares applied
 //! migrations against the embedded migrator — and these tests plant each way that comparison can
 //! come out, including the broken ones, because a check only ever observed passing has not been
 //! shown to be able to fail. This week alone, three checks that "passed" turned out to be looking

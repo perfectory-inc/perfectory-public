@@ -1,4 +1,4 @@
-# The API platform's public edge (root ADR-0655 decision 6; contract api_edge): one Worker on its hostname, its route
+# The API platform's public edge (contract api_edge): one Worker on its hostname, its route
 # table built here from the OpenAPI documents of the services it fronts, the Access service token those services'
 # hostnames admit (the policy api-edge, on each service's Access application), and a per-visitor rate limit. The code is
 # api-edge.mjs (its test api-edge.test.mjs, run by orchestration/tests/test_api_edge_worker.py). The edge apply token

@@ -1,4 +1,4 @@
-//! The write path of a Gold of appended row versions (root ADR-0564 §3): plan from the newest commit
+//! The write path of a Gold of appended row versions: plan from the newest commit
 //! that records `foundation.version-seq`, diff the recomputed keys against the head's current rows,
 //! check, append only the keys that changed (a removal marker for a key that left) while `main` is
 //! still the head the diff read, and pin what the next run plans from.
@@ -24,7 +24,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-/// The table's commit number and its 시도 states: one part with their readers (root ADR-0564 §2, ADR-0615).
+/// The table's commit number and its 시도 states: one part with their readers.
 pub(crate) use foundation_publisher_core::partition_states::{
     BuiltFrom, PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
 };
@@ -33,17 +33,17 @@ pub(crate) const CURRENT_RECORDS_PROPERTY: &str = "foundation.current-records";
 /// The input pins, as `gold_rebuild.pins_property_value` writes them.
 pub(crate) const SOURCE_SNAPSHOTS_PROPERTY: &str = "foundation.source-iceberg-snapshots";
 /// The current tables the build read beside its inputs ([`current_pins`]), as [`pins_property`]
-/// writes them: a partial run reads its base side there (root ADR-0656 §7).
+/// writes them: a partial run reads its base side there.
 pub(crate) const CURRENT_SNAPSHOTS_PROPERTY: &str = "foundation.current-snapshots";
 /// The producer's code version (`gold_code_version.PROPERTY`).
 pub(crate) const CODE_VERSION_PROPERTY: &str = "foundation.build-source-sha256";
-/// Where a lane's run gives its code version (root ADR-0653; `collect_lane.CODE_VERSION_ENV`).
+/// Where a lane's run gives its code version (`collect_lane.CODE_VERSION_ENV`).
 pub(crate) const CODE_VERSION_ENV: &str = foundation_shared_kernel::settings::names::CODE_VERSION;
 
-/// The code version this run builds under and records: its Dagster asset's (root ADR-0653).
+/// The code version this run builds under and records: its Dagster asset's.
 ///
 /// The lane gives it; the binary never computes one. A build of another version than the head
-/// records builds whole and appends only the keys whose rows differ (root ADR-0321 §5).
+/// records builds whole and appends only the keys whose rows differ.
 ///
 /// # Errors
 /// Returns an error when the run was given no code version.
@@ -60,12 +60,12 @@ pub(crate) const FINGERPRINT_PROPERTY: &str = "foundation.content-fingerprint";
 pub(crate) const KEYS_CHANGED_PROPERTY: &str =
     foundation_publisher_core::lakehouse_data_commit::KEYS_CHANGED_PROPERTY;
 /// The instant a time-dependent kind's documents were built as of (an auction serves the rounds still
-/// open then, root ADR-0287 §7); absent on every other table's commits.
+/// open then); absent on every other table's commits.
 pub(crate) const AS_OF_PROPERTY: &str = "foundation.as-of";
 /// Whether a commit's keys were found by building every PNU (`full`: a first build, a moved code
 /// version, edition or whole-table input) or only the PNUs whose inputs changed (`partial`, a
 /// parcel boundary fold). A reader that must start from a whole build, as a tile bake's input
-/// version does (root ADR-0618), finds it here.
+/// version does, finds it here.
 pub(crate) const BUILD_SCOPE_PROPERTY: &str = "foundation.build-scope";
 
 /// The [`BUILD_SCOPE_PROPERTY`] of a commit built from every PNU (`whole`) or from the changed ones.
@@ -76,7 +76,7 @@ pub(crate) const fn build_scope(whole: bool) -> &'static str {
         "partial"
     }
 }
-/// The tag on the commit the next run plans from (`gold_incremental.BUILD_TAG`, root ADR-0338).
+/// The tag on the commit the next run plans from (`gold_incremental.BUILD_TAG`).
 pub(crate) const BUILD_TAG: &str = "foundation-gold-build";
 /// The tag that keeps, on each input, the snapshot the table was last built from
 /// (`gold_incremental.INPUT_TAG_PREFIX`).
@@ -126,7 +126,7 @@ pub(crate) fn fingerprint_text((rows, sum): (u64, u128)) -> String {
 ///
 /// # Errors
 /// Refuses a table that holds rows and no commit that records the version sequence: its order
-/// would start again at 1 (root ADR-0564 §3-1).
+/// would start again at 1.
 pub(crate) fn base(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Option<Base>> {
     for snapshot in history {
         let Some(sequence) = snapshot.summary.get(VERSION_SEQ_PROPERTY) else {
@@ -191,7 +191,7 @@ pub(crate) fn run_id(
     format!("{}-{}", table.replace('.', "-"), &digest[..40])
 }
 
-/// The version a 시도 is built at (root ADR-0615 §2-1): what the build reads and, for a
+/// The version a 시도 is built at: what the build reads and, for a
 /// time-dependent kind, the instant it is built as of. Two builds at one version write the same rows.
 pub(crate) fn data_version(from: &BuiltFrom, as_of: Option<&str>) -> String {
     let mut hash = Sha256::new();
@@ -262,7 +262,7 @@ impl std::ops::AddAssign for Diff {
 }
 
 impl Diff {
-    /// What became of the keys the run built (root ADR-0609, 2026-12-16 addendum 3): each one read,
+    /// What became of the keys the run built: each one read,
     /// standing in for the head's current rows of the ranges it recomputed. A key `built` holds
     /// once (`diff` refuses another), so none is dropped here.
     pub(crate) fn account(&self, versions: &LakehouseTableContract) -> RowAccount {
@@ -465,7 +465,7 @@ impl Commit<'_> {
 ///
 /// # Errors
 /// Refuses two current rows of one key at the head (the SQL rule keeps ties; the write path must
-/// not, root ADR-0564 §4) and a key `built` holds twice.
+/// not) and a key `built` holds twice.
 pub(crate) fn diff(
     connection: &Connection,
     commit: &Commit<'_>,
@@ -538,7 +538,7 @@ pub(crate) fn diff(
     })
 }
 
-/// The acceptance gate of root ADR-0272 (`acceptance-gates.contract.json`, root ADR-0647), the one
+/// The acceptance gate of root ADR-0272 (`acceptance-gates.contract.json`), the one
 /// bound for every table that carries served sections.
 pub(crate) const COVERAGE_GATE: &str = "served_section_coverage";
 /// A section column holding one of these is empty (`section_coverage.EMPTY_VALUES`).
@@ -547,7 +547,7 @@ const EMPTY_SECTION_VALUES: &str = "'[]', '{}', 'null', ''";
 const WHOLE: &str = "all";
 
 /// The coverage bound: the share a section's PNU count may fall by, and how many standard
-/// deviations of a region's own count are noise (root ADR-0272 addendum 2026-12-18).
+/// deviations of a region's own count are noise.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CoverageBound {
     pub max_drop_fraction: f64,
@@ -557,7 +557,7 @@ pub(crate) struct CoverageBound {
 fn coverage_bound() -> anyhow::Result<CoverageBound> {
     Ok(CoverageBound {
         max_drop_fraction: acceptance_gates::threshold(COVERAGE_GATE, "section_share_drop")?.value,
-        // One count of noise for every gate: the parcel resolution gate's (root ADR-0272 addendum).
+        // One count of noise for every gate: the parcel resolution gate's.
         noise_sigmas: acceptance_gates::argument("parcel_source_resolution", "noise_sigmas")?,
     })
 }
@@ -707,7 +707,7 @@ fn region_pairs(connection: &Connection) -> anyhow::Result<Vec<(String, String)>
 }
 
 /// Refuses, before anything is appended, a build whose served sections lost a 시도's coverage
-/// against the head's current rows over the same recomputed range (root ADR-0272): on 2026-10-16 a
+/// against the head's current rows over the same recomputed range: on 2026-10-16 a
 /// panel lost one 시도's section with every row still present. The sections are the content
 /// columns that hold documents (`*_json`); a 시도 outside the range is unchanged by this commit.
 /// The verdict is reported as the table's check of the gate (`pipes::gate_verdict`, root ADR-0647
@@ -721,7 +721,7 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
         .collect();
     // The sections are a by-PNU table's: a table whose key does not start with the PNU serves no
     // parcel a section. A table whose documents are its placed input's PNUs is held to them instead
-    // (`input_pnus_check`, root ADR-0272 addendum): the gate's list does not name it.
+    // (`input_pnus_check`): the gate's list does not name it.
     if sections.is_empty()
         || commit.head.is_none()
         || commit.key()?.first() != Some(&"pnu")
@@ -762,7 +762,7 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
 
 /// The statement that leaves in `appended` the rows `built` adds over `current_rows`: a new or
 /// changed key's row with this commit's `version_seq`, and for a key `built` no longer holds its
-/// last current row, marked `removed` and stamped with this commit's lineage (root ADR-0564 §2).
+/// last current row, marked `removed` and stamped with this commit's lineage.
 pub(crate) fn appended_sql(commit: &Commit<'_>) -> anyhow::Result<String> {
     let keys = commit.key()?;
     let (first, key) = (keys[0], keys.join(", "));
@@ -848,7 +848,7 @@ pub(crate) fn digests(connection: &Connection, commit: &Commit<'_>) -> anyhow::R
 }
 
 /// The fingerprint and the current rows after the commit, from the base's, the diff of every range
-/// and their summed [`Digests`] (root ADR-0564 §5: the fingerprint sums, so it is updated by adding
+/// and their summed [`Digests`] (the fingerprint sums, so it is updated by adding
 /// and subtracting).
 pub(crate) fn after_digests(
     commit: &Commit<'_>,
@@ -881,7 +881,7 @@ pub(crate) fn after(
 }
 
 /// The SQL a partition entry of a versions table splits rows by: the 시도 of a table keyed by PNU
-/// (`truncate(2, pnu)`), or an identity column of any other (root ADR-0564 §2).
+/// (`truncate(2, pnu)`), or an identity column of any other.
 fn partition_expression(spec: &str) -> anyhow::Result<String> {
     if spec == GOLD_VERSIONS_PNU_PARTITION {
         return Ok("substr(pnu, 1, 2)".to_owned());
@@ -896,7 +896,7 @@ fn partition_expression(spec: &str) -> anyhow::Result<String> {
     Ok(spec.to_owned())
 }
 
-/// Stages `appended` by the versions table's partition (root ADR-0564 §2: the 시도 of a table keyed
+/// Stages `appended` by the versions table's partition (the 시도 of a table keyed
 /// by PNU, the identity columns of any other), each file sorted by the key: one file a partition
 /// value, or for a value whose rows pass [`STAGED_FILE_BYTES`] one file for each of its
 /// consecutive key ranges ([`key_ranges`]).
@@ -1004,12 +1004,12 @@ fn stage_in_ranges(
 /// consecutive ranges of the key's first column `first`, each of at most `max_bytes` of column
 /// text unless one value of `first` alone passes it: one range, with no filter, when the rows fit.
 ///
-/// One file a 시도 sorted by its key (root ADR-0564 §2) ran `DuckDB` out of memory on 서울's
+/// One file a 시도 sorted by its key ran `DuckDB` out of memory on 서울's
 /// 641,810 실거래 documents (2026-12-11, run 3f251371: 9.4 GiB): its sort does not spill rows that
 /// hold strings of about 4 KB or more, where the same bytes in shorter strings sort under the same
 /// limit (duckdb/duckdb#30189, 1.5.6 to 2.0.1). Sorted a range at a time, each file is still sorted
 /// by the key, the files of a value follow one another, and none passes the size a commit reads
-/// whole (root ADR-0599 §4). `max_bytes` is a constant, not the engine's memory, so the same batch
+/// whole. `max_bytes` is a constant, not the engine's memory, so the same batch
 /// cuts the same files on any task.
 ///
 /// Remove the cut for the size a commit reads alone (`write_split`'s bound) once the `DuckDB` this
@@ -1175,12 +1175,12 @@ async fn move_tag(
     Ok(())
 }
 
-/// Pins what the next run plans from (root ADR-0564 §3-8): the build tag on `build`, the input tag
+/// Pins what the next run plans from: the build tag on `build`, the input tag
 /// on each input's pin. Every run does it after its plan as well, so a run that died between its
 /// commit and its tags is mended by the next, even one with nothing to do. On the Lakekeeper
 /// catalog the run may only read its inputs: the commit records the pins
 /// ([`SOURCE_SNAPSHOTS_PROPERTY`]) and the maintenance job keeps them under the same input tag
-/// before it expires the input (root ADR-0624 P4, revision 2026-12-05; W129).
+/// before it expires the input (revision 2026-12-05; W129).
 pub(crate) async fn pin(
     catalog: &IcebergRestCatalog,
     table: lakehouse_domain::TableName,
@@ -1209,9 +1209,9 @@ pub(crate) async fn pin(
 // one-off: until the last served Gold has moved to its `_versions` table (no lane line says
 // `versions_table` while it serves the replaced table): `Shadow`, `shadow`, `shadow_of`,
 // and the shadow branch of `planned_inputs` go with it.
-/// What a versions table is built from while its lane still serves the table it replaces (root
-/// ADR-0564 §6): the inputs that table's newest build read, so the takeover verdict compares two
-/// engines over one set of inputs, and so that every key is built the first time.
+/// What a versions table is built from while its lane still serves the table it replaces: the
+/// inputs that table's newest build read, so the takeover verdict compares two engines over one
+/// set of inputs, and so that every key is built the first time.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Shadow {
     /// The served table it replaces (`gold.<x>` of `gold.<x>_versions`).
@@ -1311,10 +1311,10 @@ pub(crate) struct Planned {
     pub shadow: Option<Shadow>,
 }
 
-/// [`Planned`] of `versions` whose lane serves `served`.
-/// An input the build reads holds no snapshot yet (its load's first commit comes first, root
-/// ADR-0635): the run waits for it rather than fails (`kind_versions_build::run`). A table born
-/// empty (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no such input: it is read empty.
+/// [`Planned`] of `versions` whose lane serves `served`. An input the build reads holds no
+/// snapshot yet (its load's first commit comes first): the run waits for it rather than fails
+/// (`kind_versions_build::run`). A table born empty
+/// (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no such input: it is read empty.
 #[derive(Debug)]
 pub(crate) struct InputNotReady(pub(crate) String);
 
@@ -1378,7 +1378,7 @@ pub(crate) async fn planned_inputs(
     })
 }
 
-/// The current tables a run reads beside its inputs (root ADR-0656 §7): for each pinned input that
+/// The current tables a run reads beside its inputs: for each pinned input that
 /// keeps one, the snapshot of its current table that holds the input's current rows at its pin
 /// (`IcebergRestCatalog::load_current_pin`), under the current table's name. They are no pins of
 /// the build (the current table's rows are its input's at that pin): the run's `NearbyPins` carry
@@ -1429,8 +1429,8 @@ pub(crate) fn moved(base: &Base, pins: &BTreeMap<String, i64>) -> BTreeSet<Strin
 
 /// The `moved` inputs whose `base` pin their table no longer holds (`held`: the snapshots each
 /// table's metadata holds), with that pin. An input that keeps a current table (`currents`: input to
-/// its current table's name) is read at the base through the current table the base read (root
-/// ADR-0656 §7), so it is lost too when the base records none or that table no longer holds it.
+/// its current table's name) is read at the base through the current table the base read, so it is
+/// lost too when the base records none or that table no longer holds it.
 ///
 /// A partial run reads each moved input again at its base pin, to find the keys it changes. A pin
 /// the table expired before the maintenance job kept it under the input tag cannot be read, so the

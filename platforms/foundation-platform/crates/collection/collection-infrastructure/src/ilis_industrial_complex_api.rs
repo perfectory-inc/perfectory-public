@@ -10,7 +10,7 @@
 //! Unlike the data.go.kr lanes this client is configured with `max_attempts = 1` by default (see
 //! [`IlisRequestPolicy`]): a retry is another request at the provider, and a lane whose whole
 //! collection is two requests must not silently turn into six. Every request waits for the
-//! provider's adaptive rate (root ADR-0629: one `ProviderRate` per client, shared by its clones),
+//! provider's adaptive rate (one `ProviderRate` per client, shared by its clones),
 //! never a fixed spacing.
 
 use std::{future::Future, sync::Arc, time::Duration};
@@ -108,7 +108,7 @@ pub struct IlisIndustrialComplexApiClient {
 }
 
 impl IlisIndustrialComplexApiClient {
-    /// The provider's rate evidence for this run (root ADR-0629).
+    /// The provider's rate evidence for this run.
     #[must_use]
     pub fn rate_evidence(&self) -> RateEvidence {
         self.rate.evidence()
@@ -240,7 +240,7 @@ impl IlisIndustrialComplexApiClient {
             .map_err(crate::outbound_http_error::into_collection_error)
     }
 
-    /// Downloads one stored file (a notice attachment, root ADR-0484): `GET <download_path>?<query>`,
+    /// Downloads one stored file (a notice attachment): `GET <download_path>?<query>`,
     /// its body read by `read_body` (the caller spools it to disk, so a file of any size passes
     /// through one chunk of memory). The request and the body read are one attempt, asked again on
     /// a transient failure. A 4xx answer is [`IlisFileDownload::Gone`]: the file is not there and

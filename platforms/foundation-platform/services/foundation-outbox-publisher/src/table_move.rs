@@ -2,7 +2,7 @@
 //! the host (root ADR-0635 for the lineage steward tables, coordinator 2026-12-03; its 2026-12-04 addendum
 //! for the industrial-complex canonical tables, W130).
 //!
-//! A table here is written by a run that moved to AWS. The two ledgers are not connected (ADR-0616 A1b), so a
+//! A table here is written by a run that moved to AWS. The two ledgers are not connected, so a
 //! row written on the host after the move would never reach AWS; until the staff plane moved (W130e) the host
 //! kept foundation-api's write on these tables away, and since then no host service writes them. Each group
 //! ([`MOVES`]):
@@ -19,7 +19,7 @@
 //! - `lineage-stewardship`: the five steward tables. The fold reads a decision with its review item, and the
 //!   run's next load replaces the items whole anyway, so all five move, not only the people's records.
 //! - `vector-tile-ledger` (v2 of `vector-tile-publication`, whose export the AWS ledger refused on a PostGIS-era
-//!   release, 2026-12-09): the map tile publication ledger (root ADR-0618 2026-12-09 addendum, W135): the
+//!   release, 2026-12-09): the map tile publication ledger: the
 //!   four tile units, the releases they serve or fall back to (and the releases those were readdressed from),
 //!   their revisions, layers and source assets, and the runtime manifest the pointer names, with the
 //!   `source_record` and `file_asset` rows they reference (copied: other writers keep writing those on the host).
@@ -27,7 +27,7 @@
 //!   read-only copy. A unit names its active release and a release its unit, so the unit's release columns are
 //!   written after the releases (`deferred`). The import connects as the AWS ledger's publisher role, the one role
 //!   that may insert publication revisions (infra/aws/foundation-runtime-grants-aws.sql).
-//! - `industrial-complex`: the canonical complexes and the ledger of the ids they retired (root ADR-0250). The
+//! - `industrial-complex`: the canonical complexes and the ledger of the ids they retired. The
 //!   load that writes them (`industrial_complex_canonical_load`) runs on AWS; the host's copy is the one the
 //!   AWS load continues, so it keeps each row's `created_at` and `version` and emits no event for a complex the
 //!   host already announced.

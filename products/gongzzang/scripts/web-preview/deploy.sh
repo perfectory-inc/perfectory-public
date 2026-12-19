@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the read-only Gongzzang web preview from a git ref and deploys it as the one Cloudflare
-# Worker `gongzzang-web-preview` on the free plan (root ADR-0249). teardown.sh removes it.
+# Worker `gongzzang-web-preview` on the free plan. teardown.sh removes it.
 #
 #   deploy.sh [git-ref]          default origin/main
 #
@@ -32,7 +32,7 @@ trap 'rm -rf "$work" "$SCRATCH"' EXIT
 CF_TOKEN=$(cf_token)
 # shellcheck disable=SC2034  # read by common.sh's cf_get and preview_origin
 CF_ACCOUNT=$(cf_account)
-# Visitors open the front door's name (CloudFront in Seoul, root ADR-0461); the app is built for it.
+# Visitors open the front door's name (CloudFront in Seoul); the app is built for it.
 # The workers.dev name stays the door's origin and is checked too.
 origin=$(front_door_origin)
 workers_dev=$(preview_origin)
@@ -45,9 +45,9 @@ hosts_json="$work/platform-hosts.json"
 python3 "$repo/scripts/catalog/declared_definitions.py" show --root "$repo" --rev "$commit" \
   --path products/gongzzang/apps/web/lib/platform-hosts.json >"$hosts_json"
 tiles_host=$(node -e 'process.stdout.write(require(process.argv[1]).public.vector_tile_gateway)' "$hosts_json")
-# The preview carries a snapshot of the runtime manifest the tile edge serves, which every tile
-# release writes (root ADR-0254, ADR-0636 §3 addendum 2026-12-16; platform contract
-# vector_tile_gateway.runtime_manifest). Releases are immutable; redeploy when the map shows an old one.
+# The preview carries a snapshot of the runtime manifest the tile edge serves, which every tile release
+# writes (platform contract vector_tile_gateway.runtime_manifest). Releases are immutable; redeploy when
+# the map shows an old one.
 manifest_url="https://${tiles_host}/runtime-manifest"
 
 # The preview has no identity, no session store and no Rust API (lib/preview.ts). These values only
@@ -65,7 +65,7 @@ vars=(
   "NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL=${origin}/edge/unit-prices"
   "NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL=${origin}/edge/map-edits"
   "NEXT_PUBLIC_PLATFORM_API_BASE_URL=${origin}/edge/api"
-  # The preview's visitors are the team: every page view reports (root ADR-0255).
+  # The preview's visitors are the team: every page view reports.
   "NEXT_PUBLIC_RUM_SAMPLE_RATE=1"
   "ZITADEL_ISSUER=https://identity.gongzzang-preview.invalid"
   "ZITADEL_CLIENT_ID=gongzzang-web-preview"

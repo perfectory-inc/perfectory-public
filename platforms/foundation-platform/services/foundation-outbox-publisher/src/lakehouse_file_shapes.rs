@@ -1,10 +1,10 @@
 //! What the production shape ledger asks of each table's live data files, read from the table's
-//! manifests with the lakehouse read-only key (root ADR-0259, ADR-0314, ADR-0565): the sets of field
+//! manifests with the lakehouse read-only key: the sets of field
 //! ids the files were written with, and, for a table read by a cluster key, each file's bounds of it.
 //! No data file is opened; it answers what `$files` answered through Trino.
 //!
 //! The manifests are read by the publisher's `DuckDB` (its Iceberg extension's `iceberg_files` and
-//! `iceberg_column_stats` at the snapshot, root ADR-0559 §1), on either catalog, not by the
+//! `iceberg_column_stats` at the snapshot), on either catalog, not by the
 //! hand-written snapshot scan (audit row 3, W121 2026-12-02).
 //!
 //! stdin: one table per line, `<namespace>.<name>` and optionally its cluster key column.

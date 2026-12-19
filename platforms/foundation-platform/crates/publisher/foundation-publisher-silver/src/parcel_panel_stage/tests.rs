@@ -355,7 +355,7 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
 
 /// A served PNU under a superseded code takes its place's latest official name.
 ///
-/// Root ADR-0646 §6 addendum 2026-12-11: a served PNU under a code that no longer exists takes the
+/// A served PNU under a code that no longer exists takes the
 /// name of the one code its place stands under now, read from the bridge's current rows (the older
 /// open version of its line is not its line); a place with no open line, or with several, keeps its
 /// own code and finds no current name, and the gate counts it.

@@ -35,7 +35,7 @@ impl TableName {
             .map(|contract| contract.table_name)
     }
 
-    /// A smoke copy's name (root ADR-0626 rule 7): `namespace.table_smoke`, the one kind of table no contract
+    /// A smoke copy's name: `namespace.table_smoke`, the one kind of table no contract
     /// declares, created and written only by the dev rig's checks. Anything else is refused.
     #[must_use]
     pub fn smoke(name: &str) -> Option<Self> {

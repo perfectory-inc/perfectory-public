@@ -1,5 +1,5 @@
 //! 한국산업단지공단 전국등록공장현황, one row per factory of each edition, keyed to a PNU found from
-//! its address (root ADR-0280 §4).
+//! its address.
 //!
 //! The provider gives no PNU and no stable factory key (순번 is a per-file surrogate), so an edition is
 //! appended whole and a reader takes the rows of the newest `source_snapshot_id` (the file's 기준일).
@@ -48,7 +48,7 @@ pub const SILVER_REGISTERED_FACTORY: LakehouseTableContract = LakehouseTableCont
     row_versions: LakehouseRowVersions::Editions {
         edition_column: "source_snapshot_id",
         // The edition id is the provider's 기준일 (`YYYYMMDD`); a reload of one 기준일 outranks its
-        // earlier load (root ADR-0328), and an older 기준일 loaded later never does.
+        // earlier load, and an older 기준일 loaded later never does.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         per: &[],
         read: LakehouseEditionRead::Newest,

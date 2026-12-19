@@ -93,7 +93,7 @@ async fn land_transfer_csv_preserves_every_event_and_named_field() -> anyhow::Re
         .collect();
     assert_eq!(
         keys,
-        // Every column but the removal marker's, which the release compare writes (root ADR-0275).
+        // Every column but the removal marker's, which the release compare writes.
         SILVER_LAND_TRANSFER_HISTORY
             .columns
             .iter()

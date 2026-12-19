@@ -1,4 +1,4 @@
-//! A whole-table lane of the shared versions build (root ADR-0615, revision 2026-11-26): one
+//! A whole-table lane of the shared versions build (revision 2026-11-26): one
 //! partition, keyed by the versions table's current-row key.
 //!
 //! The run is the shared one without the 시도: the same plan ([`plan`]: the inputs' pins, a shadow's
@@ -85,7 +85,7 @@ pub(super) async fn run(
         println!("gold-versions {table} nothing to do: its inputs and code are the base commit's");
         return Ok(());
     }
-    // A versioned input is read through its current table only (root ADR-0656 §7): one not standing
+    // A versioned input is read through its current table only: one not standing
     // at the input's pin holds the run before it reads anything.
     let currents = match versions::current_pins(&catalog, &pins).await? {
         Ok(currents) => currents,
@@ -102,7 +102,7 @@ pub(super) async fn run(
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
-    // The open checked the disk the job declares (root ADR-0622).
+    // The open checked the disk the job declares.
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
     // The stage reads each current table under its own name (`whole_table_stage::current_input`); the

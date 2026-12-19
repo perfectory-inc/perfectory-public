@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One source for every pnpm override in the repository (root ADR-0158).
+// One source for every pnpm override in the repository.
 //
 // tools/npm/security-overrides.contract.json is the only hand-written list. The trees it
 // renders into are not listed anywhere: they are every directory holding a tracked
@@ -479,7 +479,7 @@ export function fixedVersionFor(vulnerability, name, version) {
 }
 
 // Returns { contract, changes, unfixable } without writing anything. Only npm findings in a
-// pnpm lockfile count; the report already leaves out what `osv-scanner.toml` accepts (root ADR-0414).
+// pnpm lockfile count; the report already leaves out what `osv-scanner.toml` accepts.
 export function proposeFromReport(contract, report, today) {
   const findings = new Map();
   const unfixable = [];
@@ -489,7 +489,7 @@ export function proposeFromReport(contract, report, today) {
       const { name, version, ecosystem } = finding.package ?? {};
       if (ecosystem !== "npm" || !parseVersion(version ?? "")) continue;
       // pnpm itself (the lockfile's boot document since pnpm 12) is a toolchain pin, not an override:
-      // it moves with manifest_exact_pins.pnpm (root ADR-0097, ADR-0572).
+      // it moves with manifest_exact_pins.pnpm.
       if (name === "pnpm" || name.startsWith("@pnpm/")) {
         for (const group of finding.groups ?? []) unfixable.push(`${name}@${version} ${[...new Set(group.ids ?? [])].sort().join(",")} (the pnpm toolchain pin)`);
         continue;

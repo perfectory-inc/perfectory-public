@@ -1,5 +1,5 @@
 -- The readers `data_go_kr_onbid.READERS` and `valid_pnu` applied to each provider field, as DuckDB
--- macros over the JSON value (root ADR-0559). They follow what that Python did, quirks included, so
+-- macros over the JSON value. They follow what that Python did, quirks included, so
 -- the rows a Spark load wrote are the rows this writes (python_values.sql runs first).
 -- Parameter: {pnu_dialect} (`WHEN '<provider digit>' THEN '<standard digit>'`, one per entry of the
 -- source contract's pnu.provider_ledger_kind_digits).

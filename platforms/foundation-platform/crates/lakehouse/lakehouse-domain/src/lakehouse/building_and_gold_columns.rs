@@ -104,7 +104,7 @@ pub(super) const SILVER_BUILDING_REGISTER_FLOORS_COLUMNS: &[LakehouseColumn] = &
         logical_type: "string",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -286,7 +286,7 @@ pub(super) const SILVER_BUILDING_REGISTER_TITLES_COLUMNS: &[LakehouseColumn] = &
         logical_type: "string",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -450,7 +450,7 @@ pub(super) const SILVER_BUILDING_REGISTER_UNITS_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -619,15 +619,15 @@ pub(super) const SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS: &[LakehouseColumn]
         logical_type: "string",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
         required: false,
     },
-    // The handoff part the row was loaded from: the table's load identity (root ADR-0391
-    // addendum, as ADR-0357's part lanes; required like every load column, ADR-0069). A release
-    // loaded whole is one part named by its run, which the migration backfills on older rows.
+    // The handoff part the row was loaded from: the table's load identity (as ADR-0357's part
+    // lanes; required like every load column). A release loaded whole is one part named by
+    // its run, which the migration backfills on older rows.
     LakehouseColumn {
         name: "source_part_id",
         logical_type: "string",
@@ -749,16 +749,16 @@ pub(super) const GOLD_COMPLEX_CATALOG_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: true,
     },
-    // One code per site-formation word the source states, named after it (root ADR-0121).
+    // One code per site-formation word the source states, named after it.
     // Optional because rows loaded before it existed carry none; every new load fills it.
     LakehouseColumn {
         name: "development_stage",
         logical_type: "string",
         required: false,
     },
-    // The source's own words for the codes above, trimmed and otherwise verbatim (root ADR-0117
-    // §5). The codes are for filtering; these are what a person is shown. Several words can share
-    // one code (`준비중` and `보상중` are both `planned`), so the code alone cannot say which.
+    // The source's own words for the codes above, trimmed and otherwise verbatim. The codes are
+    // for filtering; these are what a person is shown. Several words can share one code (`준비중`
+    // and `보상중` are both `planned`), so the code alone cannot say which.
     LakehouseColumn {
         name: "kind_raw",
         logical_type: "string",
@@ -769,8 +769,8 @@ pub(super) const GOLD_COMPLEX_CATALOG_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
-    // The projection cannot require what the canonical table no longer carries for every row
-    // (root ADR-0035).
+    // The projection cannot require what the canonical table no longer carries for every
+    // row.
     LakehouseColumn {
         name: "sido_code",
         logical_type: "string",
@@ -781,7 +781,7 @@ pub(super) const GOLD_COMPLEX_CATALOG_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
-    // The current name of `sido_code` in the 법정동 code table (root ADR-0426).
+    // The current name of `sido_code` in the 법정동 code table.
     LakehouseColumn {
         name: "sido_name",
         logical_type: "string",
@@ -793,9 +793,9 @@ pub(super) const GOLD_COMPLEX_CATALOG_COLUMNS: &[LakehouseColumn] = &[
     // fill one in.
     //
     // `primary_bjdong_code` is deliberately not among them. Silver declares the column, but zero of
-    // its 1,442 rows carry a value — the address resolution reaches sigungu granularity at best
-    // (root ADR-0034). Projecting it would add a column no producer fills, which is the shape root
-    // ADR-0040 exists to refuse. It reaches Gold when something fills it in Silver, not before.
+    // its 1,442 rows carry a value — the address resolution reaches sigungu granularity at best.
+    // Projecting it would add a column no producer fills, which is the shape root ADR-0040 exists
+    // to refuse. It reaches Gold when something fills it in Silver, not before.
     LakehouseColumn {
         name: "address_text",
         logical_type: "string",

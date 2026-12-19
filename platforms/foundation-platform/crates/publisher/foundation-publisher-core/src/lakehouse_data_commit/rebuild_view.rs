@@ -1,5 +1,5 @@
-//! The committer's view of a declared rebuild's branch (root ADR-0124, 2026-12-15 addendum 5;
-//! lakehouse-infrastructure `iceberg_rest_catalog/rebuild.rs`): the lane that rebuilds a table
+//! The committer's view of a declared rebuild's branch
+//! (lakehouse-infrastructure `iceberg_rest_catalog/rebuild.rs`): the lane that rebuilds a table
 //! loads it as iceberg-rust's `main`, and its commits land on the branch.
 //!
 //! iceberg-rust 0.11 builds every append for `main` (`SetSnapshotRef` and `AssertRefSnapshotId` name

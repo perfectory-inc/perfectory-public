@@ -1,4 +1,4 @@
-"""The production-shape seed reads a CHECK's own values and keeps its gap list honest (root ADR-0259 §8).
+"""The production-shape seed reads a CHECK's own values and keeps its gap list honest.
 
 The database half runs in the Postgres integration job, where a planted migration that adds a
 required column must fail on the seeded rows; these are the parts that need no database.
@@ -59,7 +59,7 @@ class TheGapListOnlyShrinks(unittest.TestCase):
 
 
 class ASelfVerifyingRecordIsMadeAsProductionMakesIt(unittest.TestCase):
-    """The audit chain (root ADR-0584 §2): an event row leaves its transaction id to its default, the
+    """The audit chain: an event row leaves its transaction id to its default, the
     digest is made by its own function after the events hold a row, and the witness follows it."""
 
     class Database:

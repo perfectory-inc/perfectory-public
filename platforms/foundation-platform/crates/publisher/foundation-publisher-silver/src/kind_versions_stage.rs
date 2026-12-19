@@ -1,14 +1,12 @@
-//! What every parcel kind Gold built as a table of appended row versions shares (root ADR-0564).
+//! What every parcel kind Gold built as a table of appended row versions shares.
 //!
-//! A kind's stage declares its row sets (its Silver, the columns it keeps) and folds one 시도's rows
-//! into `built`. The reading is shared and regional (rules.txt "DuckDB ports are regional, one
-//! pass"; root ADR-0559 §7): [`spool`] reads each input at its pin once, the served parcel edition's
-//! PNUs and every row set re-keyed under the served code (a code a reorganization renumbered, root
-//! ADR-0329 §3), into local Parquet split by the served PNU's 시도; [`load_region`] then loads one
-//! 시도 of them, the build folds it, and the next 시도 replaces it. The nation is never one table. The publisher's one build command
-//! (`kind_versions_build`) plans, diffs and appends whatever stage it is handed, so a new lane is a
-//! stage, a kind line and a job: no build command of its own (ADR-0564 §6, "레인마다 다른 것은 자기
-//! 단계와 빌드 명령뿐").
+//! A kind's stage declares its row sets (its Silver, the columns it keeps) and folds one 시도's rows into `built`. The reading is
+//! shared and regional (rules.txt "DuckDB ports are regional, one pass"): [`spool`] reads each input at its pin once, the served
+//! parcel edition's PNUs and every row set re-keyed under the served code (a code a reorganization renumbered), into local
+//! Parquet split by the served PNU's 시도; [`load_region`] then loads one 시도 of them, the build folds it, and the next 시도 replaces
+//! it. The nation is never one table. The publisher's one build command (`kind_versions_build`) plans, diffs and appends
+//! whatever stage it is handed, so a new lane is a stage, a kind line and a job: no build command of its own ("레인마다 다른 것은 자기 단계와
+//! 빌드 명령뿐").
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -26,7 +24,7 @@ use crate::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -76,7 +74,7 @@ pub struct RowSet {
     pub distinct: bool,
 }
 
-/// The check of a kind whose documents are exactly its placed input's PNUs (root ADR-0272 addendum).
+/// The check of a kind whose documents are exactly its placed input's PNUs.
 ///
 /// Every PNU the input holds is built with a non-empty section, and no other PNU is: the auctions
 /// serve the Silver current set as of the build, so a round that closed leaves by rule and no count
@@ -110,7 +108,7 @@ pub fn input_pnus_check(inputs: &str, section: &str) -> ResultCheck {
     }
 }
 
-/// A check of one 시도's result, run before that 시도 is appended (root ADR-0615 §7).
+/// A check of one 시도's result, run before that 시도 is appended.
 ///
 /// `sql` counts the rows that break the rule, over the 시도's `built` (the documents the run built),
 /// `appended` (the rows it would append) and `current_rows` (the head's rows it diffed against).
@@ -129,7 +127,7 @@ pub struct ResultCheck {
     pub samples_sql: Option<String>,
 }
 
-/// A check of the whole build, held before anything is appended (root ADR-0615 §7).
+/// A check of the whole build, held before anything is appended.
 ///
 /// A rule over every 시도's result together, which no 시도's own [`ResultCheck`] can judge (a
 /// share of the nation's units; a unit that moved 시도 meets its new row in another 시도's result).
@@ -152,7 +150,7 @@ pub struct NationalCheck {
     /// One statement returning `(breaches, of)`: the rows that break the rule, and how many it was
     /// judged over.
     pub count_sql: String,
-    /// The acceptance gate (`acceptance-gates.contract.json`, root ADR-0647) whose threshold for the
+    /// The acceptance gate (`acceptance-gates.contract.json`) whose threshold for the
     /// replaced table is the share of `of` allowed to break; `None`: any breach is past the bound.
     pub bound: Option<&'static str>,
     /// Why the rule holds: what a refusal says beside the counts.
@@ -190,7 +188,7 @@ pub fn national_verdict(
 
 /// An input a 시도's load reads straight from the lakehouse by the run's key ranges, never spooled.
 ///
-/// Root ADR-0615 §7: rows too wide to copy to the stage's disk, as the served parcel boundaries'
+/// Rows too wide to copy to the stage's disk, as the served parcel boundaries'
 /// geometries (39,861,511 parcels). The read of a table ordered by PNU skips the files
 /// outside the ranges, so each row is read once a run. Its input is one of the stage's whole-table
 /// inputs: a partial run finds the changed keys by comparing two spools, and a ranged read has none.
@@ -255,7 +253,7 @@ pub fn load_ranged(
 
 /// What explains a change of any size when neither the code nor the served edition moved.
 ///
-/// A rule the kind's own inputs give (root ADR-0346, ADR-0596), judged over every 시도's diff
+/// A rule the kind's own inputs give, judged over every 시도's diff
 /// before anything is appended. The commit records it, as it records a moved code version, and
 /// the bake reads it; without it a change past the bound on changed keys is refused.
 ///
@@ -279,15 +277,15 @@ pub struct ChangeExplanation {
 /// changed, removed)` keys and the bound on lost rows; `Some` is why the change is explained.
 pub type Explain = fn(&Connection, (u64, u64, u64), f64) -> anyhow::Result<Option<String>>;
 
-/// An input whose newest batch every commit records (root ADR-0615 §7).
+/// An input whose newest batch every commit records.
 ///
-/// The unit prices: the newest vintage's composition among the price table's current rows (root
-/// ADR-0317 2026-12-10 addendum), which the stage reads whole.
+/// The unit prices: the newest vintage's composition among the price table's current rows,
+/// which the stage reads whole.
 ///
 /// The driver reads the input's ingest log before the session opens (the session cannot await the
 /// catalog) and has [`Self::choose`] name the batch at the pins once it opens. Every commit records
 /// the batch under `property`, and a batch that moved from the base commit's explains a change of
-/// any size, as a moved code version does (root ADR-0346). The input's pin stamps the rows'
+/// any size, as a moved code version does. The input's pin stamps the rows'
 /// `source_snapshot_id`.
 #[derive(Clone, Copy)]
 pub struct BatchInput {
@@ -306,8 +304,8 @@ pub trait KindVersionsStage: Sync {
     /// The fields of the document (a JSON object in [`Self::section_column`]) a renumbering
     /// re-issues: the code-change fields it carries and its issuance fields. A changed key under a
     /// renumbered 동·리 code whose document differs in these alone, and in no other content column,
-    /// does not count against the bound on changed keys; any other difference does (root ADR-0564
-    /// §3-4, 2026-12-10 addendum). None by default.
+    /// does not count against the bound on changed keys; any other difference does. None by
+    /// default.
     fn renumbering_reissues(&self) -> &'static [&'static str] {
         &[]
     }
@@ -319,15 +317,15 @@ pub trait KindVersionsStage: Sync {
     }
     /// What besides the code moves every row of a time-dependent kind: its period.
     ///
-    /// The real transactions' build month, recorded after the run's code version (root ADR-0653),
+    /// The real transactions' build month, recorded after the run's code version,
     /// so a new period rebuilds whole as a new code version does. None by default.
     fn period(&self) -> Option<String> {
         None
     }
     /// The tables of the kind's rows (each loaded per 시도 by [`load_region`]).
     fn row_sets(&self) -> Vec<RowSet>;
-    /// Whether each row carries its parcel's place id (the kind line's `place_identity`, root
-    /// ADR-0483): [`spool`] then also writes the place ids of the PNUs the row sets hold, and
+    /// Whether each row carries its parcel's place id (the kind line's `place_identity`):
+    /// [`spool`] then also writes the place ids of the PNUs the row sets hold, and
     /// [`load_region`] loads them as `place_ids<suffix>(pnu, place_id)`.
     fn carries_place_id(&self) -> bool {
         false
@@ -351,17 +349,17 @@ pub trait KindVersionsStage: Sync {
         Ok(BTreeMap::new())
     }
     /// Whether the kind's documents depend on the instant they are built as of, not only on its
-    /// inputs: an auction serves the rounds still open then (root ADR-0287 §7), so a round leaves its
+    /// inputs: an auction serves the rounds still open then, so a round leaves its
     /// document when it closes with no input moving. The build then stamps `published_at_utc` with
     /// that instant (`as_of`, the Spark producers' `published_at_utc`), records it on the commit
     /// (`foundation.as-of`), builds a shadow as of the instant the replaced build was, leaves
     /// `as_of(instant_us)` (microseconds since the epoch) on the connection before [`spool`], and
-    /// builds every PNU on every run (root ADR-0326): no partial run is planned for it.
+    /// builds every PNU on every run: no partial run is planned for it.
     fn as_of_dependent(&self) -> bool {
         false
     }
     /// Reads what the kind places by its own rule rather than as a row set re-keyed to the served
-    /// code (an auction's rounds: located, carried by the lineage, root ADR-0287 §7), once, into
+    /// code (an auction's rounds: located, carried by the lineage), once, into
     /// spools under `dir_text` split by the served PNU's 시도 (`<name><suffix>/sido=<시도>`, a `pnu`
     /// column each), after the served parcels (`served<suffix>`, of `edition`) and the row sets;
     /// returns each input's read time by table name. Nothing by default.
@@ -392,7 +390,7 @@ pub trait KindVersionsStage: Sync {
         Ok(0)
     }
     /// The tables [`Self::load_more`] leaves that carry their part in a `part` column rather than
-    /// in a PNU (root ADR-0615 §7): rows a document reads by another key (a deal by its address
+    /// in a PNU: rows a document reads by another key (a deal by its address
     /// code), and rows a part reads from another part.
     ///
     /// The stage spools such a row once for every part that reads it, with that part in `part` (and
@@ -922,11 +920,10 @@ fn contract(table: &str) -> anyhow::Result<&'static lakehouse_domain::LakehouseT
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-/// The current rows of `table` at `source` as SQL text, by its contract's one rendering (root
-/// ADR-0564 §4), projecting `columns`: what a stage's [`KindVersionsStage::prepare`] reads. `filter`
-/// keeps rows before the rule ranks them, so it must keep or drop a key's rows together (it reads
-/// the key's columns only). A table whose key must not tie is refused: only a row set's spool
-/// checks ties.
+/// The current rows of `table` at `source` as SQL text, by its contract's one rendering, projecting
+/// `columns`: what a stage's [`KindVersionsStage::prepare`] reads. `filter` keeps rows before the
+/// rule ranks them, so it must keep or drop a key's rows together (it reads the key's columns only).
+/// A table whose key must not tie is refused: only a row set's spool checks ties.
 ///
 /// # Errors
 /// Returns an error when `table` has no newest-per-key contract, forbids ties, or is not pinned.
@@ -1094,7 +1091,7 @@ fn spool_row_set(
         (format!("SELECT * FROM {table}"), None, table)
     } else {
         let contract = contract(set.source)?;
-        // The contract's one current-row rule (root ADR-0267, ADR-0564 §4). SQL keeps a tie, so the
+        // The contract's one current-row rule. SQL keeps a tie, so the
         // columns that tell one ride along and the spool is checked: a key read twice, or two
         // editions of one group chosen.
         let rule = CurrentRule::of(contract)?;

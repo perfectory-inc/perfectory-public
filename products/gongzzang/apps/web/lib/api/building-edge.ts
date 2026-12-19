@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { env } from "@/lib/env";
 
-// Published foundation-contracts building_panel / UnitResponse wire shapes (root ADR-0100).
+// Published foundation-contracts building_panel / UnitResponse wire shapes.
 export const PnuSchema = z.string().regex(/^[0-9]{10}[1289][0-9]{8}$/);
 export const OfficialPriceHistorySchema = z.array(
   z.object({
@@ -19,7 +19,7 @@ export const EdgeUnitSchema = z.object({
   ho_name: z.string(),
   // The unit number the data normalized from the source's 호명칭 (units lane); null when it has none.
   ho_number: z.number().int().nullish(),
-  // The source's floor kind and number (the kind lanes, ADR-0193 §9); the screen writes the floor
+  // The source's floor kind and number (the kind lanes); the screen writes the floor
   // from them (`unit-floor.ts`). A bundle document has only the server-formatted `floor_label`.
   floor_kind: z.string().nullish(),
   floor_number: z.number().int().nullish(),
@@ -27,8 +27,8 @@ export const EdgeUnitSchema = z.object({
   exclusive_area_m2: z.number().nonnegative().nullable(),
   usage_name: z.string(),
   structure_name: z.string(),
-  // Only a v2 document embeds a unit's prices; they are served on their own now (`unit-price-edge.ts`,
-  // root ADR-0190), and these are drawn only while that lane does not answer.
+  // Only a v2 document embeds a unit's prices; they are served on their own now
+  // (`unit-price-edge.ts`), and these are drawn only while that lane does not answer.
   official_price_history: OfficialPriceHistorySchema.optional(),
 });
 export const EdgeFloorSchema = z.object({
@@ -63,7 +63,7 @@ const EdgeBuildingSchema = z.object({
   units: z.array(EdgeUnitSchema),
 });
 export const EdgeBuildingProfileSchema = z.object({
-  // v3 is v2 without the unit prices (root ADR-0190); v4 is v2 with the register's names beside its
+  // v3 is v2 without the unit prices; v4 is v2 with the register's names beside its
   // codes. All are read until v2 is no longer served.
   schema_version: z.enum([
     "foundation-platform.building_by_pnu_profile.v2",
@@ -80,7 +80,7 @@ export type EdgeBuildingProfile = z.infer<typeof EdgeBuildingProfileSchema>;
 
 const PAGE_SCHEMA_VERSION = "foundation-platform.building_by_pnu_page.v1";
 
-// One page of a building document too large for one request (root ADR-0325): page 1 answers the
+// One page of a building document too large for one request: page 1 answers the
 // parcel's own path, page n `<pnu>/<n>`; a building cut between pages appears on each, its floors
 // on the first. `withheld` says the document could not be served at all, and why.
 export const EdgeBuildingPageSchema = z.object({
@@ -103,7 +103,7 @@ export class BuildingNotServedError extends Error {
   }
 }
 
-/** The parcel's building document is too large to serve; the bake named why (root ADR-0325 §4). */
+/** The parcel's building document is too large to serve; the bake named why. */
 export class BuildingWithheldError extends Error {
   constructor(
     readonly pnu: string,
@@ -184,7 +184,7 @@ export async function fetchBuildingProfile(
     if (profile.pnu !== pnu) throw new Error("building edge response PNU disagrees with request");
     return profile;
   }
-  // A document too large for one request is its pages (root ADR-0325): never draw page 1 alone.
+  // A document too large for one request is its pages: never draw page 1 alone.
   const first = EdgeBuildingPageSchema.parse(body);
   if (first.pnu !== pnu) throw new Error("building edge response PNU disagrees with request");
   if (first.withheld !== undefined) throw new BuildingWithheldError(pnu, first.withheld);

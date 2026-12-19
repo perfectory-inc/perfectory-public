@@ -1,4 +1,4 @@
-// Run one AWS lane once now (root ADR-0282 2026-12-11 addendum). The platform records the request
+// Run one AWS lane once now. The platform records the request
 // with the signed-in staff member and a reason; the AWS Dagster starts it within ten minutes. Only
 // staff it lets operate lanes may, and it answers 403 to anyone else.
 import { useMutation } from "@tanstack/react-query";

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The policy (tools/conftest/workflow, root ADR-0422) is judged by its Rego unit tests, run first; this file keeps
+# The policy (tools/conftest/workflow) is judged by its Rego unit tests, run first; this file keeps
 # only what Rego cannot see: the checker end to end, actionlint, the context JSON, and the terminal helper script.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -74,7 +74,7 @@ expect_rejected() {
   fi
 }
 
-# Root ADR-0422: the policy reads parsed YAML, so quoting, key spacing, tags and anchors cannot hide a key
+# The policy reads parsed YAML, so quoting, key spacing, tags and anchors cannot hide a key
 # from it. One workflow written in those spellings parses to the valid document and must be accepted.
 mkdir "$test_root/spelled"
 sed 's/^  build:$/  "build":/; s/^permissions:$/permissions :/; s/^  contents: read$/  contents: !!str read/; s#^        uses: example/tool#        uses : example/tool#; s/^    name: Build$/    name: \&build_name Build/; s/^    name: Test$/    name: *build_name/' \

@@ -43,7 +43,7 @@ export function ComplexFilterBar({
   total: number | undefined;
   /** Rows on the current page. */
   shown: number;
-  /** 시도 options from the API (root ADR-0426); empty before the first page arrives. */
+  /** 시도 options from the API; empty before the first page arrives. */
   sidoFacet: readonly SidoFacetEntry[];
   onPatch: (patch: Partial<ComplexFilters>) => void;
 }) {

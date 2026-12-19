@@ -1,4 +1,4 @@
-//! HTTP answers read into the shared pace's signals (root ADR-0629).
+//! HTTP answers read into the shared pace's signals.
 //!
 //! The pace itself (`foundation_provider_pace`: the adaptive rate, the in-flight gate, the backoff)
 //! has no HTTP; these helpers read a `reqwest` answer or failure into its typed signals, so every
@@ -48,7 +48,7 @@ pub fn quota_fields(headers: &HeaderMap) -> Option<QuotaFields> {
     QuotaFields::from_fields(|name| headers.get(name)?.to_str().ok())
 }
 
-/// Records one raw HTTP answer on `rate` (root ADR-0629 §4).
+/// Records one raw HTTP answer on `rate`.
 ///
 /// A 2xx lets it grow; 429, 503, 504, a timeout or a lost connection cut it (with the answer's
 /// `Retry-After`); anything else (a block, a refusal, a missing page) leaves it as it was.

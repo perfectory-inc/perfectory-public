@@ -19,7 +19,7 @@ export function ParcelBuildingsCard({
 }) {
   const t = useTranslations("panels.parcel.buildings");
   const floorText = useTranslations("panels.parcel.floors");
-  // Each building's unit prices are its own document (root ADR-0190, ADR-0204), joined to the
+  // Each building's unit prices are its own document, joined to the
   // units by id: one request per building with units (and one for the units no building holds),
   // all at once.
   const priced = data.buildings.filter((b) => b.units.length > 0).map((b) => b.id);
@@ -56,7 +56,7 @@ export function ParcelBuildingsCard({
                 {b.name || floorText("buildingFallback")}
               </div>
               <div className="text-[var(--color-muted)]">
-                {/* 대장이 말하지 않은 값은 "정보 없음" — 0 으로 지어내지 않는다 (root ADR-0078). */}
+                {/* 대장이 말하지 않은 값은 "정보 없음" — 0 으로 지어내지 않는다. */}
                 {b.purpose ?? t("unknown")} ·{" "}
                 {b.total_area_m2 != null
                   ? `${b.total_area_m2.toLocaleString("ko-KR")} ㎡`
@@ -95,7 +95,7 @@ function UnitList({ units, price }: { units: BuildingUnit[]; price: PriceState }
   const floorText = useTranslations("panels.parcel.floors");
   const [visibleCount, setVisibleCount] = useState(100);
   // Whatever the lane says wins; until it answers, or when it fails or has no document, a v2
-  // building document's own prices are drawn, so no merge order leaves a gap (root ADR-0190).
+  // building document's own prices are drawn, so no merge order leaves a gap.
   const historyOf = (unit: BuildingUnit) =>
     price.prices?.get(unit.id) ?? unit.official_price_history ?? [];
   const lost = price.failed && !units.some((unit) => historyOf(unit).length > 0);

@@ -1,6 +1,6 @@
-//! The committed court auction contract deserializes into the collection rules' own types
-//! (root ADR-0289/0290). This is the SSOT seam: the values live in the contract, the rules read
-//! them, and this test fails if the two drift apart.
+//! The committed court auction contract deserializes into the collection rules' own types. This
+//! is the SSOT seam: the values live in the contract, the rules read them, and this test fails
+//! if the two drift apart.
 
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 

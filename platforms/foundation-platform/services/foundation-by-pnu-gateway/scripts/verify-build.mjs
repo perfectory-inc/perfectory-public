@@ -11,7 +11,7 @@ try {
   const wranglerBin = fileURLToPath(
     new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url),
   );
-  // Both lanes bundle from the one source (root ADR-0160), each under its own config.
+  // Both lanes bundle from the one source, each under its own config.
   for (const lane of ["building", "parcel"]) {
     const result = spawnSync(
       process.execPath,

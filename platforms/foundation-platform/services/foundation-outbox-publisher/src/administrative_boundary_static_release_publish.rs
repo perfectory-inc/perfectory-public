@@ -1,7 +1,7 @@
 //! Publishes the active administrative boundary source as one immutable static release.
 //!
 //! The orchestration itself is [`crate::boundary_static_release_publish`], which every boundary
-//! unit's static publication shares (ADR-0053, ADR-0110). What is here is what is administrative
+//! unit's static publication shares. What is here is what is administrative
 //! about it: the publication-unit key, the operator environment-variable prefix, the success label,
 //! and the `serving_postgis` view whose extent a bake must cover.
 

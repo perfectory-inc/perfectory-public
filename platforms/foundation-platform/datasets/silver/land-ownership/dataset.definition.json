@@ -7,7 +7,7 @@
       "id": "silver-land-ownership",
       "type": "silver_table",
       "title": "필지별 토지소유",
-      "description": "토지소유 AL_D161 CSV 의 필지·공유인(집합건물이면 호)마다 소유구분·거주지구분·국가기관구분·소유권변동원인·변동일자·공유인수를 쌓는다(루트 ADR-0360). 사람 이름은 원천에 없다. 판이 오면 바뀐 필지의 행만 덧붙인다.",
+      "description": "토지소유 AL_D161 CSV 의 필지·공유인(집합건물이면 호)마다 소유구분·거주지구분·국가기관구분·소유권변동원인·변동일자·공유인수를 쌓는다. 사람 이름은 원천에 없다. 판이 오면 바뀐 필지의 행만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -40,7 +40,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -50,7 +50,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     }
   ],
   "aws_jobs": [
@@ -59,7 +59,7 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 토지소유 lane `land-ownership` (root ADR-0169 ③, ADR-0360): pick the newest vintage whose AL_D161 objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_ownership already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed parcels' rows and a removal marker per vanished parcel (lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "description": "Silver refresh of the 토지소유 lane `land-ownership` (root ADR-0169 ③): pick the newest vintage whose AL_D161 objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_ownership already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed parcels' rows and a removal marker per vanished parcel (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-land-ownership",
         "silver-legal-dong-code-to-silver-land-ownership",

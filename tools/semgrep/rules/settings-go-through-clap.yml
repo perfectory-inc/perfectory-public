@@ -1,5 +1,5 @@
 # A setting the environment gives is a clap argument (`#[arg(long = "…", env = NAME, value_parser = non_blank)]`,
-# foundation_shared_kernel::settings), not a read of the process environment (root ADR-0410 R1, W126f).
+# foundation_shared_kernel::settings), not a read of the process environment.
 #
 # Prevents: what a command reads and what it says it needs drifting apart. 2026-11-21..24 the parcel registry's steps
 # read the lakehouse writer keys through a loader nothing described, while its unit loaded no file that holds them,
@@ -36,7 +36,7 @@ rules:
         - "**/tests.rs"
         - "**/tests/**"
         - "**/*_tests.rs"
-        # Still read by hand (root ADR-0410 R1); each line goes with its conversion.
+        # Still read by hand; each line goes with its conversion.
         - /platforms/foundation-platform/services/foundation-api/src/
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/public_data_control_support.rs

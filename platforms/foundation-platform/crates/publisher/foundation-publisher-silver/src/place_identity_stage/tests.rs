@@ -1,4 +1,4 @@
-//! The place-identity stage places rows as the Spark resolver did (root ADR-0288 §1, ADR-0482 §2).
+//! The place-identity stage places rows as the Spark resolver did.
 //!
 //! The case is the one the Spark job's own test held (`OnbidPlacementTest`, removed with the job):
 //! the code first, then the item name's jibun, then its road address, each naming how; prose reads

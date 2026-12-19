@@ -32,7 +32,7 @@ use foundation_platform_client::{
     FoundationCatalogClientConfigError,
 };
 
-/// R2-edge HTTP-backed parcel lookup adapter (root ADR-0109).
+/// R2-edge HTTP-backed parcel lookup adapter.
 pub struct FoundationPlatformParcelInfoLookup {
     catalog_client: CatalogParcelEdgeClient,
 }
@@ -40,7 +40,7 @@ pub struct FoundationPlatformParcelInfoLookup {
 impl FoundationPlatformParcelInfoLookup {
     /// Build a parcel lookup from the public R2 edge base URL.
     ///
-    /// The edge is a public CDN, so no workload auth is attached (root ADR-0109).
+    /// The edge is a public CDN, so no workload auth is attached.
     ///
     /// # Errors
     ///
@@ -200,7 +200,7 @@ fn parcel_info_from_response(
     })
 }
 
-/// Maps Foundation's assessment integer into the product money type (root ADR-0085 §3).
+/// Maps Foundation's assessment integer into the product money type.
 ///
 /// Foundation carries the source's integer verbatim; a negative value cannot be money and
 /// refuses here rather than rendering as a nonsense price.
@@ -237,7 +237,7 @@ fn gosi_year_month_from_foundation_platform_price(
     Ok(GosiYearMonth { year, month })
 }
 
-/// Picks the representative zoning from Foundation's verdicts (root ADR-0083 §5).
+/// Picks the representative zoning from Foundation's verdicts.
 ///
 /// Foundation orders the array 포함 before 저촉 then by zone code, and the representative is
 /// the first row — the strongest designation wins, and ties resolve the same way every time.
@@ -336,7 +336,7 @@ mod tests {
 
     #[tokio::test]
     async fn lookup_carries_the_edge_documents_contract_and_gold_snapshot() {
-        // Root ADR-0223: the as-of is the Gold snapshot the edge baked, not the fetch time.
+        // The as-of is the Gold snapshot the edge baked, not the fetch time.
         let body = format!(
             r#"{{"schema_version":"foundation-platform.example_by_pnu.v1","pnu":"{REQUEST_PNU}","source":{{"table":"gold.parcel_panel","iceberg_snapshot_id":"999990000000000002","metadata_location":"s3://lakehouse/metadata/v1.json","manifest_list_location":"s3://lakehouse/metadata/snap-1.avro"}},"kind":null,"area_m2":null,"zonings":[],"price":null,"characteristics":null,"forest_ledger":null,"transfer_history":[],"land_rights":[],"land_right_total":0}}"#
         );
@@ -360,7 +360,7 @@ mod tests {
 
     #[tokio::test]
     async fn lookup_maps_the_first_zoning_verdict_to_the_product_vocabulary() {
-        // Root ADR-0083 §5: Foundation orders 포함 before 저촉 then by zone code, and the
+        // Foundation orders 포함 before 저촉 then by zone code, and the
         // representative is the first row. 일반공업지역(UQA320 → anchor UQA300) beats the
         // 저촉 관리지역 row because 포함 sorts first upstream.
         let body = format!(
@@ -377,7 +377,7 @@ mod tests {
 
     #[tokio::test]
     async fn lookup_maps_the_price_assessment_into_money_and_gosi_lineage() {
-        // Root ADR-0085 §3: Foundation carries the newest assessment's integers verbatim
+        // Foundation carries the newest assessment's integers verbatim
         // and the product folds them into MoneyKrw + 기준연월.
         let body = format!(
             r#"{{"id":"018f2ec8-7f3a-79db-8f7f-3d65f4277f00","pnu":"{REQUEST_PNU}","kind":null,"area_m2":null,"version":1,"updated_at":"2026-09-01T00:00:00Z","zonings":[],"price":{{"price_per_m2":81700,"base_year":2026,"base_month":1,"announced_date":"2026-04-30"}}}}"#
@@ -550,7 +550,7 @@ mod tests {
 
     #[tokio::test]
     async fn lookup_accepts_a_parcel_whose_source_states_no_kind() {
-        // Root ADR-0070: the boundary source carries neither use nor area, so `kind: null`
+        // The boundary source carries neither use nor area, so `kind: null`
         // is the honest national answer — measured 2026-09-05 when every real parcel row
         // 502'd because this client still promised a string.
         let body = format!(
@@ -596,7 +596,7 @@ mod tests {
 
     #[tokio::test]
     async fn edge_lookup_sends_no_authorization_header() {
-        // The R2 edge is a public CDN (root ADR-0109); this client authenticates nothing.
+        // The R2 edge is a public CDN; this client authenticates nothing.
         let (base_url, requests) = spawn_foundation_platform_response_capture(
             REQUEST_PNU,
             "HTTP/1.1 200 OK",

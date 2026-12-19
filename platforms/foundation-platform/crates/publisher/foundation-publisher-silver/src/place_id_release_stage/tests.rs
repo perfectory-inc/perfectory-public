@@ -335,7 +335,7 @@ fn the_bridge_closes_a_period_and_carries_an_open_pnu_under_its_current_code() -
         (Some("2099-06-01".to_owned()), Some("2099-09-01".to_owned()))
     );
     // The open PNU under a superseded code closes on the day the change took effect, and its
-    // current code opens that day under the same id (root ADR-0646 §2.2, PR 3).
+    // current code opens that day under the same id (PR 3).
     assert_eq!(
         bridge[&pair("a", "9999910200100070000")],
         (Some("2099-06-01".to_owned()), Some("2099-07-01".to_owned()))
@@ -396,7 +396,7 @@ fn a_carried_line_names_the_code_change_and_the_id_holds_its_official_code() -> 
 }
 
 /// A period the registry opened when a lineage link carried the id names that link's method; a
-/// period of an id issued for its PNU names none (root ADR-0646 §4).
+/// period of an id issued for its PNU names none.
 #[test]
 fn a_carried_period_names_the_method_of_the_link_that_carried_it() -> anyhow::Result<()> {
     let connection = connection(ROWS, &[])?;

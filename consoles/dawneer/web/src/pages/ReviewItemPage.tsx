@@ -32,16 +32,16 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** A 법정동 item only a steward may pair; a split or one awaiting data is the data's (root ADR-0144 §4). */
+/** A 법정동 item only a steward may pair; a split or one awaiting data is the data's. */
 function stewardMayPair(item: ReviewItem): boolean {
-  // A place reference is read, not linked: a resolver rule or the source's value settles it (root ADR-0483 §5).
+  // A place reference is read, not linked: a resolver rule or the source's value settles it.
   if (item.kind === "place_reference") return false;
   return item.kind === "parcel" || item.status === "steward";
 }
 
 /**
  * The decision as sent. A reason and a note are optional for every kind; a 법정동 pair stands on the
- * run's recorded evidence, so it never carries a reason (root ADR-0268).
+ * run's recorded evidence, so it never carries a reason.
  */
 export function decisionRequest(item: ReviewItem, outcome: Outcome, chosen: string, reason: Reason | null, note: string): DecisionRequest {
   const writesLineage = outcome === "link" || outcome === "not_a_link";

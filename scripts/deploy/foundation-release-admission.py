@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The images a Foundation release builds, and the arguments each is built with (root ADR-0276 §2).
+"""The images a Foundation release builds, and the arguments each is built with.
 
 scripts/deploy/foundation-release-build.py and scripts/deploy/aws-images-build.py read them from here, so both build
 one definition: each image's Dockerfile and context, its job count from tools/release-build.contract.json, and the
@@ -30,7 +30,7 @@ def require_sha(value: str) -> None:
 
 
 def build_args() -> dict[str, dict[str, int]]:
-    """Each release image's build arguments: its job count from the build contract (ADR-0137)."""
+    """Each release image's build arguments: its job count from the build contract."""
     try:
         builders = json.loads(BUILD_CONTRACT.read_text(encoding="utf-8"))["builders"]
         args = {}

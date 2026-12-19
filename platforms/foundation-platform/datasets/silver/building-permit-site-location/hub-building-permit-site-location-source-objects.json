@@ -8,7 +8,7 @@
   "field_layout_authority": "공공데이터포털 국토교통부_건축인허가 대지위치(data.go.kr 15044686)의 속성 목록(대지위치·시군구코드·법정동코드·대지구분코드·번·지·관리대지위치관리번호·관리허가대장관리번호·관리동별개요관리번호·대표여부·주동구분코드·주동구분명·행정동코드·특수지명·블록·로트·지목코드·지목명·관련지번명·생성일자, 20개)과 2026-10 판 실측의 교차 확인. 대량 파일의 순서는 목록과 다르다: 키 세 칸·대표여부(칸 0–3), 대지위치(4), 시군구코드(5), 주동구분 코드·명(6·7), 행정동코드(8), 법정동코드(9), 대지구분·번·지(10–12), 특수지명·블록·로트(13–15), 지목 코드·명(16·17), 관련지번명(18), 생성일자(19). 값이 순서를 확인한다: 주동구분 0 주건축물·1 부속건축물, 지목 08 대·09 공장용지, 칸 8 은 99.6% 가 00 으로 끝나는 다섯 자리, 칸 9 만 필지에 맞는다.",
   "unmapped_columns": "이름을 붙이지 않은 칸(대지위치 4·특수지명 13·블록 14·로트 15·관련지번명 18·생성일자 19)은 raw_columns 의 원래 index 로만 보존한다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다(root ADR-0169 §2).",
+  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
   "inner_file": "mart_kcy_16.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",
@@ -53,7 +53,7 @@
     },
     "san_gubun": {
       "index": 10,
-      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023)"
+      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다"
     },
     "bonbeon": {
       "index": 11,
@@ -78,7 +78,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_permit_site_location 의 실행 값(root ADR-0169 §3, ADR-0402). 판은 장부가 정한다. 키는 제공자의 관리대지위치관리번호(칸 0, 모든 행 채움·고유)다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 대지 행과 사라진 대지 행의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음: 10 515만·11 518만·12 331만 행), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 첫 판 실행 시간(계산): 기본개요 첫 판(멤버 1.72 GB·653만 행)이 6분 걸렸으므로 2.08 GB·1,364만 행은 13분 안팎이다; 단위 시간 150분 안에 든다.",
+    "$comment": "AWS 레인 silver_refresh_building_permit_site_location 의 실행 값. 판은 장부가 정한다. 키는 제공자의 관리대지위치관리번호(칸 0, 모든 행 채움·고유)다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 대지 행과 사라진 대지 행의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음: 10 515만·11 518만·12 331만 행), 다 되면 main 으로 한 번에 발행한다. 첫 판 실행 시간(계산): 기본개요 첫 판(멤버 1.72 GB·653만 행)이 6분 걸렸으므로 2.08 GB·1,364만 행은 13분 안팎이다; 단위 시간 150분 안에 든다.",
     "lane": "building-permit-site-location",
     "table": "silver.building_permit_site_location",
     "roles": {

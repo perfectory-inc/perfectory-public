@@ -1,4 +1,4 @@
-//! Reference-date official prices indexed by a unit's parcel, dong and ho (root ADR-0095).
+//! Reference-date official prices indexed by a unit's parcel, dong and ho.
 
 /// One reference date's official assessment, in the source's integer won.
 #[derive(Clone, Debug, Eq, PartialEq)]

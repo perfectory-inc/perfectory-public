@@ -1,4 +1,4 @@
-//! The pace a collector asks a provider at (root ADR-0629): no fixed spacing anywhere.
+//! The pace a collector asks a provider at: no fixed spacing anywhere.
 //!
 //! - [`ProviderRate`]: one provider API's adaptive send rate, the AWS SDK's adaptive retry mode (a
 //!   token bucket whose rate follows CUBIC, [`client_rate_limiter`] vendored from

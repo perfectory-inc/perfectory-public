@@ -17,7 +17,7 @@ fn room_for_one(_: &std::path::Path) -> anyhow::Result<u64> {
     Ok(SPOOL_MIN_FREE_BYTES + 12)
 }
 
-/// Root ADR-0168: the free-space check counts the files still in flight, so four 1.5 GiB files at
+/// The free-space check counts the files still in flight, so four 1.5 GiB files at
 /// once cannot each pass on a disk that holds one; a finished file gives its room back.
 #[tokio::test]
 async fn files_in_flight_count_against_the_free_space() -> TestResult {

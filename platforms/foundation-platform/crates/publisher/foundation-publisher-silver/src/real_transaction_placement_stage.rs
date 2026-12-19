@@ -1,4 +1,4 @@
-//! Where each 실거래 deal belongs, in `DuckDB` inside the publisher (root ADR-0350 §1, ADR-0351, ADR-0405).
+//! Where each 실거래 deal belongs, in `DuckDB` inside the publisher.
 //!
 //! The rules of `placed_deals` in `real_transaction_silver_to_gold.py` and the resolver functions it
 //! calls (W81c slice 1): an unmasked lot is carried to its current parcel (`deals.sql`, `resolve.sql`);
@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::parcel_nearby_stage::Source;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -46,10 +46,10 @@ pub const TITLE_SOURCE: lakehouse_domain::TableName =
 /// The land owners.
 pub const OWNERSHIP_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LAND_OWNERSHIP.table_name;
-/// The 토지이동이력: a parcel's 지목 and area over the days each held (root ADR-0662).
+/// The 토지이동이력: a parcel's 지목 and area over the days each held.
 pub const LAND_HISTORY_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY.table_name;
-/// The building registers' 부속지번: a register's site is its main parcel and these (root ADR-0662).
+/// The building registers' 부속지번: a register's site is its main parcel and these.
 pub const SUB_PARCEL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_REGISTER_SUB_PARCEL.table_name;
 /// The parcel lineage.
@@ -58,7 +58,7 @@ pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_st
 pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The HUB family lane whose table is the 주택인허가 행위개요: each housing project's 단지명 and
-/// 대표지번, which an apartment deal no parcel takes is linked to (`complex.sql`, root ADR-0662).
+/// 대표지번, which an apartment deal no parcel takes is linked to (`complex.sql`).
 const PERMIT_LANE: &str = "housing-permit-act-outline";
 
 /// The 주택인허가 행위개요 table, [`PERMIT_LANE`]'s. When the family files cannot be read it is the
@@ -145,7 +145,7 @@ fn has_table(connection: &duckdb::Connection, name: &str) -> anyhow::Result<bool
 }
 
 /// The code crosswalk as tables (`crosswalk`, `ambiguous`, `served_forms`): the one place-identity
-/// resolver's (`place_identity_stage::reference_from_current`, root ADR-0288 §1), read back for the
+/// resolver's (`place_identity_stage::reference_from_current`), read back for the
 /// address codes from the code snapshot `names` and the codes' resolution `current`
 /// (`silver.legal_dong_code_current`'s columns).
 pub(crate) fn crosswalk_tables_from(
@@ -305,7 +305,7 @@ pub fn place(
 ///
 /// Leaves `masked_all` (every masked deal) and `score_candidates` (with the `score_*` tables they
 /// are built from) and returns the contract's scoring. The training's export reads the pairs of these
-/// ([`pairs_sql`]), so a model is trained on the candidates it scores (root ADR-0662 §5).
+/// ([`pairs_sql`]), so a model is trained on the candidates it scores.
 ///
 /// # Errors
 /// As [`place`].
@@ -371,7 +371,7 @@ pub fn place_from(
 }
 
 /// The Silver columns a deal is placed and served from (the job's `DEAL_COLUMNS`); never the Silver's
-/// own `pnu`, `legal_dong_code` or grade (root ADR-0351 §3).
+/// own `pnu`, `legal_dong_code` or grade.
 pub const DEAL_COLUMNS: [&str; 27] = [
     "dataset_slug",
     "deal_ym",
@@ -445,7 +445,7 @@ fn windowed_into(
 }
 
 /// Builds `target` from `table`'s current rows at its pin, projecting `columns`, by the contract's one
-/// rendering (root ADR-0564 §4). The pinned table is read once, into a local copy of the columns the
+/// rendering. The pinned table is read once, into a local copy of the columns the
 /// rule needs; the rule then runs over it a slice of keys at a time. A table whose rule keeps no ties
 /// is refused, on the built table, when two current rows of a key tie. `rows` keeps rows before the
 /// rule ranks them (a PNU range: it keeps or drops a key's rows together).
@@ -642,7 +642,7 @@ pub fn pnu_rows_into(
         )?,
         _ => {
             // Every edition's rows: an owner a later edition replaced still names the day it bought,
-            // and a sale is evidence of the deal on that day (root ADR-0662).
+            // and a sale is evidence of the deal on that day.
             let contract = contract_of(OWNERSHIP_SOURCE.as_str())?;
             let from = crate::duckdb_parquet_stage::with_contract_columns(
                 connection,

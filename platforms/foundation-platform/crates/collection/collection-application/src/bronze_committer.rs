@@ -1,4 +1,4 @@
-//! Single-seam Bronze commit boundary (ADR 0016).
+//! Single-seam Bronze commit boundary.
 //!
 //! Every Bronze raw write must flow through [`BronzeCommitter::commit`], which performs, in ONE
 //! place: (a) write the raw payload to the object storage port with the write-once `CreateOnly`
@@ -147,7 +147,7 @@ pub struct StreamingBronzeCommitOutcome {
 /// Raw data.go.kr page identity + payload handed to
 /// [`BronzeCommitter::commit_public_data_page`], generic over the lane request `Req`.
 ///
-/// The committer OWNS the key-compile step (ADR 0016): it takes these raw inputs and internally runs
+/// The committer OWNS the key-compile step: it takes these raw inputs and internally runs
 /// the lane's Bronze plan (via [`PublicDataPageRequest::compile_bronze_page_plan`]) to derive the
 /// object key, checksum, dedupe key, and the `bronze_object` record — instead of the caller
 /// pre-building a [`PlannedBronzeObject`]. This is the single place the upcoming compile-time rules
@@ -308,7 +308,7 @@ pub enum BronzeCommitError {
     /// A `CreateOnly` write collided with an existing object whose checksum differs from the
     /// payload this run computed — the key is occupied by *different* content.
     ///
-    /// This is the "quarantine" terminal of the recoverable commit protocol (ADR 0016): rather than
+    /// This is the "quarantine" terminal of the recoverable commit protocol: rather than
     /// build a quarantine subsystem, the committer fails loud with this distinct error so the
     /// conflict is never silently overwritten and an operator can investigate. It is raised both when
     /// a recorded `bronze_object` row has a different checksum and when no row exists but the stored
@@ -344,7 +344,7 @@ pub enum BronzeWriteMode {
 ///
 /// A [`BronzeWriteMode::CreateOnly`] write that collides with an existing key is NOT an error: the
 /// adapter reports [`BronzeWriteOutcome::AlreadyExists`] so the committer can reconcile by checksum
-/// (recoverable commit protocol, ADR 0016) instead of failing the run.
+/// (recoverable commit protocol) instead of failing the run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BronzeWriteOutcome {
     /// The object was written at the requested key.
@@ -580,7 +580,7 @@ impl StreamingBronzeRecord {
     }
 }
 
-/// The single Bronze commit boundary (ADR 0016).
+/// The single Bronze commit boundary.
 ///
 /// Holds no state; it sequences the storage write and the metadata record through the ports it is
 /// handed. This keeps it trivially testable and lets every lane share one commit path.
@@ -599,7 +599,7 @@ impl BronzeCommitter {
     /// from a prior R2-success / DB-fail crash.
     ///
     /// R2 and Postgres are NOT one transaction (order: R2 write -> DB record). The recoverable commit
-    /// protocol (ADR 0016) makes a `CreateOnly` collision (the storage reports
+    /// protocol makes a `CreateOnly` collision (the storage reports
     /// [`BronzeWriteOutcome::AlreadyExists`], i.e. the R2 `412`) self-healing instead of a hard
     /// failure:
     ///
@@ -698,7 +698,7 @@ impl BronzeCommitter {
 
         // Task (ledger + manifest material): record the DB ledger row and return manifest material
         // here. Not in this task. (ADR 0013's `raw_written` event retired with the JobBus, root
-        // ADR-0636 §5: the Bronze asset's Dagster materialization is that record.)
+        // The Bronze asset's Dagster materialization is that record.)
 
         Ok(BronzeCommitOutcome {
             object_key,
@@ -925,7 +925,7 @@ impl BronzeCommitter {
     /// Commits one data.go.kr page from its RAW identity + payload — the SINGLE generic page-commit
     /// path every data.go.kr page lane uses.
     ///
-    /// The committer owns the key-compile step (ADR 0016): it runs the lane's Bronze plan through
+    /// The committer owns the key-compile step: it runs the lane's Bronze plan through
     /// [`PublicDataPageRequest::compile_bronze_page_plan`] to derive the object key, checksum, dedupe
     /// key, and the `bronze_object` record, then routes the result through the SAME shared
     /// [`commit`](Self::commit) write+record+recovery core. Behaviour is identical to the previous

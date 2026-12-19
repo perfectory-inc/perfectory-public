@@ -141,15 +141,15 @@ pub struct SparkRunSummary {
     pub source_snapshot_ids: Vec<String>,
     /// Whether `source_snapshot_ids` was truncated by the execution engine.
     pub source_snapshot_truncated: bool,
-    /// Bytes of data files the run read (root ADR-0314 §4); absent from a writer that does not
+    /// Bytes of data files the run read; absent from a writer that does not
     /// measure it yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes_read: Option<u64>,
-    /// Bytes of data files the run's commit added (root ADR-0314 §4).
+    /// Bytes of data files the run's commit added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes_written: Option<u64>,
     /// Keys whose content the run changed; with `bytes_written` it is the run's write
-    /// amplification (root ADR-0314 §4).
+    /// amplification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys_changed: Option<u64>,
 }
@@ -622,7 +622,7 @@ fn required_column_names(contract: &LakehouseTableContract) -> Vec<String> {
 /// backfill — otherwise has to restate this list by hand, and a restated list is one nobody
 /// updates. That is not hypothetical: when the industrial-complex contract stopped requiring a
 /// region, four hand-written copies of this list had to be found and edited, and the one that ran
-/// only behind `--ignored` was missed until CI failed on it (root ADR-0035).
+/// only behind `--ignored` was missed until CI failed on it.
 ///
 /// A caller that derives its metrics from here cannot then also prove this list is right; that job
 /// belongs to the tests that spell the metrics out literally.
@@ -648,7 +648,7 @@ pub fn required_quality_metric_names(contract: &LakehouseTableContract) -> Vec<S
                 // Region columns are optional, so nullity is no longer gated for them. This is
                 // what still refuses a present-but-invented one — a `0`, a wrong width, or a run
                 // of zeros — and requiring the metric here is what stops the gate from being
-                // dropped from the job without a summary reader noticing (root ADR-0035).
+                // dropped from the job without a summary reader noticing.
                 "invalid_region_code_count",
             ]
             .into_iter()

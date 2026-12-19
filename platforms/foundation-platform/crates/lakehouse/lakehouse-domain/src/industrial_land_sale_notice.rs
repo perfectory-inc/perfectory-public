@@ -1,11 +1,11 @@
-//! 산업용지 분양·처분·공급 공고의 읽은 기록과 첨부 색인 (root ADR-0603).
+//! 산업용지 분양·처분·공급 공고의 읽은 기록과 첨부 색인.
 //!
 //! Three sources (the ILIS sale-notice registry, the KICOX sale board, LH land notices) are collected
 //! the same way: the collector reads each owed notice's detail, stores every attachment once in the
 //! shared content-addressed media store, and lands the detail in Bronze with each attachment
 //! annotated by its hash. The Silver load appends one read row per notice read — the record the
 //! collector's next frontier is computed from — and one attachment row per stored file: the index
-//! the media reconciler reads the store through (root ADR-0387). A notice is named by its source
+//! the media reconciler reads the store through. A notice is named by its source
 //! and the source's own id; nothing here interprets the notice (areas, prices, periods are later).
 
 use crate::lakehouse::{
@@ -43,7 +43,7 @@ const LATEST: &[&str] = &[
 ];
 
 /// One row per notice detail read, failed reads included: the record the collector's next run
-/// computes what is still owed from (root ADR-0603 §3).
+/// computes what is still owed from.
 ///
 /// `list_fingerprint` is the hash of the list fields the source contract names: a listed notice
 /// whose fingerprint differs from its last read is read again.
@@ -75,7 +75,7 @@ pub const SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT: LakehouseTableContra
         write_distribution: LakehouseWriteDistribution::Hash,
         quality_gates: &[
             "append_only",
-            "one row per notice detail read, failed reads included (root ADR-0603 §3)",
+            "one row per notice detail read, failed reads included",
             "(notice_source, notice_id, source_snapshot_id, source_line_number) unique",
         ],
         load: LakehouseLoadUnit::Object {
@@ -86,7 +86,7 @@ pub const SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT: LakehouseTableContra
     };
 
 /// A notice's attachments, one row per content hash; the bytes live once in the shared
-/// content-addressed media store (root ADR-0298, ADR-0603 §2).
+/// content-addressed media store.
 pub const SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT: LakehouseTableContract =
     LakehouseTableContract {
         table_name: crate::TableName::new("silver.industrial_land_sale_notice_attachment"),

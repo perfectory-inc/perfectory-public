@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Downloads a runtime's weights from config/model-runtime.contract.json and verifies every byte (root ADR-0478).
+"""Downloads a runtime's weights from config/model-runtime.contract.json and verifies every byte.
 
 Each file is fetched from the pinned revision of its Hugging Face repository (never `main`), resumed
 when a partial file is there, and kept only when its size and SHA-256 equal the contract's. The
@@ -93,7 +93,7 @@ def run(runtime: str, root: pathlib.Path | None, check: bool, contract: dict, sy
     wanted = model_root["device_class"]
     found = device_class(root, sys_root)
     if found != wanted:
-        raise Refused(f"{root} is on a {found} disk; the contract asks for {wanted} (root ADR-0478)")
+        raise Refused(f"{root} is on a {found} disk; the contract asks for {wanted}")
     files = weights["files"]
     need = sum(item["size"] for item in files) + model_root["free_bytes_margin"]
     have = sum((root / runtime / item["path"]).stat().st_size for item in files if (root / runtime / item["path"]).exists())

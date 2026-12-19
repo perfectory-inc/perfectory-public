@@ -23,7 +23,7 @@ impl PermissionAction {
     /// The Identity capability (`resource`, `action`) that grants this action to a workload.
     ///
     /// This is the one mapping between intelligence actions and the capability strings an
-    /// Identity workload policy grants (`<resource>:<action>`, root ADR-0216).
+    /// Identity workload policy grants (`<resource>:<action>`).
     #[must_use]
     pub const fn identity_capability(&self) -> (&'static str, &'static str) {
         // names-are-declared-once: Identity capability resources (`<resource>:<action>`), not tables.
@@ -74,7 +74,7 @@ pub enum IdentityPolicyError {
     Unavailable,
 }
 
-/// Asks Identity whether the bearer may perform `resource:action` (root ADR-0216).
+/// Asks Identity whether the bearer may perform `resource:action`.
 #[async_trait]
 pub trait IdentityPolicyDecisionPort: Send + Sync {
     async fn decide(

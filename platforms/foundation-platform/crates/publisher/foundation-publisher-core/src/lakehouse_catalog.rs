@@ -1,4 +1,4 @@
-//! The lakehouse catalog a run opens, in the mode its environment names (root ADR-0624 P6, P7).
+//! The lakehouse catalog a run opens, in the mode its environment names (P7).
 //!
 //! A run that holds a Lakekeeper client (`LakehouseCatalogClient`, the lane's OAuth2 machine identity)
 //! is in Lakekeeper mode: the catalog is iceberg-catalog-rest's, opened with that client, and every
@@ -28,7 +28,7 @@ pub const SDK_KEYS: &[&str] = &[
 
 /// The lakehouse bucket's key pairs (`R2ObjectStorageConfig`), each with its session token and the
 /// command that renews it: on AWS a lane's pair is the issuing function's short credential for its
-/// Bronze prefixes (root ADR-0623), asked again before it expires (`credential_process`). A pair
+/// Bronze prefixes, asked again before it expires (`credential_process`). A pair
 /// without that command is refused in a Lakekeeper-mode run: a static key, and a session token
 /// alone too, which expires within a long run (2026-12-02 00:23Z the ILIS rebuild's reader expired
 /// after an hour and the run failed on its fifth pass, W109g).
@@ -48,7 +48,7 @@ pub const OBJECT_KEY_PAIRS: &[(&str, &str, &str)] = &[
 /// The header that asks a REST catalog for the table's own storage credential on load.
 const ACCESS_DELEGATION_HEADER: &str = "header.X-Iceberg-Access-Delegation";
 
-/// Refuses a run that holds a static or a one-shot key (root ADR-0624 §3-3: a job with a static R2
+/// Refuses a run that holds a static or a one-shot key (a job with a static R2
 /// key does not start): any of [`SDK_KEYS`], or a pair of [`OBJECT_KEY_PAIRS`] without its renewing
 /// command, with or without a session token. A Lakekeeper-mode run gives no key to the catalog or to `DuckDB`: table
 /// files are reached with the credential the catalog vends; its own R2 client reaches Bronze with
@@ -177,7 +177,7 @@ impl CatalogSettings {
     /// Lakekeeper mode one whose table loads come from iceberg-catalog-rest opened with the client.
     /// The one constructor of a run's catalog: the workspace's `clippy.toml` refuses
     /// `IcebergRestCatalog::new` anywhere else, since over the token configuration alone it asks
-    /// Lakekeeper with no identity (root ADR-0624 P6).
+    /// Lakekeeper with no identity.
     ///
     /// # Errors
     /// Returns the catalog's refusal of the configuration.
@@ -257,7 +257,7 @@ impl TokenHandover {
 }
 
 /// The run's catalog as its environment names it ([`CatalogSettings::from_env`]): in Lakekeeper mode
-/// opened with the lane's client, whose grants decide what it reads (root ADR-0624 P6); on the
+/// opened with the lane's client, whose grants decide what it reads; on the
 /// current catalog with its token. Every command opens its catalog here or through
 /// [`CatalogSettings::rest_catalog`], never with `IcebergRestCatalog::new` over the token configuration
 /// alone, which asks Lakekeeper with no identity (W129: the Gold builds and the by-PNU bake; #2256's

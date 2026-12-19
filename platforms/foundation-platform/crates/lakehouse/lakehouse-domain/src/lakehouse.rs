@@ -13,7 +13,7 @@ pub enum LakehouseLayer {
     /// Externally issued registry or crosswalk table that other layers join against.
     Reference,
     /// Written only by the intelligence platform from the documents foundation hands it, and only
-    /// read by foundation (root ADR-0477 §1): one writer per table across the two platforms.
+    /// read by foundation: one writer per table across the two platforms.
     Intelligence,
 }
 
@@ -51,10 +51,10 @@ pub struct LakehouseCurrentRowLatest {
     /// Columns ordering a key's versions, newest first, each compared descending.
     pub newest_first: &'static [&'static str],
     /// The column whose value `removed` marks the key as gone from its source: a key whose current
-    /// row is such a marker has no current row (root ADR-0275). `None` when the table never removes.
+    /// row is such a marker has no current row. `None` when the table never removes.
     pub removal_column: Option<&'static str>,
     /// Whether a key's newest version may be several rows: every row tying on `newest_first` is
-    /// current, none is picked. For a source that repeats a key within one release (root ADR-0275).
+    /// current, none is picked. For a source that repeats a key within one release.
     pub keep_ties: bool,
 }
 
@@ -62,7 +62,7 @@ pub struct LakehouseCurrentRowLatest {
 /// Rust twin of `platform_contracts.REMOVED`.
 pub const REMOVED_MARKER: &str = "removed";
 
-/// How a table's rows pile up, and so which rows a reader takes as current (root ADR-0286).
+/// How a table's rows pile up, and so which rows a reader takes as current.
 ///
 /// Required on every contract: a table that appends without saying how is what failed the complex
 /// boundary release on 2026-10-16. Modelled on Delta Live Tables `KEYS / SEQUENCE BY / SCD TYPE`,
@@ -75,12 +75,12 @@ pub enum LakehouseRowVersions {
         /// The key, or why the table has none.
         key: LakehouseRowKey,
         /// The name of its table of appended row versions once the component switched to the
-        /// Lakekeeper catalog, where the name follows the naming registry (root ADR-0626 rule 7);
+        /// Lakekeeper catalog, where the name follows the naming registry;
         /// `None` while it keeps its pre-switch name or has none. Stated here once:
         /// [`crate::gold_versions_table::versions_table_name`] answers every pairing.
         twin: Option<&'static str>,
     },
-    /// Versions accumulate per key and the newest is current (root ADR-0267, ADR-0275). SCD Type 2.
+    /// Versions accumulate per key and the newest is current. SCD Type 2.
     LatestPerKey(LakehouseCurrentRowLatest),
     /// A load appends one complete edition; a reader reads one. Kimball periodic snapshot.
     Editions {
@@ -115,7 +115,7 @@ pub enum LakehouseRowKey {
     /// Columns naming one row.
     Columns(&'static [&'static str]),
     /// No key, and why: the source repeats keys and gives no row id. Such a table may not become an
-    /// appending lane before a key is measured (root ADR-0286, ADR-0275).
+    /// appending lane before a key is measured.
     Keyless {
         /// Why there is no key.
         reason: &'static str,
@@ -155,9 +155,9 @@ pub struct LakehouseTableContract {
     pub serving_role: LakehouseServingRole,
     /// Machine-readable predicate selecting the current logical row, when the table is versioned.
     pub current_row_predicate: Option<&'static str>,
-    /// How the rows pile up and which are current (root ADR-0286). Applied after
-    /// `current_row_predicate`; readers take both through one helper, never by hand (root
-    /// ADR-0267): this crate's `current_rows` and `current_rows_sql_template` (root ADR-0564 §4).
+    /// How the rows pile up and which are current. Applied after `current_row_predicate`;
+    /// readers take both through one helper, never by hand: this crate's `current_rows`
+    /// and `current_rows_sql_template`.
     pub row_versions: LakehouseRowVersions,
     /// Stable column contract.
     pub columns: &'static [LakehouseColumn],
@@ -165,7 +165,7 @@ pub struct LakehouseTableContract {
     pub partition_spec: &'static [&'static str],
     /// Sort order expressed as stable contract text.
     pub sort_order: &'static [&'static str],
-    /// How a write spreads the rows over data files (root ADR-0164).
+    /// How a write spreads the rows over data files.
     pub write_distribution: LakehouseWriteDistribution,
     /// Quality gates that must pass before publish/promote.
     pub quality_gates: &'static [&'static str],
@@ -184,10 +184,10 @@ impl LakehouseTableContract {
     }
 
     /// The rows of the newest edition of an [`LakehouseRowVersions::Editions`] table, per `per`
-    /// group: the edition whose maxima of `newest_first`, compared in turn, are the greatest (root
-    /// ADR-0286 §3, ADR-0376 §1): a tie is
-    /// refused, and the order is never the edition id. Readers that pick an edition by their own
-    /// rule read a second copy of the contract's meaning (the `max(snapshot_date)` of 2026-11-04).
+    /// group: the edition whose maxima of `newest_first`, compared in turn, are the greatest: a
+    /// tie is refused, and the order is never the edition id. Readers that pick an edition by
+    /// their own rule read a second copy of the contract's meaning (the `max(snapshot_date)` of
+    /// 2026-11-04).
     ///
     /// # Errors
     ///
@@ -293,7 +293,7 @@ pub enum NewestEditionError {
 /// It assumed every table identified its loads the same way, and on 2026-09-01 the six live
 /// tables between them used three kinds: an object key, a collection run, and — for a derived
 /// table — nothing at all. Read as one kind, five of the six recorded no identity the guard could
-/// use and would have been appended a second time (root ADR-0069).
+/// use and would have been appended a second time.
 ///
 /// Declared rather than inferred from the values. A table loaded once looks like every kind at
 /// once, so inference would answer from whatever happens to be in the table today.
@@ -347,7 +347,7 @@ impl LakehouseLoadUnit {
 /// spread by hash land in files whose bounds each span nearly the whole key range, so nothing can
 /// be skipped: on 2026-10-08 every one of 126 by-PNU bake shards read all 33 data files of
 /// `gold.parcel_panel` to keep one PNU prefix of them, and the bake took about seven hours. Range
-/// distribution gives each file one contiguous slice of the sort order instead (root ADR-0164).
+/// distribution gives each file one contiguous slice of the sort order instead.
 ///
 /// Declared rather than implied by `sort_order`: most tables list a sort order their loads apply
 /// within a task, and turning every one of them into a table-wide range sort would change loads
@@ -531,9 +531,9 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
 /// Returns every lakehouse table contract.
 ///
 /// The industrial complex `PoC` contracts come in publish order, then the Silver table of every HUB
-/// family lane (root ADR-0551) and the Gold table of every by-PNU data kind the R2 connection
-/// contract names (root ADR-0193), a kind's versions table beside it, and the versions tables of
-/// the Golds outside the lanes (root ADR-0564 §1).
+/// family lane and the Gold table of every by-PNU data kind the R2 connection
+/// contract names, a kind's versions table beside it, and the versions tables of
+/// the Golds outside the lanes.
 #[must_use]
 pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContract] {
     static ALL: std::sync::OnceLock<Vec<LakehouseTableContract>> = std::sync::OnceLock::new();
@@ -546,7 +546,7 @@ pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContr
         ]
         .concat()
         .into_iter()
-        // A Gold whose versions table took its own name (root ADR-0626 rule 7: `not_recreated`) is
+        // A Gold whose versions table took its own name (`not_recreated`) is
         // the shape that table is made from, not a table of its own.
         .filter(|contract| {
             !matches!(contract.row_versions,

@@ -395,7 +395,7 @@ async fn delete_photo_audit_logs_with_action_delete() {
     assert_eq!(delete_audit_count.0, 1);
 }
 
-/// Root ADR-0427: an id-key photo reads its hash from the backfill's append-only mapping, the old
+/// An id-key photo reads its hash from the backfill's append-only mapping, the old
 /// key keeps reading, and the mapping refuses to be rewritten.
 #[tokio::test]
 async fn an_id_key_photo_reads_its_hash_from_the_append_only_mapping() {

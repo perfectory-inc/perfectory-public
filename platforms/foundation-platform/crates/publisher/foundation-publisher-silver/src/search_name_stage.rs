@@ -1,11 +1,11 @@
-//! The names text search serves, built whole in `DuckDB` (root ADR-0657 §1, ADR-0655 E6).
+//! The names text search serves, built whole in `DuckDB`.
 //!
-//! Every source is read at its pin by its contract's one rendering of its current rows (root
-//! ADR-0564 §4): the industrial complexes (`gold.industrial_complex_profile`, its codes already the
-//! current ones) and their boundaries' centres, the 법정동 of the newest code list and the 읍면동
-//! boundaries' centres, and the factories each parcel's Gold holds with its place id. The shared
-//! whole-table build diffs the result by `name_id` and appends the names that moved and a removal
-//! marker for a name that left (`build.sql`).
+//! Every source is read at its pin by its contract's one rendering of its current rows: the
+//! industrial complexes (`gold.industrial_complex_profile`, its codes already the current ones) and
+//! their boundaries' centres, the 법정동 of the newest code list and the 읍면동 boundaries' centres, and
+//! the factories each parcel's Gold holds with its place id. The shared whole-table build diffs the
+//! result by `name_id` and appends the names that moved and a removal marker for a name that left
+//! (`build.sql`).
 
 use std::collections::BTreeMap;
 
@@ -19,7 +19,7 @@ use lakehouse_domain::{
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -37,7 +37,7 @@ pub const REGION_SHAPES: &str = "gold.administrative_boundary";
 /// The 법정동 code list, one edition per release; its newest edition names every code.
 pub const DONG_NAMES: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
-/// The factories of each parcel, with its place id (root ADR-0646).
+/// The factories of each parcel, with its place id.
 pub const FACTORIES: &str = "gold.parcel_factory";
 /// What a build reads, each at its pin.
 pub const INPUTS: [&str; 5] = [
@@ -173,7 +173,7 @@ pub fn build(
     Ok(u64::try_from(rows)?)
 }
 
-/// The search names as a whole-table lane of the shared versions build (root ADR-0615).
+/// The search names as a whole-table lane of the shared versions build.
 pub struct SearchNameStage;
 
 /// The search names' stage.

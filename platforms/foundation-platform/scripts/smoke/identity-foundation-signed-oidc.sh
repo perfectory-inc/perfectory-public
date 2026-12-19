@@ -543,7 +543,7 @@ zcurl_projection_retry "${temp_dir}/oidc-app-response.json" \
 device_client_id="$(json_get "${temp_dir}/oidc-app-response.json" clientId)"
 
 stage="zitadel_provision_action"
-# The action body's only copy lives in the identity platform (root ADR-0081);
+# The action body's only copy lives in the identity platform;
 # this smoke reads it from the checkout it was already handed.
 python3 - "${IDENTITY_CHECKOUT}/infra/zitadel/actions/principal-kind.js" \
   > "${temp_dir}/action.json" <<'PY'

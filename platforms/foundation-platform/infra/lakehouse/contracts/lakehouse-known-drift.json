@@ -1,5 +1,5 @@
 {
   "schema_version": "foundation-platform.lakehouse_known_drift.v1",
-  "description": "Temporary, column-scoped schema compatibility exceptions (root ADR-0124). Only the named extra columns with their declared types and nullability are retained; all other schema and backfill checks remain mandatory. Remove the entry when its columns join the contract or are no longer present.",
+  "description": "Temporary, column-scoped schema compatibility exceptions. Only the named extra columns with their declared types and nullability are retained; all other schema and backfill checks remain mandatory. Remove the entry when its columns join the contract or are no longer present.",
   "tables": {}
 }

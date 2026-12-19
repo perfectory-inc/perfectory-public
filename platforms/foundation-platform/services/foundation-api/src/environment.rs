@@ -1,5 +1,5 @@
 //! Every setting the Foundation API reads from the environment, declared once as a clap argument the
-//! environment gives (root ADR-0410 R1, W137b). The `*_from_vars` builders, the handlers and the
+//! environment gives. The `*_from_vars` builders, the handlers and the
 //! `VWorld` credential read only through [`lookup`], so [`NAMES`] and the naming contract's `VWorld`
 //! credential names are what the server reads; the builders' tests inject maps instead.
 //!

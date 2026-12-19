@@ -1,8 +1,7 @@
-"""The files of a lane that run in an ECS task of their own (orchestration/foundation_dagster/task_lane.py; root ADR-0170,
-2026-12-03 W123h note), and the one architecture exception they carry.
+"""The files of a lane that run in an ECS task of their own (orchestration/foundation_dagster/task_lane.py), and the one architecture exception they carry.
 
-Every AWS task and run is Graviton (root ADR-0619 section 7): the release builds the AWS images for linux/arm64 only
-(ADR-0620), so a task definition on another architecture runs an image built for it or fails at its first start with
+Every AWS task and run is Graviton (root ADR-0619 section 7): the release builds the AWS images for linux/arm64 only,
+so a task definition on another architecture runs an image built for it or fails at its first start with
 "exec format error". The V-World sweep's RAON archives' task is the one exception (the vendor's agent is amd64 only), a
 step of that lane and not a lane (coordinator 2026-12-03 option B), named in the contract with its reason; a second one
 needs its own entry and its own image, and this test refuses it until then. A lane's whole run goes to a task of its
@@ -226,7 +225,7 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
         self.assertEqual(override["command"][2:],
                          ["vworld_dataset_sweep", "run-1", "20991231DS99999-9-20261101,20991231DS99999-8-20261101"])
         self.assertTrue(override["command"][1].endswith("task_lane.py"))
-        # Its image holds no baked versions: the run gives it the lane's (root ADR-0653).
+        # Its image holds no baked versions: the run gives it the lane's.
         self.assertEqual(override["environment"], task_lane.version_environment(SWEEP))
         self.assertEqual(override["environment"],
                          [{"name": collect_lane.CODE_VERSION_ENV, "value": collect_lane.code_version(SWEEP)}])

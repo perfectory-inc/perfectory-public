@@ -6835,7 +6835,7 @@
         "pnu matches the cadastral grammar",
         "land_right_total is non-negative",
         "published_at_utc is present",
-        "row_digest is the sha256 of the content columns only (ADR-0099)",
+        "row_digest is the sha256 of the content columns only",
         "a section attached through the lineage names its path in attached_via_json"
       ],
       "load": {
@@ -12228,7 +12228,7 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "one row per 물건상세 read, failed reads included (root ADR-0352 §2)",
+        "one row per 물건상세 read, failed reads included",
         "(court_office_code, case_no, property_seq, source_snapshot_id, source_line_number) unique"
       ],
       "load": {
@@ -12507,7 +12507,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, source_snapshot_id, source_line_number) unique",
-        "no person's name (root ADR-0540 §4)"
+        "no person's name"
       ],
       "load": {
         "unit": "object",
@@ -12707,7 +12707,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, property_seq, source_snapshot_id, source_line_number) unique",
-        "free text masked by courtauction-go-kr.contract.json personal_names (root ADR-0540 §4)"
+        "free text masked by courtauction-go-kr.contract.json personal_names"
       ],
       "load": {
         "unit": "object",
@@ -13023,7 +13023,7 @@
         "append_only",
         "(court_office_code, case_no, property_seq, object_seq, source_snapshot_id) unique",
         "a property's rows of one read are appended together, only when its list changed",
-        "no share text (it names its holders, root ADR-0540 §4)"
+        "no share text (it names its holders)"
       ],
       "load": {
         "unit": "object",
@@ -13232,7 +13232,7 @@
         "append_only",
         "(court_office_code, case_no, point_seq, source_snapshot_id) unique",
         "a case's rows of one read are appended together, only when its list changed",
-        "free text masked by courtauction-go-kr.contract.json personal_names (root ADR-0540 §4)"
+        "free text masked by courtauction-go-kr.contract.json personal_names"
       ],
       "load": {
         "unit": "object",
@@ -13774,7 +13774,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, party_seq, source_snapshot_id) unique",
-        "no person's name (root ADR-0540 §4)"
+        "no person's name"
       ],
       "load": {
         "unit": "object",
@@ -13874,7 +13874,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, filing_seq, source_snapshot_id) unique",
-        "no person's name, masked or not (root ADR-0575 §5)"
+        "no person's name, masked or not"
       ],
       "load": {
         "unit": "object",
@@ -13979,7 +13979,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, delivery_seq, source_snapshot_id) unique",
-        "no person's name, masked or not (root ADR-0575 §5)"
+        "no person's name, masked or not"
       ],
       "load": {
         "unit": "object",
@@ -14113,7 +14113,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique",
-        "free text masked by courtauction-go-kr.contract.json personal_names (root ADR-0540 §4)"
+        "free text masked by courtauction-go-kr.contract.json personal_names"
       ],
       "load": {
         "unit": "object",
@@ -14257,7 +14257,7 @@
         "append_only",
         "(court_office_code, case_no, round_seq, object_seq, source_snapshot_id) unique",
         "a round's rows of one read are appended together, only when its list changed",
-        "free text masked by courtauction-go-kr.contract.json personal_names (root ADR-0540 §4)"
+        "free text masked by courtauction-go-kr.contract.json personal_names"
       ],
       "load": {
         "unit": "object",
@@ -14399,7 +14399,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, round_seq, tenant_seq, source_snapshot_id) unique",
-        "no person's name or resident number (root ADR-0575 §6)"
+        "no person's name or resident number"
       ],
       "load": {
         "unit": "object",
@@ -14523,7 +14523,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique",
-        "no person's name (root ADR-0540 §4)"
+        "no person's name"
       ],
       "load": {
         "unit": "object",
@@ -15327,7 +15327,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, source_snapshot_id) unique",
-        "no person's name (root ADR-0575 §6)"
+        "no person's name"
       ],
       "load": {
         "unit": "object",
@@ -15576,7 +15576,7 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "one row per notice detail read, failed reads included (root ADR-0484 §3)",
+        "one row per notice detail read, failed reads included",
         "(notice_sequence, source_snapshot_id, source_line_number) unique"
       ],
       "load": {
@@ -15806,7 +15806,7 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "one row per notice detail read, failed reads included (root ADR-0603 §3)",
+        "one row per notice detail read, failed reads included",
         "(notice_source, notice_id, source_snapshot_id, source_line_number) unique"
       ],
       "load": {
@@ -16274,7 +16274,7 @@
         "append_only",
         "grade is official, inferred, code_derived, evidence_strong, evidence_weak, needs_review or pending",
         "relation is code_change, jurisdiction_transfer, registration_conversion, jibun_change, parcel_number_change, merge, split, resurvey or other",
-        "a rules v3 row is 1:1: evidence_kind is the method that made it and grade the method's kind, official or inferred (root ADR-0645 §3, 2026-12-09 addendum)",
+        "a rules v3 row is 1:1: evidence_kind is the method that made it and grade the method's kind, official or inferred",
         "predecessor_pnu is empty only for pending",
         "polygon overlap is never evidence"
       ],
@@ -16345,7 +16345,7 @@
       "quality_gates": [
         "append_only",
         "one marker per bundle (an edition pair and one sido of the later edition) and derivation, written after its rows, a row_count of 0 included",
-        "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage, root ADR-0645 2026-12-09 addendum)"
+        "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage)"
       ],
       "load": {
         "unit": "run",
@@ -16534,7 +16534,7 @@
         "of the current rows: one row per (unit, subject_code)",
         "of the current rows: status is needs_review or pending",
         "of the current rows: item_id is the UUIDv5 of lineage-review:<unit>:<subject_code>",
-        "of the current rows: evidence_etag is the sha256 of status, a newline, and candidates_json (ADR-0115)",
+        "of the current rows: evidence_etag is the sha256 of status, a newline, and candidates_json",
         "of the current rows: row_digest contains content only"
       ],
       "load": {
@@ -19480,7 +19480,7 @@
         "of the current rows: pnu matches the cadastral grammar",
         "of the current rows: land_right_total is non-negative",
         "of the current rows: published_at_utc is present",
-        "of the current rows: row_digest is the sha256 of the content columns only (ADR-0099)",
+        "of the current rows: row_digest is the sha256 of the content columns only",
         "of the current rows: a section attached through the lineage names its path in attached_via_json"
       ],
       "load": {
@@ -21150,7 +21150,7 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "one current row per (sha256, extractor_version); a document read again appends its newer run (root ADR-0593)",
+        "one current row per (sha256, extractor_version); a document read again appends its newer run",
         "outcome is text, partial_ocr, ocr, empty, unsupported_format or failed",
         "appended after the run's pages, so an outcome never names pages that are missing"
       ],
@@ -21440,7 +21440,7 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "one current row per (sha256, extractor_version); a document read again appends its newer run (root ADR-0593)",
+        "one current row per (sha256, extractor_version); a document read again appends its newer run",
         "appended after the run's facts, so an outcome never names facts that are missing"
       ],
       "load": {

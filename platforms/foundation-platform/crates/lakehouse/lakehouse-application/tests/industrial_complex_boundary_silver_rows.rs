@@ -33,7 +33,7 @@ fn normalizes_a_boundary_into_a_silver_row() -> TestResult {
     );
     assert_eq!(row.official_complex_code, FIXTURE_COMPLEX_CODE);
     assert_eq!(row.boundary_kind, "official");
-    // The source is Korea 2000 Central Belt in metres and stays that way (root ADR-0042).
+    // The source is Korea 2000 Central Belt in metres and stays that way.
     assert_eq!(row.geometry_srid, 5186);
     assert_close(row.bbox.min_x, 200_000.0);
     assert_close(row.bbox.min_y, 500_000.0);

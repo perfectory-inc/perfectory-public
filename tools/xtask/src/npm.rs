@@ -12,7 +12,7 @@
 //!   GitHub credentials. A run's patch is accepted only from this repository's main and only when it
 //!   touches the overrides contract, package manifests and lockfiles.
 //!
-//! Formerly `tools/npm/*.sh` (shell inventory, root ADR-0270).
+//! Formerly `tools/npm/*.sh` (shell inventory).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -182,7 +182,7 @@ fn prepare_advisory_fix(root: &Path, report: &Path, out: &Path) -> Result<(), St
             .args(["diff", "--stat"]),
     )?;
     finish(format!(
-        "Raises npm advisory floors in tools/npm/security-overrides.contract.json (root ADR-0158),\n\
+        "Raises npm advisory floors in tools/npm/security-overrides.contract.json,\n\
          re-renders every pnpm-workspace.yaml and regenerates every pnpm-lock.yaml with the pinned toolchain.\n\n\
          {proposal_text}\n\nWith this change applied the repository {ratchet}.\n\n```\n{stat}```\n"
     ))

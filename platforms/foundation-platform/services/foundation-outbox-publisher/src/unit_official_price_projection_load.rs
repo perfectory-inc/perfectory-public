@@ -1,7 +1,7 @@
-//! Append and publish a completed Silver price snapshot without losing history (ADR-0101).
+//! Append and publish a completed Silver price snapshot without losing history.
 //!
 //! The pinned Silver snapshots are read by the publisher's own `DuckDB` with the catalog's read-only
-//! token and the read-only key pair (`lakehouse_reader`, root ADR-0565), where they were read through
+//! token and the read-only key pair (`lakehouse_reader`), where they were read through
 //! Trino's CLI. A province's rows stream from `DuckDB` on a blocking thread into the `COPY` a
 //! megabyte at a time, so the load holds a few megabytes whatever the province's size.
 

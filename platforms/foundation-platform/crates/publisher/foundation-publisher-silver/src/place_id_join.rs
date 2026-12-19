@@ -1,11 +1,11 @@
 //! The place-id join of every parcel kind (it replaced the Spark `place_id_join.py`, deleted 2026-12-15).
 //!
-//! Every parcel kind's Gold row carries its parcel's stable place id (root ADR-0483, ADR-0288 §5),
+//! Every parcel kind's Gold row carries its parcel's stable place id,
 //! read by every kind stage that joins it.
 //!
 //! `place_id` is the parcel id `gold.place_id_bridge` holds for the row's PNU (unit `parcel`, the
 //! release of root ADR-0481): the open period of that code, else its latest closed one. A code
-//! change's line is a dated period of its own (root ADR-0646 §2.2, PR 3): a PNU under a superseded
+//! change's line is a dated period of its own (PR 3): a PNU under a superseded
 //! code reads its closed period's id, the same id its current code's line holds. A PNU whose region
 //! has not been released yet has none (null).
 
@@ -16,7 +16,7 @@ use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::parcel_nearby_stage::Source;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -38,7 +38,7 @@ pub const BRIDGE_SOURCE: lakehouse_domain::TableName =
 ///
 /// It reads every version the bridge appended, not its current rows ([`official_pnus_sql`] does):
 /// the same ids today, as a closed line keeps its open line's id. The fix rides with E, the re-key's
-/// removal (root ADR-0646, W129 2026-12-11); a change that removes a line or moves its id ships it
+/// removal; a change that removes a line or moves its id ships it
 /// first.
 ///
 /// # Errors
@@ -66,7 +66,7 @@ pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String
 ///
 /// A place's unit is the pack unit (`by_pnu_section_packs.unit_prefix_length` digits, the legal
 /// dong) of the code the place was born under: its earliest bridge line. The by-PNU bake packs a
-/// place there and never moves it when its code changes (root ADR-0646 §6.3). `place_code_until`
+/// place there and never moves it when its code changes. `place_code_until`
 /// is the end of the row's own code's period (null while the code is the place's open one): of a
 /// place's rows under several codes, the bake answers a code with no row of its own by the newest.
 /// The resolver decides both here, after a stage that carries place ids built its rows, from the
@@ -121,7 +121,7 @@ WHERE own.valid_to IS NOT NULL AND open.code <> own.code";
 /// `pnu, official_pnu` of each parcel code whose place now stands under another code.
 ///
 /// The codes are the bridge's at `source` among those `within`; the official PNU is the latest
-/// official form a document shows (root ADR-0646 §6, addendum 2026-12-11), along 1:1 official pairs
+/// official form a document shows, along 1:1 official pairs
 /// only. The code has no open period
 /// of its own, and its place holds exactly one open parcel code, another one. A place a split or a
 /// merge retired holds no open line, and one holding several has no single latest form: neither

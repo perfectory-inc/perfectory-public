@@ -50,7 +50,7 @@ const FILL_LAYER_SUFFIX = "-fill";
 const OUTLINE_LAYER_SUFFIX = "-outline";
 
 /**
- * How many tile zooms one source of a unit serves (root ADR-0489).
+ * How many tile zooms one source of a unit serves.
  *
  * Mapbox GL draws a missing tile from a loaded ancestor up to `SourceCache.maxOverzooming` (10)
  * levels above it, so one z6..16 source showed a z8 complex tile at z15 while the z15 tiles loaded:

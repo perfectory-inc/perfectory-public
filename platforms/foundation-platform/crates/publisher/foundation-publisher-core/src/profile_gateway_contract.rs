@@ -14,7 +14,7 @@ struct R2ConnectionContract {
     industrial_complex_documents: ComplexDocumentsPolicy,
 }
 
-/// Where the industrial-complex index lives beside the profiles (root ADR-0456).
+/// Where the industrial-complex index lives beside the profiles.
 #[derive(Debug, Deserialize)]
 pub struct ComplexDocumentsPolicy {
     /// The one overwritten object: the current index.
@@ -62,7 +62,7 @@ pub fn profile_gateway_policy() -> anyhow::Result<&'static ProfileGatewayPolicy>
     Ok(&contract()?.profile_gateway)
 }
 
-/// Returns where the industrial-complex index and its history live (root ADR-0456).
+/// Returns where the industrial-complex index and its history live.
 pub fn complex_documents_policy() -> anyhow::Result<&'static ComplexDocumentsPolicy> {
     Ok(&contract()?.industrial_complex_documents)
 }

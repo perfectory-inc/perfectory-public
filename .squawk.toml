@@ -1,5 +1,5 @@
 # squawk (aqua.yaml, run by scripts/ci/lint_changed.py over the foundation migrations a change adds):
-# the rules that keep a migration from breaking the release before it (expand/contract, root ADR-0616 §2-5).
+# the rules that keep a migration from breaking the release before it (expand/contract).
 # The rollout migrates while the previous release still runs, and a rollback moves the code back over the
 # new schema, so a migration only adds; a drop, a rename, a type change or a new NOT NULL ships in its own
 # later migration once no running code reads it, with `-- squawk-ignore <rule>` and that reason above it.

@@ -1,4 +1,4 @@
-"""The owner's password's move to the AWS Zitadel (W130c, root ADR-0644 2026-12-10 addendum 2), its last step (W130d,
+"""The owner's password's move to the AWS Zitadel, its last step (W130d,
 coordinator 2026-12-11): the move's KMS key goes only after the owner signed in on AWS. The gate (owner_password.py
 signed-in) fails closed without the owner's password check event; the step that runs it schedules the key's deletion
 only after it (infra/aws/owner-password.tf), and OpenTofu forgets the key rather than destroying it in the plan."""

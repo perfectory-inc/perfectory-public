@@ -10,7 +10,7 @@ publish.workspace = true
 [lints]
 workspace = true
 
-# Root ADR-0629: the pace every collector asks a provider at, with no HTTP and no I/O, so the
+# The pace every collector asks a provider at, with no HTTP and no I/O, so the
 # application layer (court auction's asking) and the infrastructure layer (the HTTP clients) share
 # it. outbound-http-infrastructure holds the reqwest helpers that feed it.
 [dependencies]

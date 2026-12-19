@@ -3,7 +3,7 @@ FROM python:3.11-bookworm@sha256:44a0a52367a650db49c0a09d2ecf3abf3940061538a3ec6
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # The RAON Linux agent package's URL (the vendor's; VWorld publishes only the Windows agent) and
-# sha256 are pinned once, in config/provider-agent-packages.contract.json (root ADR-0170). The
+# sha256 are pinned once, in config/provider-agent-packages.contract.json. The
 # arguments have no defaults on purpose.
 ARG RAON_DEB_URL
 ARG RAON_DEB_SHA256

@@ -4,8 +4,8 @@
 //!
 //! - [`bake_partition`]: one prefix's archive, cached on R2 under the hash of its served rows and the
 //!   bake recipe (§3): a prefix whose rows and recipe did not move is not baked again. Its own maxzoom
-//!   id gate runs beside it; the ids it served and the ids it allowed to be missing (sub-pixel,
-//!   ADR-0262) are kept with the archive for the merge.
+//!   id gate runs beside it; the ids it served and the ids it allowed to be missing (sub-pixel) are kept
+//!   with the archive for the merge.
 //! - [`merge_partitions`]: the prefixes' archives merged into one, named after the partitions it
 //!   holds, then every gate of a release over it: the byte budget, the maxzoom id gate over the union
 //!   of the prefixes' ids, and the first-release equivalence when the active release came from
@@ -48,7 +48,7 @@ pub struct Partition {
     /// parts) is kept beside the archive under it ([`summary_key`]), and the merge and the release
     /// make the unit's summary of the prefixes' ones.
     pub snapshot: String,
-    /// The prefix's input version at that snapshot (root ADR-0618 §2): the merge takes the archive
+    /// The prefix's input version at that snapshot: the merge takes the archive
     /// for the head's rows only while the head's version of the prefix is still this one.
     pub input_version: String,
 }
@@ -513,7 +513,7 @@ async fn gate_merge(
         .map_err(|hash| anyhow::anyhow!("two prefixes serve the id hash {hash:x}"))?;
     let target = work.join("merged.pmtiles");
     // The same archives were merged before (another head with the same rows): the gates run again
-    // over that merge; the archives are not merged again (root ADR-0618 §2).
+    // over that merge; the archives are not merged again.
     let merged_before = reader.object_exists(&evidence.merged_key).await?;
     if merged_before {
         download(reader, &evidence.merged_key, &target).await?;
@@ -696,7 +696,7 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
     published.map(|()| true)
 }
 
-/// The runtime manifest's one writer (root ADR-0254 §1, ADR-0636 §3 addendum 2026-12-16).
+/// The runtime manifest's one writer.
 ///
 /// After every release run, the manifest Catalog marks active is written for the tile edge
 /// (`tiles.perfectory.io/runtime-manifest`), under the lock that orders two units released at once.

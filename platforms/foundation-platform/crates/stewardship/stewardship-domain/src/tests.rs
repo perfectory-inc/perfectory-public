@@ -465,7 +465,7 @@ fn a_legal_dong_handoff_carries_its_evidence_and_only_its_statuses() {
     );
 }
 
-// Root ADR-0483 §5: the rows a parcel source could not place, one item per (source, reason, 법정동).
+// The rows a parcel source could not place, one item per (source, reason, 법정동).
 const REFERENCE: &str = "silver.real_transaction|jibun_masked|9999910100";
 
 fn reference_evidence(subject: &str) -> String {

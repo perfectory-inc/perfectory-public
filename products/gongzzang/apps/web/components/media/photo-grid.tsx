@@ -16,8 +16,8 @@ export type GridPhoto = StoredFile & { readonly title?: string | null };
 const TILE_SIZES = "(max-width: 640px) 33vw, 160px";
 
 /**
- * Stored photos as a three-column grid in the given order (the source's own, root ADR-0070), each
- * at a display size the edge makes from it (root ADR-0634). Every screen that shows photos — 공매, 경매, 매물 — shows
+ * Stored photos as a three-column grid in the given order (the source's own), each
+ * at a display size the edge makes from it. Every screen that shows photos — 공매, 경매, 매물 — shows
  * them here; they differ only in the store they read.
  */
 export function PhotoGrid({
@@ -53,7 +53,7 @@ export function PhotoGrid({
 }
 
 /**
- * One photo at a display size the edge makes from it (root ADR-0634): AVIF, else WebP, the browser taking
+ * One photo at a display size the edge makes from it: AVIF, else WebP, the browser taking
  * the smallest width that fills the tile at its pixel density, loaded lazily. The tile links to the
  * stored file itself, so the original is fetched only when asked for. The stored file itself is shown
  * when the edge makes no size of it (a private store, a format it does not read) or a size fails.

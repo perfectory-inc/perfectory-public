@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_zoning_by_pnu",
-  "description": "A parcel's land-use zoning verdicts from the 토지이용계획 ledger (root ADR-0083): the LMIS zone code as stated, its name, the code-tree anchor it resolved to and whether it is 포함 or 저촉.",
+  "description": "A parcel's land-use zoning verdicts from the 토지이용계획 ledger: the LMIS zone code as stated, its name, the code-tree anchor it resolved to and whether it is 포함 or 저촉.",
   "type": "object",
   "properties": {
     "schema_version": {

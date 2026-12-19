@@ -1,5 +1,5 @@
-//! The bake's PMTiles reads, all through the `pmtiles` crate (root ADR-0613 §4), and the feature
-//! ids streamed out of one zoom of an archive of MVT tiles (root ADR-0133 §3).
+//! The bake's PMTiles reads, all through the `pmtiles` crate, and the feature
+//! ids streamed out of one zoom of an archive of MVT tiles.
 //!
 //! The lakehouse tile bake's maxzoom gate used to run `tippecanoe-decode`, which turns every tile
 //! into GeoJSON — geometry included — and the bake then held that whole document in memory. At
@@ -148,7 +148,7 @@ pub fn for_each_entry<B: SyncBackend + Send + Sync>(
 }
 
 /// The stored bytes of the tile with this id, still in the archive's tile compression (root
-/// ADR-0323: a patch copies tiles between archives without re-encoding them), or `None`.
+/// A patch copies tiles between archives without re-encoding them), or `None`.
 ///
 /// # Errors
 /// The id is not a tile id, or the archive cannot be read there.

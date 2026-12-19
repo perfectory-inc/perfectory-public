@@ -1,6 +1,6 @@
 //! The counts a load's [`RowAccount`] is made of, in `DuckDB`.
 //!
-//! Root ADR-0609, 2026-12-16 addendum 3: one place that groups rows as the table's `contract_rows_by_sido` check does
+//! One place that groups rows as the table's `contract_rows_by_sido` check does
 //! ([`RowAccount::group_sql`]) and reads a relation's current rows by the table's own query, so a
 //! load counts its rows the way the check will count the table.
 

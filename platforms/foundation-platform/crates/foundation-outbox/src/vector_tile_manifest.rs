@@ -1,6 +1,6 @@
-//! Writing the active v2 runtime manifest for the tile edge (root ADR-0254).
+//! Writing the active v2 runtime manifest for the tile edge.
 //!
-//! Its one writer is the tile release that promotes a manifest (root ADR-0636 §3, addendum
+//! Its one writer is the tile release that promotes a manifest (addendum
 //! 2026-12-16): [`publish_active_runtime_manifest`] after every release run, under one lock, so the
 //! objects always hold the manifest Catalog marks active, never an older one written late.
 
@@ -39,7 +39,7 @@ pub struct WrittenRuntimeManifest {
     pub sha256: String,
 }
 
-/// Writes the manifest Catalog marks active to `storage` (root ADR-0254 §1).
+/// Writes the manifest Catalog marks active to `storage`.
 ///
 /// It holds [`WRITE_LOCK`] from before it reads the manifest until both objects are written.
 /// `None` when no manifest is active yet. A run again writes the same bytes, so a release that
@@ -77,7 +77,7 @@ pub async fn publish_active_runtime_manifest(
     }))
 }
 
-/// Writes `manifest` for the tile edge (root ADR-0254 §1): create-only under its id
+/// Writes `manifest` for the tile edge: create-only under its id
 /// (`vector_tile_runtime_manifest_object_key`), then the pointer the edge serves. Returns the bytes'
 /// SHA-256.
 ///

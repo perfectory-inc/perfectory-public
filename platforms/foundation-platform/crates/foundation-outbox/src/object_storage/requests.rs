@@ -116,7 +116,7 @@ impl ObjectStorageSmokeReport {
     )]
     pub fn to_prometheus_metrics(&self, source: &str) -> String {
         // A recorder of its own (`metrics-exporter-prometheus`): it writes `# HELP` and `# TYPE` and
-        // escapes label values (root ADR-0410 R1, W126).
+        // escapes label values.
         let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
         metrics::with_local_recorder(&recorder, || {
             metrics::describe_counter!(

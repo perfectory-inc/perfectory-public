@@ -8,7 +8,7 @@
   "field_layout_authority": "공공데이터포털 국토교통부_건축인허가 층별개요(data.go.kr 15044680)의 속성 목록(대지위치·시군구코드·법정동코드·대지구분코드·번·지·관리층별개요PK·관리동별개요PK·관리허가대장PK·건물명·특수지명·블록·로트·구조코드·명·주용도코드·명·층번호·층면적·층구분코드·명·건축구분코드·명·생성일자, 24개)과 2026-10 판 실측의 교차 확인. 대량 파일은 PK 세 칸·대지위치·건물명이 앞으로 와 칸 0–4 이고, 칸 5 부터 시군구코드 순서다. 값이 순서를 확인한다: 구조 21 철근콘크리트구조, 층구분 10 지하·20 지상·30 옥탑, 건축구분 0100 신축·0200 증축·0700 용도변경.",
   "unmapped_columns": "이름을 붙이지 않은 칸(대지위치 3·건물명 4·특수지명 10·블록 11·로트 12·생성일자 23)은 raw_columns 의 원래 index 로만 보존한다. 칸 4(건물명)에는 개인 이름이 들어 있는 행이 있다: 화면에 내보내지 않는다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다(root ADR-0169 §2).",
+  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
   "inner_file": "mart_kcy_03.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",
@@ -37,7 +37,7 @@
     },
     "san_gubun": {
       "index": 7,
-      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023)"
+      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다"
     },
     "bonbeon": {
       "index": 8,
@@ -94,7 +94,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_permit_floor_overview 의 실행 값(root ADR-0169 §3, ADR-0402). 판은 장부가 정한다. 키는 제공자의 관리층별개요PK(칸 0, 모든 행 채움·고유)다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 층의 행과 사라진 층의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음: 10 720만·11 490만·12 294만 행), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 첫 판 실행 시간(계산): 기본개요 첫 판(멤버 1.72 GB·653만 행)이 6분 걸렸으므로 3.28 GB·1,504만 행은 15분 안팎이다; 단위 시간 150분 안에 든다.",
+    "$comment": "AWS 레인 silver_refresh_building_permit_floor_overview 의 실행 값. 판은 장부가 정한다. 키는 제공자의 관리층별개요PK(칸 0, 모든 행 채움·고유)다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 층의 행과 사라진 층의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음: 10 720만·11 490만·12 294만 행), 다 되면 main 으로 한 번에 발행한다. 첫 판 실행 시간(계산): 기본개요 첫 판(멤버 1.72 GB·653만 행)이 6분 걸렸으므로 3.28 GB·1,504만 행은 15분 안팎이다; 단위 시간 150분 안에 든다.",
     "lane": "building-permit-floor-overview",
     "table": "silver.building_permit_floor_overview",
     "roles": {

@@ -42,7 +42,7 @@ fn spark_contract_artifact_matches_rust_lakehouse_contracts() -> TestResult {
 }
 
 /// The re-run guard reads each table's load column to compare the identities a batch carries with
-/// the ones the table records (root ADR-0069). Measured 2026-09-01, five of six live tables recorded
+/// the ones the table records. Measured 2026-09-01, five of six live tables recorded
 /// no identity it could use, and re-running their loads would have appended 133,583,046 rows a
 /// second time. `LakehouseLoadUnit` makes the declaration itself required; this keeps the column it
 /// names real and required: a missing column fails the load hours into a national run, and an
@@ -121,7 +121,7 @@ fn spark_artifact_exports_the_industrial_complex_value_domains() -> TestResult {
 
 /// The versions-and-current-rows cases the artifact's SQL passes in `test_current_rows_sql.py`
 /// (`SQLite`), applied here by the rule over scanned rows: one fixture holds both renderings of the
-/// contract's current-row rule to the same rows (root ADR-0564 §4).
+/// contract's current-row rule to the same rows.
 #[test]
 fn the_row_rule_picks_the_rows_the_artifact_sql_picks() -> TestResult {
     let path = contract_artifact_path()?
@@ -177,12 +177,11 @@ fn contract_artifact_path() -> Result<std::path::PathBuf, &'static str> {
 
 fn contract_json(contract: &LakehouseTableContract) -> Value {
     let mut value = contract_fields(contract);
-    // The table that keeps its current rows (root ADR-0656), named only where one is kept.
+    // The table that keeps its current rows, named only where one is kept.
     if let Some(current) = contract.current_table() {
         value["current_table"] = Value::String(current.table_name.as_str().to_owned());
     }
-    // A computed current table: what it reads and when its day moves, its lane's beat (root
-    // ADR-0656, owner 2026-12-17).
+    // A computed current table: what it reads and when its day moves, its lane's beat.
     if let Some(computed) = contract.computed_current_table() {
         value["computed"] = serde_json::json!({
             "inputs": computed.inputs.iter().map(|input| input.as_str()).collect::<Vec<_>>(),
@@ -204,7 +203,7 @@ fn contract_fields(contract: &LakehouseTableContract) -> Value {
             "removal_column": latest.removal_column,
             "keep_ties": latest.keep_ties
         })),
-        // The one SQL rendering of the rule every SQL reader substitutes into (root ADR-0564 §4).
+        // The one SQL rendering of the rule every SQL reader substitutes into.
         "current_rows_sql": contract.current_rows_sql_template(),
         "row_versions": row_versions_json(contract.table_name.as_str(), &contract.row_versions),
         "columns": contract.columns.iter().map(|column| {
@@ -222,7 +221,7 @@ fn contract_fields(contract: &LakehouseTableContract) -> Value {
     })
 }
 
-/// Exports how the rows pile up (root ADR-0286). A newest-per-key table's rule is the
+/// Exports how the rows pile up. A newest-per-key table's rule is the
 /// `current_row_latest` export beside it, not a second copy here.
 fn row_versions_json(table: &str, row_versions: &LakehouseRowVersions) -> Value {
     match row_versions {
@@ -235,7 +234,7 @@ fn row_versions_json(table: &str, row_versions: &LakehouseRowVersions) -> Value 
                     serde_json::json!({"kind": "replaced", "key": null, "keyless_reason": reason})
                 }
             };
-            // The versions table's switched name (root ADR-0626 rule 7), when the contract states one:
+            // The versions table's switched name, when the contract states one:
             // `platform_contracts.versions_pairs` reads it.
             if let Some(twin) = twin {
                 value["twin"] = serde_json::json!(twin);
@@ -244,7 +243,7 @@ fn row_versions_json(table: &str, row_versions: &LakehouseRowVersions) -> Value 
         }
         // A table of appended row versions names the Gold it versions (the contracts' pairing,
         // `lakehouse_domain::replaced_of`): `platform_contracts.versions_pairs` reads it, also when the
-        // versions table took that Gold's own name (root ADR-0626 rule 7).
+        // versions table took that Gold's own name.
         LakehouseRowVersions::LatestPerKey(_) => lakehouse_domain::replaced_of(table).map_or_else(
             || serde_json::json!({"kind": "latest_per_key"}),
             |replaced| serde_json::json!({"kind": "latest_per_key", "replaces": replaced}),
@@ -277,7 +276,7 @@ fn row_versions_json(table: &str, row_versions: &LakehouseRowVersions) -> Value 
 ///
 /// The guard read `source_record_id` on every table. Three of the six live tables identify their
 /// loads by something else, and one wraps the object key inside a larger value; read as one shape
-/// they recorded nothing the guard could use (root ADR-0069).
+/// they recorded nothing the guard could use.
 fn load_json(load: &LakehouseLoadUnit) -> Value {
     match load {
         LakehouseLoadUnit::Object {

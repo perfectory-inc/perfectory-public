@@ -1,4 +1,4 @@
-"""The HUB 주택인허가 기본개요 lane keys each approval by the provider's key and keeps its raw row (root ADR-0511)."""
+"""The HUB 주택인허가 기본개요 lane keys each approval by the provider's key and keeps its raw row."""
 
 import json
 from pathlib import Path

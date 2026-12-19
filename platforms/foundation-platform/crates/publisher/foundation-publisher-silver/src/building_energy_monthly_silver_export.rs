@@ -1,9 +1,9 @@
-//! Headerless HUB 월별 건물 전기·가스 through the shared streaming engine (root ADR-0396).
+//! Headerless HUB 월별 건물 전기·가스 through the shared streaming engine.
 
 use crate::hub_register_silver_export::{self, Layout};
 
 /// The 전기 lane's source contract, embedded once: the export reads its layout and the Silver
-/// refresh reads its release rules from these same bytes (root ADR-0169).
+/// refresh reads its release rules from these same bytes.
 pub const ELECTRICITY_CONTRACT_JSON: &str = include_str!(
     "../../../../datasets/silver/building-energy-monthly-electricity/hub-building-energy-monthly-electricity-source-objects.json"
 );

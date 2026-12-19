@@ -8,7 +8,7 @@
   "field_layout_authority": "공공데이터포털 국토교통부_건축인허가 주차장(data.go.kr 15044688)의 속성 목록(대지위치·시군구코드·법정동코드·대지구분코드·번·지·관리허가대장PK·특수지명·블록·로트·옥내자주식대수·면적·옥외자주식대수·면적·옥내기계식대수·면적·옥외기계식대수·면적·인근자주식대수·면적·인근기계식대수·면적·면제대수·생성일자, 24개)과 2026-10 판 실측의 교차 확인. 대량 파일은 관리허가대장PK·대지위치가 앞(칸 0–1)으로 오고 칸 2 부터 시군구코드 순서다.",
   "unmapped_columns": "이름을 붙이지 않은 칸(대지위치·특수지명·블록·로트, 칸 16–22, 생성일자)은 raw_columns 의 원래 index 로만 보존한다. 칸 16–22 는 명세 순서로는 옥외기계식·인근자주식·인근기계식 대수·면적과 면제대수이지만 실측에서 대수·면적 짝이 맞지 않는다(칸 17 이 모두 정수, 칸 16·17 이 함께 0 아닌 행 122 개뿐): 화면 PR 이 확인하고 이름을 붙인다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다(root ADR-0169 §2).",
+  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
   "inner_file": "mart_kcy_10.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",
@@ -29,7 +29,7 @@
     },
     "san_gubun": {
       "index": 4,
-      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023)"
+      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다"
     },
     "bonbeon": {
       "index": 5,
@@ -70,7 +70,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_permit_parking 의 실행 값(root ADR-0169 §3, ADR-0402). 판은 장부가 정한다. 키는 칸 0 관리허가대장PK 다(모든 행 채움, 2,835,072 개 모두 다름). 부분은 판의 load branch 에 쌓고, compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 허가의 행과 사라진 허가의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음, 기본개요와 같은 키 체계), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 2026-09 → 2026-10 은 16,523 키(0.6%)가 바뀌었다. run 당 상한은 판 하나다. 283만 행은 기본개요(653만 행, 실측 6분)의 43% 라 단위 제한 150분 안에 넉넉히 든다.",
+    "$comment": "AWS 레인 silver_refresh_building_permit_parking 의 실행 값. 판은 장부가 정한다. 키는 칸 0 관리허가대장PK 다(모든 행 채움, 2,835,072 개 모두 다름). 부분은 판의 load branch 에 쌓고, compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 허가의 행과 사라진 허가의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음, 기본개요와 같은 키 체계), 다 되면 main 으로 한 번에 발행한다. 2026-09 → 2026-10 은 16,523 키(0.6%)가 바뀌었다. run 당 상한은 판 하나다. 283만 행은 기본개요(653만 행, 실측 6분)의 43% 라 단위 제한 150분 안에 넉넉히 든다.",
     "lane": "building-permit-parking",
     "table": "silver.building_permit_parking",
     "roles": {

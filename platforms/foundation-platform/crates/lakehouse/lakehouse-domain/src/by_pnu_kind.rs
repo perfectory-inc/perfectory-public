@@ -1,16 +1,16 @@
-//! The Gold table of each by-PNU data kind (root ADR-0193), derived from its lane line.
+//! The Gold table of each by-PNU data kind, derived from its lane line.
 //!
 //! A kind is one line of `config/r2-connections.contract.json` `by_pnu_lanes` that names a `host`:
 //! its section of the host's panel and the content columns that section yields. Its Gold table is
 //! `gold.<lane with - as _>`: `pnu`, those columns, `attached_via` for a parcel kind (the lineage
-//! path a carried section came through, root ADR-0113 §6), then the content fingerprint and
+//! path a carried section came through), then the content fingerprint and
 //! lineage every by-PNU panel has. A parcel kind whose line names `place_identity` also carries its
-//! join column after `attached_via` (root ADR-0483): the parcel's stable `place_id` (ADR-0288 §5), a
+//! join column after `attached_via`: the parcel's stable `place_id`, a
 //! Gold join key, not served content. Nothing of a kind's table is written by hand.
 //!
 //! A line that says `versions_table` also has its table of appended row versions beside that table
-//! (root ADR-0564 §1, `gold_versions_table`): the same columns as appended row versions, named by the
-//! line's `versions_twin` once the kind's component switched (root ADR-0626 rule 7).
+//! (`gold_versions_table`): the same columns as appended row versions, named by the
+//! line's `versions_twin` once the kind's component switched.
 
 use std::sync::OnceLock;
 
@@ -26,8 +26,8 @@ const R2_CONNECTION_CONTRACT: &str =
     include_str!("../../../../config/r2-connections.contract.json");
 /// The host whose kinds carry their sections through the parcel lineage.
 const PARCEL_HOST: &str = "parcel_by_pnu_gateway";
-/// The join columns a parcel kind line may name in `place_identity`, in the order they are added
-/// (root ADR-0483): the place id, a string. The 본번 group's went with the group (ADR-0662).
+/// The join columns a parcel kind line may name in `place_identity`, in the order they are
+/// added: the place id, a string. The 본번 group's went with the group.
 pub const PLACE_IDENTITY_COLUMNS: [&str; 1] = ["place_id"];
 /// What the resolver adds beside `place_id` in every table that carries one.
 ///
@@ -49,10 +49,10 @@ struct Lane {
     columns: Vec<String>,
     #[serde(default)]
     place_identity: Vec<String>,
-    /// The kind has a table of appended row versions beside the replaced one (root ADR-0564 §1).
+    /// The kind has a table of appended row versions beside the replaced one.
     #[serde(default)]
     versions_table: bool,
-    /// Its name once the kind's component switched to the Lakekeeper catalog (root ADR-0626 rule 7).
+    /// Its name once the kind's component switched to the Lakekeeper catalog.
     versions_twin: Option<String>,
 }
 
@@ -89,7 +89,7 @@ pub fn derive(contract: &str) -> Result<Vec<LakehouseTableContract>, String> {
         if let LakehouseRowVersions::Replaced { twin, .. } = &mut replaced.row_versions {
             *twin = lane.versions_twin.map(leak);
         }
-        // Root ADR-0564 §1: the versions table is born beside the replaced one, whose contract,
+        // The versions table is born beside the replaced one, whose contract,
         // data and producer stay as they are until the lane is taken over.
         let versions = lane
             .versions_table
@@ -158,8 +158,8 @@ fn table(
             if joins.iter().any(|join| join == name) {
                 columns.push(column(name, "string", false));
             }
-            // The resolver's columns ride with the id, never named by a lane line (root ADR-0646
-            // §6.3, `place_id_join::fill_place_units`).
+            // The resolver's columns ride with the id, never named by a lane line
+            // (`place_id_join::fill_place_units`).
             if name == "place_id" {
                 for resolved in PLACE_RESOLVER_COLUMNS {
                     columns.push(column(resolved, "string", false));
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn a_place_identity_names_place_id_on_a_parcel_kind_only() {
-        // Root ADR-0483: the join column is the parcel's.
+        // The join column is the parcel's.
         for (host, joins) in [
             ("building_by_pnu_gateway", r#"["place_id"]"#),
             ("parcel_by_pnu_gateway", r#"["pnu_group"]"#),

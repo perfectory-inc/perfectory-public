@@ -48,7 +48,7 @@ const MAX_FAILURE_MESSAGE_BYTES: usize = 1_000;
 ///
 /// Carries the lane's compiled `plan` (drives the run-level accounting + schema profiles, unchanged)
 /// plus the RAW page identity (`request` + `raw_payload` + `payload`) the
-/// [`BronzeCommitter`](collection_application::BronzeCommitter) needs to OWN the key-compile (ADR 0016). This is
+/// [`BronzeCommitter`](collection_application::BronzeCommitter) needs to OWN the key-compile. This is
 /// the exact set of fields every lane's `*PlannedPage` struct already holds.
 ///
 /// The collector takes the pages by value and moves each body into its commit, so a page is held
@@ -133,7 +133,7 @@ where
 
     // The compiled plans the planning stage already produced drive the run-level request snapshot,
     // schema profiles, and logical-record accounting (unchanged). The per-page key compile + record
-    // lives INSIDE the committer (ADR 0016), so the loop hands it the RAW page identity instead:
+    // lives INSIDE the committer, so the loop hands it the RAW page identity instead:
     // the plans keep everything but the bytes, and each body is moved into its own commit.
     let (plans, bodies): (Vec<PublicDataBronzePagePlan>, Vec<_>) = pages
         .into_iter()
@@ -161,7 +161,7 @@ where
         .await
         .with_context(|| format!("failed to create {label} ingestion run"))?;
 
-    // ADR 0016: every Bronze raw write flows through the single BronzeCommitter seam, which OWNS the
+    // Every Bronze raw write flows through the single BronzeCommitter seam, which OWNS the
     // key compile (object key + checksum + dedupe + the `bronze_object` record) AND the storage write
     // + record in one place, with the CreateOnly write-once + recoverable commit protocol. The writer
     // adapter bridges the low-level storage port to the committer's narrow write seam.
@@ -295,7 +295,7 @@ fn commit_error_to_anyhow(
             )),
             true,
         ),
-        // Quarantine terminal of the recoverable commit protocol (ADR 0016): the key is occupied by a
+        // Quarantine terminal of the recoverable commit protocol: the key is occupied by a
         // DIFFERENT object than this run produced. The committer only reaches here on a CreateOnly
         // collision it could not reconcile by checksum, so nothing new was written
         // (`write_succeeded = false`) — fail the run loudly for operator investigation.

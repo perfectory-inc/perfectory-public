@@ -185,7 +185,7 @@ impl PublishIndustrialComplexGoldPointerConfig {
 
 /// The one capability the pointer publisher needs from the Catalog projection.
 ///
-/// A Gold artifact's complex id is the Catalog id (root ADR-0250); this only proves the complex
+/// A Gold artifact's complex id is the Catalog id; this only proves the complex
 /// exists before any pointer is written. Both publish commands share it.
 #[async_trait]
 trait ArtifactComplexIdentityResolver: Send + Sync {

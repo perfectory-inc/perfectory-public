@@ -7,7 +7,7 @@
       "id": "silver-building-energy-monthly-gas",
       "type": "silver_table",
       "title": "건물 가스 사용량(월별)",
-      "description": "지번마다 사용 월의 가스 사용량 행 묶음: 사용년월·지번·사용량. 공장이 돌고 있는지(가동·공실)의 신호다. 판 하나가 사용 월 하나이고, 다시 실린 달은 그 달만 비교한다. 원문 17칸 보존. 읽는 소비자(필지 by-PNU 패널)는 다음 PR 이라 그때까지 섬으로 둔다(루트 ADR-0396).",
+      "description": "지번마다 사용 월의 가스 사용량 행 묶음: 사용년월·지번·사용량. 공장이 돌고 있는지(가동·공실)의 신호다. 판 하나가 사용 월 하나이고, 다시 실린 달은 그 달만 비교한다. 원문 17칸 보존. 읽는 소비자(필지 by-PNU 패널)는 다음 PR 이라 그때까지 섬으로 둔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -30,8 +30,8 @@
       "source_slugs": [
         "hubgokr__building_energy_monthly_gas"
       ],
-      "description": "월별 가스 사용량(eais_gas_{YYYYMM}.txt) 17칸을 사용 월마다, 그 달의 바뀐 지번만 append-only Silver 로 쌓는다(루트 ADR-0396).",
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; a retired legal-dong code reaches its place through the one place-id bridge (root ADR-0646), not a rule of each consumer (ADR-0396)"
+      "description": "월별 가스 사용량(eais_gas_{YYYYMM}.txt) 17칸을 사용 월마다, 그 달의 바뀐 지번만 append-only Silver 로 쌓는다.",
+      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes), not a raw provider code; a retired legal-dong code reaches its place through the one place-id bridge, not a rule of each consumer"
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -41,7 +41,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-sigungu-crosswalk",
@@ -51,7 +51,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head (root ADR-0635)."
+      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head."
     },
     {
       "from": "silver-legal-dong-code",
@@ -61,7 +61,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
-      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it (root ADR-0635)."
+      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it."
     }
   ],
   "aws_jobs": [
@@ -70,7 +70,7 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 월별 가스 lane `building-energy-monthly-gas` (root ADR-0169 ②, ADR-0396): every Bronze object is a release of one usage month; load the first object, oldest ledger month first, whose parts silver.building_energy_monthly_gas does not record yet (`unchanged` when every one is), compare, in the publisher's DuckDB, only that usage month's bucket with the table's current rows and append to main the rows of the 지번 whose month changed and a removal marker per 지번 that month no longer holds (compare.bucket_scope release; root ADR-0318), and read it back (`changed`). One release per run is the cap: a month is 1.46M rows, a hub part lane's monthly size. Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "description": "Silver refresh of the 월별 가스 lane `building-energy-monthly-gas` (root ADR-0169 ②): every Bronze object is a release of one usage month; load the first object, oldest ledger month first, whose parts silver.building_energy_monthly_gas does not record yet (`unchanged` when every one is), compare, in the publisher's DuckDB, only that usage month's bucket with the table's current rows and append to main the rows of the 지번 whose month changed and a removal marker per 지번 that month no longer holds (compare.bucket_scope release), and read it back (`changed`). One release per run is the cap: a month is 1.46M rows, a hub part lane's monthly size. Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-energy-monthly-gas",
         "silver-legal-dong-code-change-to-silver-building-energy-monthly-gas",

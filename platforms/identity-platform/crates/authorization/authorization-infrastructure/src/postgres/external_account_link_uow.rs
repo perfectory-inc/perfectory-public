@@ -1,4 +1,4 @@
-//! Atomic external-account link persistence (root ADR-0569).
+//! Atomic external-account link persistence.
 //!
 //! Records are only appended. The latest record of a link `(staff_id, account, valid_from)` is its
 //! state. One account belongs to at most one staff member at any instant: a new link whose interval

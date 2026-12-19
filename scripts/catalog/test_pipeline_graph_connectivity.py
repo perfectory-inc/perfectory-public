@@ -49,7 +49,7 @@ def main() -> None:
             graph["edges"] = [e for e in graph["edges"] if e[key] != node["id"]]
 
         # The baseline must hold both original islands: contract_only is the only sanctioned
-        # disconnection. Others may join it (the Onbid tables wait for a consumer, root ADR-0280).
+        # disconnection. Others may join it (the Onbid tables wait for a consumer).
         islands = [n for n in baseline["nodes"] if n["status"] == "contract_only"]
         assert {"silver.complex_parcel_memberships", "gold.complex_spatial_locator"} <= {n["table_name"] for n in islands}, islands
         cases = [

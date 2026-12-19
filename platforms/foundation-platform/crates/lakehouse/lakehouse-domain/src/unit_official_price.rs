@@ -10,7 +10,7 @@ use crate::lakehouse::{
 ///
 /// Root ADR-0317 §5.3; ADR-0626 rule 7: no table name says `versions`. The publisher composes each
 /// vintage in `DuckDB` (`build-unit-official-price-versions`, `unit_official_price_stage`) and
-/// compares it into this table (root ADR-0317 2026-12-10 addendum): the first vintage is stored
+/// compares it into this table: the first vintage is stored
 /// whole, then per vintage only the rows of the `(mgm_bldrgst_pk, base_date)` keys whose row
 /// changed and a removal marker per vanished key. Any vintage is the newest version of every key at
 /// or before it. Basin's table of this name holds the retired Spark join's batches, and its
@@ -20,7 +20,7 @@ pub const SILVER_UNIT_OFFICIAL_PRICE: LakehouseTableContract = LakehouseTableCon
     ..SILVER_UNIT_OFFICIAL_PRICE_VERSIONS
 };
 
-/// Basin's unit price versions beside the Spark join's batches (root ADR-0317 §5.2).
+/// Basin's unit price versions beside the Spark join's batches.
 ///
 /// The host's one-time migration wrote it, equal per vintage on every column but the load's to the
 /// batch Basin's `silver.unit_official_price` holds for it. Lakekeeper holds this shape under the
@@ -98,7 +98,7 @@ pub const SILVER_UNIT_OFFICIAL_PRICE_VERSIONS: LakehouseTableContract = Lakehous
             logical_type: "timestamp",
             required: true,
         },
-        // `removed` on a removal marker (root ADR-0275); null on every joined row.
+        // `removed` on a removal marker; null on every joined row.
         LakehouseColumn {
             name: "row_state",
             logical_type: "string",

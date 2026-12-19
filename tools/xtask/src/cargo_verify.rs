@@ -13,7 +13,7 @@ pub(crate) fn clippy_command(selection: &Selection) -> Option<Vec<String>> {
             .flat_map(|package| ["-p".to_owned(), package.clone()])
             .collect(),
     };
-    // `--timings` writes cargo's per-crate build report, which Foundation CI uploads (root ADR-0269).
+    // `--timings` writes cargo's per-crate build report, which Foundation CI uploads.
     let head = ["clippy", "--locked", "--timings"].map(str::to_owned);
     let tail = ["--all-features", "--all-targets", "--", "-D", "warnings"].map(str::to_owned);
     Some(head.into_iter().chain(packages).chain(tail).collect())
@@ -68,7 +68,7 @@ pub(crate) fn test_selections(
         .collect()
 }
 
-/// The checks oxidecomputer/omicron runs on its workspace-hack crate (root ADR-0269), for a
+/// The checks oxidecomputer/omicron runs on its workspace-hack crate, for a
 /// workspace with `.config/hakari.toml`: the crate is what `cargo hakari generate` would write,
 /// and every member depends on it. Both exit non-zero otherwise. They read `cargo metadata`
 /// only, so they run whatever crates a pull request selects.
@@ -106,7 +106,7 @@ pub(crate) fn verify_cargo(area: &Area, dir: &Path, selection: &Selection, log: 
     log.absorb(cargo_reporting(&dir, &args));
 
     // The Rust tests run under cargo-nextest: one process per test, as many at once as the
-    // machine has cores, where `cargo test` ran each test binary after the last (root ADR-0205).
+    // machine has cores, where `cargo test` ran each test binary after the last.
     // nextest does not run doctests, so each selection also runs `cargo test --doc`.
     let Some(nextest) = pinned_tool_dir("cargo-nextest", log) else {
         return;
@@ -206,7 +206,7 @@ pub(crate) fn path_with(directory: &Path) -> std::ffi::OsString {
 }
 
 /// The directory holding the pinned `cargo-<tool>` (`cargo-nextest`, root ADR-0205;
-/// `cargo-hakari`, root ADR-0269), installed on first use.
+/// `cargo-hakari`), installed on first use.
 ///
 /// aqua.yaml pins it and aqua installs and verifies it (`aqua_tool`), so CI restores it from its
 /// cache and a laptop fetches it once. Any failure is a recorded failure: the check did not run,

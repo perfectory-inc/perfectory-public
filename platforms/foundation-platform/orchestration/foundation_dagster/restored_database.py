@@ -1,4 +1,4 @@
-"""A database restored from a snapshot for one run of a lane, and gone when the run ends (root ADR-0664 §7).
+"""A database restored from a snapshot for one run of a lane, and gone when the run ends.
 
 A lane whose contract entry has `restored_database` (config/aws-platform.contract.json collect.lanes) reads a copy of
 another database that it may not reach: the old Gongzzang's member tables, from the snapshot its account shared with
@@ -159,7 +159,7 @@ def sweep_sensor(platform):
     from dagster import DefaultSensorStatus, SkipReason, sensor
 
     @sensor(name="restored_database_sweep", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=3600,
-            description="Deletes each database restored for a lane's run whose expiry passed (root ADR-0664 §7).")
+            description="Deletes each database restored for a lane's run whose expiry passed.")
     def swept(context):
         names = sweep(boto3.client("rds", region_name=platform["region"]), context.log.info)
         yield SkipReason(f"swept {', '.join(names)}" if names else "no restored database past its expiry")

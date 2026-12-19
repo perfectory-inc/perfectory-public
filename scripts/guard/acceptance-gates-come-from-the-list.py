@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""An acceptance gate's numbers live in its one list and nowhere else (root ADR-0647).
+"""An acceptance gate's numbers live in its one list and nowhere else.
 
 `platforms/foundation-platform/infra/lakehouse/contracts/acceptance-gates.contract.json` declares every bound
 that accepts or refuses data as one ODCS v3.1.0 DataQuality entry (`type: custom`, `engine: foundation`), its
@@ -16,7 +16,7 @@ with its unit and reason. This checker holds three things:
    of the list `KEY_SOURCES` names for that kind (`table`: a table of the lakehouse contracts), or its `default`
    (the one for any other key). Every table a gate
    is a check of is a table of the lakehouse contracts, and no definition declares a gate's check itself (its
-   `asset_checks`): both code locations declare it on the tables the list names (root ADR-0647, addendum
+   `asset_checks`): both code locations declare it on the tables the list names (addendum
    2026-12-09 on stage 5).
 3. The gate code holds no number of its own. In a gate's code (every `evaluatedBy` file, and the Dagster check
    modules `orchestration/foundation_dagster/*_checks.py`), outside tests:
@@ -26,7 +26,7 @@ with its unit and reason. This checker holds three things:
    - no comparison is made with a fractional literal other than 0.0 and 1.0 (`share > 0.25`).
    A number that is no gate's (a sample size of a failure message, a grammar's largest lot number) carries
    `acceptance-gates: <why>` on its line or the line above.
-4. The serving SLOs hold the same rule in their own home (root ADR-0647, addendum 2026-12-09). A serving bound (a
+4. The serving SLOs hold the same rule in their own home. A serving bound (a
    by-PNU lane's cutover gate, a canary step's and a monitor's bounds, the bound every lane is held to) lives in
    `platform/definitions/platform.definition.json` (its gateway artifact, `config/r2-connections.contract.json`) and
    nowhere else: every file outside tests that reads one of those bounds by its name is held to rule 3, so a new
@@ -211,7 +211,7 @@ def gate_code(root: pathlib.Path, declared: dict) -> list[pathlib.Path]:
 
 def serving_names(root: pathlib.Path) -> set[str]:
     """The names of the serving SLOs' bounds (rule 4): every key named like a bound (and not a concurrency, a
-    request count or a retry, ADR-0647 §5) that holds a number, or an object of numbers, inside a serving section
+    request count or a retry) that holds a number, or an object of numbers, inside a serving section
     of the platform definition's gateway artifact."""
     path = root / DEFINITION
     if not path.is_file():

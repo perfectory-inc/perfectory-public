@@ -1,4 +1,4 @@
-//! Root ADR-0258: business verification lives only in `business_verification_queue`, every
+//! Business verification lives only in `business_verification_queue`, every
 //! status it passes through is kept in `business_verification_status_history`.
 
 use business_verification_domain::entity::BusinessVerification;
@@ -66,7 +66,7 @@ async fn every_status_is_kept_and_the_verified_business_is_the_approved_row() {
     assert!(err.to_string().contains("append-only"), "{err}");
 }
 
-/// Root ADR-0264: a resubmission overwrites the queue row's documents; the history keeps the
+/// A resubmission overwrites the queue row's documents; the history keeps the
 /// documents of every submission and refuses DELETE as well as UPDATE.
 #[tokio::test]
 async fn a_resubmission_keeps_the_documents_it_replaced() {

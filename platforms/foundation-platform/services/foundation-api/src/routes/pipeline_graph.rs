@@ -57,7 +57,7 @@ fn pipeline_graph_artifacts() -> Result<&'static PipelineGraphArtifacts, Pipelin
 
 /// The pipeline graph as the release ships it, without the runtime overlay.
 ///
-/// What the data catalog's search and entity routes read (root ADR-0609).
+/// What the data catalog's search and entity routes read.
 ///
 /// # Errors
 ///

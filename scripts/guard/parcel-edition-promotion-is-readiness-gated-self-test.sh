@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves the guard refuses what it claims to (root ADR-0291 §4, ADR-0379): the real source contract
+# Proves the guard refuses what it claims to: the real source contract
 # passes, and on a copy of it a served_edition moved by hand, without its promotion, fails the guard.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

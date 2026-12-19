@@ -1,4 +1,4 @@
-//! What every polygon unit's served edition shares (root ADR-0112 §7·§9, ADR-0621), in `DuckDB`.
+//! What every polygon unit's served edition shares, in `DuckDB`.
 //!
 //! It was `served_gold_common.py`'s fold. A unit's stage reads its ledgered edits ([`load_ledger`])
 //! and leaves `fold_source` (what its current Silver serves: `feature_id`, `geometry_checksum_sha256`);
@@ -11,7 +11,7 @@ use duckdb::Connection;
 
 use crate::duckdb_parquet_stage::table_at;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -21,12 +21,12 @@ pub const CODE_VERSION: &str = "1";
 /// The append-only ledger of staff polygon edits.
 pub const LEDGER_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_MAP_EDIT_LEDGER.table_name;
-/// The edits a build left out, appended when an edit's outcome changes (root ADR-0621 §5).
+/// The edits a build left out, appended when an edit's outcome changes.
 pub const STALE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::lakehouse::GOLD_MAP_EDIT_STALE.table_name;
 /// The judgment ([`judge`]).
 pub const JUDGE_SQL: &str = include_str!("map_edit_fold_stage/judge.sql");
-/// Why a standing edit is not applied (root ADR-0621 §4); an applied edit has no reason.
+/// Why a standing edit is not applied; an applied edit has no reason.
 pub const STALE_REASONS: [&str; 5] = [
     "pin_unreadable",
     "source_changed",

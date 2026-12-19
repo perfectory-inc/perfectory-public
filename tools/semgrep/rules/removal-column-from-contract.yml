@@ -12,7 +12,7 @@
 # spelling sat in eight other places of the crate (marker projections, marker counts, a hand copy of
 # a current-rows query), each right only while its table happened to keep markers.
 #
-# Threat model: honest-mistake detection (root ADR-0027). The prevention is the helpers above and
+# Threat model: honest-mistake detection. The prevention is the helpers above and
 # the tests that build each table from its contract's columns (`duckdb_parquet_stage::contract_table`),
 # where SQL naming any column the contract lacks fails to bind; this rule only stops the column being
 # spelled again by hand. Does not prevent: a name built at run time or held in another constant, a

@@ -125,7 +125,7 @@ fn a_document_is_spark_s_bytes_newest_first_with_blanks_null() -> anyhow::Result
     Ok(())
 }
 
-/// The 총괄표제부 lane's `spark_held_test` (root ADR-0418 §8c): the document this stage writes carries
+/// The 총괄표제부 lane's `spark_held_test`: the document this stage writes carries
 /// exactly the fields of the subject's registered schema, as the deleted Spark job's test held it.
 #[test]
 fn a_register_master_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
@@ -334,7 +334,7 @@ fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() 
         )
     );
     assert_eq!(total, 3);
-    // The lane's `spark_held_test` (root ADR-0418 §8c): exactly the registered schema's fields, as
+    // The lane's `spark_held_test`: exactly the registered schema's fields, as
     // the deleted Spark job's test held it.
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../contracts/schema-registry/parcel_demolitions_by_pnu/1/1.schema.json"

@@ -6,9 +6,9 @@
 //! writes under and the grammar the Workers resolve are one fact. Every lane shares one shape.
 //!
 //! Besides the parcel and building lanes, the contract's `by_pnu_lanes` names lanes that serve
-//! from section packs only, each a Gold panel of one kind of data (root ADR-0190). Nothing of such
+//! from section packs only, each a Gold panel of one kind of data. Nothing of such
 //! a lane is written in code: its manifest unit, environment prefix and commands follow from its
-//! name. A lane that names a `host` and a `kind` (root ADR-0193 §4) writes only what differs per
+//! name. A lane that names a `host` and a `kind` writes only what differs per
 //! lane; its gateway block is the host lane's, with the kind in its paths (`resolve_lane_entry`).
 
 use std::collections::BTreeMap;
@@ -31,7 +31,7 @@ const CDN_FRONT_DOOR_CONTRACT: &str =
 pub enum ByPnuLane {
     Parcel,
     Building,
-    /// A lane the contract's `by_pnu_lanes` names, served from section packs only (root ADR-0190).
+    /// A lane the contract's `by_pnu_lanes` names, served from section packs only.
     Pack(&'static PackLane),
 }
 
@@ -108,7 +108,7 @@ impl ByPnuLane {
 
     /// The Gold table the lane bakes: a contract lane's `gold_table`; for the parcel and building
     /// lanes, their panel's table of appended row versions, the profiles built on AWS (root ADR-0564
-    /// §9 차례 5, ADR-0646 PR 4a). A panel without one is named itself, and the bake refuses a table
+    /// §9 차례 5). A panel without one is named itself, and the bake refuses a table
     /// that is not a versions table before anything is read.
     pub fn gold(self) -> &'static LakehouseTableContract {
         match self {
@@ -142,7 +142,7 @@ impl ByPnuLane {
     }
 
     /// The hostname that reaches the lane's Worker itself: a door's origin hostname when the
-    /// Seoul front door stands before its public one (root ADR-0461), else the public one. A read
+    /// Seoul front door stands before its public one, else the public one. A read
     /// that judges a version (a pinned canary read, a publish's capabilities check) goes here,
     /// because CloudFront answers the public name from its cache and passes no version pin.
     ///
@@ -155,7 +155,7 @@ impl ByPnuLane {
             .map_or(public, String::as_str))
     }
 
-    /// The lane's section packs block (root ADR-0147).
+    /// The lane's section packs block.
     pub fn section_packs(self) -> anyhow::Result<&'static LaneSectionPacks> {
         use anyhow::Context as _;
         self.policy()?
@@ -179,12 +179,12 @@ struct R2ConnectionContract {
     by_pnu_lanes: BTreeMap<String, PackLane>,
 }
 
-/// The gateway blocks a derived lane may name as its `host` (root ADR-0193 §4).
+/// The gateway blocks a derived lane may name as its `host`.
 pub const LANE_HOSTS: [&str; 2] = ["parcel_by_pnu_gateway", "building_by_pnu_gateway"];
 
-/// The only fields a lane with a `host` writes by hand (root ADR-0193 §4): the kind line. A kind
-/// built from its own Silver names its Spark `producer` (root ADR-0287); the bake serves it alike.
-/// A lane whose first cut-over waits for a recent history names it (root ADR-0479): the cut-over
+/// The only fields a lane with a `host` writes by hand: the kind line. A kind
+/// built from its own Silver names its Spark `producer`; the bake serves it alike.
+/// A lane whose first cut-over waits for a recent history names it: the cut-over
 /// reads it (by-pnu-lane-cutover.sh, serving_history_readiness.py), the bake does not.
 const DERIVED_LANE_HAND_FIELDS: [&str; 16] = [
     "decision",
@@ -199,18 +199,18 @@ const DERIVED_LANE_HAND_FIELDS: [&str; 16] = [
     "spark_held_test",
     "first_publish_waits_for_history",
     "first_publish_waits_for_history_reason",
-    // The Gold join columns (root ADR-0483): the lakehouse contract's, not the gateway's.
+    // The Gold join columns: the lakehouse contract's, not the gateway's.
     "place_identity",
-    // Root ADR-0564 §6-1: the kind has a table of appended row versions beside the replaced one
+    // The kind has a table of appended row versions beside the replaced one
     // (`versions_table`), and the lane bakes it once `gold_table` names it.
     "versions_table",
     "gold_table",
-    // Root ADR-0626 rule 7: the versions table's name once the kind's component switched to the
+    // The versions table's name once the kind's component switched to the
     // Lakekeeper catalog (`lakehouse_domain::versions_table_name`).
     "versions_twin",
 ];
 
-/// The Gold a kind lane bakes and serves (root ADR-0564 §6-1): `gold.<lane with - as _>`, the
+/// The Gold a kind lane bakes and serves: `gold.<lane with - as _>`, the
 /// table a `MERGE` replaces rows of, or the table of appended row versions beside it once the line
 /// declares it (`versions_table: true`) and names it (`gold_table`). No other place builds a
 /// lane's table from its name; `by_pnu_kinds.py` `line_tables` resolves the same.
@@ -247,15 +247,14 @@ pub fn kind_lane_gold_table(
     }
 }
 
-/// A lane entry as the pack-only machinery reads it. An entry without a `host` is written whole
-/// (root ADR-0190). An entry with one (a kind line, root ADR-0193 §4) is its host's gateway block
-/// with `{kind}/` inserted before the `by-pnu` segment of its request path and object keys and
-/// before the `packs` segment of its pack root, one `documents` section, the kind lanes' bake
-/// capability, its document schema by name, its Gold table ([`kind_lane_gold_table`]), the host
-/// lane as its latency baseline
-/// and the documents it follows (unless the line names another), and the rule's latency bound.
-/// The Worker (`lane.ts`) applies the same paths; the contract's `by_pnu_lane_rule.test_vectors`
-/// hold both to them.
+/// A lane entry as the pack-only machinery reads it. An entry without a `host` is written whole.
+/// An entry with one (a kind line) is its host's gateway block with `{kind}/` inserted before the
+/// `by-pnu` segment of its request path and object keys and before the `packs` segment of its
+/// pack root, one `documents` section, the kind lanes' bake capability, its document schema by
+/// name, its Gold table ([`kind_lane_gold_table`]), the host lane as its latency baseline and the
+/// documents it follows (unless the line names another), and the rule's latency bound. The Worker
+/// (`lane.ts`) applies the same paths; the contract's `by_pnu_lane_rule.test_vectors` hold both
+/// to them.
 pub fn resolve_lane_entry(
     name: &str,
     entry: &serde_json::Value,
@@ -266,7 +265,7 @@ pub fn resolve_lane_entry(
         return Err(format!("by_pnu_lanes.{name} is not an object"));
     };
     let Some(host) = fields.get("host") else {
-        // A lane written whole (root ADR-0190) states its own gateway block, but not its document
+        // A lane written whole states its own gateway block, but not its document
         // schema: that is its subject in the schema registry, as a kind line's is.
         let mut whole = entry.clone();
         let whole_fields = whole
@@ -278,7 +277,7 @@ pub fn resolve_lane_entry(
         {
             return Err(format!(
                 "by_pnu_lanes.{name}.{field}: a lane's document schema is its subject in the schema \
-                 registry, declared in the lane's definition (published_schemas, root ADR-0336)"
+                 registry, declared in the lane's definition (published_schemas)"
             ));
         }
         insert_registry_schema(name, whole_fields)?;
@@ -289,7 +288,7 @@ pub fn resolve_lane_entry(
         .find(|field| !DERIVED_LANE_HAND_FIELDS.contains(&field.as_str()))
     {
         return Err(format!(
-            "by_pnu_lanes.{name}.{field} follows from its host and kind (root ADR-0193 §4); a \
+            "by_pnu_lanes.{name}.{field} follows from its host and kind; a \
              lane with a host writes only {DERIVED_LANE_HAND_FIELDS:?}"
         ));
     }
@@ -329,7 +328,7 @@ pub fn resolve_lane_entry(
             })?;
         *path = Value::String(derived);
     }
-    // The `places` index is the parcel lane's own (root ADR-0646 §6.2): a lane derived from its
+    // The `places` index is the parcel lane's own: a lane derived from its
     // block packs its documents and finds PNUs through the parcel lane's index.
     if let Some(packs) = block
         .pointer_mut("/section_packs")
@@ -384,7 +383,7 @@ const REGISTRY_SCHEMA_FIELDS: [&str; 4] = [
     "document_schema_revision",
 ];
 
-/// A pack lane's document schema is its subject in the schema registry (root ADR-0336), declared in
+/// A pack lane's document schema is its subject in the schema registry, declared in
 /// the lane's definition: the version it bakes is the current revision's string, and every other
 /// string of the same major is one it expands (FULL compatible by the registry's check). A lane the
 /// registry does not list resolves without one, which `PackLane` refuses.
@@ -443,11 +442,11 @@ struct PackLaneEntry {
     /// From the lane's subject in the schema registry, never from the line.
     #[serde(default)]
     document_schema_version: String,
-    /// The earlier document versions `document_schema_version` only adds optional fields to (root
-    /// ADR-0320); empty when a bump is a whole new generation.
+    /// The earlier document versions `document_schema_version` only adds optional fields to;
+    /// empty when a bump is a whole new generation.
     #[serde(default)]
     document_schema_expands: Vec<String>,
-    /// The `schema_revision` a registered subject's documents carry (root ADR-0336).
+    /// The `schema_revision` a registered subject's documents carry.
     #[serde(default)]
     document_schema_revision: Option<u32>,
     /// The live lane whose preview serves the same PNUs: the pack-only gate (나) measures this
@@ -456,12 +455,12 @@ struct PackLaneEntry {
     /// Gate (나)'s absolute bound on this lane's own cold and warm p95: the baseline's documents
     /// are not this lane's, so the increase over them alone is not the bound.
     latency_p95_max_ms: f64,
-    /// A lane whose document is narrower than a PNU (root ADR-0204): the Gold column whose value
+    /// A lane whose document is narrower than a PNU: the Gold column whose value
     /// follows the PNU in the document key.
     #[serde(default)]
     document_key_suffix: Option<KeySuffixEntry>,
     /// A lane whose document content a Spark job writes, not a Rust type: the Spark test that holds
-    /// that job's output to the document's record (root ADR-0418 §8c; it was a hand list in the
+    /// that job's output to the document's record (it was a hand list in the
     /// publisher, `SPARK_HELD`).
     #[serde(default)]
     spark_held_test: Option<String>,
@@ -476,7 +475,7 @@ struct KeySuffixEntry {
     reason: String,
 }
 
-/// What follows the PNU in a lane's document key (root ADR-0204): a Gold column's value, of the
+/// What follows the PNU in a lane's document key: a Gold column's value, of the
 /// contract's pattern. The key is `<pnu><suffix>`; the request path names it `<pnu>/<suffix>`.
 #[derive(Debug)]
 pub struct KeySuffix {
@@ -502,15 +501,15 @@ pub struct PackLane {
     /// The Gold panel the lane bakes: one row per PNU, every content column a `*_json` field.
     pub gold: &'static LakehouseTableContract,
     pub document_schema_version: String,
-    /// The earlier versions this one expands (root ADR-0320): documents of them stay served beside
+    /// The earlier versions this one expands: documents of them stay served beside
     /// it until the next whole generation.
     pub document_schema_expands: Vec<String>,
     /// The `schema_revision` the lane's documents carry: its registered subject's current revision,
-    /// once the registry made one (root ADR-0336); `None` for every other lane.
+    /// once the registry made one; `None` for every other lane.
     pub document_schema_revision: Option<u32>,
     pub latency_baseline_lane: String,
     pub latency_p95_max_ms: f64,
-    /// The document key's suffix, for a lane keyed narrower than a PNU (root ADR-0204).
+    /// The document key's suffix, for a lane keyed narrower than a PNU.
     pub key_suffix: Option<KeySuffix>,
     /// The Spark test that holds a Spark-written document's content to its record, when a Spark job
     /// and not a Rust type writes it.
@@ -519,7 +518,7 @@ pub struct PackLane {
 }
 
 /// The settings naming the served Basin table a takeover across catalogs explains its differences
-/// by (root ADR-0564 §6-5, 2026-12-10 addendum), after a prefix: the AWS run gets them under the bake
+/// by, after a prefix: the AWS run gets them under the bake
 /// lane's (`collect_lane.basin_environment`), which passes them to its full bake under the lane's own
 /// ([`ByPnuLane::env`]).
 pub const BASIN_SETTINGS: [&str; 3] = [
@@ -536,7 +535,7 @@ pub const PACK_LANE_NON_CONTENT_COLUMNS: [&str; 4] = [
     "published_at_utc",
 ];
 
-/// The Gold join columns a kind may carry and its document does not (root ADR-0483): the parcel's
+/// The Gold join columns a kind may carry and its document does not: the parcel's
 /// stable place id and what the resolver adds beside it, for the joins ADR-0288 §5 makes by place
 /// id. The lakehouse contract's `by_pnu_kind::PLACE_IDENTITY_COLUMNS` names the id.
 pub const PACK_LANE_JOIN_COLUMNS: [&str; 3] = [
@@ -545,7 +544,7 @@ pub const PACK_LANE_JOIN_COLUMNS: [&str; 3] = [
     lakehouse_domain::PLACE_RESOLVER_COLUMNS[1],
 ];
 
-/// The columns a table of appended row versions adds to its replaced table's (root ADR-0564 §2): its
+/// The columns a table of appended row versions adds to its replaced table's: its
 /// commit number and its removal marker. They order a key's versions and are no part of a document; a
 /// lane that bakes such a table (`gold_table`) serves the same documents the replaced table's would.
 pub const PACK_LANE_VERSION_COLUMNS: [&str; 2] = [
@@ -627,7 +626,7 @@ fn pack_lane(name: &str, entry: PackLaneEntry) -> Result<PackLane, String> {
         return Err(format!(
             "by_pnu_lanes.{name} names no document schema or no section packs: a pack lane's \
              document schema is its subject in the schema registry, declared in the lane's \
-             definition (published_schemas, root ADR-0336)"
+             definition (published_schemas)"
         ));
     }
     let key_suffix = match entry.document_key_suffix {
@@ -689,13 +688,13 @@ pub struct ByPnuGatewayPolicy {
     pub cache_control: String,
     pub manifest_cache_control: String,
     /// The response header in which the lane's Worker names the version that produced each
-    /// answer (root ADR-0157); a lane with a canary must name one.
+    /// answer; a lane with a canary must name one.
     #[serde(default)]
     pub version_header: Option<String>,
-    /// The lane's section packs (root ADR-0147); only the lanes that serve from packs name one.
+    /// The lane's section packs; only the lanes that serve from packs name one.
     #[serde(default)]
     pub section_packs: Option<LaneSectionPacks>,
-    /// The lane answers from section packs or not at all (root ADR-0190, ADR-0274): its Worker
+    /// The lane answers from section packs or not at all: its Worker
     /// has no object path, so no publish may leave its manifest without packs.
     #[serde(default)]
     pub pack_only: bool,
@@ -709,7 +708,7 @@ pub struct LaneSectionPacks {
     pub sections: Vec<String>,
     /// The section whose entry decides whether a PNU answers at all (document, tombstone, absent).
     pub anchor_section: String,
-    /// Sections keyed by a PNU and never joined into a document (root ADR-0646 §6.2, PR 6).
+    /// Sections keyed by a PNU and never joined into a document (PR 6).
     ///
     /// The parcel lane's [`PLACES_SECTION`], the alias door every lane's Worker reads first.
     #[serde(default)]
@@ -722,7 +721,7 @@ pub struct LaneSectionPacks {
     pub monitor: Option<MonitorPolicy>,
 }
 
-/// The parcel lane's index section: each served PNU's `{place_id, place_unit}` (root ADR-0646 §6.2).
+/// The parcel lane's index section: each served PNU's `{place_id, place_unit}`.
 pub const PLACES_SECTION: &str = "places";
 
 impl LaneSectionPacks {
@@ -746,7 +745,7 @@ pub struct CanaryPolicy {
     pub hold_seconds: u64,
     pub min_requests_per_step: u64,
     /// The least share of the new version's pinned answers Workers analytics must have counted
-    /// before its CPU, cut-offs and errors are judged (root ADR-0157): analytics is sampled and
+    /// before its CPU, cut-offs and errors are judged: analytics is sampled and
     /// late, so it never decides whether the reads reached the version.
     pub analytics_min_coverage: f64,
     /// The reads a step sends to each of its two versions (pinned by version override), so a step
@@ -761,7 +760,7 @@ pub struct MonitorPolicy {
     pub latency_p95_max_ms: f64,
 }
 
-/// The Worker the latency probe reads the unpublished generation through (root ADR-0147 §6).
+/// The Worker the latency probe reads the unpublished generation through.
 #[derive(Debug, Deserialize)]
 pub struct PreviewWorker {
     /// The Workers script name, which the probe asks Workers analytics about.
@@ -771,19 +770,19 @@ pub struct PreviewWorker {
     pub public_hostname: Option<String>,
 }
 
-/// The pack format and the cut-over gate shared by every lane (root ADR-0147 §2, §6).
+/// The pack format and the cut-over gate shared by every lane.
 #[derive(Debug, Deserialize)]
 pub struct SectionPackPolicy {
     pub magic: String,
-    /// The one pack format: its header states `key_length` (root ADR-0204, ADR-0646 §6.3).
+    /// The one pack format: its header states `key_length`.
     pub format_version: u16,
     /// The longest key a pack index holds.
     pub max_key_bytes: usize,
     /// The `schema_version` of the manifest's `section_packs` block.
     pub manifest_section_packs_schema_version: u32,
-    /// The block's `schema_version` when a section names a parts index (root ADR-0163).
+    /// The block's `schema_version` when a section names a parts index.
     pub manifest_section_packs_parted_schema_version: u32,
-    /// How a large dong is cut into parts read whole (root ADR-0163).
+    /// How a large dong is cut into parts read whole.
     pub parts: PackPartsPolicy,
     /// What the gateway reads in one GET (root ADR-0147 Revision).
     pub read_path: PackReadPathPolicy,
@@ -796,10 +795,10 @@ pub struct SectionPackPolicy {
     pub content_type: String,
     pub cache_control: String,
     pub max_index_entries: usize,
-    /// Days a superseded generation is kept after its successor went live (root ADR-0242).
+    /// Days a superseded generation is kept after its successor went live.
     pub superseded_generation_keep_days: i64,
     /// The oldest a lane's served manifest may be (its `published_at_utc`) before the hourly
-    /// monitor fails (root ADR-0306): what users get, not what a job reported.
+    /// monitor fails: what users get, not what a job reported.
     pub freshness_budget_hours: f64,
     pub preview_query_parameter: String,
     /// Where the gate's Cloudflare analytics credentials come from.
@@ -807,7 +806,7 @@ pub struct SectionPackPolicy {
     pub cutover_gate: CutoverGatePolicy,
 }
 
-/// Parts of a large dong (root ADR-0163).
+/// Parts of a large dong.
 ///
 /// A dong of total size S is cut into `ceil(S / part_target_bytes)` parts, a key into part
 /// `fnv1a32(anchor) mod K` (its place id, or an index section's PNU: `by_pnu_packs::anchor_of`).
@@ -831,7 +830,7 @@ pub struct HashTestVector {
 /// The gateway's read bounds the bake must respect.
 #[derive(Debug, Deserialize)]
 pub struct PackReadPathPolicy {
-    /// The bound a part of a dong cut into parts is held to (root ADR-0163); since root ADR-0233
+    /// The bound a part of a dong cut into parts is held to; since root ADR-0233
     /// only a patch over a generation baked in parts is.
     pub whole_pack_max_bytes: u64,
     pub request_cpu_budget: RequestCpuBudget,
@@ -840,19 +839,19 @@ pub struct PackReadPathPolicy {
     pub outage_header: String,
 }
 
-/// The bytes one request copies, bounded so its Worker CPU does not grow with the data (root
-/// ADR-0233): every pack writer refuses a document or a head past them.
+/// The bytes one request copies, bounded so its Worker CPU does not grow with the data:
+/// every pack writer refuses a document or a head past them.
 #[derive(Debug, Deserialize)]
 pub struct RequestCpuBudget {
     /// One document's gzip member, the most one answer copies.
     pub document_max_bytes: u64,
     /// A pack's prefix, header and index, what the Worker reads and keeps of every pack.
     pub pack_head_max_bytes: u64,
-    /// How a document past `document_max_bytes` is served instead of refused (root ADR-0325).
+    /// How a document past `document_max_bytes` is served instead of refused.
     pub pages: DocumentPagesPolicy,
 }
 
-/// A document too large for one request, served as pages (root ADR-0325): each page's member is
+/// A document too large for one request, served as pages: each page's member is
 /// at most `page_target_bytes`, and a document is at most `max_pages` pages.
 #[derive(Debug, Deserialize)]
 pub struct DocumentPagesPolicy {
@@ -871,7 +870,7 @@ pub struct CloudflareAnalyticsPolicy {
     pub zone_id_env: String,
 }
 
-/// What the first publish of section packs must be shown (root ADR-0147 §6).
+/// What the first publish of section packs must be shown.
 #[derive(Debug, Deserialize)]
 pub struct CutoverGatePolicy {
     pub evidence_schema_version: String,
@@ -885,7 +884,7 @@ pub struct CutoverGatePolicy {
     /// The most CPU the Worker may spend on a request at p99, from Workers analytics for the probe
     /// window or the canary step; the Worker's own `cpu_limit_ms` is above it.
     pub worker_cpu_p99_max_ms: f64,
-    /// The most a canary step's new version may add to the old version's CPU p99 (root ADR-0157).
+    /// The most a canary step's new version may add to the old version's CPU p99.
     pub worker_cpu_p99_max_increase_ms: f64,
     /// How many sample PNUs the probe also reads from the preview without gzip (the Worker's
     /// decompressing path); every one must answer 200, uncompressed, with the same content.
@@ -894,13 +893,13 @@ pub struct CutoverGatePolicy {
     pub slo: ServingSlo,
     /// The load phase the probe runs against the preview after the paired reads.
     pub load_test: LoadTestPolicy,
-    /// Owner decisions that accept one refused latency verdict, each pinned to its evidence file
-    /// (root ADR-0162).
+    /// Owner decisions that accept one refused latency verdict, each pinned to its evidence
+    /// file.
     #[serde(default)]
     pub latency_waivers: Vec<LatencyWaiver>,
 }
 
-/// An owner's acceptance of one measured latency verdict the gate refused (root ADR-0162).
+/// An owner's acceptance of one measured latency verdict the gate refused.
 #[derive(Debug, Deserialize)]
 pub struct LatencyWaiver {
     /// The lane's unit (`parcel-by-pnu`, `building-by-pnu`).
@@ -917,10 +916,10 @@ pub struct LatencyWaiver {
 #[derive(Debug, Deserialize)]
 pub struct ServingSlo {
     /// The least share of reads the server answered: what reached the client as 200 and what
-    /// Workers analytics recorded as success, the lesser (root ADR-0459).
+    /// Workers analytics recorded as success, the lesser.
     pub availability_min: f64,
     /// The least share of the preview reads sent that Workers analytics must have recorded, so the
-    /// server's availability is judged on enough of them (root ADR-0460).
+    /// server's availability is judged on enough of them.
     pub analytics_min_coverage: f64,
     pub latency_max_increase_ms: ColdAndWarm,
     /// The most of the cold reads the preview may have answered without reading R2 (its edge copy,
@@ -969,7 +968,7 @@ pub struct ByPnuRequestPath {
     pub capabilities: String,
 }
 
-/// How patch generations are bounded (root ADR-0141 §5). `max_patches` and
+/// How patch generations are bounded. `max_patches` and
 /// `max_cumulative_change_ratio` choose between a patch and a full bake; the bake script reads
 /// the same block.
 ///
@@ -984,7 +983,7 @@ pub struct ByPnuServingPatchPolicy {
     /// The most patches any reader accepts. Not a tuning knob: it only ever rises.
     pub manifest_patch_ceiling: usize,
     pub max_cumulative_change_ratio: f64,
-    /// Where a patch stops being cheaper than a full bake, measured (root ADR-0274 §2); the bound
+    /// Where a patch stops being cheaper than a full bake, measured; the bound
     /// may not exceed it.
     pub cumulative_change_break_even_ratio: f64,
     /// The measurement behind both numbers.
@@ -1008,10 +1007,9 @@ pub struct TakeoverFirstSido {
 }
 
 /// Refuses patch bounds that cannot all hold, a cumulative bound above the measured break-even, and a
-/// lane of more than one section while the break-even is the one-section measurement (root ADR-0274
-/// §2). `section_counts` is each lane's (name, number of document sections): an index section (the
-/// parcel lane's `places`, root ADR-0646 §6.2) holds a few bytes a key beside its documents and does
-/// not move the break-even.
+/// lane of more than one section while the break-even is the one-section measurement.
+/// `section_counts` is each lane's (name, number of document sections): an index section (the parcel
+/// lane's `places`) holds a few bytes a key beside its documents and does not move the break-even.
 fn check_patch_bounds(
     patches: &ByPnuServingPatchPolicy,
     section_counts: &[(&str, usize)],
@@ -1035,20 +1033,20 @@ fn check_patch_bounds(
     {
         return Err(format!(
             "by_pnu_serving_patches.max_cumulative_change_ratio {} is above the measured break-even {}: \
-             past it a patch costs more than the full bake it avoids (root ADR-0274 §2)",
+             past it a patch costs more than the full bake it avoids",
             patches.max_cumulative_change_ratio, patches.cumulative_change_break_even_ratio
         ));
     }
     if let Some((lane, sections)) = section_counts.iter().find(|(_, sections)| *sections > 1) {
         return Err(format!(
             "lane {lane} serves {sections} sections, but the patch break-even was measured on lanes \
-             of one section (root ADR-0274 §2); measure it before such a lane bakes"
+             of one section; measure it before such a lane bakes"
         ));
     }
     Ok(())
 }
 
-/// Bytes of a section pack before its header (root ADR-0147 §2): magic, format version, reserved,
+/// Bytes of a section pack before its header: magic, format version, reserved,
 /// header length, index length. The pack module lays them out; the contract check needs the size.
 pub const PACK_PREFIX_BYTES: usize = 20;
 
@@ -1114,7 +1112,7 @@ fn front_door_origins() -> anyhow::Result<&'static BTreeMap<String, String>> {
                 let Some(gateway) = door.get("gateway").and_then(serde_json::Value::as_str) else {
                     continue;
                 };
-                // A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`, root ADR-0190).
+                // A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`).
                 let block = gateway.split('.').fold(&written, |block, part| &block[part]);
                 let public = block["public_hostname"].as_str();
                 let origin = door["origin_hostname"].as_str();
@@ -1165,7 +1163,7 @@ fn check_section_packs(contract: &R2ConnectionContract) -> Result<(), String> {
     {
         return Err("by_pnu_section_packs holds values the pack format cannot honour".to_owned());
     }
-    // The parts are computed by two languages (root ADR-0163): the hash must be the one both
+    // The parts are computed by two languages: the hash must be the one both
     // implement, and the test vectors must hold for the publisher's, here, at every start.
     let parts = &packs.parts;
     if parts.hash != "fnv1a32"

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The schema registry's checker and its can-i-deploy (root ADR-0336).
+"""The schema registry's checker and its can-i-deploy.
 
 `contracts/schema-registry/registry.json` lists each published subject, its one current revision (a JSON
 Schema 2020-12 file under `<subject>/<major>/<revision>.schema.json`) and its consumers' pacts.
 `check` holds the registry to its rules; `can_i_deploy` answers whether a deployed consumer reads a
 subject's major.
 
-One revision (root ADR-0336, 2026-12-15 addendum: the best version is the first, nothing keeps an
+One revision (2026-12-15 addendum: the best version is the first, nothing keeps an
 older one beside it). A subject keeps only the schema its producer writes; a change replaces it
 under the next revision number, as standard schema evolution does. A change within the major
 must be FULL compatible with the one it replaces (`check --base`): an optional field added leaves
@@ -68,7 +68,7 @@ DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
 # translated from, generated code, tests, documents. Anywhere else it is a hand-written version list.
 WIRE_STRING_ALLOWED = (
     ":(exclude)platforms/foundation-platform/contracts/schema-registry/**",
-    # The registry's subjects are declared in their lanes' definitions (root ADR-0418).
+    # The registry's subjects are declared in their lanes' definitions.
     ":(exclude)platforms/foundation-platform/definitions/**",
     ":(exclude)platforms/foundation-platform/platform/definitions/**",
     ":(exclude)platforms/foundation-platform/datasets/**",
@@ -244,7 +244,7 @@ def check_subject(platform: pathlib.Path, entry: dict[str, Any], connections: di
     if not re.fullmatch(r"foundation-platform\.[a-z][a-z0-9_]*", subject):
         return [f"{subject!r}: a subject is foundation-platform.<snake_case name>"]
     if entry.get("format") != "JSON":
-        fail("format must be JSON (root ADR-0336 §2; Avro events join later)")
+        fail("format must be JSON (Avro events join later)")
     if entry.get("compatibility") not in COMPATIBILITY_MODES:
         fail(f"compatibility must be one of {COMPATIBILITY_MODES}")
     revision = entry.get("revision")
@@ -281,7 +281,7 @@ def check_subject(platform: pathlib.Path, entry: dict[str, Any], connections: di
     out += check_consumers(platform, entry)
     owner = entry.get("owner") or {}
     if "surface" in owner:
-        # A document that is not by PNU (root ADR-0456): its owner is the connection contract's
+        # A document that is not by PNU: its owner is the connection contract's
         # top-level block that serves it, never also a lane.
         surface = owner["surface"]
         if "lane" in owner or surface in ("by_pnu_lanes", "connections") or not isinstance(connections.get(surface), dict):
@@ -360,7 +360,7 @@ def wire_strings_by_hand(root: pathlib.Path, registry: dict[str, Any]) -> list[s
                                 capture_output=True, text=True, check=False)
         if result.returncode not in (0, 1):
             out.append(f"cannot search the tree for {needle}: {redact(result.stderr).strip()}")
-        out += [f"{path}: spells {needle}<n> by hand; read the subject's major from the registry (root ADR-0336)"
+        out += [f"{path}: spells {needle}<n> by hand; read the subject's major from the registry"
                 for path in result.stdout.split()]
     return out
 
@@ -382,7 +382,7 @@ def evolved_since(platform: pathlib.Path, base: str) -> list[str]:
                                capture_output=True, text=True, check=False, encoding="utf-8")
         return shown.stdout if shown.returncode == 0 else None
 
-    # registry.json is generated from the declared definitions (root ADR-0418): read it at the merge
+    # registry.json is generated from the declared definitions: read it at the merge
     # base as that commit generated it, or as it was committed before the definitions existed.
     generator = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "catalog" / "declared_definitions.py"
     shown = subprocess.run([sys.executable, str(generator), "show",
@@ -439,7 +439,7 @@ def check(platform: pathlib.Path = PLATFORM, base: str | None = None) -> list[st
         out.append("registry.json: two subjects name the same owner lane (and part) or surface")
     for entry in registry["subjects"]:
         out += check_subject(platform, entry, connections)
-    # A pack lane's document schema is its subject here and nowhere else (root ADR-0336): the lane
+    # A pack lane's document schema is its subject here and nowhere else: the lane
     # derives no version for a lane the registry does not list.
     owned = {(entry.get("owner") or {}).get("lane") for entry in registry["subjects"]}
     for lane, line in connections["by_pnu_lanes"].items():
@@ -465,10 +465,10 @@ def host_schemas(registry: dict[str, Any]) -> str:
     strings of its major (a served document of one of them is read and patched over, root
     ADR-0320), and the revision its documents carry once the registry made one."""
     lines = [
-        "//! Generated by `scripts/schema_registry.py generate` from contracts/schema-registry (root",
-        "//! ADR-0336): the document schemas of the host lanes, whose documents the publisher's Rust types",
-        "//! write. Do not edit; change the subject's revision in its definition (published_schemas) and",
-        "//! regenerate. `scripts/schema_registry.py check` holds this file to the registry.",
+        "//! Generated by `scripts/schema_registry.py generate` from contracts/schema-registry: the",
+        "//! document schemas of the host lanes, whose documents the publisher's Rust types write. Do not",
+        "//! edit; change the subject's revision in its definition (published_schemas) and regenerate.",
+        "//! `scripts/schema_registry.py check` holds this file to the registry.",
     ]
     for entry in sorted(registry["subjects"], key=lambda e: (owner_key(e)[0] or "", owner_key(e)[1] or "")):
         lane, part = owner_key(entry)
@@ -484,7 +484,7 @@ def host_schemas(registry: dict[str, Any]) -> str:
             "/// `schema_version`.",
             f"pub const {name}_SCHEMA_VERSION: &str = {json.dumps(now['schema_version'])};",
             "",
-            "/// The other strings of the major: documents the export reads and patches over (root ADR-0320).",
+            "/// The other strings of the major: documents the export reads and patches over.",
             f"pub const {name}_SCHEMA_EXPANDS: &[&str] = &[{', '.join(json.dumps(s) for s in expands)}];",
             "",
             "/// The `schema_revision` its documents carry: none while the current revision is legacy.",
@@ -493,7 +493,7 @@ def host_schemas(registry: dict[str, Any]) -> str:
     lines += [
         "",
         "/// Every by-PNU lane's document schema as its subject's current revision writes it, by lane: what a",
-        "/// takeover verdict holds each document it renders to (root ADR-0564, Revision 2026-11-22, second).",
+        "/// takeover verdict holds each document it renders to (Revision 2026-11-22, second).",
         "pub const LANE_DOCUMENT_SCHEMAS: &[(&str, &str)] = &[",
     ]
     for entry in sorted(registry["subjects"], key=lambda e: e["owner"].get("lane") or ""):

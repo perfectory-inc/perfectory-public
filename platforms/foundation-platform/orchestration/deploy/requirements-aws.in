@@ -1,4 +1,4 @@
-# The AWS code location's direct dependencies (root ADR-0616 §1-§2, ADR-0619 §7): Dagster, its ECS
+# The AWS code location's direct dependencies: Dagster, its ECS
 # run launcher and Postgres storage. requirements-aws.txt is the lock with hashes for
 # both platforms the image is built for (linux/amd64 and linux/arm64), compiled from this file only:
 #   uv pip compile requirements-aws.in --universal --generate-hashes --python-version=3.14 --output-file=requirements-aws.txt

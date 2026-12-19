@@ -1,6 +1,6 @@
 //! Where an auction's rows are served, on synthetic parcels (PNUs under `99999`): under its own
 //! served PNU, a successor over an official 1:1 link, an earlier form of its code the served edition
-//! still has, or flagged `lineage_missing` (a split or merge carries nothing, root ADR-0645 §5) —
+//! still has, or flagged `lineage_missing` (a split or merge carries nothing) —
 //! the cases of `onbid.placed` and `served_form_candidates`.
 
 use duckdb::Connection;

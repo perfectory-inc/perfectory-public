@@ -87,7 +87,7 @@ function parcelsUnit() {
   };
 }
 
-/** The `zoning` unit as a static PMTiles bake (root ADR-0373): cut z10..14, drawn to z22. */
+/** The `zoning` unit as a static PMTiles bake: cut z10..14, drawn to z22. */
 function zoningUnit() {
   const release = "0196e7e0-3c20-7000-8000-000000000082";
   return {
@@ -276,7 +276,7 @@ describe("Foundation polygon layer setup", () => {
       () => undefined,
     );
 
-    // The admin edit overlay (root ADR-0112) sits directly above the complex base layers it hides
+    // The admin edit overlay sits directly above the complex base layers it hides
     // features from, and still under the parcels.
     expect(mb.layerIds()).toEqual([
       "complex-fill",
@@ -555,7 +555,7 @@ describe("industrial-complex boundary click", () => {
   });
 });
 
-describe("zoom bands (root ADR-0489)", () => {
+describe("zoom bands", () => {
   // W41, 2026-11-09: one z6..16 complex source drew a z8 tile at z15 while the z15 tiles loaded,
   // edges 36 m (19 px) off. Mapbox takes a placeholder ancestor only down to its source's minzoom.
   const windows = [

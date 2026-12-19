@@ -23,7 +23,7 @@ const READ_ACCESS_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCES
 const READ_SECRET_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_SECRET_ACCESS_KEY";
 const PREFIX: &str = foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_PREFIX;
 // A pair's session token and the command that renews it: on AWS both pairs are the credential
-// vendor's short keys on the lane's prefixes (root ADR-0623 §2, ADR-0618 2026-12-09 addendum 5),
+// vendor's short keys on the lane's prefixes,
 // asked again before they expire; on the host they are unset (API token key pairs).
 const WRITE_SESSION_TOKEN: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_SESSION_TOKEN";
 const WRITE_CREDENTIAL_PROCESS: &str =
@@ -90,7 +90,7 @@ impl TileDerivativeR2Config {
         let martin_read_session_token = lookup(READ_SESSION_TOKEN);
         // Two API-token pairs differ by their access keys. Two R2 temporary credentials minted from
         // one token share the token's id as their access key and differ by their session tokens: on
-        // AWS both pairs are the vendor's (ADR-0618 addendum 5; W135 2026-12-10, every AWS bake was
+        // AWS both pairs are the vendor's (W135 2026-12-10, every AWS bake was
         // refused here).
         ensure!(
             writer_access_key != martin_read_access_key_id

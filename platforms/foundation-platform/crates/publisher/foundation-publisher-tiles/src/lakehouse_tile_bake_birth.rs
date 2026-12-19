@@ -1,4 +1,4 @@
-//! Root ADR-0374: a unit the bake contract lists is born from its first lakehouse bake — its layer,
+//! A unit the bake contract lists is born from its first lakehouse bake — its layer,
 //! the check that it does not exist yet, and the birth itself.
 
 use super::upload::{bake_and_upload, rehearse, Upload};
@@ -76,7 +76,7 @@ impl NewbornUnit {
     }
 }
 
-/// Whether Catalog has a publication unit under this key (root ADR-0374: a unit is born with its
+/// Whether Catalog has a publication unit under this key (a unit is born with its
 /// first release, so an existing unit always has an active one).
 pub(super) async fn unit_exists(pool: &PgPool, unit_key: &str) -> anyhow::Result<bool> {
     Ok(sqlx::query_scalar(
@@ -87,7 +87,7 @@ pub(super) async fn unit_exists(pool: &PgPool, unit_key: &str) -> anyhow::Result
     .await?)
 }
 
-/// Root ADR-0374: bakes, gates and uploads a unit's first release like any bake, then registers
+/// Bakes, gates and uploads a unit's first release like any bake, then registers
 /// the unit with it in one Catalog transaction. There is no earlier release to compare with and no
 /// build row (a build replaces a release; this one replaces nothing).
 #[allow(clippy::too_many_arguments)]
@@ -146,7 +146,7 @@ pub(super) async fn bear(
             layer: &layer,
             compare_with: None,
             skipped: serde_json::json!({
-                "skipped": "a unit born from its first lakehouse bake has no earlier release; the maxzoom id gate checks it (root ADR-0374)"
+                "skipped": "a unit born from its first lakehouse bake has no earlier release; the maxzoom id gate checks it"
             }),
         },
         work,

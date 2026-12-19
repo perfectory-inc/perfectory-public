@@ -8,7 +8,7 @@
   "field_layout_authority": "공공데이터포털 국토교통부_건축인허가 부설주차장(data.go.kr 15044685)의 속성 목록(대지위치·시군구코드·법정동코드·대지구분코드·번·지·관리허가대장PK·행정동코드·지목코드·지목코드명·관련지번명·생성일자, 12개)과 2026-10 판 실측의 교차 확인. 대량 파일은 관리허가대장PK·대지위치가 앞(칸 0–1)으로 오고, 칸 2 시군구코드, 칸 3 은 끝 두 자리가 모두 00 인 다섯 자리 코드, 칸 4 법정동코드 순서다.",
   "unmapped_columns": "이름을 붙이지 않은 칸(대지위치·칸 3·생성일자)은 raw_columns 의 원래 index 로만 보존한다. 칸 3 은 명세의 행정동코드 자리로 보이나 다섯 자리뿐이라 뜻을 확인하지 못했다: 화면 PR 이 확인하고 이름을 붙인다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다(root ADR-0169 §2).",
+  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
   "inner_file": "mart_kcy_11.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",
@@ -26,7 +26,7 @@
     },
     "san_gubun": {
       "index": 5,
-      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다(FP-ADR-0023)"
+      "meaning": "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다"
     },
     "bonbeon": {
       "index": 6,
@@ -59,7 +59,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_permit_annex_parking 의 실행 값(root ADR-0169 §3, ADR-0402). 판은 장부가 정한다. 관리허가대장PK(칸 0)는 모든 행에 있지만 58,823 행에 50,182 개라 행을 가르지 못한다. 그래서 ADR-0397 처럼 mgmt_key 는 행 글자의 SHA-256 이고(row_key), 관리허가대장PK 는 permit_mgmt_key 로 남겨 허가 레인과 잇는다. compare 가 main 의 현재 행과 키마다 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 6만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 2026-09 → 2026-10 은 새 행 121·사라진 행 113 이다. run 당 상한은 판 하나다.",
+    "$comment": "AWS 레인 silver_refresh_building_permit_annex_parking 의 실행 값. 판은 장부가 정한다. 관리허가대장PK(칸 0)는 모든 행에 있지만 58,823 행에 50,182 개라 행을 가르지 못한다. 그래서 ADR-0397 처럼 mgmt_key 는 행 글자의 SHA-256 이고(row_key), 관리허가대장PK 는 permit_mgmt_key 로 남겨 허가 레인과 잇는다. compare 가 main 의 현재 행과 키마다 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 6만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다. 2026-09 → 2026-10 은 새 행 121·사라진 행 113 이다. run 당 상한은 판 하나다.",
     "lane": "building-permit-annex-parking",
     "table": "silver.building_permit_annex_parking",
     "roles": {

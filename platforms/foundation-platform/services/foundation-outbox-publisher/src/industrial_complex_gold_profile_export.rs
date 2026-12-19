@@ -1,17 +1,17 @@
 //! Industrial-complex Gold profile artifact export.
 //!
 //! Reads the current rows of `gold.industrial_complex_profile` from the Iceberg catalog (the catalog's
-//! table since its takeover, root ADR-0564 §6) and writes one immutable profile object per
+//! table since its takeover) and writes one immutable profile object per
 //! industrial complex, create-only. Its summary is the input
 //! `publish-industrial-complex-gold-pointer` needs: the object key, its checksum, its size, and the
 //! snapshot it represents.
 //!
-//! The address template is optional here and required there (root ADR-0037): an object is a fact,
+//! The address template is optional here and required there: an object is a fact,
 //! an address is a publication. Writing the artifact must not wait on a serving hostname, but
 //! pointing consumers at it must not proceed without one.
 //!
 //! The artifacts are written to the lakehouse bucket under `gold/`, beside the other Gold
-//! artifacts a client fetches (root ADR-0039). The bucket that run wrote to is recorded in the
+//! artifacts a client fetches. The bucket that run wrote to is recorded in the
 //! summary, so a run that reached the wrong one says so in its own output.
 //!
 //! The command does not publish pointers. Producing the object and pointing at it are separate
@@ -149,7 +149,7 @@ pub async fn run() -> anyhow::Result<()> {
         "industrial-complex Gold profile export succeeded"
     );
     // The run's outcome (the host script read it from the summary): a new index generation changed
-    // what the edge serves. Under a Dagster Pipes session, the lane's report (root ADR-0635, W129).
+    // what the edge serves. Under a Dagster Pipes session, the lane's report.
     let word = if summary.index_generation.is_some() {
         "changed"
     } else {
@@ -190,11 +190,11 @@ struct ProfileExportSummary {
     placeholder_parcel_count_row_count: u64,
     null_calculated_area_row_count: u64,
     /// Complexes whose Gold content is the one the index already served: their profiles were not
-    /// written again, and their pointers stay where they were (root ADR-0456).
+    /// written again, and their pointers stay where they were.
     unchanged_profile_count: u64,
     /// The index generation this run published, or `None` when every entry was unchanged.
     index_generation: Option<u64>,
-    /// Complexes whose profile carries admitted document facts (root ADR-0477).
+    /// Complexes whose profile carries admitted document facts.
     document_facts_complex_count: u64,
     /// Profiles this run wrote (created, or found byte-identical), not the unchanged ones.
     artifacts: Vec<ProfileExportEntry>,
@@ -309,7 +309,7 @@ async fn export(
         );
     }
 
-    // Partial (root ADR-0456): a complex whose content hash is the one the current index holds
+    // Partial: a complex whose content hash is the one the current index holds
     // keeps its profile; only the others are built and written.
     let previous = match output.read_index().await? {
         Some(bytes) => Some(

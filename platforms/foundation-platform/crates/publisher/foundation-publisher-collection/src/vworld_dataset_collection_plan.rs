@@ -71,10 +71,10 @@ pub async fn run() -> Result<()> {
 
 /// Compiles the plan from the endpoint catalog.
 ///
-/// `daily_collection` narrows the plan to the endpoints whose `daily_collection` field names it
-/// (root ADR-0168): the catalog is the one list of what a daily collection sweeps. Every value an
-/// endpoint gives must be declared in the catalog's `daily_collections`, which also carries the
-/// collection's landed-bytes notice threshold (root ADR-0172: informational, never a refusal).
+/// `daily_collection` narrows the plan to the endpoints whose `daily_collection` field names it:
+/// the catalog is the one list of what a daily collection sweeps. Every value an endpoint gives
+/// must be declared in the catalog's `daily_collections`, which also carries the collection's
+/// landed-bytes notice threshold (informational, never a refusal).
 ///
 /// `inventory_csv` is the provider summary whose counts become each job's expected file counts.
 /// Without it the jobs carry no expectation (`expected_counts_known: false`): the listing the
@@ -197,7 +197,7 @@ const DAILY_COLLECTION_ENV: &str = "FOUNDATION_PLATFORM_VWORLD_DATASET_DAILY_COL
 const INVENTORY_SUMMARY_PATH_ENV: &str =
     "FOUNDATION_PLATFORM_VWORLD_DATASET_INVENTORY_SUMMARY_PATH";
 
-/// The settings of a V-World dataset collection plan (root ADR-0410 R1).
+/// The settings of a V-World dataset collection plan.
 #[derive(clap::Args, Clone, Debug)]
 pub struct VWorldDatasetCollectionPlanSettings {
     #[arg(long = "vworld-dataset-daily-collection", env = DAILY_COLLECTION_ENV, value_parser = non_blank)]
@@ -267,9 +267,9 @@ struct VWorldDatasetCollectionPlanReport {
     pub generated_at_utc: String,
     pub status: String,
     pub endpoint_count: u64,
-    /// The daily collection this plan was narrowed to (root ADR-0168), if any.
+    /// The daily collection this plan was narrowed to, if any.
     pub daily_collection: Option<String>,
-    /// Landed bytes above which a run says so once (root ADR-0172); never a limit.
+    /// Landed bytes above which a run says so once; never a limit.
     pub landed_bytes_notice: Option<u64>,
     pub inventory_dataset_count: u64,
     pub job_count: u64,
@@ -311,11 +311,11 @@ struct EndpointCatalog {
     endpoints: Vec<EndpointCatalogEntry>,
 }
 
-/// One daily collection the catalog declares (root ADR-0168, ADR-0172).
+/// One daily collection the catalog declares.
 #[derive(Debug, Deserialize)]
 struct DailyCollection {
     /// Bytes landed in one run above which the run posts one informational line. It never stops a
-    /// download: everything Bronze does not hold is fetched (root ADR-0172).
+    /// download: everything Bronze does not hold is fetched.
     landed_bytes_notice: u64,
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Region code pairs have one home, parcel pairs another (root ADR-0145 §4).
+"""Region code pairs have one home, parcel pairs another.
 
 What failing this prevents: on 2026-10-04 the same fact, "region code X became Y", was found in 13
 places. One stored crosswalk had two writers with different idempotency keys, two algorithms paired

@@ -63,7 +63,7 @@ const STAMPS: [&str; 4] = [
     GOLD_VERSIONS_REMOVAL_COLUMN,
 ];
 
-/// `built` from the links of one source in one 시도. `row_digest` (root ADR-0564 §2) is the SHA-256
+/// `built` from the links of one source in one 시도. `row_digest` is the SHA-256
 /// of `to_json` of the content, without the run's stamp.
 const LINK_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     SELECT source, scope, row_key, vintage_date, source_pnu, place_id, method, method_kind, \

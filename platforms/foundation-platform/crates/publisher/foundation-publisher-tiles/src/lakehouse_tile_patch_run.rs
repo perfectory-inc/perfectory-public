@@ -1,7 +1,7 @@
-//! Root ADR-0323: the patch path of a lakehouse bake, end to end — index the handoff, choose patch
-//! or full, bake the neighbourhood, assemble and gate the cumulative patch, upload it create-only
-//! and record it in the Catalog, whose runtime manifest selects it by compare-and-swap (root
-//! ADR-0650). The pure parts are in `lakehouse_tile_patch.rs`.
+//! The patch path of a lakehouse bake, end to end — index the handoff, choose patch or full, bake
+//! the neighbourhood, assemble and gate the cumulative patch, upload it create-only and record it
+//! in the Catalog, whose runtime manifest selects it by compare-and-swap. The pure parts are in
+//! `lakehouse_tile_patch.rs`.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -43,7 +43,7 @@ impl Indexed {
         patch::keep_index(&self.pending, &path)
     }
 
-    /// Root ADR-0375 §2: a partial handoff's index becomes the merged one, written at `merged`.
+    /// A partial handoff's index becomes the merged one, written at `merged`.
     fn replace_with(&mut self, merged: &Path) -> anyhow::Result<()> {
         std::fs::rename(merged, &self.pending)
             .with_context(|| format!("the merged feature index {}", merged.display()))
@@ -85,7 +85,7 @@ async fn base_header(reader: &R2ObjectStorage, key: &str) -> anyhow::Result<patc
 }
 
 /// Runs the patch path when it applies. `Ok(false)` hands the snapshot to the full bake, which
-/// makes a new base (ADR-0111 §9); `Ok(true)` means it is served (or rehearsed).
+/// makes a new base; `Ok(true)` means it is served (or rehearsed).
 pub async fn try_patch(
     config: &Config,
     contract: &BakeContract,
@@ -99,7 +99,7 @@ pub async fn try_patch(
     let active = read_active_static(&pool, config).await?;
     let cut = (active.layer.tile_min_zoom, active.layer.tile_max_zoom);
     if cut != active.served_tile_zoom {
-        // Root ADR-0492: a patch replaces tiles of its base; a base cut at other zooms is a new base.
+        // A patch replaces tiles of its base; a base cut at other zooms is a new base.
         return full(
             unit,
             &format!(
@@ -124,7 +124,7 @@ pub async fn try_patch(
         config,
     );
     if served == summary.canonical_iceberg_snapshot_id {
-        // Root ADR-0373: the snapshot is served; only a recipe its base was not baked with moves
+        // The snapshot is served; only a recipe its base was not baked with moves
         // it, and every tile a recipe draws may change, so that is a new base. Patches stack on a
         // base under its own recipe (a recipe change goes full below, its old index absent).
         if active.recipe.as_deref() == Some(recipe_digest(&inputs).as_str()) {
@@ -330,7 +330,7 @@ async fn build_patch(
         missing.is_empty(),
         "the served snapshot lacks properties the served layer promises: {missing:?}"
     );
-    // Root ADR-0375 §2: a partial handoff hands only the neighbourhood; the snapshot serves every
+    // A partial handoff hands only the neighbourhood; the snapshot serves every
     // id of the merged index.
     let ids = if publish.summary.partial.is_some() {
         ServedIds::from_hashes(patch::index_ids(&indexed.pending)?)
@@ -481,7 +481,7 @@ impl Publish<'_> {
         })
     }
 
-    /// Records the publication and selects it in a new runtime manifest (root ADR-0650), refused when
+    /// Records the publication and selects it in a new runtime manifest, refused when
     /// the unit's selection moved since the bake read it. Returns the promoted manifest generation.
     async fn publish(&self, patch: Option<PatchObject>) -> anyhow::Result<u64> {
         let generation = patch.as_ref().map_or(self.generation, |patch| {

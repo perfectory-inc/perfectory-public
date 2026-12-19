@@ -1,16 +1,16 @@
 {
-  "$comment": "산업입지정보시스템(ILIS) 산업단지 고시와 그 첨부 수집의 계약(루트 ADR-0484). 수집기 collect-industrial-complex-notice-attachments(작업 industrial_complex_notice_collect)와 Silver 적재(공용 파일 부품의 silver_files 항목, 작업 industrial_complex_notice_silver)가 이 파일 하나를 읽는다. 읽기·추출은 여기 없다: 그것은 intelligence platform 이 ai-server 의 로컬 모델로 나중에 한다(ADR-0484 §1).",
+  "$comment": "산업입지정보시스템(ILIS) 산업단지 고시와 그 첨부 수집의 계약. 수집기 collect-industrial-complex-notice-attachments(작업 industrial_complex_notice_collect)와 Silver 적재(공용 파일 부품의 silver_files 항목, 작업 industrial_complex_notice_silver)가 이 파일 하나를 읽는다. 읽기·추출은 여기 없다: 그것은 intelligence platform 이 ai-server 의 로컬 모델로 나중에 한다.",
   "base_url": "https://www.industryland.or.kr",
   "beat": {
     "cron": "50 17 * * *",
     "timezone": "UTC",
-    "reason": "Once a day like every collector (owner decision 2026-11-26, root ADR-0623 §1) since its AWS lane took it over (W109f): the list is one request and the run asks the notices it does not hold as settled; on the host it ran every hour at :20. 17:50 UTC is after the sale notice lanes of the same provider (17:35, 17:45), one site asked at a time."
+    "reason": "Once a day like every collector (owner decision 2026-11-26) since its AWS lane took it over (W109f): the list is one request and the run asks the notices it does not hold as settled; on the host it ran every hour at :20. 17:50 UTC is after the sale notice lanes of the same provider (17:35, 17:45), one site asked at a time."
   },
   "address_source": {
     "beat": {
       "cron": "0 18 * * *",
       "timezone": "UTC",
-      "reason": "The ILIS address source's AWS lane (industrial_complex_address_source_collect, W123g; root ADR-0033): once a day like every collector (root ADR-0623 §1), after the same site's notice lanes (17:35 sale notices, 17:50 complex notices), one site asked at a time. A run is two bulk requests and a few details, under a minute (its job's first_run estimate)."
+      "reason": "The ILIS address source's AWS lane (industrial_complex_address_source_collect, W123g): once a day like every collector, after the same site's notice lanes (17:35 sale notices, 17:50 complex notices), one site asked at a time. A run is two bulk requests and a few details, under a minute (its job's first_run estimate)."
     }
   },
   "notice_list": {
@@ -49,7 +49,7 @@
     "max_objects": 60
   },
   "silver_files": {
-    "$comment": "Silver 적재(루트 ADR-0654): 공용 파일 부품(run-data-go-kr-file-data-silver, 작업의 JOB=own_job)이 이 항목을 돌린다. 레인 고유 Rust 는 없다: sql 이 객체의 줄(object_lines)에서 relations 의 관계마다 행을 만들고, 관계마다 그 표 계약의 키별 판 규칙으로 비교해 새 키·바뀐 행만 붙인다(객체는 읽은 고시만 담으므로 사라진 키 표지는 없다). 읽은 기록(table, 다음 계획이 정해지는 표)은 다른 표 뒤에 커밋한다.",
+    "$comment": "Silver 적재: 공용 파일 부품(run-data-go-kr-file-data-silver, 작업의 JOB=own_job)이 이 항목을 돌린다. 레인 고유 Rust 는 없다: sql 이 객체의 줄(object_lines)에서 relations 의 관계마다 행을 만들고, 관계마다 그 표 계약의 키별 판 규칙으로 비교해 새 키·바뀐 행만 붙인다(객체는 읽은 고시만 담으므로 사라진 키 표지는 없다). 읽은 기록(table, 다음 계획이 정해지는 표)은 다른 표 뒤에 커밋한다.",
     "industrial_complex_notice": {
       "own_job": "industrial_complex_notice",
       "format": "json_lines",
@@ -68,7 +68,7 @@
       "place_link": {"kind": "none"},
       "silver_load": {"$ref": "#/silver_load"},
       "sql": [
-        "-- One Bronze object of ILIS notice detail reads as Silver rows (root ADR-0484): a read row per line,",
+        "-- One Bronze object of ILIS notice detail reads as Silver rows: a read row per line,",
         "-- and an attachment row per file the media store holds. It was `industryland_or_kr.rows_of`; the",
         "-- values follow what that Python did with the JSON it read (`text_or_none`, `whole`, `ymd`,",
         "-- `platform_contracts.rfc3339_utc`), so the rows a Spark load wrote are the rows this writes.",

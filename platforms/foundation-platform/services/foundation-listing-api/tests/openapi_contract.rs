@@ -1,4 +1,4 @@
-//! The committed listing API `OpenAPI` document is exactly what the contract generates (root ADR-0658 §2).
+//! The committed listing API `OpenAPI` document is exactly what the contract generates.
 //!
 //! Clients generate their types from this file, so a contract change that is not re-exported fails here.
 //! Regenerate with `cargo run -p foundation-listing-api --bin export-listing-openapi -- docs/openapi/listing.v1.json`

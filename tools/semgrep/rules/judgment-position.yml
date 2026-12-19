@@ -1,4 +1,4 @@
-# No pipeline may stand where a command's success is judged (root ADR-0012 rule 2).
+# No pipeline may stand where a command's success is judged.
 #
 # Prevents: on 2026-08-05 `docker run … cargo check … | tail -40` reported exit 0 although the run
 # never happened (the path was rejected): a pipeline's status is its last stage's, so the command
@@ -37,7 +37,7 @@ rules:
     severity: ERROR
     message: >-
       A pipeline decides this `||`; its last stage's success hides a failure of the command being
-      judged (2026-08-05, ADR-0012 rule 2). Judge the command directly; `|| true` discards on purpose.
+      judged. Judge the command directly; `|| true` discards on purpose.
     paths:
       include:
         - "*.sh"

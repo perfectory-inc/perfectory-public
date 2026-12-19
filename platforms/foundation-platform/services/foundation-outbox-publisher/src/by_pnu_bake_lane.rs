@@ -1,10 +1,10 @@
-//! `run-by-pnu-bake`: a section-pack lane's bake as one AWS lane command (root ADR-0635 addendum,
-//! B5 of the Basin move).
+//! `run-by-pnu-bake`: a section-pack lane's bake as one AWS lane command
+//! (B5 of the Basin move).
 //!
 //! The host ran it as `by-pnu-serving-bake.sh <lane>`; this is that script's path for a lane that
-//! serves section packs baked from a table of appended row versions (the own-producer kinds, root
-//! ADR-0564 §6-4), each step the same publisher command started as a child of this one with this
-//! run's environment: the served state (`show-<lane>-by-pnu-serving-state`), the change set
+//! serves section packs baked from a table of appended row versions (the own-producer kinds), each
+//! step the same publisher command started as a child of this one with this run's environment: the
+//! served state (`show-<lane>-by-pnu-serving-state`), the change set
 //! (`export-gold-versions-change-set`), the export by PNU-prefix shards with its retries and splits
 //! (`export-<lane>-by-pnu-section-packs`), the publish (`publish-<lane>-by-pnu-section-packs`) and
 //! the retirement of superseded generations (`retire-<lane>-superseded-pack-generations`). Only this
@@ -135,7 +135,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     };
     // The Gold head it read and what the served packs reflect at its end: the shared check
     // served_current fails when a run left them apart (orchestration/foundation_dagster/findings.py, W134).
-    // A takeover's switch: what it compared, kept with the run (root ADR-0564 §6-5).
+    // A takeover's switch: what it compared, kept with the run.
     let mut summary = serde_json::json!({ "findings": findings, "takeover": takeover });
     if let Some(version) = rebuilt_under {
         summary[code_change::REBUILT_UNDER] = version.into();
@@ -196,7 +196,7 @@ impl Lane {
         )?;
         let served = match plan::served(&read_json(&state_path)?)? {
             LaneState::NotCutOver { gold } => {
-                self.log("nothing to do: the lane is not cut over yet; its first publish is the operator's pack-only gate (root ADR-0190)");
+                self.log("nothing to do: the lane is not cut over yet; its first publish is the operator's pack-only gate");
                 findings.gold_snapshot = gold;
                 rebuilt_under.clone_from(&self.rebuild);
                 return Ok("unchanged");
@@ -242,7 +242,7 @@ impl Lane {
         if let Some(follows) = follow::follows(self.lane)? {
             if let Some(why) = self.behind(&follows, &gold)? {
                 self.log(&format!(
-                    "waiting: {why}; it bakes once that lane serves such a Gold (root ADR-0190)"
+                    "waiting: {why}; it bakes once that lane serves such a Gold"
                 ));
                 // Not ready, as a load whose input has not loaded: the lane's ready check fails and the
                 // waiting tick (collect.waiting_load_cron) asks again until the followed lane serves it.
@@ -275,7 +275,7 @@ impl Lane {
                 match plan::change_set(&read_json(&delta.join("change-set.json"))?, &served, &gold)? {
                     ChangeSet::ExplainedFull(evidence) => (
                         Mode::Full,
-                        format!("the change set is more than max_delta_fraction {} of the table, explained: {evidence}; a full bake is cheaper past the break-even (root ADR-0274 §2, ADR-0346)", served.max_delta_fraction),
+                        format!("the change set is more than max_delta_fraction {} of the table, explained: {evidence}; a full bake is cheaper past the break-even", served.max_delta_fraction),
                         None,
                         None,
                     ),
@@ -370,7 +370,7 @@ impl Lane {
             Mode::Full => {
                 export_env.push((self.env("PACK_GENERATION"), generation.to_string().into()));
                 // A takeover across catalogs explains its differences by the served Basin table
-                // the run names (root ADR-0564 §6-5, 2026-12-10 addendum).
+                // the run names.
                 for name in BASIN_SETTINGS {
                     if let Some(value) = settings::one(&format!("{PREFIX}_{name}"))? {
                         export_env.push((self.env(name), value.into()));
@@ -543,9 +543,14 @@ impl Lane {
         self.retire()?;
         ensure!(
             withheld.is_empty(),
-            "WITHHELD (root ADR-0325 §4): {} documents answer only that they are withheld; the rest is published ({})",
+            "WITHHELD: {} documents answer only that they are withheld; the rest is published ({})",
             withheld.len(),
-            withheld.iter().take(20).cloned().collect::<Vec<_>>().join(" ")
+            withheld
+                .iter()
+                .take(20)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ")
         );
         Ok("changed")
     }
@@ -780,7 +785,7 @@ impl Lane {
     }
 
     /// The publish, and what it warmed: right after the switch the publish reads every served unit
-    /// through the live hostname (root ADR-0154, 2026-12-15 addendum) and reports it here, for the
+    /// through the live hostname and reports it here, for the
     /// `heads_warm` check. A report it could not write leaves the counts as they were.
     fn publish(
         &self,

@@ -1,4 +1,4 @@
-"""The HUB 부속지번 lane keeps both parcels of each row and its raw row (root ADR-0395)."""
+"""The HUB 부속지번 lane keeps both parcels of each row and its raw row."""
 
 import json
 from pathlib import Path

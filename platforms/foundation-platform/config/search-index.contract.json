@@ -1,5 +1,5 @@
 {
-  "$comment": "Root ADR-0657 §2: the one declaration of the text search index. The publisher's sync-search-names (the Dagster asset search/name_index and the search task's init container) applies `settings` every run and moves gold.search_name into `index`; the domain-1 service's GET /v1/search reads `index` and `fields`. Nothing else restates these values. settings is Meilisearch's own settings body (Meilisearch docs, Settings API), applied as is.",
+  "$comment": "the one declaration of the text search index. The publisher's sync-search-names (the Dagster asset search/name_index and the search task's init container) applies `settings` every run and moves gold.search_name into `index`; the domain-1 service's GET /v1/search reads `index` and `fields`. Nothing else restates these values. settings is Meilisearch's own settings body (Meilisearch docs, Settings API), applied as is.",
   "table": "gold.search_name",
   "index": "names",
   "next_index": "names_next",
@@ -35,7 +35,7 @@
     "table": "regions",
     "moves_table": "region_moves"
   },
-  "serving_reason": "The search task's init container (sync-search-names with FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR) leaves two files on the task's shared volume for the domain-1 service beside it: the engine's search-only key (made once with the fixed search_only_uid, so every start finds the same key; only the init and the Dagster lane hold the master key) and a DuckDB copy of the registry and the regions. Of the index's 시도 it holds the registry's current parcel codes sorted by code, which answer lot numbers by PNU prefix (root ADR-0657 §3), and every place's current row (the registry contract's current-rows rule) and every version appended, which answer GET /v1/places/{place_id} with its code history and GET /v1/places:lookup (root ADR-0655 decisions 1 and 2). Nationwide it holds the index table's region names less the codes silver.legal_dong_code_current (SSOT item 1) says moved, and those moves, which answer GET /v1/regions (root ADR-0655 E7). The service decides no current row itself.",
+  "serving_reason": "The search task's init container (sync-search-names with FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR) leaves two files on the task's shared volume for the domain-1 service beside it: the engine's search-only key (made once with the fixed search_only_uid, so every start finds the same key; only the init and the Dagster lane hold the master key) and a DuckDB copy of the registry and the regions. Of the index's 시도 it holds the registry's current parcel codes sorted by code, which answer lot numbers by PNU prefix, and every place's current row (the registry contract's current-rows rule) and every version appended, which answer GET /v1/places/{place_id} with its code history and GET /v1/places:lookup (root ADR-0655 decisions 1 and 2). Nationwide it holds the index table's region names less the codes silver.legal_dong_code_current (SSOT item 1) says moved, and those moves, which answer GET /v1/regions. The service decides no current row itself.",
   "settings": {
     "searchableAttributes": [
       "name",
@@ -72,5 +72,5 @@
       }
     }
   },
-  "settings_reason": "Owner 2026-12-16 (ADR-0655 decision 10, coordinator-approved Korean settings): a two-syllable word takes one typo (oneTypo 2: 남똥 finds 남동, measured), 초성 is its own searchable column, the words said for a complex are `aliases`. A name is found by its kind and filtered by 시도/시군구; results nearest the map's centre first (_geo)."
+  "settings_reason": "Owner 2026-12-16 (coordinator-approved Korean settings): a two-syllable word takes one typo (oneTypo 2: 남똥 finds 남동, measured), 초성 is its own searchable column, the words said for a complex are `aliases`. A name is found by its kind and filtered by 시도/시군구; results nearest the map's centre first (_geo)."
 }

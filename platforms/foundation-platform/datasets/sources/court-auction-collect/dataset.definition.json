@@ -7,7 +7,7 @@
       "id": "silver-court-auction-item",
       "type": "silver_table",
       "title": "법원경매 진행 물건",
-      "description": "물건(법원·사건·물건번호·목록번호)마다 내용이 바뀐 행을 쌓고, 완전한 전수에서 빠진 물건에 삭제 표지를 쌓는다. 주소로 찾은 PNU 와 그 단계를 남긴다(루트 ADR-0280). 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2; 루트 ADR-0281 §6). 적재 레인은 돌고, 필지 경매 종류 표(gold.parcel_court_auction)가 읽는다(루트 ADR-0353).",
+      "description": "물건(법원·사건·물건번호·목록번호)마다 내용이 바뀐 행을 쌓고, 완전한 전수에서 빠진 물건에 삭제 표지를 쌓는다. 주소로 찾은 PNU 와 그 단계를 남긴다. 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2). 적재 레인은 돌고, 필지 경매 종류 표(gold.parcel_court_auction)가 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -20,7 +20,7 @@
       "id": "silver-court-auction-sale-result",
       "type": "silver_table",
       "title": "법원경매 매각결과",
-      "description": "매각결과 검색의 행(매각가 포함)을 내용이 바뀔 때만 쌓는다(루트 ADR-0280). 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2; 루트 ADR-0281 §6). 적재 레인은 돌고, 필지 경매 종류 표(gold.parcel_court_auction)가 필지마다 매각결과로 읽는다(루트 ADR-0454).",
+      "description": "매각결과 검색의 행(매각가 포함)을 내용이 바뀔 때만 쌓는다. 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2). 적재 레인은 돌고, 필지 경매 종류 표(gold.parcel_court_auction)가 필지마다 매각결과로 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -33,7 +33,7 @@
       "id": "silver-court-auction-item-detail",
       "type": "silver_table",
       "title": "법원경매 물건상세 읽은 기록",
-      "description": "물건상세를 읽을 때마다(실패 포함) 한 행을 쌓는다. 수집기가 다음 실행의 상세 목록을 이 표에서 계산한다(루트 ADR-0352, ADR-0384).",
+      "description": "물건상세를 읽을 때마다(실패 포함) 한 행을 쌓는다. 수집기가 다음 실행의 상세 목록을 이 표에서 계산한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -46,7 +46,7 @@
       "id": "silver-court-auction-item-photo",
       "type": "silver_table",
       "title": "법원경매 사건 사진",
-      "description": "물건상세가 사건마다 싣는 사진을 내용 해시로 한 번씩 쌓는다. 바이트는 공용 content-addressed 미디어 저장소에 한 번만 있다(루트 ADR-0290 §7, ADR-0298, ADR-0384). 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2; 루트 ADR-0281 §6).",
+      "description": "물건상세가 사건마다 싣는 사진을 내용 해시로 한 번씩 쌓는다. 바이트는 공용 content-addressed 미디어 저장소에 한 번만 있다. 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -59,7 +59,7 @@
       "id": "silver-court-auction-case",
       "type": "silver_table",
       "title": "법원경매 사건",
-      "description": "물건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다(루트 ADR-0540).",
+      "description": "물건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -72,7 +72,7 @@
       "id": "silver-court-auction-item-spec",
       "type": "silver_table",
       "title": "법원경매 매각물건명세서 요약",
-      "description": "물건상세의 매각물건명세서 요약(작성일·인수되는 권리·지상권 개요·비고·최선순위 설정)과 물건 비고·매각결정기일·보증금률을 물건마다 바뀔 때 쌓는다. 서술 속 사람 이름은 가린다(루트 ADR-0540).",
+      "description": "물건상세의 매각물건명세서 요약(작성일·인수되는 권리·지상권 개요·비고·최선순위 설정)과 물건 비고·매각결정기일·보증금률을 물건마다 바뀔 때 쌓는다. 서술 속 사람 이름은 가린다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -85,7 +85,7 @@
       "id": "silver-court-auction-item-schedule",
       "type": "silver_table",
       "title": "법원경매 기일내역",
-      "description": "물건상세의 기일내역(기일·종류·장소·결과·최저매각가격)을 물건마다 한 판으로, 목록이 바뀐 때만 통째로 쌓는다(루트 ADR-0540).",
+      "description": "물건상세의 기일내역(기일·종류·장소·결과·최저매각가격)을 물건마다 한 판으로, 목록이 바뀐 때만 통째로 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -98,7 +98,7 @@
       "id": "silver-court-auction-item-property",
       "type": "silver_table",
       "title": "법원경매 목록내역",
-      "description": "물건상세의 목록내역(구분·구조·면적·지목·감정가·용도·법정동 코드·지번)을 물건마다 한 판으로, 바뀐 때만 쌓는다. 지분은 숫자만 싣고 지분 서술(이름)은 Bronze 에만 둔다(루트 ADR-0540).",
+      "description": "물건상세의 목록내역(구분·구조·면적·지목·감정가·용도·법정동 코드·지번)을 물건마다 한 판으로, 바뀐 때만 쌓는다. 지분은 숫자만 싣고 지분 서술(이름)은 Bronze 에만 둔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -111,7 +111,7 @@
       "id": "silver-court-auction-item-annex",
       "type": "silver_table",
       "title": "법원경매 제시외건물",
-      "description": "물건상세의 제시외건물(용도·구조·면적·감정가)을 물건마다 한 판으로, 바뀐 때만 쌓는다(루트 ADR-0540).",
+      "description": "물건상세의 제시외건물(용도·구조·면적·감정가)을 물건마다 한 판으로, 바뀐 때만 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -124,7 +124,7 @@
       "id": "silver-court-auction-appraisal-point",
       "type": "silver_table",
       "title": "법원경매 감정요항표",
-      "description": "물건상세의 감정요항표(표·항목·내용)를 사건마다 한 판으로, 바뀐 때만 쌓는다. 서술 속 사람 이름은 가린다(루트 ADR-0540).",
+      "description": "물건상세의 감정요항표(표·항목·내용)를 사건마다 한 판으로, 바뀐 때만 쌓는다. 서술 속 사람 이름은 가린다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -137,7 +137,7 @@
       "id": "silver-court-auction-code",
       "type": "silver_table",
       "title": "법원경매 공통코드",
-      "description": "사이트 화면이 문서의 코드에 붙이는 이름(기일결과 매각·유찰, 기일종류, 목록구분, 물건종류, 입찰구분, 감정요항표 항목 등)을 실행마다 한 번 받아, 이름이 바뀐 코드만 쌓는다. 이름표를 저장소에 손으로 두지 않는다(루트 ADR-0540 §5, ADR-0403).",
+      "description": "사이트 화면이 문서의 코드에 붙이는 이름(기일결과 매각·유찰, 기일종류, 목록구분, 물건종류, 입찰구분, 감정요항표 항목 등)을 실행마다 한 번 받아, 이름이 바뀐 코드만 쌓는다. 이름표를 저장소에 손으로 두지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -150,7 +150,7 @@
       "id": "silver-court-auction-case-document-fetch-attempt",
       "type": "silver_table",
       "title": "법원경매 사건 문서 읽은 기록",
-      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함): 수집기가 다음 실행에 물어볼 사건을 이 표의 마지막 읽음으로 계산한다(루트 ADR-0352, ADR-0540 §3).",
+      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함): 수집기가 다음 실행에 물어볼 사건을 이 표의 마지막 읽음으로 계산한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -163,7 +163,7 @@
       "id": "silver-court-auction-related-case",
       "type": "silver_table",
       "title": "법원경매 관련사건",
-      "description": "사건상세의 관련사건·중복병합 사건 목록을 사건마다 목록이 바뀐 때 판으로 쌓는다(루트 ADR-0540).",
+      "description": "사건상세의 관련사건·중복병합 사건 목록을 사건마다 목록이 바뀐 때 판으로 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -176,7 +176,7 @@
       "id": "silver-court-auction-case-property",
       "type": "silver_table",
       "title": "법원경매 목록별 종국결과",
-      "description": "사건상세의 목록(구분·소재)과 목록마다의 종국결과(미종국·취하·기각 등)를 사건마다 목록이 바뀐 때 판으로 쌓는다(루트 ADR-0540).",
+      "description": "사건상세의 목록(구분·소재)과 목록마다의 종국결과(미종국·취하·기각 등)를 사건마다 목록이 바뀐 때 판으로 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -189,7 +189,7 @@
       "id": "silver-court-auction-case-party",
       "type": "silver_table",
       "title": "법원경매 당사자 구분",
-      "description": "사건상세의 당사자 목록에서 구분(채권자·채무자·임차인 등)과 순서만 싣는다. 사람 이름은 Bronze 에만 둔다(루트 ADR-0540 §4).",
+      "description": "사건상세의 당사자 목록에서 구분(채권자·채무자·임차인 등)과 순서만 싣는다. 사람 이름은 Bronze 에만 둔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -202,7 +202,7 @@
       "id": "silver-court-auction-survey",
       "type": "silver_table",
       "title": "법원경매 현황조사",
-      "description": "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다. 서술 속 사람 이름은 가린다(루트 ADR-0540 §4).",
+      "description": "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다. 서술 속 사람 이름은 가린다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -215,7 +215,7 @@
       "id": "silver-court-auction-survey-property",
       "type": "silver_table",
       "title": "법원경매 현황조사 목록",
-      "description": "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다. 서술 속 사람 이름은 가린다(루트 ADR-0540 §4).",
+      "description": "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다. 서술 속 사람 이름은 가린다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -228,7 +228,7 @@
       "id": "silver-court-auction-appraisal",
       "type": "silver_table",
       "title": "법원경매 감정평가",
-      "description": "감정평가 회차마다 평가번호·가격시점·조사일·작성일(감정평가서의 열쇠)과 평가 의견을 싣는다. 감정평가사 이름은 싣지 않는다(루트 ADR-0540 §4).",
+      "description": "감정평가 회차마다 평가번호·가격시점·조사일·작성일(감정평가서의 열쇠)과 평가 의견을 싣는다. 감정평가사 이름은 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -241,7 +241,7 @@
       "id": "silver-court-auction-appraisal-report",
       "type": "silver_table",
       "title": "법원경매 감정평가서",
-      "description": "감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256, 루트 ADR-0626 §6-1)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다(루트 ADR-0540 §1, ADR-0298).",
+      "description": "감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -254,7 +254,7 @@
       "id": "silver-court-auction-appraisal-report-fetch-attempt",
       "type": "silver_table",
       "title": "법원경매 감정평가서 읽은 기록",
-      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물어볼 감정평가서를 이 표와 감정평가서 표로 계산한다. 캡차는 기록만 하고 풀지 않는다(루트 ADR-0540 §1·§3).",
+      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물어볼 감정평가서를 이 표와 감정평가서 표로 계산한다. 캡차는 기록만 하고 풀지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -267,7 +267,7 @@
       "id": "silver-court-auction-sale-specification-fetch-attempt",
       "type": "silver_table",
       "title": "법원경매 매각물건명세서 읽은 기록",
-      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물을 판을 이 표로 계산하므로 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해(2026-11-28, 루트 ADR-0626 §6-3) 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다(루트 ADR-0575).",
+      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물을 판을 이 표로 계산하므로 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -280,7 +280,7 @@
       "id": "silver-court-auction-case-filing",
       "type": "silver_table",
       "title": "법원경매 사건 접수 문건",
-      "description": "사건마다 접수 문건(문건·송달 화면) 목록을 판으로 싣는다: 접수일·제출자 자격(이름 앞 낱말)·문건 종류(이름 뒤 낱말)·처리·결과. 사이트가 O 로 가린 이름 낱말은 싣지 않고, 가림 없는 줄은 처리만 싣는다(루트 ADR-0575 §5).",
+      "description": "사건마다 접수 문건(문건·송달 화면) 목록을 판으로 싣는다: 접수일·제출자 자격(이름 앞 낱말)·문건 종류(이름 뒤 낱말)·처리·결과. 사이트가 O 로 가린 이름 낱말은 싣지 않고, 가림 없는 줄은 처리만 싣는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -293,7 +293,7 @@
       "id": "silver-court-auction-case-delivery",
       "type": "silver_table",
       "title": "법원경매 사건 송달",
-      "description": "사건마다 송달 목록을 판으로 싣는다: 등록일·도달일·송달 결과·받는 사람 자격·송달 문서 종류·처리. 가린 이름 낱말은 싣지 않는다(루트 ADR-0575 §5).",
+      "description": "사건마다 송달 목록을 판으로 싣는다: 등록일·도달일·송달 결과·받는 사람 자격·송달 문서 종류·처리. 가린 이름 낱말은 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -306,7 +306,7 @@
       "id": "silver-court-auction-survey-tenant",
       "type": "silver_table",
       "title": "법원경매 현황조사서 임대차관계",
-      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고(이름 가림). 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다(루트 ADR-0575 §6).",
+      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고(이름 가림). 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -319,7 +319,7 @@
       "id": "silver-court-auction-sale-notice",
       "type": "silver_table",
       "title": "법원경매 매각공고",
-      "description": "법원 담당계의 매각기일·입찰구분마다 매각공고(장소·시각·담당계 전화·정정·취소 건수·사건 수), 공고마다 최신. 매 실행 법원 전부의 이번 달·다음 달 공고를 읽는다(루트 ADR-0575 §6).",
+      "description": "법원 담당계의 매각기일·입찰구분마다 매각공고(장소·시각·담당계 전화·정정·취소 건수·사건 수), 공고마다 최신. 매 실행 법원 전부의 이번 달·다음 달 공고를 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -332,7 +332,7 @@
       "id": "silver-court-auction-sale-notice-item",
       "type": "silver_table",
       "title": "법원경매 매각공고 물건·정정·취소",
-      "description": "매각공고마다 그 목록을 판으로 싣는다: 매각물건(사건·물건번호·용도·감정가·최저가·비고·물건표시), 정정공고, 취소·변경공고(날짜·내용). 이름이 없다(루트 ADR-0575 §6).",
+      "description": "매각공고마다 그 목록을 판으로 싣는다: 매각물건(사건·물건번호·용도·감정가·최저가·비고·물건표시), 정정공고, 취소·변경공고(날짜·내용). 이름이 없다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -345,7 +345,7 @@
       "id": "silver-court-auction-dividend-notice",
       "type": "silver_table",
       "title": "법원경매 배당요구종기공고",
-      "description": "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자 이름은 사이트가 가리지 않고 주지만 싣지 않는다(Bronze 에만, 루트 ADR-0575 §6).",
+      "description": "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자 이름은 사이트가 가리지 않고 주지만 싣지 않는다(Bronze 에만).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -358,7 +358,7 @@
       "id": "silver-court-auction-dividend-property",
       "type": "silver_table",
       "title": "법원경매 배당요구종기공고 물건",
-      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻고, 수집기가 다음 실행에 이 표로 아직 읽지 않은 사건만 고른다(루트 ADR-0575 §6).",
+      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻고, 수집기가 다음 실행에 이 표로 아직 읽지 않은 사건만 고른다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -384,7 +384,7 @@
       "source_slugs": [
         "courtauctiongokr__item"
       ],
-      "description": "물건 검색을 끝까지 읽고, 내용이 바뀐 물건과(완전한 바퀴에만) 빠진 물건의 삭제 표지를 쌓는다. 막히면 세션을 새로 열어 다시 묻는다(루트 ADR-0289)."
+      "description": "물건 검색을 끝까지 읽고, 내용이 바뀐 물건과(완전한 바퀴에만) 빠진 물건의 삭제 표지를 쌓는다. 막히면 세션을 새로 열어 다시 묻는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -417,7 +417,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "목록을 끝까지 읽은 밤, 같은 실행이 바뀌었거나 때가 된 물건의 물건상세를 예의대로 묻고 읽은 기록을 쌓는다(루트 ADR-0384)."
+      "description": "목록을 끝까지 읽은 밤, 같은 실행이 바뀌었거나 때가 된 물건의 물건상세를 예의대로 묻고 읽은 기록을 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -433,7 +433,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세의 base64 사진을 풀어 공용 미디어 저장소에 내용 해시로 한 번만 담고, 사건의 사진 목록을 쌓는다(루트 ADR-0384)."
+      "description": "물건상세의 base64 사진을 풀어 공용 미디어 저장소에 내용 해시로 한 번만 담고, 사건의 사진 목록을 쌓는다."
     },
     {
       "from": "silver-court-auction-item-detail",
@@ -443,7 +443,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/detail.rs"
       ],
-      "description": "수집기가 매 실행 이 표의 마지막 읽음으로 물어볼 물건상세를 계산한다(진행 중 목록 행과 맞춰, 한 번도 읽지 않은 것 먼저, 재수집 규칙이 부르는 것을 매각기일 순으로; 루트 ADR-0352, ADR-0384)."
+      "description": "수집기가 매 실행 이 표의 마지막 읽음으로 물어볼 물건상세를 계산한다(진행 중 목록 행과 맞춰, 한 번도 읽지 않은 것 먼저, 재수집 규칙이 부르는 것을 매각기일 순으로)."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -459,7 +459,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다(루트 ADR-0540)."
+      "description": "물건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -475,7 +475,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세의 매각물건명세서 요약(작성일·인수되는 권리·지상권 개요·비고·최선순위 설정)과 물건 비고·매각결정기일·보증금률을 물건마다 바뀔 때 쌓는다. 서술 속 사람 이름은 가린다(루트 ADR-0540)."
+      "description": "물건상세의 매각물건명세서 요약(작성일·인수되는 권리·지상권 개요·비고·최선순위 설정)과 물건 비고·매각결정기일·보증금률을 물건마다 바뀔 때 쌓는다. 서술 속 사람 이름은 가린다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -491,7 +491,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세의 기일내역(기일·종류·장소·결과·최저매각가격)을 물건마다 한 판으로, 목록이 바뀐 때만 통째로 쌓는다(루트 ADR-0540)."
+      "description": "물건상세의 기일내역(기일·종류·장소·결과·최저매각가격)을 물건마다 한 판으로, 목록이 바뀐 때만 통째로 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -507,7 +507,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세의 목록내역(구분·구조·면적·지목·감정가·용도·법정동 코드·지번)을 물건마다 한 판으로, 바뀐 때만 쌓는다. 지분은 숫자만 싣고 지분 서술(이름)은 Bronze 에만 둔다(루트 ADR-0540)."
+      "description": "물건상세의 목록내역(구분·구조·면적·지목·감정가·용도·법정동 코드·지번)을 물건마다 한 판으로, 바뀐 때만 쌓는다. 지분은 숫자만 싣고 지분 서술(이름)은 Bronze 에만 둔다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -523,7 +523,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세의 제시외건물(용도·구조·면적·감정가)을 물건마다 한 판으로, 바뀐 때만 쌓는다(루트 ADR-0540)."
+      "description": "물건상세의 제시외건물(용도·구조·면적·감정가)을 물건마다 한 판으로, 바뀐 때만 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -539,7 +539,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세의 감정요항표(표·항목·내용)를 사건마다 한 판으로, 바뀐 때만 쌓는다. 서술 속 사람 이름은 가린다(루트 ADR-0540)."
+      "description": "물건상세의 감정요항표(표·항목·내용)를 사건마다 한 판으로, 바뀐 때만 쌓는다. 서술 속 사람 이름은 가린다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -556,7 +556,7 @@
       "source_slugs": [
         "courtauctiongokr__common_code"
       ],
-      "description": "목록을 끝까지 읽은 실행이 공통코드를 한 번 묻고(계약 common_codes 의 묶음 전부를 한 요청으로), 이름이 바뀐 코드를 쌓는다(루트 ADR-0540 §5)."
+      "description": "목록을 끝까지 읽은 실행이 공통코드를 한 번 묻고(계약 common_codes 의 묶음 전부를 한 요청으로), 이름이 바뀐 코드를 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -575,7 +575,7 @@
         "courtauctiongokr__case_survey",
         "courtauctiongokr__case_appraisal"
       ],
-      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함): 수집기가 다음 실행에 물어볼 사건을 이 표의 마지막 읽음으로 계산한다(루트 ADR-0352, ADR-0540 §3)."
+      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함): 수집기가 다음 실행에 물어볼 사건을 이 표의 마지막 읽음으로 계산한다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -592,7 +592,7 @@
       "source_slugs": [
         "courtauctiongokr__case_detail"
       ],
-      "description": "사건상세의 관련사건·중복병합 사건 목록을 사건마다 목록이 바뀐 때 판으로 쌓는다(루트 ADR-0540)."
+      "description": "사건상세의 관련사건·중복병합 사건 목록을 사건마다 목록이 바뀐 때 판으로 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -609,7 +609,7 @@
       "source_slugs": [
         "courtauctiongokr__case_detail"
       ],
-      "description": "사건상세의 목록(구분·소재)과 목록마다의 종국결과(미종국·취하·기각 등)를 사건마다 목록이 바뀐 때 판으로 쌓는다(루트 ADR-0540)."
+      "description": "사건상세의 목록(구분·소재)과 목록마다의 종국결과(미종국·취하·기각 등)를 사건마다 목록이 바뀐 때 판으로 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -626,7 +626,7 @@
       "source_slugs": [
         "courtauctiongokr__case_detail"
       ],
-      "description": "사건상세의 당사자 목록에서 구분(채권자·채무자·임차인 등)과 순서만 싣는다. 사람 이름은 Bronze 에만 둔다(루트 ADR-0540 §4)."
+      "description": "사건상세의 당사자 목록에서 구분(채권자·채무자·임차인 등)과 순서만 싣는다. 사람 이름은 Bronze 에만 둔다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -643,7 +643,7 @@
       "source_slugs": [
         "courtauctiongokr__sale_notice"
       ],
-      "description": "법원 담당계의 매각기일·입찰구분마다 매각공고(장소·시각·담당계 전화·정정·취소 건수·사건 수), 공고마다 최신. 매 실행 법원 전부의 이번 달·다음 달 공고를 읽는다(루트 ADR-0575 §6)."
+      "description": "법원 담당계의 매각기일·입찰구분마다 매각공고(장소·시각·담당계 전화·정정·취소 건수·사건 수), 공고마다 최신. 매 실행 법원 전부의 이번 달·다음 달 공고를 읽는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -660,7 +660,7 @@
       "source_slugs": [
         "courtauctiongokr__dividend_notice"
       ],
-      "description": "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자 이름은 사이트가 가리지 않고 주지만 싣지 않는다(Bronze 에만, 루트 ADR-0575 §6)."
+      "description": "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자 이름은 사이트가 가리지 않고 주지만 싣지 않는다(Bronze 에만)."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -677,7 +677,7 @@
       "source_slugs": [
         "courtauctiongokr__dividend_notice"
       ],
-      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻고, 수집기가 다음 실행에 이 표로 아직 읽지 않은 사건만 고른다(루트 ADR-0575 §6)."
+      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻고, 수집기가 다음 실행에 이 표로 아직 읽지 않은 사건만 고른다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -694,7 +694,7 @@
       "source_slugs": [
         "courtauctiongokr__sale_notice"
       ],
-      "description": "매각공고마다 그 목록을 판으로 싣는다: 매각물건(사건·물건번호·용도·감정가·최저가·비고·물건표시), 정정공고, 취소·변경공고(날짜·내용). 이름이 없다(루트 ADR-0575 §6)."
+      "description": "매각공고마다 그 목록을 판으로 싣는다: 매각물건(사건·물건번호·용도·감정가·최저가·비고·물건표시), 정정공고, 취소·변경공고(날짜·내용). 이름이 없다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -711,7 +711,7 @@
       "source_slugs": [
         "courtauctiongokr__case_filing"
       ],
-      "description": "사건마다 접수 문건(문건·송달 화면) 목록을 판으로 싣는다: 접수일·제출자 자격(이름 앞 낱말)·문건 종류(이름 뒤 낱말)·처리·결과. 사이트가 O 로 가린 이름 낱말은 싣지 않고, 가림 없는 줄은 처리만 싣는다(루트 ADR-0575 §5)."
+      "description": "사건마다 접수 문건(문건·송달 화면) 목록을 판으로 싣는다: 접수일·제출자 자격(이름 앞 낱말)·문건 종류(이름 뒤 낱말)·처리·결과. 사이트가 O 로 가린 이름 낱말은 싣지 않고, 가림 없는 줄은 처리만 싣는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -728,7 +728,7 @@
       "source_slugs": [
         "courtauctiongokr__case_filing"
       ],
-      "description": "사건마다 송달 목록을 판으로 싣는다: 등록일·도달일·송달 결과·받는 사람 자격·송달 문서 종류·처리. 가린 이름 낱말은 싣지 않는다(루트 ADR-0575 §5)."
+      "description": "사건마다 송달 목록을 판으로 싣는다: 등록일·도달일·송달 결과·받는 사람 자격·송달 문서 종류·처리. 가린 이름 낱말은 싣지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -745,7 +745,7 @@
       "source_slugs": [
         "courtauctiongokr__case_survey"
       ],
-      "description": "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다. 서술 속 사람 이름은 가린다(루트 ADR-0540 §4)."
+      "description": "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다. 서술 속 사람 이름은 가린다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -762,7 +762,7 @@
       "source_slugs": [
         "courtauctiongokr__case_survey"
       ],
-      "description": "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다. 서술 속 사람 이름은 가린다(루트 ADR-0540 §4)."
+      "description": "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다. 서술 속 사람 이름은 가린다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -779,7 +779,7 @@
       "source_slugs": [
         "courtauctiongokr__case_survey_report"
       ],
-      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고(이름 가림). 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다(루트 ADR-0575 §6)."
+      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고(이름 가림). 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -796,7 +796,7 @@
       "source_slugs": [
         "courtauctiongokr__case_appraisal"
       ],
-      "description": "감정평가 회차마다 평가번호·가격시점·조사일·작성일(감정평가서의 열쇠)과 평가 의견을 싣는다. 감정평가사 이름은 싣지 않는다(루트 ADR-0540 §4)."
+      "description": "감정평가 회차마다 평가번호·가격시점·조사일·작성일(감정평가서의 열쇠)과 평가 의견을 싣는다. 감정평가사 이름은 싣지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -813,7 +813,7 @@
       "source_slugs": [
         "courtauctiongokr__appraisal_report"
       ],
-      "description": "감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256, 루트 ADR-0626 §6-1)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다(루트 ADR-0540 §1, ADR-0298)."
+      "description": "감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -830,7 +830,7 @@
       "source_slugs": [
         "courtauctiongokr__appraisal_report"
       ],
-      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물어볼 감정평가서를 이 표와 감정평가서 표로 계산한다. 캡차는 기록만 하고 풀지 않는다(루트 ADR-0540 §1·§3)."
+      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물어볼 감정평가서를 이 표와 감정평가서 표로 계산한다. 캡차는 기록만 하고 풀지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -847,7 +847,7 @@
       "source_slugs": [
         "courtauctiongokr__sale_specification"
       ],
-      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물을 판을 이 표로 계산하므로 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해(2026-11-28, 루트 ADR-0626 §6-3) 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다(루트 ADR-0575)."
+      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물을 판을 이 표로 계산하므로 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다."
     },
     {
       "from": "silver-court-auction-case-document-fetch-attempt",
@@ -857,7 +857,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
       ],
-      "description": "수집기가 매 실행 이 표의 마지막 읽음으로 물어볼 사건을 계산한다(진행 중 목록의 사건과 맞춰, 한 번도 읽지 않은 것 먼저, 재수집 규칙이 부르는 것을 매각기일 순으로; 루트 ADR-0352, ADR-0540 §3)."
+      "description": "수집기가 매 실행 이 표의 마지막 읽음으로 물어볼 사건을 계산한다(진행 중 목록의 사건과 맞춰, 한 번도 읽지 않은 것 먼저, 재수집 규칙이 부르는 것을 매각기일 순으로)."
     },
     {
       "from": "silver-court-auction-appraisal",
@@ -867,7 +867,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
       ],
-      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한; 루트 ADR-0352, ADR-0540 §1)."
+      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한)."
     },
     {
       "from": "silver-court-auction-appraisal-report",
@@ -877,7 +877,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
       ],
-      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한; 루트 ADR-0352, ADR-0540 §1)."
+      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한)."
     },
     {
       "from": "silver-court-auction-appraisal-report-fetch-attempt",
@@ -887,7 +887,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
       ],
-      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한; 루트 ADR-0352, ADR-0540 §1)."
+      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한)."
     },
     {
       "from": "silver-court-auction-sale-specification-fetch-attempt",
@@ -897,7 +897,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/specs.rs"
       ],
-      "description": "수집기가 매 실행 그 실행에 읽은 물건상세가 내놓은 명세서 판 가운데 사이트 화면이 여는 것(실물·매각기일 7 일 전부터)에서 이 표가 저장 또는 없음으로 적은 판을 빼고 물을 판을 계산한다(여는 날 이른 것 먼저, 실행당 상한; 루트 ADR-0352, ADR-0575)."
+      "description": "수집기가 매 실행 그 실행에 읽은 물건상세가 내놓은 명세서 판 가운데 사이트 화면이 여는 것(실물·매각기일 7 일 전부터)에서 이 표가 저장 또는 없음으로 적은 판을 빼고 물을 판을 계산한다(여는 날 이른 것 먼저, 실행당 상한)."
     },
     {
       "from": "silver-court-auction-dividend-property",
@@ -907,7 +907,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/dividends.rs"
       ],
-      "description": "수집기가 매 실행 배당요구종기공고 목록의 사건 가운데 이 표에 아직 없는 사건만 물건 목록을 묻는다(사건마다 한 번; 루트 ADR-0352, ADR-0575 §6)."
+      "description": "수집기가 매 실행 배당요구종기공고 목록의 사건 가운데 이 표에 아직 없는 사건만 물건 목록을 묻는다(사건마다 한 번)."
     }
   ],
   "asset_checks": [
@@ -1421,7 +1421,7 @@
       "id": "court_auction_collect",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "법원경매정보 list searches (root ADR-0280, ADR-0289; the AWS lane's collect-courtauction-go-kr): the item search's four combinations and the sale-result search's two, every page, asked as a browser on a pool of sessions at the adaptive pace of the contract (courtauction-go-kr.contract.json collection.session and collection.pace). A block (the site's ipcheck=false, a redirect, HTML where JSON belongs) is not a refusal: the blocked session is renewed after the contract's wait and the page asked again, with no bound and no person to clear anything. Any hour. When the list pass was not cut short, the same run asks the due 물건상세 on the same pool at the goods_detail pace (root ADR-0384), stores each photo once in the shared media store and, after the run's Bronze lands, makes their display ladders within the contract's budget, whose seconds the detail asking leaves free inside the run's time budget (root ADR-0427 §7). The run's time budget is its only early end; a run that got no answer at all fails. Hands nothing on: court_auction_silver finds what it owes in R2. No Spark.",
+      "description": "법원경매정보 list searches (the AWS lane's collect-courtauction-go-kr): the item search's four combinations and the sale-result search's two, every page, asked as a browser on a pool of sessions at the adaptive pace of the contract (courtauction-go-kr.contract.json collection.session and collection.pace). A block (the site's ipcheck=false, a redirect, HTML where JSON belongs) is not a refusal: the blocked session is renewed after the contract's wait and the page asked again, with no bound and no person to clear anything. Any hour. When the list pass was not cut short, the same run asks the due 물건상세 on the same pool at the goods_detail pace, stores each photo once in the shared media store and, after the run's Bronze lands, makes their display ladders within the contract's budget, whose seconds the detail asking leaves free inside the run's time budget. The run's time budget is its only early end; a run that got no answer at all fails. Hands nothing on: court_auction_silver finds what it owes in R2. No Spark.",
       "pipeline_graph_edges": [
         "source-courtauction-go-kr-to-silver-court-auction-item",
         "source-courtauction-go-kr-to-silver-court-auction-sale-result",
@@ -1455,9 +1455,9 @@
       ],
       "expected_outcome": {
         "changes_within_hours": 54,
-        "basis": "court sale notices change every day (expected_cadence daily, 30 h); two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 479.1 h, the 10-19..11-07 refusal (root ADR-0446), which this bound reports on its third day.",
+        "basis": "court sale notices change every day (expected_cadence daily, 30 h); two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 479.1 h, the 10-19..11-07 refusal, which this bound reports on its third day.",
         "landed_within_hours": 30,
-        "landed_basis": "the site drops a listing once its sale ends (endpoint catalog provider_retention, group court_auction): a night not read is lost for good. 30 h = one daily turn + the 300-minute limit + an hour, the catalog's own bound for these sources. 2026-10-21..11-05 (switched off, 16 nights), 11-07 (latch) and 11-12 (out of memory) landed nothing and those nights' ended listings cannot be read again (root ADR-0614)."
+        "landed_basis": "the site drops a listing once its sale ends (endpoint catalog provider_retention, group court_auction): a night not read is lost for good. 30 h = one daily turn + the 300-minute limit + an hour, the catalog's own bound for these sources. 2026-10-21..11-05 (switched off, 16 nights), 11-07 (latch) and 11-12 (out of memory) landed nothing and those nights' ended listings cannot be read again."
       }
     }
   ]

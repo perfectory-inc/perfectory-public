@@ -1,4 +1,4 @@
-//! Every HUB family lane (root ADR-0551), converted from rows its own entry describes: a lane is
+//! Every HUB family lane, converted from rows its own entry describes: a lane is
 //! tested by being an entry, not by a file of its own.
 
 use super::*;
@@ -43,7 +43,7 @@ fn every_family_lane_converts_its_own_rows() -> anyhow::Result<()> {
         .join("\n");
         let report = convert_text(&layout, &text).with_context(|| lane.id)?;
         assert_eq!(report["rows_emitted"], 3, "{}", lane.id);
-        // HUB 대지구분 2 (블록) names no cadastral lot (FP-ADR-0023).
+        // HUB 대지구분 2 (블록) names no cadastral lot.
         assert_eq!(report["pnu_ok"], 2, "{}", lane.id);
         let rows = report["decoded_rows"].as_array().context("expected rows")?;
         assert_eq!(rows[0]["pnu"], "9999900101100120003", "{}", lane.id);
@@ -75,7 +75,7 @@ fn every_family_lane_converts_its_own_rows() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 건축인허가 전유공용면적 2026-10: a value's line break cut 10 rows in two (root ADR-0551 §4).
+/// 건축인허가 전유공용면적 2026-10: a value's line break cut 10 rows in two.
 #[test]
 fn a_row_a_line_break_cut_is_joined_and_an_overfull_join_is_refused() -> anyhow::Result<()> {
     let lane = lakehouse_domain::hub_family_lanes()

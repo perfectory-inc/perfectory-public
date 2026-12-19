@@ -38,7 +38,7 @@ pub fn write_json_file<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<(
     fs::rename(&staging, path).with_context(|| format!("failed to install {}", path.display()))
 }
 
-/// The repository checkout a command reads its contracts from (root ADR-0410 R1).
+/// The repository checkout a command reads its contracts from.
 ///
 /// `FOUNDATION_PLATFORM_REPO_ROOT`, the working directory when unset.
 #[derive(clap::Args, Clone, Debug)]
@@ -66,7 +66,7 @@ pub fn env_path(name: &str, default: &str) -> anyhow::Result<PathBuf> {
 
 /// A required setting read by its name alone (`settings::required`), for the files that still name
 /// it this way: `legal_dong_pairing_load`, `parcel_registry_load` and `tile_assets` in the outbox
-/// publisher. It goes when they declare their settings (root ADR-0410 R1).
+/// publisher. It goes when they declare their settings.
 ///
 /// # Errors
 /// Refuses the run when the variable is unset, blank or not UTF-8.

@@ -1,4 +1,4 @@
-"""A Silver lane whose source comes in editions (contract `collect.lanes.<id>.editions`, root ADR-0652): each edition is
+"""A Silver lane whose source comes in editions (contract `collect.lanes.<id>.editions`): each edition is
 exported in a Dagster dynamic partition of its own, one run (one task) each, and the lane's tables commit the exported
 editions in their order. Dagster holds which editions there are, which exported, what failed and what to retry; the
 command holds no pool and no loop over editions (W144: the land lanes' regions pool and edition loop).

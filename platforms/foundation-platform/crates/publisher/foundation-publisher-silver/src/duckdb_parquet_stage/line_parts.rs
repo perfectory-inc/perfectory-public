@@ -1,7 +1,7 @@
 //! A JSON Lines file a Silver load reads, streamed into the stage whole, and the measures a lane
 //! sizes its reads by (the stage's memory limit, a file's text).
 //!
-//! The court auction lane reads its objects with `DuckDB`'s own `read_json` (root ADR-0616 §3-1)
+//! The court auction lane reads its objects with `DuckDB`'s own `read_json`
 //! and uses only the measures; the other lanes load their lines here ([`DuckDbParquetStage::load_lines`]).
 
 use std::{

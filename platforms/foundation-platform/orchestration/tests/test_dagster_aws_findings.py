@@ -122,7 +122,7 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertEqual(result.metadata["lost base pins"].value, "silver.x@796")
 
     def test_the_newest_parcel_edition_unserved_past_the_contract_s_bound_warns(self):
-        # Root ADR-0490 §7: the host's FoundationParcelServedEditionBehind, judged from the edition collector's findings.
+        # The host's FoundationParcelServedEditionBehind, judged from the edition collector's findings.
         findings, key, reported = self.findings, dagster.AssetKey(["collect", "vworld_parcel_edition"]), self.reported
         self.assertEqual([spec.name for spec in findings.specs(key, findings.EDITION_COMMAND)],
                          [findings.SERVED_EDITION_CURRENT])

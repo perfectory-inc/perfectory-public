@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Say when the repository is not what tools/github declares, or Renovate is silent (root ADR-0570).
+"""Say when the repository is not what tools/github declares, or Renovate is silent.
 
   repository_drift.py check <summary.md> [--advisories OUTCOME] [--as-of TIME]   (GH_TOKEN, GH_REPO)
   repository_drift.py report <summary.md>
@@ -12,10 +12,10 @@ workflow's `repository-alert` job carries to Slack #alerts once per change (scri
 Two things went unseen for weeks because nothing looked:
 
 - the live repository drifted from `tools/github/*.json`: `has_issues` false and the non-main firewall
-  without Renovate's bypass actor since 2026-10-22, the merge queue still `HEADGREEN` after ADR-0552
-  (2026-11-12) chose `ALLGREEN`. `scripts/github/configure-public-repository.sh verify` reports all of
+  without Renovate's bypass actor since 2026-10-22, the merge queue still `HEADGREEN` after the
+  2026-11-12 decision chose `ALLGREEN`. `scripts/github/configure-public-repository.sh verify` reports all of
   it, but only an administrator can run it and nobody did;
-- Renovate (root ADR-0271) opened no pull request for four weeks while advisories stopped every pull
+- Renovate opened no pull request for four weeks while advisories stopped every pull
   request (2026-11-13..18), because it could not create a branch.
 
 This runs daily with the workflow token, which reads what any reader of a public repository reads. It
@@ -30,8 +30,8 @@ checks the part of `verify` that token can see, and the symptom of the part it c
    or the last completed scheduled OSV ratchet on main failed), Renovate must have an open pull request
    or have opened one in the last PULSE_HOURS. Its dependency dashboard does not count: a Renovate that
    cannot create branches still edits its dashboard. An advisory no release fixes also shows here, and
-   correctly: nothing is moving it (the way out is an ADR-0414 allow-list entry).
-4. runs GitHub could not start within START_HOURS (root ADR-0627 덧붙임 2026-12-02). The Actions allowlist
+   correctly: nothing is moving it (the way out is an osv-scanner.toml allow-list entry).
+4. runs GitHub could not start within START_HOURS. The Actions allowlist
    (`tools/github/selected-actions.json`) is one of the parts only an administrator reads; a pin the contract
    adds is not live until `configure-public-repository.sh selected-actions` puts it, and until then every run
    of a workflow that uses it ends in `startup_failure` and shows no check at all on its pull request (#1812's
@@ -40,7 +40,7 @@ checks the part of `verify` that token can see, and the symptom of the part it c
 
 Each signal is read on its own: one that cannot be read is reported as unreadable and the others still
 count. Only when nothing could be read is there no verdict: the job fails without a count, and the
-verdict before it stands (like ADR-0554).
+verdict before it stands.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def renovate_silent(pulls: list[dict], now: datetime) -> str | None:
     return (
         f"main has advisories, and Renovate has no open pull request and opened none for {PULSE_HOURS} hours "
         f"(last opened: {seen}). Either it cannot write (the app, the non-main firewall's bypass actor: "
-        f"`configure-public-repository.sh verify`), or no release fixes the advisory (an ADR-0414 allow-list entry)"
+        f"`configure-public-repository.sh verify`), or no release fixes the advisory (an osv-scanner.toml allow-list entry)"
     )
 
 

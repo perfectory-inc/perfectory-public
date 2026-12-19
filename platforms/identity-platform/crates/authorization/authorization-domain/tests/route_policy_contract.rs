@@ -1,4 +1,4 @@
-//! Identity grants exactly the policies Foundation's routes ask for (root ADR-0214).
+//! Identity grants exactly the policies Foundation's routes ask for.
 //!
 //! Foundation owns the list of policy decisions its routes request
 //! (`config/identity-route-policies.contract.json`, checked there against the routes). Identity owns

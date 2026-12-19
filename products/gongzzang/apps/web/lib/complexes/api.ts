@@ -13,7 +13,7 @@ export const COMPLEX_PAGE_SIZE = 20;
  * in the row handles both spellings of "the source did not state this". Zod's default object mode
  * strips undeclared keys, so a column the API grows tomorrow reaches no row until it is named here.
  *
- * `lakehouse_complex_id` is required: every complex has one (root ADR-0250).
+ * `lakehouse_complex_id` is required: every complex has one.
  */
 export const ComplexListItemSchema = z.object({
   lakehouse_complex_id: z.string(),
@@ -60,7 +60,7 @@ const SORTS: Record<ComplexFilters["sort"], (a: IndexRow, b: IndexRow) => number
 };
 
 /**
- * One page of the list, read from the index on the parcel edge (root ADR-0456): every complex is in
+ * One page of the list, read from the index on the parcel edge: every complex is in
  * the one document (1,442 on 2026-11-09), so the search, the filters, the 시도 facet and the pages
  * run here. The facet counts the complexes the search and the status filter leave, before the 시도
  * filter, so choosing a 시도 does not hide the others.

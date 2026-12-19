@@ -1,4 +1,4 @@
-# No code makes a photo's rendition ladder (root ADR-0634, superseding ADR-0427). A photo's display
+# No code makes a photo's rendition ladder (superseding ADR-0427). A photo's display
 # sizes are made at the edge when it is viewed, from the stored original; the collectors store what
 # they received and nothing beside it.
 #
@@ -6,13 +6,13 @@
 # larger half of the Onbid lane's daily run (3h13m to 3h28m, ~54 % media), made for every stored
 # photo whether a screen ever showed it, and every size change meant re-rendering all of them.
 #
-# The shared kernel's key builders are gone with the screens' ladder reads (ADR-0634 §7-8).
+# The shared kernel's key builders are gone with the screens' ladder reads.
 rules:
   - id: no-rendition-ladder-writes
     languages: [regex]
     severity: ERROR
     message: >-
-      This builds a rendition ladder key. No code makes ladders any more (root ADR-0634): a photo's
+      This builds a rendition ladder key. No code makes ladders any more: a photo's
       display sizes are made at the edge when it is viewed; store the original only.
     paths:
       include:

@@ -1,4 +1,4 @@
-"""The credential vendor serves a lane its own objects and nothing else (root ADR-0623 §2, object half).
+"""The credential vendor serves a lane its own objects and nothing else (object half).
 
 infra/aws/r2-vend (vend.py, r2_credentials.py) with Cloudflare and Secrets Manager replaced: the lane is the
 alias the call came through; `credentials` are read-write on the lane's write prefixes and read-only on its read
@@ -269,8 +269,8 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         # 2026-11-28 (W109e): with eleven lanes the list measured 4,744 bytes, past Lambda's 4 KB of environment, and
         # the apply was refused. The environment holds fixed-size values only; the lanes are the package's lanes.json.
         variables = aws_stack.body("aws_lambda_function.r2_vend")["environment"][0]["variables"]
-        # TILE_DERIVATIVES_BUCKET: the tile lanes' second bucket (root ADR-0618 2026-12-09 addendum 5), one fixed name.
-        # BASIN_PARAMETER: the one Lakekeeper-stack parameter it reads, Basin's served tables, until A9 (root ADR-0564 §6-5).
+        # TILE_DERIVATIVES_BUCKET: the tile lanes' second bucket, one fixed name.
+        # BASIN_PARAMETER: the one Lakekeeper-stack parameter it reads, Basin's served tables, until A9.
         self.assertEqual(sorted(variables), ["BASIN_PARAMETER", "BUCKET", "CREDENTIAL_TTL_SECONDS", "MINT_SECRET",
                                              "TILE_DERIVATIVES_BUCKET"])
         self.assertEqual(variables["TILE_DERIVATIVES_BUCKET"], "${local.tile_bucket}")
@@ -285,7 +285,7 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
     def test_the_worker_smoke_alias_reads_the_gate_samples_only(self):
         import aws_stack
 
-        # Root ADR-0637: infra/aws-ci's role invokes the contract's vend_alias; the alias is the platform stack's.
+        # infra/aws-ci's role invokes the contract's vend_alias; the alias is the platform stack's.
         self.assertIn("local.contract.ci.cloudflare.vend_alias", aws_stack.references(aws_stack.body("local.by_pnu_smoke")))
         self.assertIn("local.by_pnu_smoke", aws_stack.references(aws_stack.body("aws_lambda_alias.by_pnu_smoke")))
         lanes = " ".join(aws_stack.body("local.vendor_lanes").split())

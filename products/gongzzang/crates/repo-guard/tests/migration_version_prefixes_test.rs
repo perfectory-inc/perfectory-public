@@ -37,9 +37,7 @@ impl Drop for TestRoot {
 }
 
 fn format_error(file_name: &str) -> String {
-    format!(
-        "migration filename must match YYYYMMDDHHMMSS_<snake_case>.sql (ADR-0001 §7): migrations/{file_name}"
-    )
+    format!("migration filename must match YYYYMMDDHHMMSS_<snake_case>.sql: migrations/{file_name}")
 }
 
 #[test]

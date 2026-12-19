@@ -1,4 +1,4 @@
--- Which ledgered edits a build applies, and why each other one is stale (root ADR-0621 §4). It was
+-- Which ledgered edits a build applies, and why each other one is stale. It was
 -- served_gold_common.judge; every polygon unit's served edition and the map-edit fold lane run it, so a
 -- build and the outcomes it records never disagree.
 --

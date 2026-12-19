@@ -155,7 +155,7 @@ require(settings.get("allow_merge_commit") is False
         and settings.get("allow_rebase_merge") is False
         and settings.get("allow_squash_merge") is True,
         "only squash merge may be enabled")
-# Root ADR-0585: hosted Renovate's automerge merges a green pull request through GitHub's auto-merge
+# Hosted Renovate's automerge merges a green pull request through GitHub's auto-merge
 # and needs this setting to use it. Off, the only thing that merged a green pull request was a script
 # on one laptop: nothing merged while it was not running.
 require(settings.get("allow_auto_merge") is True,
@@ -216,13 +216,13 @@ require(main.get("conditions") == {
 }, "main ruleset must target only the default branch")
 rules = {rule["type"]: rule for rule in main.get("rules", [])}
 # Before launch main takes direct pushes: no merge queue, pull-request rule or required checks; a main
-# push runs the checks its change reaches and main_health names the culprit (root ADR-0661). What stays
+# push runs the checks its change reaches and main_health names the culprit. What stays
 # is what keeps main's history: it is never deleted, force-pushed or merged into.
 require(rules == {
     "deletion": {"type": "deletion"},
     "non_fast_forward": {"type": "non_fast_forward"},
     "required_linear_history": {"type": "required_linear_history"},
-}, "main ruleset must keep exactly deletion, non_fast_forward and required_linear_history (root ADR-0661)")
+}, "main ruleset must keep exactly deletion, non_fast_forward and required_linear_history")
 
 branch = load("non-main-branch-firewall.json")
 require(branch == {
@@ -230,7 +230,7 @@ require(branch == {
     "target": "branch",
     "enforcement": "active",
     # The designated maintainer, and the hosted Renovate app (id 2740) that pushes renovate/**
-    # update branches (root ADR-0271); neither bypasses the main ruleset.
+    # update branches; neither bypasses the main ruleset.
     "bypass_actors": [{
         "actor_id": 253390842,
         "actor_type": "User",
@@ -240,7 +240,7 @@ require(branch == {
         "actor_type": "Integration",
         "bypass_mode": "always",
     }],
-    # The merge queue (root ADR-0155) builds each group on a ref it creates under
+    # The merge queue builds each group on a ref it creates under
     # gh-readonly-queue/main/; the firewall must let GitHub create those and nothing else.
     "conditions": {
         "ref_name": {"include": ["~ALL"],

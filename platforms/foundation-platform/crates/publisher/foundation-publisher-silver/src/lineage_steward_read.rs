@@ -1,4 +1,4 @@
-//! The parcel lineage as every consumer reads it (root ADR-0115 §3·§8·§9, ADR-0329 §3).
+//! The parcel lineage as every consumer reads it.
 //!
 //! Ported once from `lineage_review_queue.steward_resolved` and `parcel_lineage.drop_outranked_code_changes`
 //! (W81c): a parcel with a standing steward decision reads that decision instead of its derived rows; a
@@ -17,7 +17,7 @@ pub const STEWARD: &str = "steward";
 /// The `evidence_kind` of a code change link carried by a paired 동.
 pub const SAME_LOT_PAIRED_DONG: &str = "same_lot_paired_dong";
 /// A pair's evidence grade by its `source` prefix, strongest first
-/// (`legal_dong_code_change_views.EVIDENCE_RANKS`, root ADR-0329 §1).
+/// (`legal_dong_code_change_views.EVIDENCE_RANKS`).
 pub const EVIDENCE_RANKS: [(&str, usize); 5] = [
     ("steward:", 0),
     ("official:", 1),
@@ -70,7 +70,7 @@ fn is_steward(row: &LineageRow) -> bool {
 }
 
 /// Of the derived rows, only the newest run's for each (edition pair, successor); steward rows and rows
-/// without a run instant are kept as they are (root ADR-0286 §6).
+/// without a run instant are kept as they are.
 #[must_use]
 pub fn newest_derivations(rows: &[LineageRow]) -> Vec<&LineageRow> {
     let key = |row: &LineageRow| {

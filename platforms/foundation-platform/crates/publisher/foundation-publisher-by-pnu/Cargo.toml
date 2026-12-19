@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-by-pnu"
 version = "0.1.0"
-description = "The outbox-publisher by-PNU serving lane: building and parcel exports, section packs, manifest publication, state, rebase, pins and patches (root ADR-0200)."
+description = "The outbox-publisher by-PNU serving lane: building and parcel exports, section packs, manifest publication, state, rebase, pins and patches."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
@@ -15,7 +15,7 @@ workspace = true
 anyhow = { workspace = true }
 catalog-domain = { workspace = true }
 chrono = { workspace = true }
-# The section packs' gzip bytes are pinned by golden files the Worker also reads (root ADR-0147 §2),
+# The section packs' gzip bytes are pinned by golden files the Worker also reads,
 # and flate2's bytes depend on its backend. Inside the publisher executable `zip`'s deflate feature
 # switched zlib-rs on as a side effect; this lane names the backend it is pinned to instead.
 flate2 = { workspace = true, features = ["zlib-rs"] }

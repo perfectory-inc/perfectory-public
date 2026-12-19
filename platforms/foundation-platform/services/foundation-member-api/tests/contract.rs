@@ -1,4 +1,4 @@
-//! The member contract (root ADR-0664 §2): every property says whether it is personal, only a
+//! The member contract: every property says whether it is personal, only a
 //! `Contact` and the request bodies hold personal values, and a contact's properties are the columns
 //! it is read from.
 

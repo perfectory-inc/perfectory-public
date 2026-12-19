@@ -1,4 +1,4 @@
-# The Basin table each by-PNU bake lane still serves (root ADR-0564 §6-5, 2026-12-10 addendum; coordinator option B,
+# The Basin table each by-PNU bake lane still serves (coordinator option B,
 # W129): probes/basin.py resolves each one's location through Basin's catalog, with the token only this stack's tasks
 # hold, and writes them to one SSM parameter. The credential vendor (infra/aws/collect.tf) reads that parameter alone
 # and mints a bake lane read-only on its own served table's prefix: no bake lane holds Basin's token, and none reads
@@ -7,7 +7,7 @@
 # It runs as the acceptance task does: the release's own image, under the reconciler's execution role (the one role
 # that reads the warehouse credential, warehouse.tf), so it adds no reader to that secret. Its task role may write
 # the parameter and nothing else. It runs when its definition changes (the lanes or the code): Basin is frozen, so a
-# served table's location cannot move. Everything here goes with Basin at A9 (root ADR-0624): while the naming
+# served table's location cannot move. Everything here goes with Basin at A9: while the naming
 # contract's r2_data_catalog area is not live or retiring, orchestration/tests/test_basin_served_reads.py fails on it.
 
 locals {
@@ -28,7 +28,7 @@ locals {
 
 resource "aws_ssm_parameter" "basin_served_tables" {
   name        = local.basin_parameter
-  description = "The Basin table each by-PNU bake lane still serves, by lane (probes/basin.py writes it; root ADR-0564 §6-5)."
+  description = "The Basin table each by-PNU bake lane still serves, by lane (probes/basin.py writes it)."
   type        = "String"
   tier        = "Intelligent-Tiering"
   value       = "{}"

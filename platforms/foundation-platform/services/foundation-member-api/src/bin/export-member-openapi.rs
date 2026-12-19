@@ -1,4 +1,4 @@
-//! Writes the member API's `OpenAPI` document (root ADR-0655 decision 7, ADR-0664 §2).
+//! Writes the member API's `OpenAPI` document.
 
 use std::path::PathBuf;
 

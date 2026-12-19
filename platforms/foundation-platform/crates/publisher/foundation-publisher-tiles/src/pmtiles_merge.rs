@@ -1,8 +1,8 @@
-//! Merges the partition archives of one unit into the unit's archive (root ADR-0613).
+//! Merges the partition archives of one unit into the unit's archive.
 //!
-//! A partitioned unit is baked one `PMTiles` archive per feature-id prefix (root ADR-0316) and the
+//! A partitioned unit is baked one `PMTiles` archive per feature-id prefix and the
 //! archives are made one. `tile-join` did that by decoding every tile of every archive, writing
-//! the result to sqlite and converting it (root ADR-0576: 16 parcel archives, 8.7 GB, never joined
+//! the result to sqlite and converting it (16 parcel archives, 8.7 GB, never joined
 //! inside a run on the data disk). This merge walks the archives' directories together in tile-id
 //! order and writes the output once, front to back:
 //!
@@ -440,7 +440,7 @@ fn widen_layer(known: &mut serde_json::Map<String, Value>, other: &serde_json::M
 
 /// The same merge over every `*.pmtiles` in `directory`, in file-name order, into `out`, which must
 /// not exist yet. The publisher's `merge-pmtiles-archives` runs it, so the merge can be measured on
-/// given archives outside a bake (root ADR-0613).
+/// given archives outside a bake.
 ///
 /// # Errors
 /// As [`merge_archives`]; also when `out` exists or `directory` cannot be listed.

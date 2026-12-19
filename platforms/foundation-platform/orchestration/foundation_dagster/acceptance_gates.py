@@ -1,4 +1,4 @@
-"""The acceptance gates' numbers, read from their one list (root ADR-0647).
+"""The acceptance gates' numbers, read from their one list.
 
 `infra/lakehouse/contracts/acceptance-gates.contract.json` declares every bound that accepts or refuses data as one ODCS v3.1.0
 DataQuality entry: what the gate measures, its numbers, each number's unit and reason. A gate's code asks this
@@ -93,7 +93,7 @@ def argument(gate_id: str, name: str) -> float:
 
 def tables(gate_id: str) -> tuple[str, ...]:
     """The tables `gate_id` is an asset check of (`implementation.tables`): each table a run judges the gate on and
-    reports it for (root ADR-0647, addendum 2026-12-09 on stage 5). Empty for a gate judged over the catalog after
+    reports it for (addendum 2026-12-09 on stage 5). Empty for a gate judged over the catalog after
     the commits, which no writing run reports."""
     return tuple(gate(gate_id)["implementation"].get("tables", ()))
 
@@ -104,7 +104,7 @@ def on_table(table: str) -> list[str]:
 
 
 # The file a run's child hands the verdicts it judged to: the command that started it reports them as its own
-# (foundation_publisher_core::pipes::GATE_RELAY_ENV and child_of_the_run, root ADR-0647 addendum 2026-12-11).
+# (foundation_publisher_core::pipes::GATE_RELAY_ENV and child_of_the_run).
 RELAY_ENV = "FOUNDATION_PIPES_GATE_RELAY"
 
 

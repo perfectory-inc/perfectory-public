@@ -31,13 +31,13 @@ class ApartmentPriceContractTest(unittest.TestCase):
         self.assertEqual({x["handoff_suffix"] for x in layouts if "handoff_suffix" in x}, {c["handoff_suffix"]})
 
     def test_the_release_is_the_ledgers_not_the_contracts(self):
-        # Root ADR-0169 §2: the contract keeps rules; which month loads is the Bronze ledger's.
+        # The contract keeps rules; which month loads is the Bronze ledger's.
         c = json.loads((SPARK.parents[2] / "datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json").read_text(encoding="utf-8"))
         for hand_picked in ("selected_vintage", "objects", "granularity_counts"):
             self.assertNotIn(hand_picked, c)
         lane = c["silver_refresh"]
-        # Root ADR-0317 §5.3: the lane compares by (mgmt_key, base_date) into the table, which has the versions
-        # shape under the entity's name (root ADR-0626 rule 7).
+        # The lane compares by (mgmt_key, base_date) into the table, which has the versions
+        # shape under the entity's name.
         self.assertEqual(lane["table"], "silver.building_register_apartment_price")
         self.assertEqual(lane["roles"], {"source": c["source"].removeprefix("bronze/source=")})
         self.assertNotIn("load", lane)

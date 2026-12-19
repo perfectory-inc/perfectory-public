@@ -45,7 +45,7 @@ fn every_source_of_the_lane_contract_parses_into_its_client() -> anyhow::Result<
         super::client_for(&contract, source)?;
     }
     assert!(contract.full_walk_hour_utc < 24 && contract.retry_after_hours > 0);
-    // Every source asks one request after another at its adaptive rate (root ADR-0629, the owner's
+    // Every source asks one request after another at its adaptive rate (the owner's
     // 2026-11-23 revision of root ADR-0603): no source names a spacing. Factory-on is never walked
     // whole again and sends a generic user agent (§8).
     let raw: JsonValue = serde_json::from_str(super::CONTRACT_JSON)?;
@@ -331,7 +331,7 @@ fn a_factoryon_page_lists_its_notices_and_a_page_that_is_not_one_stops_the_run(
             "https://www.factoryon.go.kr/bbs/atchFileDownload.do?atchmnflSn=2&atchmnflManageNo=99999000000000001".to_owned()
         ))
     );
-    // A block or error page is not a failed read: the run stops (root ADR-0603 §8).
+    // A block or error page is not a failed read: the run stops.
     let not_a_list = factoryon::list_page(&patterns, &rules.list, FACTORYON_POST);
     assert!(not_a_list.is_err_and(|error| error.downcast_ref::<Blocked>().is_some()));
     let not_a_notice = factoryon::files_of(&patterns, &rules, FACTORYON_LIST);
@@ -435,12 +435,12 @@ fn a_batch_lands_under_a_content_qualified_key() -> anyhow::Result<()> {
     );
     assert!(
         collection_domain::run_stamp_range(key).is_none(),
-        "the key carries no run stamp (root ADR-0626 G5): {key}"
+        "the key carries no run stamp: {key}"
     );
     Ok(())
 }
 
-/// On the Lakekeeper catalog the last reads come from DuckDB (root ADR-0624 P2): one source's rows,
+/// On the Lakekeeper catalog the last reads come from DuckDB: one source's rows,
 /// with the columns' JSON types [`last_reads`] reads (text, whole numbers).
 #[test]
 fn duckdb_rows_read_as_the_scan_s_rows() -> anyhow::Result<()> {

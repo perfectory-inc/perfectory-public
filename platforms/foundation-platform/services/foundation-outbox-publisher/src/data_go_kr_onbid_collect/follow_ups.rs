@@ -130,7 +130,7 @@ pub(crate) fn row_digest(item: &JsonValue) -> String {
         .collect()
 }
 
-/// Marks complete the announcements whose attachments all landed (root ADR-0340 §3).
+/// Marks complete the announcements whose attachments all landed.
 pub(crate) fn settle_announcements(
     state: &mut State,
     fetched: &[(String, String, usize)],

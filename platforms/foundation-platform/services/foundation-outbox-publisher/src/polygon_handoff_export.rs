@@ -1,8 +1,7 @@
-//! The handoff a polygon unit's tile bake reads (`served_handoff`: create-only JSONL parts and a
-//! summary), written from the current rows of a committed snapshot of the unit's served versions table
-//! (root ADR-0618 addendum 6): `gold.administrative_boundary` for `admin`, `gold.industrial_complex_boundary`
-//! for `complex`. Read through the lane's catalog client. Its summary binds no Silver snapshot (root
-//! ADR-0133 §5: only the parcels bake does).
+//! The handoff a polygon unit's tile bake reads (`served_handoff`: create-only JSONL parts and a summary),
+//! written from the current rows of a committed snapshot of the unit's served versions table:
+//! `gold.administrative_boundary` for `admin`, `gold.industrial_complex_boundary` for `complex`. Read through
+//! the lane's catalog client. Its summary binds no Silver snapshot (root Only the parcels bake does).
 
 use std::path::{Path, PathBuf};
 

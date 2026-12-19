@@ -86,7 +86,7 @@ fn z16_tile() -> (u32, u32) {
 fn the_contract_patches_parcels_and_derives_keys_beside_the_base() -> anyhow::Result<()> {
     let policy = PatchPolicy::load()?;
     assert!(policy.covers("parcels"));
-    // Root ADR-0373: regulation zones patch the tiles a changed zone touches.
+    // Regulation zones patch the tiles a changed zone touches.
     assert!(policy.covers("zoning"));
     assert!(!policy.covers("complex"));
     let base = "gold/vector-tiles/releases/parcels-00000000-0000-7000-8000-000000000001.pmtiles";
@@ -99,7 +99,7 @@ fn the_contract_patches_parcels_and_derives_keys_beside_the_base() -> anyhow::Re
     let mut contract: serde_json::Value = serde_json::from_str(CONTRACT_JSON)?;
     contract["vector_tile_gateway"]["patches"]["max_patched_tile_ratio"] = json!(0.9);
     assert!(PatchPolicy::parse(&contract.to_string()).is_err());
-    // Root ADR-0650: the Worker parses the URL segment the Catalog writes; the two cannot differ.
+    // The Worker parses the URL segment the Catalog writes; the two cannot differ.
     let mut contract: serde_json::Value = serde_json::from_str(CONTRACT_JSON)?;
     contract["vector_tile_gateway"]["patches"]["path_segment_prefix"] = json!("g");
     assert!(PatchPolicy::parse(&contract.to_string()).is_err());
@@ -457,7 +457,7 @@ fn the_patch_gate_refuses_a_removed_feature_an_unserved_one_and_an_unexplained_m
     Ok(())
 }
 
-/// One synthetic regulation zone (root ADR-0373): reserved layer codes and area numbers only.
+/// One synthetic regulation zone: reserved layer codes and area numbers only.
 pub(crate) fn zone(id: &str, name: &str, wkb: &str) -> String {
     json!({"feature_id": id, "geometry_wkb_hex": wkb, "geometry_srid": 4326, "origin": "source",
         "properties": {"layer_code": &id[..4], "layer_name": "SYN/합성", "zone_code": "SYN999",
@@ -552,7 +552,7 @@ fn a_changed_zone_re_tiles_only_the_tiles_it_touches() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Root ADR-0375 §2: the Python membership of `gold.land_use_zone_area_by_tile` and this tile math
+/// The Python membership of `gold.land_use_zone_area_by_tile` and this tile math
 /// compute the same ranges for the same boxes, with the contract's buffer.
 #[test]
 fn the_tile_range_matches_the_golden_ranges_python_computes() -> anyhow::Result<()> {

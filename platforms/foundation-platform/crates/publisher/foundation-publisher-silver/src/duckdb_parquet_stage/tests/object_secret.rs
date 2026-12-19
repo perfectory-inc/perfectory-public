@@ -40,7 +40,7 @@ fn a_lane_with_a_credential_command_reads_with_the_keys_it_prints_now() -> anyho
     Ok(())
 }
 
-/// A served Basin table a by-PNU switch reads (root ADR-0564 §6-5): one secret on that table's own
+/// A served Basin table a by-PNU switch reads: one secret on that table's own
 /// prefix, never one outside the lane's bucket or with a name that is not plain.
 #[test]
 fn one_prefix_of_the_lane_s_bucket_is_read_under_a_secret_of_its_own() -> anyhow::Result<()> {

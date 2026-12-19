@@ -1,5 +1,4 @@
-//! Loads the parcel-lineage review queue the lakehouse handed off into the steward database
-//! (root ADR-0115 §9).
+//! Loads the parcel-lineage review queue the lakehouse handed off into the steward database.
 //!
 //! The rules live in the stewardship crates: `parse_handoff` refuses a partial or inconsistent
 //! file, and `replace_review_items` swaps the unit's items in one transaction and refuses to go

@@ -23,7 +23,7 @@ fn a_parcels_rows_of_a_month_share_one_key_whatever_their_sequence() -> anyhow::
     assert_eq!(report["rows_emitted"], 3);
     assert_eq!(report["pnu_ok"], 3);
     let rows = report["decoded_rows"].as_array().context("expected rows")?;
-    // The key starts with the usage month, which the compare buckets by (root ADR-0396).
+    // The key starts with the usage month, which the compare buckets by.
     assert_eq!(rows[0]["mgmt_key"], "209908|99999|00101|0|0012|0003");
     assert_eq!(rows[1]["mgmt_key"], rows[0]["mgmt_key"]);
     assert_eq!(rows[2]["mgmt_key"], "209908|99999|00101|0|0013|0003");

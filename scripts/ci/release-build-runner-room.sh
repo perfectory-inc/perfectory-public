@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Room on a GitHub-hosted runner for the release build (root ADR-0276 §9).
-# Prevents: the publisher's build, which peaked at 16.7 GiB on the server (ADR-0137), being killed
+# Room on a GitHub-hosted runner for the release build.
+# Prevents: the publisher's build, which peaked at 16.7 GiB on the server, being killed
 # on a 16 GB runner, and the images and their OCI archives filling its disk.
 set -euo pipefail
 

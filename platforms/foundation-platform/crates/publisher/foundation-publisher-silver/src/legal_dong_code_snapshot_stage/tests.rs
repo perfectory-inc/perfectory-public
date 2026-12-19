@@ -1,4 +1,4 @@
-//! The 법정동 full table is read as the Spark job's Python read it (root ADR-0143 §2).
+//! The 법정동 full table is read as the Spark job's Python read it.
 //!
 //! `fixtures/full_table.html` is a synthetic page in the shape code.go.kr serves (unclosed `<tr>`,
 //! nested layout tables, `&nbsp` without its semicolon, a `<table>` inside a script's text); the
@@ -267,7 +267,7 @@ fn the_sites_empty_result_notice_is_no_rows() -> anyhow::Result<()> {
 
 /// A day that holds two loads (a retry) is one snapshot: counting every row of that day would
 /// double the baseline and refuse every later table as shrunken. A load before the Bronze epoch
-/// recorded the source's former id (root ADR-0626 §4) and is still the source's.
+/// recorded the source's former id and is still the source's.
 #[test]
 fn the_shrink_baseline_is_the_latest_earlier_code_go_kr_load() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

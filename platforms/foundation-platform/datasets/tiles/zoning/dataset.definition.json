@@ -6,7 +6,7 @@
     {
       "id": "zoning_tile_bake",
       "dagster_group": "gold",
-      "description": "The regulation-zone map tiles (root ADR-0373; scripts/ops/zoning-tile-bake.sh): unless the tiles already show silver.land_use_zone_area's current snapshot (`unchanged`, nothing read), first maintain gold.land_use_zone_area_by_tile, every zone filed under each z10 tile it touches, from only the Silver rows appended since the snapshot it last maintained (an Iceberg incremental append read; its first build reads the current rows once), then hand bake-lakehouse-tiles unit `zoning` only the current zones of the z10 tiles the changed zones touch and the changed ids (land_use_zone_area_tile_handoff.py, root ADR-0375 §2). The bake merges that change list into the served snapshot's feature index and publishes only the tiles the changes touch as a patch (root ADR-0323). A partial handoff never becomes a base: when the patch path declines, the bake exits 65 with lakehouse-tile-bake-partial-declined and the job hands it every current zone instead (the declared full exception), which rebakes only the layers whose rows changed (partitioned by layer, root ADR-0316). The first run registers the unit with its first release (root ADR-0374). The layers the lane does not load yet (lane contract pending_regions, RAON only) are named in the run's summary and journal, and so are the rows each run read. Started when the Silver lane reports a change, and daily as the fallback.",
+      "description": "The regulation-zone map tiles (scripts/ops/zoning-tile-bake.sh): unless the tiles already show silver.land_use_zone_area's current snapshot (`unchanged`, nothing read), first maintain gold.land_use_zone_area_by_tile, every zone filed under each z10 tile it touches, from only the Silver rows appended since the snapshot it last maintained (an Iceberg incremental append read; its first build reads the current rows once), then hand bake-lakehouse-tiles unit `zoning` only the current zones of the z10 tiles the changed zones touch and the changed ids (land_use_zone_area_tile_handoff.py). The bake merges that change list into the served snapshot's feature index and publishes only the tiles the changes touch as a patch. A partial handoff never becomes a base: when the patch path declines, the bake exits 65 with lakehouse-tile-bake-partial-declined and the job hands it every current zone instead (the declared full exception), which rebakes only the layers whose rows changed (partitioned by layer). The first run registers the unit with its first release. The layers the lane does not load yet (lane contract pending_regions, RAON only) are named in the run's summary and journal, and so are the rows each run read. Started when the Silver lane reports a change, and daily as the fallback.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-land-use-zone-area-to-zoning-overlay-tiles"
@@ -14,7 +14,7 @@
       "commits": "at_end",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "1G"
     }
@@ -24,7 +24,7 @@
       "id": "zoning-overlay-tiles",
       "type": "serving_surface",
       "title": "규제 구역 지도 타일",
-      "description": "용도지역지구 구역(지금 15개 층)을 정적 PMTiles 유닛 zoning 으로 굽는다. 첫 굽기가 유닛을 낳고(루트 ADR-0374), 그 뒤로는 바뀐 구역이 닿는 타일만 패치로 내며(루트 ADR-0323) 새 기본판이 필요하면 행이 바뀐 층만 다시 굽는다(루트 ADR-0316 의 층 접두사 분할). 공짱 지도가 계열마다 켜는 규제 오버레이다(루트 ADR-0373).",
+      "description": "용도지역지구 구역(지금 15개 층)을 정적 PMTiles 유닛 zoning 으로 굽는다. 첫 굽기가 유닛을 낳고, 그 뒤로는 바뀐 구역이 닿는 타일만 패치로 내며 새 기본판이 필요하면 행이 바뀐 층만 다시 굽는다(루트 ADR-0316 의 층 접두사 분할). 공짱 지도가 계열마다 켜는 규제 오버레이다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -41,7 +41,7 @@
       "id": "gold-land-use-zone-area-by-tile",
       "type": "gold_table",
       "title": "규제 구역 타일 색인",
-      "description": "규제 구역마다 그 상자가 닿는 z10 타일 아래에 한 줄씩 둔다(루트 ADR-0375 §2). 타일 키로 파티션해 규제 구역 타일 넘김이 바뀐 구역이 닿는 타일만 읽는다. Silver 에 덧붙은 행만 읽어 유지하고, 구역이 타일을 떠나거나 사라지면 그 타일에 삭제 표시를 덧붙인다.",
+      "description": "규제 구역마다 그 상자가 닿는 z10 타일 아래에 한 줄씩 둔다. 타일 키로 파티션해 규제 구역 타일 넘김이 바뀐 구역이 닿는 타일만 읽는다. Silver 에 덧붙은 행만 읽어 유지하고, 구역이 타일을 떠나거나 사라지면 그 타일에 삭제 표시를 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -60,7 +60,7 @@
       "via": [
         "bake-lakehouse-tiles"
       ],
-      "description": "Silver 현재 행을 한 스냅숏에 고정해 넘기고, 바뀐 구역이 닿는 타일만 패치로 낸다(루트 ADR-0373, ADR-0323). 서빙 Gold 표는 두지 않는다: 편집이 없어 Silver 현재 행이 곧 타일이다."
+      "description": "Silver 현재 행을 한 스냅숏에 고정해 넘기고, 바뀐 구역이 닿는 타일만 패치로 낸다. 서빙 Gold 표는 두지 않는다: 편집이 없어 Silver 현재 행이 곧 타일이다."
     }
   ]
 }

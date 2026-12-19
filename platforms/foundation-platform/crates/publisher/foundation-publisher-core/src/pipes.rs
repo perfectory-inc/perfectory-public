@@ -1,5 +1,5 @@
 //! The Dagster Pipes messages the publisher writes: one module, so every command reports in the
-//! protocol's one shape (root ADR-0615 §7 "Pipes 줄", ADR-0616 §2-1, §3, §6).
+//! protocol's one shape (root ADR-0615 §7 "Pipes 줄").
 //!
 //! A message is one JSON line (`{"__dagster_pipes_version", "method", "params"}`, the protocol's
 //! envelope, version 0.1 in Dagster 1.13.27). A check message names its severity, as Dagster's
@@ -20,9 +20,9 @@
 //! and, under a session, report the lane's checks (the extras `ready_check` and `done_check` on
 //! `check_asset_key`) and, for a run that read to the end, a materialization of each of the run's
 //! assets with the run's summary as metadata. Every such run materializes (Dagster Pipes wants every
-//! output of the step); the step gives each its data version, which changes only when the run wrote
-//! (root ADR-0616 §6, 2026-12-02 addendum). What a run measured of one table on the way (the shared
-//! commit's `current_records`) joins that table's materialization ([`record`]).
+//! output of the step); the step gives each its data version, which changes only when the run wrote.
+//! What a run measured of one table on the way (the shared commit's `current_records`) joins that
+//! table's materialization ([`record`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
@@ -130,7 +130,7 @@ pub fn done_check(
     asset_check(asset_key, check, passed, severity, entries)
 }
 
-/// The check message of an acceptance gate's verdict on `table` (root ADR-0647, addendum 2026-12-09
+/// The check message of an acceptance gate's verdict on `table` (addendum 2026-12-09
 /// on stage 5): the check named by the gate's id on the table's asset, passed or not, with
 /// `entries` (what was measured, the bound) as its metadata and the gate's severity: ERROR for a
 /// gate that refuses, WARN for one that only shows.
@@ -506,7 +506,7 @@ pub struct Findings {
     /// The Gold snapshot the served packs reflect at the run's end; none while the lane's store serves none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub served_snapshot: Option<String>,
-    /// The served units whose heads the live hostname read right after the run's publish (root ADR-0154, 2026-12-15
+    /// The served units whose heads the live hostname read right after the run's publish (2026-12-15
     /// addendum); 0 from a bake that published nothing, none from a command that bakes none. The `heads_warm` check
     /// judges it with [`Self::heads_unwarmed`].
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -518,7 +518,7 @@ pub struct Findings {
     /// `first_sido_held` check judges it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_sido: Option<FirstSido>,
-    /// The parcel edition collector's: the served edition against the newest one it knows (root ADR-0490 §7). The
+    /// The parcel edition collector's: the served edition against the newest one it knows. The
     /// `served_edition_current` check judges it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edition_lag: Option<EditionLag>,
@@ -576,7 +576,7 @@ pub struct FirstSido {
     pub shards: u64,
     /// The documents they hold.
     pub documents: u64,
-    /// The documents that answer only that they are withheld (root ADR-0325 §4).
+    /// The documents that answer only that they are withheld.
     pub withheld: u64,
     /// Whether it held: documents baked and none withheld.
     pub held: bool,
@@ -593,7 +593,7 @@ pub fn outcome(word: &str, summary: Option<&Value>) {
 }
 
 /// [`outcome`], with what an operator should see of a run that still read to the end: an API that
-/// was unreachable for the run, say (root ADR-0629, addendum 2026-12-02). The word stands; under a
+/// was unreachable for the run, say. The word stands; under a
 /// session the done check fails with severity WARN and names `warning` ([`done_check`]), which
 /// Dagster shows and alerts on as any warning. Without a session the warning is only in `summary`.
 pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>) {

@@ -3,11 +3,11 @@ import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
 import { ParcelEnergyByPnuSchema as Generated } from "./energy.generated";
 
-// A parcel's building energy is its own by-PNU document on the parcel edge (`parcel-energy` lane,
-// root ADR-0398), built from the 건축HUB 월별 전기·가스 files: the 지번's newest twelve usage months,
-// each energy summed over the month's rows. 전기 is in the provider's stated unit (kWh); 가스 has no
-// unit the provider states, so the panel shows its 사용량 as the source's number (root ADR-0398 §2).
-// The document's shape is the schema registry's (root ADR-0336), narrowed to what the panel reads.
+// A parcel's building energy is its own by-PNU document on the parcel edge (`parcel-energy`
+// lane), built from the 건축HUB 월별 전기·가스 files: the 지번's newest twelve usage months, each energy
+// summed over the month's rows. 전기 is in the provider's stated unit (kWh); 가스 has no unit the
+// provider states, so the panel shows its 사용량 as the source's number. The document's shape is the
+// schema registry's, narrowed to what the panel reads.
 export const EnergyDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type Energy = z.infer<typeof EnergyDocumentSchema>["energy"];

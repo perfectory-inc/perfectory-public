@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { archiveOf, FakeBucket, TILE_BYTES } from "./helpers/pmtiles";
 
-// Root ADR-0650: a patched unit's URL names its patch archive, /<source>/p<N>/z/x/y, and every answer is immutable.
+// A patched unit's URL names its patch archive, /<source>/p<N>/z/x/y, and every answer is immutable.
 const policy = connectionContract.vector_tile_gateway;
 const patches = policy.patches;
 const REVISION = policy.cache_key_revision;

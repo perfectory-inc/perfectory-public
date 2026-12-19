@@ -1,14 +1,14 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Dependency updates arrive as pull requests from the hosted Renovate app (root ADR-0271).",
-    "Version pins live in tools/technology-versions.contract.json (root ADR-0097): the custom managers below update the contract in the same branch as every file that copies a pin, so scripts/catalog/sync-technology-versions.py finds every copy already current.",
+    "Dependency updates arrive as pull requests from the hosted Renovate app.",
+    "Version pins live in tools/technology-versions.contract.json: the custom managers below update the contract in the same branch as every file that copies a pin, so scripts/catalog/sync-technology-versions.py finds every copy already current.",
     "Patch and digest updates and lockfile maintenance open ready pull requests that Renovate merges once their CI is green; minor and major (non-security) updates open as drafts for a person to review.",
-    "A branch is rebased only when it conflicts (rebaseWhen conflicted). main has no merge queue and no required checks before launch (root ADR-0661): the default rebased every automerge branch each time main moved, a CI run each time (100 runs in an hour on 2026-12-17). An update that breaks main together with another is caught after the push by main's checks and its culprit alert (ADR-0661).",
-    "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate (ADR-0302 amends ADR-0097 for security only).",
-    "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance (root ADR-0628). It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories). The dashboard's lock file maintenance checkbox runs it at once.",
-    "The dependency dashboard is one issue listing pending, blocked and rate-limited updates, with the manual-run checkbox (root ADR-0568 8).",
-    "OpenTofu providers and modules (platforms/foundation-platform/infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name (root ADR-0627, 2026-12-16 addendum).",
+    "A branch is rebased only when it conflicts (rebaseWhen conflicted). main has no merge queue and no required checks before launch: the default rebased every automerge branch each time main moved, a CI run each time (100 runs in an hour on 2026-12-17). An update that breaks main together with another is caught after the push by main's checks and its culprit alert.",
+    "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate; this holds for security updates only.",
+    "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance. It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories). The dashboard's lock file maintenance checkbox runs it at once.",
+    "The dependency dashboard is one issue listing pending, blocked and rate-limited updates, with the manual-run checkbox.",
+    "OpenTofu providers and modules (platforms/foundation-platform/infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name.",
     "Python pins are the uv-compiled requirements.txt and requirements-<name>.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements(-<name>).in beside each and regenerates the hashed file, so security fixes reach them too. Renovate reads only options written --option=value (never -o or a separated value) and refuses an option it does not list, such as --python-platform (lib/modules/manager/pip-compile/common.ts)."
   ],
   "extends": ["config:recommended"],
@@ -128,17 +128,17 @@
       "enabled": false
     },
     {
-      "description": "Runtime and toolchain moves are their own wave with full re-verification (root ADR-0097 decision 1).",
+      "description": "Runtime and toolchain moves are their own wave with full re-verification.",
       "matchDepNames": ["node", "pnpm", "rust", "packageManager"],
       "enabled": false
     },
     {
-      "description": "pnpm overrides are rendered from tools/npm/security-overrides.contract.json into each tree's pnpm-workspace.yaml (root ADR-0158, ADR-0572), not edited.",
+      "description": "pnpm overrides are rendered from tools/npm/security-overrides.contract.json into each tree's pnpm-workspace.yaml, not edited.",
       "matchDepTypes": ["pnpm.overrides"],
       "enabled": false
     },
     {
-      "description": "pnpm-workspace.yaml holds the rendered overrides and the reviewed allowBuilds (root ADR-0572); a fix moves the contract, not this file.",
+      "description": "pnpm-workspace.yaml holds the rendered overrides and the reviewed allowBuilds; a fix moves the contract, not this file.",
       "matchFileNames": ["**/pnpm-workspace.yaml"],
       "enabled": false
     },
@@ -225,7 +225,7 @@
       "draftPR": true
     },
     {
-      "description": "A major moves one dependency at a time, in a draft (root ADR-0097 decision 1).",
+      "description": "A major moves one dependency at a time, in a draft.",
       "matchUpdateTypes": ["major"],
       "draftPR": true
     },

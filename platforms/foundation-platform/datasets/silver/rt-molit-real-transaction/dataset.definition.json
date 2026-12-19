@@ -7,7 +7,7 @@
       "id": "rt_molit_real_transaction_silver",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver load of 국토교통부 실거래가 (root ADR-0349) as the AWS lane of this id (run-rt-molit-real-transaction-silver, B3 of the Basin move, root ADR-0635 addendum; the publisher's DuckDB, rt_molit_silver_load.rs): the Bronze exports no commit of silver.real_transaction records, oldest landing first, each in its own commit, for its (dataset, 계약 달) the rows whose name is new or whose content changed (a cancellation is a new version of the same row) and a removal marker for a name the month's export no longer holds; the 법정동 code and PNU of each row from the one place-identity stage (root ADR-0288, ADR-0646). The host's load script and its Spark job are gone (W136, host retirement B2).",
+      "description": "Silver load of 국토교통부 실거래가 as the AWS lane of this id (run-rt-molit-real-transaction-silver, B3 of the Basin move, root ADR-0635 addendum; the publisher's DuckDB, rt_molit_silver_load.rs): the Bronze exports no commit of silver.real_transaction records, oldest landing first, each in its own commit, for its (dataset, 계약 달) the rows whose name is new or whose content changed (a cancellation is a new version of the same row) and a removal marker for a name the month's export no longer holds; the 법정동 code and PNU of each row from the one place-identity stage. The host's load script and its Spark job are gone (W136, host retirement B2).",
       "pipeline_graph_edges": [
         "source-rt-molit-bulk-to-silver-real-transaction",
         "source-rt-molit-bulk-to-silver-real-transaction-rejected",
@@ -17,7 +17,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": 30,
-        "basis": "it loads what the collector changed, hourly; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 107.0 h, the 11-05..07 run of 51 hours without a success (root ADR-0442), which this bound reports."
+        "basis": "it loads what the collector changed, hourly; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 107.0 h, the 11-05..07 run of 51 hours without a success, which this bound reports."
       }
     }
   ],
@@ -26,7 +26,7 @@
       "id": "silver-real-transaction-rejected",
       "type": "silver_table",
       "title": "실거래가 적재 거부 줄",
-      "description": "실거래 내보내기에서 싣지 않은 줄(칸 수가 머리줄과 다름, NO 가 1..N 을 잇지 않음, 계약년월이 내보내기의 달 밖)과 통째로 거부한 내보내기를, Bronze 객체와 줄 번호와 원문으로 남긴다(루트 ADR-0364). 나머지 줄은 실린다.",
+      "description": "실거래 내보내기에서 싣지 않은 줄(칸 수가 머리줄과 다름, NO 가 1..N 을 잇지 않음, 계약년월이 내보내기의 달 밖)과 통째로 거부한 내보내기를, Bronze 객체와 줄 번호와 원문으로 남긴다. 나머지 줄은 실린다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -62,7 +62,7 @@
         "rtmolitgokr__real_transaction_row_house_rent",
         "rtmolitgokr__real_transaction_row_house_trade"
       ],
-      "description": "적재가 싣지 않은 줄을 Bronze 참조와 함께 남긴다(루트 ADR-0364)."
+      "description": "적재가 싣지 않은 줄을 Bronze 참조와 함께 남긴다."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -82,7 +82,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
       ],
-      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each deal (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each deal (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-parcel-boundary",
@@ -92,7 +92,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
       ],
-      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each deal (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each deal (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     }
   ]
 }

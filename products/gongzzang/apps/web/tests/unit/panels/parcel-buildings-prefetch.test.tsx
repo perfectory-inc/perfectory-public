@@ -39,7 +39,7 @@ const A = "00000000-0000-8000-8000-000000000001";
 const B = "00000000-0000-8000-8000-000000000002";
 const EMPTY = "00000000-0000-8000-8000-000000000003";
 
-it("asks each building's prices, and the unlinked units', all at once when the buildings arrive (root ADR-0204)", async () => {
+it("asks each building's prices, and the unlinked units', all at once when the buildings arrive", async () => {
   fetchBuildings.mockResolvedValue({
     buildings: [
       building(A, [unit("00000000-0000-8000-8000-00000000000a", A)]),

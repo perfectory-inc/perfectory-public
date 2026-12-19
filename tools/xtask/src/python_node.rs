@@ -31,7 +31,7 @@ pub(crate) fn verify_python_and_node(
 
     for (suite, plan) in area.python_tests.iter().zip(python_test_plans(area, &dir)) {
         // A selection keeps the discovered modules it names; a suite that cannot be split runs
-        // whole when a selected test sits under one of its roots (root ADR-0269).
+        // whole when a selected test sits under one of its roots.
         let modules = python_discover_modules(&plan).map(|modules| {
             modules
                 .into_iter()
@@ -146,7 +146,7 @@ pub(crate) fn python_capturing_output(plan: &PythonCommandPlan) -> Result<String
     python_capturing_output_with(plan, plan.args)
 }
 
-/// How many test modules of one suite run at once (root ADR-0199).
+/// How many test modules of one suite run at once.
 pub(crate) const PYTHON_MODULE_WORKERS: usize = 4;
 
 /// Runs one Python suite and returns everything it printed, or records why it failed.
@@ -154,7 +154,7 @@ pub(crate) const PYTHON_MODULE_WORKERS: usize = 4;
 /// A `unittest discover -s <root> -p <prefix>*<suffix>` suite whose root holds no package is
 /// split into one process per test module, run [`PYTHON_MODULE_WORKERS`] at a time: on
 /// Foundation CI `orchestration/tests` alone took 277 s as one process, a long tail of tests
-/// that mostly wait on subprocesses (root ADR-0199). The modules are exactly the files discover
+/// that mostly wait on subprocesses. The modules are exactly the files discover
 /// would load — it does not descend into a directory without `__init__.py` — and a root that has
 /// a package keeps the single process. Every failing module is recorded, and the summed
 /// `Ran N tests` still decides the zero-tests check.

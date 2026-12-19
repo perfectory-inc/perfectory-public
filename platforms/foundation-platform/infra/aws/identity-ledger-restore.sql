@@ -1,5 +1,5 @@
--- The identity ledger's restore into the AWS identity database (identity-ledger.tf; owner D2 2026-12-08, root ADR-0644
--- 2026-12-09 addendum). psql runs it as the identity migrator, which owns the tables, in one transaction
+-- The identity ledger's restore into the AWS identity database (identity-ledger.tf; owner D2
+-- 2026-12-08). psql runs it as the identity migrator, which owns the tables, in one transaction
 -- (--single-transaction, ON_ERROR_STOP), with `counts` (the export's rows per table, {table: rows}) and `owner_subject`
 -- (the new Zitadel's owner, the identity config's results) set. /move/restore.sql is the export as pg_restore writes it.
 --

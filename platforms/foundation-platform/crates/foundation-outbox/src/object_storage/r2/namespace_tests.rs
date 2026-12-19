@@ -1,4 +1,4 @@
-//! The staging namespace (root ADR-0177): the key builder, the wire check, and the real client
+//! The staging namespace: the key builder, the wire check, and the real client
 //! against a loopback S3 stand-in. No environment credentials or external endpoints are used.
 
 use std::time::Duration;
@@ -324,7 +324,7 @@ async fn a_staging_listing_asks_inside_the_prefix_and_answers_logical_keys() -> 
     Ok(())
 }
 
-/// The path the 2026-10-10 incident took on real R2 (root ADR-0177): a spooled body big enough to
+/// The path the 2026-10-10 incident took on real R2: a spooled body big enough to
 /// go multipart. In staging the threshold is low enough for a sample file to take it.
 #[tokio::test]
 async fn a_staging_stream_over_the_threshold_goes_multipart_under_the_prefix() -> TestResult {

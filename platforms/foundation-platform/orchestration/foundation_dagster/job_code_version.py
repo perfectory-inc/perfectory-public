@@ -1,11 +1,11 @@
-"""An AWS lane's code version from the files it runs (root ADR-0499, ADR-0635): `lane_version`, read by
+"""An AWS lane's code version from the files it runs: `lane_version`, read by
 collect_lane.code_version, and the crates of the workspace (`_crates`, read by code_versions.py).
 
 Dagster gives every asset a `code_version` and AutomationCondition.code_version_changed() starts it
 again when a deployment changes it. The version is computed from the tree, so nothing is kept by hand:
 the digest is SHA-256 over the SHA-256 of each file's bytes (a JSON contract's without its row-neutral fields),
 in their own order, not over the files' paths: a file moved to another folder moves no lane's version (the
-repository layout overhaul, coordinator 2026-12-18; root ADR-0663). Two files of the same bytes trading places is
+repository layout overhaul, coordinator 2026-12-18). Two files of the same bytes trading places is
 the one change it cannot see, and no row can. A file that cannot be read is a part of its own ("unreadable"), so a
 version is always made.
 """
@@ -108,7 +108,7 @@ def _version_of(relatives: list[str], platform: pathlib.Path, digest_of=None) ->
     return digest.hexdigest()
 
 
-# The rule of what in a contract cannot change a row (root ADR-0647, #2163): the Gold code version's own.
+# The rule of what in a contract cannot change a row (#2163): the Gold code version's own.
 REBUILD_CONTRACT = "infra/lakehouse/contracts/gold-panel-rebuild.contract.json"
 
 
@@ -185,16 +185,16 @@ def _lane_digest(platform: pathlib.Path, relative: str, without: str | None = No
 
 
 def lane_version(platform_files: list[str], platform: pathlib.Path = PLATFORM, slice_of=None) -> str | None:
-    """An AWS lane's code version (root ADR-0635, coordinator 2026-12-03): the digest, as a job's, of its
+    """An AWS lane's code version: the digest, as a job's, of its
     `platform_files` (config/aws-platform.contract.json) and the modules beside them they import, so a release that
     changes only those (the pairing rules, or a module of theirs) is a new version, and Dagster's
     code_version_changed() starts the lane's load. A gold-versions lane lists its build's own sources and the
-    contracts they read (coordinator 2026-12-10, root ADR-0646), so a release that changes one build re-runs that
+    contracts they read, so a release that changes one build re-runs that
     lane alone; a Silver load lists the texts it derives rows with, and re-derives under the new version (root ADR-0120
     2026-12-10 addendum); a contract counts without its row-neutral fields (`_lane_digest`). A slice of a lane cut into slices
     (`slice_of`: the contract that lists them, the list's field, the slice's own entry; collect_lane.slices) counts
     that contract without the list and its own entry instead, so a source added to the list or changed in it re-runs
-    that slice alone (coordinator 2026-12-10, root ADR-0646). Imports only, not the names a job's version follows: the pairing
+    that slice alone. Imports only, not the names a job's version follows: the pairing
     rules name the platform contract, the job list and the compose file, which change on nearly every release and
     would start the load on each; the lane's image carries the binary, which changes likewise. None for a lane that
     runs no release file."""

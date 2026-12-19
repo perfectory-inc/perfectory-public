@@ -1,4 +1,4 @@
-//! The Postgres operator action ledger, `catalog.operator_action` (root ADR-0282 §2).
+//! The Postgres operator action ledger, `catalog.operator_action`.
 
 use async_trait::async_trait;
 use catalog_application::ports::{
@@ -8,7 +8,7 @@ use catalog_domain::operator_action::RUN_NOW;
 use sqlx::PgPool;
 
 /// Appends operator requests to `catalog.operator_action`; the table's triggers keep it append-only
-/// and write each request's audit row in the same transaction (root ADR-0569 §3).
+/// and write each request's audit row in the same transaction.
 pub struct PgOperatorActionLedger {
     pool: PgPool,
 }

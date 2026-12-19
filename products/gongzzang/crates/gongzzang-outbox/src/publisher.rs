@@ -35,7 +35,7 @@ pub struct TickReport {
     pub published: u32,
     /// `sink.publish` 또는 `mark_published` 가 실패한 이벤트 수.
     pub failed: u32,
-    /// 그 실패 중 청구 상한에 닿아 격리된 이벤트 수 (root ADR-0639). 나머지는 lease 뒤 재시도.
+    /// 그 실패 중 청구 상한에 닿아 격리된 이벤트 수. 나머지는 lease 뒤 재시도.
     pub quarantined: u32,
 }
 

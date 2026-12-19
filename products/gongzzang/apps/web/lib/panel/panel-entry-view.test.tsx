@@ -165,7 +165,7 @@ describe("PanelEntryView error handling", () => {
   });
 });
 
-describe("PanelEntryView real-user timing (root ADR-0255)", () => {
+describe("PanelEntryView real-user timing", () => {
   it("reports click-to-data for a fetched panel and nothing for one opened on cached data", async () => {
     makeRegistry({ summaryComponent: () => <div>summary rendered</div> });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

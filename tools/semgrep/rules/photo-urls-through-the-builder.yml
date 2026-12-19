@@ -1,5 +1,5 @@
 # A screen names a stored photo or its display sizes only through the web's one URL builder,
-# products/gongzzang/apps/web/lib/media/photo-src.ts (root ADR-0634). It builds the stored file's URL
+# products/gongzzang/apps/web/lib/media/photo-src.ts. It builds the stored file's URL
 # and the edge's resized URLs from the contract's parcel_media.display, the same list the zone's WAF rule
 # lets through (infra/cdn/photos.tf); moving to another resizer (imgproxy) changes that file only.
 #
@@ -13,7 +13,7 @@ rules:
     severity: ERROR
     message: >-
       This spells a stored photo's path by hand. Name it with photo-src.ts (mediaFileSrc, photoSrc,
-      photoSrcSet), which builds it from the contract's parcel_media.display (root ADR-0634).
+      photoSrcSet), which builds it from the contract's parcel_media.display.
     paths:
       include:
         - /products/gongzzang/apps/web/**/*.ts

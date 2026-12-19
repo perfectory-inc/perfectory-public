@@ -36,7 +36,7 @@ fn built(connection: &Connection) -> anyhow::Result<Vec<(String, String, String)
 #[test]
 fn the_built_rows_are_the_edition_as_the_source_holds_it_and_the_digest_is_the_sql_s(
 ) -> anyhow::Result<()> {
-    // Root ADR-0621 §1: parcel geometry takes no edits, so every row is the edition's.
+    // Parcel geometry takes no edits, so every row is the edition's.
     let connection = Connection::open_in_memory()?;
     inputs(&connection)?;
     // As the shared driver reads a 시도: the spools, then the edition by the 시도's range.

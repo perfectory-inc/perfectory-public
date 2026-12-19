@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Removes the read-only Gongzzang web preview completely and checks that nothing is left
-# (root ADR-0249). Safe to run again: an absent preview is the goal, not an error.
+# Removes the read-only Gongzzang web preview completely and checks that nothing is
+# left. Safe to run again: an absent preview is the goal, not an error.
 #
 # Needs: node + npx, curl, and a wrangler login (`npx wrangler login`) or CLOUDFLARE_API_TOKEN.
 set -euo pipefail

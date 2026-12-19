@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Cloudflare Workers' deploy (root ADR-0175), from GitHub Actions (root ADR-0637).
+"""The Cloudflare Workers' deploy, from GitHub Actions.
 
 `worker_autodeploy.py ci` is cloudflare-apply.yml's workers job (run_ci), from the release's checkout. It:
 
@@ -7,7 +7,7 @@
   whose inputs changed since the commit production's serving version was uploaded from (Markdown is
   prose, not the Worker); a Worker whose Wrangler config names a Worker other than its gateway
   block's is refused before anything runs;
-- per by-PNU Worker, before anything is uploaded: can-i-deploy (root ADR-0336) — the new version
+- per by-PNU Worker, before anything is uploaded: can-i-deploy — the new version
   must read every major of a registered subject that the serving version says it reads (Deploy.can_i_deploy);
 - per Worker: dependencies from the lockfile and `config:check`, D1 migrations when the entry has
   them, then for the preview Worker (when the gateway has one) and then production: upload a
@@ -16,7 +16,7 @@
   it, apply the config's routes, and hold it to the smoke (for a by-PNU Worker: capabilities, then
   the edge probe's GET-twice reads of every lane it serves and its media, root ADR-0327, against
   each lane's newest gate sample); a smoke that fails moves 100% back to the version that served before.
-  A listed Worker the account lacks is first created by `wrangler deploy` in its turn (root ADR-0196);
+  A listed Worker the account lacks is first created by `wrangler deploy` in its turn;
 - mints the secrets a Worker checks (config/aws-platform.contract.json collect.minted_source_secrets)
   when production does not carry their slots' current versions (Deploy.minted_behind).
 
@@ -91,11 +91,11 @@ class Worker:
     targets: list[Target]  # preview first when there is one
     # A by-PNU smoke runs the edge probe; off only for a pack-only lane not cut over yet.
     probe: bool = True
-    # A lane of `by_pnu_lanes` born pack-only (root ADR-0190): its first publish is its cut-over, so
+    # A lane of `by_pnu_lanes` born pack-only: its first publish is its cut-over, so
     # it may deploy before it has a gate sample. The parcel and building lanes are pack-only too
-    # (ADR-0274) but were cut over long ago: a missing gate sample there fails the Worker.
+    # but were cut over long ago: a missing gate sample there fails the Worker.
     born_pack_only: bool = False
-    # The registered subjects (root ADR-0336) the lanes this Worker serves own, with the majors this
+    # The registered subjects the lanes this Worker serves own, with the majors this
     # tree's registry lists: what the new version reads (it bundles the same file).
     document_schemas: dict[str, list[int]] = dataclasses.field(default_factory=dict)
     # The secrets the deploy mints for this Worker, by binding (Deploy.mint).
@@ -191,7 +191,7 @@ def load_workers(tree: pathlib.Path) -> list[Worker]:
     origins = front_door_origins(platform)
     workers = []
     for entry in contract["workers"]:
-        # A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`, root ADR-0190).
+        # A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`).
         try:
             block = _pointer(gateways, entry["gateway"])
         except Refused:
@@ -208,7 +208,7 @@ def load_workers(tree: pathlib.Path) -> list[Worker]:
         if config.get("name") != block["worker_name"]:
             raise Refused(65, f"{entry['id']}: {entry['wrangler_config']} deploys {config.get('name')!r}, "
                               f"not the contract's {block['worker_name']!r}")
-        # A gateway behind the Seoul front door (root ADR-0461) is read on its origin hostname: the
+        # A gateway behind the Seoul front door is read on its origin hostname: the
         # public one may be CloudFront, which answers from its cache and passes no version pin.
         hostname = origins.get(entry["gateway"]) or block.get("public_hostname") or entry["smoke"].get("hostname")
         if not hostname:
@@ -506,7 +506,7 @@ class Deploy:
         return answer if isinstance(answer, dict) else None
 
     def can_i_deploy(self) -> None:
-        """Pact's can-i-deploy for the documents the Worker serves (root ADR-0336), before anything
+        """Pact's can-i-deploy for the documents the Worker serves, before anything
         is uploaded. The publisher publishes a registered subject's major only after the serving
         version says it reads it, so the served documents are of majors that version reads: the new
         one must read each of them too, or every request of the lane becomes a 503 until the smoke
@@ -560,7 +560,7 @@ class Deploy:
         log(f"{self.worker.id}: {target.label} {target.name} passed its smoke on {version}")
 
     def probed(self, lane: str, target: Target) -> None:
-        """The edge probe (root ADR-0327) pointed at this hostname: every lane the Worker serves read with GET twice,
+        """The edge probe pointed at this hostname: every lane the Worker serves read with GET twice,
         a document each and, on the parcel edge, a blob. HEAD and a single read miss the edge copy's path: 2026-10-29
         every cached photo answered 500."""
 
@@ -613,7 +613,7 @@ class Deploy:
                 f"Move it back by hand (wrangler versions deploy {old}@100% --name {target.name}): {failure}")
 
 
-# --- in GitHub Actions (root ADR-0637) ----------------------------------------------------------
+# --- in GitHub Actions ----------------------------------------------------------
 
 
 def changed(tree: pathlib.Path, deployed: str | None, inputs: list[str]) -> bool:
@@ -700,7 +700,7 @@ def run_ci(tree: pathlib.Path) -> int:
                         os.environ.update({probe.sample_variable(name): path for name, path in samples.items()})
                     lane = worker.smoke["lane"]
                     if lane not in samples:
-                        # A pack-only lane is cut over by its first publish (root ADR-0190): until then its smoke is
+                        # A pack-only lane is cut over by its first publish: until then its smoke is
                         # the capabilities read; any other lane without a sample has lost it.
                         if not worker.born_pack_only:
                             raise Failed(f"no gate sample of the {lane} lane under {GATE_SAMPLE_PREFIX}{lane}/")

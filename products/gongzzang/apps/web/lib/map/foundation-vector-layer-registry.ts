@@ -43,7 +43,7 @@ export const FOUNDATION_VECTOR_LAYER_REGISTRY: Record<string, FoundationVectorLa
     sourceLayer: "complex",
     promoteId: "complex_id",
   },
-  // 용도지역지구 규제 구역 (root ADR-0362 §5, ADR-0373): baked to static PMTiles only, feature id
+  // 용도지역지구 규제 구역: baked to static PMTiles only, feature id
   // `D032:<A1>`.
   zoning: {
     sourceId: "zoning",

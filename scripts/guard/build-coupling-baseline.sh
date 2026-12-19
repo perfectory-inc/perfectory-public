@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prevents: build-system coupling growing without anyone deciding to grow it; and (2026-10-29) an
 # image that compiles a crate without a file the crate compiles in — the publisher image lacked
-# contracts/, and no release was built for 11 hours (build-coupling-baseline.py, root ADR-0345).
+# contracts/, and no release was built for 11 hours (build-coupling-baseline.py).
 #
 # Two things decide what a move to a graph-based build system (Bazel, Buck2) would
 # cost, and both grow silently one commit at a time:
@@ -20,7 +20,7 @@
 #
 # This is a ratchet, not a ban. Growing either is allowed — it just has to be a
 # visible edit rather than a side effect nobody priced: the build-script number in
-# this file, and for the reads one line per source file in LEDGER (root ADR-0556).
+# this file, and for the reads one line per source file in LEDGER.
 # The guard fails in BOTH directions: an unnoticed increase, and a declaration left
 # after the real count dropped. A ceiling that only ever rises is not a ratchet.
 #
@@ -81,7 +81,7 @@ compile_time_read_count="$(
 if [ "$write" -eq 1 ]; then
   mkdir -p "$(dirname "$LEDGER")"
   {
-    echo "# Every Rust source file that reads a file at compile time, and how many times (root ADR-0556)."
+    echo "# Every Rust source file that reads a file at compile time, and how many times."
     echo "# Checked by scripts/guard/build-coupling-baseline.sh; rewrite with its --write and commit."
     [ -z "$compile_time_reads" ] || printf '%s\n' "$compile_time_reads"
   } >"$LEDGER"
@@ -126,7 +126,7 @@ fi
 # The same reads, followed into each image that compiles them (build-coupling-baseline.py): every one
 # a Dockerfile's build compiles must be a file that image holds. 2026-10-29: the publisher image did
 # not copy contracts/, so every release build on main failed for 11 hours while pull requests, which
-# compile from the checkout, passed (root ADR-0345).
+# compile from the checkout, passed.
 if ! python3 "$script_dir/build-coupling-baseline.py" "$repo_root"; then
   fail=1
 fi

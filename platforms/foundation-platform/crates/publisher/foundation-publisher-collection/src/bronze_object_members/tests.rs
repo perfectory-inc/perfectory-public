@@ -317,7 +317,7 @@ async fn a_saturated_size_without_its_zip64_field_is_unreadable() {
     assert!(matches!(outcome, Outcome::Unreadable(_)), "{outcome:?}");
 }
 
-/// A ZIP may repeat a name; each directory entry is its own member (root ADR-0169: why no ZIP crate
+/// A ZIP may repeat a name; each directory entry is its own member (why no ZIP crate
 /// reads the directory, `zip` 9 keeps one entry per name).
 #[tokio::test]
 async fn a_repeated_name_is_two_members() {

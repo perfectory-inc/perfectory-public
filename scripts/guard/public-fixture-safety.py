@@ -35,7 +35,7 @@ PNU_PATTERN = re.compile(r"(?<!\d)(\d{19})(?!\d)")
 # that is exactly the value of a key named `...snapshot_id` (JSON or code) is read as one.
 SNAPSHOT_ID_VALUE_PATTERN = re.compile(r"""["']?\w*snapshot_id["']?\s*[:=]\s*["']?$""")
 # A SHA-256 digest (64 lowercase hex characters) is not a parcel either, though one can hold a run
-# of 19 decimal digits: content-addressed Bronze keys carry them (root ADR-0148, the 202609 parcel
+# of 19 decimal digits: content-addressed Bronze keys carry them (the 202609 parcel
 # edition's `…--sha256-<digest>.zip`). A 19-digit run that lies inside such a digest is skipped.
 SHA256_DIGEST_PATTERN = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 KOREA_LONGITUDE_PATTERN = re.compile(r"(?<![\d.])((?:12[4-9]|13[0-2])\.\d+)(?![\d.])")

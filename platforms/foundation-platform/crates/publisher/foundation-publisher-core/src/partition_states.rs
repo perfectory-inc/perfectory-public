@@ -1,5 +1,5 @@
 //! The 시도 states a Gold table of appended row versions that commits a 시도 at a time records on
-//! every commit (root ADR-0615 §2-4), and the head a reader of the whole table may pin (decision
+//! every commit, and the head a reader of the whole table may pin (decision
 //! 2-7). One part for the table's writer (the publisher's kind driver) and its readers (the by-PNU
 //! bake), so the two read one property one way.
 
@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Context;
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 
-/// The table's commit number (root ADR-0564 §2).
+/// The table's commit number.
 pub const VERSION_SEQ_PROPERTY: &str = "foundation.version-seq";
 
-/// Each 시도's state after the commit (root ADR-0615 §2-4), on every commit of a table that commits
+/// Each 시도's state after the commit, on every commit of a table that commits
 /// a 시도 at a time.
 ///
 /// The newest commit alone says what every 시도 was built from, so a 시도 no run touched for longer
@@ -135,7 +135,7 @@ impl PartitionStates {
     }
 
     /// Whether every 시도 the states name was built at one code version from one served parcel
-    /// edition (root ADR-0615 decision 2-7): a head a reader of the whole table may pin. A run that
+    /// edition: a head a reader of the whole table may pin. A run that
     /// commits a 시도 at a time leaves, between its first and its last 시도, a head where some 시도
     /// stand at the new code or edition and the rest at the old one; a 시도's input pins may differ,
     /// which is what a run of one 시도 leaves.
@@ -162,7 +162,7 @@ impl PartitionStates {
 }
 
 /// The newest snapshot of `history` (`main`'s lineage, newest first) a reader of the whole table
-/// may pin (root ADR-0615 decision 2-7): one whose newest commit of the table records no 시도 states
+/// may pin: one whose newest commit of the table records no 시도 states
 /// (a commit of the whole table) or states that are [settled](PartitionStates::settled). The
 /// snapshots after a commit that is not settled are skipped with it: they hold its rows. `None` when
 /// the history holds none: no snapshot, or every one a run left part way.
@@ -217,8 +217,8 @@ pub async fn settled_head(
     let settled = settled_snapshot(&history)?;
     anyhow::ensure!(
         settled.is_some() || history.is_empty(),
-        "no snapshot {table} holds has every 시도 at one code version and served parcel edition \
-         (root ADR-0615 decision 2-7): a run committed some 시도 and the rest wait for the next"
+        "no snapshot {table} holds has every 시도 at one code version and served parcel edition: \
+        a run committed some 시도 and the rest wait for the next"
     );
     Ok(settled)
 }

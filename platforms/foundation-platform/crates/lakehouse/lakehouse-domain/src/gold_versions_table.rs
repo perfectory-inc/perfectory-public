@@ -1,5 +1,5 @@
 //! The table of appended row versions a Gold is born as, beside the table a `MERGE` replaces rows
-//! of (root ADR-0564 §1, §2).
+//! of.
 //!
 //! `gold.<t>_versions` carries every column of `gold.<t>` as it is, then `row_digest` when `gold.<t>`
 //! has none, then `version_seq` and `row_state`. A commit appends the rows of the keys it changed, all with one `version_seq` (the
@@ -37,17 +37,16 @@ const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
 /// The replaced Golds whose versions table has no partition: not keyed by PNU, partitioned per
 /// commit only, and small enough that every reader reads them whole and a build commits them in one
 /// pass. The industrial-complex catalog: 1,442 rows, about 0.6 MB (2026-11-22). The served
-/// administrative boundaries: one row per 읍면동, about 3,600 (root ADR-0618 addendum 4). The served
+/// administrative boundaries: one row per 읍면동, about 3,600. The served
 /// complex boundaries: one row per complex, about 1,300 (addendum 6). The names text search serves:
-/// a few hundred thousand, built whole (root ADR-0657 §1).
+/// a few hundred thousand, built whole.
 const UNPARTITIONED: &[&str] = &[
     "gold.complex_catalog",
     "gold.administrative_boundary_served",
     "gold.industrial_complex_boundary_served",
     "gold.search_name",
 ];
-/// The digest of a row's content a commit diffs by: a key is appended when it moved (root ADR-0564
-/// §3, ADR-0099).
+/// The digest of a row's content a commit diffs by: a key is appended when it moved.
 pub const GOLD_VERSIONS_DIGEST_COLUMN: &str = "row_digest";
 /// The gate a digest the versions table adds holds of its current rows.
 const ADDED_DIGEST_GATE: &str = "of the current rows: row_digest contains content only";
@@ -175,7 +174,7 @@ pub fn gold_versions_table(
 }
 
 /// The name of `replaced`'s table of appended row versions: `twin`, the name its contract states
-/// once its component switched (root ADR-0626 rule 7), else the pre-switch `<replaced>_versions`.
+/// once its component switched, else the pre-switch `<replaced>_versions`.
 #[must_use]
 pub fn versions_table_name(replaced: &str, twin: Option<&str>) -> String {
     twin.map_or_else(|| format!("{replaced}{PRE_SWITCH_SUFFIX}"), str::to_owned)
@@ -233,23 +232,21 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
         .map(|(replaced, _)| *replaced)
 }
 
-/// The Golds outside the by-PNU lanes that have a versions table. Root ADR-0564 §6-9: the 실거래
-/// region statistics are read by their producer alone, so the versions table is born with the
-/// producer that appends to it and nothing switches over. The served parcel boundaries are read by
-/// the parcel tile bake through its handoff (row 6 of the ADR's waves, with the geometry handoff).
-/// Root ADR-0564 §9 차례 4·5: the unit price Gold and the parcel panel are their lanes' Golds, which
-/// the lanes name as constants, not by a kind line (`by_pnu_lanes`), as is the building panel, whose
-/// building lane names it (root ADR-0646 PR 4a). The steward queue is read by the steward
-/// database through its handoff, which the queue's producer writes (root ADR-0115 §9). The place-id
-/// release's registry and bridge are keyed by (unit, scope, id): every kind row's `place_id` is read
-/// from the bridge (`place_id_join`), so they switch with that one reader (root ADR-0483). The
-/// industrial-complex catalog is read whole by the canonical load and the profile and edge exports.
-/// The place links and the first Gold keyed by place id are root ADR-0646's: keyed by source row
-/// and by place id, never by PNU.
-/// The served administrative and complex boundaries are read by their tile bakes and the map-edit
-/// fold lane (root ADR-0618 addenda 4 and 6). The search names are read by the search index's sync
-/// alone (root ADR-0657). The places' filter attributes are read by the place list and count (root
-/// ADR-0655 E1).
+/// The Golds outside the by-PNU lanes that have a versions table. Root ADR-0564 §6-9: the 실거래 region
+/// statistics are read by their producer alone, so the versions table is born with the producer that
+/// appends to it and nothing switches over. The served parcel boundaries are read by the parcel tile
+/// bake through its handoff (row 6 of the ADR's waves, with the geometry handoff). Root ADR-0564 §9
+/// 차례 4·5: the unit price Gold and the parcel panel are their lanes' Golds, which the lanes name as
+/// constants, not by a kind line (`by_pnu_lanes`), as is the building panel, whose building lane
+/// names it. The steward queue is read by the steward database through its handoff, which the
+/// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
+/// id): every kind row's `place_id` is read from the bridge (`place_id_join`), so they switch with
+/// that one reader. The industrial-complex catalog is read whole by the canonical load and the
+/// profile and edge exports. The place links and the first Gold keyed by place id are root
+/// Keyed by source row and by place id, never by PNU. The served administrative and
+/// complex boundaries are read by their tile bakes and the map-edit fold lane (root ADR-0618 addenda
+/// 4 and 6). The search names are read by the search index's sync alone. The places' filter
+/// attributes are read by the place list and count.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS,
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,

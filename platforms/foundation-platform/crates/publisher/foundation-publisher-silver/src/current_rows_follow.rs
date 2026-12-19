@@ -1,6 +1,6 @@
 //! Keeps a versioned table's current table at its parent's head, after the publisher's commit.
 //!
-//! The current table is `<table>__current` (root ADR-0656, SSOT item 2): the keys the parent's
+//! The current table is `<table>__current` (SSOT item 2): the keys the parent's
 //! commit touched are chosen again by the contract's rule, every other current row stays as it is.
 //!
 //! - A commit while the current table stands at the commit's parent: the touched keys are those of
@@ -15,7 +15,7 @@
 //!   from there (2026-12-18: a read of the whole history per 시도 read 17 times what the table holds,
 //!   through the NAT, about 21 USD for the first fills of January).
 //!
-//! The run's lane writes both tables, one run at a time (its Dagster pool, root ADR-0630 §3), so the
+//! The run's lane writes both tables, one run at a time (its Dagster pool), so the
 //! current table has one writer.
 
 use std::{
@@ -87,7 +87,7 @@ fn compute_batch(name: &str) -> anyhow::Result<String> {
 
 /// [`CurrentRows::compute`]: the batch over its inputs read at `pins` and `today`, then its result
 /// replaces the table's rows; the rows written per `group`, none when the table held them.
-#[allow(clippy::literal_string_with_formatting_args)] // `{today}` and `{<input>}` are the batch's own placeholders (root ADR-0656).
+#[allow(clippy::literal_string_with_formatting_args)] // `{today}` and `{<input>}` are the batch's own placeholders.
 fn compute(
     computed: &ComputedCurrentTable,
     pins: &[(String, i64)],
@@ -100,7 +100,7 @@ fn compute(
     );
     let mut batch = compute_batch(computed.compute)?.replace("{today}", today);
     for (input, pin) in pins {
-        // Each pin is the input's head this run resolved a moment before (root ADR-0656).
+        // Each pin is the input's head this run resolved a moment before.
         let pin = lakehouse_infrastructure::SnapshotPin::head(*pin);
         batch = batch.replace(&format!("{{{input}}}"), &table_at(input, pin)?);
     }
@@ -240,7 +240,7 @@ fn follow(
 
 /// Replaces the rows of `target` that `filter` keeps with `foundation_next`'s, in one transaction,
 /// then reads them back: their count and content digest must be the rule's answer's (the shadow's
-/// comparison, root ADR-0656), and the run's log line says both.
+/// comparison), and the run's log line says both.
 fn replace(
     connection: &Connection,
     target: &str,

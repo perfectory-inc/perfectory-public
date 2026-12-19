@@ -1,18 +1,18 @@
-"""A collector on AWS, with no host under it (root ADR-0616 A3, ADR-0623): the one engine every lane runs.
+"""A collector on AWS, with no host under it: the one engine every lane runs.
 
 The lanes are the contract's (config/aws-platform.contract.json, collect.lanes): a job of the job list
 (orchestration/jobs.v1.json `aws_jobs`, same id; SSOT 19 deleted the host's list with the host), the publisher command it runs, its env prefix, its beat (a pointer into its
 source contract), its size class, its hand-over kind and its scope. lanes.py makes one asset per lane from
 this module; nothing here names a lane. For a run:
 
-1. When: at the beat its source contract declares (ADR-0623 §1), only when no run of it is in progress.
+1. When: at the beat its source contract declares, only when no run of it is in progress.
 2. Its lakehouse access, from the credential vendor (infra/aws/r2-vend) through the lane's own alias under the
    lane's own role, with the run's id: object read-write on its write prefixes and its state prefix (and read-only
    on its read prefixes), with an expiration. Step one of ADR-0623 §2-5: a collector commits as it goes and stops
    and resumes safely, so the credentials are not renewed; a run past the lifetime loses its last request and the
    next beat goes on. Before the owner has placed the token the vendor answers inert.
 3. Its source keys (contract collect.source_secrets) from Secrets Manager under its own role; its database is the
-   foundation runtime role on RDS (the Bronze ledger, root ADR-0616 A1b).
+   foundation runtime role on RDS (the Bronze ledger).
 4. Its state, one R2 object per run (contract collect.state_reason): the newest <state>/<lane>/aws/ object, or with
    none the newest <state>/<lane>/host/ object the host copy wrote. With neither it asks its source nothing.
 5. The publisher's command, one subprocess in the run's temporary directory, launched by Dagster Pipes
@@ -24,7 +24,7 @@ this module; nothing here names a lane. For a run:
 
 A lane that is not ready (vendor inert, a source key not placed, no state to start from, its catalog client not
 placed, or a command that reports itself not ready) asks nothing and says which; lanes.py turns that into a
-failing readiness check (ADR-0623 §4). This module is plain Python: the launcher, Dagster's, is handed in.
+failing readiness check. This module is plain Python: the launcher, Dagster's, is handed in.
 
 A lane that states `state: ledger` keeps no state object either: what it has done is in the Bronze ledger and the
 objects it wrote (the V-World parcel edition lane: the editions it accepted under the source contract's
@@ -33,19 +33,19 @@ accepted_editions.prefix), so it starts from those, never from a host state obje
 A source key slot may hold several values (contract collect.source_secret_fields: the V-World login's username and
 password): base64 of one JSON object, whose fields go to the environment names the contract gives them.
 
-A lane whose job reads or writes a table of the Lakekeeper catalog (root ADR-0624; config/lakekeeper-declaration.v1.json,
+A lane whose job reads or writes a table of the Lakekeeper catalog (config/lakekeeper-declaration.v1.json,
 generated from the pipeline graph) also gets its own catalog client: the Cognito app client of its principal, from
 the SSM parameters `/<catalog>/principal/<lane>/...` whose secret its role alone may decrypt, with the catalog's
 address `/<catalog>/catalog/...`, all six in one GetParameters (infra/aws-lakekeeper/parameters.tf, W128 L2). A lane that states `state: table` keeps no state object: what
 it owes is that table.
 
-A load lane's tables are held to their data contracts (root ADR-0609 §2) after each materialization: the quality
+A load lane's tables are held to their data contracts after each materialization: the quality
 job's own evaluation (scripts/ops/data-quality-check.py, its rules read by contract_rules.py), through the lane's
 catalog client and the publisher's `lakehouse-query` (contract_checks). lanes.py declares one blocking check per
 rule, so a failure fails the run and reaches the alarm channel (alerts.py).
 
 `import-ledger` is the one-off of the rollout (infra/aws/ledger-import.tf, before the service moves): the host's
-exports of the ledger rows of the sources whose lanes moved (control/evidence/ledger_move/, root ADR-0616 A4) go
+exports of the ledger rows of the sources whose lanes moved (control/evidence/ledger_move/) go
 into the AWS ledger, each through the publisher's `import-bronze-ledger-rows`, which keeps what is there.
 """
 
@@ -72,7 +72,7 @@ import urllib.parse
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "redaction"))
 from redact import redact  # noqa: E402
 
-# Each lane's Rust version (root ADR-0653), beside this file.
+# Each lane's Rust version, beside this file.
 from foundation_dagster import catalog_tokens  # noqa: E402
 from foundation_dagster import code_versions  # noqa: E402
 
@@ -95,13 +95,13 @@ def env_name(short: str) -> str:
     return name
 
 
-# The environment variable a run's command reads its lane's code version from (root ADR-0653).
+# The environment variable a run's command reads its lane's code version from.
 CODE_VERSION_ENV = env_name("CODE_VERSION")
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
 JOBS = PLATFORM_ROOT / "orchestration" / "jobs.v1.json"
 GRAPH = PLATFORM_ROOT / "docs" / "catalog" / "pipeline-graph.v1.json"
 LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "infra" / "lakehouse" / "contracts"
-# What the Lakekeeper catalog holds and which lane holds which grant (generated, root ADR-0418), and the catalog's
+# What the Lakekeeper catalog holds and which lane holds which grant (generated), and the catalog's
 # production contract (its name names the principal slots).
 LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
 LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
@@ -116,10 +116,10 @@ MATERIALIZES = "changed"
 # A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
 # foundation_publisher_core::provider_outcome::STOPPED): the step marks its run not to be retried (lanes.py).
 STOPPED = "stopped"
-# WAITING: an input is not there yet (pipes::not_ready); HELD: a current table a build reads is not built (ADR-0656 §8)
+# WAITING: an input is not there yet (pipes::not_ready); HELD: a current table a build reads is not built
 WAITING, HELD, CURRENT_TABLE_UNBUILT = "waiting", "held", "current_table_unbuilt"  # the last: a held summary's why
 QUIET = ("unchanged", WAITING, "skipped", HELD)
-# Labels of a run (the UI filters by them); the run queue limits by neither (root ADR-0630 §4).
+# Labels of a run (the UI filters by them); the run queue limits by neither.
 KIND_TAG = "perfectory-platform/kind"
 LANE_TAG = "perfectory-platform/lane"
 HANDOFF = "handoff"
@@ -127,8 +127,8 @@ OVERLAP = "overlap"
 # A source with no host copy (owner 2026-11-28, the data.go.kr RTMS lane): AWS only, from empty state at first.
 NONE = "none"
 # The publisher's SDK runs `<this file> credential-process <job> <run> writer` for fresh keys (AWS credential_process)
-# and again before they expire: one platform time limit for every lane, however long its run (root ADR-0623 §1,
-# owner 2026-11-26; W101c 2026-11-27: onbid's first AWS run took 2 h 12 min and outlived its 1 h key).
+# and again before they expire: one platform time limit for every lane, however long its run
+# (owner 2026-11-26; W101c 2026-11-27: onbid's first AWS run took 2 h 12 min and outlived its 1 h key).
 CREDENTIAL_PROCESS = "credential-process"
 CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_WRITER_CREDENTIAL_PROCESS")
 # The reader pair's command (W109g): a read-only pair is renewed as the writer is, or a run longer than its lifetime fails
@@ -136,13 +136,13 @@ CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_WRITER_CREDENTIAL_PROCESS")
 # (lakehouse_catalog::refuse_static_keys).
 READER_CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROCESS")
 CREDENTIAL_ROLES = ("writer", "reader", "tile_writer", "tile_reader")
-# A tile lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`, root ADR-0618 2026-12-09 addendum 5)
+# A tile lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`)
 # and the names the publisher reads them by (tile_derivative_object_storage.rs).
 TILE_ROLES = {"tile_writer": "writer", "tile_reader": "reader"}
 TILE_RELEASE_ROOT = "gold/vector-tiles/releases"
 R2_CONNECTIONS = PLATFORM_ROOT / "config" / "r2-connections.contract.json"
-# What starts a lane (its job's started_by): its inputs, a Silver or Gold load (eager() on the lanes that produce them,
-# ADR-0623 §1-2); or a person alone (HAND: launch-run, checks.launch.lanes), no condition or sensor asking for it.
+# What starts a lane (its job's started_by): its inputs, a Silver or Gold load (eager() on the lanes that produce
+# them); or a person alone (HAND: launch-run, checks.launch.lanes), no condition or sensor asking for it.
 INPUTS, HAND = "inputs", "hand"
 # A lane whose state is its table in the catalog, or the Bronze ledger and the objects it wrote: no state object is
 # restored or saved.
@@ -184,7 +184,7 @@ def job(job_id, job_list=None):
     return next(entry for entry in all_jobs(job_list) if entry["id"] == job_id)
 
 
-# What a job's DuckDB stage holds on disk (its definition's disk_max, root ADR-0622), as the host's unit passes it
+# What a job's DuckDB stage holds on disk (its definition's disk_max), as the host's unit passes it
 # (scripts/ci/unit_memory.py): systemd's sizes.
 DISK_MAX_ENV = env_name("DUCKDB_DISK_MAX_BYTES")
 DISK_SIZE = re.compile(r"([0-9]+)([KMG])")
@@ -193,7 +193,7 @@ DISK_UNITS = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
 
 def disk_environment(job_id, job_list=None):
     """The disk the job declares its DuckDB stage holds, in bytes: on the task's own disk the stage spills into what is
-    free past it (duckdb_parquet_stage::DISK_SHARE, root ADR-0622 2026-12-10 addendum). None when it declares none."""
+    free past it (duckdb_parquet_stage::DISK_SHARE). None when it declares none."""
     declared = job(job_id, job_list).get("disk_max")
     if declared is None:
         return {}
@@ -276,13 +276,13 @@ def started_by_inputs(lane):
 
 
 def code_version(lane, cut=None, rebuild=None):
-    """The lane's Dagster code version (root ADR-0653): the version of the Rust its command runs (code_versions.of: its
+    """The lane's Dagster code version: the version of the Rust its command runs (code_versions.of: its
     entry modules' code and the CODE_VERSION its shared modules declare, baked by the release image) with the digest of
-    its platform_files and the modules they import (job_code_version.lane_version, root ADR-0635). A slice's (`cut`,
+    its platform_files and the modules they import (job_code_version.lane_version). A slice's (`cut`,
     one of `slices`): its contract counts without the list of slices and with the slice's own entry, so a change of one
     source's entry re-runs that slice alone. A table's asset counts its declared rebuild (`rebuild`, its id in
     rebuilds()): the apply that makes the table again, empty, gives its asset a new version, so Dagster runs the lane for
-    it, which loads it from Bronze (root ADR-0124, 2026-12-10 addendum)."""
+    it, which loads it from Bronze."""
     files = sorted(lane.get("platform_files", {}).values())
     if cut is None:
         data = files_version(files)
@@ -306,7 +306,7 @@ def files_version(files):
 def rebuilds():
     """{table: id} of the declared rebuilds (config/lakekeeper-prod.contract.json reconciler.rebuild): the reconciler
     starts each on a branch of the table in the apply that declares it, `main` left as readers read it
-    (lakehouse_catalog_reconcile.rs; root ADR-0124, 2026-12-15 addendum 5)."""
+    (lakehouse_catalog_reconcile.rs)."""
     return json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["reconciler"].get("rebuild", {})
 
 
@@ -342,7 +342,7 @@ def asset_code_version(lane, key, cut=None):
 
 
 def slices(lane):
-    """The slices of a lane cut into them (contract collect.lanes.<id>.slices; coordinator 2026-12-10, root ADR-0646):
+    """The slices of a lane cut into them (contract collect.lanes.<id>.slices; coordinator 2026-12-10):
     each entry of the list `list` of the contract `contract`, by its field `name`, which reads its own table (its field
     `input`) besides the lane's shared inputs. Each slice is one asset of the lane's multi_asset: Dagster asks only for
     the slices whose own inputs or own code changed, and the command runs only those it is given
@@ -354,7 +354,7 @@ def slices(lane):
     return [{"name": entry[declared["name"]], "input": entry[declared["input"]], "entry": entry} for entry in listed]
 
 
-# The run's list of tables (root ADR-0624 A1, W109g): its job's entry of the generated job-tables.v1.json (both ends of
+# The run's list of tables: its job's entry of the generated job-tables.v1.json (both ends of
 # its edges that are tables). The publisher refuses a table outside it at the catalog's table load and at DuckDB's
 # relation helpers (lakehouse-infrastructure AllowedTables), so a read the graph does not declare fails its first run.
 ALLOWED_TABLES_ENV = env_name("LAKEHOUSE_TABLES")
@@ -379,8 +379,8 @@ def tables_setting(job_id):
 
 
 def unblank(env):
-    """`env`, refused when one of the platform's settings in it is blank. The publisher refuses a blank setting
-    (root ADR-0410 R1, W126f), so a blank one here is this generator's error, named before the run starts."""
+    """`env`, refused when one of the platform's settings in it is blank. The publisher refuses a blank setting,
+    so a blank one here is this generator's error, named before the run starts."""
     blank = sorted(name for name, value in env.items() if name.startswith("FOUNDATION_") and not str(value or "").strip())
     if blank:
         raise ValueError(f"blank settings for the publisher: {blank}")
@@ -455,7 +455,7 @@ def input_tables(job_id, lane, declaration, job_list=None):
 
 
 # The relation of an edge a check reads along: the contract step's region rule reads the 법정동 code tables to judge
-# the table the edge ends at (root ADR-0609).
+# the table the edge ends at.
 VALIDATES = "validates"
 
 
@@ -527,7 +527,7 @@ OUTBOX_NODE = "outbox-catalog-event-fanout"
 
 def emits_events(job_id, job_list=None):
     """Whether lane `job_id`'s job writes a node the pipeline graph says emits catalog outbox events (an `emits` edge
-    from it to OUTBOX_NODE): the outbox relay starts after it as after a collector (root ADR-0636 §2; W130, the
+    from it to OUTBOX_NODE): the outbox relay starts after it as after a collector (W130, the
     industrial-complex canonical load writes its row changes' events with the rows)."""
     graph = json.loads(GRAPH.read_text(encoding="utf-8"))
     edges = {edge["id"]: edge for edge in graph["edges"]}
@@ -564,7 +564,7 @@ def freshness_days(lane):
 
 
 def unfetched_within_hours(lane):
-    """The hours within which a listed file must be in Bronze (`files.unfetched_within_hours`, root ADR-0514 §3); None
+    """The hours within which a listed file must be in Bronze (`files.unfetched_within_hours`); None
     for a lane that states none."""
     return lane.get("files", {}).get("unfetched_within_hours")
 
@@ -572,7 +572,7 @@ def unfetched_within_hours(lane):
 def unfetched_late(summary, hours, now, fetching=frozenset(), task_prefix=""):
     """Per source of a plan's `unfetched` (per source: the files Bronze lacks of what it lists, each with its release,
     provider date and bytes), the files no run is fetching whose provider date is older than `hours` at `now`, an
-    undated one counting as the oldest (root ADR-0514 §3): how many, their bytes and the oldest date. A file whose
+    undated one counting as the oldest: how many, their bytes and the oldest date. A file whose
     partition is in `fetching` (a RAON archive's is `task_prefix` and its release) is a run's, whose failure alarms;
     it counts again at the next plan when that run failed (W123m). None when the plan reported no `unfetched`: what it
     cannot see is late."""
@@ -632,7 +632,7 @@ def child_task_kwargs(platform, ecs, ec2):
 
 def kind(job_id, lane, job_list=None):
     """The run's kind, its assets' group: its job's dagster_group (collect, silver). The run queue does not limit by
-    kind (root ADR-0630 §4)."""
+    kind."""
     return job(job_id, job_list)["dagster_group"]
 
 
@@ -655,21 +655,21 @@ def is_login(platform, key):
 
 def pool(job_id, lane, platform=None):
     """The lane's Dagster pool. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`), so one run of
-    a lane at a time, however it was started (root ADR-0630 §3). A lane that signs in with a login (is_login: the
+    a lane at a time, however it was started. A lane that signs in with a login (is_login: the
     V-World account) is in that login's pool instead, so one run of every lane of the login at a time: the provider
     keeps one session of an account. A key that is no login (data.go.kr's service key) pools nothing: the provider
-    limits each API on its own and a run paces each API it asks (root ADR-0629, addendum 2026-12-05 g), and no two
+    limits each API on its own and a run paces each API it asks, and no two
     lanes ask the same API."""
     keys = lane.get("secrets", [])
     if len(keys) > 1:
-        raise ValueError(f"{job_id} asks with {len(keys)} provider keys; a run is in one pool (root ADR-0630)")
+        raise ValueError(f"{job_id} asks with {len(keys)} provider keys; a run is in one pool")
     return f"key/{keys[0]}" if keys and is_login(platform or contract(), keys[0]) else job_id
 
 
 def run_tags(platform, job_id, lane, job_list=None):
     """The run's ECS task: the lane's role and size class, and its kind and lane labels. The lane's sensor and its job
     carry them (lanes.py). No time number: the platform's one ceiling is the instance's run monitoring
-    (ADR-0623 §3)."""
+   ."""
     size = platform["collect"]["size_classes"][lane["size"]]
     tags = {
         "ecs/task_overrides": json.dumps({"taskRoleArn": lane_role_arn(platform, lane)}),
@@ -713,7 +713,7 @@ def files_run_tags(platform, job_id, lane, job_list=None):
     """The tags of a run of the lane's file partitions: the lane's, one priority below its own runs: a plan of its pool
     that waits goes before the next file, so a backlog of files (the V-World sweep's RAON archives, one run per file)
     delays a daily plan by one file at most (W123n). A failed file's step is retried by the lanes' one step retry
-    (`step_retry`), which skips the files Bronze holds (root ADR-0623, 2026-12-03 W101e note)."""
+    (`step_retry`), which skips the files Bronze holds."""
     tags = {**run_tags(platform, job_id, lane, job_list), PRIORITY_TAG: "-1"}
     if lane["files"].get("task"):
         # A file run that waits on its own long task runs on demand, and its task with it (contract
@@ -723,7 +723,7 @@ def files_run_tags(platform, job_id, lane, job_list=None):
 
 
 def step_retry(platform):
-    """The one retry of every lane's step (contract `collect.step_retry`, root ADR-0623 2026-12-09 addendum), as
+    """The one retry of every lane's step (contract `collect.step_retry`), as
     Dagster's RetryPolicy arguments: the attempts, the base wait in seconds, and the names of its Backoff and Jitter.
     Dagster's run retries (dagster.yaml run_retries) start a failed run again, unless a step of it failed
     deterministically (deterministic_failure)."""
@@ -838,7 +838,7 @@ def peak_rss_kib():
 
 
 def memory_facts(platform, lane, report, warn=None, job_id=None):
-    """The run's memory beside its task's (root ADR-0574, W143): the command's peak resident memory and the memory of
+    """The run's memory beside its task's: the command's peak resident memory and the memory of
     the task it ran in (`report.memory_mib`, else the lane's size class), in MiB, and whether the peak is near that
     limit. Every AWS run records them, so a lane's size is read from its runs (Dagster's metadata plots per asset)
     rather than set by hand, and a lane near its limit is named (`warn`, a run's log) before it fails. Empty when the
@@ -849,7 +849,7 @@ def memory_facts(platform, lane, report, warn=None, job_id=None):
     peak = report.peak_rss_kib // 1024
     near = peak >= NEAR_LIMIT_SHARE * memory
     if near and warn is not None:
-        warn(f"{job_id}: its command peaked at {peak} MiB of its task's {memory} MiB, near its limit (root ADR-0574): "
+        warn(f"{job_id}: its command peaked at {peak} MiB of its task's {memory} MiB, near its limit: "
              "its size is set from its runs' peak_rss_mib")
     return {"peak_rss_mib": peak, "task_memory_mib": memory, "near_memory_limit": near}
 
@@ -866,7 +866,7 @@ class RunFailed(Exception):
 class NotReady(Exception):
     """The lane asked its source nothing: what it waits for (a slot's name or the state), never a value. It carries
     the command's report when the command ran and said so (`ran`: lanes.py then materializes at the unchanged
-    data version, root ADR-0616 §6 2026-12-02 addendum); before its command a lane asked nothing at all."""
+    data version); before its command a lane asked nothing at all."""
 
     def __init__(self, what, report=None):
         super().__init__(what)
@@ -1001,7 +1001,7 @@ def run_catalog_client(parameters, job_id):
 
 def database_url(client, platform, role="runtime"):
     """The foundation database as one of its roles (`runtime`, or `publisher`: the runtime role's rights and the
-    publication revisions' INSERT, root ADR-0618 2026-12-09 addendum 2), over TLS."""
+    publication revisions' INSERT), over TLS."""
     secret = json.loads(client.get_secret_value(SecretId=platform["database"]["foundation"][f"{role}_secret"])["SecretString"])
     return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
         urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
@@ -1087,8 +1087,8 @@ def save(store, bucket, prefix, run_id, directory, now=None):
 
 # The by-PNU bake's command: its findings checks (findings.py) and the launch that only verifies (prod_check).
 BAKE_COMMAND = "run-by-pnu-bake"
-# An attended run's reason for a full bake of a by-PNU lane (run-by-pnu-bake, root ADR-0635 B5): what the host's console
-# request file was, a tag of the run a person starts (the Dagster job with the lane's run tags, ADR-0623 §4).
+# An attended run's reason for a full bake of a by-PNU lane (run-by-pnu-bake): what the host's console
+# request file was, a tag of the run a person starts (the Dagster job with the lane's run tags).
 FULL_BAKE_REASON_TAG = "perfectory-platform/full-bake-reason"
 # The PNU prefixes an attended full bake bakes first and alone (a 시도's two digits, comma-separated): the first publish
 # of a lane taken over, one 시도 before every other (W129, coordinator 2026-12-16). The run bakes those shards of the new
@@ -1204,7 +1204,7 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
         env_name("EXECUTION_CONTEXT"): "service",
         # Its last line: time, peak RSS and bytes landed, measured as the host copy measures them.
         env_name("RUN_USAGE"): "1",
-        # The version a build records and compares (root ADR-0653): its asset's, never one the binary computes.
+        # The version a build records and compares: its asset's, never one the binary computes.
         # A lane's task (task_lane.py) runs in an image without the baked versions: its run gives it the version.
         CODE_VERSION_ENV: os.environ.get(CODE_VERSION_ENV) or code_version(lane),
         env_name("BRONZE_OBJECT_STORAGE_DRIVER"): "r2",
@@ -1294,7 +1294,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                 env.update({f"{lane['env_prefix']}_{name}": value
                             for name, value in task_of(lane).get("environment", {}).items()})
             # The command's peak memory is read here, beside the one launch every launcher is called from, so no
-            # launcher measures it or can leave it out (root ADR-0574, W143).
+            # launcher measures it or can leave it out.
             report = launch(command(lane, program, files, task), unblank(env))._replace(peak_rss_kib=peak_rss_kib())
         finally:
             written = None
@@ -1333,7 +1333,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
     `job_id` writes): the quality job's own evaluation, read through the lane's catalog client by the publisher's
     `lakehouse-query`, with the checks every table carries (data-quality-check.check_table_health, table_health.py). Enforced from the first run (ERROR on a failure), since the host judged these contracts
-    before their switch; the region rule only reports (WARN, root ADR-0609 2026-12-10 addendum). `latest` gives each check's newest evaluation, so a table whose snapshot and rules are
+    before their switch; the region rule only reports (WARN). `latest` gives each check's newest evaluation, so a table whose snapshot and rules are
     those of its last count is not counted again. `accounts(table)` gives what the run's commits of a table said became
     of the rows they read (definitions.row_accounts), which the rows check holds each table to."""
     module = quality()
@@ -1366,14 +1366,14 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
         if region_rule_here():
             module.check_region_codes(paths, totals, read=read, first_checked=first_checked, latest=latest,
                                       publish=publish)
-        # The checks every table carries (root ADR-0609 addendum 2026-12-15): key, rows per 시도, resolution.
+        # The checks every table carries: key, rows per 시도, resolution.
         module.check_table_health(paths, totals, read=read, latest=latest, publish=publish, accounts=accounts)
     return found
 
 
 def publish_rebuilds(job_id, parameters_client, program=None, run=subprocess.run):
     """The declared rebuilds lane `job_id` wrote, published (the publisher's `lakehouse-rebuild-publish`: each branch
-    audited and made the table's `main` in one commit, root ADR-0124 2026-12-15 addendum 5): one JSON record a table,
+    audited and made the table's `main` in one commit): one JSON record a table,
     [] for a lane that rebuilds nothing. Its contract step calls it once the contract passed on the branches. RunFailed
     when the command refused (an audit: `main` and the branch stay as they are, for the lane's next run)."""
     if not rebuild_branches(job_id):
@@ -1395,7 +1395,7 @@ PUBLISH_REBUILDS = "lakehouse-rebuild-publish"
 
 def region_rule_here(declaration=None):
     """Whether the region rule runs here: the 법정동 code tables it reads are on the Lakekeeper catalog. Until their
-    switch the rule is not declared on AWS and runs nowhere (the host's quality job is off, root ADR-0625)."""
+    switch the rule is not declared on AWS and runs nowhere (the host's quality job is off)."""
     module = quality()
     tables = set((declaration or lakekeeper_declaration())["tables"])
     return {module.CODE_SNAPSHOT_TABLE, module.CODE_CHANGE_TABLE} <= tables
@@ -1422,7 +1422,7 @@ def superseded_moves():
 
 def import_ledger(run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store, declaration=None,
                   moves=None, superseded=None):
-    """The rollout's one-off (root ADR-0616 A4): every host ledger export into the AWS ledger, through the
+    """The rollout's one-off: every host ledger export into the AWS ledger, through the
     publisher's `import-bronze-ledger-rows`, which keeps every row already there (so a second run imports
     nothing). Returns the export keys; RunFailed on the first that does not import, and before any import while a
     source the declaration moves (ledger_sources) or a table group that moves (config/table-moves.contract.json) has

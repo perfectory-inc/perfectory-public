@@ -100,7 +100,7 @@ fn packs_of_the_replaced_table_are_a_takeover_baked_whole() {
 
 /// Packs of a pack format the release no longer reads are switched as a takeover is.
 ///
-/// One whole generation, its first 시도 alone first, no person starting it (root ADR-0646 §6.3 PR 6).
+/// One whole generation, its first 시도 alone first, no person starting it.
 #[test]
 fn packs_of_another_format_are_switched_as_a_takeover_is() -> anyhow::Result<()> {
     let mut old = state();

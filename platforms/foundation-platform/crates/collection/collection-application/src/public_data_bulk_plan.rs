@@ -312,7 +312,7 @@ pub fn plan_public_data_bulk_file_storage_location(
         })?;
     let source_identity_key = public_data_bulk_file_source_identity_key(&input.identity)?;
 
-    // ADR 0019: snapshot dates are catalog metadata, not physical identity. A leading
+    // Snapshot dates are catalog metadata, not physical identity. A leading
     // `operation=` segment is kept only when the operation is not already represented by the
     // source slug.
     let mut partition_path = String::new();

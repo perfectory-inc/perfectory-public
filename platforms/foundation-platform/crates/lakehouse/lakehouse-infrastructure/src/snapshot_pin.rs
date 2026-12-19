@@ -1,4 +1,4 @@
-//! A snapshot read by id, and what keeps it from expiring (root ADR-0338, SSOT program item 11).
+//! A snapshot read by id, and what keeps it from expiring (SSOT program item 11).
 //!
 //! Snapshot expiry keeps 30 days of `main` and every tagged snapshot. A reader that reads a snapshot by
 //! id says, in the type it hands the read, what keeps that snapshot: the head its own run resolved a

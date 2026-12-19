@@ -1,4 +1,4 @@
-//! Whose side a failed command is on: the provider's or the release's (root ADR-0363).
+//! Whose side a failed command is on: the provider's or the release's.
 //!
 //! 2026-10-30 13:07Z the 2026-10-30 deploy stopped at the staging smoke because VWorld answered
 //! the collection account's login `useChk` (new terms to accept). No release can accept a
@@ -25,7 +25,7 @@ pub const PROVIDER_ACCOUNT_ACTION_EXIT_CODE: i32 = 77;
 /// (`config/aws-platform.contract.json` `collect.step_retry_reason`).
 pub const STOPPED: &str = "stopped";
 
-/// A rule ended the run: asking again soon would only meet it again (root ADR-0630, 2026-12-03 note). Every API
+/// A rule ended the run: asking again soon would only meet it again. Every API
 /// the run planned is parked until its quota's reset, or a provider blocks the collector.
 #[derive(Debug)]
 pub struct Stopped(pub String);

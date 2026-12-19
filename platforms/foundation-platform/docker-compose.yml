@@ -11,8 +11,8 @@
 #
 # Foundation reuses the local Zitadel instance for token verification during development.
 
-# Every service names this cap: one uncapped json-file log filled the host disk (root ADR-0118 §6,
-# guard every-container-has-a-memory-cap).
+# Every service names this cap: one uncapped json-file log filled the host disk
+# (guard every-container-has-a-memory-cap).
 x-log-cap: &log-cap
   driver: json-file
   options:
@@ -41,7 +41,7 @@ services:
       # Bulk projection tablespaces live outside the data volume so a national-scale
       # projection (the parcel mirror is ~40M multipolygon rows) lands on the host's
       # large disk instead of filling the system one. Empty default keeps local stacks
-      # unchanged; the host env file points it at the bulk disk (root ADR-0082).
+      # unchanged; the host env file points it at the bulk disk.
       - ${FOUNDATION_PLATFORM_POSTGRES_TABLESPACE_ROOT:-./target/postgres-tablespaces}:/tablespaces
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U foundation_admin -d foundation"]
@@ -84,7 +84,7 @@ services:
       PGPASSWORD: ${FOUNDATION_ADMIN_PASSWORD:?set FOUNDATION_ADMIN_PASSWORD}
       FOUNDATION_MIGRATOR_PASSWORD: ${FOUNDATION_MIGRATOR_PASSWORD:?set FOUNDATION_MIGRATOR_PASSWORD}
       FOUNDATION_API_PASSWORD: ${FOUNDATION_API_PASSWORD:?set FOUNDATION_API_PASSWORD}
-      # The console's session-store role (root ADR-0116 §7); the release generates it on the host.
+      # The console's session-store role; the release generates it on the host.
       DAWNEER_SESSION_DATABASE_PASSWORD: ${DAWNEER_SESSION_DATABASE_PASSWORD:?set DAWNEER_SESSION_DATABASE_PASSWORD}
     volumes:
       - ./infra/compose/bootstrap-foundation.sql:/workspace/bootstrap-foundation.sql:ro
@@ -155,7 +155,7 @@ services:
       # glibc gives each of the API's 21 threads its own malloc arena (8 x 20 cores allowed) and an
       # arena keeps what a burst took: 2026-11-10..18 the process sat at its 512m cap and the kernel
       # killed it 69 times, with seven arenas holding 23-62 MB each and no request in flight. Two
-      # arenas, as Trino's four (root ADR-0504) and Hadoop's (HADOOP-7154) (root ADR-0573).
+      # arenas, as Trino's four and Hadoop's (HADOOP-7154).
       MALLOC_ARENA_MAX: "2"
       DATABASE_URL: postgres://foundation_api:${FOUNDATION_API_PASSWORD:?set FOUNDATION_API_PASSWORD}@postgres:5432/foundation?application_name=foundation-api
       FOUNDATION_PLATFORM_API_BIND_ADDR: 0.0.0.0:8080
@@ -167,10 +167,10 @@ services:
       # 환경 파일이 정하고 여기서는 나르기만 한다. 비우면 운영 기본값 = 아무 origin 도 없음.
       FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS: ${FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS:-}
       RUST_LOG: ${RUST_LOG:-info}
-    # 관리자 폴리곤 편집 저장소(ADR-0112)의 쓰기 토큰은 AWS 직원 작업만 가진다(aws-platform staff.map_edit_write_slot):
+    # 관리자 폴리곤 편집 저장소의 쓰기 토큰은 AWS 직원 작업만 가진다(aws-platform staff.map_edit_write_slot):
     # 여기서는 나르지 않으니 편집은 503 으로 거부되고 저장되지 않는다.
     env_file:
-      # 중개사 가입 확인의 실시간 VWorld 확인 키(루트 ADR-0550 §5). 없으면 명부에 없는 사람을
+      # 중개사 가입 확인의 실시간 VWorld 확인 키. 없으면 명부에 없는 사람을
       # VWorld 에 묻지 않고, 답의 checked 에 vworld_live 가 없다.
       - path: ${FOUNDATION_PLATFORM_VWORLD_LIVE_ENV_FILE:-./vworld-live.env}
         required: false

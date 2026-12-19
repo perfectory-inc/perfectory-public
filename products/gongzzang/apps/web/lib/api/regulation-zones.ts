@@ -4,10 +4,10 @@ import { PnuSchema } from "./building-edge";
 import { ParcelRegulationZonesByPnuSchema as Generated } from "./regulation-zones.generated";
 
 // A parcel's regulation zones are their own by-PNU document on the parcel edge
-// (`parcel-regulation-zones` lane, root ADR-0375): the 용도지역지구 zones whose polygon covers part of
+// (`parcel-regulation-zones` lane): the 용도지역지구 zones whose polygon covers part of
 // the parcel's, computed by the Foundation from the zone polygons, so the panel answers without the
-// map or its tiles. Every word is the provider's (root ADR-0070/0078). The document's shape is the
-// schema registry's (root ADR-0336), narrowed to what the panel reads; this file only extends it.
+// map or its tiles. Every word is the provider's. The document's shape is the
+// schema registry's, narrowed to what the panel reads; this file only extends it.
 export const RegulationZonesDocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type RegulationZone = z.infer<

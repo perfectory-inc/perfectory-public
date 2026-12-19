@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_regulation_zones_by_pnu",
-  "description": "The regulation zones (VWorld 용도지역지구 도형, the layers silver.land_use_zone_area loads, root ADR-0362) whose polygon covers part of the parcel's (root ADR-0375). Every word is the provider's.",
+  "description": "The regulation zones (VWorld 용도지역지구 도형, the layers silver.land_use_zone_area loads) whose polygon covers part of the parcel's. Every word is the provider's.",
   "type": "object",
   "properties": {
     "schema_version": {"type": "string", "enum": ["foundation-platform.parcel_regulation_zones_by_pnu.v1"]},

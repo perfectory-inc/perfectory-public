@@ -36,7 +36,7 @@ pub struct IndustrialComplexSilverRow {
     pub complex_kind: String,
     /// Operational status wire value. `unknown` is used until a source provides status.
     pub status: String,
-    /// One code per site-formation word, when the canonical row carries one (root ADR-0121).
+    /// One code per site-formation word, when the canonical row carries one.
     pub development_stage: Option<String>,
     /// The source's words for `complex_kind`, when the canonical row carries them.
     pub complex_kind_raw: Option<String>,
@@ -135,7 +135,7 @@ pub enum IndustrialComplexSilverPlanError {
 /// Returns `IndustrialComplexSilverPlanError` when lineage is empty, required Catalog identity
 /// fields are empty, or a `primary_bjdong_code` that is present is malformed. A complex that
 /// carries no legal-dong code is normalized with all three region columns null: the contract stops
-/// requiring them (root ADR-0035) and the canonical column stopped requiring one (root ADR-0040).
+/// requiring them and the canonical column stopped requiring one.
 pub fn normalize_industrial_complex_silver_rows(
     input: &IndustrialComplexSilverRowsInput<'_>,
 ) -> Result<Vec<IndustrialComplexSilverRow>, IndustrialComplexSilverPlanError> {
@@ -225,7 +225,7 @@ fn normalize_complex(
         complex_name,
         complex_kind: complex.kind.wire_name().to_owned(),
         status: DEFAULT_COMPLEX_STATUS.to_owned(),
-        // The source's words follow their codes (root ADR-0117 §5): the kind and the lot-sales
+        // The source's words follow their codes: the kind and the lot-sales
         // status are read off the aggregate, so their words are too; `status` is the placeholder
         // above, and a real word beside a placeholder code would contradict it.
         development_stage: complex
@@ -234,7 +234,7 @@ fn normalize_complex(
         complex_kind_raw: complex.kind_raw.clone(),
         status_raw: None,
         // Both are prefixes of the legal-dong code, so both are unknown when it is
-        // (root ADR-0034: a code carries its own granularity, and an absent one carries none).
+        // (a code carries its own granularity, and an absent one carries none).
         sido_code: primary_bjdong_code
             .as_ref()
             .map(|code| code[0..2].to_owned()),
@@ -344,7 +344,7 @@ fn record_required_string_quality(
 /// Counts an optional string column that is present but blank.
 ///
 /// Absent is legal for these columns and empty is not: every string column of the contract must be
-/// non-empty when it carries a value (root ADR-0035 decision 9). Collapsing the two would erase
+/// non-empty when it carries a value. Collapsing the two would erase
 /// exactly the distinction that decision protects.
 fn record_optional_string_quality(
     name: &'static str,

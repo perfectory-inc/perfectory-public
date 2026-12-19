@@ -1,7 +1,7 @@
 // apps/web/lib/rum.ts
 import { env } from "@/lib/env";
 
-// Root ADR-0255: real-user timings, sent as one beacon per page view to the map-edit gateway,
+// Real-user timings, sent as one beacon per page view to the map-edit gateway,
 // which writes them to Workers Analytics Engine. The gateway's contract block
 // `map_edit_gateway.real_user_metrics` is the source of these values; rum.test.ts holds them to it.
 export const RUM_PATH = "/rum";

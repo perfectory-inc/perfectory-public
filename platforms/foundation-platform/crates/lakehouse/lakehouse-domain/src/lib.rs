@@ -70,7 +70,7 @@ pub mod lakehouse_registry;
 
 /// Spark batch run summary handoff contracts.
 pub mod lakehouse_run_summary;
-/// The table-name rules of the naming registry (root ADR-0626).
+/// The table-name rules of the naming registry.
 pub mod naming;
 mod table_name;
 pub use table_name::{TableName, CATALOG_WRITES_CHECK_SMOKE};

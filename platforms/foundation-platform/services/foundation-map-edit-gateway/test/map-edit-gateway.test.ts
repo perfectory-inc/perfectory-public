@@ -208,7 +208,7 @@ describe("appending edits", () => {
     expect(await response.json()).toEqual({ error: code });
   });
 
-  it("refuses every edit of a unit that takes none, and stores nothing (root ADR-0621 §1)", async () => {
+  it("refuses every edit of a unit that takes none, and stores nothing", async () => {
     // A synthetic PNU in the reserved 99999 namespace.
     const parcel = "9999900000100010001";
     for (const body of [
@@ -223,7 +223,7 @@ describe("appending edits", () => {
     expect((await call("/overlay/parcels", { headers: { Origin: origin } })).status).toBe(200);
   });
 
-  it("keeps the writer's base release on the row and lists it for the ledger export (root ADR-0621 §3)", async () => {
+  it("keeps the writer's base release on the row and lists it for the ledger export", async () => {
     const stamped = { feature_id: featureA, op: "delete", editor: "synthetic-staff", base_release_id: releaseId };
     expect((await write("/edits/complex", { ...stamped, idempotency_key: "k1" })).status).toBe(201);
     // A retry after a promotion carries another release: the same edit, answered by the first row.
@@ -326,7 +326,7 @@ describe("the store itself refuses what the worker must never do", () => {
   });
 });
 
-describe("real-user metrics (root ADR-0255)", () => {
+describe("real-user metrics", () => {
   const rum = policy.real_user_metrics;
   let written: AnalyticsEngineDataPoint[];
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "why_this_file_exists": "The unit handoff has a writer (a Spark job over silver.building_register_unit and _unit_areas) and a reader (the catalog projection command), and every name they must agree on lives here once. The parcel pipeline had the same three agreements as defaults in three files, and renaming any one of them meant a reader looking where nothing was written (ADR-0072; the guard the-contract-names-where-its-objects-live holds the parcel copy).",
+  "why_this_file_exists": "The unit handoff has a writer (a Spark job over silver.building_register_unit and _unit_areas) and a reader (the catalog projection command), and every name they must agree on lives here once. The parcel pipeline had the same three agreements as defaults in three files, and renaming any one of them meant a reader looking where nothing was written (the guard the-contract-names-where-its-objects-live holds the parcel copy).",
   "handoff_prefix": "work/building_register_units",
   "handoff_suffix": ".jsonl.gz",
   "manifest_object": "work/building_register_units/manifest.json",
@@ -20,7 +20,7 @@
     "usage_name",
     "structure_name"
   ],
-  "columns_reason": "Exactly the catalog.building_unit columns the loader fills, minus the ones it derives (id from register_pk, parcel_id from pnu, building_id from building_register_pk — ADR-0072 §2, §4; ADR-0075 §3). building_register_pk is null when the register states no link. The writer and the reader both read this list, so a column added for one is refused by the other until both moved.",
+  "columns_reason": "Exactly the catalog.building_unit columns the loader fills, minus the ones it derives (id from register_pk, parcel_id from pnu, building_id from building_register_pk — ADR-0072 §2, §4). building_register_pk is null when the register states no link. The writer and the reader both read this list, so a column added for one is refused by the other until both moved.",
   "relationship_evidence_policy": {
     "source_method": "parent_key",
     "sha256_pattern": "^[0-9a-f]{64}$",

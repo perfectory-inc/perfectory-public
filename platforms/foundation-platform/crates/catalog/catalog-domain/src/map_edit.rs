@@ -1,4 +1,4 @@
-//! A polygon edit an administrator saves before the next bake folds it into the tiles (ADR-0112).
+//! A polygon edit an administrator saves before the next bake folds it into the tiles.
 //!
 //! The edit store checks structure (ring closure, coordinate bounds, vertex count, the unit's id
 //! grammar and properties) against its contract. What only geometry code can decide — whether the
@@ -33,7 +33,7 @@ static EDITABLE_UNITS: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
 
 /// Checks that `unit` takes edits.
 ///
-/// Parcel geometry is the legal record and takes none (root ADR-0621 §1); a correction goes to
+/// Parcel geometry is the legal record and takes none; a correction goes to
 /// the source. The contract's `map_edit_gateway.units` says which units take edits.
 ///
 /// # Errors
@@ -138,7 +138,7 @@ pub enum MapEditError {
     /// An upsert carries no geometry, or a delete carries one.
     #[error("an upsert needs a geometry and a delete must not carry one")]
     GeometryDoesNotMatchOperation,
-    /// The unit takes no edits (root ADR-0621 §1).
+    /// The unit takes no edits.
     #[error("map edit unit {0} takes no edits")]
     UnitNotEditable(String),
 }

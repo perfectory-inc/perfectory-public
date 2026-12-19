@@ -1,4 +1,4 @@
-"""The audit chain's vocabulary is one list (root ADR-0569 §2, §3).
+"""The audit chain's vocabulary is one list.
 
 `config/audit-events.contract.json` names who may write each audit source and the words a row may
 use; the migrations spell the same lists as `audit.event` CHECKs and `audit.source` rows, which are

@@ -22,11 +22,11 @@ pub(super) async fn upsert_industrial_complexes_by_official_code(
     let mut outcomes = Vec::with_capacity(commands.len());
 
     for command in commands {
-        // By the derived id, archived or not (root ADR-0250): a code names one complex for good, so
+        // By the derived id, archived or not: a code names one complex for good, so
         // a source that still lists an archived complex refreshes that row and leaves it archived
         // rather than minting a second one beside it.
         // `sido_name` and `hierarchy_level` are read beside the aggregate, not into it: only this
-        // load writes them and only the 시도 facet reads them (root ADR-0426).
+        // load writes them and only the 시도 facet reads them.
         let existing_row = sqlx::query(&format!(
             "SELECT {INDUSTRIAL_COMPLEX_COLUMNS}, sido_name AS stored_sido_name,
                     hierarchy_level AS stored_hierarchy_level
@@ -358,7 +358,7 @@ pub(super) fn map_industrial_complex_unique_violation(
             "industrial_complex_official_complex_code_idx"
             | "industrial_complex_official_complex_code_key"
             | "industrial_complex_active_official_code_idx"
-            // The id is derived from the code (root ADR-0250), so an archived complex with the
+            // The id is derived from the code, so an archived complex with the
             // same code collides on the key rather than on the active-code index.
             | "industrial_complex_pkey",
         ) => CatalogError::ComplexOfficialCodeConflict(official_complex_code.to_owned()),

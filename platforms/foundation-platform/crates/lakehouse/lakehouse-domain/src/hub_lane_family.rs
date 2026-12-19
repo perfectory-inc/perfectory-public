@@ -1,16 +1,16 @@
-//! The HUB `|` bulk files that are one lane each by a contract entry alone (root ADR-0551).
+//! The HUB `|` bulk files that are one lane each by a contract entry alone.
 //!
 //! A family file (`infra/lakehouse/contracts/hub-lane-family-*.v1.json`) holds one entry per lane:
 //! its ZIP member, its column count, the columns it names (index and the provider's word), how its
 //! key is made and its compare bucket width. Everything else a lane is made of is the same for every
-//! entry and derived here, as the by-PNU kind tables are from their lane lines (root ADR-0193):
+//! entry and derived here, as the by-PNU kind tables are from their lane lines:
 //!
 //! - the lane id is the entry's name, the Bronze source `hubgokr__<id with _>`, the Silver table
 //!   `silver.<id with _>`, the export `export-<id>-silver-handoff`;
 //! - the Silver table contract: `mgmt_key`, the named columns in file order, then the PNU, the row's
-//!   raw columns, the lineage every HUB part lane writes and the removal marker (root ADR-0318);
+//!   raw columns, the lineage every HUB part lane writes and the removal marker;
 //! - the source contract the shared engine and the Silver refresh read, in the schema of a hand
-//!   lane's `hub-*-source-objects.json` (root ADR-0092, ADR-0169).
+//!   lane's `hub-*-source-objects.json`.
 //!
 //! Adding a lane is adding an entry: no code, list or count names it.
 
@@ -105,7 +105,7 @@ struct Entry {
 enum Key {
     /// The named `mgmt_key` column: a provider key that is filled on every row and parts them.
     Column,
-    /// The row's own text (root ADR-0397): no column parts the rows.
+    /// The row's own text: no column parts the rows.
     Sha256OfRow,
 }
 
@@ -314,8 +314,8 @@ fn table_contract(snake: &str, named: &[&str]) -> LakehouseTableContract {
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
         current_row_predicate: None,
-        // A monthly release appends only its changed keys and a removal marker per vanished key
-        // (root ADR-0318); a key's version is its newest vintage's rows (ADR-0328).
+        // A monthly release appends only its changed keys and a removal marker per vanished
+        // key; a key's version is its newest vintage's rows.
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
             key: &["mgmt_key"],
             newest_first: &["vintage", "ingested_at_utc"],
@@ -376,7 +376,7 @@ fn source_document(
         "rows_per_part": file.defaults.rows_per_part,
         "max_row_bytes": file.defaults.max_row_bytes,
         "silver_refresh": {
-            "$comment": format!("Run by the AWS lane silver_refresh_hub_lane_family, derived from {family_file} (root ADR-0551)."),
+            "$comment": format!("Run by the AWS lane silver_refresh_hub_lane_family, derived from {family_file}."),
             "table": table.table_name,
             "roles": {"source": source_slug},
             "export": export,

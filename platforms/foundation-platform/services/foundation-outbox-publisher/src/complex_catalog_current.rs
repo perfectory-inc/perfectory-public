@@ -1,8 +1,8 @@
-//! The industrial-complex catalog its readers read since its takeover (root ADR-0564 §6, W103):
-//! the current rows of `gold.industrial_complex_profile`, by the contract's rule (root ADR-0267).
+//! The industrial-complex catalog its readers read since its takeover:
+//! the current rows of `gold.industrial_complex_profile`, by the contract's rule.
 //!
 //! The canonical load and the profile export read it the way they read every Gold table, through
-//! the frozen snapshot reader (root ADR-0622, open question 1: both move to `DuckDB` together with
+//! the frozen snapshot reader (open question 1: both move to `DuckDB` together with
 //! that reader's removal), and take its current rows here, once.
 
 use lakehouse_domain::GOLD_COMPLEX_CATALOG;

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 3",
-  "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge (root ADR-0456). Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null. Revision 2 adds the optional document_facts (root ADR-0477).",
+  "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null. Revision 2 adds the optional document_facts.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -220,7 +220,7 @@
             "inferred_code_scheme",
             null
           ],
-          "description": "How the parent is known: official (ILIS states it) or inferred_code_scheme (a level-1 code's first five characters and 0, a complex ILIS lists at level 0). An official value replaces an inferred one when ILIS states it (root ADR-0329)."
+          "description": "How the parent is known: official (ILIS states it) or inferred_code_scheme (a level-1 code's first five characters and 0, a complex ILIS lists at level 0). An official value replaces an inferred one when ILIS states it."
         },
         "calculated_area_sqm": {
           "type": [
@@ -261,7 +261,7 @@
     },
     "document_facts": {
       "type": "object",
-      "description": "What the complex's notice attachments state, read by the intelligence platform and admitted by foundation (gold.complex_document_facts, root ADR-0477 §1·§5): only the fact kinds whose hand-checked precision passed the gate, each from the newest notice that states it, with the page it was read on. Absent when no admitted fact was read.",
+      "description": "What the complex's notice attachments state, read by the intelligence platform and admitted by foundation (gold.complex_document_facts): only the fact kinds whose hand-checked precision passed the gate, each from the newest notice that states it, with the page it was read on. Absent when no admitted fact was read.",
       "properties": {
         "table": {
           "type": "string"

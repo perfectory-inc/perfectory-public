@@ -34,16 +34,16 @@ pub(super) const SILVER_INDUSTRIAL_COMPLEXES_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: true,
     },
-    // One code per site-formation word the source states, named after it (root ADR-0121).
+    // One code per site-formation word the source states, named after it.
     // Optional because rows loaded before it existed carry none; every new load fills it.
     LakehouseColumn {
         name: "development_stage",
         logical_type: "string",
         required: false,
     },
-    // The source's own words for the codes above, trimmed and otherwise verbatim (root ADR-0117
-    // §5). The codes are for filtering; these are what a person is shown. Several words can share
-    // one code (`준비중` and `보상중` are both `planned`), so the code alone cannot say which.
+    // The source's own words for the codes above, trimmed and otherwise verbatim. The codes are
+    // for filtering; these are what a person is shown. Several words can share one code (`준비중`
+    // and `보상중` are both `planned`), so the code alone cannot say which.
     LakehouseColumn {
         name: "complex_kind_raw",
         logical_type: "string",
@@ -56,7 +56,7 @@ pub(super) const SILVER_INDUSTRIAL_COMPLEXES_COLUMNS: &[LakehouseColumn] = &[
     },
     // Region is optional for the whole administrative triple: the owner deferred per-region
     // industrial-complex work, and requiring a code no source states would only be satisfiable by
-    // inventing one. Absent stays `null`, never `""` or a zero code (root ADR-0035).
+    // inventing one. Absent stays `null`, never `""` or a zero code.
     LakehouseColumn {
         name: "sido_code",
         logical_type: "string",
@@ -427,7 +427,7 @@ pub(super) const SILVER_PARCEL_BOUNDARIES_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-// D155 필지별 토지이용계획 속성 CSV 의 열 순서 그대로다 (root ADR-0083). *_name 열은
+// D155 필지별 토지이용계획 속성 CSV 의 열 순서 그대로다. *_name 열은
 // 원천이 준 한국어 표기를 손대지 않고 나른다 — 어휘 번역은 소비자(공짱)의 결정이다.
 pub(super) const SILVER_LAND_USE_PLAN_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
@@ -520,7 +520,7 @@ pub(super) const SILVER_LAND_USE_PLAN_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0311); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -572,7 +572,7 @@ pub use crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS
 pub use crate::real_transaction_rejected::SILVER_REAL_TRANSACTION_REJECTED;
 pub use crate::registered_factory::SILVER_REGISTERED_FACTORY;
 
-// D151 필지별 개별공시지가 CSV 의 열 순서 그대로 (root ADR-0085). 값은 원천 표기
+// D151 필지별 개별공시지가 CSV 의 열 순서 그대로. 값은 원천 표기
 // 그대로 문자열로 나른다 — 형 변환은 소비 투영의 몫이고, 원천이 준 것을 바꾸지 않는다.
 pub(super) const SILVER_LAND_INDIVIDUAL_PRICE_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
@@ -655,7 +655,7 @@ pub(super) const SILVER_LAND_INDIVIDUAL_PRICE_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0311); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -663,7 +663,7 @@ pub(super) const SILVER_LAND_INDIVIDUAL_PRICE_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-// LMIS 용도지역지구 코드표 (LART_LMISZONE.csv) 열 순서 그대로 (root ADR-0083).
+// LMIS 용도지역지구 코드표 (LART_LMISZONE.csv) 열 순서 그대로.
 // `parent_ucode` 는 판정 투영이 걸어 올라가는 트리의 간선이라 여기 있어야 하고,
 // 원천에 빈 부모(UQA500 등)가 실재하므로 필수로 만들 수 없다.
 pub(super) const SILVER_LAND_USE_ZONE_CODES_COLUMNS: &[LakehouseColumn] = &[
@@ -767,7 +767,7 @@ pub(super) const SILVER_LAND_USE_ZONE_CODES_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275, ADR-0311); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",

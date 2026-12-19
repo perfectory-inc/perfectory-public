@@ -1,4 +1,4 @@
-//! The manifest's `section_packs` block (root ADR-0147 §4, §5; its own `schema_version` 3).
+//! The manifest's `section_packs` block (its own `schema_version` 3).
 //!
 //! The manifest envelope stays a v2 manifest: every v2 field keeps describing the object lane as
 //! it was when packs took over, so a rolled-back Worker or publisher still reads it and serves
@@ -31,7 +31,7 @@ pub struct SectionPacksState {
     pub format_version: u16,
     pub unit_prefix_length: usize,
     pub document_schema_version: String,
-    /// The schema registry revision the base's documents were baked under (root ADR-0336), when
+    /// The schema registry revision the base's documents were baked under, when
     /// the subject is registered and the base was published since this record (2026-11-06). Absent:
     /// unknown, which explains no change set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,7 +40,7 @@ pub struct SectionPacksState {
     /// The Gold snapshot whose changes the packs fully reflect: the next change set of the pack
     /// lane is computed against it.
     pub reflected_gold_iceberg_snapshot_id: String,
-    /// The Iceberg tag pinning `reflected_gold_iceberg_snapshot_id` (root ADR-0146 §2).
+    /// The Iceberg tag pinning `reflected_gold_iceberg_snapshot_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reflected_gold_snapshot_tag: Option<String>,
     /// PNUs that answer.
@@ -48,7 +48,7 @@ pub struct SectionPacksState {
     pub sections: Vec<SectionState>,
     /// Newest first.
     pub patches: Vec<PackPatch>,
-    /// The cut-over gate evidence the first publish of packs was shown (root ADR-0147 §6).
+    /// The cut-over gate evidence the first publish of packs was shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cutover: Option<CutoverRecord>,
 }
@@ -63,7 +63,7 @@ pub struct SectionState {
     pub pack_count: u64,
     /// Patches up to this number are already in `generation`; 0 when none are.
     pub patch_floor: u64,
-    /// The parts index of `generation` (root ADR-0163); `None` when no dong of it is cut.
+    /// The parts index of `generation`; `None` when no dong of it is cut.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parts: Option<PartsRef>,
 }
@@ -86,7 +86,7 @@ pub struct PackPatch {
     pub deleted: u64,
     /// The legal dongs the patch wrote packs for, sorted.
     pub units: Vec<String>,
-    /// An index section's units, where they are not the documents' (root ADR-0646 §6.2).
+    /// An index section's units, where they are not the documents'.
     ///
     /// The parcel lane's `places` is packed by PNU, its documents by place. Absent for a section
     /// whose units are `units`.
@@ -95,10 +95,10 @@ pub struct PackPatch {
     /// The document schema the patch's documents were baked under, when it is not the base's
     /// (`SectionPacksState::document_schema_version`): a version that expands the base's adds
     /// optional fields only, so a patch of it goes over the base, and the base's documents stay
-    /// served as they are until the next whole generation (root ADR-0320). Absent: the base's.
+    /// served as they are until the next whole generation. Absent: the base's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document_schema_version: Option<String>,
-    /// The schema registry revision the patch's documents were baked under (root ADR-0336).
+    /// The schema registry revision the patch's documents were baked under.
     /// Absent: unknown (a patch published before this record), never "the base's".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document_schema_revision: Option<u32>,
@@ -109,7 +109,7 @@ pub struct PackPatch {
 pub struct CutoverRecord {
     pub equality_evidence_sha256: String,
     pub latency_evidence_sha256: String,
-    /// The contract waiver that accepted a latency verdict the gate refused (root ADR-0162).
+    /// The contract waiver that accepted a latency verdict the gate refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latency_waiver: Option<String>,
 }
@@ -127,7 +127,7 @@ impl SectionPacksState {
     /// Whether the packs are of another pack format than the contract's.
     ///
     /// None of them can be read now, so only a whole generation follows, baked as a takeover's
-    /// switch is, the first 시도 alone first (root ADR-0646 §6.3 PR 6), and its documents are held to
+    /// switch is, the first 시도 alone first, and its documents are held to
     /// nothing served.
     ///
     /// # Errors
@@ -181,7 +181,7 @@ impl SectionPacksState {
     }
 
     /// Every document schema an answer of the lane may be stamped with: the base's and every
-    /// listed patch's (root ADR-0320). One until a patch expands the base's version.
+    /// listed patch's. One until a patch expands the base's version.
     pub fn served_document_schema_versions(&self) -> BTreeSet<&str> {
         std::iter::once(self.document_schema_version.as_str())
             .chain(
@@ -193,7 +193,7 @@ impl SectionPacksState {
     }
 
     /// The registry revision of every document set the lane serves: the base's and every listed
-    /// patch's, `None` where it was not recorded (root ADR-0336). Two revisions of one major share
+    /// patch's, `None` where it was not recorded. Two revisions of one major share
     /// one `schema_version`, so only this says an additive revision re-rendered the documents —
     /// 2026-10-29..11-04 the 공매 lane's revision 2 -> 3 rewrote every document under the same
     /// name and the bake refused the change set as unexplained for six days.
@@ -210,14 +210,14 @@ impl SectionPacksState {
     /// Every document schema a reader holds the lane's served answers to: the ones this state
     /// records ([`Self::served_document_schema_versions`]) and the ones the contract lets the lane
     /// serve now (`readable_document_schema_versions`: the version the release bakes and the ones
-    /// it expands, root ADR-0320). A schema bump alone never makes a served document unreadable.
+    /// it expands). A schema bump alone never makes a served document unreadable.
     ///
     /// The records alone are not enough: until 2026-10-29 a whole generation kept the record of
     /// the generation it replaced, so parcel generation 6 and public-auction generation 2
     /// (2026-10-28) served v2 documents under a v1 record, and every hourly serving monitor run of
     /// both lanes failed "the documents fragment is not a ...v1 document".
     ///
-    /// A lane whose subject the schema registry lists (root ADR-0336) is read by its subject and
+    /// A lane whose subject the schema registry lists is read by its subject and
     /// major alone: every string of the major the registry lists, whatever the state records, and
     /// nothing else; a revision added to the same major changes neither.
     pub fn servable_document_schema_versions(&self, lane: ByPnuLane) -> BTreeSet<String> {
@@ -257,7 +257,7 @@ impl SectionPacksState {
     pub fn check_readable(&self) -> anyhow::Result<()> {
         let policy = section_pack_policy()?;
         // A block whose sections name a parts index is the parted version, and only it may: a
-        // reader of the older version would look a cut dong up under its whole key (ADR-0163).
+        // reader of the older version would look a cut dong up under its whole key.
         let wanted = self.schema_version_for_sections()?;
         ensure!(
             self.schema_version == wanted,
@@ -503,7 +503,7 @@ pub mod tests {
         Ok(())
     }
 
-    /// Root ADR-0336: the public auction lane's readers take its subject and major from the
+    /// The public auction lane's readers take its subject and major from the
     /// registry, never the state's record (which #929 found lying) nor a list of their own.
     #[test]
     fn a_registered_lane_is_read_by_its_subject_and_major_alone() -> anyhow::Result<()> {

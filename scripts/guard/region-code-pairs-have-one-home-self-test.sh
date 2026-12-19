@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proves region-code-pairs-have-one-home.sh refuses what it claims to refuse, and accepts prose and
-# the paths its definition allows (root ADR-0145 §4).
+# the paths its definition allows.
 #
 # Every holder name below is read from the real definition file, never written out here: this file
 # is code the guard scans, and a guard that trips on its own test is one nobody can describe.

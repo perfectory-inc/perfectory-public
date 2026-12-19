@@ -1,13 +1,12 @@
-//! 법원경매 사건 문서: 사건상세, 현황조사 and 감정평가, asked per case after the 물건상세 phase (root
-//! ADR-0540 §1, §3).
+//! 법원경매 사건 문서: 사건상세, 현황조사 and 감정평가, asked per case after the 물건상세 phase.
 //!
-//! Which cases is computed each run, never stored (root ADR-0352): the cases of this run's
+//! Which cases is computed each run, never stored: the cases of this run's
 //! in-progress list rows against the last read `silver.court_auction_case_document_fetch_attempt` records,
 //! never-read first, then what the contract's recrawl rule says is due, soonest sale date first, at
 //! most the contract's per-run limit. A due case is asked every document of the contract's
 //! `case_documents`; a document with rounds (현황조사·감정평가 회차) is asked for its newest round,
 //! then for every other round its answer lists. Each request is one Bronze line with the answer as
-//! received, one object per document: the names it holds stay in Bronze (root ADR-0540 §4).
+//! received, one object per document: the names it holds stay in Bronze.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -70,7 +69,7 @@ pub(crate) struct CaseDocuments {
     /// The request fields of a case's key, in key order (court office, case).
     pub(crate) key_fields: Vec<String>,
     pub(crate) per_run_limit: u32,
-    /// What the 물건상세 phase leaves these before the ladder step's budget (root ADR-0427 §7).
+    /// What the 물건상세 phase leaves these before the ladder step's budget.
     pub(crate) run_time_budget_seconds: u64,
     pub(crate) read_from: String,
     pub(crate) documents: Vec<CaseDocument>,
@@ -151,7 +150,7 @@ pub(crate) fn cases_of(wanted: &[Wanted]) -> Vec<WantedCase> {
 
 /// The cases this run asks, in order: never read first, then the due ones, each soonest sale date
 /// first (an undated one last), then by key; at most `limit`. The same inputs always give the same
-/// list (root ADR-0352 §1).
+/// list.
 pub(crate) fn frontier(
     cases: Vec<WantedCase>,
     last: &HashMap<CaseKey, LastRead>,
@@ -495,7 +494,7 @@ mod tests {
         assert!(contract.collection.pace.contains_key(&documents.pace_group));
         assert!(documents.per_run_limit >= 40_000);
         let key = vec!["B999999".to_owned(), "20990130000001".to_owned()];
-        // The shapes the site's screens send, measured 2026-11-12 (root ADR-0540).
+        // The shapes the site's screens send, measured 2026-11-12.
         assert_eq!(
             request_body(documents, &documents.documents[0], &key, None),
             json!({"dma_srchCsDtlInf": {"cortOfcCd": "B999999", "csNo": "20990130000001"}})
@@ -511,7 +510,7 @@ mod tests {
             json!(""),
             "an empty round asks the newest"
         );
-        // 문건·송달, as its screen (PGJ15AF03) sends it (root ADR-0575 §4).
+        // 문건·송달, as its screen (PGJ15AF03) sends it.
         assert_eq!(
             request_body(documents, &documents.documents[3], &key, None),
             json!({"dma_srchDlvrOfdocDts": {"cortOfcCd": "B999999", "csNo": "20990130000001",

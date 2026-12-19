@@ -1,5 +1,4 @@
-//! The seam through which `IcebergRestCatalog`'s table loads come from another transport (root
-//! ADR-0624 P6).
+//! The seam through which `IcebergRestCatalog`'s table loads come from another transport.
 
 use std::sync::Arc;
 
@@ -17,7 +16,7 @@ use crate::lakehouse_config::{LakehouseCatalogConfig, LakehouseCatalogProvider};
 /// Where a table's load-table answer comes from when not from this client's own HTTP call.
 ///
 /// It is the Lakekeeper catalog, opened through iceberg-catalog-rest with the lane's `OAuth2` client
-/// (root ADR-0624 P6: the transport is iceberg-catalog-rest's, the surface stays this client's). The
+/// (the transport is iceberg-catalog-rest's, the surface stays this client's). The
 /// publisher implements it (`foundation_publisher_core::lakehouse_catalog`); this crate stays free of
 /// iceberg-rust.
 #[async_trait]
@@ -62,7 +61,7 @@ impl IcebergRestCatalog {
 
     /// Whether table loads come from a table source (the Lakekeeper catalog). There a run holds only
     /// its lane's grants: it may read its inputs, not move their references, so the maintenance job
-    /// keeps the input snapshots a build records (root ADR-0624 P4, revision 2026-12-05).
+    /// keeps the input snapshots a build records (revision 2026-12-05).
     #[must_use]
     pub const fn has_table_source(&self) -> bool {
         self.source.is_some()

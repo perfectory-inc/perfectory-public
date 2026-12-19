@@ -31,7 +31,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON = sys.executable or "python3"
-# Every generator of a committed file, and the uncommitted declared artifacts they read (root ADR-0418).
+# Every generator of a committed file, and the uncommitted declared artifacts they read.
 GENERATORS = (
     ["bash", "scripts/ci/generate-declared.sh"],
     # Not a writer: what generating cannot refuse by itself (a generated artifact git tracks, a bucket spelled outside

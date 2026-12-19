@@ -6,7 +6,7 @@
 # What fails closed here (the deploy refuses otherwise, T35): authorization is OpenFGA, never the default
 # `allowall`; authentication is the Cognito pool, and a token is admitted only with the catalog scope,
 # token_use=access and the client_id of a declared principal. No Console login is configured (no human issuer at
-# launch, root ADR-0624 decision 10-7: Dawneer is the one console), and nothing outside the VPC reaches the port.
+# launch: Dawneer is the one console), and nothing outside the VPC reaches the port.
 
 locals {
   catalog = local.env.catalog
@@ -99,8 +99,7 @@ resource "aws_security_group" "catalog" {
   }
 }
 
-# Who may call the catalog: the reconciler, and the acceptance and Basin tasks. Lanes come with their component (root
-# ADR-0624 A1).
+# Who may call the catalog: the reconciler, and the acceptance and Basin tasks. Lanes come with their component.
 # The platform's Dagster service and run tasks (infra/aws dagster.tf), whose lanes call the catalog: only while the
 # declaration grants a lane a table.
 data "aws_security_group" "platform_tasks" {

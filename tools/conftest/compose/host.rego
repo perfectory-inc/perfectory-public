@@ -1,12 +1,11 @@
 # What every service of a Compose project placed by tools/host-memory-budget.contract.json states,
 # judged on the project as the pinned `docker compose config` merges it (every profile enabled;
-# scripts/guard/every-container-has-a-memory-cap.sh runs it, root ADR-0422). The budget arithmetic
+# scripts/guard/every-container-has-a-memory-cap.sh runs it). The budget arithmetic
 # over these caps stays in that guard.
 #
 # Prevents:
 # - a container with no memory cap: on 2026-10-01 Trino sized its heap from the whole host and held
-#   27.7GB of ai-server's 62GB while idle, beside the Spark loads and the data catalog (root
-#   ADR-0118 §6);
+#   27.7GB of ai-server's 62GB while idle, beside the Spark loads and the data catalog;
 # - an uncapped json-file log: on 2026-10-02 one reached 32GB and filled the root disk under the
 #   production database twice;
 # - a service that stays up but does not restart: the data catalog's Kafka broker stopped on that

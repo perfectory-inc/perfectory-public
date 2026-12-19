@@ -1,11 +1,10 @@
 //! Loads the industrial-complex catalog (the current rows of `gold.industrial_complex_profile` since
-//! its takeover, root ADR-0564 §6) into the canonical `catalog.industrial_complex` table.
+//! its takeover) into the canonical `catalog.industrial_complex` table.
 //!
 //! This is the producer that table did not have. `GET /catalog/v1/complexes` reads
 //! `catalog.industrial_complex` directly, so until something wrote the sourced complexes into it
 //! the endpoint served whatever seed rows happened to exist — six of them, against 1,442 rows
-//! sitting in Gold. Nothing was missing from the lakehouse; the last hop had no code (root
-//! ADR-0040).
+//! sitting in Gold. Nothing was missing from the lakehouse; the last hop had no code.
 //!
 //! What it writes and what it deliberately does not:
 //!
@@ -18,7 +17,7 @@
 //!   stopped dropping it; before that this command recorded it in its summary as a column it could
 //!   not load.
 //! - The Gold row's own `complex_id` is checked against the official code's derivation, which is
-//!   the canonical `id` (root ADR-0250); a row whose id disagrees fails the load.
+//!   the canonical `id`; a row whose id disagrees fails the load.
 //! - `primary_bjdong_code` is always `NULL`. Silver declares the column and zero of its rows fill
 //!   it, so the Gold projection does not carry it at all; a canonical row must not claim an
 //!   administrative code no source ever stated.
@@ -64,7 +63,7 @@ const SUMMARY_PATH_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_CANONICAL
 pub async fn run() -> anyhow::Result<()> {
     let config = CanonicalLoadConfig::from_env()?;
 
-    // The run's catalog (root ADR-0624 P6): on AWS the lane's Lakekeeper client, whose grant reads
+    // The run's catalog: on AWS the lane's Lakekeeper client, whose grant reads
     // the Gold table; the table's files with the credential the catalog vends for it (P7), since a
     // lane's own key pair never reaches `tables/` (W129).
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
@@ -82,12 +81,12 @@ pub async fn run() -> anyhow::Result<()> {
         ));
     };
 
-    // The run's one pool, sized by the ledger contract (root ADR-0630 §4): a sequential lane.
+    // The run's one pool, sized by the ledger contract: a sequential lane.
     let pool = foundation_publisher_core::ledger_pool::connect(config.database_url.as_str())
         .await
         .context("failed to connect to the database for the industrial-complex canonical load")?;
-    // Never from empty (root ADR-0616 §7): the rows the host held move to this ledger first (the
-    // `industrial-complex` table move, root ADR-0635 2026-12-04 addendum). Loading an empty table would
+    // Never from empty: the rows the host held move to this ledger first (the
+    // `industrial-complex` table move). Loading an empty table would
     // announce every complex the host already announced as new.
     let held: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM catalog.industrial_complex)")
         .fetch_one(&pool)
@@ -159,7 +158,7 @@ pub async fn run() -> anyhow::Result<()> {
         skipped_row_count = summary.skipped_row_count,
         "industrial-complex canonical load succeeded"
     );
-    // `changed` only when a row of catalog.industrial_complex was inserted or updated (root ADR-0171).
+    // `changed` only when a row of catalog.industrial_complex was inserted or updated.
     let word = if summary.inserted_row_count + summary.updated_row_count == 0 {
         "unchanged"
     } else {

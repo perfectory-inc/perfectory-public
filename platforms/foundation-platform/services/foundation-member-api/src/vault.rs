@@ -1,5 +1,5 @@
-//! A contact's personal columns are sealed with a KMS key and a phone is found by its HMAC under another
-//! (root ADR-0664 §4): the store holds ciphertext only this service's role can open.
+//! A contact's personal columns are sealed with a KMS key and a phone is found by its HMAC under
+//! another: the store holds ciphertext only this service's role can open.
 
 use anyhow::Context;
 use async_trait::async_trait;

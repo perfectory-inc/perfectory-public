@@ -445,8 +445,8 @@ async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result
     )?;
     assert_eq!(actual_proposal, expected_proposals.jsonl.as_bytes());
     assert_eq!(std::str::from_utf8(&actual_proposal)?.lines().count(), 1);
-    // One assertion for all four literals, so a deliberate change (the natural floor id, root
-    // ADR-0331) shows every new value in one run.
+    // One assertion for all four literals, so a deliberate change (the natural floor id)
+    // shows every new value in one run.
     assert_eq!(
         (
             actual.len(),

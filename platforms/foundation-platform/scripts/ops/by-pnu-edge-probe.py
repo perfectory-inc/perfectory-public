@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read the live by-PNU edges the way a user does (root ADR-0327): black-box, GET, twice.
+"""Read the live by-PNU edges the way a user does: black-box, GET, twice.
 
     by-pnu-edge-probe.py                         every by-PNU Worker config/worker-deploys.contract.json
                                                  lists, on its production hostname (the quarter-hourly
@@ -7,7 +7,7 @@
     by-pnu-edge-probe.py --base-url URL LANE     the Worker of LANE on one hostname (the Worker
                                                  deploy's smoke, scripts/deploy/worker_autodeploy.py)
 
-For each lane the Worker serves (its own and the kind lanes it hosts, root ADR-0193 §4) it reads the
+For each lane the Worker serves (its own and the kind lanes it hosts) it reads the
 lane's gate sample (the file FOUNDATION_PLATFORM_<LANE>_BY_PNU_SERVING_MONITOR_SAMPLE_PATH names,
 written on the host at the lane's cut-over: no PNU enters the repository), takes the first entry the
 edge does not answer 404 (within contract by_pnu_section_packs.edge_probe.scan_documents) and GETs its
@@ -46,7 +46,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM / "config/r2-connections.contract.json"
 DEPLOYS = PLATFORM / "config/worker-deploys.contract.json"
 ONBID = PLATFORM / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
-# The PNU's digits; a longer key carries the lane's key suffix (root ADR-0204, request_path_of).
+# The PNU's digits; a longer key carries the lane's key suffix (request_path_of).
 PNU_DIGITS = 19
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The standard table only: the module-level functions would read the Windows registry.
@@ -98,7 +98,7 @@ def sample_variable(lane: str) -> str:
 
 
 def media_keys(document: Any, prefix: str) -> Iterator[str]:
-    """The content-addressed keys a served document names (rounds[].photos[], root ADR-0296 §5):
+    """The content-addressed keys a served document names (rounds[].photos[]):
     every object in it with a sha256 and a media_format."""
 
     if isinstance(document, dict):
@@ -128,7 +128,7 @@ def json_document(answer: Answer) -> tuple[Any, str | None]:
 
 
 def content_problem(contract: dict[str, Any], lane: str, document: Any) -> str | None:
-    """Why the document of a lane edge_probe.content names says nothing, or None (root ADR-0327).
+    """Why the document of a lane edge_probe.content names says nothing, or None.
 
     Its section must hold a non-null value for at least one of the lane's `any_of` fields."""
 
@@ -173,7 +173,7 @@ class Probe:
 
     def get(self, path: str) -> Answer:
         """One answer, its body as a user agent reads it: a gzip-encoded body is decoded, as a browser
-        decodes it. 2026-11-10 the catalog moved behind CloudFront (root ADR-0470), which gzips a PDF
+        decodes it. 2026-11-10 the catalog moved behind CloudFront, which gzips a PDF
         for a client that accepts it; the bytes held to the hash in the blob's name were the encoded
         ones, and every quarter-hourly probe failed from then on while the PDF itself was whole.
 
@@ -303,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         failures += probe.failures
         probed += [f"{base_url} {name}" for name in probe.probed]
     if failures:
-        print(f"by-pnu-edge-probe: {len(failures)} failures (root ADR-0327): {'; '.join(failures)}", file=sys.stderr)
+        print(f"by-pnu-edge-probe: {len(failures)} failures: {'; '.join(failures)}", file=sys.stderr)
         return 1
     if not probed:
         print("by-pnu-edge-probe: no lane was probed (no gate sample is set): nothing shows the edges serve",

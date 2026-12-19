@@ -1,7 +1,7 @@
 """Gold 판 레인은 드라이버 하나를 쓴다: 스풀을 가르고 커밋의 차분을 부르는 코드는 공통 드라이버이거나, 까닭과 함께
-여기 적혀 있다(root ADR-0615 §7).
+여기 적혀 있다.
 
-막는 위험(ADR-0001): 레인마다 "얼마나 한 번에 싣는가"를 제 코드로 정하는 것. 2026-11-23 에 그림자 넷이 같은 날
+막는 위험: 레인마다 "얼마나 한 번에 싣는가"를 제 코드로 정하는 것. 2026-11-23 에 그림자 넷이 같은 날
 멈췄다 — 토지소유 OOM 4/4, 필지 패널 OOM 1/1(시도 하나를 한 문장으로), 실거래 "Too many open files" 9/9(자체 스풀이
 시군구마다 디렉터리를 열었다), 인허가 판정 시간 초과. 공통 판 빌드는 시도를 주었고 나누는 일은 레인마다 달랐다:
 한 곳(공통 드라이버·자체 드라이버 다섯)마다 다른 답이었다.
@@ -30,7 +30,7 @@ SKIPPED_DIRS = {"tests", "target"}
 OWN_SPLIT = re.compile(r"PARTITION_BY|\bversions::diff\(|\bversions::stage\(")
 
 # The shared driver: the one spool by 시도 and the one loop that diffs and stages, and its whole-table
-# path, the one diff of a table no PNU keys (ADR-0615, revision 2026-11-26).
+# path, the one diff of a table no PNU keys (revision 2026-11-26).
 SHARED = {
     "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs",
     "services/foundation-outbox-publisher/src/kind_versions_build.rs",
@@ -41,7 +41,7 @@ SHARED = {
 DECLARED = {
     "crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs":
         "not a lane's spool: the one follower that keeps every versioned table's current table at its head "
-        "(root ADR-0656, SSOT item 2); its first build splits the parent's head by key part, and "
+        "(SSOT item 2); its first build splits the parent's head by key part, and "
         "it commits through the lane's own commit",
     "crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs":
         "not a lane's spool: the one staged-file writer (copy_parts) writes a bucketed table's files, one "
@@ -92,7 +92,7 @@ class GoldLanesShareOneDriver(unittest.TestCase):
             undeclared, [],
             "these files partition a spool or call the commit's diff themselves: a lane supplies SQL and "
             "declarations and the shared driver (kind_versions_build, kind_versions_stage) splits, loops and "
-            "commits (root ADR-0615 §7); move the lane onto it, or add the file to DECLARED with its reason",
+            "commits; move the lane onto it, or add the file to DECLARED with its reason",
         )
 
     def test_the_declared_list_only_shrinks(self):

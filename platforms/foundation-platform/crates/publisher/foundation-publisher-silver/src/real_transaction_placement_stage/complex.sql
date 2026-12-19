@@ -1,4 +1,4 @@
--- An apartment deal no parcel takes, linked to its 주택인허가 project by an exact key (root ADR-0662):
+-- An apartment deal no parcel takes, linked to its 주택인허가 project by an exact key:
 -- a project's 대표지번 the 지적 does not hold yet, or a block lot. Evidence only, no place: the place
 -- registry holds no project (사업지) yet, so `placed.sql` carries the link and places nothing by it.
 --

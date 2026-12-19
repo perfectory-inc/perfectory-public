@@ -69,7 +69,7 @@ struct BronzeRawJsonlExportReport {
     /// How many rows each resolution tier accounts for, keyed by tier wire name.
     ///
     /// One of the three tiers is a heuristic, so an export that could not say how many of its rows
-    /// leaned on it would be reporting a location it cannot defend (root ADR-0034).
+    /// leaned on it would be reporting a location it cannot defend.
     resolution_tier_counts: BTreeMap<&'static str, u64>,
     /// How many rows each administrative granularity accounts for, keyed by granularity wire name.
     address_granularity_counts: BTreeMap<&'static str, u64>,
@@ -151,7 +151,7 @@ fn export_bronze_raw_jsonl(
         // snapshot really does carry twelve references the provider escaped twice, and refusing
         // them would cost all 1,442 rows to gain nothing. Unescaping a second time is the option
         // that is actually forbidden — it is what turns `&amp;lt;` into a tag the source never
-        // wrote — so the export names what it left instead (root ADR-0050).
+        // wrote — so the export names what it left instead.
         tracing::warn!(
             residual_entity_references = ?sheet.residual_entity_references,
             "the industrial-complex profile worksheet carries entity references one unescaping \
@@ -481,7 +481,7 @@ fn write_summary(
         evidence_limitations.push("label_tables_not_measured_for_this_snapshot_period");
     }
     if !rows_without_an_administrative_code.is_empty() {
-        // Region is not a requirement of this pipeline (root ADR-0035), so these rows are exported
+        // Region is not a requirement of this pipeline, so these rows are exported
         // with `null` region columns rather than dropped or filled. A consumer that needs a region
         // has to read that off the artifact instead of assuming the columns are populated.
         evidence_limitations.push("some_rows_have_no_administrative_code_only_an_address_text");
@@ -491,7 +491,7 @@ fn write_summary(
         // so no address source names one. Those rows carry `sido_code` and `sigungu_code` and a
         // null `primary_bjdong_code` — the ones counted above carry nothing at all — and a consumer
         // that needs dong-level identity has to know that from the artifact rather than discover it
-        // downstream (root ADR-0034).
+        // downstream.
         evidence_limitations.push("some_rows_have_no_legal_dong_code_only_a_sigungu_code");
     }
     if !rows_with_unparsed_business_period.is_empty() {
@@ -506,7 +506,7 @@ fn write_summary(
     }
     if !report.residual_entity_references.is_empty() {
         // One unescaping pass, deliberately. What it did not resolve is carried forward verbatim
-        // and counted below rather than dropped or unescaped again (root ADR-0050).
+        // and counted below rather than dropped or unescaped again.
         evidence_limitations.push("some_provider_escapes_did_not_resolve_in_one_pass");
     }
     if report
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(record["sido_code"], "11");
         assert_eq!(record["sigungu_code"], "11530");
         // The resolution named a district, so the dong column is null rather than the district code
-        // wearing a dong column's name (root ADR-0034).
+        // wearing a dong column's name.
         assert_eq!(record["primary_bjdong_code"], serde_json::Value::Null);
         assert_eq!(record["address_text"], "서울특별시 구로구 구로동");
         assert_eq!(record["completion_date"], "1973-01-01");
@@ -961,7 +961,7 @@ mod tests {
 
     /// The escaped text reaches the JSONL unescaped, and what one pass could not resolve reaches
     /// the summary instead of the screen. This is the whole path the 580 escaped canonical rows
-    /// travelled with nothing on it (root ADR-0050).
+    /// travelled with nothing on it.
     #[test]
     fn provider_escapes_are_unescaped_once_and_the_remainder_reaches_the_summary(
     ) -> anyhow::Result<()> {

@@ -1,5 +1,5 @@
-//! Named `AL_D157` CSV attributes; every parcel event remains in the timeline (root ADR-0089), and
-//! the relation lines read from its reason sentences (root ADR-0645 §2).
+//! Named `AL_D157` CSV attributes; every parcel event remains in the timeline, and
+//! the relation lines read from its reason sentences.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -113,7 +113,7 @@ const SILVER_LAND_TRANSFER_HISTORY_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on a removal marker (root ADR-0275); null on every row the source holds.
+    // `removed` on a removal marker; null on every row the source holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -121,19 +121,19 @@ const SILVER_LAND_TRANSFER_HISTORY_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Canonical source attributes without a second parcel geometry (root ADR-0089).
+/// Canonical source attributes without a second parcel geometry.
 pub const SILVER_LAND_TRANSFER_HISTORY: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.land_transfer_history"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A release appends only the rows of its changed keys and a removal marker per vanished key
-    // (root ADR-0275). The source repeats a key within a release (root ADR-0090), so a key's
-    // version is every row of its newest release: ordered by the release, all ties current.
+    // A release appends only the rows of its changed keys and a removal marker per vanished
+    // key. The source repeats a key within a release, so a key's version is every row of its
+    // newest release: ordered by the release, all ties current.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["pnu", "transfer_history_seq"],
-        // Then the commit instant: a vintage loaded again outranks its earlier load (ADR-0328).
+        // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: true,
@@ -223,7 +223,7 @@ const SILVER_LAND_TRANSFER_RELATION_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    // `removed` on the marker of a line the history no longer holds (root ADR-0275).
+    // `removed` on the marker of a line the history no longer holds.
     LakehouseColumn {
         name: "row_state",
         logical_type: "string",
@@ -231,7 +231,7 @@ const SILVER_LAND_TRANSFER_RELATION_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// The relation lines of the land movement history (root ADR-0645 §2).
+/// The relation lines of the land movement history.
 ///
 /// One row per current event whose reason sentence names the other parcel of an official link
 /// (등록전환 10·11, 지번변경 43), read from its fixed form. The lineage lane builds it from the

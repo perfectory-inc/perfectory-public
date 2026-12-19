@@ -1,14 +1,14 @@
 -- Every deal with the PNU it is placed on (NULL for none), the rules of `placed_deals` in
 -- `real_transaction_silver_to_gold.py` and `placed` / `servable` in `onbid_public_auction_silver_to_gold.py`:
 --
--- - a masked lot takes the scoring's rows (`inferred`, root ADR-0662): a linked deal its one parcel (a
+-- - a masked lot takes the scoring's rows (`inferred`): a linked deal its one parcel (a
 --   bundle's every parcel), a deal no candidate links each listed candidate's, every row with its tier,
 --   the accuracy its probability band measured (or that the band is unmeasured), a bundle's parcels and the days its area and zone are of;
 -- - an apartment deal no parcel takes keeps the 주택인허가 project an exact key linked it to
 --   (`complex_links`: place_complex_key, place_complex_via), evidence only;
 -- - a deal on a current parcel stays there (`attached_via` NULL); one on a retired parcel follows the
 --   lineage (`carry`: successor_pnu, source_pnu, hop, path, walked by `lineage_carry` over the official
---   1:1 links only; a split or merge carries nothing, root ADR-0645 §5) to every current successor; one
+--   1:1 links only; a split or merge carries nothing) to every current successor; one
 --   no path leaves (`lineage_missing`) is not servable and stays unplaced, as does a deal with no PNU at all.
 CREATE OR REPLACE TABLE placed AS
 WITH linked AS (

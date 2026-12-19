@@ -9,7 +9,7 @@
 //! it, so before this the escape reached the canonical table and the screen. Unescaping here rather
 //! than per column is deliberate: a column added to the contract next month inherits it instead of
 //! being the next one somebody forgets. The Bronze object itself is untouched; it stays the bytes
-//! the provider sent (root ADR-0050).
+//! the provider sent.
 
 use std::{collections::BTreeMap, io::Cursor};
 
@@ -204,7 +204,7 @@ pub(super) fn decode_profile_rows(
 /// Walks the two header contracts rather than a third list of text columns: a column added to
 /// [`REQUIRED_HEADERS`] or [`OPTIONAL_HEADERS`] is reported without anyone remembering to add it
 /// here, and the two provider columns this decoder deliberately does not read stay unreported
-/// because they are not in either list (root ADR-0044).
+/// because they are not in either list.
 fn tally_residual_entity_references(
     row: &[Data],
     headers: &BTreeMap<String, usize>,

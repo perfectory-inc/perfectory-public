@@ -15,8 +15,8 @@ type RefreshMapboxBridge = {
 /**
  * Retargets only units whose serving generation or tile URL changed. The source id remains stable for
  * dynamic PostGIS; static sources are immutable URLs, and a new patch over the same static release
- * keeps its serving generation and moves its URL to the patch (`/p<N>/`, root ADR-0650). Unfolded admin edits are not a tile source: they
- * arrive through the separate map edit overlay (root ADR-0112, `map-edit-overlay.ts`).
+ * keeps its serving generation and moves its URL to the patch (`/p<N>/`). Unfolded admin edits are not a tile source: they
+ * arrive through the separate map edit overlay (`map-edit-overlay.ts`).
  */
 export function refreshFoundationVectorSources(
   mapbox: RefreshMapboxBridge,
@@ -39,7 +39,7 @@ export function refreshFoundationVectorSources(
     const source = mapbox.getSource?.(definition.sourceId);
     const nextSource = buildFoundationVectorSource(next, unitName, definition.layerName);
     if (source?.setTiles) {
-      // Every zoom band of the unit reads the same release (root ADR-0489).
+      // Every zoom band of the unit reads the same release.
       for (const bandSourceId of foundationVectorBandSourceIds(definition.sourceId)) {
         mapbox.getSource?.(bandSourceId)?.setTiles?.(nextSource.tiles);
       }

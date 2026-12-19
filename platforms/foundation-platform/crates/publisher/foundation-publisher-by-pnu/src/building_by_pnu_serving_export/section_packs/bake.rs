@@ -1,4 +1,4 @@
-//! `export-<lane>-by-pnu-section-packs`: Gold into section packs (root ADR-0147 §1, §4, §5).
+//! `export-<lane>-by-pnu-section-packs`: Gold into section packs.
 //!
 //! One run reads one Gold snapshot (sharded by PNU prefix, as the object export is) and writes,
 //! per legal dong of the shard and per section asked for, one pack, create-only:
@@ -70,7 +70,7 @@ pub(super) const DEFAULT_MAX_CONCURRENCY: usize = 16;
 /// How many differing PNUs a refusal names.
 const MAX_DIFFERING: usize = 20;
 
-/// What one pass of a run bakes (root ADR-0646 §6.3, PR 6).
+/// What one pass of a run bakes (PR 6).
 ///
 /// The document sections, keyed by place and packed under each place's birth unit, or the parcel
 /// lane's `places` index, keyed by PNU and packed under each PNU's dong. A shard prefix holds the
@@ -272,7 +272,7 @@ pub struct PackExportSummary {
     /// Every live row of the Gold snapshot, by its manifests' record counts; not only the shard's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gold_record_count: Option<u64>,
-    /// What the shard's scan of the Gold read (root ADR-0314 §4); the bake's run summary adds the
+    /// What the shard's scan of the Gold read; the bake's run summary adds the
     /// shards up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<ShardRead>,
@@ -283,28 +283,28 @@ pub struct PackExportSummary {
     /// Gate (가) of this run: documents read back from their packs and compared, before writing.
     pub equality: Equality,
     /// The first patch of a version that expands the served one: the unchanged documents it
-    /// sampled and found served with the content it renders (root ADR-0320).
+    /// sampled and found served with the content it renders.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expansion_probe: Option<ExpansionProbe>,
-    /// The switch of a takeover: every document held to the one the replaced table's packs serve
-    /// (root ADR-0564 §6).
+    /// The switch of a takeover: every document held to the one the replaced table's packs
+    /// serve.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub takeover: Option<TakeoverCheck>,
-    /// Per section, the dongs this base bake cut into more than one part (root ADR-0163); empty
+    /// Per section, the dongs this base bake cut into more than one part; empty
     /// for a patch, which follows the served generation's parts.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<String, BTreeMap<String, u32>>,
-    /// Documents past one request, served as pages (root ADR-0325).
+    /// Documents past one request, served as pages.
     #[serde(default)]
     pub paged_documents: u64,
-    /// Documents no cut into pages fits, each answered by a page that says so (root ADR-0325 §4):
+    /// Documents no cut into pages fits, each answered by a page that says so:
     /// the lane still publishes, and the bake script fails its run afterwards so it alerts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub withheld: Vec<WithheldDocument>,
     pub elapsed_seconds: f64,
 }
 
-/// A document the bake withheld, and why (root ADR-0325 §4).
+/// A document the bake withheld, and why.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct WithheldDocument {
     pub key: String,
@@ -312,7 +312,7 @@ pub struct WithheldDocument {
 }
 
 impl PackExportSummary {
-    /// Adds the `places` index pass of the same shard (root ADR-0646 §6.2).
+    /// Adds the `places` index pass of the same shard.
     ///
     /// Its sections, packs, totals and parts, and what it read. The row counts, equality and switch
     /// stay the document pass's: the index holds the same parcel rows as its documents, keyed by
@@ -345,7 +345,7 @@ impl PackExportSummary {
 }
 
 /// What one shard's scan of the Gold read: all its data files is a shard that pruned nothing
-/// (on 2026-10-28 every shard read all 4 GB of gold.parcel_panel, root ADR-0314).
+/// (on 2026-10-28 every shard read all 4 GB of gold.parcel_panel).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ShardRead {
     /// Data files of the Gold snapshot, read or skipped.
@@ -415,7 +415,7 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
-    // The head the bake reflects (root ADR-0615 decision 2-7), as `by_pnu_serving_state` reads it.
+    // The head the bake reflects, as `by_pnu_serving_state` reads it.
     let settled = foundation_publisher_core::partition_states::settled_head(&catalog, table)
         .await?
         .with_context(|| format!("{table} has no snapshot to plan"))?;
@@ -484,12 +484,12 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
     let store = ByPnuServingStore::open(lane, &config.output)?;
     let renderer = Renderer::load(lane).await?;
     // The first patch of a version that expands the served one also reads a sample of the rows
-    // it does not change, to hold them to what is served (root ADR-0320).
+    // it does not change, to hold them to what is served.
     let probe = match &config.patch {
         Some(_) => Probe::needed(lane, served_state(lane, &store).await?),
         None => None,
     };
-    // Packs baked from another table: this is a takeover's switch (root ADR-0564 §6).
+    // Packs baked from another table: this is a takeover's switch.
     let mut takeover = Takeover::needed(
         lane,
         table.as_str(),
@@ -631,11 +631,11 @@ pub(super) async fn scan(
         snapshot,
         |row| scan_keeps(config, renderer, probe, row),
         Some(MAX_ROWS_PER_RUN),
-        // Only the data files whose bounds of the column can hold the shard are opened (root
-        // ADR-0164), and only the rows of the shard are kept.
-        // A row the resolver has not placed has no place unit: it is its PNU's shard's, where the
-        // bake refuses it, not every shard's (a 5-digit place-unit shard of 2026-12-18 kept over
-        // the row cap of unplaced rows alone, so splitting it never converged).
+        // Only the data files whose bounds of the column can hold the shard are opened, and only
+        // the rows of the shard are kept. A row the resolver has not placed has no place unit: it
+        // is its PNU's shard's, where the bake refuses it, not every shard's (a 5-digit
+        // place-unit shard of 2026-12-18 kept over the row cap of unplaced rows alone, so
+        // splitting it never converged).
         config.pnu_prefix.as_deref().map(|prefix| KeptPrefix {
             column: shard_column,
             prefix,
@@ -662,7 +662,7 @@ pub(super) async fn scan(
         _ => Removed::new(),
     };
     // A table of appended row versions holds every version of a kept key: the documents are of its
-    // current rows, by the contract's one rule (root ADR-0564 §4), and its rows are the current rows
+    // current rows, by the contract's one rule, and its rows are the current rows
     // the catalog records for the snapshot. A key whose newest row is a removal marker has none.
     let (kept, live) = if gold.current_row_latest().is_some() {
         let current = gold
@@ -715,14 +715,14 @@ fn removed_addresses(
             ensure!(
                 earlier == address,
                 "{key} was packed under two places, {earlier:?} and {address:?}; a whole generation \
-                 re-bakes it (root ADR-0646 §6.3)"
+                 re-bakes it"
             );
         }
     }
     Ok(removed)
 }
 
-/// The `places` index pass of the parcel lane (root ADR-0646 §6.2).
+/// The `places` index pass of the parcel lane.
 ///
 /// The shard's PNUs, scanned by PNU, each keyed by itself under its dong.
 async fn bake_index(
@@ -749,7 +749,7 @@ async fn bake_index(
 }
 
 /// Whether the scan keeps `row`. The change set and the delete list name the lane's keys (root
-/// ADR-0204: a PNU, then the key suffix), so the row is matched by its key, never by its bare PNU.
+/// A PNU, then the key suffix), so the row is matched by its key, never by its bare PNU.
 /// On 2026-10-30 the unit-price lane's first patch matched bare PNUs against `<pnu><building_id>`
 /// keys, kept none of its 283 upserts and refused them all as absent from the Gold snapshot.
 /// A row without a key is kept, so the selection refuses it by name.
@@ -775,7 +775,7 @@ pub(super) fn scan_keeps(
 struct Plan {
     generations: BTreeMap<String, u64>,
     served: Option<ServedSections>,
-    /// A patch's sections cut their dongs as the served generation does (root ADR-0163); a base
+    /// A patch's sections cut their dongs as the served generation does; a base
     /// bake decides its own parts and names none here.
     parts: BTreeMap<String, by_pnu_packs::Parts>,
 }
@@ -958,7 +958,7 @@ pub async fn bake(
 ) -> anyhow::Result<PackExportSummary> {
     let started = Instant::now();
     let pass = Pass::of(config)?;
-    // By key: a lane keyed narrower than a PNU (root ADR-0204) has several rows per PNU, and its
+    // By key: a lane keyed narrower than a PNU has several rows per PNU, and its
     // patch's upserts name keys.
     let selected = select_pass_rows(config, pass, rows, renderer)?;
     let in_shard = |unit: &str| {
@@ -1072,7 +1072,7 @@ pub async fn bake(
             key = document.key,
             reason = document.reason,
             lane = config.lane.unit(),
-            "document withheld: no cut into pages fits one request (root ADR-0325 §4)"
+            "document withheld: no cut into pages fits one request"
         );
     }
     packs.sort_by(|a, b| (&a.section, &a.unit).cmp(&(&b.section, &b.unit)));
@@ -1348,10 +1348,10 @@ async fn write_unit(
 }
 
 /// One section of one dong, laid out as the packs it is written as. A base bake lays every dong
-/// out as one pack whatever its size (root ADR-0233: the gateway reads every pack by head and
+/// out as one pack whatever its size (the gateway reads every pack by head and
 /// range, so a large dong costs a request no more than a small one; the pack writer holds its
 /// head and documents to the request CPU budget). A patch follows the parts the served
-/// generation cut the dong into (root ADR-0163), until no served generation has parts: a part
+/// generation cut the dong into, until no served generation has parts: a part
 /// with nothing in it is not written, and no part may outgrow what such a generation was held to.
 fn lay_out_parts(
     run: &Run<'_>,

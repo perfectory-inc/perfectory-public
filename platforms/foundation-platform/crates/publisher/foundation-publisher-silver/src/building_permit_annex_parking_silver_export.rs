@@ -1,9 +1,9 @@
-//! Headerless HUB 건축인허가 부설주차장 through the shared streaming engine (root ADR-0402).
+//! Headerless HUB 건축인허가 부설주차장 through the shared streaming engine.
 
 use crate::hub_register_silver_export::{self, Layout};
 
 /// The lane's source contract, embedded once: the export reads its layout and the Silver refresh
-/// reads its release rules from these same bytes (root ADR-0169).
+/// reads its release rules from these same bytes.
 pub const CONTRACT_JSON: &str = include_str!(
     "../../../../datasets/silver/building-permit-annex-parking/hub-building-permit-annex-parking-source-objects.json"
 );

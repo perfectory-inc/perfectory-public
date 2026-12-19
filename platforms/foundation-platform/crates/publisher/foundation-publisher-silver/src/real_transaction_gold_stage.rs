@@ -1,7 +1,7 @@
-//! The 실거래 Gold's transforms in `DuckDB` inside the publisher (root ADR-0559, ADR-0564 §9).
+//! The 실거래 Gold's transforms in `DuckDB` inside the publisher.
 //!
 //! They were the Spark job `real_transaction_silver_to_gold.py`. Each part moves on an
-//! engine-equality verdict against the rows the job wrote (ADR-0559 §3); the SQL here is that
+//! engine-equality verdict against the rows the job wrote; the SQL here is that
 //! job's rules and values. Its text is `DuckDB`'s own, not Spark's or Java's (a double is
 //! `json_double`'s): the verdict reads the JSON columns as values and does not compare
 //! `row_digest` (root ADR-0564 Revision 2026-11-22, the second), and the switch bakes every
@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{ensure, Context};
 use chrono::{Datelike, NaiveDate};
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -211,7 +211,7 @@ fn month_index(year: &str, month: &str) -> anyhow::Result<i32> {
     Ok(year * 12 + month - 1)
 }
 
-/// `history_coverage` of the Spark job (root ADR-0479), from the (dataset, 계약 달 `YYYYMM`) pairs of
+/// `history_coverage` of the Spark job, from the (dataset, 계약 달 `YYYYMM`) pairs of
 /// the whole pinned Silver, never of the 법정동s a partial run restricts its inputs to.
 ///
 /// A dataset is whole when the gapless run of months ending at its newest reaches its contract's
@@ -287,7 +287,7 @@ fn coverage_json(coverage: &[Coverage]) -> anyhow::Result<String> {
 /// The JSON object of `fields`, as a `DuckDB` text expression over `placed`'s columns (`types`:
 /// name → `DuckDB` type), in their order: every key, a missing value null, a date as its ISO
 /// text, a double as `json_double` writes it, a list of strings as JSON, and a comparable's `pnu`
-/// none for a listed candidate (root ADR-0662).
+/// none for a listed candidate.
 fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Result<String> {
     let parts = fields
         .iter()

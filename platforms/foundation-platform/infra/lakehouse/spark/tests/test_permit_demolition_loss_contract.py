@@ -1,4 +1,4 @@
-"""The HUB 철거멸실관리대장 lane keys each row by its content and keeps its raw row (root ADR-0397)."""
+"""The HUB 철거멸실관리대장 lane keys each row by its content and keeps its raw row."""
 
 import json
 from pathlib import Path

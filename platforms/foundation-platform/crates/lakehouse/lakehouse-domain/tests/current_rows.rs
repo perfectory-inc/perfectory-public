@@ -1,4 +1,4 @@
-//! The current rows of a versioned table are defined once (root ADR-0267, ADR-0564 §4): the SQL
+//! The current rows of a versioned table are defined once: the SQL
 //! the contract artifact carries and the rule applied to scanned rows give the same answer.
 //!
 //! The cases both renderings must pick alike are a fixture the artifact test reads
@@ -60,7 +60,7 @@ fn two_rows_of_a_key_tied_on_the_order_are_refused() {
 
 #[test]
 fn a_number_order_compares_as_numbers_and_mixed_values_have_no_order() {
-    // A contract of this test's own: the order column is a commit sequence (root ADR-0564 §2),
+    // A contract of this test's own: the order column is a commit sequence,
     // where text order would put 10 before 9.
     let mut contract = GOLD_COMPLEX_DOCUMENT_FACTS;
     contract.row_versions = lakehouse_domain::LakehouseRowVersions::LatestPerKey(
@@ -88,7 +88,7 @@ fn a_number_order_compares_as_numbers_and_mixed_values_have_no_order() {
 }
 
 /// The rows as of a version are the current-rows rule over the versions at or before it, cut
-/// before the rank (root ADR-0317 §3): one template, not a second one.
+/// before the rank: one template, not a second one.
 #[test]
 fn the_rows_as_of_a_version_are_the_current_rows_of_the_versions_up_to_it() {
     let price = lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE;
@@ -174,7 +174,7 @@ fn every_versioned_table_renders_one_query_with_the_three_slots() {
                 contract.table_name
             );
         }
-        // Without a predicate the text is the one the Trino readers already ran (root ADR-0550).
+        // Without a predicate the text is the one the Trino readers already ran.
         if contract.current_row_predicate.is_none() {
             assert_eq!(
                 latest.current_rows_sql("t", &["a"], "TRUE"),

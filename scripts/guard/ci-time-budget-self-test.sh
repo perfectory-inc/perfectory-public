@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proves the CI time budget's grouping, statistics and verdict on every pull request;
-# the weekly workflow that applies them to real runs gates no pull request (root ADR-0203).
+# the weekly workflow that applies them to real runs gates no pull request.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

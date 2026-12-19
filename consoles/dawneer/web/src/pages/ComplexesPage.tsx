@@ -78,7 +78,7 @@ export function ComplexesPage({ client }: { client: DawneerClient }) {
 
   const filter: ComplexFilter = { q: q.trim(), sidoCode, developmentStage, sort, page, size: PAGE_SIZE };
   const list = useQuery({ queryKey: ["complexes", filter], queryFn: () => client.listComplexes(filter) });
-  // 시도 options and names come from the API's facet (법정동 code table, root ADR-0426); it does not
+  // 시도 options and names come from the API's facet (법정동 code table); it does not
   // depend on the filter, so the last one stays while the next page loads.
   const sidoNames = useRef<Record<string, string>>({});
   if (list.data) {

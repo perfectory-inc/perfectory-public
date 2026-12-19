@@ -1,8 +1,8 @@
 //! Polygons read from standard WKB, and whether two of them are one shape within a tolerance.
 //!
-//! One reader for the publishers: the tile gate measures a served polygon with it (root ADR-0262),
+//! One reader for the publishers: the tile gate measures a served polygon with it,
 //! and the Silver release compare asks [`within_tolerance`] of a geometry a provider re-projected
-//! by a few centimetres (the lane contract's `compare.geometry_tolerance`, root ADR-0599 §7).
+//! by a few centimetres (the lane contract's `compare.geometry_tolerance`).
 
 use anyhow::{bail, ensure, Context as _};
 

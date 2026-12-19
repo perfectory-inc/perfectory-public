@@ -268,7 +268,7 @@ fn an_active_id_missing_from_the_new_tile_is_refused() {
 #[test]
 fn an_addition_above_its_share_of_the_sampled_active_ids_is_refused() {
     // Not tiny, and the active maxzoom tile under it lacks it too: an addition. One in a handful of
-    // sampled active ids is far above the contract's 0.1% (ADR-0135 §2).
+    // sampled active ids is far above the contract's 0.1%.
     let refusal = refusal(&[inside("9999911111"), inside("9999933333")]);
     assert!(
         refusal.contains("\"addition\":{\"count\":1,\"ids\":[\"9999933333\"]"),
@@ -748,7 +748,7 @@ fn the_area_inside_is_clipped_to_the_tile_and_holes_subtract() -> anyhow::Result
     Ok(())
 }
 
-/// ADR-0251: an edition whose dongs are the first seven characters of a synthetic id.
+/// An edition whose dongs are the first seven characters of a synthetic id.
 const EDITION: EditionChange = EditionChange {
     dong_prefix_chars: 7,
     left_max_ratio: 0.005,
@@ -943,7 +943,7 @@ fn the_real_contract_bakes_parcels_from_editions_and_refuses_a_bound_above_one(
 
 #[test]
 fn a_new_archive_cut_a_zoom_deeper_is_compared_at_the_zooms_both_carry() -> anyhow::Result<()> {
-    // Root ADR-0492: parcels move from z16 to z17 tiles; the active release has no z17 to compare
+    // Parcels move from z16 to z17 tiles; the active release has no z17 to compare
     // with, and the id gate already reads every tile of the new maxzoom.
     let (active, _, _) = pair(&[inside("9999911111")]);
     let child = |tile: u64| -> anyhow::Result<u64> {
@@ -985,7 +985,7 @@ fn a_new_archive_cut_a_zoom_deeper_is_compared_at_the_zooms_both_carry() -> anyh
     Ok(())
 }
 
-/// ADR-0135 addendum 2026-12-10: an active id the new tile lacks is a sliver only when the new
+/// An active id the new tile lacks is a sliver only when the new
 /// tileset still serves it and its part inside the active tile is at most the tiny bound, or nothing
 /// of it is inside the tile's own square. Anything else is still refused, with its shape shown.
 #[test]

@@ -1,4 +1,4 @@
-# The masked-lot training task (root ADR-0662 §5): the matching asset (orchestration/foundation_dagster/matching.py) starts one
+# The masked-lot training task: the matching asset (orchestration/foundation_dagster/matching.py) starts one
 # ECS task per run whose first container exports one 시도's scoring pairs (the publisher's export-scoring-pairs) and whose
 # second, this image, fits each dataset's Splink model over them and reports the models and their measured bands to the
 # run through Dagster Pipes. No Dagster and no code location. Built for linux/arm64 by the release workflow's aws-images

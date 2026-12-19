@@ -1,5 +1,5 @@
-//! `lakehouse-rebuild-publish`: publishes each declared rebuild the run's lane wrote (root ADR-0124,
-//! 2026-12-15 addendum 5). The lane's contract step runs it once its data contract passed on the
+//! `lakehouse-rebuild-publish`: publishes each declared rebuild the run's lane wrote
+//! (2026-12-15 addendum 5). The lane's contract step runs it once its data contract passed on the
 //! rebuild's branch (`collect_lane.publish_rebuilds`): `IcebergRestCatalog::publish_rebuild` audits
 //! the branch and makes it `main` in one commit, so readers go from the old rows to the rebuilt ones
 //! and never see an empty table.

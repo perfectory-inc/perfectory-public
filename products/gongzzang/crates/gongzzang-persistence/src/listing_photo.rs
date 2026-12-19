@@ -41,7 +41,7 @@ impl PgListingPhotoRepository {
 }
 
 /// 모든 `listing_photo` 컬럼을 일관되게 가져오는 `select … from` 절. `content_sha256` 은 새 업로드면 행의
-/// 값, 옛 id 키 사진이면 백필이 쌓은 대응(`listing_photo_content_address`)의 값이에요 (root ADR-0427).
+/// 값, 옛 id 키 사진이면 백필이 쌓은 대응(`listing_photo_content_address`)의 값이에요.
 const PHOTO_SELECT: &str = "select p.id, p.listing_id, p.r2_key, \
     coalesce(p.content_sha256, m.content_sha256) as content_sha256, p.caption, \
     p.display_order, p.width_px, p.height_px, p.file_size_bytes, \

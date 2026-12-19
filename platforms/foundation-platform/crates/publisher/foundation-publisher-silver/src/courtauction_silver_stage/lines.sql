@@ -1,4 +1,4 @@
--- An object's lines as the job read them (root ADR-0616 §3-1: the typed read): each line's number, its
+-- An object's lines as the job read them (the typed read): each line's number, its
 -- envelope as JSON (`j`, without the body), whether it is a read (`read_outcome`), and its body as
 -- `json.loads(line.get("body") or "")` read it (None when it is not JSON), parsed once.
 --

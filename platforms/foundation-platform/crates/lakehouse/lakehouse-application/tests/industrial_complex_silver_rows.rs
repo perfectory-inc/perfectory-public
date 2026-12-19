@@ -191,7 +191,7 @@ fn sample_complex() -> TestResult<IndustrialComplex> {
 /// A canonical complex without a legal-dong code normalizes with all three region columns null.
 ///
 /// Both derived codes are prefixes of the one that is absent, so inventing either would be
-/// inventing the code itself (root ADR-0034/0035); the contract stopped requiring them.
+/// inventing the code itself; the contract stopped requiring them.
 #[test]
 fn normalizes_a_complex_without_a_legal_dong_code_into_null_region_columns() -> TestResult {
     let mut complex = sample_complex()?;

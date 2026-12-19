@@ -1,24 +1,24 @@
-//! data.go.kr file data (파일 데이터), Bronze collection (root ADR-0280 §4, ADR-0401 §1).
+//! data.go.kr file data (파일 데이터), Bronze collection.
 //!
 //! `data-go-kr-file-data.contract.json` lists the files; a run collects the ones its job names
 //! (`..._DATASETS`). For each, the portal names the current file in a metadata answer (`atchFileId`);
 //! the file itself is fetched by that id. A run asks each file's metadata once and fetches the file
 //! only when its id differs from the last one landed (`<dataset_slug>/accepted.json` in the state
 //! directory), so one file is fetched once, and a new edition is a new object. The file lands in
-//! Bronze as received, under its own source (`datagokr__<dataset_slug>`), keyed by its bytes (root
-//! ADR-0152, ADR-0604: `<dataset-slug>--sha256-<hex>.<ext>`; the portal's file id is the ledger
-//! row's provenance), so the same bytes filed again under a new id are one object. The Silver loads
-//! open it and check its rows. Nothing here reads the CSV.
+//! Bronze as received, under its own source (`datagokr__<dataset_slug>`), keyed by its bytes
+//! (`<dataset-slug>--sha256-<hex>.<ext>`; the portal's file id is the ledger row's provenance), so
+//! the same bytes filed again under a new id are one object. The Silver loads open it and check its
+//! rows. Nothing here reads the CSV.
 //!
 //! The three 표준데이터 (`format: standard_pages`) have no portal file id: their rows come through the
-//! dataset page's own keyless download (`standard_download`, root ADR-0453). A run asks the current
+//! dataset page's own keyless download (`standard_download`). A run asks the current
 //! table and its column list, then every page of one pass; the pass is a new edition only when its
 //! rows (their SHA-256, sorted) differ from the last pass landed, and it lands as every answer's raw
 //! line in one gzip JSON-lines object (the Onbid collector's Bronze shape). When the platform's
 //! service key is set, a landed pass is cross-checked against the `OpenAPI`'s total; that check is
 //! recorded in the manifest and never fails the file.
 //!
-//! A file that lists `past_editions` has its earlier editions walked too (root ADR-0604): the dataset
+//! A file that lists `past_editions` has its earlier editions walked too: the dataset
 //! page's 주기성 과거 데이터 list (`past_editions.path`, asked with the current edition's keys) names
 //! each by its own `publicDataDetailPk`, and the same metadata ask with that key names its file. A run
 //! lands at most `max_per_run` of the editions not yet asked, oldest registered first, and records each
@@ -132,7 +132,7 @@ pub(crate) struct OpenapiFile {
     pub(crate) path: String,
 }
 
-/// The dataset page's list of a file's earlier editions (root ADR-0604).
+/// The dataset page's list of a file's earlier editions.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct PastEditionList {
     pub(crate) path: String,
@@ -161,7 +161,7 @@ pub(crate) struct ContractFile {
     pub(crate) openapi: Option<OpenapiFile>,
     /// A file too large for the contract-wide timeout states its own.
     pub(crate) request_timeout_seconds: Option<u64>,
-    /// Its earlier editions are walked too (root ADR-0604).
+    /// Its earlier editions are walked too.
     pub(crate) past_editions: Option<PastEditionsFile>,
 }
 
@@ -255,7 +255,7 @@ pub(crate) fn provider_file_id(file: &ContractFile, announced: &Announced) -> St
 }
 
 /// What a portal file arrived as: a zip opens with its magic, and anything else is read as the CSV
-/// (an earlier edition may differ from the current one, root ADR-0604).
+/// (an earlier edition may differ from the current one).
 fn arrived(file: &ContractFile, bytes: &[u8]) -> FileFormat {
     match file.format {
         FileFormat::StandardPages => FileFormat::StandardPages,
@@ -306,7 +306,7 @@ fn last_accepted(state_dir: &Path, file: &ContractFile) -> anyhow::Result<Option
     Ok(value["attach_file_id"].as_str().map(str::to_owned))
 }
 
-/// The portal's and the `OpenAPI`'s adaptive rates for one run (root ADR-0629): no fixed spacing.
+/// The portal's and the `OpenAPI`'s adaptive rates for one run: no fixed spacing.
 pub(crate) struct Rates {
     pub(crate) portal: ProviderRate,
     pub(crate) openapi: ProviderRate,
@@ -580,7 +580,7 @@ pub(crate) async fn fetch_standard(
 
 /// The `OpenAPI` cross-check of a landed pass of `rows` rows: one row asked, and whether the total
 /// the gateway reports is the pass's. Never an error: no key, or a key the gateway refuses, is
-/// recorded as such (root ADR-0453).
+/// recorded as such.
 pub(crate) async fn openapi_check(
     contract: &SourceContract,
     file: &ContractFile,
@@ -685,7 +685,7 @@ const FILE_POLICY: outbound_http_infrastructure::ResiliencePolicy =
 /// Downloads the file a metadata answer named. One attempt is the request, its status and its whole
 /// body (`execute_paced` at the portal's adaptive rate, policy `DATA_GO_KR_FILE`): a body the portal
 /// cuts mid-transfer, a 5xx or a 429 is asked again after a backoff (a 429, 503, 504, timeout or cut
-/// connection also slows the portal down, root ADR-0629); any other status is not. 2026-11-26 13:07Z one cut body
+/// connection also slows the portal down); any other status is not. 2026-11-26 13:07Z one cut body
 /// of the pension workplace's sixteenth earlier edition failed the whole run.
 async fn download(
     contract: &SourceContract,
@@ -914,8 +914,8 @@ pub(crate) async fn fetch_past(
     Ok((announced, Some(bytes)))
 }
 
-/// Plans one file's Bronze object. The key names the dataset and the bytes (root ADR-0152:
-/// `<dataset>--sha256-<hex>.<ext>`), not the portal's file id, so a file the portal files again under
+/// Plans one file's Bronze object. The key names the dataset and the bytes
+/// (`<dataset>--sha256-<hex>.<ext>`), not the portal's file id, so a file the portal files again under
 /// a new id is the same object; the id stays in the ledger row (`provider_file_id`) as provenance.
 pub(crate) fn plan(
     file: &ContractFile,
@@ -1198,7 +1198,7 @@ async fn collect_one(
 }
 
 /// Lands the earlier editions of a file not yet asked, at most `max_per_run`, oldest first; each
-/// one asked is recorded as it goes, so a run that stops keeps what it asked (root ADR-0604). An
+/// one asked is recorded as it goes, so a run that stops keeps what it asked. An
 /// edition that fails (after its download's own retries) is not recorded and does not stop the
 /// editions after it: the run ends failed and names how many, and the next run asks only those again.
 #[allow(clippy::too_many_arguments)] // `collect_one`'s six, plus the cap and the manifest it adds to
@@ -1287,8 +1287,8 @@ fn past_failure(file: &ContractFile, edition: &PastEdition, error: &anyhow::Erro
     format!("{}: {error:#}", edition.detail_pk)
 }
 
-/// The objects of one `standard_pages` pass, written through the one Bronze line writer (root
-/// ADR-0616 §3-1) under the file's content-qualified key: the same rows again are the same object.
+/// The objects of one `standard_pages` pass, written through the one Bronze line writer under the
+/// file's content-qualified key: the same rows again are the same object.
 pub(crate) fn pass_objects<'a, Uow, Storage>(
     contract: &SourceContract,
     file: &'a ContractFile,

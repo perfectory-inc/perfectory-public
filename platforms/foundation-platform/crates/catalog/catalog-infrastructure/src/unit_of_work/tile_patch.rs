@@ -1,4 +1,4 @@
-//! Root ADR-0650: a patched tile unit's patch publications are append-only Catalog facts.
+//! A patched tile unit's patch publications are append-only Catalog facts.
 //!
 //! The runtime manifest selects one per base release the way it selects the release. The lakehouse
 //! patch publisher records one and selects it here; the manifest read derives the client's tile URL
@@ -219,7 +219,7 @@ pub async fn publish_tile_patch(
             .fetch_one(&mut *tx)
             .await
             .map_err(map_runtime_manifest_gate_error)?;
-    // The same public event every promotion writes (root ADR-0254), so the edge's copy follows.
+    // The same public event every promotion writes, so the edge's copy follows.
     let manifest = load_vector_tile_runtime_manifest_by_id(
         &mut tx,
         VectorTileRuntimeManifestId::new(manifest_id),

@@ -1,4 +1,4 @@
-//! The compare appends what `silver_release_compare.compared_changes` appended (root ADR-0599 §3).
+//! The compare appends what `silver_release_compare.compared_changes` appended.
 //! Reserved 99999 codes and 2099 dates only.
 
 use anyhow::Context as _;
@@ -280,7 +280,7 @@ fn gzip(lines: &[String], path: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Root ADR-0599 §1–§2: the handoffs become one typed local copy, and the copy is checked before
+/// The handoffs become one typed local copy, and the copy is checked before
 /// any row of it can be committed.
 #[test]
 fn a_release_is_copied_from_its_handoffs_and_checked_before_it_is_compared() -> anyhow::Result<()> {

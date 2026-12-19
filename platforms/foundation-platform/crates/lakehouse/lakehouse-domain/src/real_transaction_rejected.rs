@@ -1,4 +1,4 @@
-//! The lines a 실거래가 export carried that the Silver load did not load (root ADR-0364): a dead
+//! The lines a 실거래가 export carried that the Silver load did not load: a dead
 //! letter per line, referencing its Bronze object and line, so one bad provider row never stops a
 //! lane and none is lost without a trace. An RTMS API object's line is a deal, numbered by its place
 //! in the object (pages in their order); line 0 is the object refused or quarantined whole.

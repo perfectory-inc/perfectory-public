@@ -1,4 +1,4 @@
-//! The build of one 시도, one 시군구 at a time (root ADR-0615 §7): the memory chunk of every Gold
+//! The build of one 시도, one 시군구 at a time: the memory chunk of every Gold
 //! versions lane, here once.
 //!
 //! The driver loads a 시도's tables; [`build_in_parts`] shows the stage's build one part of them at
@@ -67,8 +67,8 @@ pub(crate) fn build_by_prefix(
         published_at_utc,
         digits,
     )?;
-    // The resolver gives each built row its place's unit once the stage built them (root ADR-0646
-    // §6.3, PR 6): no stage sets it.
+    // The resolver gives each built row its place's unit once the stage built them (PR 6): no
+    // stage sets it.
     if stage.carries_place_id() {
         crate::place_id_join::fill_place_units(connection, PLACE_IDS)?;
     }

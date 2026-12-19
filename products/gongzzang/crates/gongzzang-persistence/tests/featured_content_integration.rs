@@ -129,7 +129,7 @@ async fn find_active_filters_by_time_window_and_feature_kind() {
     assert_eq!(results[0].target_id, "lst_active");
 }
 
-/// 루트 ADR-0226: 산업단지 대상은 lakehouse complex id(UUIDv5)만 — Catalog id(UUIDv7)는 거부.
+/// 산업단지 대상은 lakehouse complex id(UUIDv5)만 — Catalog id(UUIDv7)는 거부.
 #[tokio::test]
 async fn industrial_complex_target_accepts_only_lakehouse_complex_id() {
     let pool = setup_test_pool().await;

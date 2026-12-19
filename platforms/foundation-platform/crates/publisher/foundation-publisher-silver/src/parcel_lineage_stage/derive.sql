@@ -1,10 +1,10 @@
--- Parcel lineage for one pair of editions and one group of sido prefixes, rules v3 (root ADR-0645 §3 and
--- its 2026-12-09 addendum): a link comes from a method in force, official first, and only when each of
+-- Parcel lineage for one pair of editions and one group of sido prefixes, rules v3:
+-- a link comes from a method in force, official first, and only when each of
 -- its ends has no other counterpart.
 -- Inputs: before_raw(pnu), after_raw(pnu); pair_rows (`legal_dong_code_change_stage/pair_rows.sql`,
 -- run before this file, over code_changes(kind, old_code, new_code, level, effective_date, source));
 -- relation_lines(pnu, transfer_history_seq, relation_kind, related_pnu, parse_status, reason,
--- moved_at): the current lines of `silver.land_transfer_relation` (root ADR-0645 §2);
+-- moved_at): the current lines of `silver.land_transfer_relation`;
 -- number_changes(old_pnu, new_pnu, is_dong_level, reason_code, changed_on, quarantine_reason): the
 -- pinned VWorld 30527 records; link_methods(method, kind, ord): the methods in force, in the contract's
 -- order (`parcel-lineage.contract.json`; a method not in it makes no link).
@@ -70,7 +70,7 @@ WHERE substr(b.pnu, 1, 10) NOT IN (SELECT substr(pnu, 1, 10) FROM after_pnus)
   AND substr(b.pnu, 1, 10) NOT IN (SELECT old_code FROM window_pairs)
   AND substr(b.pnu, 1, 10) NOT IN (SELECT old_code FROM dong_split);
 
--- Root ADR-0145 §2 (2026-12-08 addendum): the provider kept a code's lots under the old number after
+-- The provider kept a code's lots under the old number after
 -- the official parcel history renumbered it, before the window. Its one official pair carries them.
 CREATE OR REPLACE TEMP TABLE late_pairs AS
 SELECT old_code, any_value(new_code) AS new_code, any_value(source) AS how, any_value(method) AS method,
@@ -93,7 +93,7 @@ SELECT old_code, new_code, how, method, kind, effective_date FROM late_pairs;
 CREATE OR REPLACE TEMP TABLE dong_reverse AS
 SELECT new_code, max(old_code) AS old_code, arg_max(kind, old_code) AS kind FROM dong_pairs GROUP BY new_code;
 
--- Root ADR-0645 §4(e): the lingering codes no pair carries. Their lots stay unlinked; the run names
+-- The lingering codes no pair carries. Their lots stay unlinked; the run names
 -- the codes and counts the lots.
 CREATE OR REPLACE TEMP TABLE dong_unpaired AS
 SELECT code FROM dong_lingering WHERE code NOT IN (SELECT old_code FROM late_pairs);

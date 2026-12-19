@@ -7,7 +7,7 @@
       "id": "parcel_registry",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "Register the served cadastral edition's regions in silver.parcel_registry (root ADR-0243), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-parcel-registry, B4 of the Basin move, root ADR-0635 addendum): the regions the registry holds nothing for, smallest first, one region at a time, and then the readiness candidate's regions over silver.parcel_lineage (root ADR-0490 §4a). Its place ids are the place-id versions lane's (gold_place_id_versions_build); the host's cycle and its Spark place-id release are gone (W136, host retirement B2).",
+      "description": "Register the served cadastral edition's regions in silver.parcel_registry, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-parcel-registry, B4 of the Basin move): the regions the registry holds nothing for, smallest first, one region at a time, and then the readiness candidate's regions over silver.parcel_lineage. Its place ids are the place-id versions lane's (gold_place_id_versions_build); the host's cycle and its Spark place-id release are gone (W136, host retirement B2).",
       "pipeline_graph_edges": [
         "silver-parcel-boundary-to-silver-parcel-registry",
         "silver-parcel-lineage-to-silver-parcel-registry",
@@ -16,7 +16,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       }
     }
   ],
@@ -25,7 +25,7 @@
       "id": "silver-parcel-registry",
       "type": "silver_table",
       "title": "필지 ID 원장",
-      "description": "필지마다 바뀌지 않는 parcel_id 가 언제부터 언제까지 어떤 PNU 였는지를 쌓는다. 합병·분할은 새 ID, 번호만 바뀌면 같은 ID(루트 ADR-0113).",
+      "description": "필지마다 바뀌지 않는 parcel_id 가 언제부터 언제까지 어떤 PNU 였는지를 쌓는다. 합병·분할은 새 ID, 번호만 바뀌면 같은 ID.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -61,7 +61,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
       ],
-      "description": "판에서 사라진 필지가 판 날짜 이후의 토지·임야대장에 없으면 공식 종료(retired), 있으면 missing 이다. 그 날짜의 대장이 들어오기 전 전진은 기다린다(루트 ADR-0113 2026-12-09 덧붙임)."
+      "description": "판에서 사라진 필지가 판 날짜 이후의 토지·임야대장에 없으면 공식 종료(retired), 있으면 missing 이다. 그 날짜의 대장이 들어오기 전 전진은 기다린다."
     },
     {
       "from": "silver-parcel-lineage-run",
@@ -71,7 +71,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
       ],
-      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임)."
+      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage)."
     },
     {
       "from": "silver-parcel-registry",

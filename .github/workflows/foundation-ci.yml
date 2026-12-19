@@ -8,7 +8,7 @@ on:
   # leave its required check pending forever when GitHub skips the workflow.
   pull_request:
     branches: [main]
-  # A pull request verifies only the crates it reaches (root ADR-0269); every night
+  # A pull request verifies only the crates it reaches; every night
   # main verifies every crate.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
   # minute the nine workflows asked for 48 runners at once, and on 2026-11-18 their jobs waited
@@ -45,7 +45,7 @@ env:
   CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
 
 jobs:
-  # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json). An untouched
+  # Whether this workflow's area changed (tools/ci/change-scope.json). An untouched
   # area skips every job below and the run succeeds.
   scope:
     name: Change scope
@@ -60,10 +60,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # Root ADR-0124, 2026-12-10 addendum: a declared table's change the Lakekeeper reconciler cannot make in the apply
+      # A declared table's change the Lakekeeper reconciler cannot make in the apply
       # (#2204 stopped every apply on 2026-12-10) fails here, in every run, not at the deploy.
       - name: Judge the declared tables' changes against what the reconciler makes
         working-directory: .
@@ -78,7 +78,7 @@ jobs:
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow foundation-ci.yml
-      # Root ADR-0324: a job with no work never takes a runner. Every job waited 20-250 s for one
+      # A job with no work never takes a runner. Every job waited 20-250 s for one
       # (#907), and the jobs that only found they had nothing to do were a third of the queue.
       # The selectors' own tests run here, where the selection is made.
       - name: Select the jobs that have work
@@ -115,15 +115,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # Root ADR-0476: the production-shape gates judge against production's published shape, not
+      # The production-shape gates judge against production's published shape, not
       # a committed copy; the ledger bucket's public read domain needs no secret.
       - name: Fetch production's published table shapes
         shell: bash
@@ -151,10 +151,10 @@ jobs:
           # them) and a key is never overwritten, so this cache starts under a new name.
           shared-key: rust-quality-dependencies
           save: main
-      # sccache shares the compiler cache on R2 (root ADR-0294). Its own step after rust-setup and the
+      # sccache shares the compiler cache on R2. Its own step after rust-setup and the
       # rust-cache key read, so rust-setup stays a non-fetcher and sccache's env does not change the
       # cache key. Only jobs that run this step reach the pinned downloader; this job restores the
-      # pinned cache above, without which the fetcher refuses to download (root ADR-0197).
+      # pinned cache above, without which the fetcher refuses to download.
       - name: Set up sccache
         working-directory: ${{ github.workspace }}
         shell: bash
@@ -162,24 +162,24 @@ jobs:
       # Workspace crates keep file:line backtraces but not full debug info: a cold build of the
       # workspace measured 4m10s -> 3m04s. Dependencies keep their `debug = 1` override, and this
       # is set after rust-cache read its key, so that key and its contents do not change. The
-      # stash of main's workspace crates that stood here (ADR-0201) is retired: measured
+      # stash of main's workspace crates that stood here is retired: measured
       # 2026-10-18, restoring it cost about what it saved, and its 3-5 GB pushed the dependency
-      # cache pull requests and worker branches read out of the 10 GB limit (root ADR-0269).
+      # cache pull requests and worker branches read out of the 10 GB limit.
       - name: Workspace crates keep line tables only
         run: echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >>"$GITHUB_ENV"
 
       # Node only for the repository guard's `node` checks. The pnpm suites run in
-      # `suites` (root ADR-0199), so this job creates no pnpm store: a pnpm cache
+      # `suites`, so this job creates no pnpm store: a pnpm cache
       # here failed main's post step ("Path(s) ... do(es) not exist") whenever a
       # gateway lockfile changed and the cache key was new.
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin, ADR 0028)
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
         with:
           node-version: "24.20.0"
 
       # Foundation-specific: the committed Catalog OpenAPI artifact must match a
       # fresh export (this builds+runs export-catalog-openapi, which compiles what
       # it needs — the standalone build step is redundant with xtask clippy below).
-      # Only when foundation-api is among the crates verified (root ADR-0313): the export compiles it,
+      # Only when foundation-api is among the crates verified: the export compiles it,
       # and a pull request that reaches no crate compiled it anyway.
       - name: Verify generated Catalog OpenAPI artifact
         shell: bash
@@ -199,10 +199,10 @@ jobs:
           cargo run --locked --quiet -p foundation-api --bin export-catalog-openapi -- /tmp/catalog.v1.json
           cmp docs/openapi/catalog.v1.json /tmp/catalog.v1.json
 
-      # Single verification SSOT (ADR-0004): xtask owns fmt+clippy+test with the
+      # Single verification SSOT: xtask owns fmt+clippy+test with the
       # one flag policy. Runs from the repo root (this job defaults to the area).
       # The cargo half; the Python and Node half runs on its own runner in `suites`
-      # below (root ADR-0199). xtask's tests refuse a workflow that runs one half
+      # below. xtask's tests refuse a workflow that runs one half
       # of an area without the other.
       - name: Verify (fmt, clippy, test)
         working-directory: ${{ github.workspace }}
@@ -216,16 +216,16 @@ jobs:
         run: |
           trap 'if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --show-stats; fi' EXIT
           cargo xtask verify foundation --part cargo --affected
-      # Cargo's own per-crate build report (`--timings`, root ADR-0269): which crates this run spent the longest on.
+      # Cargo's own per-crate build report (`--timings`): which crates this run spent the longest on.
       - name: Upload cargo build timings
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin, ADR 0028)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
         with:
           name: cargo-timings
           # path: is relative to $GITHUB_WORKSPACE — defaults.run.working-directory does NOT apply to uses: steps
           path: platforms/foundation-platform/target/cargo-timings/
           if-no-files-found: ignore
           retention-days: 7
-      # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
+      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache
         if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
@@ -271,20 +271,20 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # Root ADR-0476: the production-shape gates judge against production's published shape, not
+      # The production-shape gates judge against production's published shape, not
       # a committed copy; the ledger bucket's public read domain needs no secret.
       - name: Fetch production's published table shapes
         shell: bash
         run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
-      # Root ADR-0490 §5: the host lays its promotions ledger over the parcel source contract, and a
+      # The host lays its promotions ledger over the parcel source contract, and a
       # contract it does not continue stops every reader on the first deploy; judged here first.
       - name: Judge the parcel source contract against production's promotions ledger
         shell: bash
@@ -309,7 +309,7 @@ jobs:
             tools/xtask
           save: main
 
-      # Root ADR-0269: a pull request that reaches no suite skips them, and then nothing creates a
+      # A pull request that reaches no suite skips them, and then nothing creates a
       # pnpm store, so setup-node's post step would fail to save one ("Path Validation Error", #683).
       # pnpm and Node with their cache are set up only when the suites run; an empty store is never
       # saved under the lockfile's key. The verify step below asks the same selector and says why.
@@ -340,17 +340,17 @@ jobs:
 
       - name: Set up pnpm
         if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093  # v6.0.8 (SHA pin, ADR 0028)
+        uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093  # v6.0.8 (SHA pin)
         with:
           version: 12.21.0
 
       - name: Set up Node
         if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin, ADR 0028)
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
         with:
           node-version: "24.20.0"
       # setup-node's own pnpm cache saves on every ref, so each merge-queue branch kept a copy
-      # no later run can read (root ADR-0269). The store is restored everywhere and saved from
+      # no later run can read. The store is restored everywhere and saved from
       # main only, under the same node-cache- key.
       - name: Locate pnpm store
         if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
@@ -359,13 +359,13 @@ jobs:
         run: echo "dir=$(pnpm store path --silent)" >>"$GITHUB_OUTPUT"
       - name: Restore pnpm store
         if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin, ADR 0028)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/*-gateway/pnpm-lock.yaml') }}
           restore-keys: node-cache-foundation-${{ runner.os }}-pnpm-
 
-      # The Python and Node half of `verify foundation` (root ADR-0199): the same suites,
+      # The Python and Node half of `verify foundation`: the same suites,
       # declared in xtask, on a runner that does not share its CPU with cargo.
       - name: Verify (Python and Node suites)
         working-directory: ${{ github.workspace }}
@@ -374,7 +374,7 @@ jobs:
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
         run: cargo xtask verify foundation --part suites --affected
-      # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
+      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache
         if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
@@ -384,7 +384,7 @@ jobs:
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
       - name: Save pnpm store
         if: ${{ github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin, ADR 0028)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/*-gateway/pnpm-lock.yaml') }}
@@ -394,19 +394,19 @@ jobs:
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'static-release-toolchain-windows') }}
     name: Static-release executable toolchain (Windows)
     runs-on: windows-2022
-    # This gate builds the publisher with no saved cache (root ADR-0269), so its limit follows the
+    # This gate builds the publisher with no saved cache, so its limit follows the
     # cold build: 12m21s with bundled DuckDB 2.0.0 (#1363), and past the old 20 minutes once the
-    # publisher's Iceberg commit (iceberg-rust with its own arrow/parquet, root ADR-0560) and
+    # publisher's Iceberg commit (iceberg-rust with its own arrow/parquet) and
     # DuckDB's Parquet writer joined it (cancelled at 20m06s; then 14m22s on #1366, 20m48s on #1367).
     timeout-minutes: 40
 
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
@@ -414,7 +414,7 @@ jobs:
         with:
           mode: restore
       # main fills and saves the Windows cache of pinned release binaries this job restores
-      # (root ADR-0197; the Linux cache is filled by the repository guard). A key that already
+      # (the Linux cache is filled by the repository guard). A key that already
       # exists is left alone (the save warns and succeeds), so this writes once per pin set.
       - name: Fill pinned release binaries
         if: github.ref == 'refs/heads/main'
@@ -450,7 +450,7 @@ jobs:
           workspaces: |
             platforms/foundation-platform
             tools/xtask
-          # Saves nothing (root ADR-0269): this gate runs only when its toolchain inputs change, and
+          # Saves nothing: this gate runs only when its toolchain inputs change, and
           # its 1.5 GB Windows entry, refreshed by every main build that selected it, pushed the
           # Linux dependency caches pull requests and worker branches read out of the 10 GB limit.
           save: never
@@ -468,7 +468,7 @@ jobs:
             --destination $toolDirectory --platform windows-x86_64 --timeout-seconds 30
           $env:PATH = "$toolDirectory$([IO.Path]::PathSeparator)$env:PATH"
           Set-Location platforms/foundation-platform
-          # Root ADR-0581: the verifier's own crate, not the whole publisher. Building the publisher
+          # The verifier's own crate, not the whole publisher. Building the publisher
           # cold on Windows (DuckDB and rdkafka included) was 783-840 s of this job's 823-898 s.
           cargo run --locked -p foundation-publisher-tiles --bin verify-static-release-toolchain
 
@@ -483,10 +483,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
@@ -497,7 +497,7 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:
-          # Reads the dependency cache rust-quality saves (root ADR-0269).
+          # Reads the dependency cache rust-quality saves.
           workspaces: |
             platforms/foundation-platform
             tools/xtask
@@ -511,7 +511,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # aqua.yaml pins syft; aqua downloads, verifies and caches it (root ADR-0197, its aqua addendum).
+          # aqua.yaml pins syft; aqua downloads, verifies and caches it (its aqua addendum).
           python3 "$GITHUB_WORKSPACE/scripts/ci/aqua.py" install syft
           syft="$(python3 "$GITHUB_WORKSPACE/scripts/ci/aqua.py" which syft)"
           dirname "$syft" >> "$GITHUB_PATH"
@@ -521,7 +521,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/supply-chain-tools
-          # Root ADR-0628: bans, licenses and sources in every event, never advisories: what a change brings
+          # Bans, licenses and sources in every event, never advisories: what a change brings
           # is the repository OSV gate's, what main has is the daily check's (dependency-advisories.yml).
           (cd "$GITHUB_WORKSPACE" && cargo xtask ci cargo-deny platforms/foundation-platform --locked --hide-inclusion-graph)
           source_version="${GITHUB_SHA:-$(git rev-parse --verify HEAD)}"
@@ -529,7 +529,7 @@ jobs:
 
       - name: Upload supply-chain artifacts
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin, ADR 0028)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
         with:
           name: supply-chain-reports
           # path: is relative to $GITHUB_WORKSPACE — defaults.run.working-directory does NOT apply to uses: steps
@@ -564,15 +564,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # Root ADR-0476: the production-shape gates judge against production's published shape, not
+      # The production-shape gates judge against production's published shape, not
       # a committed copy; the ledger bucket's public read domain needs no secret.
       - name: Fetch production's published table shapes
         shell: bash
@@ -583,7 +583,7 @@ jobs:
           POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: echo "DATABASE_URL=postgres://foundation_platform:foundation_platform_dev_2026@localhost:${POSTGRES_PORT}/foundation_platform" >> "$GITHUB_ENV"
 
-      # Root ADR-0313: a change that reaches no crate needs no database, no apt and no compile. On
+      # A change that reaches no crate needs no database, no apt and no compile. On
       # #870 (one ADR) this job spent 4m07s on apt-get and 18 s on a migration build for 0 tests.
       - name: Select crates
         working-directory: ${{ github.workspace }}
@@ -607,12 +607,12 @@ jobs:
           workspaces: |
             platforms/foundation-platform
             tools/xtask
-          # Reads the Rust job's dependency cache and saves none of its own (root ADR-0269): with
+          # Reads the Rust job's dependency cache and saves none of its own: with
           # the workspace-hack both jobs build the same dependency features, and a second 2–3.4 GB
           # entry pushed that cache out of the 10 GB limit, so merge-queue runs rebuilt every crate.
           shared-key: rust-quality-dependencies
           save: never
-          # Root ADR-0313: a change that reaches no crate restores no dependency cache.
+          # A change that reaches no crate restores no dependency cache.
           cache: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
 
       # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
@@ -636,7 +636,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" postgresql-client
           psql --version
 
-      # Root ADR-0259 §8: a change's new migrations run onto main's schema holding a synthetic row
+      # A change's new migrations run onto main's schema holding a synthetic row
       # in every table production holds rows in, not only onto the empty database below.
       - name: Apply new migrations onto production-shaped rows
         working-directory: ${{ github.workspace }}
@@ -658,7 +658,7 @@ jobs:
           fi
           FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
 
-      # The integration test COMMAND is the single SSOT in xtask (ADR-0004).
+      # The integration test COMMAND is the single SSOT in xtask.
       # DATABASE_URL (set above) is the already-provisioned database.
       - name: Run ignored integration tests (xtask SSOT)
         working-directory: ${{ github.workspace }}
@@ -674,7 +674,7 @@ jobs:
             exit 0
           fi
           cargo xtask integration foundation --affected
-      # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
+      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache
         if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
@@ -705,11 +705,11 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
 
@@ -800,14 +800,14 @@ jobs:
           fi
           timeout --foreground 120s docker compose down -v --remove-orphans
 
-  # Root ADR-0345: the release build's x86 image (.github/workflows/foundation-release-build.yml aws-raon), built
+  # The release build's x86 image (.github/workflows/foundation-release-build.yml aws-raon), built
   # here as a dry run: the amd64 publisher and the RAON task image on it from the same script, read from main's
   # build cache, and nothing attested, pushed or uploaded (this job holds no write permission). The data host's
-  # release it also built went with the host (root ADR-0659, 2026-12-17). It runs on a
+  # release it also built went with the host. It runs on a
   # run started by hand when merging would give main a release build (foundation_ci_scope.py
   # RELEASE_JOB). 2026-10-29: #939 compiled in a file the publisher image did not copy; every pull
   # request passed, every release build on main failed, and the host deployed nothing for 11 hours.
-  # Root ADR-0580 revision 2026-11-25: the merge queue no longer runs it (up to 49 minutes of a
+  # The merge queue no longer runs it (up to 49 minutes of a
   # 50-minute queue run); main's release build is the check.
   release-image:
     needs: [scope]
@@ -819,22 +819,22 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Room for the build
         working-directory: ${{ github.workspace }}
         run: bash scripts/ci/release-build-runner-room.sh
       # The pinned sccache the build hands into BuildKit (the release build's sccache_context) is a
-      # pinned download (root ADR-0197): taken from the cache main filled, not from the network.
+      # pinned download: taken from the cache main filled, not from the network.
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
           mode: restore
-      # The RAON archives' task image (linux/amd64, root ADR-0170 2026-12-03 W123h note) on an amd64 publisher it builds,
+      # The RAON archives' task image (linux/amd64) on an amd64 publisher it builds,
       # as the release workflow's aws-raon job builds them: from main's build cache, read-only, checked with no network.
       - name: Build and check the RAON task image, push nothing
         working-directory: ${{ github.workspace }}
@@ -856,12 +856,12 @@ jobs:
     steps:
       # The history, so the change is compared with its base and main's newest release is found on the base's line.
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Room for the build
@@ -895,11 +895,11 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin, ADR 0028)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Generate the declared artifacts (root ADR-0418)
+      - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
 

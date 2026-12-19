@@ -3,7 +3,7 @@
 # `scripts/verify/cargo-verify.sh` and the release build (compose.verify-image.yml) build the
 # verification image from here because
 # `scripts/guard/check-container-runtime-policy.sh` requires a literal repository-relative context,
-# and the image has to copy `rust-toolchain.toml` — the single toolchain pin (ADR-0001 §3), which
+# and the image has to copy `rust-toolchain.toml` — the single toolchain pin, which
 # lives at the root and must not be duplicated into a build directory.
 #
 # Everything is excluded and the two files that image needs are added back, so the daemon receives a
@@ -25,11 +25,11 @@
 !tools/aqua.env
 !tools/pinned-artifacts.json
 !scripts/ci/fetch_pinned.py
-# sccache's version and SHA-256, the pin CI's scripts/ci/sccache-setup.sh fetches (root ADR-0601).
+# sccache's version and SHA-256, the pin CI's scripts/ci/sccache-setup.sh fetches.
 !tools/sccache.env
 # Foundation's Node suite is fetched into the offline verification image from its lockfile. No
 # source enters the image; the current source is still supplied by the audited /work bind at run time.
 !platforms/foundation-platform/services/foundation-profile-gateway/package.json
 !platforms/foundation-platform/services/foundation-profile-gateway/pnpm-lock.yaml
-# pnpm 11 and later read the overrides and allowBuilds the install needs only from here (root ADR-0572).
+# pnpm 11 and later read the overrides and allowBuilds the install needs only from here.
 !platforms/foundation-platform/services/foundation-profile-gateway/pnpm-workspace.yaml

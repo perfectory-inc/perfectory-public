@@ -501,7 +501,7 @@ describe("parcel panel sections", () => {
     try {
       renderPanel(parcel());
       expect(await screen.findByText("가설건축물 2건")).toBeTruthy();
-      // Root ADR-0511: the 주택인허가 기본개요 is one more list of the same section, in the provider's words.
+      // The 주택인허가 기본개요 is one more list of the same section, in the provider's words.
       expect(screen.getByText("주택인허가 1건")).toBeTruthy();
       expect(
         screen.getByText(
@@ -670,7 +670,7 @@ describe("parcel panel categories", () => {
     }
   });
 
-  it("counts a parcel's 매각결과 in 경매 and lists them with their 매각가 (root ADR-0454)", async () => {
+  it("counts a parcel's 매각결과 in 경매 and lists them with their 매각가", async () => {
     // Synthetic only (public-repo fixture-safety): a made-up result, no real court data or place names.
     reads.courtAuction = {
       rounds: [],
@@ -746,7 +746,7 @@ describe("parcel panel categories", () => {
       expect(anchors()).toEqual(["이 필지의 실거래", "같은 동 참고 거래"]);
       expect(screen.getByText("지번 4**")).toBeTruthy();
       expect(screen.getByText("추정")).toBeTruthy();
-      // Root ADR-0479: a category not held whole says from when, in its own words; no source line.
+      // A category not held whole says from when, in its own words; no source line.
       expect(screen.getByText("상업/업무용 매매 2095-05 이후")).toBeTruthy();
       expect(screen.getByText("아파트 전월세 아직 없음")).toBeTruthy();
       expect(screen.queryByText(/실거래가 공개시스템/)).toBeNull();

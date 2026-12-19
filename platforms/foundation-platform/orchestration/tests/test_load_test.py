@@ -1,4 +1,4 @@
-"""The load tests' declaration (root ADR-0649; config/load-test.contract.json, orchestration/load/read-paths.js): the
+"""The load tests' declaration (config/load-test.contract.json, orchestration/load/read-paths.js): the
 scenarios, the SLOs and the budget are declared once, and the plan fits the owner's cap.
 
 - every scenario's planned requests (its journeys times its flow's bound, plus each instance's setup) fit its
@@ -104,7 +104,7 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
                                cold["mean_requests_per_iteration"], delta=0.1)
 
     def test_the_spread_flow_s_bound_is_its_own_count_and_its_lanes_are_the_parcel_gateway_s(self):
-        # Root ADR-0651: a look is one tile and, for each PNU, the panel path and every lane read once.
+        # A look is one tile and, for each PNU, the panel path and every lane read once.
         spread = LOAD["flows"]["spread"]
         self.assertEqual(1 + spread["pnus_per_tile"] * (1 + len(spread["spread_lanes"])), spread["max_requests_per_iteration"])
         self.assertEqual(spread["max_requests_per_iteration"], spread["mean_requests_per_iteration"])

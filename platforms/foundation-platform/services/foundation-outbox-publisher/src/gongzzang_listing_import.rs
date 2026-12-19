@@ -1,4 +1,4 @@
-//! One-off (root ADR-0658 §9; one-off: 옛 공짱 매물 이전 완료): the old Gongzzang's published listings into
+//! One-off (one-off: 옛 공짱 매물 이전 완료): the old Gongzzang's published listings into
 //! the listing store, and each read back through the listing API's own read and compared.
 //!
 //! It reads the old public API and nothing else (owner 2026-12-17: read-only, the old account's settings and
@@ -12,7 +12,7 @@
 //! counts as its summary; a listing the store serves otherwise than it was written fails the run.
 //!
 //! Its photos are the old site's public files (the declaration's `photos`): each is fetched and stored once in the
-//! shared content-addressed media store (root ADR-0634, `media_store::store_bytes`), and the listing names the stored
+//! shared content-addressed media store (`media_store::store_bytes`), and the listing names the stored
 //! key in its place. A photo the old site no longer serves, or that is no image, is left out and counted.
 
 use std::collections::{BTreeMap, BTreeSet};

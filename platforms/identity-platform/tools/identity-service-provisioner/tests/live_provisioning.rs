@@ -142,8 +142,8 @@ async fn grant_state(
     .await
 }
 
-/// A rebinding and a rename overwrite the principal row; the values it held stay recorded
-/// (root ADR-0264).
+/// A rebinding and a rename overwrite the principal row; the values it held stay
+/// recorded.
 async fn assert_rebinding_is_recorded(
     pool: &sqlx::PgPool,
     principal_id: Uuid,

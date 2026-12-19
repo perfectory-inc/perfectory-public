@@ -1,4 +1,4 @@
-# The AI node (ai-server) as a Systems Manager hybrid node (root ADR-0643, contract ci.ai_node): its service role and
+# The AI node (ai-server) as a Systems Manager hybrid node (contract ci.ai_node): its service role and
 # the one Command document that may run on it. Both are this fixed layer's, applied by SSO only, so a merged change
 # can neither widen what the node may do nor change what runs on it. The node's role takes no command or session and
 # reads no other document, whoever sends it (below), so the one thing that runs on the node is an association of that
@@ -36,7 +36,7 @@ data "aws_iam_policy_document" "ai_node_trust" {
 }
 
 # What the node may do: the SSM agent's association path, its command channel and heartbeat, then the CloudWatch
-# agent's metrics and logs and the node's own parameters (root ADR-0643, 2026-12-09 addendum, corrected 2026-12-19):
+# agent's metrics and logs and the node's own parameters (2026-12-09 addendum, corrected 2026-12-19):
 # - An association's run comes to the agent as a Run Command invocation over a message channel: Systems Manager's
 #   "Command documents" arrive over ssmmessages (Message Gateway Service) when it is allowed, else over ec2messages
 #   (Message Delivery Service) (docs systems-manager-setting-up-messageAPIs). With both refused, every run of the
@@ -138,7 +138,7 @@ data "aws_iam_policy_document" "ai_node" {
 resource "aws_iam_role" "ai_node" {
   name                 = local.ai_node.role
   path                 = local.ai_node.path
-  description          = "The AI node (ai-server) as a Systems Manager hybrid node: its agents' calls and its own parameters (root ADR-0643)."
+  description          = "The AI node (ai-server) as a Systems Manager hybrid node: its agents' calls and its own parameters."
   assume_role_policy   = data.aws_iam_policy_document.ai_node_trust.json
   permissions_boundary = aws_iam_policy.workload_boundary.arn
 }
@@ -146,7 +146,7 @@ resource "aws_iam_role" "ai_node" {
 resource "aws_iam_policy" "ai_node" {
   name        = local.ai_node.role
   path        = local.ai_node.path
-  description = "What the AI node may do (root ADR-0643)."
+  description = "What the AI node may do."
   policy      = data.aws_iam_policy_document.ai_node.json
 }
 
@@ -162,7 +162,7 @@ resource "aws_ssm_document" "ai_node_converge" {
   document_format = "JSON"
   content = jsonencode({
     schemaVersion = "2.2"
-    description   = "Runs the AI node's playbook of one commit of main (root ADR-0643)."
+    description   = "Runs the AI node's playbook of one commit of main."
     parameters = {
       commit = {
         type           = "String"
@@ -188,7 +188,7 @@ resource "aws_ssm_document" "ai_node_converge" {
   })
 }
 
-# What no CI role may do to the AI node, held by this layer (root ADR-0643). Not in the ceiling: a boundary is one
+# What no CI role may do to the AI node, held by this layer. Not in the ceiling: a boundary is one
 # managed policy of at most 6,144 characters, and the ceiling was at 5,426 (2026-12-09). So this layer attaches it to
 # every CI role itself, and the IAM pipeline role, the one role that changes their attachments, may never detach a
 # policy of this layer (iam.tf NeverDetachTheFixedLayersPolicies); every other CI role touches no CI role
@@ -300,7 +300,7 @@ data "aws_iam_policy_document" "ai_node_guard" {
 resource "aws_iam_policy" "ai_node_guard" {
   name        = "${trim(local.ci.root.path, "/")}-ai-node-guard"
   path        = local.ci.root.path
-  description = "What no CI role may do to the AI node: no shell, no other document, its role to Systems Manager alone, never its gateway keys (root ADR-0643)."
+  description = "What no CI role may do to the AI node: no shell, no other document, its role to Systems Manager alone, never its gateway keys."
   policy      = data.aws_iam_policy_document.ai_node_guard.json
 }
 

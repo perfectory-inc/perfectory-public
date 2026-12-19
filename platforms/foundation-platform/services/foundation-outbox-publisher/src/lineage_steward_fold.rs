@@ -1,13 +1,13 @@
-//! Moves steward decisions from the database into the lakehouse (root ADR-0115 §9), the same
-//! round trip the map-edit fold makes (root ADR-0112 §7):
+//! Moves steward decisions from the database into the lakehouse, the same
+//! round trip the map-edit fold makes:
 //!
 //! 1. `export-lineage-steward-fold` writes the standing, unfolded decisions as lineage rows;
 //! 2. `append-lineage-steward-fold` checks the file, stages the rows with `DuckDB` and appends them
-//!    to `silver.parcel_lineage` once (root ADR-0560; it was the Spark job
+//!    to `silver.parcel_lineage` once (it was the Spark job
 //!    `lineage_steward_fold_to_silver.py`);
 //! 3. `record-lineage-steward-folds` reads that step's summary and records which decisions landed.
 //!
-//! 법정동 pairs make the same round trip with their own reader (root ADR-0263):
+//! 법정동 pairs make the same round trip with their own reader:
 //! `export-legal-dong-steward-decisions` writes the standing approvals, the pairing run
 //! (`legal_dong_code_change_pairs.py`) checks and appends them to `silver.legal_dong_code_change`,
 //! and `record-lineage-steward-folds` records the ones it appended.
@@ -102,7 +102,7 @@ pub(crate) async fn append() -> anyhow::Result<()> {
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
-    // The re-run guard, read the way every load reads it (root ADR-0069).
+    // The re-run guard, read the way every load reads it.
     let already_ingested = catalog
         .load_ingested_batch_objects(LINEAGE_TABLE)
         .await?

@@ -1,4 +1,4 @@
-//! The run-now route (root ADR-0282 2026-12-11 addendum): who may call it, and what each outcome
+//! The run-now route: who may call it, and what each outcome
 //! answers.
 
 use super::*;

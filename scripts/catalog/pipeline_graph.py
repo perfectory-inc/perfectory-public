@@ -17,31 +17,31 @@ ENDPOINTS = FOUNDATION / "docs/catalog/public-source-endpoint-catalog.v1.json"
 CONTRACTS = FOUNDATION / "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 SCHEMA_VERSION = 2
 DATA_RELATION = "feeds"
-# ADR-0288 §1: a parcel source (a silver table carrying `pnu`, fed from a source) reaches the current
-# pnu only through the one place-identity resolver, never by copying the source code. These are the
-# via step that counts as that resolver: the place-identity stage in DuckDB inside the publisher (root
-# ADR-0559, ADR-0646). Its Spark forms (place_identity_resolver.py, address_pnu.py) were deleted with the
-# host's Spark loads (host retirement B2, 2026-12-15).
+# A parcel source (a silver table carrying `pnu`, fed from a source) reaches the current pnu only
+# through the one place-identity resolver, never by copying the source code. These are the via step
+# that counts as that resolver: the place-identity stage in DuckDB inside the publisher. Its Spark
+# forms (place_identity_resolver.py, address_pnu.py) were deleted with the host's Spark loads (host
+# retirement B2, 2026-12-15).
 RESOLVER_VIA = {
     "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs",
 }
-# Root ADR-0646 §1.1: a parcel Silver the place-link engine places (it feeds gold.place_link through the
+# A parcel Silver the place-link engine places (it feeds gold.place_link through the
 # engine) reaches its place id by the bridge, as of its own date: its source edge needs no pnu_resolution,
 # and keeps none.
 PLACE_LINK_TABLE = "gold.place_link"
 PLACE_LINK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
 # A decision is named by its id: the root ADR-NNNN or a frozen area sequence (GZ-ADR-NNNN ...).
 DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
-# Root ADR-0564 §6-5: a lane's first AWS bake takes over the packs its replaced Gold served by reading that Gold once;
+# A lane's first AWS bake takes over the packs its replaced Gold served by reading that Gold once;
 # the one edge a replaced table keeps until then, and it leaves with the table.
 TAKEOVER_VIA = ("platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/"
                 "building_by_pnu_serving_export/section_packs/takeover.rs")
-# ADR-0483 (ADR-0288 §5): the stable place id is the join key of every parcel source. A PNU-keyed Gold
+# The stable place id is the join key of every parcel source. A PNU-keyed Gold
 # that a resolver-placed Silver feeds carries `place_id`, read from the place-id bridge by a feeds edge.
 # 2026-11-11 (read-only): no Gold carried one, so a join across a 법정동 code change fell back to the PNU.
 PLACE_ID_COLUMN = "place_id"
 PLACE_ID_BRIDGE = "gold.place_id_bridge"
-# Root ADR-0400: why an endpoint is not collected. A deliberate verdict is a decision not to collect;
+# Why an endpoint is not collected. A deliberate verdict is a decision not to collect;
 # a waiting verdict is a collection blocked on someone outside the pipeline (the owner's application).
 COLLECTION_VERDICTS = {
     "api_duplicate_of_bulk": "deliberate",
@@ -51,12 +51,12 @@ COLLECTION_VERDICTS = {
 }
 # Lanes whose endpoints exist only to be refused: each must name its verdict and decision.
 REFUSED_LANES = {"disabled_api_duplicate", "provider_inventory_missing"}
-# Lanes the daily source sweep collects whether or not a Silver lane reads them (ADR-0168, ADR-0359).
+# Lanes the daily source sweep collects whether or not a Silver lane reads them.
 SWEPT_LANES = {"bulk_file", "provider_dataset_file"}
 # The four classes of root ADR-0400, in the order the map shows them.
 COLLECTION_CLASSES = ("served", "collected", "not_collected", "deliberate")
-# intelligence_table: a table only the intelligence platform writes and foundation only reads (root ADR-0477 §1).
-# No reference_table: the namespace is the layer, and the code lists are Silver tables (root ADR-0626 §2-6, ADR-0635).
+# intelligence_table: a table only the intelligence platform writes and foundation only reads.
+# No reference_table: the namespace is the layer, and the code lists are Silver tables.
 NODE_TYPES = {"source_group", "silver_table", "gold_table", "intelligence_table", "serving_group", "serving_surface"}
 TABLE_TYPES = {"silver_table", "gold_table", "intelligence_table"}
 
@@ -70,7 +70,7 @@ def load(root: Path, path: Path) -> dict:
 
 
 def collection_classes(graph: dict, endpoints: list[dict]) -> dict[str, str]:
-    """Root ADR-0400: each endpoint's class by its bronze source slug, from the two SSOTs only.
+    """each endpoint's class by its bronze source slug, from the two SSOTs only.
 
     served: a live source edge selects it and a live data path from there reaches a serving surface.
     collected: a live source edge selects it, or the daily sweep collects its lane, but no surface.
@@ -117,7 +117,7 @@ def collection_classes(graph: dict, endpoints: list[dict]) -> dict[str, str]:
 
 
 def family_files(root: Path) -> list[Path]:
-    """The HUB family files (root ADR-0551): each entry is a lane whose export the publisher resolves."""
+    """The HUB family files: each entry is a lane whose export the publisher resolves."""
     return sorted((root / FOUNDATION / "infra/lakehouse/contracts").glob("hub-lane-family-*.v1.json"))
 
 
@@ -140,7 +140,7 @@ def migration_tables(root: Path) -> set[str]:
     # Ignore comments, strings and function bodies: dynamic SQL is not a table declaration.
     ignored = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|\$(\w*)\$.*?\$\1\$", re.S)
     ident = r'"?([a-z_][a-z_0-9]*)"?'
-    # `audit` holds the audit chain (root ADR-0569): its tables are datasets like the others.
+    # `audit` holds the audit chain: its tables are datasets like the others.
     qualified = rf'"?(catalog|serving_postgis|audit)"?\s*\.\s*{ident}'
     create = re.compile(rf"\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?{qualified}", re.I)
     rename = re.compile(rf"\bALTER\s+TABLE\s+{qualified}\s+RENAME\s+TO\s+{ident}\s*;", re.I)
@@ -153,7 +153,7 @@ def migration_tables(root: Path) -> set[str]:
         if lifecycle.search(drop.sub(" ", rename.sub(" ", sql))):
             raise ValueError(f"unsupported serving table lifecycle in {path.name}; update reconciliation")
         # Replay declarations in order: a preserved table can be renamed and its old name
-        # reused, and a superseded serving copy can be dropped (ADR-0108).
+        # reused, and a superseded serving copy can be dropped.
         events = sorted(
             [
                 *(("create", event) for event in create.finditer(sql)),
@@ -188,13 +188,13 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     expected_groups = {e["group"] for e in endpoints}
     expected_contracts = {c["table_name"] for c in contracts.values()}
     columns_by_table = {c["table_name"]: {col["name"] for col in c.get("columns", [])} for c in contracts.values()}
-    # ADR-0288 §1: EVERY silver table that carries a `pnu` is a parcel source and must reach the
+    # EVERY silver table that carries a `pnu` is a parcel source and must reach the
     # current pnu through a resolver, never by copying a provider code (the 공매 bypass). The earlier
     # "has a `pnu_basis`/`*_pnu_raw` column" test was an evadable heuristic — a verbatim copy with no
     # such column slipped through — so the invariant is now the `pnu` column itself. Its source→silver
     # feeds edge must either list a resolver in `via` (RESOLVER_VIA), or carry an explicit, non-empty
     # `pnu_resolution` on the edge: the reasoned exemption for a pnu composed by the Rust hub/VWorld
-    # export (standard_pnu_from_hub_register_codes, ADR-0145) or that is itself the canonical cadastral
+    # export (standard_pnu_from_hub_register_codes) or that is itself the canonical cadastral
     # PNU. Fail-closed: a new pnu-bearing source with neither is rejected, so a bypass cannot be silent.
     pnu_silver = {name for name, cols in columns_by_table.items() if "pnu" in cols and name.startswith("silver.")}
     expected_serving = migration_tables(root)
@@ -218,8 +218,8 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     by_id = {n["id"]: n for n in nodes}
     if any("silver" in e for e in endpoints):
         problems.append("endpoint silver duplicates the graph edges")
-    # Root ADR-0400. The map once said "승인 후 수집 가능" for 23 endpoints no collector read
-    # (ADR-0355 §6): a not-collected endpoint now names why, and a named reason must stay true.
+    # The map once said "승인 후 수집 가능" for 23 endpoints no collector read: a not-collected
+    # endpoint now names why, and a named reason must stay true.
     for endpoint in endpoints:
         slug = endpoint["bronze"]["source_slug"]
         decision = endpoint.get("collection_decision")
@@ -240,10 +240,10 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
                for e in graph["edges"]):
             problems.append(f"collected endpoint still says it is not collected: {slug}")
     main = (root / FOUNDATION / "services/foundation-outbox-publisher/src/main.rs").read_text(encoding="utf-8")
-    # The publisher's commands are named once, on its clap `Command` variants (root ADR-0410 R1).
+    # The publisher's commands are named once, on its clap `Command` variants.
     commands = set(re.findall(r'#\[command\(name = "([^"\n]+)"\)\]', main))
     # A HUB family lane's export is no literal there: the publisher's command line takes the names from
-    # the family file entries (root ADR-0551, command_line::HubFamilyExport).
+    # the family file entries (command_line::HubFamilyExport).
     for family in family_files(root):
         lanes = json.loads(family.read_text(encoding="utf-8"))["lanes"]
         commands |= {f"export-{lane}-silver-handoff" for lane in lanes}
@@ -320,7 +320,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     # Connectivity, after dbt_project_evaluator's Root Models / Unused Sources: a lakehouse
     # dataset must be produced and consumed, an active source must be consumed. contract_only
     # is one sanctioned island; its required description states why no lane exists. A table its
-    # lane's `_versions` table took over (a Gold that says `unscheduled: replaced`, root ADR-0564 §6-4) is the other:
+    # lane's `_versions` table took over (a Gold that says `unscheduled: replaced`) is the other:
     # its producer was deleted, nothing reads it but its lane's takeover (TAKEOVER_VIA), and it stays until the
     # runbook drops it.
     produced = {e["to"] for e in edges}
@@ -343,7 +343,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
 
 
 def place_id_problems(nodes: list[dict], edges: list[dict], columns_by_table: dict[str, set[str]]) -> list[str]:
-    """ADR-0483: every PNU-keyed Gold a resolver-placed parcel source feeds carries `place_id` and reads it
+    """every PNU-keyed Gold a resolver-placed parcel source feeds carries `place_id` and reads it
     from the place-id bridge. A parcel source is a Silver whose source edge goes through the resolver
     (RESOLVER_VIA), the set ADR-0288 §1 holds; a Gold without `pnu` (a region's statistics) is keyed by
     something else and is not held here."""

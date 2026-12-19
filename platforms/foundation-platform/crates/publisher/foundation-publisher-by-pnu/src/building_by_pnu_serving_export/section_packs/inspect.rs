@@ -1,6 +1,6 @@
-//! `inspect-<lane>-by-pnu-section-packs`: what the packs say about one PNU (root ADR-0147 §7).
+//! `inspect-<lane>-by-pnu-section-packs`: what the packs say about one PNU.
 //!
-//! The PNU is named by its pack key (root ADR-0646 §6.3): a panel key leads with its place's birth
+//! The PNU is named by its pack key: a panel key leads with its place's birth
 //! unit and id, as the bake's summary and the parcel lane's `places` entry name it.
 //! Prints, as one JSON document on stdout: for every section, which pack answered (base or patch),
 //! the entry's state and the section's fragment; then the gateway's answer for the PNU and, when
@@ -128,7 +128,7 @@ pub async fn inspect_state(
 }
 
 /// The document schemas `state` may answer with: what it records and what the contract lets the
-/// lane serve (root ADR-0320; `SectionPacksState::servable_document_schema_versions`).
+/// lane serve (`SectionPacksState::servable_document_schema_versions`).
 fn servable_schemas(
     lane: ByPnuLane,
     state: &crate::by_pnu_section_pack_manifest::SectionPacksState,

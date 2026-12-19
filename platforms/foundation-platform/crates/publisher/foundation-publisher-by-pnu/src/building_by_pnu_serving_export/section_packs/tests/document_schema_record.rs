@@ -1,5 +1,5 @@
 //! What the served state records as its document schema, and what a reader holds the documents
-//! to (root ADR-0320).
+//! to.
 //!
 //! 2026-10-28: parcel generation 6 (14:47 UTC) and public-auction generation 2 (21:04 UTC) were
 //! whole generations baked under v2 over a state recording v1. The publish kept the replaced

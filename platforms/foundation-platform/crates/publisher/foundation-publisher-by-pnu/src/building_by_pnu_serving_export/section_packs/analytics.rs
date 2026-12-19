@@ -10,7 +10,7 @@
 //! minutes late. Its `sum { requests }` is already scaled by the sample interval (2026-10-06: 304
 //! counted for 300 pinned reads at an average interval of 1.2), so it is not scaled again; but at
 //! the end of a step's wait it had counted 137 of them. A canary step therefore counts its reads
-//! from their answers and holds analytics only to a coverage of them (root ADR-0157).
+//! from their answers and holds analytics only to a coverage of them.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};

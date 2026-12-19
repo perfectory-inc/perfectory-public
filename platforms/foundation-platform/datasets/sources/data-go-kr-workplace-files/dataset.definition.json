@@ -7,7 +7,7 @@
       "id": "data-go-kr-workplace-file-collection",
       "type": "serving_surface",
       "title": "사업장 명부 두 파일과 그 모든 지난 판 받기",
-      "description": "국민연금 가입 사업장 내역(15083277, 매월)과 고용·산재보험 가입 현황(15002150, 매년)을 파일마다 자기 작업이 하루 한 번 받는다: 포털의 메타데이터가 이름 짓는 지금 파일이 새것이면 받고, 데이터셋 쪽의 주기성 과거 데이터 목록에서 아직 묻지 않은 지난 판을 오래된 것부터 실행마다 상한까지 받아 Bronze(datagokr__<dataset_slug>)에 받은 그대로 한 번 쓴다(루트 ADR-0604). Silver 는 아직 없다.",
+      "description": "국민연금 가입 사업장 내역(15083277, 매월)과 고용·산재보험 가입 현황(15002150, 매년)을 파일마다 자기 작업이 하루 한 번 받는다: 포털의 메타데이터가 이름 짓는 지금 파일이 새것이면 받고, 데이터셋 쪽의 주기성 과거 데이터 목록에서 아직 묻지 않은 지난 판을 오래된 것부터 실행마다 상한까지 받아 Bronze(datagokr__<dataset_slug>)에 받은 그대로 한 번 쓴다. Silver 는 아직 없다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -33,7 +33,7 @@
       "id": "pension_workplace_collect",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "국민연금공단 국민연금 가입 사업장 내역 (data.go.kr 15083277; root ADR-0604, the publisher's collect-data-go-kr-file-data): the month's file when the portal's metadata names a new one, and the earlier months the dataset page still lists, oldest first, at most past_editions.max_per_run (20) a run, each landed in Bronze (datagokr__pension_workplace) as received and recorded as it is asked. Measured 2026-11-22: the current file is one CP949 CSV of about 115 MB (589,413 workplaces) and 130 earlier months are listed (2015-12..2026-09, 81 MB to 121 MB, 12,984 MB together), so the history lands in seven runs; after it, a run is two requests (the metadata and the list) and one file a month. Bronze only: no Silver table yet.",
+      "description": "국민연금공단 국민연금 가입 사업장 내역 (data.go.kr 15083277, the publisher's collect-data-go-kr-file-data): the month's file when the portal's metadata names a new one, and the earlier months the dataset page still lists, oldest first, at most past_editions.max_per_run (20) a run, each landed in Bronze (datagokr__pension_workplace) as received and recorded as it is asked. Measured 2026-11-22: the current file is one CP949 CSV of about 115 MB (589,413 workplaces) and 130 earlier months are listed (2015-12..2026-09, 81 MB to 121 MB, 12,984 MB together), so the history lands in seven runs; after it, a run is two requests (the metadata and the list) and one file a month. Bronze only: no Silver table yet.",
       "pipeline_graph_edges": [
         "data-go-kr-workplace-file-collection-to-source-data-go-kr-file-data"
       ],
@@ -46,7 +46,7 @@
       "id": "employment_insurance_workplace_collect",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "근로복지공단 고용·산재보험 가입 현황 (data.go.kr 15002150; root ADR-0604, the publisher's collect-data-go-kr-file-data): the year's file when the portal's metadata names a new one, and the earlier editions the dataset page still lists, oldest registered first, at most past_editions.max_per_run (4) a run, each landed in Bronze (datagokr__employment_insurance_workplace) as received, a zip or a CSV as it arrives, and recorded as it is asked. Measured 2026-11-22: the current file is a zip of 134 MB (three CSVs, 2,607,699 workplaces, the full business number) and 16 earlier editions are listed (14 zips and 2 CSVs, 14 MB to 526 MB, 2,756 MB together), so the history lands in four runs; after it, a run is two requests and one file a year. Bronze only: no Silver table yet.",
+      "description": "근로복지공단 고용·산재보험 가입 현황 (data.go.kr 15002150, the publisher's collect-data-go-kr-file-data): the year's file when the portal's metadata names a new one, and the earlier editions the dataset page still lists, oldest registered first, at most past_editions.max_per_run (4) a run, each landed in Bronze (datagokr__employment_insurance_workplace) as received, a zip or a CSV as it arrives, and recorded as it is asked. Measured 2026-11-22: the current file is a zip of 134 MB (three CSVs, 2,607,699 workplaces, the full business number) and 16 earlier editions are listed (14 zips and 2 CSVs, 14 MB to 526 MB, 2,756 MB together), so the history lands in four runs; after it, a run is two requests and one file a year. Bronze only: no Silver table yet.",
       "pipeline_graph_edges": [
         "data-go-kr-workplace-file-collection-to-source-data-go-kr-file-data"
       ],

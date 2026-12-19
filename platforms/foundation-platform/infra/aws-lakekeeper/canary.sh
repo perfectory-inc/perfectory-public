@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The upgrade canary (root ADR-0624, decision 6; root ADR-0633): every step of the canary contract's upgrade_canary, in
+# The upgrade canary (decision 6): every step of the canary contract's upgrade_canary, in
 # order, each one probe run by PROBE_RUNNER (by default the CI canary's step, scripts/ci/lakekeeper-canary.py step, in
 # the run that `lakekeeper-canary.py up` started). A step with a known_failure is expected to fail, strictly: when it
 # passes, the canary fails too, so the version pin, the decision and the list move together. Prints one line per step

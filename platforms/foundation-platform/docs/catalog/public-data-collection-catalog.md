@@ -54,16 +54,16 @@ last_reviewed: 2026-07-30
 |---|---:|---|
 | `building_hub_bulk` | 59 | hub.go.kr 건축물·허가·에너지·점검 벌크 파일 |
 | `building_register_open_api` | 10 | data.go.kr 건축물대장 API 중복 경로 |
-| `code_go_kr` | 1 | code.go.kr 법정동 전체 표 (법정동 코드 변경 출처, root ADR-0143) |
-| `court_auction` | 13 | courtauction.go.kr 법원경매 물건·매각결과 목록 (root ADR-0280, ADR-0281) |
-| `data_go_kr_file_data` | 18 | data.go.kr 파일 데이터: 한국산업단지공단 전국등록공장현황 (root ADR-0280) |
-| `ilis` | 1 | industryland.or.kr 산업단지 고시 상세·첨부 (root ADR-0484) |
+| `code_go_kr` | 1 | code.go.kr 법정동 전체 표 (법정동 코드 변경 출처) |
+| `court_auction` | 13 | courtauction.go.kr 법원경매 물건·매각결과 목록 |
+| `data_go_kr_file_data` | 18 | data.go.kr 파일 데이터: 한국산업단지공단 전국등록공장현황 |
+| `ilis` | 1 | industryland.or.kr 산업단지 고시 상세·첨부 |
 | `ilis_address` | 3 | industryland.or.kr 산업단지 목록·고시 목록·상세 (주소 해소 출처) |
-| `industrial_land_sale_notice` | 7 | 산업용지 분양공고: ILIS 분양공고·한국산업단지공단 게시판·LH 토지 공고와 그 첨부 (root ADR-0603) |
+| `industrial_land_sale_notice` | 7 | 산업용지 분양공고: ILIS 분양공고·한국산업단지공단 게시판·LH 토지 공고와 그 첨부 |
 | `juso_electronic_map_bulk` | 12 | juso.go.kr 주소정보 전자지도 벌크 (수동 승인) |
 | `mois_standard_code_open_api` | 1 | 설명 필요 |
-| `onbid_open_api` | 7 | data.go.kr 차세대 온비드 공매 물건·공고·입찰결과 (root ADR-0280) |
-| `real_transaction_bulk` | 12 | rt.molit.go.kr 실거래가 조건별 자료제공 전국 월 CSV (root ADR-0348) |
+| `onbid_open_api` | 7 | data.go.kr 차세대 온비드 공매 물건·공고·입찰결과 |
+| `real_transaction_bulk` | 12 | rt.molit.go.kr 실거래가 조건별 자료제공 전국 월 CSV |
 | `real_transaction_open_api` | 12 | data.go.kr 실거래 API 보조·검증 경로 |
 | `vworld_dataset` | 27 | vworld.kr 제공기관 데이터 파일 |
 | `vworld_ned_open_api` | 1 | vworld.kr NED API (현재 기본 실행 제외) |

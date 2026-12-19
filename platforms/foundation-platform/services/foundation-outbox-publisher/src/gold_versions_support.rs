@@ -1,7 +1,7 @@
 //! What every Gold versions build of the publisher reads besides its own stage: the table contracts,
-//! the rebuild contract, the acceptance gates' bounds, the served parcel edition and the run summary
-//! (root ADR-0564, ADR-0615 §7). The builds are `kind_versions_build` (every by-PNU kind lane),
-//! `place_id_versions_build` and `lineage_review_queue_versions_build`.
+//! the rebuild contract, the acceptance gates' bounds, the served parcel edition and the run
+//! summary. The builds are `kind_versions_build` (every by-PNU kind lane), `place_id_versions_build`
+//! and `lineage_review_queue_versions_build`.
 
 use anyhow::Context;
 use foundation_publisher_core::{
@@ -26,8 +26,8 @@ pub(crate) const ROW_LOSS_GATE: &str = "gold_row_loss";
 pub(crate) const CHANGED_KEY_SHARE_GATE: &str = "gold_versions_changed_key_share";
 
 /// The share of the current rows one commit may change: past it the run stops, unless the code or
-/// the served edition moved, which explains a change of any size (root ADR-0346, ADR-0564 §3-4). The
-/// bound and its reason are the acceptance gate's (`acceptance-gates.contract.json`, root ADR-0647).
+/// the served edition moved, which explains a change of any size. The
+/// bound and its reason are the acceptance gate's (`acceptance-gates.contract.json`).
 pub(crate) fn changed_key_share() -> anyhow::Result<Bound> {
     acceptance_gates::threshold(CHANGED_KEY_SHARE_GATE, "changed_key_share")
 }
@@ -64,8 +64,8 @@ pub(crate) fn judge_commit(
 /// `rows_before` current rows it starts from: it may not hold fewer than `max_loss` allows, nor change
 /// more keys than [`changed_key_share`] admits unless `explain` (asked once the rows are kept) says
 /// why. A changed key a renumbering only re-issued (`renumbered`, [`Renumbered`]) is not counted;
-/// the gate records how many and in which columns the renumbered keys differ (root ADR-0564 §3-4,
-/// 2026-12-10 addendum). Each verdict is reported as the table's check of its gate
+/// the gate records how many and in which columns the renumbered keys differ
+/// (2026-12-10 addendum). Each verdict is reported as the table's check of its gate
 /// (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
 ///
 /// # Errors
@@ -130,7 +130,7 @@ pub(crate) fn judge(
             "{counted} of {of}'s {rows_before} current rows changed ({fraction:.3}; the \
              acceptance gate {CHANGED_KEY_SHARE_GATE} admits {bound}; {reissued} more a renumbering \
              only re-issued) with neither the code nor the served edition moved and nothing the \
-             kind declares explaining it: nothing of it was appended (root ADR-0564 §3.4)"
+             kind declares explaining it: nothing of it was appended"
         )));
     }
     Ok(Verdict::Admitted(explained))
@@ -144,7 +144,7 @@ pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableCon
 }
 
 /// The share of its rows `replaced`'s versions table may lose: the acceptance gate [`ROW_LOSS_GATE`]'s
-/// threshold for the table, else the kinds' default (`acceptance-gates.contract.json`, root ADR-0647),
+/// threshold for the table, else the kinds' default (`acceptance-gates.contract.json`),
 /// the bound the Spark planner gives the same table.
 pub(crate) fn max_row_loss_fraction_of(replaced: &str) -> anyhow::Result<f64> {
     Ok(acceptance_gates::threshold_for(ROW_LOSS_GATE, replaced)?.value)
@@ -165,7 +165,7 @@ pub(crate) fn served_edition() -> anyhow::Result<String> {
 
 /// Writes the run's summary file, what the unit's script and the cut-over's gold step read.
 /// A run's outcome when an input's current table stands at no snapshot of its pin's rows: it waits
-/// for the owner's approved national run that builds it (root ADR-0656 §8), as a load Dagster holds
+/// for the owner's approved national run that builds it, as a load Dagster holds
 /// for its new code (`definitions.HELD`).
 pub(crate) const HELD: &str = "held";
 /// The summary field that says which current tables a held run waits for.
@@ -185,7 +185,7 @@ pub(crate) fn held(summary_path: &str, job: &str, table: &str, why: &str) -> any
 }
 
 /// The pins a partial run reads its base side at (`spool_base`): an input that keeps a current table
-/// where the base read it (root ADR-0656 §7; `lost` built every key when a moved one's is gone),
+/// where the base read it (`lost` built every key when a moved one's is gone),
 /// one that did not move where this run reads it (`currents`): its pin, so its rows, are the base's.
 pub(crate) fn base_pins(base: &Base, currents: &BTreeMap<String, i64>) -> BTreeMap<String, i64> {
     currents

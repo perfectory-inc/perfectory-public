@@ -1,8 +1,8 @@
--- What one bucket of a release appends to `main` (root ADR-0275, ADR-0318, ADR-0599 §3): every row
+-- What one bucket of a release appends to `main`: every row
 -- of the release whose key is new or whose rows changed, and one removal marker per key with
 -- current rows and none in the release. It was `silver_release_compare.compared_changes`.
 --
--- A key's release is a set of rows (a source repeats a key, root ADR-0090), so a key is compared by
+-- A key's release is a set of rows (a source repeats a key), so a key is compared by
 -- the multiset of its rows' content: how many rows, and the sum and the xor of their fingerprints.
 -- Keys match null-safe. Null-ness is hashed apart from the value, so a null and an empty string
 -- differ.

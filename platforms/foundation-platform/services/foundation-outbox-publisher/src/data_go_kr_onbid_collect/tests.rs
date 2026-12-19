@@ -49,7 +49,7 @@ fn key(cltr: &str, condition: i64) -> ItemKey {
 #[test]
 fn the_contract_states_no_spacing_and_no_bound_of_our_own() -> anyhow::Result<()> {
     let contract = source_contract()?;
-    // Root ADR-0629: each API's rate follows the provider's answers and its whole quota is ours.
+    // Each API's rate follows the provider's answers and its whole quota is ours.
     let raw: Value = serde_json::from_str(super::CONTRACT_JSON)?;
     for key in ["request_spacing_ms", "daily_call_limit_per_api"] {
         assert!(raw.get(key).is_none(), "{key} is back in the contract");
@@ -93,7 +93,7 @@ fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Resul
         Some(SlowDown::TooManyRequests)
     );
     // The gateway's own refusal in JSON (`_type=json`, measured 2026-12-04 with HTTP 429): code 23 slows down,
-    // code 22 is the day's quota, never waited out (root ADR-0629, addendum 2026-12-04 e).
+    // code 22 is the day's quota, never waited out.
     let gateway = |code: &str| {
         json!({"OpenAPI_ServiceResponse": {"cmmMsgHeader": {"returnReasonCode": code}}}).to_string()
     };
@@ -815,7 +815,7 @@ fn coverage_counts_the_conditions_whose_bid_has_not_ended() {
     state.items.insert("A".to_owned(), item_mark(&["d"], 3));
     state.items.insert("B".to_owned(), item_mark(&["d"], 0));
     state.items.insert("D".to_owned(), item_mark(&["d"], 3));
-    // Root ADR-0486: E's photos have their originals; A shows only thumbnails.
+    // E's photos have their originals; A shows only thumbnails.
     state.items.insert(
         "E".to_owned(),
         ItemMark {
@@ -988,7 +988,7 @@ async fn a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered() 
 {
     // 2026-12-04: the key's per-second limit (code 23) is shared with the old gongzzang production's daily
     // batch (17:00-17:50Z); a 429 is waited out as long as it lasts, never parks the API for the run or the
-    // day (root ADR-0629, addendum 2026-12-04 e). One 429 more than the old 63 s backoff let through.
+    // day. One 429 more than the old 63 s backoff let through.
     let contract = source_contract()?;
     let now = at("2099-01-01T00:00:00Z");
     let server = MockServer::start().await;
@@ -1036,7 +1036,7 @@ async fn a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered() 
 
 #[tokio::test]
 async fn a_429_window_is_waited_out_and_holds_only_its_own_api() -> anyhow::Result<()> {
-    // A 429 window shorter than the waits is outlasted (root ADR-0629, addendum 2026-12-03 b). The gateway limits
+    // A 429 window shorter than the waits is outlasted. The gateway limits
     // each API on its own (addendum 2026-12-05 g; Onbid 2026-12-04: one key rate held every API at
     // item_bid_result's 10 a second after its one throttle), so the throttled API's rate holds it alone.
     let contract = source_contract()?;
@@ -1138,7 +1138,7 @@ fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_al
 #[test]
 fn a_state_saved_with_the_old_day_parks_loads_without_them() {
     // 2026-12-03: `quota_refused` held 429s under the day's rule, none from a quota answer; the field is now
-    // `quota_answered`, so the old parks are not read (root ADR-0629, addendum 2026-12-03 c).
+    // `quota_answered`, so the old parks are not read.
     let state: State = serde_json::from_value(json!({"budget": {
         "kst_date": "2026-12-04", "calls": {"item_detail": 99}, "quota_refused": ["item_detail"]}}))
     .unwrap();
@@ -1215,7 +1215,7 @@ async fn one_api_of_one_run_is_one_gzip_object_of_its_lines() -> anyhow::Result<
             "bronze/source=datagokr__onbid_real_estate_item/item-list--sha256-{}.gz",
             object.checksum_sha256
         ),
-        "the key names the bytes, not the run (root ADR-0626 G5)"
+        "the key names the bytes, not the run"
     );
     assert_eq!(object.lines, 2);
     let mut text = String::new();
@@ -1228,7 +1228,7 @@ async fn one_api_of_one_run_is_one_gzip_object_of_its_lines() -> anyhow::Result<
     Ok(())
 }
 
-// Incident 2026-11-11 (root ADR-0542): 2,569 items left the list before the detail backlog reached
+// Incident 2026-11-11: 2,569 items left the list before the detail backlog reached
 // them, and the collector forgot them with the list, so they never got a 물건상세 or photos.
 #[test]
 fn an_item_that_leaves_the_list_without_its_detail_is_owed_one_as_a_closed_item() {

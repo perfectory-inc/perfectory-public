@@ -1,12 +1,12 @@
 //! `DuckDB` stages a transform's rows as Parquet files an Iceberg table can adopt.
 //!
-//! `DuckDB` inside the publisher computes every transform (root ADR-0559 §1); this is where its
-//! rows leave it (root ADR-0560 §2). The file is written by `DuckDB` itself (`COPY … FIELD_IDS`):
+//! `DuckDB` inside the publisher computes every transform; this is where its
+//! rows leave it. The file is written by `DuckDB` itself (`COPY … FIELD_IDS`):
 //! every column carries the table's Iceberg field id, so any engine reads it without a name
 //! mapping, and the footer carries the counts and bounds the manifest entry is built from
 //! (`foundation_publisher_core::lakehouse_data_commit`). Nothing here commits.
 //!
-//! Every `DuckDB` the publisher opens is opened by [`open_engine`] (root ADR-0127):
+//! Every `DuckDB` the publisher opens is opened by [`open_engine`]:
 //! [`MEMORY_SHARE`] of the memory the process may still take, read from whatever runs it
 //! (`process_memory::available_bytes`: a unit's `MemoryMax`/`MemoryHigh`, a container's or a task's
 //! cgroup), `DuckDB`'s own thread count (it follows the cgroup's CPU quota) but no more than one
@@ -23,7 +23,7 @@ use duckdb::{Config, Connection};
 use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
 use lakehouse_domain::LakehouseTableContract;
 
-/// The version of the rows this module shapes (root ADR-0653).
+/// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
@@ -34,7 +34,7 @@ pub const CODE_VERSION: &str = "1";
 ///
 /// `numerator / denominator`: the one value every `DuckDB` of the publisher uses. The rest is for
 /// what the buffer manager does not count: `DuckDB`'s own structures, the allocator's arenas, a
-/// commit that reads a staged file whole to upload it (root ADR-0599 §4). W81b measured a 5.01 GiB
+/// commit that reads a staged file whole to upload it. W81b measured a 5.01 GiB
 /// peak at a 5 GB limit, so the limit is not the peak.
 pub const MEMORY_SHARE: (u64, u64) = (3, 5);
 
@@ -47,9 +47,9 @@ pub const MEMORY_SHARE: (u64, u64) = (3, 5);
 /// collectors). `DuckDB`'s own default would be 90% (v2.0.0 `TemporaryFileManager::GetDefaultMax`).
 ///
 /// An ECS task's disk is its own ephemeral storage, which nothing else writes: there the spill takes
-/// what is free past the files the job declares it holds ([`DISK_MAX_ENV`], root ADR-0622
-/// 2026-12-10 addendum). On 2026-12-10 the ownership build's national stage hit a third of a 50 GiB
-/// task disk (16.52 GB, run b7130359, attempts 1-2) with two thirds of it unused.
+/// what is free past the files the job declares it holds ([`DISK_MAX_ENV`]). On 2026-12-10 the
+/// ownership build's national stage hit a third of a 50 GiB task disk (16.52 GB, run b7130359,
+/// attempts 1-2) with two thirds of it unused.
 pub const DISK_SHARE: (u64, u64) = (1, 3);
 
 /// What a `DuckDB` of the publisher holds per thread: it runs at most one thread per this many
@@ -60,11 +60,11 @@ pub const DISK_SHARE: (u64, u64) = (1, 3);
 /// thread", 125 MB being its minimum. Its own thread count follows the CPUs only, so the lower
 /// end: a `DuckDB` that holds 16 GB still runs 16 threads. Prevents: a unit with no CPU quota ran 20 threads
 /// under a 1.4 GiB limit, and the court auction Silver load ran out of memory on a 52 MiB
-/// 매각공고 object (2026-11-26 21:35Z) that one thread reads at that limit (root ADR-0616 §3-1).
+/// 매각공고 object (2026-11-26 21:35Z) that one thread reads at that limit.
 pub const MEMORY_PER_THREAD: u64 = 1_000_000_000;
 
 /// About how many bytes one staged file holds: a load's rows past it go to more files (the commit
-/// reads a file whole into memory to upload it, root ADR-0599 §4).
+/// reads a file whole into memory to upload it).
 pub const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Opens a `DuckDB` — the file `database`, or in memory — spilling into `spill` when given.
@@ -364,7 +364,7 @@ pub const LAKEHOUSE_CATALOG: &str = "lakehouse";
 /// ("attached in read-only mode", v2.0.0
 /// `ClientContext`), the Iceberg extension's catalog included (it takes `ATTACH`'s access mode,
 /// duckdb-iceberg `IcebergCatalog`). A `DuckDB` commit would carry none of the summary properties
-/// every reader of a table depends on (root ADR-0559 §4); the publisher commits (root ADR-0560 §2).
+/// every reader of a table depends on; the publisher commits.
 pub const LAKEHOUSE_ACCESS: &str = "READ_ONLY";
 
 /// How the one stage that keeps current tables attaches the catalog: read-write.
@@ -380,7 +380,7 @@ pub const CURRENT_TABLE_ACCESS: &str = "READ_ONLY false";
 /// (`R2ReadPolicy::delay` in foundation-outbox, Spark's `S3FileIO`).
 const HTTP_RETRY_BACKOFF: f32 = 2.0;
 
-/// The engine contract's R2 read retries (`r2_read`, root ADR-0102) as `DuckDB`'s own httpfs
+/// The engine contract's R2 read retries (`r2_read`) as `DuckDB`'s own httpfs
 /// settings, for every request of the stage: the data files' ranged reads and the Iceberg REST
 /// catalog's calls (duckdb-iceberg's requests take the same session parameters).
 ///
@@ -407,7 +407,7 @@ fn attach_lakehouse(warehouse: &str, catalog_uri: &str, access: &str) -> String 
 
 /// The statement that attaches the Lakekeeper `warehouse` at `catalog_uri` as [`LAKEHOUSE_CATALOG`]:
 /// access delegation is duckdb-iceberg's default, the credential the catalog vends per table on load
-/// (root ADR-0624 P7, T9), so the stage holds no storage key.
+/// (T9), so the stage holds no storage key.
 fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str, access: &str) -> String {
     format!(
         "ATTACH '{warehouse}' AS {LAKEHOUSE_CATALOG} \
@@ -488,7 +488,7 @@ fn work_store_secret_statement(
 ///
 /// `scope` is an `s3://` prefix of the lane's bucket: also one no table or own root holds that the
 /// credential vendor gives the lane read on, such as the served Basin table a by-PNU switch explains
-/// its differences by (root ADR-0564 §6-5, 2026-12-10 addendum). Keys as [`object_secret`] asks them.
+/// its differences by. Keys as [`object_secret`] asks them.
 ///
 /// # Errors
 /// A setting is empty or holds a quote, the scope lies outside the lane's bucket, or the credential
@@ -604,7 +604,7 @@ pub use line_parts::text_bytes;
 
 /// `table` of the lakehouse catalog as it was at `snapshot`.
 ///
-/// A relation a query may alias, join and filter like any other. The pin says what keeps that snapshot (root ADR-0338): the readers of a
+/// A relation a query may alias, join and filter like any other. The pin says what keeps that snapshot: the readers of a
 /// snapshot by id are the callers of this function and of [`table_at_in`], [`rows_at`].
 ///
 /// The one place that writes a time travel read. `DuckDB` takes no alias after
@@ -615,9 +615,9 @@ pub use line_parts::text_bytes;
 /// clause is closed, whatever follows.
 ///
 /// # Errors
-/// Refuses a `table` outside the run's list of tables (`lakehouse_infrastructure::AllowedTables`,
-/// root ADR-0624 A1): `DuckDB` reads the attached catalog without the publisher's table load, so the
-/// list is checked here too.
+/// Refuses a `table` outside the run's list of tables (`lakehouse_infrastructure::AllowedTables`):
+/// `DuckDB` reads the attached catalog without the publisher's table load, so the list is checked
+/// here too.
 pub fn table_at(
     table: &str,
     snapshot: lakehouse_infrastructure::SnapshotPin,
@@ -630,7 +630,7 @@ pub fn table_at(
 /// The read is the run's lakehouse read (`LakehouseRead::from_env`: on Lakekeeper the lane's client
 /// and the credential the catalog vends, on the host's catalog the read-only token and key pair), and
 /// the rows are rendered as [`scan_shaped_select`] renders them. The reader every snapshot read of a
-/// whole table goes through (root ADR-0622 open question 1, closed 2026-12-16: `DuckDB` reads the
+/// whole table goes through (closed 2026-12-16: `DuckDB` reads the
 /// Iceberg tables, no hand-written scan).
 ///
 /// # Errors
@@ -657,9 +657,9 @@ pub fn rows_at(
 ///
 /// The publisher's hand-written snapshot scan handed on a date as `YYYY-MM-DD`, an instant as
 /// `YYYY-MM-DDTHH:MM:SSZ` and a decimal as its exact text; other values as `DuckDB` gives them. A
-/// reader written against the scan's rows takes these unchanged, so moving it to `DuckDB` (root
-/// ADR-0559 §1) changes no parsing: the court auction collector's frontier reads, on either catalog.
-/// An instant is read as its microseconds: no time zone database is loaded in the stage.
+/// reader written against the scan's rows takes these unchanged, so moving it to `DuckDB` changes no
+/// parsing: the court auction collector's frontier reads, on either catalog. An instant is read as
+/// its microseconds: no time zone database is loaded in the stage.
 ///
 /// # Errors
 /// A column name that is not a plain lower-case name.
@@ -732,16 +732,15 @@ fn listed_table_in(
 /// The Python Silver loads' readers of a JSON value (`py_text`, `py_truthy`, `py_json_dumps`, …).
 ///
 /// Every stage that reads a Bronze JSON object runs it first, so the loads that leave Spark read
-/// values as one Python did (root ADR-0559).
+/// values as one Python did.
 pub const PYTHON_VALUES_SQL: &str = include_str!("python_values.sql");
 const QUOTE: char = '\'';
 
-/// What a stage needs to read the lakehouse on R2 (root ADR-0559 §6): reader credentials only.
+/// What a stage needs to read the lakehouse on R2: reader credentials only.
 ///
 /// The catalog and its token, and the key pair the data files are read with. `DuckDB` never holds
-/// a writer credential: the data files are read with the read-only pair (root ADR-0152), the catalog
-/// is attached `READ_ONLY`, and the commit stays the publisher's own (iceberg-rust `fast_append`,
-/// root ADR-0560 §2).
+/// a writer credential: the data files are read with the read-only pair, the catalog is attached
+/// `READ_ONLY`, and the commit stays the publisher's own (iceberg-rust `fast_append`).
 pub struct LakehouseRead {
     /// Where the release keeps its extension files (`duckdb_extensions::release_directory`).
     pub extensions: std::path::PathBuf,
@@ -767,7 +766,7 @@ pub enum LakehouseReadAccess {
         /// Its secret.
         s3_secret_access_key: String,
     },
-    /// The Lakekeeper catalog (root ADR-0624 P7): the lane's `OAuth2` client, and each table's data
+    /// The Lakekeeper catalog: the lane's `OAuth2` client, and each table's data
     /// files through the read credential the catalog vends for it on load. No storage key for a table.
     Client {
         /// The lane's catalog client.
@@ -938,12 +937,12 @@ impl DuckDbParquetStage {
     /// Opens a `DuckDB` that reads the lakehouse on R2 through its own Iceberg reader, attached as
     /// `LAKEHOUSE_CATALOG`.
     ///
-    /// The release's extensions are loaded by path (`duckdb_extensions`, root ADR-0559 §6) and
-    /// nothing is installed or auto-loaded. Unlike [`Self::open`] the database is a file in the
-    /// stage directory, so a group's intermediate tables spill to disk instead of the buffer
-    /// (root ADR-0559 §7), and external access stays on: reading R2 is the point. The reads are
-    /// by the keys given, never by credentials the catalog vends (a read token is refused them),
-    /// and the catalog is attached [`LAKEHOUSE_ACCESS`]: no statement of the stage can write it.
+    /// The release's extensions are loaded by path (`duckdb_extensions`) and nothing is
+    /// installed or auto-loaded. Unlike [`Self::open`] the database is a file in the stage
+    /// directory, so a group's intermediate tables spill to disk instead of the buffer, and
+    /// external access stays on: reading R2 is the point. The reads are by the keys given, never
+    /// by credentials the catalog vends (a read token is refused them), and the catalog is
+    /// attached [`LAKEHOUSE_ACCESS`]: no statement of the stage can write it.
     ///
     /// # Errors
     /// Returns an error when the directory cannot be made, an extension does not load, a setting
@@ -953,7 +952,7 @@ impl DuckDbParquetStage {
     }
 
     /// [`Self::open_reading_lakehouse`] with the catalog attached read-write
-    /// ([`CURRENT_TABLE_ACCESS`]): only the keeper of current tables opens it (root ADR-0656).
+    /// ([`CURRENT_TABLE_ACCESS`]): only the keeper of current tables opens it.
     ///
     /// # Errors
     /// As [`Self::open_reading_lakehouse`].
@@ -1093,7 +1092,7 @@ impl DuckDbParquetStage {
     /// `CREATE TABLE … AS` barely grows: its row groups go straight to the database file. A build
     /// that replaces its tables once per part calls this after each part, or the file holds every
     /// part's tables at once (2026-11-22 22:21Z: the served parcel boundaries' stage passed about
-    /// 43 GB by its 15th 시도 and the disk's reserve refused the last one, root ADR-0599).
+    /// 43 GB by its 15th 시도 and the disk's reserve refused the last one).
     ///
     /// # Errors
     /// `DuckDB` cannot checkpoint (a transaction is open on the connection).
@@ -1162,7 +1161,7 @@ impl DuckDbParquetStage {
 impl DuckDbParquetStage {
     /// [`Self::write`] into files of about `max_bytes` each, named `name-0000`, `name-0001`, …:
     /// one pass over `query`, for rows too many for one file (the commit reads a file whole
-    /// into memory, root ADR-0599 §4). The split falls on row-group boundaries, so a file may
+    /// into memory). The split falls on row-group boundaries, so a file may
     /// run over `max_bytes` by one group. A query of no row writes no file.
     ///
     /// # Errors
@@ -1351,7 +1350,7 @@ fn copy_columns(shape: &TableShape, name: &str) -> anyhow::Result<(String, Strin
 /// A pinned table reference with the nullable contract columns it lacks read as NULL.
 ///
 /// `source` itself when it lacks none. Every pinned read that runs a contract's current-rows query
-/// reads through it (root ADR-0564 §4).
+/// reads through it.
 ///
 /// A read pinned by snapshot id has that snapshot's schema, so a table that gained a nullable
 /// column after its last data commit is read without it, and the contract's current-rows query

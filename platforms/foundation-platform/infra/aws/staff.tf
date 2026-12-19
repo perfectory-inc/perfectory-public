@@ -171,7 +171,7 @@ resource "aws_ecs_task_definition" "staff" {
   }
   container_definitions = jsonencode(concat([
     {
-      # identity-api, as the identity service ran it (identity ADR-0641) but on the loopback beside its one caller:
+      # identity-api, as the identity service ran it but on the loopback beside its one caller:
       # it verifies Zitadel's access tokens for the configuration's project with the issuer's published keys and
       # answers foundation-api's session and policy questions over the identity ledger. Its database password reaches
       # sqlx as PGPASSWORD (sqlx-postgres 0.8.6 takes it when the URL names none). Ready = its database and its

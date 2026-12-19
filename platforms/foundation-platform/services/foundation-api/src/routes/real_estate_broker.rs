@@ -1,5 +1,4 @@
-//! `POST /internal/real-estate-brokers/verify` — is this one person a registered broker (root
-//! ADR-0550 §4).
+//! `POST /internal/real-estate-brokers/verify` — is this one person a registered broker.
 //!
 //! Gongzzang's sign-up asks with a service identity. The answer names at most the one person
 //! asked about; nothing lists people, and a name alone is refused. The body, not the path, carries

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Runs the data contracts' executable checks and reports each result as a Dagster asset check
-(root ADR-0609 §2, ADR-0123).
+"""Runs the data contracts' executable checks and reports each result as a Dagster asset check.
 
 For every contract in contracts/data, its machine rules are read from the contract file itself and
 run against the lakehouse with the publisher's DuckDB (`lakehouse-query`: the catalog's read-only token
-and the read-only key pair, root ADR-0565), each table read at its `main` snapshot:
+and the read-only key pair), each table read at its `main` snapshot:
 
 - schema (superset, `contract_columns_present`): every column the contract names must exist in the
   physical table. Every contract that names a column has this rule.
@@ -17,7 +16,7 @@ and the read-only key pair, root ADR-0565), each table read at its `main` snapsh
   reaches no served parcel: 전북's demolitions (45, abolished 2024-01) were in Silver and in no Gold
   while the change table held the changes of 2026 only (measured 2026-11-25). It is judged at the 동·리
   code, not the 시군구: a split 시군구 has no pair of its own and is covered by its 동's. The rule only
-  reports (WARN), at any age (root ADR-0609 2026-12-10 addendum, superseded by root ADR-0646 §1-6):
+  reports (WARN), at any age (superseded by root ADR-0646 §1-6):
   Silver keeps the source's PNU as of its own date, and a row under a code no pair carries is the
   bridge's to place, unplaced while the registry does not know its code (`registry_pending`). So the
   count is reported under that reason, and a history source (demolitions back to 2003) does not stop
@@ -64,22 +63,22 @@ import yaml
 
 import internal_http  # beside this file: the daily jobs' one retry for the services they call
 
-# The one reading of the contracts' rules, which the code locations declare their checks from too (root ADR-0609 §2).
+# The one reading of the contracts' rules, which the code locations declare their checks from too.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration"))
 from foundation_dagster.contract_rules import (ALLOWED_VALUES, COLUMNS_PRESENT, KEY_UNIQUE, PNU, REGION_CODES_PAIRED,  # noqa: E402,F401
                             RESOLUTION, ROWS_BY_SIDO, allowed_values_check, has_region_rule, health_rules,
                             is_allowed_values)
-from foundation_dagster import table_health  # noqa: E402  (the checks every table carries, root ADR-0609 addendum 2026-12-15)
+from foundation_dagster import table_health  # noqa: E402  (the checks every table carries)
 
 RELEASE = pathlib.Path(os.environ.get("FOUNDATION_DATA_QUALITY_RELEASE", "/opt/foundation-platform/current"))
 CONTRACTS = RELEASE / "contracts" / "data"
 JOBS = RELEASE / "orchestration" / "jobs.v1.json"
-# The tables of the Lakekeeper catalog (generated from the pipeline graph, root ADR-0624): its endpoint is private
+# The tables of the Lakekeeper catalog (generated from the pipeline graph): its endpoint is private
 # to the platform's VPC, so this host reads none of them, and the old catalog's copy of a switched table is frozen
 # at the switch; judging it would report a table nobody writes as current (W109e). Their checks run where their
 # load runs, on AWS.
 LAKEKEEPER = RELEASE / "config" / "lakekeeper-declaration.v1.json"
-# Only to learn once which contracts DataHub had judged before (root ADR-0609 §2; removed with DataHub).
+# Only to learn once which contracts DataHub had judged before (removed with DataHub).
 GMS = os.environ.get("FOUNDATION_DATA_QUALITY_GMS_URL", "http://127.0.0.1:18095")
 # The admitted release's publisher (admitted-writer-runtime.sh), and where its DuckDB keeps its
 # database and spill: the unit's StateDirectory. Its DuckDB takes the one share of what the unit has
@@ -91,8 +90,8 @@ FIRST_CHECKED = STATE / "first-checked.json"
 REPORT_ONLY_DAYS = 7
 
 
-# The tables the region rule reads the codes from: the full table of every code, current and abolished
-# (root ADR-0143), and the one record of code changes (root ADR-0145).
+# The tables the region rule reads the codes from: the full table of every code, current and
+# abolished, and the one record of code changes.
 CODE_SNAPSHOT_TABLE = "silver.legal_dong_code"
 CODE_CHANGE_TABLE = "silver.legal_dong_code_change"
 # Codes named in a result (the ones with the most rows), and tables counted per publisher run.
@@ -161,7 +160,7 @@ def last_evaluations(wanted, ask=None):
 def checked_in_datahub(contract_id):
     """Whether DataHub holds a result of the contract (it judged it before 2026-11-23). Asked once per
     contract missing from first-checked.json, so the contracts it enforced stay enforced; removed with
-    DataHub (root ADR-0609 §2, PR 4)."""
+    DataHub (PR 4)."""
     urn = f"urn:li:dataset:(urn:li:dataPlatform:odcs,{contract_id},PROD)"
     data = graphql(f"{GMS}/api/graphql",
                    """query($urn: String!) { dataset(urn: $urn) { assertions(start: 0, count: 200) {
@@ -466,7 +465,7 @@ def current_rows_of(contract):
     return "{current}" if ruled else "{source}"
 
 
-# A check whose table's current table is not built yet (the answer's `held`, root ADR-0656 §8): judged nothing, as a load
+# A check whose table's current table is not built yet (the answer's `held`): judged nothing, as a load
 # Dagster holds (definitions.HELD); alerts.NOT_JUDGED in its metadata raises no alarm.
 NOT_JUDGED = "not run"
 HELD = "held"
@@ -615,7 +614,7 @@ def main():
     for label in ("failed", "warned", "absent"):
         for item in totals[label]:
             print(f"data-quality: {label}: {item}")
-    # The run's last line (root ADR-0260). It writes no dataset, so a clean run changed nothing.
+    # The run's last line. It writes no dataset, so a clean run changed nothing.
     if totals["failed"]:
         print(f"foundation-job-outcome failed {len(totals['failed'])} contract checks failed")
         sys.exit(1)

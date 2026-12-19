@@ -4,13 +4,13 @@
 # (orchestration/deploy/requirements-ci.txt: the hashed lock Dockerfile.aws installs, requirements-aws.txt, held as a
 # constraint, and the dg CLI the image has no use for). Then the location as a dg project (orchestration/dg.toml):
 # `dg check defs`, and what the change does to its definitions against its base (scripts/ci/dagster_defs_diff.py, a
-# review aid printed and added to the job summary; root ADR-0663 2026-12-18 revision). The default CI runner has no Dagster,
+# review aid printed and added to the job summary). The default CI runner has no Dagster,
 # so those tests skip there ("requires dagster ..."); here the repository is mounted read-only and a test that still
 # skips for want of Dagster fails the run.
 #
 # DEFS_SAME=1 makes it the proof of a move (the repository layout overhaul, coordinator 2026-12-18): any definition,
 # code version or default status that differs from the base fails it, and so does a base that lists nothing. CI runs
-# this job on main only (a postsubmit job, root ADR-0661), so a move runs it before it lands, where Docker runs.
+# this job on main only (a postsubmit job), so a move runs it before it lands, where Docker runs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"

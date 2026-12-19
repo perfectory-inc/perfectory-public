@@ -1,4 +1,4 @@
--- Places each row on a served parcel (root ADR-0288 §1, ADR-0482): the provider's code first, carried
+-- Places each row on a served parcel: the provider's code first, carried
 -- old -> current and kept only when the served edition holds it (or holds it under an earlier form of
 -- its code); then, for what that leaves, the address. It was `place_identity_resolver.resolve` +
 -- `held_forms`, `address_pnu.resolve` and `data_go_kr_onbid.placed_items` (Spark joins).

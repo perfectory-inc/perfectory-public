@@ -22,7 +22,7 @@ else
   exit 21
 fi
 
-# The image carries no Rust; the run mounts the admitted release's publisher here (root ADR-0170).
+# The image carries no Rust; the run mounts the admitted release's publisher here.
 if [[ ! -x /usr/local/bin/foundation-outbox-publisher ]]; then
   echo "foundation-outbox-publisher is not mounted at /usr/local/bin/foundation-outbox-publisher" >&2
   exit 22

@@ -2,7 +2,7 @@
   "rule": "A synthetic SQL value for a column the seed cannot derive from its type or its CHECK, keyed schema.table.column: a domain rule a trigger or a CHECK across columns enforces. Never a real value. scripts/ci/foundation_postgres_production_shape.py reads it. not_yet_seeded names, with why, each table production holds rows in that the seed cannot fill yet; it only shrinks: a named table that seeds is refused until removed.",
   "made_by": {
     "audit.digest": {
-      "why": "A digest checks itself against the audit rows its snapshot covers (audit.digest_follows, root ADR-0584 §2): no synthetic row can, so the seed makes it as the hourly job does, after audit.event holds its row.",
+      "why": "A digest checks itself against the audit rows its snapshot covers (audit.digest_follows): no synthetic row can, so the seed makes it as the hourly job does, after audit.event holds its row.",
       "sql": "select count(*) from audit.make_digest();",
       "after": ["audit.event"]
     }

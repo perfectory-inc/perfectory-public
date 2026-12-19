@@ -1,4 +1,4 @@
-//! Root ADR-0170: the excluded RAON selection archives are reported apart from the run's files, and
+//! The excluded RAON selection archives are reported apart from the run's files, and
 //! only those Bronze does not hold are handed to the large-file lane.
 
 use collection_infrastructure::VWorldDatasetFileKind;
@@ -75,7 +75,7 @@ async fn a_held_archive_is_skipped_and_the_rest_are_deferred() -> TestResult {
     Ok(())
 }
 
-/// Root ADR-0606: a run takes the newest files Bronze lacks while their listed bytes fit its cap,
+/// A run takes the newest files Bronze lacks while their listed bytes fit its cap,
 /// as a prefix (the small older file after the one that did not fit waits too), and the first file
 /// goes even when it alone is larger than the cap.
 #[test]

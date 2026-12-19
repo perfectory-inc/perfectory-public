@@ -1,4 +1,4 @@
-"""The fact rules, their checks, the model's checked fallback and the fact run (root ADR-0477 §5).
+"""The fact rules, their checks, the model's checked fallback and the fact run.
 
 Every page here is synthetic text shaped like the notice tables the rules were measured on;
 no real complex, place or person is named. The model is a fake port: the real one is measured

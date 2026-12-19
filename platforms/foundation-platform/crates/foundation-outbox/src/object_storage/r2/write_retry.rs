@@ -1,5 +1,5 @@
-//! The one way this crate writes a whole object to R2: the read policy's attempts and waits
-//! (root ADR-0102, ADR-0261), applied to `PutObject`.
+//! The one way this crate writes a whole object to R2: the read policy's attempts and
+//! waits, applied to `PutObject`.
 //!
 //! A PUT that never got an answer (`dispatch failure`, a reset, a timeout), or got a `5xx` or `429`
 //! that outlived the SDK's adaptive retry, is sent again as a new request after the same

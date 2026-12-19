@@ -10,7 +10,7 @@
 # The client secret is Cognito's: OpenTofu's aws_cognito_user_pool_client returns it as a computed attribute, so,
 # unlike every other secret of the platform, it is in this stack's state (provider 6.72.0 has no write-only form).
 # The state bucket is private, versioned and encrypted, and only the applying SSO role reads it. Accepted for prod
-# too (root ADR-0624 decision 4-5; ADR-0619 §4's 2026-11-27 note).
+# too.
 
 locals {
   lane_principals = { for lane, grants in local.declared.lanes : lane => {
@@ -18,14 +18,14 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  # The maintenance principal (root ADR-0632), where the catalog declares tables (prod): `write` on every one of them
+  # The maintenance principal, where the catalog declares tables (prod): `write` on every one of them
   # (reconciler.tf), its slot read only by the maintenance Spark task's execution role (infra/aws maintenance.tf).
   maintenance_principals = length(local.declared.tables) == 0 ? {} : { (local.platform.maintenance.principal) = {
     declared             = true
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  # The masked-lot training's principal (root ADR-0662 §5), where the catalog declares tables (prod): `select` on every
+  # The masked-lot training's principal, where the catalog declares tables (prod): `select` on every
   # one of them (reconciler.tf), its slot read only by the matching task's execution role (infra/aws matching.tf), which
   # sits under the run-role path as the maintenance task's does.
   matching_principals = length(local.declared.tables) == 0 ? {} : { (local.platform.matching.principal) = {
@@ -33,7 +33,7 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  # The platform's readers (root ADR-0648 decision 6), where the catalog declares tables (prod): one principal per
+  # The platform's readers, where the catalog declares tables (prod): one principal per
   # reader, each with `select` on every declared table (reconciler.tf) and nothing else, its client decrypted by that
   # reader's role alone (parameters.tf). {principal: the role that reads its client}: the check task's now (infra/aws
   # check.tf); the Dawneer server's joins here the same way.
@@ -45,7 +45,7 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  # The platform's always-on services that read the catalog (root ADR-0657 §3): the declaration's services, each
+  # The platform's always-on services that read the catalog: the declaration's services, each
   # `select` on the tables its contracts name alone (scripts/catalog/declared_definitions.py service_grants;
   # reconciler.tf). {principal: the execution role that injects its client} (parameters.tf): a service the
   # declaration names with no role here fails the plan, so no principal is made that nothing can use.

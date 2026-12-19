@@ -1,11 +1,11 @@
-//! The Silver load of the industrial complexes (root ADR-0033, ADR-0559): it was the Spark job
+//! The Silver load of the industrial complexes: it was the Spark job
 //! `industrial_complex_bronze_to_silver.py`, started by hand.
 //!
 //! Two commands, run by the AWS lane's `run-industrial-complex-silver` around the two that already build the
 //! export:
 //!
 //! 1. `plan-industrial-complex-silver-inputs` reads the Bronze objects of the export's inputs from
-//!    the ledger (root ADR-0626 §4; it listed R2) and takes the newest landed object of each: the
+//!    the ledger (it listed R2) and takes the newest landed object of each: the
 //!    profile workbook, the ILIS complex list and notice list, the ILIS detail of each complex the
 //!    list lacks (the newest per complex), and the V-World district boundary whose `.dbf` is the
 //!    district authority. When the table's commits record every one of them
@@ -19,7 +19,7 @@
 //!    (`foundation_publisher_silver::industrial_complex_silver_stage`) and appends the complexes that
 //!    are new or changed, in one commit that records every input object the table did not record
 //!    yet, even when no complex changed: the export is one unit of a one-pass load
-//!    (`silver_load_lane::TablePass`, root ADR-0631). An input an earlier load recorded (the profile
+//!    (`silver_load_lane::TablePass`). An input an earlier load recorded (the profile
 //!    workbook stays the same for months) stays recorded there. The next plan reads the record of
 //!    every commit. A run that re-derives under a new code version owes every input not recorded
 //!    under that version (`LedgerObject::is_owed`), so new code re-derives the same inputs.
@@ -282,7 +282,7 @@ pub(crate) async fn load() -> anyhow::Result<()> {
     load_from(&work, &export, live).await.map(|_| ())
 }
 
-/// The AWS lane's one command (root ADR-0635 B4a, W121f): the host script's four steps in one process over one
+/// The AWS lane's one command: the host script's four steps in one process over one
 /// run directory, then the outcome line (`unchanged` when every input is recorded or no complex changed).
 ///
 /// # Errors

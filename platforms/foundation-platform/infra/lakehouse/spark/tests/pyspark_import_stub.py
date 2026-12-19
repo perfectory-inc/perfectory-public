@@ -7,8 +7,8 @@ they are handed, and `from __future__ import annotations` keeps the type hints u
 Stubbing the import is how a pure-logic test reaches pure logic; whether Spark or Iceberg accepts
 the SQL is a question for a real session, which a stub cannot answer.
 
-It was the head of the catalog's schema-evolution test until that job's takeover (root ADR-0564 §6,
-W103) deleted the job; the tests that imported that test for this effect import this instead.
+It was the head of the catalog's schema-evolution test until that job's takeover
+(W103) deleted the job; the tests that imported that test for this effect import this instead.
 """
 
 import sys

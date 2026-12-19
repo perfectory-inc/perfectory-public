@@ -59,7 +59,7 @@ fn contract() -> Value {
     })
 }
 
-/// Root ADR-0490 §7: the newest edition's wait counts from the day the provider finished it, and none while it is
+/// The newest edition's wait counts from the day the provider finished it, and none while it is
 /// served.
 #[test]
 fn the_newest_edition_waits_from_its_extraction_while_another_is_served() -> anyhow::Result<()> {

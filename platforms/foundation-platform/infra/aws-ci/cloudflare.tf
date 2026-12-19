@@ -5,7 +5,7 @@
 # perfectory-ci-cloudflare does what the front door's IAM user perfectory-cdn-apply did (infra/cdn/apply-policy.json,
 # read here so the two never differ; that user's key goes once the first CI apply is green), uses the KMS key the edge
 # stacks' OpenTofu state is encrypted with (the fixed layer's, infra/aws-ci-root slots.tf, found by its alias), invokes the credential vendor through its by-PNU smoke alias (the vendor's
-# grant is the alias's, root ADR-0623 §2-2) and tells the alarm topic when an apply fails. perfectory-ci-alarm only
+# grant is the alias's) and tells the alarm topic when an apply fails. perfectory-ci-alarm only
 # tells the alarm topic.
 
 locals {
@@ -66,11 +66,11 @@ data "aws_iam_policy_document" "cloudflare" {
     resources = [
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*",
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.tunnel_secret}-*",
-      # The data API's tunnel (root ADR-0657 §3: contract data_api.tunnel_secret; infra/aws data-api.tf injects it).
+      # The data API's tunnel (contract data_api.tunnel_secret; infra/aws data-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.data_api.tunnel_secret}-*",
-      # The listing API's tunnel (root ADR-0658 §9: contract listing_api.tunnel_secret; infra/aws listing-api.tf injects it).
+      # The listing API's tunnel (contract listing_api.tunnel_secret; infra/aws listing-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.tunnel_secret}-*",
-      # The member API's tunnel (root ADR-0664 §9: contract member_api.tunnel_secret; infra/aws member-api.tf injects it).
+      # The member API's tunnel (contract member_api.tunnel_secret; infra/aws member-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.member_api.tunnel_secret}-*",
       # The Access service token the listing API shows the member API's edge (contract listing_api.member_access_secret;
       # infra/identity-edge listing-api-edge.tf makes it, write-only; infra/aws listing-api.tf injects it).

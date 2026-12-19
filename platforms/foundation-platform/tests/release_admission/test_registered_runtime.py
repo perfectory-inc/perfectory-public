@@ -1,7 +1,7 @@
 """Registered jobs run the admitted release's own build output.
 
 No production access: releases, artifacts and the compose project are temporary fixtures laid
-out the way the host lays them out (root ADR-0134).
+out the way the host lays them out.
 """
 
 import hashlib

@@ -1,5 +1,5 @@
 """The tables a lane commits a 시도 at a time are cut into the contract's 시도 partitions, and nothing else is
-(sido_partitions.py, root ADR-0663 R4). The run harness is test_dagster_aws_collectors' (imported as a module, so its
+(sido_partitions.py). The run harness is test_dagster_aws_collectors' (imported as a module, so its
 tests are not collected here twice)."""
 
 import unittest
@@ -22,7 +22,7 @@ class SidoPartitions(unittest.TestCase):
                  if getattr(definition, "node_def", None) and definition.node_def.name in platform["collect"]["lanes"]}
         partitioned = {name for name, definition in lanes.items() if definition.partitions_def is not None}
         self.assertEqual(partitioned, expected)
-        self.assertEqual(len(expected), 18, "root ADR-0663 §9: the Gold builds that commit a 시도 at a time "
+        self.assertEqual(len(expected), 18, "the Gold builds that commit a 시도 at a time "
                                             "(eleven, and seven land builds since 2026-12-18)")
         for name in sorted(expected):
             self.assertEqual(lanes[name].partitions_def.get_partition_keys(), codes, name)

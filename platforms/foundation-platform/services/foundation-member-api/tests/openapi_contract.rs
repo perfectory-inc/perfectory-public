@@ -1,4 +1,4 @@
-//! The committed member API `OpenAPI` document is exactly what the contract generates (root ADR-0664 §2).
+//! The committed member API `OpenAPI` document is exactly what the contract generates.
 //!
 //! Regenerate with `cargo run -p foundation-member-api --bin export-member-openapi -- docs/openapi/member.v1.json`
 //! from the platform root.

@@ -1,4 +1,4 @@
-"""The masked-lot models' training (root ADR-0662 §5): Splink fits each dataset's m and u over the pairs the scoring
+"""The masked-lot models' training: Splink fits each dataset's m and u over the pairs the scoring
 compares, and the bands of the posterior are measured on the half it did not train on.
 
 Input: the directory `export-scoring-pairs` wrote for one 시도 (pairs.parquet: every masked deal and candidate the
@@ -249,7 +249,7 @@ def measure(con, dataset, model, fixed, inference):
     names = [c["output_column_name"] for c in model["comparisons"]]
     final = linker(names, fixed, pairs)
 
-    # The scoring's posterior over the pairs (ADR-0662 §1): p normalised per deal over its N candidates, a pair under
+    # The scoring's posterior over the pairs: p normalised per deal over its N candidates, a pair under
     # min_pair_weight left out of the sum.
     prior = final._settings_obj._probability_two_random_records_match
     prior_weight = math.log2(prior / (1 - prior))

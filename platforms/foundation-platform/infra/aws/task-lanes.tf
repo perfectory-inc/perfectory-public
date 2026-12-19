@@ -1,6 +1,6 @@
-# The lanes whose files run partly in an ECS task of their own (orchestration/foundation_dagster/task_lane.py; root ADR-0170,
+# The lanes whose files run partly in an ECS task of their own (orchestration/foundation_dagster/task_lane.py,
 # 2026-12-03 W123h note): the contract's collect.lanes.<id>.files.task; and the lanes whose whole run does (the contract's
-# collect.lanes.<id>.task, W135: the map tile bakes, whose GDAL and tippecanoe only the tiles image holds, root ADR-0618 §4). The one there is the V-World sweep's, whose
+# collect.lanes.<id>.task, W135: the map tile bakes, whose GDAL and tippecanoe only the tiles image holds). The one there is the V-World sweep's, whose
 # RAON archives run on X86_64 because the vendor's RAON K agent is amd64 only (coordinator 2026-12-03 option B: a step
 # of the lane, not a lane); the contract names that exception with its reason, and orchestration/tests/test_task_lane.py
 # allows no other architecture but ARM64 in these stacks. The lane's files run (its role, collect.tf) starts the task

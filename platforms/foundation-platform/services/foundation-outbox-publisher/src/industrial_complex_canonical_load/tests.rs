@@ -130,7 +130,7 @@ fn the_sourced_description_columns_reach_the_canonical_row() -> anyhow::Result<(
         row.invited_industries_raw.as_deref(),
         Some("sourced invited industries")
     );
-    // The source's words travel beside the codes (root ADR-0117 §5).
+    // The source's words travel beside the codes.
     assert_eq!(
         row.development_stage,
         Some(IndustrialComplexDevelopmentStage::SiteCompleted)
@@ -138,7 +138,7 @@ fn the_sourced_description_columns_reach_the_canonical_row() -> anyhow::Result<(
     assert_eq!(row.kind_raw.as_deref(), Some("국가"));
     assert_eq!(row.status_raw.as_deref(), Some("조성완료"));
     assert_eq!(row.lot_sales_status_raw.as_deref(), Some("분양완료"));
-    // The current 시도 name the Gold build read off the 법정동 code table (root ADR-0426).
+    // The current 시도 name the Gold build read off the 법정동 code table.
     assert_eq!(row.sido_name.as_deref(), Some("Synthetic Province"));
     Ok(())
 }

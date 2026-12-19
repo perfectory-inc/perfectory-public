@@ -1,4 +1,4 @@
--- The 실거래 deals as the placement reads them (root ADR-0351 §3): every deal's codes come from its
+-- The 실거래 deals as the placement reads them: every deal's codes come from its
 -- full address, never from the codes the Silver load wrote. The rules of `with_codes` and `lot_pnu` in
 -- `real_transaction_silver_to_gold.py`.
 --

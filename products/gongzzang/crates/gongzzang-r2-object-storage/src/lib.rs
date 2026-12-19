@@ -1,8 +1,8 @@
-//! 공짱이 R2 클라이언트를 만들고 객체를 읽는 한 곳 (루트 ADR-0261).
+//! 공짱이 R2 클라이언트를 만들고 객체를 읽는 한 곳.
 //!
-//! 영역 사이에는 Cargo 경로 의존이 없으므로(루트 ADR-0001) foundation-platform 의 R2 읽기 경로를 쓰지 않고, 같은
+//! 영역 사이에는 Cargo 경로 의존이 없으므로 foundation-platform 의 R2 읽기 경로를 쓰지 않고, 같은
 //! 정책을 여기 한 번 적는다: 응답을 못 받은 요청과 헤더 뒤에 끊긴 본문은 **새 요청**으로, equal-jitter 지수
-//! 백오프(11회, 200ms 에서 30s 까지 배증, 절반 고정·절반 무작위) 뒤에 다시 묻는다(루트 ADR-0102). 바뀌지 않을
+//! 백오프(11회, 200ms 에서 30s 까지 배증, 절반 고정·절반 무작위) 뒤에 다시 묻는다. 바뀌지 않을
 //! 응답(`NoSuchKey`, `403`)은 바로 돌려준다.
 //!
 //! Semgrep 규칙 `tools/semgrep/rules/r2-read-paths.yml` 이 공짱 안에서 이 크레이트 밖의 S3 클라이언트 생성을 거부한다.
@@ -82,7 +82,7 @@ fn client_at(account: &R2Account, endpoint: &str, profile: ClientProfile) -> aws
     aws_sdk_s3::Client::from_conf(config)
 }
 
-/// 한 읽기가 얼마나 다시 묻는지 (루트 ADR-0102). 시험은 빠른 사본을 쓴다.
+/// 한 읽기가 얼마나 다시 묻는지. 시험은 빠른 사본을 쓴다.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadPolicy {
     /// 한 읽기가 묻는 최대 횟수.

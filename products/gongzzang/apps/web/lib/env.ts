@@ -125,7 +125,7 @@ const gongzzangApiUrl = isProduction ? requiredUrl : requiredUrl.default("http:/
 // (lib/map/vector-tile-manifest.ts).
 const foundationPlatformBaseUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
 const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
-// The R2 edge that serves pre-baked parcel-by-PNU JSON (root ADR-0096). Parcel detail reads
+// The R2 edge that serves pre-baked parcel-by-PNU JSON. Parcel detail reads
 // this directly, no server hop: the browser fetches the baked object through the thin
 // Cloudflare Worker. Defaults to the platform serving host in development.
 // Symmetric with NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: a real serving default that is still a
@@ -141,14 +141,13 @@ const PublicEnvSchema = z.object({
   NEXT_PUBLIC_TILES_MANIFEST_URL: tilesManifestUrl,
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: parcelEdgeBaseUrl,
   NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: platformServingUrl("building_by_pnu_gateway"),
-  // The unit price lane's gateway (root ADR-0190).
+  // The unit price lane's gateway.
   NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: platformServingUrl("by_pnu_lanes.unit-price"),
-  // The edit store's public overlay of admin polygon edits not yet baked into the tiles (root
-  // ADR-0112).
+  // The edit store's public overlay of admin polygon edits not yet baked into the tiles.
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: platformServingUrl("map_edit_gateway"),
-  // The API platform's edge Worker (root ADR-0655 decision 6): the listings (root ADR-0658).
+  // The API platform's edge Worker: the listings.
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: platformServingUrl("api_edge"),
-  // The share of page views that send real-user timings (root ADR-0255).
+  // The share of page views that send real-user timings.
   NEXT_PUBLIC_RUM_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
 });
 

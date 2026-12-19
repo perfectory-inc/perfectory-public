@@ -94,7 +94,7 @@ describe("what a dataset and an edge show", () => {
     expect(nodeStatus(node("scheduler"))).toBe("outside");
   });
 
-  it("says no automatic job only for a dataset that should have one (root ADR-0234)", () => {
+  it("says no automatic job only for a dataset that should have one", () => {
     const shown = (registry: PipelineGraph["nodes"][number]) => nodeStatus(bare(registry));
     expect(shown({ id: "s", type: "silver_table" })).toBe("manual");
     expect(shown({ id: "s", type: "silver_table", unscheduled: "needs_job" })).toBe("manual");

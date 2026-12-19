@@ -1,12 +1,12 @@
-//! An operator's `run_now` of an AWS lane and the rule its reason meets (root ADR-0282).
+//! An operator's `run_now` of an AWS lane and the rule its reason meets.
 //!
 //! The ledger (`catalog.operator_action`) refuses the same things; this is checked first so the
 //! caller is told which rule failed instead of receiving a database error.
 
-/// The ledger's name of the one action the console asks (root ADR-0282 §4).
+/// The ledger's name of the one action the console asks.
 pub const RUN_NOW: &str = "run_now";
 
-/// How long a `run_now` request may wait to be consumed (root ADR-0282 §4).
+/// How long a `run_now` request may wait to be consumed.
 pub const RUN_NOW_EXPIRY_MINUTES: i64 = 10;
 
 /// The longest reason the ledger keeps, in characters.

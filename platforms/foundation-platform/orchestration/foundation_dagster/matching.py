@@ -1,4 +1,4 @@
-"""The masked-lot models' training (root ADR-0662 §5), in this code location: the nation a 시도 at a time.
+"""The masked-lot models' training, in this code location: the nation a 시도 at a time.
 
 Three assets, none with an automation condition, sensor or schedule (a run costs money and is approved run by run,
 coordinator 2026-12-18): one backfill of all three (prod_check launch-training) trains the nation, Dagster running each
@@ -160,7 +160,7 @@ def definitions(platform=None, task=run_task, train=None):
 
     @asset(key=fits_key(), group_name=KIND, partitions_def=partitions, pool=KIND,
            description="Each masked-lot dataset's m and u, fitted by Splink on the scoring pairs of the partition's "
-                       "시도 (root ADR-0662 §5). Launched by hand only.")
+                       "시도. Launched by hand only.")
     def masked_lot_fits(context):
         yield from task(context, context.partition_key, platform).get_results()
 

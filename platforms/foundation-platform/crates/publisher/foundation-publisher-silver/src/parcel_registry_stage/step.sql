@@ -1,5 +1,5 @@
--- The next step of `silver.parcel_registry` for one region, as joins (root ADR-0113 §2·§3·§7(b),
--- ADR-0490 §4a). It was `parcel_registry_frames.py` over Spark frames: `parcel_identity.fold`,
+-- The next step of `silver.parcel_registry` for one region, as joins (root ADR-0113
+-- §2·§3·§7(b)). It was `parcel_registry_frames.py` over Spark frames: `parcel_identity.fold`,
 -- `advance` and `upgrade`, and `lineage_review_queue.steward_resolved`'s two set rules.
 --
 -- Inputs (temp tables the stage makes):
@@ -9,7 +9,7 @@
 --     rows (`EARLIER_ID_RULES_VERSION`) as of the edition, of the region's 시도;
 --   registry_after(pnu): the edition's parcels of the region, distinct;
 -- `registry_rows`, the rows a step appends, name the method of the link that carried an id (the
---   link's `evidence_kind`) on the row the carry opens, and none on the others (root ADR-0646 §4);
+--   link's `evidence_kind`) on the row the carry opens, and none on the others;
 --   lineage_pair(predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref,
 --     derived_at_utc, from_snapshot_id, to_snapshot_id): the lineage rows of the edition pair.
 -- Parts, split by `-- step:` lines; the stage runs the ones its mode needs.
@@ -66,7 +66,7 @@ SELECT pnu, parcel_id FROM last WHERE status = 'historic';
 -- step: lineage
 -- The lineage rows as every consumer reads them, the part that is a set rule: of the derived rows,
 -- only the newest derivation run's for each (edition pair, successor); then, of one predecessor's
--- `same_lot_paired_dong` links, only those of the best-graded pair source (root ADR-0329 §3).
+-- `same_lot_paired_dong` links, only those of the best-graded pair source.
 -- A successor a steward row names is resolved by the stage (`lineage_stewarded`), not here.
 CREATE OR REPLACE TEMP TABLE lineage_newest AS
 SELECT * EXCLUDE (derived, newest) FROM (
@@ -140,7 +140,7 @@ SELECT successor_pnu, predecessor_pnu, method FROM candidates
 WHERE predecessor_pnu IN (SELECT predecessor_pnu FROM candidates GROUP BY predecessor_pnu HAVING count(*) = 1);
 
 -- The official lineage's predecessors in the region the registry holds no row of: a carry from one
--- finds no id to carry (the run's `lineage_predecessors_unregistered`, root ADR-0646 §5).
+-- finds no id to carry (the run's `lineage_predecessors_unregistered`).
 CREATE OR REPLACE TEMP TABLE lineage_unregistered AS
 SELECT DISTINCT predecessor_pnu FROM lineage_resolved
 WHERE grade = 'official' AND coalesce(predecessor_pnu, '') <> ''
@@ -171,7 +171,7 @@ WHERE c.successor_pnu IN (SELECT pnu FROM registry_new);
 CREATE OR REPLACE TEMP TABLE registry_issued AS
 SELECT pnu, parcel_id_for(pnu, '{to_date}') AS parcel_id FROM registry_new
 WHERE pnu NOT IN (SELECT successor_pnu FROM registry_carried);
--- A vanished PNU closes only on evidence (root ADR-0113 2026-12-09 addendum): a lineage link at
+-- A vanished PNU closes only on evidence: a lineage link at
 -- evidence_weak or stronger that names it as a predecessor, or its absence from the land and forest
 -- ledger (`silver.land_forest_ledger`), the official register a closed parcel leaves (202610 ->
 -- 202611: 6 of the 5,813 parcels an official link closed are still in it, 99.8% of the lots they went
@@ -204,7 +204,7 @@ SELECT (SELECT count(*) FROM registry_after WHERE pnu IN (SELECT pnu FROM regist
 -- step: upgrade
 -- `parcel_identity.upgrade`: a current parcel whose carrying link now points at a closed PNU takes
 -- that PNU's id back, its interim id redirected (never deleted). Only a steward's decision does
--- this (root ADR-0113 2026-12-09 addendum, coordinator D2): a registered edition's ids are
+-- this (coordinator D2): a registered edition's ids are
 -- published, and a derivation that found stronger evidence after (a new rules version, a late
 -- official record) adds lineage but moves no id. A predecessor the edition lacks that is still
 -- current (missing, the advance's rule) is read as closed here and closes with it: the steward's

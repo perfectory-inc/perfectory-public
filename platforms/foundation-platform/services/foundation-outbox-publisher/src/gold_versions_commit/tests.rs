@@ -87,7 +87,7 @@ fn digest(n: u32) -> String {
 
 #[test]
 fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow::Result<()> {
-    // The 실거래 versions table took the name of the Gold it replaced (root ADR-0626 rule 7): its
+    // The 실거래 versions table took the name of the Gold it replaced: its
     // contract is the one listed, and its content is every column but the two it adds.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
@@ -483,7 +483,7 @@ fn a_recorded_reorganization_moves_pnus_without_a_loss() {
 /// two ranges and added up: the rows to append and the fingerprint after are the whole diff's.
 #[test]
 fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyhow::Result<()> {
-    // The 실거래 versions table took the name of the Gold it replaced (root ADR-0626 rule 7): its
+    // The 실거래 versions table took the name of the Gold it replaced: its
     // contract is the one listed, and its content is every column but the two it adds.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
@@ -733,7 +733,7 @@ fn a_version_moves_with_a_pin_the_code_the_edition_or_the_instant() {
 #[test]
 fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counted_apart(
 ) -> anyhow::Result<()> {
-    // Root ADR-0564 §3-4, 2026-12-10 addendum: 광주·전남's provider re-issued every row of a renumbered
+    // 광주·전남's provider re-issued every row of a renumbered
     // 동·리 with its new release's dates. Synthetic PNUs: 99999101 is renumbered into the served code,
     // 99999201 is not.
     let versions = industrial_complex_lakehouse_contracts()
@@ -884,7 +884,7 @@ fn a_moved_input_whose_base_pin_was_expired_is_lost_and_only_that_one() {
 
 #[test]
 fn a_moved_input_with_a_current_table_is_lost_without_the_one_its_base_read() {
-    // Root ADR-0656 §7: the base side of an input that keeps a current table is read there only.
+    // The base side of an input that keeps a current table is read there only.
     let mut base = Base {
         snapshot_id: 1,
         version_seq: 1,

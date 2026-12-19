@@ -1,4 +1,4 @@
-//! A release appended to `main` as its changes without Spark and without a branch (root ADR-0599).
+//! A release appended to `main` as its changes without Spark and without a branch.
 //!
 //! The lane's export left the release as gzip JSON Lines handoffs on R2. `DuckDB` inside the
 //! publisher copies them once into a local Parquet file in the lane's state directory, checks the
@@ -11,7 +11,7 @@
 //! It replaces `silver_scalar_handoff_to_lakehouse.py` (the load onto a load branch) and
 //! `silver_release_compare.py` (the compare onto a changes branch) for a lane whose contract says
 //! `engine: duckdb`. A job that composes its release from other tables rather than from Bronze
-//! objects appends it the same way ([`CompareTarget`] beside a lane's, root ADR-0317 2026-12-10).
+//! objects appends it the same way ([`CompareTarget`] beside a lane's).
 
 use foundation_shared_kernel::settings;
 use std::{
@@ -184,8 +184,8 @@ fn remove_dead_stages(parent: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The copy of `release` in `directory`, made now unless a whole copy of this release is there
-/// (root ADR-0599 §1). Returns the copy's path and its row count.
+/// The copy of `release` in `directory`, made now unless a whole copy of this release is
+/// there. Returns the copy's path and its row count.
 fn release_copy(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
@@ -224,7 +224,7 @@ fn release_copy(
 }
 
 /// `main` as it stands at snapshot `head`, copied once into `directory` and read from there
-/// (root ADR-0599 §2: the compare reads `main` once per pass). Returns the copy as a relation.
+/// (the compare reads `main` once per pass). Returns the copy as a relation.
 ///
 /// For a table whose files hold every compare bucket's keys (it is partitioned by a hash of the
 /// key), a bucket's read of `main` prunes nothing: every pass of every bucket read all of it from
@@ -284,7 +284,7 @@ fn release_edition(
     }
 }
 
-/// Refuses a release `main` cannot take in order (root ADR-0317, ADR-0328): an edition older than
+/// Refuses a release `main` cannot take in order: an edition older than
 /// one `main` holds, or a `main` that holds a row loaded at or after this run's instant.
 fn refuse_out_of_order(
     stage: &DuckDbParquetStage,
@@ -331,7 +331,7 @@ fn refuse_out_of_order(
 }
 
 /// A staged file's name: the table, the release and the bucket, so a retry of the same release
-/// names the same objects and never a run's instant (root ADR-0560 §2, ADR-0599 §5).
+/// names the same objects and never a run's instant.
 fn staged_name(table: &str, identity: &str, bucket: usize) -> String {
     let short = table.rsplit('.').next().unwrap_or(table).replace('_', "-");
     let digest = format!("{:x}", Sha256::digest(identity.as_bytes()));
@@ -396,7 +396,7 @@ pub async fn append_release(
     let table = target.table;
     let (table_contract, rule) = fits(table.as_str(), target.content)?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    // A table is born on its first commit (root ADR-0564 §1).
+    // A table is born on its first commit.
     committer.create_table_if_absent(table_contract).await?;
     let ingested = catalog
         .load_ingested_batch_objects(table)
@@ -434,7 +434,7 @@ pub async fn append_release(
         release.objects.len()
     );
     if table_contract.current_table().is_some() {
-        // Built here when it never was and its history is small (root ADR-0656 §7): the compare
+        // Built here when it never was and its history is small: the compare
         // then reads it from its first run on, and never the history.
         committer.follow_current_of(table_contract).await?;
     }
@@ -513,7 +513,7 @@ pub async fn append_release(
     {
         println!("silver-refresh {table}: silver-release-pnu-null-share {outcome}");
     }
-    // One instant for the run, on every appended row (root ADR-0328).
+    // One instant for the run, on every appended row.
     let run_at = DateTime::from_timestamp(Utc::now().timestamp(), 0)
         .context("the clock names no instant")?;
     let edition = rule
@@ -644,7 +644,7 @@ pub async fn append_release(
     report.compare_seconds = seconds(started);
 
     // The one write: the release's objects, its change record, its edition and its version in
-    // the snapshot's summary, and the edition's durable record in the same commit (ADR-0599 §4).
+    // the snapshot's summary, and the edition's durable record in the same commit.
     let version = edition
         .clone()
         .unwrap_or_else(|| run_at.naive_utc().to_string());
@@ -672,7 +672,7 @@ pub async fn append_release(
             run_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         );
     }
-    // What the release's rows become (root ADR-0609, 2026-12-16 addendum 3): every row read, the
+    // What the release's rows become: every row read, the
     // ones another row of their key beat, and the current rows they stand in for: all of them, or
     // those of the buckets a release of some buckets covers.
     let account = if target.release_buckets_only {
@@ -815,7 +815,7 @@ mod tests {
         Ok(())
     }
 
-    /// Root ADR-0599 §1: a whole copy of this release is not made again (a run whose commit was
+    /// A whole copy of this release is not made again (a run whose commit was
     /// refused compares from it), and a copy of another release is never read as this one's.
     #[test]
     fn a_whole_copy_of_the_release_is_kept_and_another_releases_copy_is_made_again(

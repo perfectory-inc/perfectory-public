@@ -1,4 +1,4 @@
--- The rows of a fold handoff the append refuses, with the reason (root ADR-0115 §9): anything the
+-- The rows of a fold handoff the append refuses, with the reason: anything the
 -- exporter (stewardship_domain::fold::lineage_row) would not write. One row per refused row.
 SELECT successor_pnu, reason
 FROM (

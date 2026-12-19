@@ -1,13 +1,13 @@
 //! The 공매 (Onbid public sale) by-PNU kind's Gold in `DuckDB`.
 //!
-//! The twin of `onbid_public_auction_silver_to_gold.py` (root ADR-0287, ADR-0296, ADR-0340, ADR-0564
-//! §6) in the form its contract describes, not Spark's bytes (coordinator, 2026-11-22: the takeover
-//! verdict compares the documents as values and the switch re-bakes the lane once).
+//! The twin of `onbid_public_auction_silver_to_gold.py` in the form its contract describes, not
+//! Spark's bytes (coordinator, 2026-11-22: the takeover verdict compares the documents as values
+//! and the switch re-bakes the lane once).
 //!
 //! A PNU's document carries the rounds still open as of the build (`bid_ends_at` after the instant
-//! the build serves as of, root ADR-0287 §7), soonest-closing first, each with the provider's names
+//! the build serves as of), soonest-closing first, each with the provider's names
 //! of its codes, its media and the path it was placed by; and once per document the blocks of the
-//! items and announcement rounds those rounds name (root ADR-0340 §7). Rounds past the document
+//! items and announcement rounds those rounds name. Rounds past the document
 //! ceiling (256 KiB less an envelope) are left out, latest-closing first; a block counts with the
 //! first round that names it. Where a round is served is `auction_placement_stage`'s (the 경매 Gold
 //! places the same way). Each row carries its parcel's place id.
@@ -18,9 +18,9 @@
 //! `<name>_json` text in the provider's keys, so a document holds exactly the registry's fields.
 //! Instants are written `YYYY-MM-DDTHH:MM:SSZ`.
 //!
-//! The kind is built whole on every run from one read of its inputs (tens of thousands of rounds;
-//! root ADR-0326): time closes rounds with no input moving, so finding the change would read every
-//! input twice. The publisher appends only the PNUs whose digest changed.
+//! The kind is built whole on every run from one read of its inputs (tens of thousands of rounds):
+//! time closes rounds with no input moving, so finding the change would read every input twice.
+//! The publisher appends only the PNUs whose digest changed.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -77,7 +77,7 @@ pub const SCHEMA: &str = include_str!(
 /// The Onbid source contract: which media kinds are a thumbnail's full-size original.
 const SOURCE_CONTRACT: &str =
     include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json");
-/// One document's ceiling (root ADR-0193) and the envelope it keeps for the rest.
+/// One document's ceiling and the envelope it keeps for the rest.
 pub const DOCUMENT_BYTE_LIMIT: u64 = 256 * 1024;
 /// What the document keeps of its ceiling for its envelope.
 pub const DOCUMENT_ENVELOPE_BYTES: u64 = 1024;
@@ -112,7 +112,7 @@ pub const ROUND_MEDIA_KINDS: [&str; 2] = ["photo", "appraisal"];
 const KEY: [&str; 2] = ["cltr_mng_no", "pbct_cdtn_no"];
 /// An announcement round's key.
 const ANNOUNCEMENT_KEY: [&str; 2] = ["onbid_pbanc_no", "pbct_no"];
-/// The stored-file facts a media list's element carries in our keys (root ADR-0298).
+/// The stored-file facts a media list's element carries in our keys.
 const STORED_FILE: [&str; 3] = ["sha256", "media_format", "size_bytes"];
 
 /// The kind's spool: one row per served round and PNU, with its rendered parts.
@@ -302,7 +302,7 @@ fn shape(path: &[&str]) -> anyhow::Result<Value> {
 }
 
 /// The media kind of each thumbnail list's full-size originals → the kind of the thumbnails they
-/// belong to (`onbid_public_auction_document.original_kinds`, root ADR-0424).
+/// belong to (`onbid_public_auction_document.original_kinds`).
 fn original_kinds() -> anyhow::Result<Vec<(String, String)>> {
     let contract: Value = serde_json::from_str(SOURCE_CONTRACT)?;
     let fields = &contract["media"]["fields"];
@@ -330,7 +330,7 @@ fn quoted_list(values: &[&str]) -> String {
 }
 
 /// The current rows of `table` at `source` into the temporary table `into` (the contract's one
-/// rendering, root ADR-0564 §4): every column of its contract.
+/// rendering): every column of its contract.
 pub(crate) fn load_current(
     connection: &Connection,
     source: &Source<'_>,
@@ -376,7 +376,7 @@ fn entry() -> anyhow::Result<String> {
                 "photos" => "coalesce(ph.photos, [])".to_owned(),
                 "attached_via" => "s.attached_via".to_owned(),
                 // The provider's name of a usage code, as every list row carries it
-                // (`cltr_usg_<level>_ctgr_nm`, root ADR-0340 §8); never a name of ours.
+                // (`cltr_usg_<level>_ctgr_nm`); never a name of ours.
                 usage if usage.starts_with("usg_") && usage.ends_with("_ctgr_name") => {
                     let level = usage
                         .trim_start_matches("usg_")
@@ -619,7 +619,7 @@ impl KindVersionsStage for PublicAuctionKind {
             blocking: true,
             samples_sql: Some(repeated_block_keys(table, key, "block_key")),
         }));
-        // The documents are the placed items as of the build (root ADR-0272 addendum).
+        // The documents are the placed items as of the build.
         checks.push(input_pnus_check(ENTRIES, self.section_column()));
         checks
     }
@@ -792,10 +792,7 @@ impl KindVersionsStage for PublicAuctionKind {
             is_plain(source_snapshot_id) && is_plain(published_at_utc),
             "the stamps {source_snapshot_id:?} and {published_at_utc:?} are not plain ids"
         );
-        ensure!(
-            all,
-            "the 공매 kind is built whole on every run (root ADR-0326)"
-        );
+        ensure!(all, "the 공매 kind is built whole on every run");
         let datasets = format!(
             "[{}]",
             SOURCE_DATASETS

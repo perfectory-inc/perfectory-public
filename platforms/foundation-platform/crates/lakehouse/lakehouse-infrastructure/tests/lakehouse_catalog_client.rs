@@ -1,4 +1,4 @@
-//! The lane's Lakekeeper client (root ADR-0624 §2) is read all-or-none, and its secret never prints.
+//! The lane's Lakekeeper client is read all-or-none, and its secret never prints.
 
 use std::{collections::BTreeMap, error::Error};
 
