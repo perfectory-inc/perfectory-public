@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 #[cfg(test)]
 use std::time::{Duration, Instant};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use axum::body::Body;
@@ -14,29 +13,19 @@ use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use deadpool_redis::redis;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 
 use crate::http::client_address::client_address;
 use crate::http::problem::problem;
 use crate::route_policy::RoutePolicies;
 
-const RATE_LUA: &str = r#"
-local key = KEYS[1]
-local now = tonumber(ARGV[1])
-local window_ms = tonumber(ARGV[2])
-local limit = tonumber(ARGV[3])
-redis.call("ZREMRANGEBYSCORE", key, 0, now - window_ms)
-local count = redis.call("ZCARD", key)
-if count >= limit then
-  return {0, 0}
-end
-local seq = redis.call("INCR", key .. ":seq")
-redis.call("EXPIRE", key .. ":seq", math.ceil(window_ms / 1000) + 60)
-redis.call("ZADD", key, now, now .. ":" .. seq)
-redis.call("PEXPIRE", key, window_ms)
-return {1, limit - count - 1}
-"#;
+// A fixed window a key: one statement counts the request into its window and gives the count. Expired windows
+// read as absent; the API's sweep deletes them (session_store::sweep).
+const RATE_SQL: &str = "INSERT INTO rate_limit_window (key, window_start, hits, expires_at)
+     SELECT $1, w.start, 1, w.start + make_interval(secs => $2::double precision)
+     FROM (SELECT to_timestamp(floor(extract(epoch FROM now()) / $2) * $2) AS start) w
+     ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limit_window.hits + 1
+     RETURNING hits";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendRateKeyStrategy {
@@ -91,68 +80,42 @@ impl BackendRateLimitState {
     }
 }
 
-pub struct RedisBackendRateLimiter {
-    pool: Arc<deadpool_redis::Pool>,
+pub struct PgBackendRateLimiter {
+    pool: sqlx::PgPool,
 }
 
-impl RedisBackendRateLimiter {
+impl PgBackendRateLimiter {
     #[must_use]
-    pub const fn new(pool: Arc<deadpool_redis::Pool>) -> Self {
+    pub const fn new(pool: sqlx::PgPool) -> Self {
         Self { pool }
     }
 }
 
-pub struct AllowAllBackendRateLimiter;
-
 #[async_trait]
-impl BackendRateLimiter for AllowAllBackendRateLimiter {
-    async fn check(
-        &self,
-        _key: &str,
-        limit: u32,
-        _window_seconds: u64,
-    ) -> Result<BackendRateDecision, BackendRateLimitError> {
-        Ok(BackendRateDecision {
-            allowed: true,
-            remaining: limit,
-        })
-    }
-}
-
-#[async_trait]
-impl BackendRateLimiter for RedisBackendRateLimiter {
+impl BackendRateLimiter for PgBackendRateLimiter {
     async fn check(
         &self,
         key: &str,
         limit: u32,
         window_seconds: u64,
     ) -> Result<BackendRateDecision, BackendRateLimitError> {
-        let mut conn = self
-            .pool
-            .get()
+        let window = i64::try_from(window_seconds.max(1)).unwrap_or(i64::MAX);
+        let hits: i32 = sqlx::query_scalar(RATE_SQL)
+            .bind(format!("api:{key}"))
+            .bind(window)
+            .fetch_one(&self.pool)
             .await
             .map_err(|error| BackendRateLimitError(error.to_string()))?;
-        let now_ms = u64::try_from(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|error| BackendRateLimitError(error.to_string()))?
-                .as_millis(),
-        )
-        .map_err(|error| BackendRateLimitError(error.to_string()))?;
-        let result: (i64, i64) = redis::cmd("EVAL")
-            .arg(RATE_LUA)
-            .arg(1)
-            .arg(format!("rate:{key}"))
-            .arg(now_ms)
-            .arg(window_seconds.saturating_mul(1000))
-            .arg(limit)
-            .query_async(&mut conn)
-            .await
-            .map_err(|error| BackendRateLimitError(error.to_string()))?;
-        Ok(BackendRateDecision {
-            allowed: result.0 == 1,
-            remaining: u32::try_from(result.1.max(0)).unwrap_or(u32::MAX),
-        })
+        Ok(decision(hits, limit))
+    }
+}
+
+/// A window's count against its limit: the request that makes the count pass the limit is refused.
+fn decision(hits: i32, limit: u32) -> BackendRateDecision {
+    let hits = u32::try_from(hits.max(0)).unwrap_or(u32::MAX);
+    BackendRateDecision {
+        allowed: hits <= limit,
+        remaining: limit.saturating_sub(hits),
     }
 }
 
@@ -471,6 +434,31 @@ mod tests {
         assert_eq!(
             limiter.last_key().as_deref(),
             Some("test:session:sub-rate-1")
+        );
+    }
+
+    #[test]
+    fn the_request_that_passes_the_window_s_limit_is_refused() {
+        assert_eq!(
+            super::decision(3, 3),
+            BackendRateDecision {
+                allowed: true,
+                remaining: 0
+            }
+        );
+        assert_eq!(
+            super::decision(4, 3),
+            BackendRateDecision {
+                allowed: false,
+                remaining: 0
+            }
+        );
+        assert_eq!(
+            super::decision(1, 3),
+            BackendRateDecision {
+                allowed: true,
+                remaining: 2
+            }
         );
     }
 }

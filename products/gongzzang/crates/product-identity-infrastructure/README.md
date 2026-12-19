@@ -15,7 +15,7 @@ last_reviewed: 2026-11-11
 - Axum 미들웨어: `Bearer` 추출 → 검증 → `User` 조회(`find_by_zitadel_sub`) 또는 자동 생성 →
   `Extension<AuthenticatedUser>` 주입.
 - 역할 기반 접근 제어: 토큰의 Zitadel 프로젝트 역할(`shared-kernel::member::UserRole`, 7종) 기준 `require_role` / `require_one_of_roles`.
-- 토큰 거부 목록(`JtiDenylist`, Redis 프로토콜/`deadpool-redis`): 로그아웃·갱신 토큰 교체·역할 변경 때 토큰을 바로 무효화한다.
+- 토큰 거부 목록(`JtiDenylist`, Postgres `denied_token` 표 — 웹이 쓰고 API 가 읽는다): 로그아웃·갱신 토큰 교체·역할 변경 때 토큰을 바로 무효화한다.
 - 인증 이벤트 6종(`Login`, `Logout`, `RefreshSucceeded`, `RefreshFailed`, `RoleGuardDenied`, `RoleChanged`)을
   `audit_log`에 기록.
 
@@ -35,7 +35,7 @@ last_reviewed: 2026-11-11
 
 - `shared-kernel`, `foundation-platform-client` (회원 서비스)
 - `axum`, `tower`, `jsonwebtoken`, `reqwest`(JWKS 가져오기, 크레이트 단위로 `disallowed_types` 허용),
-  `deadpool-redis`, `sqlx`(감사 기록), `tracing`
+  `sqlx`(감사 기록·토큰 거부 목록), `tracing`
 
 ## 정책
 

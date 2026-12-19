@@ -3,9 +3,10 @@
 import { NextRequest } from "next/server";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
-import { __resetRedisForTest, getRedis } from "@/lib/session/redis";
+import { __resetDbForTest } from "@/lib/session/db";
 import { createSession } from "@/lib/session/store";
 import { proxy } from "@/proxy";
+import { emptySessionTables } from "./db";
 
 async function createRoleSession(role: "Admin" | "Buyer" | "Operator"): Promise<string> {
   return createSession(
@@ -24,11 +25,10 @@ async function createRoleSession(role: "Admin" | "Buyer" | "Operator"): Promise<
 
 describe("proxy", () => {
   beforeEach(async () => {
-    await getRedis().select(4); // proxy (Next.js 16) 전용 db
-    await getRedis().flushdb();
+    await emptySessionTables();
   });
 
-  afterAll(() => __resetRedisForTest());
+  afterAll(() => __resetDbForTest());
 
   it("allows public paths without sid", async () => {
     const req = new NextRequest("http://localhost:3000/login");

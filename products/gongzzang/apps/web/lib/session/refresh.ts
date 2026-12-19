@@ -1,10 +1,10 @@
 import { emitAuthEvent } from "@/lib/auth/internal-event";
 import { env } from "@/lib/env";
 import { refreshTokens, revokeRefreshToken, type TokenResult } from "@/lib/oidc";
-import { getRedis } from "./redis";
 import { withLock } from "./single-flight";
 import {
   deleteSession,
+  denyToken,
   getSession,
   REFRESH_TTL_SEC,
   replaceSessionIfCurrent,
@@ -61,7 +61,7 @@ export async function refreshSessionTokens(sid: string): Promise<SessionData | n
       }
 
       const remainingSec = Math.max(1, current.exp - nowSec());
-      await getRedis().set(`jti:deny:${current.jti}`, "1", "EX", remainingSec);
+      await denyToken(current.jti, remainingSec);
 
       const refreshed: SessionData = {
         sub: next.sub,
@@ -99,7 +99,7 @@ export async function refreshSessionTokens(sid: string): Promise<SessionData | n
 
 /** 세션에 쓰이지 못한 refresh 결과를 끝낸다: 새 jti 는 그 수명 동안 거부, 새 refresh token 은 폐기. */
 async function discardMinted(minted: TokenResult): Promise<void> {
-  await getRedis().set(`jti:deny:${minted.jti}`, "1", "EX", Math.max(1, minted.expires_in));
+  await denyToken(minted.jti, Math.max(1, minted.expires_in));
   await revokeRefreshToken({
     issuer: env.ZITADEL_ISSUER,
     clientId: env.ZITADEL_CLIENT_ID,

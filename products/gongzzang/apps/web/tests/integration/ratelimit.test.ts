@@ -1,14 +1,14 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { checkRate } from "@/lib/ratelimit";
-import { __resetRedisForTest, getRedis } from "@/lib/session/redis";
+import { __resetDbForTest } from "@/lib/session/db";
+import { emptySessionTables } from "./db";
 
-describe("Redis sliding window ratelimit", () => {
+describe("Postgres fixed window ratelimit", () => {
   beforeEach(async () => {
-    await getRedis().select(3); // T2 store db 1, single-flight db 2 — ratelimit db 3
-    await getRedis().flushdb();
+    await emptySessionTables();
   });
 
-  afterAll(() => __resetRedisForTest());
+  afterAll(() => __resetDbForTest());
 
   it("allows up to limit then denies", async () => {
     for (let i = 0; i < 5; i++) {

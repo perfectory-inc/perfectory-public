@@ -1,24 +1,12 @@
-import { getRedis } from "./session/redis";
+import { getDb } from "./session/db";
 
-// Sliding-window: ZSET 에 timestamp, ZREMRANGEBYSCORE 로 window 밖 제거 후 ZCARD 검사.
-// member 고유성: INCR counter (per-key sequence) — math.random() 은 Lua sandbox 에서
-// deterministic seed 로 동시 호출 시 같은 member 가 생성되어 ZADD update 가 되는 버그 수정.
-const RATE_LUA = `
-local key = KEYS[1]
-local now = tonumber(ARGV[1])
-local window_ms = tonumber(ARGV[2])
-local limit = tonumber(ARGV[3])
-redis.call("ZREMRANGEBYSCORE", key, 0, now - window_ms)
-local count = redis.call("ZCARD", key)
-if count >= limit then
-  return {0, 0}
-end
-local seq = redis.call("INCR", key .. ":seq")
-redis.call("EXPIRE", key .. ":seq", math.ceil(window_ms / 1000) + 60)
-redis.call("ZADD", key, now, now .. ":" .. seq)
-redis.call("PEXPIRE", key, window_ms)
-return {1, limit - count - 1}
-`;
+// 고정 창: 한 키의 한 창에 들어온 요청 수를 한 문장으로 세고 돌려받는다 (gongzzang-api 의 한도와 같은 표,
+// 키 앞머리만 다르다). 만료된 창은 없는 것과 같고 gongzzang-api 의 청소가 지운다.
+const RATE_SQL = `INSERT INTO rate_limit_window (key, window_start, hits, expires_at)
+  SELECT $1, w.start, 1, w.start + make_interval(secs => $2::double precision)
+  FROM (SELECT to_timestamp(floor(extract(epoch FROM now()) / $2) * $2) AS start) w
+  ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_limit_window.hits + 1
+  RETURNING hits`;
 
 export interface RateResult {
   allowed: boolean;
@@ -30,13 +18,10 @@ export async function checkRate(
   limit: number,
   windowSec: number,
 ): Promise<RateResult> {
-  const r = (await getRedis().eval(
-    RATE_LUA,
-    1,
-    `rate:${key}`,
-    Date.now(),
-    windowSec * 1000,
-    limit,
-  )) as [number, number];
-  return { allowed: r[0] === 1, remaining: r[1] };
+  const { rows } = await getDb().query<{ hits: number }>(RATE_SQL, [
+    `web:${key}`,
+    Math.max(1, windowSec),
+  ]);
+  const hits = rows[0]?.hits ?? Number.POSITIVE_INFINITY;
+  return { allowed: hits <= limit, remaining: Math.max(0, limit - hits) };
 }

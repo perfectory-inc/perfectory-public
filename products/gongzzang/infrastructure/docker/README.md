@@ -7,7 +7,7 @@ last_reviewed: 2026-11-05
 
 # 로컬 Docker Compose 인프라
 
-로컬 개발용 PostgreSQL + PostGIS 와 Valkey 컨테이너예요. 이미지 태그·digest는 `docker-compose.yml`에
+로컬 개발용 PostgreSQL + PostGIS 컨테이너예요(웹 세션도 이 DB 에 있어요). 이미지 태그·digest는 `docker-compose.yml`에
 있고, 정본은 [`tools/technology-versions.contract.json`](../../../../tools/technology-versions.contract.json)이에요.
 
 ## 사전 준비
@@ -49,9 +49,8 @@ docker exec -it gongzzang-postgres psql -U gongzzang
 docker compose -f infrastructure/docker/docker-compose.yml ps
 ```
 
-`postgres`, `valkey` 두 서비스 모두 `healthy`로 보이면 정상이에요.
-두 서비스의 공개 포트는 호스트의 `127.0.0.1`에만 바인딩돼요 — 기본 `POSTGRES_HOST_PORT=15432`,
-`VALKEY_HOST_PORT=6379`.
+`postgres` 서비스가 `healthy`로 보이면 정상이에요.
+공개 포트는 호스트의 `127.0.0.1`에만 바인딩돼요 — 기본 `POSTGRES_HOST_PORT=15432`.
 
 ## 주의 사항
 
