@@ -15,6 +15,5 @@ pub mod featured_content;
 pub mod listing;
 pub mod listing_photo;
 pub mod listing_report;
-pub mod listing_review;
 pub mod outbox;
 pub mod system_alert;

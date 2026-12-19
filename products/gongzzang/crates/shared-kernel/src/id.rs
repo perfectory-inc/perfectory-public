@@ -71,18 +71,6 @@ impl IdPrefix for AdminActionMarker {
     const PREFIX: &'static str = "ada";
 }
 
-/// `ListingReview` aggregate ID marker.
-///
-/// The persisted identifier keeps the compact `lrq_...` prefix defined by the
-/// shared three-character ID wire format. Public Rust names remain explicit.
-/// 매물 검토 큐 — decision-based workflow (`approve`/`reject`/`request_changes`,
-/// `None` = pending) + version OCC + 12h SLA + `auto_check` (룰 기반).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ListingReviewMarker;
-impl IdPrefix for ListingReviewMarker {
-    const PREFIX: &'static str = "lrq";
-}
-
 /// `ListingReport` aggregate ID marker.
 ///
 /// Spec § 5.5 `listing_report.id` inline comment (`lrp_...`).
@@ -278,13 +266,6 @@ mod tests {
         let id: Id<AdminActionMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
         assert!(id.as_str().starts_with("ada_"));
-    }
-
-    #[test]
-    fn new_listing_review_id_has_compact_prefix() {
-        let id: Id<ListingReviewMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("lrq_"));
     }
 
     #[test]

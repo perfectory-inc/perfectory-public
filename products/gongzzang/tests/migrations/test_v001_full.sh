@@ -36,7 +36,6 @@ EXPECTED_TABLES=(
   audit_log
   outbox_event
   admin_action
-  listing_review_queue
   listing_report
   listing_report_status_history
   featured_content
@@ -70,6 +69,8 @@ FORBIDDEN_TABLES=(
   parcel_external_data
   pipeline_run
   pipeline_schedule
+  # A listing's review is the platform listing service's.
+  listing_review_queue
 )
 
 for t in "${FORBIDDEN_TABLES[@]}"; do
@@ -114,11 +115,6 @@ fi
 
 if ! sql_true "select 1 from pg_constraint where conrelid='listing'::regclass and conname='listing_transaction_fields_chk';"; then
   echo "FAIL: listing_transaction_fields_chk missing (V003_01)" >&2
-  exit 1
-fi
-
-if ! sql_true "select 1 from information_schema.columns where table_schema='public' and table_name='listing_review_queue' and column_name='version' and data_type='bigint' and is_nullable='NO' and column_default='1';"; then
-  echo "FAIL: listing_review_queue.version missing or wrong type/nullability/default (V003_02)" >&2
   exit 1
 fi
 

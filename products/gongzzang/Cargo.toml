@@ -9,7 +9,6 @@ members = [
     "crates/audit-log-domain",
     "crates/outbox-event-domain",
     "crates/admin-action-domain",
-    "crates/listing-review-domain",
     "crates/listing-report-domain",
     "crates/featured-content-domain",
     "crates/system-alert-domain",

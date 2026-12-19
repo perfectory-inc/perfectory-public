@@ -151,7 +151,7 @@ impl Listing {
 
     /// `PendingReview` → `Active`. 어드민 승인.
     ///
-    /// `reviewed_by`/`reviewed_at` 추적은 별도 `listing_review_queue` 테이블.
+    /// 검토 기록은 플랫폼 매물 서비스의 전이·감사가 맡는다.
     ///
     /// # Errors
     ///

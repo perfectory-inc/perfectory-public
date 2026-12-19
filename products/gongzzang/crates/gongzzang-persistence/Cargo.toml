@@ -17,7 +17,6 @@ listing-photo-domain = { path = "../listing-photo-domain", version = "0.1.0" }
 admin-action-domain = { path = "../admin-action-domain", version = "0.1.0" }
 audit-log-domain = { path = "../audit-log-domain", version = "0.1.0" }
 listing-report-domain = { path = "../listing-report-domain", version = "0.1.0" }
-listing-review-domain = { path = "../listing-review-domain", version = "0.1.0" }
 featured-content-domain = { path = "../featured-content-domain", version = "0.1.0" }
 system-alert-domain = { path = "../system-alert-domain", version = "0.1.0" }
 outbox-event-domain = { path = "../outbox-event-domain", version = "0.1.0" }

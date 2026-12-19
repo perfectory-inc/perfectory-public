@@ -91,16 +91,6 @@ impl MapFromSqlx for admin_action_domain::repository::RepoError {
     }
 }
 
-// `Listing Review Queue` domain `RepoError` — has `Conflict` variant
-impl MapFromSqlx for listing_review_domain::repository::RepoError {
-    fn conflict() -> Self {
-        Self::Conflict
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
 // `ListingReport` domain `RepoError` — no `Conflict` variant
 impl MapFromSqlx for listing_report_domain::repository::RepoError {
     fn conflict() -> Self {

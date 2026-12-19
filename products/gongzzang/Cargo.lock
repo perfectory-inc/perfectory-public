@@ -1500,7 +1500,6 @@ dependencies = [
  "listing-domain",
  "listing-photo-domain",
  "listing-report-domain",
- "listing-review-domain",
  "outbox-event-domain",
  "serde_json",
  "shared-kernel",
@@ -2186,19 +2185,6 @@ dependencies = [
 
 [[package]]
 name = "listing-report-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "listing-review-domain"
 version = "0.1.0"
 dependencies = [
  "async-trait",
