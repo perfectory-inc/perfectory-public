@@ -1062,7 +1062,9 @@ class R2ListReadsTheOldBackupBucketWhole(unittest.TestCase):
         self.assertNotIn("other-s3cr3t", json.dumps(lines))
 
     def test_no_other_bucket_and_a_vendor_without_its_reader_fails(self):
-        self.assertEqual(prod_check.R2_LIST_WHOLE_BUCKETS, (self.WHOLE,))
+        # The members' photo bucket joins for one count (item 12), the same contract's bucket, and leaves after it.
+        photos = CONTRACT["gongzzang_app"]["listing_photo_bucket"]
+        self.assertEqual(prod_check.R2_LIST_WHOLE_BUCKETS, (self.WHOLE, photos))
         naming = json.loads((PLATFORM / "config" / "naming.contract.json").read_text(encoding="utf-8"))
         self.assertIn(self.WHOLE, naming["buckets"])
         self.assertIn("버킷 삭제 때 같이 제거", CHECKS["r2_list"]["whole_buckets_reason"])

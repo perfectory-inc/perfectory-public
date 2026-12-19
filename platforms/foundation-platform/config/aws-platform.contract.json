@@ -3256,8 +3256,8 @@
     "r2_list": {
       "vend_alias": "prod-check-r2-list",
       "areas": ["serving", "bronze", "tables"],
-      "whole_buckets": ["foundation-platform-postgres-recovery-prod"],
-      "whole_buckets_reason": "Temporary (coordinator 2026-12-19): the old host's Postgres backup bucket, read whole and read-only once to count what it holds before the owner decides its deletion (its backup code went in 08cbf5d22d). Removed together with the bucket (버킷 삭제 때 같이 제거).",
+      "whole_buckets": ["foundation-platform-postgres-recovery-prod", "gongzzang-lakehouse-prod"],
+      "whole_buckets_reason": "Temporary (coordinator 2026-12-19): the old host's Postgres backup bucket, read whole and read-only once to count what it holds before the owner decides its deletion (its backup code went in 08cbf5d22d). Removed together with the bucket (버킷 삭제 때 같이 제거). Temporary too (coordinator 2026-12-20, item 12): the members' listing-photo bucket (gongzzang_app.listing_photo_bucket), counted once read-only before its copy is designed, and removed right after that count.",
       "reason": "W134d (coordinator 2026-12-12): r2-list counts the objects and bytes under a prefix of one of its areas (config/naming.contract.json areas.<area>.prefix), grouped by its first path segments, to measure what a rebake rewrites; Bronze and the tables joined 2026-12-19 (coordinator: what a copy of the lakehouse into Deep Archive would hold). The check task's role may invoke this one alias of the credential vendor (infra/aws collect.tf), which mints R2 temporary credentials object-read-only on the areas' prefixes alone (no writer): the platform's one way a job reaches R2 (root ADR-0623 §2), and no other role invokes it. The credentials stay in the task; a row holds keys' prefixes, counts and bytes, never a value."
     },
     "container": "check",
