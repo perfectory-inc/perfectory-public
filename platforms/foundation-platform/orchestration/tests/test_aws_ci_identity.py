@@ -640,14 +640,8 @@ SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParame
 # A key's cryptography: who may do these is the key's own policy, never the CI roles' IAM.
 KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:GenerateDataKeyWithoutPlaintext",
                     "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
-# What a key's one role may do with it when it calls KMS itself, by the key's usage: a signing key's (sigstore
-# pkg/signature/kms/aws v1.10.8 client.go, root ADR-0642: the audit witness), a contact's sealing key and a phone's
-# HMAC key (root ADR-0664 §4: the member service).
-DIRECT_USE = {
-    "SIGN_VERIFY": {"kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"},
-    "ENCRYPT_DECRYPT": {"kms:Encrypt", "kms:Decrypt"},
-    "GENERATE_VERIFY_MAC": {"kms:GenerateMac"},
-}
+# What a signing key's one role may do with it (sigstore pkg/signature/kms/aws v1.10.8 client.go, root ADR-0642).
+SIGNING = {"kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"}
 
 
 # The services the apply role holds whole (`<service>:*`), each in the account's Region only: the stacks own every
@@ -917,10 +911,9 @@ class TheParametersAndTheirKey(unittest.TestCase):
                     self.assertEqual(who["test"], "ArnEquals", where)
                     for value in who["values"]:
                         self.assertRegex(value, account, where)
-                    if "kms:ViaService" not in conditions:
-                        # A key used by its one role directly, no service between: only its usage's own calls.
-                        usage = key.get("key_usage", "ENCRYPT_DECRYPT")
-                        self.assertLessEqual(set(statement["actions"]), DIRECT_USE[usage], where)
+                    if key.get("key_usage") == "SIGN_VERIFY" and set(statement["actions"]) <= SIGNING:
+                        # A signing key (root ADR-0642: the audit witness) is used by its one role directly; no service
+                        # stands between cosign and KMS. Only signing and its public half, never decryption.
                         self.assertEqual(len(who["values"]), 1, where)
                         continue
                     self.assertEqual(conditions["kms:ViaService"]["test"], "StringEquals", where)

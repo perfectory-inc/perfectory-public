@@ -4,7 +4,7 @@
 
 use std::error::Error;
 
-use foundation_member_api::{schema, Queries, CONTACT_COLUMNS, SEALED_COLUMNS};
+use foundation_member_api::{schema, Queries, CONTACT_COLUMNS};
 use serde_json::Value;
 
 const MARKS: [&str; 4] = ["none", "contact", "identity", "sensitive"];
@@ -49,23 +49,6 @@ fn a_contacts_properties_are_its_columns() -> Result<(), Box<dyn Error>> {
     let mut properties = properties;
     properties.sort_unstable();
     assert_eq!(properties, columns);
-    Ok(())
-}
-
-#[test]
-fn a_contacts_personal_properties_are_the_sealed_columns() -> Result<(), Box<dyn Error>> {
-    let schema = schema()?;
-    let mut personal: Vec<&str> = schema["$defs"]["Contact"]["properties"]
-        .as_object()
-        .ok_or("the contract has no Contact")?
-        .iter()
-        .filter(|(_, property)| property["x-member"]["pii"] != "none")
-        .map(|(name, _)| name.as_str())
-        .collect();
-    personal.sort_unstable();
-    let mut sealed = SEALED_COLUMNS.to_vec();
-    sealed.sort_unstable();
-    assert_eq!(personal, sealed);
     Ok(())
 }
 

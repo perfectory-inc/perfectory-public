@@ -757,31 +757,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-sdk-kms"
-version = "1.129.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c5cdb29ad25d71c9ee54c408a672c98d90a24a0ea6eb063025483e0e894b411"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema",
- "aws-smithy-types",
- "aws-types",
- "bytes",
- "fastrand",
- "http",
- "regex-lite",
- "tracing",
-]
-
-[[package]]
 name = "aws-sdk-s3"
 version = "1.157.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2786,11 +2761,7 @@ name = "foundation-member-api"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-trait",
- "aws-config",
- "aws-sdk-kms",
  "axum",
- "base64 0.22.1",
  "catalog-application",
  "catalog-domain",
  "catalog-infrastructure",
@@ -3183,14 +3154,6 @@ dependencies = [
  "arrow-array 60.2.0",
  "arrow-data 60.2.0",
  "arrow-schema 60.2.0",
- "aws-credential-types",
- "aws-runtime",
- "aws-sigv4",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-types",
  "base64 0.22.1",
  "bigdecimal",
  "bitflags",

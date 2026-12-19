@@ -12,11 +12,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-async-trait = { workspace = true }
-aws-config = { workspace = true }
-aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
 axum = { workspace = true }
-base64 = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -34,5 +30,4 @@ foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
-async-trait = { workspace = true }
 foundation-disposable-database = { workspace = true }

@@ -27,10 +27,8 @@ use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 mod inbox;
-pub mod vault;
 
 pub use inbox::{NewNotification, Notified, UNREAD_COUNT_CAP};
-use vault::{phone_digits, Vault};
 
 /// The one definition of the domain's resources (root ADR-0664 §2).
 pub const CONTRACT: &str = include_str!("../../../config/member.contract.json");
@@ -38,9 +36,6 @@ pub const CONTRACT: &str = include_str!("../../../config/member.contract.json");
 /// The contract's `Contact` properties, the columns of `member.contact_version` a contact is read
 /// from. The contract test holds the two equal: the only resource with personal values.
 pub const CONTACT_COLUMNS: [&str; 5] = ["contact_id", "member_id", "name", "email", "phone"];
-
-/// The contact columns that hold a person's values, sealed by the vault (root ADR-0664 §4).
-pub const SEALED_COLUMNS: [&str; 3] = ["name", "email", "phone"];
 
 /// The contract.
 ///
@@ -108,13 +103,7 @@ impl Queries {
         }
         let contact = CONTACT_COLUMNS
             .iter()
-            .map(|column| {
-                if SEALED_COLUMNS.contains(column) {
-                    format!("'{column}', encode(c.{column}, 'base64')")
-                } else {
-                    format!("'{column}', c.{column}")
-                }
-            })
+            .map(|column| format!("'{column}', c.{column}"))
             .collect::<Vec<_>>()
             .join(", ");
         let held = |alias: &str, by: &str| {
@@ -162,12 +151,11 @@ impl Queries {
     pub async fn member(
         &self,
         pool: &PgPool,
-        vault: &dyn Vault,
         zitadel_sub: &str,
     ) -> Result<Option<Value>, PersonalReadError> {
         let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
         let member = self
-            .audited_member(&mut tx, vault, zitadel_sub, "member.read")
+            .audited_member(&mut tx, zitadel_sub, "member.read")
             .await?;
         tx.commit().await.map_err(PersonalReadError::Audit)?;
         Ok(member)
@@ -177,11 +165,10 @@ impl Queries {
     async fn audited_member(
         &self,
         tx: &mut PgConnection,
-        vault: &dyn Vault,
         zitadel_sub: &str,
         action: &str,
     ) -> Result<Option<Value>, PersonalReadError> {
-        let Some(mut member) = sqlx::query_scalar::<_, Value>(&self.me)
+        let Some(member) = sqlx::query_scalar::<_, Value>(&self.me)
             .bind(zitadel_sub)
             .fetch_optional(&mut *tx)
             .await
@@ -189,9 +176,6 @@ impl Queries {
         else {
             return Ok(None);
         };
-        open_contact(vault, &mut member["contact"])
-            .await
-            .map_err(PersonalReadError::Vault)?;
         let member_id = member["member_id"].as_str().unwrap_or_default().to_owned();
         let event_id = Uuid::now_v7();
         sqlx::query(
@@ -218,7 +202,6 @@ impl Queries {
     pub async fn sign_up(
         &self,
         pool: &PgPool,
-        vault: &dyn Vault,
         zitadel_sub: &str,
         new: &NewMember,
     ) -> Result<Option<Value>, PersonalReadError> {
@@ -242,40 +225,15 @@ impl Queries {
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned)
         };
-        // shortcut: a phone with no digit is dropped as no phone, until sign-up answers 422 for a malformed contact.
-        let phone = given(&new.contact.phone).filter(|phone| !phone_digits(phone).is_empty());
-        let seal = |column: &'static str, value: Option<String>| async move {
-            match value {
-                Some(value) => vault
-                    .seal(column, contact_id, &value)
-                    .await
-                    .map(Some)
-                    .map_err(PersonalReadError::Vault),
-                None => Ok(None),
-            }
-        };
-        let lookup = match &phone {
-            Some(phone) => Some(
-                vault
-                    .lookup(phone)
-                    .await
-                    .map_err(PersonalReadError::Vault)?,
-            ),
-            None => None,
-        };
-        let name = seal("name", given(&new.contact.name)).await?;
-        let email = seal("email", given(&new.contact.email)).await?;
-        let phone = seal("phone", phone).await?;
         sqlx::query(
-            "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
-             VALUES ($1, 1, $2, $3, $4, $5, $6)",
+            "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone) \
+             VALUES ($1, 1, $2, $3, $4, $5)",
         )
         .bind(contact_id)
         .bind(member_id)
-        .bind(name)
-        .bind(email)
-        .bind(phone)
-        .bind(lookup)
+        .bind(given(&new.contact.name))
+        .bind(given(&new.contact.email))
+        .bind(given(&new.contact.phone))
         .execute(&mut *tx)
         .await
         .map_err(PersonalReadError::Store)?;
@@ -289,7 +247,7 @@ impl Queries {
         .await
         .map_err(PersonalReadError::Store)?;
         let member = self
-            .audited_member(&mut tx, vault, zitadel_sub, "member.create")
+            .audited_member(&mut tx, zitadel_sub, "member.create")
             .await?;
         tx.commit().await.map_err(PersonalReadError::Audit)?;
         Ok(member)
@@ -542,8 +500,6 @@ pub enum PersonalReadError {
     Store(sqlx::Error),
     /// The read's audit event could not be written, so nothing is answered (root ADR-0664 §5).
     Audit(sqlx::Error),
-    /// The vault could not seal or open a contact's values.
-    Vault(anyhow::Error),
 }
 
 impl std::fmt::Display for PersonalReadError {
@@ -551,34 +507,11 @@ impl std::fmt::Display for PersonalReadError {
         match self {
             Self::Store(error) => write!(f, "the member store failed: {error}"),
             Self::Audit(error) => write!(f, "the read's audit event could not be written: {error}"),
-            Self::Vault(error) => write!(f, "the vault failed: {error:#}"),
         }
     }
 }
 
 impl std::error::Error for PersonalReadError {}
-
-/// Opens each sealed column of `contact` (as the store answers it: base64 of the ciphertext) in place.
-async fn open_contact(vault: &dyn Vault, contact: &mut Value) -> anyhow::Result<()> {
-    use base64::Engine as _;
-    let Some(contact_id) = contact["contact_id"]
-        .as_str()
-        .and_then(|id| Uuid::parse_str(id).ok())
-    else {
-        return Ok(());
-    };
-    for column in SEALED_COLUMNS {
-        if let Some(sealed) = contact[column].as_str() {
-            // Postgres's base64 breaks a line every 76 characters.
-            let sealed: String = sealed.split_whitespace().collect();
-            let sealed = base64::engine::general_purpose::STANDARD
-                .decode(sealed)
-                .with_context(|| format!("a contact's sealed {column} is not base64"))?;
-            contact[column] = Value::from(vault.open(column, contact_id, &sealed).await?);
-        }
-    }
-    Ok(())
-}
 
 /// What every request reads.
 #[derive(Clone)]
@@ -591,8 +524,6 @@ pub struct AppState {
     pub verifier: Arc<IdentityTokenVerifier>,
     /// Finds a person on the broker roster.
     pub broker: VerifyRealEstateBroker,
-    /// Seals and opens a contact's values.
-    pub vault: Arc<dyn Vault>,
 }
 
 /// The routes.
@@ -678,13 +609,6 @@ fn personal(
             tracing::error!(error = %error, "a member answer's audit event could not be written");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
-        Err(PersonalReadError::Vault(error)) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the vault could not seal or open a contact"
-            );
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
     }
 }
 
@@ -692,10 +616,7 @@ fn personal(
 async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
     match subject(&state, &headers).await {
         Ok(subject) => personal(
-            state
-                .queries
-                .member(&state.pool, state.vault.as_ref(), &subject)
-                .await,
+            state.queries.member(&state.pool, &subject).await,
             StatusCode::OK,
             StatusCode::NOT_FOUND,
         ),
@@ -727,10 +648,7 @@ async fn sign_up(
 ) -> Response {
     match subject(&state, &headers).await {
         Ok(subject) => personal(
-            state
-                .queries
-                .sign_up(&state.pool, state.vault.as_ref(), &subject, &new)
-                .await,
+            state.queries.sign_up(&state.pool, &subject, &new).await,
             StatusCode::CREATED,
             StatusCode::CONFLICT,
         ),
@@ -966,12 +884,6 @@ pub struct MemberApiSettings {
     /// The audience a member's token must name.
     #[arg(long = "oidc-audience", env = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", value_parser = non_blank)]
     pub oidc_audience: String,
-    /// The KMS key a contact's columns are sealed with.
-    #[arg(long = "contact-key", env = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value_parser = non_blank)]
-    pub contact_key: String,
-    /// The KMS HMAC key a phone is found by.
-    #[arg(long = "lookup-key", env = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value_parser = non_blank)]
-    pub lookup_key: String,
 }
 
 /// Serves until the process is stopped.
@@ -1010,10 +922,6 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             queries,
             verifier: Arc::new(verifier),
             broker,
-            vault: Arc::new(
-                vault::KmsVault::new(settings.contact_key.clone(), settings.lookup_key.clone())
-                    .await,
-            ),
         }),
     )
     .await?;
