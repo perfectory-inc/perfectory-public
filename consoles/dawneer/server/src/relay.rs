@@ -13,9 +13,11 @@ enum Segment {
     OneOf(&'static [&'static str]),
     /// An AWS lane's id: `[a-z][a-z0-9_]*`, as orchestration/jobs.v1.json names it.
     LaneId,
+    /// A UUID and one of these custom methods after a colon (`<id>:publish`, AIP-136).
+    UuidAction(&'static [&'static str]),
 }
 
-use Segment::{LaneId, Literal, OneOf, Uuid};
+use Segment::{LaneId, Literal, OneOf, Uuid, UuidAction};
 
 /// The relayed Foundation routes: the steward API (root ADR-0115) and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
@@ -88,6 +90,18 @@ const DATA_CATALOG_ROUTES: &[(Method, &[Segment])] = &[
     (Method::GET, &[Literal("audit"), Literal("import-status")]),
 ];
 
+/// The listing review routes (root ADR-0658 §5·§6): the browser asks `/api/listing/<path>` and only these are
+/// relayed to `<listing>/v1/<path>`: the queue, one listing, and the two transitions a reviewer makes. The listing
+/// API checks the reviewer's role; this list only narrows what a signed-in browser can ask for.
+const LISTING_ROUTES: &[(Method, &[Segment])] = &[
+    (Method::GET, &[Literal("review"), Literal("listings")]),
+    (Method::GET, &[Literal("review"), Literal("listings"), Uuid]),
+    (
+        Method::POST,
+        &[Literal("listings"), UuidAction(&["publish", "reject"])],
+    ),
+];
+
 /// Whether `method path` (path relative to `/catalog/v1/`) may be relayed.
 #[must_use]
 pub fn allowed(method: &Method, path: &str) -> bool {
@@ -98,6 +112,12 @@ pub fn allowed(method: &Method, path: &str) -> bool {
 #[must_use]
 pub fn data_catalog_allowed(method: &Method, path: &str) -> bool {
     matches(DATA_CATALOG_ROUTES, method, path)
+}
+
+/// Whether `method path` (path relative to the listing API's `/v1/`) may be relayed.
+#[must_use]
+pub fn listing_allowed(method: &Method, path: &str) -> bool {
+    matches(LISTING_ROUTES, method, path)
 }
 
 fn is_lane_id(value: &str) -> bool {
@@ -118,6 +138,9 @@ fn matches(routes: &[(Method, &[Segment])], method: &Method, path: &str) -> bool
                     Literal(literal) => literal == part,
                     Uuid => is_uuid(part),
                     LaneId => is_lane_id(part),
+                    UuidAction(actions) => part
+                        .split_once(':')
+                        .is_some_and(|(id, action)| is_uuid(id) && actions.contains(&action)),
                     OneOf(options) => options.contains(part),
                 })
     })
@@ -212,6 +235,43 @@ mod tests {
     }
 
     #[test]
+    fn a_reviewer_reads_the_queue_and_publishes_or_rejects_nothing_else() {
+        assert!(listing_allowed(&Method::GET, "review/listings"));
+        assert!(listing_allowed(
+            &Method::GET,
+            &format!("review/listings/{ID}")
+        ));
+        assert!(listing_allowed(
+            &Method::POST,
+            &format!("listings/{ID}:publish")
+        ));
+        assert!(listing_allowed(
+            &Method::POST,
+            &format!("listings/{ID}:reject")
+        ));
+        assert!(
+            !listing_allowed(&Method::POST, &format!("listings/{ID}:submit")),
+            "submitting is the owner's"
+        );
+        assert!(
+            !listing_allowed(&Method::POST, "listings/x:publish"),
+            "an id is a UUID"
+        );
+        assert!(
+            !listing_allowed(&Method::PUT, &format!("listings/{ID}")),
+            "staff do not edit a listing"
+        );
+        assert!(
+            !listing_allowed(&Method::GET, "listings"),
+            "the public list is not the console's"
+        );
+        assert!(
+            !allowed(&Method::GET, "review/listings"),
+            "the catalog list does not open listing paths"
+        );
+    }
+
+    #[test]
     fn the_data_catalog_reads_are_read_only() {
         assert!(data_catalog_allowed(&Method::GET, "search"));
         assert!(data_catalog_allowed(&Method::GET, "entity"));
@@ -251,6 +311,7 @@ mod tests {
             let relayed = match route["api"].as_str() {
                 Some("foundation") => allowed(&method, path),
                 Some("data-catalog") => data_catalog_allowed(&method, path),
+                Some("listing") => listing_allowed(&method, path),
                 other => return Err(format!("unknown relay {other:?}").into()),
             };
             assert!(

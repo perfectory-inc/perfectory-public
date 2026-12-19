@@ -4,6 +4,7 @@
 import type { components } from "./foundation";
 import type { components as CatalogComponents } from "./catalog";
 import type { components as DataCatalogComponents } from "./data-catalog";
+import type { components as ListingComponents } from "./listing";
 
 type Schemas = components["schemas"];
 export type ReviewItem = Schemas["LineageReviewItem"];
@@ -33,6 +34,14 @@ export type RunNowRecorded = DataCatalogSchemas["RunNowRecorded"];
 export type AuditEvent = DataCatalogSchemas["AuditEventView"];
 export type AuditEventPage = DataCatalogSchemas["AuditEventPage"];
 export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
+/** A listing version as the listing API writes it (its contract, root ADR-0658 §2). */
+export type Listing = ListingComponents["schemas"]["Listing"];
+/** The review queue: listings waiting for review, oldest submission first.
+ * shortcut: written here until the listing API's document carries the review routes; then read from it. */
+export interface ReviewListingPage {
+  listings: Listing[];
+  next_cursor: string | null;
+}
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
@@ -127,7 +136,7 @@ export class DawneerClient {
   private async call<T>(
     path: string,
     init: RequestInit & { idempotencyKey?: string } = {},
-    api: "foundation" | "data-catalog" = "foundation",
+    api: "foundation" | "data-catalog" | "listing" = "foundation",
   ): Promise<T> {
     const headers = new Headers(init.headers);
     const method = init.method ?? "GET";
@@ -262,6 +271,36 @@ export class DawneerClient {
 
   getComplex(complexId: string): Promise<Complex> {
     return this.call(`complexes/${encodeURIComponent(complexId)}`);
+  }
+
+  /** Listings waiting for review, oldest submission first. */
+  reviewListings(cursor?: string): Promise<ReviewListingPage> {
+    const query = new URLSearchParams({ limit: "50" });
+    if (cursor) query.set("cursor", cursor);
+    return this.call(`review/listings?${query.toString()}`, {}, "listing");
+  }
+
+  /** One listing's newest version, whatever its state. */
+  reviewListing(listingId: string): Promise<Listing> {
+    return this.call(`review/listings/${encodeURIComponent(listingId)}`, {}, "listing");
+  }
+
+  /** Publishes the version the reviewer read; its ETag is the version number (412 when it moved). */
+  publishListing(listingId: string, version: number): Promise<Listing> {
+    return this.call(
+      `listings/${encodeURIComponent(listingId)}:publish`,
+      { method: "POST", headers: { "if-match": `"${version}"` } },
+      "listing",
+    );
+  }
+
+  /** Rejects the version the reviewer read, with the reason the audit chain keeps. */
+  rejectListing(listingId: string, version: number, reason: string): Promise<Listing> {
+    return this.call(
+      `listings/${encodeURIComponent(listingId)}:reject`,
+      { method: "POST", headers: { "if-match": `"${version}"` }, body: JSON.stringify({ reason }) },
+      "listing",
+    );
   }
 
   rule(decisionId: string, request: ApprovalRequest): Promise<StewardDecision> {

@@ -257,6 +257,7 @@ async fn foundation(method: Method, Path(path): Path<String>, headers: HeaderMap
         "path": path,
         "authorization": header("authorization"),
         "idempotency_key": header("idempotency-key"),
+        "if_match": header("if-match"),
     }))
 }
 
@@ -288,6 +289,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
     *issuer.base.lock().await = issuer_base.clone();
     let foundation_base =
         serve(Router::new().route("/catalog/v1/{*path}", any(foundation))).await?;
+    let listing_base = serve(Router::new().route("/v1/{*path}", any(foundation))).await?;
     let web_dir = std::env::temp_dir().join(format!("dawneer-web-{}", std::process::id()));
     std::fs::create_dir_all(&web_dir)?;
     std::fs::write(
@@ -302,6 +304,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
         client_id: CLIENT_ID.to_owned(),
         client_secret: CLIENT_SECRET.to_owned(),
         foundation_base: Url::parse(&foundation_base)?,
+        listing_base: Url::parse(&listing_base)?,
         web_dir,
         database_url: None,
     };
@@ -591,6 +594,49 @@ async fn a_signed_in_steward_reaches_only_the_listed_routes_with_their_token() -
         "business headers pass through"
     );
     assert_eq!(echoed["method"], "POST");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_reviewer_publishes_a_listing_at_the_version_they_read() -> TestResult {
+    let h = harness().await?;
+    let (cookie, csrf) = sign_in(&h).await?;
+
+    let published = h
+        .app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/listing/listings/{ITEM}:publish"))
+                .header(header::COOKIE, &cookie)
+                .header(CSRF_HEADER, &csrf)
+                .header("if-match", "\"3\"")
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(published.status(), StatusCode::OK);
+    let echoed = body_json(published).await?;
+    assert_eq!(echoed["path"], format!("listings/{ITEM}:publish"));
+    assert_eq!(
+        echoed["if_match"], "\"3\"",
+        "the version reaches the listing API"
+    );
+    assert_eq!(echoed["authorization"], "Bearer access-1");
+
+    let submit = h
+        .app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/listing/listings/{ITEM}:submit"))
+                .header(header::COOKIE, &cookie)
+                .header(CSRF_HEADER, &csrf)
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(
+        submit.status(),
+        StatusCode::NOT_FOUND,
+        "submitting is the owner's"
+    );
     Ok(())
 }
 
