@@ -193,7 +193,6 @@ platforms/intelligence-platform/crates/normalization/intelligence-normalization-
 platforms/intelligence-platform/crates/normalization/intelligence-normalization-infrastructure/src/postgres_workflow_state.rs:2
 products/gongzzang/crates/foundation-platform-client/tests/catalog_client_boundary.rs:1
 products/gongzzang/crates/foundation-platform-client/tests/catalog_contract_pin.rs:2
-products/gongzzang/crates/gongzzang-persistence/tests/business_verification_integration/one_place.rs:1
 products/gongzzang/crates/gongzzang-persistence/tests/listing_integration.rs:1
 products/gongzzang/crates/shared-kernel/src/land_use_type.rs:1
 products/gongzzang/crates/shared-kernel/src/pnu.rs:1
