@@ -15,7 +15,8 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
     schema,
     vault::{phone_digits, Vault},
-    Claim, MemberKind, NewContact, NewMember, NewNotification, Notified, PersonalReadError, Queries,
+    Claim, MemberKind, NewContact, NewMember, NewNotification, Notified, PersonalReadError,
+    Queries,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
