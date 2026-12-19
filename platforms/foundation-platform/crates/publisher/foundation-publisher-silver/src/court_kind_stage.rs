@@ -60,8 +60,9 @@ pub const SCHEMA: &str = include_str!(
     "../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/11.schema.json"
 );
 /// The 법원경매정보 source contract: which 공통코드 group names which column.
-const SOURCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/courtauction-go-kr.contract.json");
+const SOURCE_CONTRACT: &str = include_str!(
+    "../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
+);
 /// One document's ceiling (root ADR-0193) and the envelope it keeps for the rest.
 pub const DOCUMENT_BYTE_LIMIT: u64 = 256 * 1024;
 /// What the document keeps of its ceiling for its envelope.

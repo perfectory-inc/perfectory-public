@@ -29,8 +29,9 @@ use crate::silver_load_plan::{snapshot_id, PLAN_SCHEMA};
 
 pub mod names;
 
-const SOURCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/courtauction-go-kr.contract.json");
+const SOURCE_CONTRACT: &str = include_str!(
+    "../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
+);
 const VALUES_SQL: &str = include_str!("courtauction_silver_stage/values.sql");
 const LINES_SQL: &str = include_str!("courtauction_silver_stage/lines.sql");
 const CASE_LINES_SQL: &str = include_str!("courtauction_silver_stage/case_lines.sql");

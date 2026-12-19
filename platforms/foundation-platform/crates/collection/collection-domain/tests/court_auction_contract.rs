@@ -10,8 +10,9 @@ use collection_domain::court_auction::{BlockSignals, PaceRule, PnuAssembly, Recr
 use serde::Deserialize;
 use serde_json::Value;
 
-const CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/courtauction-go-kr.contract.json");
+const CONTRACT: &str = include_str!(
+    "../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
+);
 
 /// The `collection` section of the contract, each field a rule's own type.
 #[derive(Debug, Deserialize)]
