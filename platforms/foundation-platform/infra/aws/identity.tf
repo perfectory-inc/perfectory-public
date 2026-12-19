@@ -179,12 +179,14 @@ locals {
     ledger  = [aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_results.arn]
     # The owner's password's move's gate (owner-password.tf): its Zitadel's, the admin token and the owner's id.
     owner_password = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_results.arn]
+    # The erasure run's Zitadel task (privacy.tf): its Zitadel's and the admin token.
+    erase = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
   }
 }
 
 resource "aws_iam_role" "identity_execution" {
   # The tasks by name only: a role reaches no secret but through its policy below.
-  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "ledger", "owner_password"] : [])
+  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "ledger", "owner_password", "erase"] : [])
   name                 = "${local.project}-identity-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary

@@ -15,7 +15,9 @@
     { "source": "identity", "writer_role": "foundation_audit_importer", "verifies_actor": true },
     { "source": "aws", "writer_role": "foundation_audit_importer", "verifies_actor": true },
     { "source": "member", "writer_role": "foundation_member", "verifies_actor": true },
-    { "source": "listing", "writer_role": "foundation_listing", "verifies_actor": true }
+    { "source": "listing", "writer_role": "foundation_listing", "verifies_actor": true },
+    { "source": "erasure", "writer_role": "foundation_member_erase", "verifies_actor": false },
+    { "source": "erasure", "writer_role": "foundation_listing_eraser", "verifies_actor": false }
   ],
   "operations": ["create", "modify", "remove", "execute", "access"],
   "actor_kinds": ["staff", "service", "system", "unlinked"],
@@ -48,6 +50,8 @@
     { "action": "listing.publish", "source": "listing" },
     { "action": "listing.reject", "source": "listing" },
     { "action": "listing.close", "source": "listing" },
+    { "action": "member.leave", "source": "erasure" },
+    { "action": "listing.erase", "source": "erasure" },
     { "action": "deploy.succeeded", "source": "deploy" },
     { "action": "deploy.failed", "source": "deploy" },
     { "action": "deploy.refused", "source": "deploy" },

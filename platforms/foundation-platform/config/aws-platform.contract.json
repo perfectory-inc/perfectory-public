@@ -3269,6 +3269,19 @@
     "hostname": "listing-api.perfectory.io",
     "reason": "Root ADR-0658 §9 slice 6: the domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (loopback; the code location's image, which carries its DuckDB build and extensions) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads one listing from the store as database.foundation.listing_username, and the list from its copy of silver.listing_version, which it reads as catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads), generated into the declaration's services (scripts/catalog/declared_definitions.py service_grants), its client injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf). Nothing comes in to the task: the tunnel is its one way in."
   },
+  "privacy": {
+    "erase": {
+      "role": "privacy-erase",
+      "size": "small",
+      "cron": "40 16 * * *",
+      "launcher": "perfectory-platform-privacy-erase",
+      "zitadel_family": "perfectory-platform-identity-erase",
+      "zitadel_container": "erase",
+      "subjects_env": "ERASE_SUBJECTS",
+      "subjects_per_task": 300
+    },
+    "reason": "Owner 2026-12-19 (items 13 and 16; config/privacy-retention.contract.json): the daily erasure run, privacy/erasure (orchestration/foundation_dagster/privacy.py), at 01:40 KST, defined once the member service runs (member_api.service.desired_count above 0). Its role (infra/aws privacy.tf) reads and writes the erasure ledger in the audit bucket, reads the erasure role's database secret, and starts the state machine launcher with the subjects alone; the machine refuses anything but digits and commas and starts the one-off task zitadel_family with its command fixed (RunTask's caller could override the command or the role, so the run may not call it). The task runs Zitadel beside a container that deletes the erased members' users (DeleteUser) with the identity setup's admin token, which the run never holds, and refuses a machine user or one with a project grant (staff); at most subjects_per_task subjects ride one execution (ECS holds overrides to 8 KiB). A task runs only when a member was erased for the first time or again after a restore: about 0.01 USD a run."
+  },
   "member_api": {
     "health": {
       "path": "/v1/consents/terms",

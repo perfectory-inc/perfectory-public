@@ -1,0 +1,238 @@
+"""The erasure run (owner 2026-12-19, items 13 and 16; config/privacy-retention.contract.json), in this code location:
+one daily asset, defined once the member service runs (member_api.service.desired_count > 0).
+
+`privacy/erasure` reads every request in the erasure ledger (the audit bucket, outside every database backup) and each
+day erases every one of them again, so a restored database or Zitadel loses what a leaving erased the first time the run
+follows the restore (the restore's runbook runs it before traffic comes back):
+
+1. the member API's `erase <member_id…>` as the erasure role foundation_member_erase: takes every id as left (it
+   appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
+   line a member (`skipped: unknown` for an id the store never had);
+2. Zitadel's DeleteUser for each erased member's subject the first time, or again when the member store lost rows
+   again (Zitadel's database is on the same instance, so a restore brings both back), through the state machine that
+   starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf);
+3. a result per member under the ledger's results prefix when anything was deleted or none was written yet.
+
+A request with no result older than the deadline (request_deadline_days) fails the run, which tells Slack, and so
+does an id the member store does not know: the ledger, not the database, says who left.
+"""
+
+import datetime
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from foundation_dagster import collect_lane
+
+KIND = "privacy"
+RETENTION = collect_lane.PLATFORM_ROOT / "config" / "privacy-retention.contract.json"
+MEMBER_API = "/opt/foundation-platform/release/foundation-member-api"
+
+
+def retention():
+    return json.loads(RETENTION.read_text(encoding="utf-8"))
+
+
+def enabled(platform):
+    return platform["member_api"]["service"]["desired_count"] > 0
+
+
+# ---------------------------------------------------------------- the ledger
+
+
+def ledger(s3, bucket, ledger):
+    """({member_id: requested time} of every request, {member_id} with a result)."""
+    def keys(prefix):
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+            for entry in page.get("Contents", []):
+                name = entry["Key"][len(prefix):]
+                if name.endswith(".json") and "/" not in name:
+                    yield name[:-len(".json")], entry["LastModified"]
+
+    return dict(keys(ledger["requests_prefix"])), {member for member, _at in keys(ledger["results_prefix"])}
+
+
+def overdue(requests, results, erased, now, days):
+    """The requests older than `days` that no run has finished: no result before this run, and not erased by it."""
+    limit = now - datetime.timedelta(days=days)
+    return sorted(member for member, at in requests.items() if at < limit and member not in results | erased)
+
+
+# ---------------------------------------------------------------- the stores
+
+
+def erase_members(members, url, run=subprocess.run):
+    """The member API's `erase` as the erasure role: {member_id: its line}."""
+    env = {**os.environ, "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL": url}
+    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", *members],
+               env=env, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(f"erase exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
+    lines = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    found = {line["member_id"]: line for line in lines}
+    if set(found) != set(members):
+        raise RuntimeError("erase did not answer for every member it was given")
+    return found
+
+
+def database_url(client, platform):
+    """The foundation database as the erasure role, over TLS."""
+    secret = json.loads(client.get_secret_value(
+        SecretId=platform["database"]["foundation"]["member_erase_secret"])["SecretString"])
+    return "postgres://{}:{}@{}:{}/{}?sslmode=require&application_name=privacy-erasure".format(
+        urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
+        secret["host"], secret["port"], secret["dbname"])
+
+
+def batches(subjects, size):
+    return [subjects[start:start + size] for start in range(0, len(subjects), size)]
+
+
+def launcher_arn(platform):
+    return (f"arn:aws:states:{platform['region']}:{platform['account']['id']}:stateMachine:"
+            f"{platform['privacy']['erase']['launcher']}")
+
+
+def delete_users(sfn, platform, subjects, sleep=time.sleep):
+    """Zitadel's DeleteUser for `subjects`, one execution of the launcher each batch; fails unless each succeeds."""
+    erase = platform["privacy"]["erase"]
+    for batch in batches(subjects, erase["subjects_per_task"]):
+        execution = sfn.start_execution(stateMachineArn=launcher_arn(platform),
+                                        input=json.dumps({"subjects": ",".join(batch)}))["executionArn"]
+        while (status := sfn.describe_execution(executionArn=execution))["status"] == "RUNNING":
+            sleep(15)
+        if status["status"] != "SUCCEEDED":
+            raise RuntimeError(f"Zitadel's erase ended {status['status']}: {status.get('error', '')}")
+
+
+def changed(line, results):
+    """Whether this run erased the member for the first time, or again after a restore."""
+    return "skipped" not in line and (line["member_id"] not in results or any(line["deleted"].values()))
+
+
+def result(line, now):
+    return {"member_id": line["member_id"], "erased_at": now.isoformat(), "deleted": line["deleted"], "zitadel": "gone"}
+
+
+def record(s3, bucket, ledger, lines, results, now):
+    """A result for each erased member whose run deleted something or has none yet; the members written."""
+    written = []
+    for member, line in sorted(lines.items()):
+        if not changed(line, results):
+            continue
+        s3.put_object(Bucket=bucket, Key=f"{ledger['results_prefix']}{member}.json",
+                      Body=json.dumps(result(line, now)).encode(), ContentType="application/json")
+        written.append(member)
+    return written
+
+
+# ---------------------------------------------------------------- Zitadel's side, in the one-off task
+
+
+def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.request.urlopen):
+    """DeleteUser (user service v2) for each subject that is a member: (deleted, already gone). A machine user (a
+    workload principal) or a user holding any project grant (staff: Admin, Operator) fails the task before anything is
+    deleted from it, so a run started with someone else's subject deletes nobody it should not. Zitadel finds its
+    instance by the issuer's host, as owner_password.py calls it."""
+    headers = {"Authorization": f"Bearer {token}", "Host": issuer_host, "X-Forwarded-Proto": "https",
+               "Content-Type": "application/json"}
+
+    def call(method, path, body=None):
+        request = urllib.request.Request(f"{zitadel_url}{path}", method=method, headers=headers,
+                                         data=None if body is None else json.dumps(body).encode())
+        with urlopen(request, timeout=30) as response:
+            return json.loads(response.read() or b"{}")
+
+    deleted = absent = 0
+    for subject in subjects:
+        if not subject.isdigit():
+            raise RuntimeError("a subject is not a Zitadel user id")
+        try:
+            user = call("GET", f"/v2/users/{subject}").get("user") or {}
+            if "human" not in user:
+                raise RuntimeError("a subject is not a human user: refused")
+            grants = call("POST", "/management/v1/users/grants/_search",
+                          {"queries": [{"userIdQuery": {"userId": subject}}]}).get("result") or []
+            if grants:
+                raise RuntimeError("a subject holds a project grant (staff): refused")
+            call("DELETE", f"/v2/users/{subject}")
+            deleted += 1
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise RuntimeError(f"Zitadel refused a call: HTTP {error.code}") from None
+            absent += 1
+    return deleted, absent
+
+
+# ---------------------------------------------------------------- the asset
+
+
+def run_tags(platform):
+    erase = platform["privacy"]["erase"]
+    size = platform["collect"]["size_classes"][erase["size"]]
+    role = (f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
+            f"{platform['tags']['project']}-{erase['role']}")
+    return {"ecs/task_overrides": json.dumps({"taskRoleArn": role}), "ecs/cpu": str(size["cpu"]),
+            "ecs/memory": str(size["memory"]), collect_lane.KIND_TAG: KIND}
+
+
+def definitions(platform=None, terms=None):
+    """The erasure asset and its automation sensor, or nothing while the member service does not run."""
+    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
+                         MaterializeResult, asset)
+
+    from foundation_dagster import instigators
+
+    platform = platform or collect_lane.contract()
+    if not enabled(platform):
+        return Definitions()
+    terms = terms or retention()
+    bucket, entries = platform["audit"]["bucket"], terms["ledger"]
+    key = AssetKey(["privacy", "erasure"])
+
+    @asset(key=key, group_name=KIND, kinds={"postgres", "s3"},
+           automation_condition=AutomationCondition.on_cron(platform["privacy"]["erase"]["cron"], cron_timezone="UTC"),
+           description="Every leaving in the erasure ledger, erased again from the member store and Zitadel "
+                       "(config/privacy-retention.contract.json).")
+    def privacy_erasure(context):
+        import boto3
+
+        session = boto3.Session(region_name=platform["region"])
+        s3 = session.client("s3")
+        now = datetime.datetime.now(datetime.timezone.utc)
+        requests, results = ledger(s3, bucket, entries)
+        lines = erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform)) if requests else {}
+        erased = {member for member, line in lines.items() if "skipped" not in line}
+        subjects = sorted(line["zitadel_sub"] for line in lines.values() if changed(line, results))
+        if subjects:
+            delete_users(session.client("stepfunctions"), platform, subjects)
+        written = record(s3, bucket, entries, lines, results, now)
+        unknown = len(lines) - len(erased)
+        late = overdue(requests, results, erased, now, terms["request_deadline_days"])
+        if unknown or late:
+            raise RuntimeError(f"{unknown} leaving(s) of a member the store does not know, {len(late)} past the "
+                               f"{terms['request_deadline_days']}-day deadline unerased")
+        return MaterializeResult(metadata={"requests": len(requests), "erased": len(erased),
+                                           "skipped": len(lines) - len(erased), "results_written": len(written)})
+
+    sensor = AutomationConditionSensorDefinition(
+        "privacy_erasure_automation", target=[key], run_tags=run_tags(platform),
+        default_status=instigators.default_status(platform),
+        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
+        description="Starts privacy/erasure on its cron with its run's role and size.")
+    return Definitions(assets=[privacy_erasure], sensors=[sensor])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["delete-subjects"]:
+        sys.exit(f"usage: {sys.argv[0]} delete-subjects")
+    _names = collect_lane.contract()["privacy"]["erase"]
+    _subjects = [each for each in os.environ.get(_names["subjects_env"], "").split(",") if each]
+    _deleted, _absent = delete_subjects(os.environ["ZITADEL_URL"], os.environ["ISSUER_HOST"], os.environ["ADMIN_TOKEN"],
+                                        _subjects)
+    print(f"privacy erasure: {_deleted} Zitadel user(s) deleted, {_absent} already gone")

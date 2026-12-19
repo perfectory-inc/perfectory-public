@@ -1,0 +1,191 @@
+"""The erasure run erases every leaving again each day and only the run marks one done (foundation_dagster/privacy.py).
+
+What failing this prevents: a leaving that a restored database brings back and nobody erases again; a leaving the member
+service could mark done itself; a run that calls itself finished while erase answered for fewer members than it was
+given; a leaving past the 10-day deadline that no alarm names.
+"""
+
+import datetime
+import io
+import json
+import pathlib
+import sys
+import unittest
+import urllib.error
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+import aws_stack  # noqa: E402
+from foundation_dagster import privacy  # noqa: E402
+
+try:
+    import dagster
+except ImportError:  # the code location's own tests run with it; the rest run anywhere
+    dagster = None
+
+NOW = datetime.datetime(2027, 1, 20, tzinfo=datetime.timezone.utc)
+LEDGER = privacy.retention()["ledger"]
+
+
+def days_ago(days):
+    return NOW - datetime.timedelta(days=days)
+
+
+class FakeS3:
+    def __init__(self, objects):
+        self.objects, self.put = objects, []
+
+    def get_paginator(self, _name):
+        return self
+
+    def paginate(self, Bucket, Prefix):
+        yield {"Contents": [{"Key": key, "LastModified": at} for key, at in self.objects.items() if key.startswith(Prefix)]}
+
+    def put_object(self, Bucket, Key, Body, ContentType):
+        self.put.append((Key, json.loads(Body)))
+
+
+def line(member, sub, **deleted):
+    return {"member_id": member, "zitadel_sub": sub, "deleted": {"contact_version": 0, **deleted}}
+
+
+class TheLedger(unittest.TestCase):
+    def test_requests_and_results_come_from_their_own_prefixes(self):
+        s3 = FakeS3({f"{LEDGER['requests_prefix']}m1.json": days_ago(2), f"{LEDGER['requests_prefix']}m2.json": days_ago(1),
+                     f"{LEDGER['results_prefix']}m1.json": days_ago(1), f"{LEDGER['requests_prefix']}nested/x.json": NOW})
+        requests, results = privacy.ledger(s3, "bucket", LEDGER)
+        self.assertEqual(requests, {"m1": days_ago(2), "m2": days_ago(1)})
+        self.assertEqual(results, {"m1"})
+
+    def test_a_request_past_the_deadline_with_no_result_is_overdue(self):
+        requests = {"done": days_ago(30), "now": days_ago(30), "late": days_ago(11), "young": days_ago(3)}
+        self.assertEqual(privacy.overdue(requests, {"done"}, {"now"}, NOW, 10), ["late"])
+
+
+class TheStores(unittest.TestCase):
+    def test_erase_answers_for_every_member_or_the_run_fails(self):
+        def run(command, env, **_):
+            self.assertEqual(command[1], "erase")
+            self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", env)
+            out = "\n".join(json.dumps(each) for each in [line("m1", "1"), {"member_id": "m2", "skipped": "unknown"}])
+            return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})
+
+        found = privacy.erase_members(["m1", "m2"], "postgres://x", run=run)
+        self.assertEqual(found["m2"]["skipped"], "unknown")
+        with self.assertRaises(RuntimeError):
+            privacy.erase_members(["m1", "m2", "m3"], "postgres://x", run=run)
+
+    def test_zitadel_is_asked_again_only_after_a_first_erase_or_a_restore(self):
+        results = {"old", "restored"}
+        self.assertTrue(privacy.changed(line("new", "1"), results))
+        self.assertTrue(privacy.changed(line("restored", "2", contact_version=1), results))
+        self.assertFalse(privacy.changed(line("old", "3"), results))
+        self.assertFalse(privacy.changed({"member_id": "never", "skipped": "unknown"}, results))
+
+    def test_a_result_is_written_when_the_run_changed_something(self):
+        s3 = FakeS3({})
+        lines = {"new": line("new", "1"), "old": line("old", "2"), "back": line("back", "3", contact_version=2)}
+        self.assertEqual(privacy.record(s3, "bucket", LEDGER, lines, {"old", "back"}, NOW), ["back", "new"])
+        self.assertTrue(all(key.startswith(LEDGER["results_prefix"]) for key, _body in s3.put))
+        self.assertEqual(s3.put[0][1]["deleted"]["contact_version"], 2)
+
+    def test_delete_user_deletes_members_counts_missing_ones_and_refuses_staff_and_machines(self):
+        asked = []
+        users = {"1": {"human": {}}, "4": {"machine": {}}, "5": {"human": {}}, "3": {"human": {}}}
+
+        def urlopen(request, timeout):
+            path = request.full_url.removeprefix("http://localhost:8080")
+            asked.append((request.get_method(), path, request.headers["Host"]))
+            subject = path.rsplit("/", 1)[-1]
+            if request.get_method() == "POST":
+                subject = json.loads(request.data)["queries"][0]["userIdQuery"]["userId"]
+                return io.BytesIO(json.dumps({"result": [{"roleKeys": ["Operator"]}] if subject == "5" else []}).encode())
+            if subject == "2":
+                raise urllib.error.HTTPError(request.full_url, 404, "gone", {}, io.BytesIO())
+            if subject == "3" and request.get_method() == "DELETE":
+                raise urllib.error.HTTPError(request.full_url, 500, "no", {}, io.BytesIO())
+            return io.BytesIO(json.dumps({"user": users[subject]} if request.get_method() == "GET" else {}).encode())
+
+        self.assertEqual(privacy.delete_subjects("http://localhost:8080", "id.example", "t", ["1", "2"], urlopen), (1, 1))
+        self.assertEqual(asked[2], ("DELETE", "/v2/users/1", "id.example"))
+        for refused in (["4"], ["5"], ["3"], ["../users"]):
+            asked.clear()
+            with self.assertRaises(RuntimeError):
+                privacy.delete_subjects("http://localhost:8080", "id.example", "t", refused, urlopen)
+            if refused != ["3"]:
+                self.assertNotIn("DELETE", [method for method, _path, _host in asked])
+
+    def test_each_batch_is_one_execution_and_a_failed_one_fails_the_run(self):
+        platform = aws_stack.contract()
+        erase = platform["privacy"]["erase"]
+
+        class FakeSfn:
+            def __init__(self, ending):
+                self.ending, self.started, self.polls = ending, [], 0
+
+            def start_execution(self, stateMachineArn, input):
+                self.started.append((stateMachineArn, json.loads(input)["subjects"]))
+                return {"executionArn": f"e{len(self.started)}"}
+
+            def describe_execution(self, executionArn):
+                self.polls += 1
+                return {"status": "RUNNING" if self.polls % 2 else self.ending}
+
+        subjects = [str(each) for each in range(erase["subjects_per_task"] + 1)]
+        sfn = FakeSfn("SUCCEEDED")
+        privacy.delete_users(sfn, platform, subjects, sleep=lambda _seconds: None)
+        self.assertEqual([len(batch.split(",")) for _arn, batch in sfn.started], [erase["subjects_per_task"], 1])
+        self.assertTrue(sfn.started[0][0].endswith(f":stateMachine:{erase['launcher']}"))
+        with self.assertRaises(RuntimeError):
+            privacy.delete_users(FakeSfn("FAILED"), platform, ["1"], sleep=lambda _seconds: None)
+
+
+class OnlyTheRunMarksALeavingDone(unittest.TestCase):
+    def test_the_run_starts_no_task_itself_only_the_fixed_launcher(self):
+        policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
+        actions = {action for each in policy.values() for action in each["actions"]}
+        self.assertFalse({"ecs:RunTask", "iam:PassRole"} & actions)
+        self.assertEqual(policy["StartTheZitadelErase"]["resources"], ["${local.privacy_launcher}"])
+
+    def test_the_launcher_overrides_the_subjects_alone(self):
+        machine = aws_stack.body("aws_sfn_state_machine.privacy_erase")
+        text = json.dumps(machine["definition"])
+        self.assertNotIn("Command", text)
+        self.assertIn("^[0-9]+(,[0-9]+)*$", text)
+
+    def test_the_member_task_only_creates_requests(self):
+        [put] = [each for each in aws_stack.statements("data.aws_iam_policy_document.member_api").values()]
+        self.assertEqual(put["actions"], ["s3:PutObject"])
+        self.assertEqual(put["resources"], ["${aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"])
+        [create_only] = put["condition"]
+        self.assertEqual((create_only["variable"], create_only["values"]), ("s3:if-none-match", ["*"]))
+
+    def test_the_run_writes_results_and_never_a_request(self):
+        policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
+        writes = [each for each in policy.values() if "s3:PutObject" in each["actions"]]
+        self.assertEqual([each["resources"] for each in writes],
+                         [["${aws_s3_bucket.audit.arn}/${local.erasure_ledger.results_prefix}*"]])
+        self.assertNotEqual(LEDGER["requests_prefix"], LEDGER["results_prefix"])
+        self.assertFalse(LEDGER["requests_prefix"].startswith(LEDGER["results_prefix"]))
+        self.assertFalse(LEDGER["results_prefix"].startswith(LEDGER["requests_prefix"]))
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class DefinedWithTheMemberService(unittest.TestCase):
+    def test_nothing_is_defined_while_the_member_service_does_not_run(self):
+        platform = aws_stack.contract()
+        platform["member_api"]["service"]["desired_count"] = 0
+        self.assertEqual(len(list(privacy.definitions(platform).assets or [])), 0)
+
+    def test_the_asset_and_its_sensor_once_it_runs(self):
+        platform = aws_stack.contract()
+        platform["member_api"]["service"]["desired_count"] = 1
+        defs = privacy.definitions(platform)
+        self.assertEqual([asset.key.path for asset in defs.assets], [["privacy", "erasure"]])
+        [sensor] = defs.sensors
+        self.assertIn("privacy-erase", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
+
+
+if __name__ == "__main__":
+    unittest.main()

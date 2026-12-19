@@ -17,10 +17,15 @@ GRANT_FILES = [PLATFORM / "infra" / "compose" / "grant-foundation-runtime.sql",
                *sorted((PLATFORM / "migrations").glob("*.sql"))]
 MEMBER_ROLE = "foundation_member"
 ERASE_ROLE = "foundation_member_erase"
-# The erasure run reads who left and deletes the rows of the kinds erased on leaving; it never adds or rewrites one.
+# The erasure run reads who left, appends a leaving a restore took back (and its audit event), and deletes the rows of
+# the kinds erased on leaving; it rewrites nothing.
 ERASE_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_member_erase",
-    "GRANT SELECT ON TABLE member.member, member.member_version TO foundation_member_erase",
+    "GRANT SELECT ON TABLE member.member TO foundation_member_erase",
+    "GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase",
+    "GRANT USAGE ON SCHEMA audit TO foundation_member_erase",
+    "GRANT EXECUTE ON FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
+    "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.notification_read, member.brokerage_membership_version TO foundation_member_erase",
 }
