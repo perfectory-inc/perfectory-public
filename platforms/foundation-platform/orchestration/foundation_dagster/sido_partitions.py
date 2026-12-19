@@ -63,7 +63,7 @@ def run_partition(context):
 
 def of_run(run):
     """The 시도 partition run `run` built, None for a run of none (or no run).
-    shortcut: a lane's checks are not partitioned, so a release asks again only the 시도 of the latest run that stopped
+    shortcut: [scale-ledger S49] a lane's checks are not partitioned, so a release asks again only the 시도 of the latest run that stopped
     on a spent budget; partitioned checks (AssetCheckSpec partitions_def) when a second 시도 stops in one release."""
     return run.tags.get(PARTITION_NAME_TAG) if run is not None else None
 

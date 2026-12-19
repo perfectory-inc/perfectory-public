@@ -15,7 +15,7 @@
 //! index.
 //!
 //! It reads nothing inside the files: text, OCR and extraction belong to the intelligence platform,
-//! on ai-server, later.
+//! on ai-server, later (scale-ledger S51).
 
 use std::{collections::HashSet, path::PathBuf, time::Duration};
 

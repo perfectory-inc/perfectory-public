@@ -296,7 +296,7 @@ pub fn report_polygons(polygons: &PolygonCounts, bound: Bound) -> anyhow::Result
 ///
 /// # Errors
 /// The contract holds no such edition, the share skipped is past `bound`, or `DuckDB` fails.
-#[allow(clippy::too_many_arguments)] // shortcut: one read's inputs; a struct when a second caller appears
+#[allow(clippy::too_many_arguments)] // shortcut: [scale-ledger S79] one read's inputs; a struct when a second caller appears
 pub fn read_edition_parcels(
     stage: &DuckDbParquetStage,
     source: &str,

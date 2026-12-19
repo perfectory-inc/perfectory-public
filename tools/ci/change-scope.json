@@ -961,6 +961,15 @@
         "budget_seconds": 10
       },
       {
+        "name": "scale-ledger-self-test",
+        "paths": []
+      },
+      {
+        "name": "scale-ledger",
+        "always": "Walks every tracked file for a pointer to a scale-ledger row, which any change can add.",
+        "budget_seconds": 10
+      },
+      {
         "name": "migration-approval-gates-self-test",
         "paths": [
           "tools/ci/migration-approval-gates.contract.json"

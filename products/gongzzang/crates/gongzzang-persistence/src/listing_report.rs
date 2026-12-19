@@ -265,7 +265,7 @@ impl ListingReportRepository for PgListingReportRepository {
         // 미처리 (status `Open` + `Investigating`) 신고를 오래된 순 (`created_at` ASC)
         // 으로 어드민 워크큐 용도. 부분 인덱스 `listing_report_open_idx` 는
         // `status = 'open'` 만 커버하므로 `Investigating` 은 seq scan — 운영 신고
-        // 볼륨이 작아 허용. 필요 시 추후 인덱스 보강 (spec FU 후보).
+        // 볼륨이 작아 허용. 필요 시 추후 인덱스 보강 (spec FU 후보, scale-ledger S40).
         let sql = format!(
             "select {REPORT_COLUMNS} from listing_report \
              where status in ('open', 'investigating') \

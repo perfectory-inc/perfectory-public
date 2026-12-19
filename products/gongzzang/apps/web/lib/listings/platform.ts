@@ -37,7 +37,7 @@ export async function fetchListingPage(
 
 /**
  * The map's listings: the same list, as GeoJSON, in the box `[west, south, east, north]`, every page of it.
- * shortcut: every page in the box, while listings are few; when they grow the platform serves the same filter as
+ * shortcut: [scale-ledger S37] every page in the box, while listings are few; when they grow the platform serves the same filter as
  * tiles (coordinator decision A) and this becomes a tile source.
  */
 export async function fetchListingFeatures(

@@ -421,7 +421,7 @@ fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str, access: &str) -> 
 /// `bronze` and `work` roots, apart from the tables' own vended secrets under `tables/`.
 ///
 /// The keys are asked of the credential command now, so a stage opened late in a run holds keys
-/// with their whole time limit. shortcut: a stage that reads its objects for longer than the vend's
+/// with their whole time limit. shortcut: [scale-ledger S48] a stage that reads its objects for longer than the vend's
 /// time limit (1 h) fails; upgrade to `DuckDB`'s `credential_chain` with `REFRESH auto` if one does.
 fn object_secret(
     objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
@@ -443,7 +443,7 @@ fn object_secret(
 /// W140, contract `collect.work_store`: S3 in the tasks' Region, scoped to the bucket, with the credentials the SDK's
 /// default chain gives now (the task role's). A handoff kept on R2 left AWS as internet egress and came back.
 ///
-/// shortcut: as [`object_secret`], the credentials are text in the secret, so a stage that outlives them (a task
+/// shortcut: [scale-ledger S48] as [`object_secret`], the credentials are text in the secret, so a stage that outlives them (a task
 /// role's last hours) fails; upgrade to `DuckDB`'s `credential_chain` provider when the aws extension is bundled.
 ///
 /// # Errors

@@ -78,7 +78,7 @@ export const createListingSchema = baseListingFields.superRefine(refineTransacti
 export type CreateListingFormValues = z.infer<typeof createListingSchema>;
 
 export const CreateListingResponseSchema = z.object({
-  // shortcut: the old Gongzzang listing id, until listing writes move to the platform.
+  // shortcut: [scale-ledger S80] the old Gongzzang listing id, until listing writes move to the platform.
   id: z.string().regex(/^lst_[0-9A-HJKMNP-TV-Z]{26}$/),
   version: z.number().int().positive(),
 });

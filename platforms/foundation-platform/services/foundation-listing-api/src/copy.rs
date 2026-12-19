@@ -156,7 +156,7 @@ impl ListingCopy {
         bbox: Option<[f64; 4]>,
     ) -> anyhow::Result<Page> {
         let listings = self.fresh().await?;
-        // shortcut: the filter judges every public listing in memory, until there are too many for
+        // shortcut: [scale-ledger S37] the filter judges every public listing in memory, until there are too many for
         // that (then the same filter is served as SQL and tiles).
         let kept: Vec<&Arc<Listed>> = listings
             .iter()

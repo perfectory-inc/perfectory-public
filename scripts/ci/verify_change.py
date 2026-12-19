@@ -8,7 +8,7 @@
    regenerate. The files are now rewritten in place: commit them. All of them run every time (about seven
    seconds), so no list maps a changed path to its generators.
 2. lint: scripts/ci/lint_changed.py over the changed shell and Python files, as CI runs it.
-3. clippy: the crate the branch changes, one `cargo clippy -p`, with xtask's flags. The crate comes from the
+3. clippy (scale-ledger S74): the crate the branch changes, one `cargo clippy -p`, with xtask's flags. The crate comes from the
    one change scope (scripts/ci/change_scope.py crates, which xtask asks in CI). A laptop lints one crate, with
    4 GB free (owner 2026-12-17); when the branch changes more than one, it lints none and the worker branch's
    CI lints them all, with their dependents.

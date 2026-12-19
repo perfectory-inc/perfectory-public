@@ -503,7 +503,7 @@ pub async fn notify(
     let Some(token) = bearer(&headers) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    // shortcut: every platform service's token may write; ask identity-api for a capability once a writer other
+    // shortcut: [scale-ledger S43] every platform service's token may write; ask identity-api for a capability once a writer other
     // than the product API is a workload principal.
     match state.verifier.verify(token).await {
         Ok(VerifiedPrincipalKind::Service) => {}

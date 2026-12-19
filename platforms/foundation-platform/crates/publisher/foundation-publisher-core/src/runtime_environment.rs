@@ -1,7 +1,7 @@
 //! Runtime environment policy for operational backend selection.
 //!
 //! The canonical developer environment uses a dedicated Cloudflare R2 bucket, not a local
-//! object-store emulator. Before launch, a developer process may explicitly target production
+//! object-store emulator. Before launch (scale-ledger S73), a developer process may explicitly target production
 //! through the guarded pre-launch acknowledgement. Unit tests may still use fakes, but live
 //! operational commands must make both their backend target and process context explicit.
 

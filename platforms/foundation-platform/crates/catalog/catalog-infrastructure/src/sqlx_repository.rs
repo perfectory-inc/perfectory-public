@@ -83,7 +83,7 @@ impl CatalogRepository for PgCatalogRepository {
     /// canonical rows for every search. That is deliberate and it is fine at this size: the table
     /// is written by a batch job a few times a year and read by one screen. It stops being fine
     /// when the table grows past roughly a hundred thousand rows or when this route starts being
-    /// called per keystroke by many sessions at once; the fix then is a `pg_trgm` GIN index on
+    /// called per keystroke by many sessions at once; the fix then (scale-ledger S38) is a `pg_trgm` GIN index on
     /// `name`, which does not exist today. Nothing here claims one does.
     ///
     /// The count lives in its own CTE rather than a `COUNT(*) OVER ()` on the page, because a

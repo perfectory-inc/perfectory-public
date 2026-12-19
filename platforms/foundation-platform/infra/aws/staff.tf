@@ -1,4 +1,4 @@
-# The staff plane on AWS (owner 2026-12-04 Q1: its own service, apart from identity; W127 plan §2.2-2.3; contract
+# The staff plane on AWS (scale-ledger S05; owner 2026-12-04 Q1: its own service, apart from identity; W127 plan §2.2-2.3; contract
 # `staff`): one task of foundation-api and the Dawneer console on the task's loopback, as the data host ran them until W130e
 # on the data host. foundation-api reads and writes the platform instance's foundation database as its runtime role and
 # asks identity-api for the staff's sessions and decisions: identity-api runs in this task too, on the loopback, because

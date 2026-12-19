@@ -708,7 +708,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     };
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the listing API listens");
-    // shortcut: no graceful shutdown (a stop drops reads in flight), until the service is deployed.
+    // shortcut: [scale-ledger S42] no graceful shutdown (a stop drops reads in flight), until the service is deployed.
     let queryables = Arc::new(filter::Queryables::from_contract(&schema()?)?);
     let writes = settings.writes()?.map(Arc::new);
     if writes.is_none() {

@@ -1,7 +1,7 @@
 import { ROUTES } from "@/lib/routes";
 
 /**
- * The temporary read-only preview of the map and panels is built with
+ * The temporary (scale-ledger S25) read-only preview of the map and panels is built with
  * `NEXT_PUBLIC_GONGZZANG_READ_ONLY_PREVIEW=1`. Next inlines `NEXT_PUBLIC_*` at build time, so a
  * build without it compiles this to `false` and carries no way around the login.
  */

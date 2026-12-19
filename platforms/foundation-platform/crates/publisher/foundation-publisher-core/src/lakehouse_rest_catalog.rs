@@ -168,7 +168,7 @@ const RENEW_BEFORE_EXPIRY_SECONDS: i64 = 120;
 /// exchanges the credential in each session its `OAuth2` manager builds, and a catalog builds two
 /// (the init and the catalog session); a lane that opened a catalog per table asked for two tokens
 /// per table: 2,100 on 2026-12-09, 254 of them by the HUB family lane (`CloudTrail` `Token_POST`,
-/// W121g). Its session also keeps its first token for good ("TODO: Support automatic token
+/// W121g). Its session also keeps its first token for good (scale-ledger S48; "TODO: Support automatic token
 /// refreshing", `auth/oauth2.rs`), and a lane's token lives 60 minutes
 /// (`lakekeeper-prod.contract.json` `lane_access_token_minutes`): a load longer than that failed its
 /// commit with 401 (W121e, `parcel_boundaries_silver` 2026-12-03, after 61 minutes). A token that is

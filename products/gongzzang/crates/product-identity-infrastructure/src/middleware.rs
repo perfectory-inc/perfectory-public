@@ -193,7 +193,7 @@ pub async fn auth_layer(
 }
 
 /// `token` 의 회원 id. 처음이면 토큰의 이름·이메일을 연락처로 가입시켜요.
-// shortcut: 인증된 요청마다 회원 서비스를 한 번 불러요, 지연이 보이면 sub→member_id 를 토큰 만료까지 캐시.
+// shortcut: [scale-ledger S39] 인증된 요청마다 회원 서비스를 한 번 불러요, 지연이 보이면 sub→member_id 를 토큰 만료까지 캐시.
 async fn resolve_member(
     state: &AuthState,
     token: &str,

@@ -152,7 +152,7 @@ async fn export(
         pins: &pins,
     };
     versions::code_tables_into(connection, &source)?;
-    // shortcut: every deal of the nation is read (a deal names no PNU before it is placed); a deal
+    // shortcut: [scale-ledger S45] every deal of the nation is read (a deal names no PNU before it is placed); a deal
     // outside the 시도 meets no candidate. Narrow by its address's code if the read outgrows the task.
     placement::deal_rows_into(connection, &source, "deals_raw")?;
     let edition = served_edition()?;

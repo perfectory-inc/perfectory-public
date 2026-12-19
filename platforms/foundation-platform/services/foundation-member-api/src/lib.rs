@@ -1102,13 +1102,13 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
     publish_terms(&pool, &terms(TERMS_CONTRACT)?).await?;
-    // shortcut: the roster alone; the live register gives no 시군구 to make an office from, so a person the
+    // shortcut: [scale-ledger S44] the roster alone; the live register gives no 시군구 to make an office from, so a person the
     // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
-    // shortcut: no graceful shutdown (a stop drops reads in flight), until the service is deployed.
+    // shortcut: [scale-ledger S42] no graceful shutdown (a stop drops reads in flight), until the service is deployed.
     axum::serve(
         listener,
         router(AppState {

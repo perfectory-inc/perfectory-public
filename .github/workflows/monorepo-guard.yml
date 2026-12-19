@@ -49,7 +49,7 @@ jobs:
       # verifies every file against its pin on the way in and on every read. A key that already
       # exists is left alone (the save warns and succeeds), so this writes once per pin set.
       # aqua installs every CLI tool aqua.yaml pins into its root, which the same cache carries.
-      # shortcut: a bumped tool's old version stays in aqua's root (`aqua install` does not
+      # shortcut: [scale-ledger S81] a bumped tool's old version stays in aqua's root (`aqua install` does not
       # refresh the last-use time `aqua vacuum` reads); the cache budget's max_mb flags the growth, then bump v1.
       - name: Fill pinned release binaries
         if: github.ref == 'refs/heads/main'

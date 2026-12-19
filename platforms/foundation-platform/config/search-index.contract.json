@@ -1,5 +1,5 @@
 {
-  "$comment": "the one declaration of the text search index. The publisher's sync-search-names (the Dagster asset search/name_index and the search task's init container) applies `settings` every run and moves gold.search_name into `index`; the domain-1 service's GET /v1/search reads `index` and `fields`. Nothing else restates these values. settings is Meilisearch's own settings body (Meilisearch docs, Settings API), applied as is.",
+  "$comment": "the one declaration of the text search index. The publisher's sync-search-names (the Dagster asset search/name_index and the search task's init container) applies `settings` every run and moves gold.search_name into `index`; the domain-1 service's GET /v1/search reads `index` and `fields`. Nothing else restates these values. settings is Meilisearch's own settings body (Meilisearch docs, Settings API), applied as is (scale-ledger S35).",
   "table": "gold.search_name",
   "index": "names",
   "next_index": "names_next",
