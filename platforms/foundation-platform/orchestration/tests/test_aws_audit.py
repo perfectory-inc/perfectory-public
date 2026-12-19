@@ -88,7 +88,13 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         self.assertNotEqual(CONTRACT["ci"]["audit"]["environment"], CONTRACT["ci"]["environment"])
 
     def test_the_audited_apply_role_writes_no_audit_input_and_cannot_take_the_writers_role(self):
-        apply = aws_stack.statements("data.aws_iam_policy_document.apply_services", PLATFORM / "infra" / "aws-ci")
+        # Every policy of the apply role (roles.tf ci_policies); the audit bucket itself is kept in serving's.
+        policies = aws_stack.body("local.ci_policies", PLATFORM / "infra" / "aws-ci")
+        apply = {}
+        for policy in policies.values():
+            name = policy["document"].removeprefix("${").removesuffix(".json}")
+            apply.update(aws_stack.statements(name, PLATFORM / "infra" / "aws-ci"))
+        self.assertIn("KeepTheAuditBucket", apply)
         objects = [sid for sid, statement in apply.items() if "${local.audit_bucket}/" in str(statement.get("resources"))]
         self.assertEqual(objects, [], "the apply role touches no object of the audit bucket")
         guards = aws_stack.statements("data.aws_iam_policy_document.apply_guards", PLATFORM / "infra" / "aws-ci")

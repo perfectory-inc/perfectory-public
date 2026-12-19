@@ -29,39 +29,6 @@ data "aws_iam_policy_document" "apply_services" {
     resources = [for key in local.ci_state_keys : "${local.state_bucket}/${dirname(key)}/*"]
   }
 
-  # The audit chain's bucket (infra/aws audit.tf), made and kept by its name. No bucket policy: the
-  # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
-  statement {
-    sid       = "KeepTheAuditBucket"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
-    resources = [local.audit_bucket]
-  }
-  # The load test's results bucket (infra/aws check.tf), made and kept by its name, its objects
-  # expired by its lifecycle rule; no object in it is the apply role's.
-  statement {
-    sid       = "KeepTheLoadResultsBucket"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
-    resources = [local.load_results_bucket]
-  }
-  # No object in it: the GitHub events are written by their own role (audit.tf),
-  # so the role the audit chain watches writes none of its own inputs.
-
-  # The work store's bucket (infra/aws work.tf, W140), made and kept by its name, its lifecycle included. No bucket policy
-  # (the ceiling refuses one), no object: the lanes' run roles write their own prefixes.
-  statement {
-    sid       = "KeepTheWorkBucket"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
-    resources = [local.work_bucket]
-  }
-
-  # The customers' listing photos' copy (infra/aws customer-photos.tf), made and kept by its name: no bucket policy, no
-  # object, no delete.
-  statement {
-    sid       = "KeepTheCustomerPhotoCopy"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
-    resources = [local.customer_photo_copy]
-  }
-
   # The VPC's S3 gateway endpoint (infra/aws work.tf, W140): the only endpoint the stacks make, so the three calls by
   # name, not the endpoint services or their connections.
   statement {
@@ -262,6 +229,43 @@ data "aws_iam_policy_document" "apply_services" {
 # (this stack applies before the platform's in aws-apply.yml); the PR after that apply removes it. Its own policy, the apply role's tenth and last managed one (roles.tf): the
 # services' is at its size margin.
 data "aws_iam_policy_document" "apply_serving" {
+  # The stacks' S3 buckets live here, not in the services' policy: that one reached 5,651 of its 6,144 characters
+  # with the customer photo copy (aws-plan 2026-12-19 23:42Z, past aws-stack.py's 90% margin), and the apply role
+  # already holds IAM's 10 managed policies (8 here, 2 of the fixed layer's reads), so no new one can be attached.
+  # This policy's description is left as it is: a changed description replaces the managed policy.
+  # The audit chain's bucket (infra/aws audit.tf), made and kept by its name. No bucket policy: the
+  # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
+  statement {
+    sid       = "KeepTheAuditBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
+    resources = [local.audit_bucket]
+  }
+  # The load test's results bucket (infra/aws check.tf), made and kept by its name, its objects
+  # expired by its lifecycle rule; no object in it is the apply role's.
+  statement {
+    sid       = "KeepTheLoadResultsBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.load_results_bucket]
+  }
+  # No object in it: the GitHub events are written by their own role (audit.tf),
+  # so the role the audit chain watches writes none of its own inputs.
+
+  # The work store's bucket (infra/aws work.tf, W140), made and kept by its name, its lifecycle included. No bucket policy
+  # (the ceiling refuses one), no object: the lanes' run roles write their own prefixes.
+  statement {
+    sid       = "KeepTheWorkBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.work_bucket]
+  }
+
+  # The customers' listing photos' copy (infra/aws customer-photos.tf), made and kept by its name: no bucket policy, no
+  # object, no delete.
+  statement {
+    sid       = "KeepTheCustomerPhotoCopy"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.customer_photo_copy]
+  }
+
   statement {
     sid       = "ManageTheProjectsTables"
     actions   = ["dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:UpdateContinuousBackups", "dynamodb:UpdateTable", "dynamodb:UpdateTimeToLive"]
