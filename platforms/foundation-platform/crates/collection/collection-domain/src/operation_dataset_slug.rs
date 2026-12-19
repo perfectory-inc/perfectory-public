@@ -1,7 +1,7 @@
 //! Provider-native `operation -> dataset_slug` maps + the shared object-key operation-collapse rule.
 //!
 //! These are the single in-code SSOT for the maps, and the SSOT for the collapse
-//! predicate built on them (ADR 0016 Task T1.2, D-C / D-D).
+//! predicate built on them.
 //!
 //! The provider-native `operation` (e.g. `getBrTitleInfo`, `getRTMSDataSvcAptTradeDev`, `ladfrlList`)
 //! is **not** the canonical `dataset_slug` (e.g. `building_register_main`,
@@ -21,7 +21,7 @@
 //! (`dataset_slug == operation`) in the catalog, so they need no map here — the byte-equality branch
 //! of [`operation_collapses_into_slug`] covers them.
 //!
-//! ## Object-key operation collapse (ADR 0016 T1.2)
+//! ## Object-key operation collapse
 //!
 //! Because every Bronze `source_slug` is `{providerid}__{dataset_slug}` and each of these provider
 //! operations maps 1:1 onto its own unique `dataset_slug`, an `operation=` segment in the object key
@@ -29,7 +29,7 @@
 //! operation can be recovered from it. [`operation_collapses_into_slug`] is the SINGLE predicate the
 //! Bronze key compiler consults to drop that redundant `operation=` segment. The provider operation is
 //! still kept in lineage (`source_partition_key`, `request_params`) — only the immutable R2 object key
-//! drops it (D-D).
+//! drops it.
 
 /// Resolves a data.go.kr building-register `getBr*` `operation` to its canonical `dataset_slug`.
 ///
@@ -77,7 +77,7 @@ pub fn real_transaction_dataset_slug(operation: &str) -> Option<&'static str> {
 
 /// Resolves a data.go.kr 행정표준코드(MOIS) `operation` to its canonical `dataset_slug`.
 ///
-/// The 법정동코드 registry (ADR-0103 Wave 1) is acquired through data.go.kr's
+/// The 법정동코드 registry is acquired through data.go.kr's
 /// `getStanReginCdList` operation. Returns `None` for any other operation; callers must
 /// treat `None` as a hard error rather than inventing a slug.
 #[must_use]
@@ -98,12 +98,12 @@ pub fn onbid_dataset_slug(operation: &str) -> Option<&'static str> {
     match operation {
         "getRlstCltrList2" => Some("onbid_real_estate_item"),
         // 물건상세 (data.go.kr 15157247). Registered as a source here; the collector
-        // does not yet fetch it (that is ADR-0296 Stage B). This map only collapses the Bronze key.
+        // does not yet fetch it (that is Stage B). This map only collapses the Bronze key.
         "getRlstDtlInf2" => Some("onbid_real_estate_item_detail"),
         "getPbancList2" => Some("onbid_announcement"),
         "getPbancBidRsltList2" => Some("onbid_announcement_bid_result"),
         "getCltrBidRsltDtl2" => Some("onbid_item_bid_result"),
-        // 물건상세 입찰정보 (15157251) and 공고상세 (15157218), root ADR-0340 §3.
+        // 물건상세 입찰정보 (15157251) and 공고상세 (15157218).
         "getCltrBidInf2" => Some("onbid_item_bid_info"),
         "getPbancDtlInf2" => Some("onbid_announcement_detail"),
         _ => None,
@@ -171,8 +171,7 @@ pub fn file_data_dataset_slug(operation: &str) -> Option<&'static str> {
 /// (e.g. `ladfrlList`, `getLandCharacteristic`) is distinct from the catalog's canonical
 /// `snake_case` dataset name. Each operation maps to its OWN unique `dataset_slug` (the map is
 /// bijective — no two operations share a slug), so the `source=vworldkr__{dataset_slug}` segment
-/// already uniquely names the dataset and an `operation=` key segment is redundant (ADR 0016 T1.2 /
-/// D-C).
+/// already uniquely names the dataset and an `operation=` key segment is redundant.
 ///
 /// Returns `None` for any operation outside the seven owner-approved V-World NED operations; callers
 /// must treat `None` as "not a known collapsible operation" rather than inventing a slug.
@@ -193,7 +192,7 @@ pub fn vworld_ned_dataset_slug(operation: &str) -> Option<&'static str> {
 /// Returns `true` when `operation` 1:1-maps to the dataset portion of `source_slug`.
 ///
 /// When it does, the `operation=` segment is redundant with `source=` and must be dropped from the
-/// immutable Bronze object key (ADR 0016 T1.2 / D-D). The provider operation is still kept in lineage
+/// immutable Bronze object key. The provider operation is still kept in lineage
 /// (`source_partition_key` / `request_params`); only the object key drops it.
 ///
 /// This is the SINGLE shared collapse rule the Bronze key compiler consults, consolidating what used
@@ -238,8 +237,7 @@ fn resolve_collapsible_dataset_slug(operation: &str) -> Option<&'static str> {
 ///
 /// Pinned because the immutable Bronze object key carries the page as a `page-NNNNNN` leaf: if the
 /// provider page size changed between runs, "page 1" would map to a different slice of provider rows
-/// and silently collide different bytes onto the same physical key. Enforced at plan time (ADR 0016
-/// acceptance #7 / D-A). Values are evidence-based (live API probe or official doc):
+/// and silently collide different bytes onto the same physical key. Enforced at plan time. Values are evidence-based (live API probe or official doc):
 /// - building-register `getBr*` -> 100 (provider hard cap; numOfRows=1500 echoes back 100)
 /// - real-transaction `getRTMSDataSvc*` -> 1000 (no provider cap; chosen fixed canonical)
 /// - 행정표준코드 `getStanReginCdList` -> 1000 (live probe: numOfRows=1000 returns full 1000-row pages)
@@ -374,7 +372,7 @@ mod tests {
         Ok(())
     }
 
-    // ---- operation_collapses_into_slug: the single shared collapse rule (ADR 0016 T1.2) ----
+    // ---- operation_collapses_into_slug: the single shared collapse rule ----
 
     /// data.go.kr building-register: the `getBr*` operation is 1:1 with the slug's dataset, so it
     /// collapses even though `operation != dataset_slug` byte-wise (the byte-equality copies missed
@@ -406,7 +404,7 @@ mod tests {
         ));
     }
 
-    /// V-World NED / land-register provider operation collapses against its 1:1 dataset slug (D-C).
+    /// V-World NED / land-register provider operation collapses against its 1:1 dataset slug.
     #[test]
     fn collapses_vworld_ned_operation_via_map() {
         assert!(operation_collapses_into_slug(
@@ -449,7 +447,7 @@ mod tests {
         ));
     }
 
-    // ---- canonical_page_size: the pinned per-source page-size SSOT (ADR 0016 D-A) ----
+    // ---- canonical_page_size: the pinned per-source page-size SSOT ----
 
     /// building-register `getBr*` operations pin to 100 (provider hard cap).
     #[test]

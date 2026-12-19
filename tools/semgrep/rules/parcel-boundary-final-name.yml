@@ -10,7 +10,7 @@
 # Allowed: the applied migrations and the switch's own (Postgres keeps the old rows' spelling); gongzzang's manifest
 # check, which accepts a manifest written before the switch; a read of the frozen Basin copy through its own catalog
 # (`r2.silver.parcel_boundaries`, the Basin compare and its runbook) and the production shape ledger, Basin's
-# capture, until Basin is off (ADR-0626 N-last).
+# capture, until Basin is off.
 rules:
   - id: parcel-boundary-final-name
     languages: [regex]

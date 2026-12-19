@@ -317,7 +317,7 @@ export function registerComplexClick(
   }
 }
 
-/** How often customers' maps look for new admin edits (root ADR-0112 section 5, initial value). */
+/** How often customers' maps look for new admin edits (initial value). */
 export const MAP_EDIT_OVERLAY_POLL_INTERVAL_MS = 30_000;
 
 /**
@@ -325,7 +325,7 @@ export const MAP_EDIT_OVERLAY_POLL_INTERVAL_MS = 30_000;
  * edit layers were never added (the base unit is not on the map).
  *
  * A failed read keeps the overlay last drawn: those edits are still pending and still true. Before
- * the first successful read the map shows the base tiles alone (root ADR-0112 section 6).
+ * the first successful read the map shows the base tiles alone.
  */
 export function startMapEditOverlay(
   mb: MapboxGLLike,

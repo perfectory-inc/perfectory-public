@@ -79,7 +79,7 @@ export function buildFoundationVectorSource(
 /**
  * Fails closed on a unit the client owns whose contract drifted. A unit the registry does not name
  * is never registered (every registration and refresh walks the registry) and is skipped here: the
- * Catalog publishes a unit before a web release knows it (root ADR-0225 step 1b), and rejecting the
+ * Catalog publishes a unit before a web release knows it, and rejecting the
  * whole manifest for it would take parcels, admin and complex off the map with it.
  */
 export function validateFoundationVectorManifest(manifest: VectorTileRuntimeManifest): void {

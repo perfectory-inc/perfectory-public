@@ -6,7 +6,7 @@ import { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 
-// Root ADR-0254 §2, ADR-0636 §3: the runtime manifest the AWS asset tiles/runtime-manifest writes, served at the
+// The runtime manifest the AWS asset tiles/runtime-manifest writes, served at the
 // contract's path from the pointer object the publisher names.
 const policy = connectionContract.vector_tile_gateway;
 const manifest = policy.runtime_manifest;

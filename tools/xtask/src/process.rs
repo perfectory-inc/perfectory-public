@@ -170,7 +170,7 @@ fn aqua_command(root: &Path, subcommand: &str, tool: &str) -> Command {
 ///
 /// `SQLX_OFFLINE` matches CI and the harness, so compile-time query checks never need a live
 /// database. The exiting form this replaced is gone: every caller sat inside an authoritative gate,
-/// and a gate that exits on its first failure cannot obey ADR-0012 rule 1.
+/// and a gate that exits on its first failure cannot obey the verification rules.
 pub(crate) fn cargo_reporting(area_dir: &Path, args: &[&str]) -> Result<(), String> {
     run_reporting(&mut cargo_command(area_dir, args))
 }

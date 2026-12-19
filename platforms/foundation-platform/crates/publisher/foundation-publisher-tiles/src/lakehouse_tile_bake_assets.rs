@@ -1,4 +1,4 @@
-//! The tile bake as the four assets of root ADR-0618 §2, the bake's shared part on AWS: what each
+//! The tile bake as the four assets, the bake's shared part on AWS: what each
 //! asset's step runs inside the tiles task. A caller (the publisher's tile asset commands) reads the
 //! served rows of one prefix (§10) into a handoff and its summary, then calls these in turn.
 //!
@@ -60,7 +60,7 @@ pub struct Head {
     pub versions: BTreeMap<String, String>,
 }
 
-/// Why the head's rows are not the partitions' (root ADR-0618 §2 "한 스냅숏"): a prefix the head
+/// Why the head's rows are not the partitions' ("한 스냅숏"): a prefix the head
 /// holds and no partition bakes, one baked at another version, or one the head no longer holds.
 fn behind(head: &Head, partitions: &[Partition]) -> Option<String> {
     let baked: BTreeMap<&str, &str> = partitions

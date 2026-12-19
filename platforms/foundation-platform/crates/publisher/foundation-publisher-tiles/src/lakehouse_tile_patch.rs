@@ -1,9 +1,9 @@
-//! Root ADR-0323 (ADR-0111 base + patch): a bake of a unit the contract patches publishes only the
+//! Base + patch: a bake of a unit the contract patches publishes only the
 //! tiles its changed features touch, as one more patch generation over the active base archive.
 //!
 //! 1. The handoff is streamed once into a **feature index**: per feature its id hash, a hash of its
 //!    tile content (id, properties, WKB) and its longitude/latitude box. The index of the snapshot
-//!    the tiles serve was kept by the bake that served it (ADR-0141 §3 fingerprint, here per feature).
+//!    the tiles serve was kept by the bake that served it (the fingerprint, here per feature).
 //! 2. The two indexes give the changed features (added, changed, removed) with the old and the new
 //!    box of each. The **dirty tiles** are every tile of the layer's zooms either box touches,
 //!    tippecanoe's buffer included: a tile an old shape touched must lose it.
@@ -903,7 +903,7 @@ pub struct PatchGate {
     pub subpixel: Vec<String>,
 }
 
-/// ADR-0111 §8, for a patch: the header matches the layer; every feature in its maxzoom tiles is
+/// The check for a patch: the header matches the layer; every feature in its maxzoom tiles is
 /// served; no removed feature is in it; every added or changed feature is, unless sub-pixel at
 /// `render_max_zoom`.
 pub fn gate_patch(

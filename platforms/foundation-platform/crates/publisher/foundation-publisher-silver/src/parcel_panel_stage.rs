@@ -10,8 +10,7 @@
 //!   runs too; a PNU without a section has `[]` for a list and null for an object.
 //! - `legal_dong_json`: the name and lowest name the newest `silver.legal_dong_code` gives as
 //!   existing (`존재`) to the 법정동 code of the place's latest official PNU: the served PNU's own,
-//!   or the one code its place now stands under (`place_id_join::official_pnus_sql`, root ADR-0646
-//!   §6 addendum 2026-12-11: the served edition draws the shape, not the label); none when that
+//!   or the one code its place now stands under (`place_id_join::official_pnus_sql`: the served edition draws the shape, not the label); none when that
 //!   code does not exist. Each 시도 a build loads reports how many served parcels it left without
 //!   a current name (the acceptance gate [`CURRENT_NAME_GATE`]).
 //!
@@ -22,7 +21,7 @@
 //!
 //! Every row set reads its Silver's current table, not its history: the land use
 //! plan alone keeps 402,659,127 row versions (2026-11-22). The documents are written as `DuckDB` writes JSON; the takeover verdict compares
-//! them with Spark's as values (root ADR-0564 Revision 2026-11-22 (둘째)), not as bytes.
+//! them with Spark's as values, not as bytes.
 
 use std::collections::BTreeMap;
 use std::time::Instant;

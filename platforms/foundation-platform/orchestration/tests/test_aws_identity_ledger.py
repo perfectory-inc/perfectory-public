@@ -1,7 +1,7 @@
 """The ledgers that move by dump and restore (config/ledger-dumps.contract.json, W130): the host dumped each once with its
 counts (its job retired with the host, W136), the AWS one-off fetches the export a stack names (ledger_dump.py) and
 restores it with the ledger's SQL: the identity ledger re-links the owner and compares the counts (owner D2 2026-12-08;
-root ADR-0644 2026-12-09 addendum; infra/aws/identity-ledger.tf), the audit chain closes the host's epoch and compares
+infra/aws/identity-ledger.tf), the audit chain closes the host's epoch and compares
 the counts and the events' hash (W130 P3 with W136; infra/aws/audit-ledger.tf). Nothing runs before a window names an
 export."""
 

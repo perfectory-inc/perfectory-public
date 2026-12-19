@@ -190,7 +190,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
 
 
 class AFixtureOutputMovesItsVersion(unittest.TestCase):
-    """Root ADR-0653 guard (coordinator 2026-12-15): a change that moves a lane's fixture outputs (the expected rows under
+    """Guard: a change that moves a lane's fixture outputs (the expected rows under
     its entry modules' fixtures/ directories) and no version fails, naming the declarations to raise."""
 
     def test_no_lane_s_fixtures_moved_since_the_base_under_one_version(self):

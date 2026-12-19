@@ -1,4 +1,4 @@
-//! The by-PNU serving document one parcel publishes to object storage (root ADR-0096).
+//! The by-PNU serving document one parcel publishes to object storage.
 //!
 //! The document is a pure function of the Gold snapshot it was read from and the row it carries.
 //! No wall clock, no run id, no address: a re-export of the same snapshot produces byte-identical
@@ -8,7 +8,7 @@
 //! The section payloads reuse the `foundation-contracts` response DTOs the Catalog API serves
 //! from Postgres today (`ParcelResponse` minus its Postgres-runtime fields `id`, `version`, and
 //! `updated_at`). The baked object and the API response are then the same shape by construction,
-//! which is what makes root ADR-0096's "same JSON as postgres" proof a field-for-field diff
+//! which is what makes the "same JSON as postgres" proof a field-for-field diff
 //! instead of a judgement call.
 
 use std::collections::BTreeMap;
@@ -22,9 +22,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
-/// The published document's schema: its subject in the schema registry (root ADR-0336), compiled in.
-/// The other strings of its major stay served beside it until the next whole generation (root
-/// ADR-0320), so a revision costs the documents that change.
+/// The published document's schema: its subject in the schema registry, compiled in. The
+/// other strings of its major stay served beside it until the next whole generation, so a
+/// revision costs the documents that change.
 pub use foundation_publisher_core::host_document_schemas::{
     PARCEL_DOCUMENT_SCHEMA_EXPANDS, PARCEL_DOCUMENT_SCHEMA_VERSION,
 };
@@ -54,7 +54,7 @@ pub struct GoldSnapshotProvenance {
     pub manifest_list_location: String,
 }
 
-/// Its fields are its subject's current revision in the schema registry (root ADR-0336): a field
+/// Its fields are its subject's current revision in the schema registry: a field
 /// gained, lost or renamed is a new revision there.
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
@@ -62,12 +62,12 @@ pub(crate) struct ParcelByPnuDocument<'a> {
     schema_version: &'static str,
     pnu: &'a str,
     source: &'a GoldSnapshotProvenance,
-    /// The 법정동 the PNU's first ten digits are, by the source's own names (root ADR-0113 §5).
+    /// The 법정동 the PNU's first ten digits are, by the source's own names.
     /// Absent when the newest code list does not hold the code, so such documents stay
     /// byte-identical to before.
     #[serde(skip_serializing_if = "Option::is_none")]
     legal_dong: Option<ParcelLegalDong>,
-    /// Postgres-curated parcel kind (root ADR-0070). The lakehouse carries no producer for it,
+    /// Postgres-curated parcel kind. The lakehouse carries no producer for it,
     /// so the Gold projection leaves it null until a merge path is decided; the field stays in
     /// the schema so that decision changes data, not shape.
     kind: Option<String>,
@@ -80,13 +80,12 @@ pub(crate) struct ParcelByPnuDocument<'a> {
     land_rights: Vec<ParcelLandRightResponse>,
     land_right_total: u64,
     /// Sections that came from an older PNU through the parcel lineage, keyed by section name:
-    /// `lineage:<grade>` (the same land under an older number; a split or merge carries nothing,
-    /// root ADR-0645 §5). Absent when every section is
-    /// this PNU's own, so documents without a carried section stay byte-identical to before
-    /// (root ADR-0113 §6).
+    /// `lineage:<grade>` (the same land under an older number; a split or merge carries
+    /// nothing). Absent when every section is this PNU's own, so documents without a carried
+    /// section stay byte-identical to before.
     #[serde(skip_serializing_if = "Option::is_none")]
     attached_via: Option<BTreeMap<String, String>>,
-    /// The parcel's lineage edges, both directions (root ADR-0113 §1): values only, codes as the
+    /// The parcel's lineage edges, both directions: values only, codes as the
     /// lineage table holds them. Absent when it has none, so documents without lineage stay
     /// byte-identical to before.
     #[serde(skip_serializing_if = "Option::is_none")]

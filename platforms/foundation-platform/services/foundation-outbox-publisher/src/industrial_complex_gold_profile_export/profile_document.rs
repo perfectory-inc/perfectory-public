@@ -156,7 +156,6 @@ mod tests {
     // Snapshot ids here sit in the repository-reserved synthetic namespace
     // (`scripts/guard/public-fixture-safety.py`), not the production values: a real Iceberg
     // snapshot id is a 19-digit integer and is indistinguishable by shape from a parcel number.
-    // The production snapshot this command was proven against is recorded in root ADR-0036.
     fn provenance() -> GoldSnapshotProvenance {
         GoldSnapshotProvenance {
             table: "gold.complex_catalog".to_owned(),
@@ -243,7 +242,7 @@ mod tests {
         assert!(document.get("document_facts").is_none());
         assert_eq!(document["source"]["table"], "gold.complex_catalog");
         // parcel_count 0 and calculated_area_sqm null are the values the Gold table holds today.
-        // They are carried, not corrected: see root ADR-0036.
+        // They are carried, not corrected.
         assert_eq!(document["attributes"]["parcel_count"], 0);
         assert_eq!(
             document["attributes"]["calculated_area_sqm"],

@@ -337,7 +337,7 @@ async fn served(
     )?)
 }
 
-/// Root ADR-0656 §7 (coordinator 2026-12-18): a writer reads its versioned table through its
+/// A writer reads its versioned table through its
 /// current table from its first run on and never ranks the history in its place. Standing at the
 /// head's rows it is read; not standing, the run is held, with no read of the history.
 #[tokio::test]

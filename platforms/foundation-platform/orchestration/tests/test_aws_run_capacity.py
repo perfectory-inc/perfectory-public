@@ -200,7 +200,7 @@ class RunCapacityTest(unittest.TestCase):
         self.assertLessEqual(set(kinds), builds, "each kind has its lane")
 
     def test_a_gold_build_says_it_commits_as_it_goes_exactly_when_it_commits_a_sido_at_a_time(self):
-        # Root ADR-0663 R4 (2026-12-18): Dagster cuts into 시도 partitions the builds whose job commits as it goes
+        # Dagster cuts into 시도 partitions the builds whose job commits as it goes
         # (sido_partitions.partitioned), and a build that commits a 시도 at a time refuses a run that names no partition
         # (kind_versions_build PARTITIONS_ENV): seven land builds that committed by 시도 unsaid would have run no more.
         kinds = sido_commits()

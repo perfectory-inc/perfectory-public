@@ -1,4 +1,4 @@
-//! The members-and-customers domain of the API platform (root ADR-0655 domain 3).
+//! The members-and-customers domain of the API platform.
 //!
 //! `config/member.contract.json` declares the resources; the `OpenAPI` document publishes them. The
 //! store is the `member` schema of the platform's `foundation` database, which only this service's

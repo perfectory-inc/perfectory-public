@@ -15,7 +15,7 @@ const PNU_BYTES = 19;
 const ENTRY_TAIL_BYTES = 9;
 const STATE_DOCUMENT = 1;
 const STATE_TOMBSTONE = 2;
-/// The read path's bounds (root ADR-0147 Revision): how much an
+/// The read path's bounds: how much an
 /// isolate keeps, and how R2 is retried.
 const readPolicy = packPolicy.read_path;
 const magic = new TextEncoder().encode(packPolicy.magic);

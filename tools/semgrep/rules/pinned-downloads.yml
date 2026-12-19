@@ -1,6 +1,5 @@
 # A release asset is downloaded only by aqua (a CLI tool aqua.yaml pins, checked against aqua-checksums.json)
-# or by scripts/ci/fetch_pinned.py, from the one registry tools/pinned-artifacts.json (root ADR-0197 and its
-# aqua addendum): both cache by checksum, retry a 5xx and refuse a mismatch.
+# or by scripts/ci/fetch_pinned.py, from the one registry tools/pinned-artifacts.json: both cache by checksum, retry a 5xx and refuse a mismatch.
 #
 # Prevents: a CI job losing a pull request to one 5xx from a GitHub release download. Each job
 # that spelled its own `curl …/releases/download/…` had no cache, no retry and no checksum, so a
@@ -16,7 +15,7 @@ rules:
     message: >-
       A release asset URL outside tools/pinned-artifacts.json. Pin a CLI tool in aqua.yaml and run it with
       `python3 scripts/ci/aqua.py exec -- <tool>`; any other release file goes in the registry and
-      `python3 scripts/ci/fetch_pinned.py tool <name>` (root ADR-0197 and its aqua addendum).
+      `python3 scripts/ci/fetch_pinned.py tool <name>`.
     paths:
       include:
         - "*.sh"

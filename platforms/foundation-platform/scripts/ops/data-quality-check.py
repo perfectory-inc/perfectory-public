@@ -16,7 +16,7 @@ and the read-only key pair), each table read at its `main` snapshot:
   reaches no served parcel: 전북's demolitions (45, abolished 2024-01) were in Silver and in no Gold
   while the change table held the changes of 2026 only (measured 2026-11-25). It is judged at the 동·리
   code, not the 시군구: a split 시군구 has no pair of its own and is covered by its 동's. The rule only
-  reports (WARN), at any age (superseded by root ADR-0646 §1-6):
+  reports (WARN), at any age:
   Silver keeps the source's PNU as of its own date, and a row under a code no pair carries is the
   bridge's to place, unplaced while the registry does not know its code (`registry_pending`). So the
   count is reported under that reason, and a history source (demolitions back to 2003) does not stop
@@ -266,7 +266,7 @@ def region_sql(codes):
             f"WHERE substr({PNU}, 1, 10) IN ({', '.join(quote(code) for code in sorted(codes))}) GROUP BY 1")
 
 
-# What the bridge says of a row under a code no pair carries (root ADR-0646 §2 `unresolved_reason`): the registry does
+# What the bridge says of a row under a code no pair carries (`unresolved_reason`): the registry does
 # not know its code yet. The region rule reports its rows under this reason.
 UNPLACED_REASON = "registry_pending"
 
@@ -459,7 +459,7 @@ CURRENT_ROWS = "currentRowsSql"
 
 
 def current_rows_of(contract):
-    """The FROM item of the table's current rows: the publisher's `{current}` (its current table, root ADR-0656 §7: never
+    """The FROM item of the table's current rows: the publisher's `{current}` (its current table: never
     its history ranked in its place), or the table itself when it keeps no versions per key."""
     ruled = any(item["property"] == CURRENT_ROWS for item in contract.get("customProperties") or [])
     return "{current}" if ruled else "{source}"

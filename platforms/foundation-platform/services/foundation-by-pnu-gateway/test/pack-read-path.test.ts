@@ -20,7 +20,7 @@ import {
   type PackReads,
 } from "../src/packs";
 
-// The read path of root ADR-0233: every pack, whatever its size, is read by its head (kept in isolate memory and the colo's
+// The read path: every pack, whatever its size, is read by its head (kept in isolate memory and the colo's
 // edge cache) and then the one document by range; the answer of a PNU lives in the edge cache; R2 is retried within a
 // deadline. The golden packs are the publisher's (see section-packs.test.ts); PNUs sit in the synthetic 99999 namespace.
 const PNU_A = "9999900000100000000";

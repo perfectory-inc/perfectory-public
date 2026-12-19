@@ -208,7 +208,7 @@ fn ids(schema: &Schema) -> Vec<(i32, &str)> {
         .collect()
 }
 
-/// Root ADR-0124 §1 on Lakekeeper (2026-12-10 addenda): the reconciler adds each optional
+/// On Lakekeeper: the reconciler adds each optional
 /// primitive column at the contract's place, the live columns keeping their field ids and the
 /// added ones taking ids after the table's last; a required, nested, reordered or retyped column
 /// is a rebuild's (W138: the bridge's `method` sits between two live columns).
@@ -266,7 +266,7 @@ fn the_reconciler_adds_optional_columns_at_their_declared_place() -> anyhow::Res
     Ok(())
 }
 
-/// Root ADR-0124 addendum 6 (2026-12-18): a live column the contract dropped is left out of the
+/// A live column the contract dropped is left out of the
 /// schema, the others keeping their field ids and the table's last column id staying, so no id is
 /// given again; Iceberg's `deleteColumn`. A required column (an identifier field is one) and a
 /// partition or sort source stay a rebuild's, and a dropped column the contract names again elsewhere is a
@@ -297,7 +297,7 @@ fn the_reconciler_removes_an_optional_column_the_contract_dropped() -> anyhow::R
     Ok(())
 }
 
-/// Root ADR-0124 addendum 4 (2026-12-11, W121g): a required live column the contract has optional
+/// A required live column the contract has optional
 /// is made optional under its field id, as Iceberg's `makeColumnOptional`; the unit price's
 /// `dong_name`·`ho_name` are NULL where the source names none. Optional to required stays a
 /// rebuild's, and an identifier field stays required.

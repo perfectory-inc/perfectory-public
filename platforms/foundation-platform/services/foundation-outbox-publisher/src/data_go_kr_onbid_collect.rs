@@ -227,12 +227,12 @@ pub(crate) struct State {
     /// What the last complete item pass said about each open condition.
     #[serde(default, with = "keyed")]
     pub(crate) listed: BTreeMap<ItemKey, Listed>,
-    /// Root ADR-0330's per-round marks, read only to be folded into `items` and
+    /// The per-round marks, read only to be folded into `items` and
     /// then empty. (The earlier `detailed` set is not read at all.)
     #[serde(default, with = "keyed", skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) details: BTreeMap<ItemKey, DetailMark>,
-    /// Open items (`cltrMngNo`) whose 물건상세 was fetched AND whose media all landed (per item by
-    /// root ADR-0339 §1): the media belong to the item, so one detail serves every round of it.
+    /// Open items (`cltrMngNo`) whose 물건상세 was fetched AND whose media all landed (per item):
+    /// the media belong to the item, so one detail serves every round of it.
     /// Pruned each run to the still-listed items.
     #[serde(default)]
     pub(crate) items: BTreeMap<String, ItemMark>,
@@ -269,7 +269,7 @@ pub(crate) struct Listed {
     pub(crate) digest: String,
 }
 
-/// A condition whose detail and media were complete (root ADR-0330's per-round mark).
+/// A condition whose detail and media were complete (the per-round mark).
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct DetailMark {
     /// The list digest it was fetched at; empty when fetched before the item list was read.
@@ -1075,7 +1075,7 @@ pub(crate) async fn collect(
 
     // 물건상세 (getRlstDtlInf2): the full detail of each open ITEM owed one (never complete, or a round
     // shows a list digest it was not complete at), asked once through its earliest-closing round, in
-    // the order of root ADR-0330 §2 (per item: root ADR-0339 §1), within the item-detail daily budget.
+    // the per-item order, within the item-detail daily budget.
     // The response's media is mirrored by `run` after this; an item is marked complete only once its
     // media all landed (`settle_details`). A detail failure is isolated — counted and the loop stops,
     // but the run still succeeds — so a detail problem (a wrong path, a provider hiccup) never breaks
@@ -1162,7 +1162,7 @@ pub(crate) async fn collect(
     Ok(report)
 }
 
-/// Where one run's wall time went, in seconds (root ADR-0629 run evidence): the API calls, the two
+/// Where one run's wall time went, in seconds (run evidence): the API calls, the two
 /// media steps (downloads only) and the Bronze commits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct Phases {
@@ -1250,7 +1250,7 @@ pub async fn run() -> anyhow::Result<()> {
             head: storage.as_ref(),
             stream: streaming.as_ref(),
         };
-        // ADR-0296 §2 / ADR-0297: mirror this run's 물건상세 photos & appraisal attachments to the
+        // Mirror this run's 물건상세 photos & appraisal attachments to the
         // shared content-addressed store, using the just-fetched (fresh, not-yet-expired) URLs, and
         // rewrite the detail lines to point at each stored blob by hash so the
         // detail Bronze object persisted below carries the sha256 refs the Silver photo loader reads.
@@ -1417,7 +1417,7 @@ pub async fn run() -> anyhow::Result<()> {
     );
     // A durable, grep-able line so the first collection's real photo volume is readable from the
     // persistent run.log (the manifest is deleted after a successful run): this is the measurement
-    // that sizes ADR-0296 Stage B before `media.daily_download_limit` is raised.
+    // that sizes the media download before `media.daily_download_limit` is raised.
     if let Some(media) = &media_report {
         println!(
             "onbid-media-summary-json {}",

@@ -303,7 +303,7 @@ impl FileEntry {
         self.table.clone()
     }
 
-    /// The Bronze source (root ADR-0014 `{provider}__{dataset}`).
+    /// The Bronze source (`{provider}__{dataset}`).
     #[must_use]
     pub fn source_slug(&self) -> String {
         self.entry["bronze_source"]
@@ -569,7 +569,7 @@ pub const SHRINK_GATE: &str = "data_go_kr_file_shrink";
 /// Refuses an edition of the file `slug` (Silver table `table`) shrunk past the gate's share of
 /// `previous` rows (no shrink is judged when `previous` is 0). The file data and registered factory
 /// loads both judge their editions here and report every verdict, with the edition's rows, as the
-/// table's check of the gate (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
+/// table's check of the gate (`pipes::gate_verdict`).
 ///
 /// # Errors
 /// The edition shrank past its bound, or the list does not name the table for the gate.
@@ -621,8 +621,7 @@ pub struct PlannedFile {
 }
 
 impl PlannedFile {
-    /// The edition id: the Bronze leaf without its extension (the dataset and its bytes' SHA-256, root
-    /// ADR-0604; the dataset and the portal file id for the editions landed before it).
+    /// The edition id: the Bronze leaf without its extension (the dataset and its bytes' SHA-256; the dataset and the portal file id for the editions landed before it).
     #[must_use]
     pub fn snapshot_id(&self) -> &str {
         let leaf = self

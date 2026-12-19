@@ -1,4 +1,4 @@
-# CI's compiler cache (root ADR-0294 path B, W126d): the release build (scripts/deploy/foundation-release-build.py)
+# CI's compiler cache: the release build (scripts/deploy/foundation-release-build.py)
 # puts the pinned sccache in this empty stage's place, and when its job holds the store's key it hands the settings in
 # as the secret `sccache`, which the cargo RUNs below source. Without them (a build by hand, a fork's pull request),
 # or with a key the store refuses (sccache v0.18.0 then fails to start its server: src/server.rs storage check),
@@ -14,7 +14,7 @@ WORKDIR /src
 
 # aws-lc-sys builds with cmake. The court auction browser sessions (wreq) build
 # BoringSSL with cmake and generate its bindings with libclang. (libssl-dev and zlib1g-dev were
-# librdkafka's, gone with the Kafka broadcaster, root ADR-0636; openssl is banned in deny.toml.)
+# librdkafka's, gone with the Kafka broadcaster; openssl is banned in deny.toml.)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends         cmake=3.25.1-1         pkg-config=1.8.1-1         libclang-dev=1:14.0-55.7~deb12u1 \
     && rm -rf /var/lib/apt/lists/*
@@ -82,7 +82,7 @@ WORKDIR /workspace
 
 COPY --from=rust-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=rust-builder /src/target/release/foundation-outbox-publisher /usr/local/bin/foundation-outbox-publisher
-# The public data API (root ADR-0655 domain 1): the search task runs it beside the sync that fills its
+# The public data API: the search task runs it beside the sync that fills its
 # index, from this one image, with the same DuckDB build.
 COPY --from=rust-builder /src/target/release/foundation-data-api /usr/local/bin/foundation-data-api
 # The listing API: its task runs it from this image, whose DuckDB build reads the list's lakehouse copy.

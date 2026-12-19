@@ -89,8 +89,7 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
-    // The parcel's place, decided once at the build by the one resolver (`place_id_join`, root
-    // ADR-0646 step 2): the by-PNU bake keys its packs by it. Null for a PNU the
+    // The parcel's place, decided once at the build by the one resolver (`place_id_join`): the by-PNU bake keys its packs by it. Null for a PNU the
     // bridge does not place.
     LakehouseColumn {
         name: "place_id",

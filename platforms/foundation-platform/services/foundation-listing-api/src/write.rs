@@ -1,4 +1,4 @@
-//! A listing's writes (root ADR-0658 §5, §6, §7; slice 4).
+//! A listing's writes (slice 4).
 //!
 //! Every write is one transition of the contract (`x-listing.transitions`): it appends the listing's next version of
 //! the transition's status, with its outbox event and one audit event of source `listing`, in one transaction. Who may
@@ -148,7 +148,7 @@ pub enum MemberError {
     Unavailable,
 }
 
-/// The member service, which alone reaches the schema member (root ADR-0664 §4).
+/// The member service, which alone reaches the schema member.
 pub struct Members {
     client: reqwest::Client,
     origin: reqwest::Url,
@@ -502,7 +502,7 @@ pub(crate) enum Actor<'a> {
     Erasure,
 }
 
-/// One audit event of `actor`'s source in `tx` (root ADR-0658 §7).
+/// One audit event of `actor`'s source in `tx`.
 #[allow(clippy::too_many_arguments)]
 async fn audit(
     tx: &mut PgConnection,
@@ -846,7 +846,7 @@ async fn transition(
     let (mut document, reason) = match change {
         Change::Fields(fields) => {
             let mut document = fields;
-            // A place resolved for a code stays only while the code is the same (root ADR-0658 slice 3 resolves the rest).
+            // A place resolved for a code stays only while the code is the same.
             let place = if document.get("primary_pnu") == current.get("primary_pnu") {
                 current["place_id"].clone()
             } else {

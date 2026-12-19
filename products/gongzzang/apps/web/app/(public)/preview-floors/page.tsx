@@ -4,7 +4,7 @@
 // 100% server-rendered + CSS-only interactivity (radio tabs / :target modal) so
 // it works WITHOUT client hydration. All data is real, reconciled from
 // 표제부 (층) + 전유부 (호) + 전유공용면적 (전용면적, matched by PNU+동+호명).
-// PNU는 표준 사투리(11번째 자리 1=일반/2=산) — ADR-0023 canonical.
+// PNU는 표준 사투리(11번째 자리 1=일반/2=산).
 import { createTranslator } from "next-intl";
 import type { ReactNode } from "react";
 import { fetchBuildingProfile } from "@/lib/api/building-edge";

@@ -155,7 +155,7 @@ mod tests {
     }
 
     /// 골든 벡터 시험: dbt 매크로를 실행해 채취한 정답을
-    /// 이 함수가 전량 재현해야 한다(매크로는 루트 ADR-0588 로 지웠다).
+    /// 이 함수가 전량 재현해야 한다(매크로는 지웠다).
     #[test]
     fn every_golden_vector_matches_the_normal_form() {
         let read = std::fs::read_to_string(GOLDEN_VECTOR_PATH);

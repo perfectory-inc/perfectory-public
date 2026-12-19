@@ -1,7 +1,7 @@
 """Which documents a run reads: only the hashes this extractor version has not read yet.
 
-Computed each run from the attachment index and the outcome table (the shape of root
-ADR-0352), not from a stored queue. A document read once under a version is never read again
+Computed each run from the attachment index and the outcome table, not from a stored
+queue. A document read once under a version is never read again
 under it, whatever its outcome: a failure is retried only by a new version, which is a
 declared full reprocess.
 """

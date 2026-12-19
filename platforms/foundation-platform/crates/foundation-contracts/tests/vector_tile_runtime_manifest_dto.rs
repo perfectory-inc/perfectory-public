@@ -53,7 +53,7 @@ fn the_runtime_manifest_round_trips_and_refuses_any_other_version_or_an_invalid_
         2
     );
 
-    // One version before launch (root ADR-0225 step 3): neither an older nor a newer one is read.
+    // One version before launch: neither an older nor a newer one is read.
     for version in [1, 3] {
         let mut other = valid_v2();
         other["schema_version"] = json!(version);

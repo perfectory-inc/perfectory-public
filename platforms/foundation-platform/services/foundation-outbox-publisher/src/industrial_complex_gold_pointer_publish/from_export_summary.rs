@@ -1,6 +1,6 @@
 //! Publishes every Gold pointer an export summary describes.
 //!
-//! Root ADR-0036 decision 7 made the export summary the input of the pointer publish, naming the
+//! The export summary was made the input of the pointer publish, naming the
 //! fields "그 이름 그대로". Nothing read it. Filling the 1,442-row pointer table therefore meant
 //! invoking the single-complex command 1,442 times with thirteen values copied by hand out of a
 //! JSON document each time — which is a machine for producing exactly the invented lineage this

@@ -595,8 +595,8 @@ pub(crate) fn last_read_rows(
 
 /// What a run needs to ask: the source's client and its adaptive rate.
 ///
-/// One request at a time, the next when the last is answered (the owner's 2026-11-23 revision of
-/// root ADR-0603); a timeout or a lost connection slows the source down, a block never speeds it up.
+/// One request at a time, the next when the last is answered (the owner's 2026-11-23 rule);
+/// a timeout or a lost connection slows the source down, a block never speeds it up.
 pub(crate) struct Asker {
     pub(crate) client: SourceClient,
     pub(crate) rate: ProviderRate,

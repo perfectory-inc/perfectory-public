@@ -62,8 +62,8 @@ type Section = { id: string; label: string; content: ReactNode };
 
 /**
  * The parcel panel (owner decision 2026-10-19): a bottom bar of categories (필지정보 always, 매물
- * when the parcel has listings; 경매·공매·공장 join when Foundation publishes their by-PNU lanes,
- * root ADR-0280) and, inside a category, one scrolling page whose sections a row of anchor tabs
+ * when the parcel has listings; 경매·공매·공장 join when Foundation publishes their by-PNU lanes)
+ * and, inside a category, one scrolling page whose sections a row of anchor tabs
  * follows and jumps to.
  */
 export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelDocument }) {

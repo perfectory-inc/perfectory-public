@@ -48,7 +48,7 @@ fn vworld_land_register_bronze_plan_builds_canonical_pnu_partition() -> TestResu
         payload,
     })?;
 
-    // ADR 0016 T1.2 / D-C / D-D: the land-register object key drops the redundant `operation=ladfrlList`
+    // The land-register object key drops the redundant `operation=ladfrlList`
     // segment (`ladfrlList` 1:1-maps to the slug's `land_register` dataset via the collection-domain
     // V-World map); lineage keeps the provider operation.
     assert_eq!(
@@ -145,7 +145,7 @@ fn vworld_land_register_bronze_plan_accepts_legal_dong_pnu_prefix() -> TestResul
         payload,
     })?;
 
-    // Object key drops the redundant `operation=ladfrlList` segment; lineage keeps it (ADR 0016 T1.2).
+    // Object key drops the redundant `operation=ladfrlList` segment; lineage keeps it.
     assert_eq!(
         plan.object_key.as_str(),
         "bronze/source=vworldkr__land_register/pnu=9999900601/page-000001.json"

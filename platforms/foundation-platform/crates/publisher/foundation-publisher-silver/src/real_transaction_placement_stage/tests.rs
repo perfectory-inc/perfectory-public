@@ -498,7 +498,7 @@ fn a_deal_no_candidate_links_lists_its_candidates_with_their_accuracy() -> anyho
 #[test]
 fn a_main_building_whose_floor_area_is_the_deal_s_links_the_parcel_it_stands_on(
 ) -> anyhow::Result<()> {
-    // Root ADR-0662 slice 4: two parcels match the area and neither was sold (each about 0.5 alone);
+    // Two parcels match the area and neither was sold (each about 0.5 alone);
     // the deal's 500 m² building is the main title on one of them, which the floor comparison links.
     let (first, second) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];

@@ -1,6 +1,6 @@
-//! Admin polygon edits that customers see before the next bake (root ADR-0112).
+//! Admin polygon edits that customers see before the next bake.
 //!
-//! Every edit is audited inside its request (root ADR-0569 §3): the request is recorded before the
+//! Every edit is audited inside its request: the request is recorded before the
 //! store is asked, and the store's answer after, with the editor's staff account. An edit whose
 //! request cannot be recorded is not sent. The store's folded rows are deleted later; the audit
 //! chain keeps who asked for what.
@@ -117,7 +117,7 @@ pub async fn append_map_edit(
     Json(body): Json<MapEditRequest>,
 ) -> Result<(StatusCode, Json<MapEditResponse>), ApiError> {
     let shape = EditShape::of(&unit, &body);
-    // The request first: an edit the chain cannot record is not sent (root ADR-0569 §3).
+    // The request first: an edit the chain cannot record is not sent.
     state
         .audit_events
         .append(&shape.event(&principal, "requested", "requested", None, None))

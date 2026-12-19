@@ -21,7 +21,6 @@ fn temporary_root(label: &str) -> PathBuf {
 // Snapshot ids here sit in the repository-reserved synthetic namespace
 // (`scripts/guard/public-fixture-safety.py`), not the production values: a real Iceberg
 // snapshot id is a 19-digit integer and is indistinguishable by shape from a parcel number.
-// The production snapshot this command was proven against is recorded in root ADR-0036.
 fn provenance() -> GoldSnapshotProvenance {
     GoldSnapshotProvenance {
         table: "gold.complex_catalog".to_owned(),

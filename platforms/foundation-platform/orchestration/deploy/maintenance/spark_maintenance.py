@@ -118,8 +118,7 @@ def recorded_pin(spark, consumer, table):
 
 
 def input_pins(spark, table, plan, now):
-    """The snapshots of this table its consumers recorded as their inputs, kept from the expiry that follows (root
-    ADR-0624 P4, revision 2026-12-05): a lane may only read its inputs, so this job, which already rewrites and
+    """The snapshots of this table its consumers recorded as their inputs, kept from the expiry that follows: a lane may only read its inputs, so this job, which already rewrites and
     expires them, makes or moves each consumer's input tag to the snapshot that consumer recorded, and drops an input
     tag no consumer's commit names any more. A tag carries no RETAIN: it stays while a consumer records it (a pin outlives
     the retention window by design). A recorded snapshot the table does not hold is reported, not

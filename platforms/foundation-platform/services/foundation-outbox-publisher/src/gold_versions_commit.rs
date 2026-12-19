@@ -95,7 +95,7 @@ pub(crate) struct Base {
     /// The input pins it records.
     pub pins: BTreeMap<String, i64>,
     /// The current tables it read beside them ([`CURRENT_SNAPSHOTS_PROPERTY`]); none recorded
-    /// before root ADR-0656 §7 read them only.
+    /// in earlier commits.
     pub currents: BTreeMap<String, i64>,
     /// Its code version.
     pub code_version: String,
@@ -280,7 +280,6 @@ impl Diff {
 
 /// What a diff holds of changed keys under a renumbered 동·리 code.
 ///
-/// Root ADR-0564 §3-4, 2026-12-10 addendum (W129).
 /// The provider re-issues every row of a renumbered code with its new release's dates (광주·전남 on
 /// 2026-10-25: every re-keyed ownership key changed its dates, 94-96% nothing else), so each such
 /// key's document changes though its content may not. A key whose document differs only in the
@@ -538,7 +537,7 @@ pub(crate) fn diff(
     })
 }
 
-/// The acceptance gate of root ADR-0272 (`acceptance-gates.contract.json`), the one
+/// The acceptance gate (`acceptance-gates.contract.json`), the one
 /// bound for every table that carries served sections.
 pub(crate) const COVERAGE_GATE: &str = "served_section_coverage";
 /// A section column holding one of these is empty (`section_coverage.EMPTY_VALUES`).
@@ -710,8 +709,7 @@ fn region_pairs(connection: &Connection) -> anyhow::Result<Vec<(String, String)>
 /// against the head's current rows over the same recomputed range: on 2026-10-16 a
 /// panel lost one 시도's section with every row still present. The sections are the content
 /// columns that hold documents (`*_json`); a 시도 outside the range is unchanged by this commit.
-/// The verdict is reported as the table's check of the gate (`pipes::gate_verdict`, root ADR-0647
-/// addendum on stage 5).
+/// The verdict is reported as the table's check of the gate (`pipes::gate_verdict`).
 fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result<()> {
     let sections: Vec<&str> = commit
         .content_columns

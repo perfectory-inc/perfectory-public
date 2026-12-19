@@ -1,5 +1,5 @@
 //! How much room a writer still has on a filesystem. The tile bake and the collection spool both
-//! refuse to start a write that cannot fit (root ADR-0200 moved it out of the tile bake so the
+//! refuse to start a write that cannot fit (it was moved out of the tile bake so the
 //! collection lane does not depend on the bake).
 
 use std::path::Path;

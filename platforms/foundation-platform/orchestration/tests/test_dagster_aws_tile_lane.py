@@ -1,4 +1,4 @@
-"""The map tile bakes as the four assets of root ADR-0618 §2 (orchestration/foundation_dagster/tile_lane.py, W135 T4c).
+"""The map tile bakes as the four assets (orchestration/foundation_dagster/tile_lane.py, W135 T4c).
 
 A tile lane (config/aws-platform.contract.json collect.lanes.<id> with a `tiles` block) is four assets of the AWS code
 location, every run of them the lane's: `tiles/<unit>/inputs` observed at the lane's cron, `partitions` one prefix

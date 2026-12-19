@@ -1,8 +1,6 @@
 //! The land ownership Gold, once the host Spark job `land_ownership_silver_to_gold.py` (deleted
 //! 2026-12-17).
 //!
-//! Root ADR-0361, ADR-0564 §6.
-//!
 //! A PNU's document is its current owner rows (every row of the newest release that holds the
 //! parcel, the contract's `keep_ties`) folded into one `ownership` object:
 //!

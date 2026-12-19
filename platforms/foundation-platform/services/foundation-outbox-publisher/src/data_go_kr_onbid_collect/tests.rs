@@ -644,7 +644,7 @@ fn the_per_round_marks_of_adr_0330_fold_into_their_items() -> anyhow::Result<()>
     let open = BTreeSet::from([key("A", 1), key("A", 2)]);
     state.listed.insert(key("A", 1), listed("m1", None));
     state.listed.insert(key("A", 2), listed("m1", None));
-    // Folded at the media fields of its time (none of root ADR-0340's maps): asked once more, and
+    // Folded at the media fields of its time (none of the added maps): asked once more, and
     // not as a refresh, so the photos it stored are not downloaded again.
     let owed = owed_details(&mut state, &open, at("2099-01-01T00:00:00Z"));
     assert_eq!(owed.len(), 1);
@@ -872,7 +872,7 @@ fn the_media_memo_keeps_the_open_items_only_and_the_state_round_trips() -> anyho
     let text = serde_json::to_string(&state)?;
     let back: State = serde_json::from_str(&text)?;
     assert_eq!(back, state);
-    // A state from before root ADR-0330 (`detailed`, no details) loads with nothing complete.
+    // A state from before per-round marks (`detailed`, no details) loads with nothing complete.
     let old: State =
         serde_json::from_value(json!({"detailed": [{"cltr_mng_no": "A", "pbct_cdtn_no": 1}]}))?;
     assert!(old.details.is_empty());

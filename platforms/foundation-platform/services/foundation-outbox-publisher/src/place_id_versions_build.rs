@@ -21,7 +21,7 @@
 //! heads (`gold_versions_commit::planned_inputs`), through the catalog its environment names (on
 //! AWS the lane's Lakekeeper client). An input with no snapshot yet makes the run wait.
 //!
-//! Of root ADR-0564 §3-4's checks it keeps one row per key (the diff) and the registry's statuses;
+//! Of the commit bounds it keeps one row per key (the diff) and the registry's statuses;
 //! it has no floor on lost rows, as an id is never removed from the registry and the Spark job had
 //! none.
 

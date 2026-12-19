@@ -103,7 +103,7 @@ fn route_class_for_request(request: &Request<Body>) -> Option<RateLimitRouteClas
         .get::<MatchedPath>()
         .map(|matched| matched.as_str())?;
 
-    // Both route namespaces per root ADR-0001 §6: OpenAI-compatible chat stays
+    // Both route namespaces: OpenAI-compatible chat stays
     // at `/v1/...` (recorded exception); platform-native normalization routes
     // live under `/intelligence/v1/...`.
     match path {

@@ -1062,7 +1062,7 @@ pub async fn patch(
     Ok(next)
 }
 
-/// Gates (가), (나) and (다) of root ADR-0141 §7 over one patch generation.
+/// Gates (가), (나) and (다) over one patch generation.
 async fn verify_patch_contents(
     store: &ByPnuServingStore,
     input: &PatchInput,

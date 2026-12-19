@@ -13,7 +13,7 @@ Actions 권한·보존·fork 승인·저장소 규칙 API에 직접 대응한다
 
 ## 최초 공개
 
-최초 공개는 끝났다(ADR 0007). `tools/github/repository-identity.json`에 실제 저장소·소유자 식별자가
+최초 공개는 끝났다. `tools/github/repository-identity.json`에 실제 저장소·소유자 식별자가
 고정돼 있고 `tools/github/legal-identity.json`의 확인값은 `true`다. 최초 공개에만 쓰던 도구(빈 저장소
 bootstrap, 이력 없는 root 계산·공개·잠금·활성화)는 할 일이 끝나 지웠다. 다시 만들어야 하면 git 이력에서
 찾는다.
@@ -51,7 +51,7 @@ pull request가 이 정책을 바꾸지 않는다.
 
 ## main 에 넣기
 
-출시 전에는 PR·머지 큐·필수 검사가 없다(루트 ADR-0661). `w/<작업>` 가지에 push 해 영향받는 검사가 초록인 것을 보고,
+출시 전에는 PR·머지 큐·필수 검사가 없다. `w/<작업>` 가지에 push 해 영향받는 검사가 초록인 것을 보고,
 rebase 해서 main 에 push 한다. main push 도 그 push 가 옮긴 범위의 검사를 돌리고, 빨강은 `main-health` 가 알린다.
 
 ## Actions 허용 목록
@@ -59,7 +59,7 @@ rebase 해서 main 에 push 한다. main push 도 그 push 가 옮긴 범위의 
 `selected-actions.json` 이 이 저장소에서 돌 수 있는 제3자 action 이다(정확한 SHA 하나씩, `verified_allowed` 꺼짐). 살아 있는 설정은
 관리자만 읽고 바꾼다. 그래서 파일에 더한 핀(새 action, Renovate 의 핀 올리기)은 관리자가 아래를 돌리기 전에는 살아 있지 않고, 그동안 그 핀을
 쓰는 워크플로의 run 은 `startup_failure` 로 끝나 PR 에 검사 하나 보이지 않는다(#1812 의 `aws-plan`, 2026-12-02). 핀을 더하는 PR 은 병합 전에
-관리자가 그 PR 의 파일로 이것을 돌린다. `scripts/ci/repository_drift.py` 가 매일 48시간 안의 시작 못 한 run 을 알린다(루트 ADR-0570, ADR-0627 덧붙임).
+관리자가 그 PR 의 파일로 이것을 돌린다. `scripts/ci/repository_drift.py` 가 매일 48시간 안의 시작 못 한 run 을 알린다.
 
 ```bash
 bash scripts/github/configure-public-repository.sh selected-actions   # 넣고 읽어 본다(저장소 관리자). verify 도 읽어 본다
@@ -67,10 +67,10 @@ bash scripts/github/configure-public-repository.sh selected-actions   # 넣고 �
 
 ## 배포 환경
 
-`environments.json` 이 저장소의 배포 환경이다(루트 ADR-0627). 환경마다 `settings` 는 API 의 요청 본문(대기 시간, 검토자, 관리자의 우회,
+`environments.json` 이 저장소의 배포 환경이다. 환경마다 `settings` 는 API 의 요청 본문(대기 시간, 검토자, 관리자의 우회,
 배포 가지 규칙의 꼴)이고 `branch_policies` 는 그 환경에 들어올 수 있는 가지다. `aws-platform-prod` 는 AWS 적용 역할을 맡는 잡의 환경이다
 (`platforms/foundation-platform/config/aws-platform.contract.json` 의 `ci.environment`): `main` 의 run 만 들어오고, 검토자·대기가 없고(승인은 병합 대기열),
-관리자도 우회하지 못한다. `aws-ci-iam` 은 CI 의 역할을 적용하는 IAM 파이프라인 역할을 맡는 잡의 환경이다(`ci.iam.environment`, 루트 ADR-0640).
+관리자도 우회하지 못한다. `aws-ci-iam` 은 CI 의 역할을 적용하는 IAM 파이프라인 역할을 맡는 잡의 환경이다(`ci.iam.environment`).
 규칙은 같고, 다른 잡의 토큰이 그 역할을 맡지 못하도록 따로 둔다.
 
 ```bash

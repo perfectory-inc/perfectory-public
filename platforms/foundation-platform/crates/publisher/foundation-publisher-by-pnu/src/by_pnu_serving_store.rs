@@ -773,7 +773,7 @@ pub fn local_root(raw: Option<String>) -> Option<PathBuf> {
     raw.map(PathBuf::from)
 }
 
-/// Refuses a removed switch the environment still sets, whatever its value: the ADR-0099 §3
+/// Refuses a removed switch the environment still sets, whatever its value: the
 /// overwrite and repoint paths are gone, and a caller still setting them
 /// expects a behaviour that no longer exists.
 ///

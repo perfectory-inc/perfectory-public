@@ -175,7 +175,7 @@
                 ]
               },
               "place_identity_grade": {
-                "description": "How the deal reached this parcel: code_exact, code_superseded, or inferred_score, a masked lot (3**) scored by the Fellegi-Sunter weights the 실거래 contract holds (place_tier and place_accuracy say how sure). Documents written before ADR-0662 may carry the earlier inferred_* grades.",
+                "description": "How the deal reached this parcel: code_exact, code_superseded, or inferred_score, a masked lot (3**) scored by the Fellegi-Sunter weights the 실거래 contract holds (place_tier and place_accuracy say how sure). Older documents may carry the earlier inferred_* grades.",
                 "type": [
                   "string",
                   "null"

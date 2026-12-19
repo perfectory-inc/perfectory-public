@@ -112,8 +112,8 @@ pub const SILVER_PARCEL_BOUNDARIES: LakehouseTableContract = LakehouseTableContr
         read: LakehouseEditionRead::Pinned,
     },
     columns: SILVER_PARCEL_BOUNDARIES_COLUMNS,
-    // One partition per edition, range ordered by PNU. Root ADR-0063 removed the
-    // `pnu` bucket and ADR-0066 sigungu, whose 257 partitions capped files at 29 MB. But the
+    // One partition per edition, range ordered by PNU. The
+    // `pnu` bucket and sigungu are gone, sigungu's 257 partitions having capped files at 29 MB. But the
     // table holds every edition side by side, each current by the predicate, and
     // every reader takes the served one: on 2026-10-28 two editions (79.7M rows, 14.93 GB) sat
     // in 29 files that each spanned the whole country and, under the 16-character bound
@@ -134,7 +134,7 @@ pub const SILVER_PARCEL_BOUNDARIES: LakehouseTableContract = LakehouseTableContr
         "one active parcel boundary per pnu",
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
-    // 2026-09-01 실측: 값 255개. 짧은 이름으로 실려 있어 root ADR-0068 의 이관 대상이다.
+    // 2026-09-01 실측: 값 255개. 짧은 이름으로 실려 있어 이관 대상이다.
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,
@@ -163,7 +163,7 @@ pub const SILVER_LAND_USE_PLAN: LakehouseTableContract = LakehouseTableContract 
         keep_ties: true,
     }),
     columns: SILVER_LAND_USE_PLAN_COLUMNS,
-    // 무분할: 필지 경계 40M 이 무분할로 파일 15개였다(root ADR-0066 실측 방식). 2.6억이라도
+    // 무분할: 필지 경계 40M 이 무분할로 파일 15개였다. 2.6억이라도
     // pnu 정렬이 파일 min/max 로 범위 읽기를 건너뛰게 한다. 시도 분할은 열이 접두사(pnu 앞
     // 두 자리)로 이미 존재한다.
     partition_spec: &[],

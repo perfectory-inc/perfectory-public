@@ -73,7 +73,7 @@ fn every_lane_s_stage_carries_the_place_id_its_table_has() -> anyhow::Result<()>
     Ok(())
 }
 
-/// Root ADR-0596's cases the driver decides: an explanation is judged only on a run with a base
+/// The cases the driver decides: an explanation is judged only on a run with a base
 /// in which exactly its inputs moved and neither the code nor the served edition did.
 #[test]
 fn an_explanation_is_judged_only_where_it_alone_can_explain() {
@@ -297,7 +297,7 @@ fn a_spool_is_removed_when_its_run_ends() -> anyhow::Result<()> {
 }
 
 /// A kind's commit reports its verdicts on the acceptance gates it judges as its table's checks, and
-/// the list names the table for each (`implementation.tables`, root ADR-0647 addendum on stage 5):
+/// the list names the table for each (`implementation.tables`):
 /// else the verdict, and so the run, is refused.
 #[test]
 fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> anyhow::Result<()> {

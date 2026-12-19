@@ -20,7 +20,7 @@ RUN python -m venv /opt/lane \
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /usr/local/bin/foundation-outbox-publisher
 
 # What the lane runner reads at run time, at its paths in the platform tree, as the code location image has them
-# (Dockerfile.aws; the generated artifacts of root ADR-0418 are made before the build).
+# (Dockerfile.aws; the generated artifacts are made before the build).
 COPY orchestration /opt/foundation-platform/current/orchestration
 COPY config /opt/foundation-platform/current/config
 COPY jobs /opt/foundation-platform/current/jobs

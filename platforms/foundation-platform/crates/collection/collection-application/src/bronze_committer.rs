@@ -697,8 +697,8 @@ impl BronzeCommitter {
         }
 
         // Task (ledger + manifest material): record the DB ledger row and return manifest material
-        // here. Not in this task. (ADR 0013's `raw_written` event retired with the JobBus, root
-        // The Bronze asset's Dagster materialization is that record.)
+        // here. Not in this task. (The `raw_written` event retired with the JobBus; the Bronze asset's
+        // Dagster materialization is that record.)
 
         Ok(BronzeCommitOutcome {
             object_key,
@@ -1083,8 +1083,8 @@ impl BronzeCommitter {
     /// Commits one V-World cadastral page — a thin wrapper over the generic
     /// [`commit_public_data_page`](Self::commit_public_data_page) that keeps the cadastral call site
     /// stable. The duplicated commit body lives ONCE, in the generic; the cadastral lane's redesigned
-    /// object key (human-readable `attr_filter` scope, no `operation`/`filter_kind`/`size` segments —
-    /// Task 3 / T1.1) is produced inside its `compile_bronze_page_plan`, so routing it here gives it
+    /// object key (human-readable `attr_filter` scope, no `operation`/`filter_kind`/`size` segments)
+    /// is produced inside its `compile_bronze_page_plan`, so routing it here gives it
     /// `CreateOnly` + the recoverable commit protocol for free.
     ///
     /// # Errors

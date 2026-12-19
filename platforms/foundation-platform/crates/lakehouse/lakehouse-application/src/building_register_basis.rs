@@ -31,7 +31,7 @@ pub struct BuildingRegisterBasisIndex {
 }
 
 impl BuildingRegisterBasisIndex {
-    /// 검산한 입력 집합의 digest 를 고정한다(실행 요약의 계보, 행마다 싣지 않는다 — root ADR-0347).
+    /// 검산한 입력 집합의 digest 를 고정한다(실행 요약의 계보, 행마다 싣지 않는다).
     ///
     /// # Errors
     /// SHA-256이 유효하지 않으면 거부한다.
@@ -221,7 +221,7 @@ mod tests {
         Ok(())
     }
 
-    /// Root ADR-0347 (2026-10-29: a new monthly file moved every line, and every unit's link
+    /// Since 2026-10-29 (a new monthly file moved every line, and every unit's link
     /// evidence changed with it): the evidence names the facts, not where they sat in the file.
     #[test]
     fn evidence_follows_the_relation_facts_not_the_file_or_its_lines(

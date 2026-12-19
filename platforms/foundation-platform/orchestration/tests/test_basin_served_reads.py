@@ -1,6 +1,6 @@
 """A bake lane reads the one Basin table its packs still answer from, and nothing of Basin is left once it is off.
 
-Root ADR-0564 §6-5, 2026-12-10 addendum (coordinator option B, W129). A lane switching tables attributes each
+A lane switching tables attributes each
 document its first whole generation changes to its Gold rows, so it reads its served Basin table at the snapshot its
 packs reflect. Basin's paths are its own ids, so the Lakekeeper stack's resolver (infra/aws-lakekeeper/basin.tf,
 probes/basin.py), which alone holds Basin's token, writes {lane: table, snapshot, prefix, metadata file} to one SSM

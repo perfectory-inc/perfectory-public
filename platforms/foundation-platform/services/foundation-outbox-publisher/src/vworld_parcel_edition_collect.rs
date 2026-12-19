@@ -1,5 +1,5 @@
 //! `collect-vworld-parcel-edition`: the cadastral parcel edition collector of the AWS lane
-//! `vworld_parcel_edition` (ADR-0616 §7 overlap; W101c 2026-12-02).
+//! `vworld_parcel_edition`.
 //!
 //! One run is what the host's collection script did (an AWS-only job since 2026-12-02), and one step more:
 //!

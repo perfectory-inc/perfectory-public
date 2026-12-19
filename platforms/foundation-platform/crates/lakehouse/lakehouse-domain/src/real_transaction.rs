@@ -70,7 +70,7 @@ const SILVER_REAL_TRANSACTION_COLUMNS: &[LakehouseColumn] = &[
     column("cancelled", "boolean", false),
     // Every provider column but the row number, as received, sorted JSON.
     column("provider_fields_json", "string", false),
-    // Place (the one resolver of root ADR-0288): the current 법정동 code, the current PNU when the lot is unmasked and a current parcel, the resolver's grade, or why no PNU.
+    // Place (the one resolver): the current 법정동 code, the current PNU when the lot is unmasked and a current parcel, the resolver's grade, or why no PNU.
     column("legal_dong_code", "string", false),
     column("pnu", "string", false),
     column("place_identity_grade", "string", false),

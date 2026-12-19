@@ -1,5 +1,3 @@
-//! Root ADR-0148, ADR-0490 §5; W101c 2026-12-02.
-//!
 //! The cadastral editions of the parcel source contract, as the collector on AWS proposes and
 //! accepts them.
 //!

@@ -1,4 +1,4 @@
-//! `foundation-member-api`: the members-and-customers domain's server (root ADR-0655 domain 3), and with
+//! `foundation-member-api`: the members-and-customers domain's server, and with
 //! `erase <member_id…>` the erasure run's deleting of what those members left, and with `import-gongzzang` the old
 //! Gongzzang members' one-off import.
 

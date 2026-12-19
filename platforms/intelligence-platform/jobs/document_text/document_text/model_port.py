@@ -17,7 +17,7 @@ import urllib.request
 from dataclasses import dataclass
 
 # A PDF text layer can carry NUL and other control characters; a C-string runtime ends the
-# prompt at the first NUL (2026-11-11, root ADR-0478: the model saw 255 of ~9,000 tokens).
+# prompt at the first NUL (2026-11-11: the model saw 255 of ~9,000 tokens).
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f]")
 
 

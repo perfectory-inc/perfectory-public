@@ -53,7 +53,7 @@ fn check_section(lane: ByPnuLane, section: &str) -> anyhow::Result<()> {
 }
 
 /// Refuses a unit that is neither a legal dong code of the contract's length nor one part of one
-/// (`{dong}-{part}`, root ADR-0163; the contract's `parts.unit_pattern`).
+/// (`{dong}-{part}`; the contract's `parts.unit_pattern`).
 ///
 /// # Errors
 /// Returns the violation.

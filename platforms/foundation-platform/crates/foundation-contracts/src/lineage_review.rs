@@ -1,8 +1,8 @@
-//! Wire contract of the steward API (root ADR-0115, ADR-0263).
+//! Wire contract of the steward API.
 //!
 //! Items are parcel lineage or, as a second kind, the pairs of abolished 법정동 codes.
 //!
-//! The staff console (Dawneer, root ADR-0114) uses these types by path, so a change here breaks its
+//! The staff console (Dawneer) uses these types by path, so a change here breaks its
 //! build in the same CI run instead of in production.
 
 use std::collections::BTreeMap;
@@ -37,7 +37,7 @@ pub enum LineageReviewKind {
     Parcel,
     /// Where an abolished 법정동 code went: the subject is the old code, a candidate a new code.
     LegalDong,
-    /// Rows a parcel source could not place (root ADR-0483 §5): the subject is
+    /// Rows a parcel source could not place: the subject is
     /// `<source table>|<reason>|<법정동 code or ->`. Read, not linked: a resolver rule or the
     /// source's value settles it.
     PlaceReference,

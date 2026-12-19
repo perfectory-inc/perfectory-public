@@ -36,7 +36,7 @@ pub struct ListComplexesQuery {
     /// Two-digit province code the complex's resolved address falls in.
     pub sido_code: Option<String>,
     /// Development lifecycle filter, comma-separated (e.g. `"operating,developing"`). Deprecated
-    /// with `status` (root ADR-0121); use `development_stage`.
+    /// with `status`; use `development_stage`.
     pub status: Option<String>,
     /// Development stage filter, comma-separated (e.g. `"preparing,compensating"`).
     pub development_stage: Option<String>,
@@ -102,7 +102,7 @@ impl ListComplexesQuery {
     params(
         ("q" = Option<String>, Query, description = "Substring of the complex name or official complex code"),
         ("sido_code" = Option<String>, Query, description = "Two-digit province code", min_length = 2, max_length = 2, pattern = "^[0-9]{2}$"),
-        ("status" = Option<String>, Query, deprecated, description = "Deprecated (root ADR-0121): comma-separated development lifecycle filter: planned, developing, operating, changed, abolished, unknown. Use development_stage."),
+        ("status" = Option<String>, Query, deprecated, description = "Deprecated: comma-separated development lifecycle filter: planned, developing, operating, changed, abolished, unknown. Use development_stage."),
         ("development_stage" = Option<String>, Query, description = "Comma-separated development stage filter: site_completed (조성완료), site_in_progress (조성중), preparing (준비중), compensating (보상중)"),
         ("page" = Option<u32>, Query, description = "Zero-indexed page number (default 0)"),
         ("size" = Option<u32>, Query, description = "Page size (default 20, maximum 100)", minimum = 1, maximum = 100),

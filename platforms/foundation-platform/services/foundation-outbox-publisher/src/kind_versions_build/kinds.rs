@@ -63,7 +63,7 @@ pub(crate) const BUILDING_PERMITS_BUILD: KindBuild = KindBuild {
     },
 };
 
-/// The parcel panel's versions table, the parcel profile (ADR-0564 §9 차례 5):
+/// The parcel panel's versions table, the parcel profile:
 /// built on AWS from its inputs' heads since B5 of the Basin move.
 /// Its readers read it (`Serves::Table`), so no run is a shadow; the host lane's bake still names
 /// the Spark `gold.parcel_panel` left in Basin until it moves.
@@ -278,8 +278,7 @@ pub(crate) const REHEARSAL_EDITION_ENV: &str =
 /// Where a rehearsal writes what it built (create-only: a rehearsal's files are evidence).
 pub(crate) const REHEARSAL_DIR_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL_DIR";
 
-/// The unit price Gold's versions table, the unit official price (ADR-0564 §9 차례 4; its name
-/// root ADR-0626's): built on AWS from its inputs' heads since B5 of the Basin move, the
+/// The unit price Gold's versions table, the unit official price: built on AWS from its inputs' heads since B5 of the Basin move, the
 /// registers pinned to the building profile's build (`host_pins`). Its readers read it
 /// (`Serves::Table`), so no run is a shadow; the unit-price lane's bake still names the Spark
 /// `gold.unit_price` left in Basin until it moves with the building lane it follows (W129), and

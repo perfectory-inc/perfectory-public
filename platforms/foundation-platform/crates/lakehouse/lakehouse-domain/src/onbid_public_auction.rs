@@ -140,9 +140,9 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO_COLUMNS: &[LakehouseColumn] = &[
     column("cltr_mng_no", "string", true),
     column("pbct_cdtn_no", "long", true),
     column("sha256", "string", true),
-    // "photo" (potoUrlList), "appraisal" (apslEvlClgList), and from root ADR-0340 §4
+    // "photo" (potoUrlList), "appraisal" (apslEvlClgList), and later
     // "location_map" (lmapUrlAdrList), "cadastral_map" (lrmUrlAdrList), "photo_360"
-    // (poto360DgrUrlList) and "video" (vdoUrlAdrList), and from root ADR-0424 "photo_original" (a
+    // (poto360DgrUrlList) and "video" (vdoUrlAdrList), and later "photo_original" (a
     // photo's full-size original beside its thumbnail): the contract's media.fields; one media store.
     column("media_kind", "string", true),
     // The order the provider lists it in, as given; its title when the provider gives one.
@@ -170,8 +170,8 @@ pub const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO: LakehouseTableContract = Lakehous
     // One item's one media file is one (item, hash): the media belong to the item, not to a round
     // (measured 2026-10-29: every item's rounds held the same files), so
     // `pbct_cdtn_no` only names the round whose detail answered. The newest run that recorded it
-    // wins, and within a run the later line (two rounds of one item fetched in one run before root
-    // ADR-0339); a re-seen photo keeps one row. "처음 본 시각" is the earliest ingested_at_utc.
+    // wins, and within a run the later line (two rounds of one item fetched in one run); a re-seen
+    // photo keeps one row. "처음 본 시각" is the earliest ingested_at_utc.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["cltr_mng_no", "sha256"],
         newest_first: &[

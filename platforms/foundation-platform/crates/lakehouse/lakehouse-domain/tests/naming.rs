@@ -42,7 +42,7 @@ fn every_contract_table_follows_the_rules_or_is_on_the_rename_work_list() -> Tes
         .collect();
     assert!(
         broken.is_empty(),
-        "table names outside root ADR-0626:\n{}",
+        "table names outside the naming rule:\n{}",
         broken.join("\n")
     );
     Ok(())

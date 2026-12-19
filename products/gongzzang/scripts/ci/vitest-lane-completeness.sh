@@ -4,8 +4,8 @@
 # The two lanes split by directory, and nothing outside those directories runs at
 # all. A `*.test.ts` written next to a component — or a directory renamed on one
 # side only — is collected by no project, and both `pnpm test` and
-# `pnpm test:integration` stay green while it never executes. ADR-0011 남은 부채 2
-# named this: the split may be complete, but nothing proves it.
+# `pnpm test:integration` stay green while it never executes. Known debt: the split may be
+# complete, but nothing proves it.
 #
 # The authority is Vitest's own collector, not a second implementation of its
 # include/exclude semantics. `vitest list --filesOnly --json` reports the files the
@@ -40,7 +40,7 @@ fi
 
 # Each path on its own line, terminated. Without the trailing newline `wc -l` reports
 # one fewer than there are entries, and the OK line then contradicts itself — a
-# passing check that reads like a failure is the defect ADR-0012 is named after.
+# passing check that reads like a failure is the defect to avoid.
 node -e '
 const fs = require("fs");
 const path = require("path");

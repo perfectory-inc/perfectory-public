@@ -5,7 +5,7 @@
 # (`--manifest-path` is resolved relative to the caller's directory.)
 #
 # The alias only ADDS a subcommand; it does not alter `cargo build/test` for the
-# area workspaces. See ADR-0004.
+# area workspaces.
 [alias]
 xtask = "run --manifest-path tools/xtask/Cargo.toml --quiet --"
 

@@ -1,4 +1,4 @@
-# The document text job of root ADR-0477: pdfplumber for the PDF text layer, ocrmypdf with
+# The document text job: pdfplumber for the PDF text layer, ocrmypdf with
 # Tesseract (kor) for the pages that are scans, drawn first at a fixed resolution by Ghostscript, LibreOffice with the H2Orestart filter to print
 # HWP 5 / HWPX to PDF. The tools run as child processes of `python -m document_text.run`.
 # Build from platforms/: docker build -f intelligence-platform/jobs/document_text/Dockerfile .

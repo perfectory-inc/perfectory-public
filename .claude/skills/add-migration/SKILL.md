@@ -5,7 +5,7 @@ description: Use when adding a database migration (SQL schema change) in any per
 
 # Add a database migration
 
-## Rule (ADR-0001 §7)
+## Rule
 
 `YYYYMMDDHHMMSS_<snake_case>.sql` — 14-digit UTC timestamp version + snake_case
 intent slug (change intent like `add_listing_index`, not a table name).
@@ -56,7 +56,7 @@ but `+1` versions collide when two branches add migrations in parallel;
 
 ## Local DB recreate caveat
 
-Renaming existing migration files (permitted once pre-launch, ADR-0001 §7)
+Renaming existing migration files (permitted once pre-launch)
 invalidates previously-applied local sqlx histories (`_sqlx_migrations` stores
 the version). After any rename — or a partially-failed migration — recreate the
 local DB:

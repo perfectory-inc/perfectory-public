@@ -1,5 +1,4 @@
-"""The webserver and the daemon on AWS are each their own always-on service, sized in the contract (root
-ADR-0616 §1, coordinator 2026-11-27).
+"""The webserver and the daemon on AWS are each their own always-on service, sized in the contract.
 
 Read from the stack and the contract as their parsers read them (aws_stack.py). Until 2026-11-27 (W101b) both
 were the two essential containers of one task of 0.5 vCPU and 2 GB: neither could be sized or deployed alone, a

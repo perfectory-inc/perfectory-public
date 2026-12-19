@@ -78,7 +78,7 @@ impl PublicDataBronzePageRequest {
     /// Returns the readable physical object-key `(partition_path, leaf_name)` for this page request.
     /// The leaf is the deterministic `page-NNNNNN` sequence id; the partition path holds the
     /// meaningful low-cardinality Hive segments. A leading `operation=` segment is dropped when the
-    /// operation 1:1-maps to the source slug's `dataset_slug` (ADR 0016 T1.2 / D-D), via the single
+    /// operation 1:1-maps to the source slug's `dataset_slug`, via the single
     /// collection-domain [`operation_collapses_into_slug`] rule.
     ///
     /// # Errors
@@ -264,14 +264,14 @@ pub fn plan_public_data_bronze_page(
 ) -> Result<PublicDataBronzePagePlan, PublicDataBronzePlanError> {
     validate_logical_items_pointer(input.logical_items_pointer)?;
 
-    // Canonical page-size SSOT enforcement (ADR 0016 acceptance #7 / D-A): a pinned operation whose
+    // Canonical page-size SSOT enforcement: a pinned operation whose
     // request page size differs from its fixed canonical would map "page N" onto a different slice of
     // provider rows between runs and silently collide different bytes onto the same physical
     // `page-NNNNNN` object key. Fail at PLAN time before any object is written.
     if let Some(canonical) = canonical_page_size(&input.request.operation) {
         if input.request.num_of_rows != canonical {
             return Err(PublicDataBronzePlanError::InvalidRequest(format!(
-                "operation '{}' requires canonical page size {canonical} (ADR 0016 D-A) but the request used {}",
+                "operation '{}' requires canonical page size {canonical} but the request used {}",
                 input.request.operation, input.request.num_of_rows
             )));
         }

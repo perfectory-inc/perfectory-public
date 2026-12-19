@@ -8,8 +8,7 @@ last_reviewed: 2026-09-28
 # Foundation Map Edit Gateway
 
 아직 R2 기본판 타일에 접히지 않은 폴리곤 편집을 담는 Cloudflare module Worker 와 D1 저장소다.
-ADR-0112
-의 작은 편집 저장소이며, 타일 경로(`foundation-tile-gateway`)는 이 저장소를 읽지 않는다.
+작은 편집 저장소이며, 타일 경로(`foundation-tile-gateway`)는 이 저장소를 읽지 않는다.
 
 ## 계약
 
@@ -26,7 +25,7 @@ ADR-0112
   GeoJSON FeatureCollection, 속성에 unit 의 id 속성 포함). ETag 는
   `{unit}-{folded_through_change_seq}-{latest_change_seq}` 이고 `If-None-Match` 가 맞으면 304 다.
   허용되지 않은 Origin 은 403, query 는 404.
-- `POST /rum` — 공개. 공짱 웹의 실사용자 시간 측정 beacon(ADR-0255).
+- `POST /rum` — 공개. 공짱 웹의 실사용자 시간 측정 beacon.
   본문은 `{v: 1, m: [{n, l?, v}]}` 하나뿐이고, 지표 이름·레인 문법·크기 한도는 계약
   `map_edit_gateway.real_user_metrics` 가 정본이다. 항목 하나라도 어긋나면 beacon 전체를 400 으로
   버린다. 받은 값은 Workers Analytics Engine `gongzzang_web_rum` 에 (지표, 레인, 국가, 값)으로만 쓴다.
@@ -34,12 +33,11 @@ ADR-0112
 - `POST /edits/{unit}` — 신뢰된 작성자(foundation-api) 전용. `Authorization: Bearer` 가 쓰기 토큰
   secret 과 같아야 하고 브라우저 Origin 이 붙으면 403 이다. 본문은
   `{feature_id, op: upsert|delete, geometry?, properties?, editor, idempotency_key, base_release_id?}`.
-  `base_release_id` 는 편집을 저장할 때 그 유닛이 서빙하던 release 로, 작성자가 카탈로그에서 찍는다(루트
-  ADR-0621 §3). 요청 digest 에 들지 않으므로, 승격 뒤의 재요청은 같은 편집으로 첫 행이 답한다. 구조 검사만
+  `base_release_id` 는 편집을 저장할 때 그 유닛이 서빙하던 release 로, 작성자가 카탈로그에서 찍는다. 요청 digest 에 들지 않으므로, 승격 뒤의 재요청은 같은 편집으로 첫 행이 답한다. 구조 검사만
   한다(도형 종류·닫힌 고리·2차원 좌표·국토 범위·꼭짓점 상한·속성 목록). 자기교차 같은 위상 검사는
   작성자가 저장 전에 한다. 같은 idempotency key 의 재요청은 같은 `change_seq` 를 200 으로,
   다른 내용이면 409 다. 대기 편집이 상한에 닿으면 409 `fold_required` 다. 계약이 `editable: false` 로
-  적은 유닛(필지, 루트 ADR-0621 §1)의 편집은 본문을 읽기 전에 422 `unit_not_editable` 이고 아무것도
+  적은 유닛(필지)의 편집은 본문을 읽기 전에 422 `unit_not_editable` 이고 아무것도
   저장하지 않는다. 그 유닛의 오버레이는 그대로 읽힌다.
 - `GET /edits/{unit}?after=&limit=` — 작성자 전용. 레이크하우스 편집 원장으로 내보낼 행을
   `change_seq` 순으로 준다.
@@ -68,7 +66,7 @@ pnpm run build:check
 
 ## 배포
 
-평소에는 데이터 호스트가 main 을 배포한 뒤 D1 마이그레이션과 이 Worker 를 스스로 배포한다(루트 ADR-0175). 쓰기 토큰 secret 은 처음 한 번 손으로 둔다. CORS 허용 origin 은 계약 `config/r2-connections.contract.json` 의 `browser_origins` 한 목록이고, 생성 구성의 `vars` 로 배포가 넣는다(손 설정·`keep_vars` 없음).
+평소에는 데이터 호스트가 main 을 배포한 뒤 D1 마이그레이션과 이 Worker 를 스스로 배포한다. 쓰기 토큰 secret 은 처음 한 번 손으로 둔다. CORS 허용 origin 은 계약 `config/r2-connections.contract.json` 의 `browser_origins` 한 목록이고, 생성 구성의 `vars` 로 배포가 넣는다(손 설정·`keep_vars` 없음).
 
 배포와 Cloudflare 계정 변경은 로컬 구현·검증에 포함하지 않는다. 순서: `pnpm run config:render`
 → 검증 → `pnpm exec wrangler d1 migrations apply foundation-map-edits --remote` →

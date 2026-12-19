@@ -243,8 +243,8 @@ fn a_registered_lane_takes_its_document_schema_from_the_registry_alone() -> anyh
         auction.document_schema_version,
         subject.current().schema_version
     );
-    // It expands every other string of its major: the legacy revision 2's (root ADR-0340 made
-    // revision 3, the first written as `.v1` with a schema_revision).
+    // It expands every other string of its major: the legacy revision 2's (revision 3 was
+    // the first written as `.v1` with a schema_revision).
     assert_eq!(
         auction.document_schema_expands,
         [format!("{}.v2", subject.subject)]
@@ -268,7 +268,7 @@ fn a_registered_lane_takes_its_document_schema_from_the_registry_alone() -> anyh
 
 #[test]
 fn a_versions_table_s_order_and_removal_columns_are_no_part_of_a_document() {
-    // Root ADR-0564 §2, ADR-0567: parcel-nearby bakes gold.parcel_nearby_facility, whose rows carry
+    // The parcel-nearby lane bakes gold.parcel_nearby_facility, whose rows carry
     // version_seq and row_state; the documents are the replaced table's, byte for byte.
     for column in PACK_LANE_VERSION_COLUMNS {
         assert!(!pack_lane_content_column(column), "{column}");

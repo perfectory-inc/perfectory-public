@@ -1,4 +1,4 @@
-"""The map tile bakes as the four assets of root ADR-0618 §2, each a run of the unit's tile lane (W135): the contract's
+"""The map tile bakes as the four assets, each a run of the unit's tile lane (W135): the contract's
 `collect.lanes.<id>` with a `tiles` block, whose command (`run-tile-step`) does the step its run names
 (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP, services/foundation-outbox-publisher/src/tile_assets.rs).
 

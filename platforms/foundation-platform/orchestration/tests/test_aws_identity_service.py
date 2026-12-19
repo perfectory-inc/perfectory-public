@@ -134,7 +134,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_tokens.arn}:admin::", definitions)
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and "aws_security_group.identity" in json.dumps(value)]
-        # Nothing comes in: identity-api runs in the staff plane's task, on its loopback (staff.tf, ADR-0641 addendum 2).
+        # Nothing comes in: identity-api runs in the staff plane's task, on its loopback (staff.tf).
         self.assertEqual(ingress, [])
         self.assertNotIn("service_registries", body("aws_ecs_service.identity"))
         self.assertFalse([address for address, _ in blocks() if address.startswith("aws_service_discovery_service.identity")])
@@ -152,8 +152,8 @@ class IdentityOnAws(unittest.TestCase):
         tunnel = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
                   and "local.tunnel_edge_port" in json.dumps(value)]
         # W130c: the staff task's, too, once it joins the console tunnel at the cutover (test_aws_staff_plane).
-        # The data API task's and the listing API task's, each of which runs its own tunnel (data-api.tf, root
-        # ADR-0657 §3; listing-api.tf, root ADR-0658 §9). Gongzzang's task, likewise (gongzzang.tf, owner decision 8).
+        # The data API task's and the listing API task's, each of which runs its own tunnel (data-api.tf;
+        # listing-api.tf). Gongzzang's task, likewise (gongzzang.tf, owner decision 8).
         self.assertEqual(tunnel, ["aws_vpc_security_group_egress_rule.data_api_tunnel", "aws_vpc_security_group_egress_rule.gongzzang_tunnel",
                                   "aws_vpc_security_group_egress_rule.identity_tunnel",
                                   "aws_vpc_security_group_egress_rule.listing_api_tunnel", "aws_vpc_security_group_egress_rule.member_api_tunnel",
@@ -197,7 +197,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIs(body("aws_ecs_service.identity")["wait_for_steady_state"], True)
 
     def test_identity_api_checks_the_configured_project_and_its_url_carries_no_password(self) -> None:
-        # identity-api runs in the staff plane's task (staff.tf, ADR-0641 addendum 2).
+        # identity-api runs in the staff plane's task (staff.tf).
         definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
         api = definitions[definitions.index('name      = "identity"'):definitions.index('name      = "api"')]
         self.assertIn('{ name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" }', api)

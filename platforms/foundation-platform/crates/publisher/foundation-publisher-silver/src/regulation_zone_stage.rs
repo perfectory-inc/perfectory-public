@@ -1,7 +1,7 @@
 //! The regulation zones kind's Gold in `DuckDB` inside the publisher.
 //!
 //! A kind with its own producer, served on the parcel lane like a panel section but built from the
-//! zone polygons (`silver.land_use_zone_area`), not from the parcel panel. Root ADR-0559, ADR-0564;
+//! zone polygons (`silver.land_use_zone_area`), not from the parcel panel. It runs
 //! on the shared Gold versions driver (`kind_versions_build`). It was the Spark job
 //! `regulation_zones_silver_to_gold.py` with its standard-library overlap kernel (`zone_overlap.py`),
 //! which never committed a national build; this stage keeps its rules and measures overlaps with the

@@ -7,7 +7,7 @@
 //! The profile source carries no administrative location, so the address resolution is an injected
 //! input: without `..._ADDRESS_SOURCE_PATH` the command fails before it opens the Bronze object,
 //! and a complex the resolution does not cover fails the whole run rather than being written with
-//! a blank location. See root ADR-0033.
+//! a blank location.
 
 use foundation_shared_kernel::settings;
 use std::{

@@ -1,5 +1,5 @@
 //! Which open 공매 items are owed a 물건상세, when an item counts as complete, and the coverage the
-//! collector reports per round (per item by root ADR-0339).
+//! collector reports per round (per item).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -73,7 +73,7 @@ pub(crate) struct Owed {
     pub(crate) refresh: bool,
 }
 
-/// Folds the per-round marks of root ADR-0330 into per-item marks: a round's
+/// Folds the per-round marks into per-item marks: a round's
 /// media were its item's (measured 2026-10-29: every item's rounds held the same files), so a
 /// complete round makes its item complete at that round's digest.
 fn adopt_round_marks(state: &mut State) {
@@ -86,7 +86,7 @@ fn adopt_round_marks(state: &mut State) {
     }
 }
 
-/// The open items whose detail is owed, in the order they are asked (root ADR-0330 §2 per item): items
+/// The open items whose detail is owed, in the order they are asked (per item): items
 /// with a round whose bid has not ended before the rest, items still owed photos before those owed
 /// only appraisals, never-fetched before changed, the earliest such bid end first (unknown last), then
 /// by key. An item is owed again when one of its rounds shows a list digest the item was not complete
@@ -118,15 +118,15 @@ pub(crate) fn owed_bid_infos(
     owed_items(&mut state.bid_infos, &state.listed, None, open, now, 0)
 }
 
-/// The media fields the collector mirrors (`media.fields`): 1 since root ADR-0340 §4 added the
-/// location map, cadastral map, 360-degree photo and video to the photos and appraisals; 2 since
-/// root ADR-0424 added the photos' full-size originals; 3 since root ADR-0427 made each photo's
-/// rendition ladder part of its media; 4 when the originals rule first reached the URLs the API
+/// The media fields the collector mirrors (`media.fields`): 1 since the
+/// location map, cadastral map, 360-degree photo and video were added to the photos and appraisals; 2 since
+/// the photos' full-size originals were added; 3 since each photo's
+/// rendition ladder became part of its media; 4 when the originals rule first reached the URLs the API
 /// gives, so every open item completed under 3 asks its photos' originals once; 5 when BMP and TIFF
 /// photos, skipped before as an unknown format (which settled their lines), are kept and shown
 /// through a PNG display master. An item completed under a lower number is fetched once more; that
-/// refetch is not a refresh, so the media it already stored are not downloaded again. Since root
-/// ADR-0634 no ladder is made; the number stays, since no field changed.
+/// refetch is not a refresh, so the media it already stored are not downloaded again. No ladder
+/// is made any more; the number stays, since no field changed.
 pub(crate) const MEDIA_FIELDS: u32 = 5;
 
 fn owed_items(
@@ -213,7 +213,7 @@ pub(crate) struct LineOutcome {
 }
 
 /// Marks complete the items whose media all landed; the rest stay owed and are fetched again by a
-/// later run (per item by root ADR-0339 §1). An item whose photos landed but not
+/// later run (per item). An item whose photos landed but not
 /// its appraisals is remembered in `photos_landed`, so it waits behind the items still without
 /// photos. Returns how many were marked complete.
 pub(crate) fn settle_details(
@@ -285,7 +285,7 @@ impl Coverage {
     }
 
     /// The coverage series alone, as the tests read them; `write_metrics` writes them with the rate
-    /// series (root ADR-0321 §5's collector; rule
+    /// series (rule
     /// `FoundationOnbidDetailCoverageRegressed`).
     #[cfg(test)]
     pub(crate) fn prometheus(&self, now: DateTime<Utc>) -> String {

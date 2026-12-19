@@ -1,4 +1,4 @@
-//! The VWorld land lanes (root ADR-0169 step 3): a release is a vintage whose objects cover every
+//! The VWorld land lanes: a release is a vintage whose objects cover every
 //! region the lane's contract requires, read from the ZIP member names measured beside the ledger
 //! (`catalog.bronze_object_member`, step 1); a lane loads every one, oldest first ([`select_all`]).
 //!
@@ -9,7 +9,7 @@
 //! ledger's. An object nobody has measured yet is refused, never guessed.
 //!
 //! Which 시도 a 시도 lane's release must cover is not written anywhere in this repository: it is
-//! the 시도 the official 법정동 code list (`silver.legal_dong_code`, root ADR-0143)
+//! the 시도 the official 법정동 code list (`silver.legal_dong_code`)
 //! lists on the vintage's day ([`SidoCalendar`]). A count written in the contract stopped being
 //! true on 2026-07-01, when two 시도 merged into one.
 //!
@@ -48,7 +48,7 @@ use super::{
 
 /// A read bound: the largest land source holds about a thousand objects of a few members each.
 const MAX_MEMBER_ROWS: i64 = 200_000;
-/// The command that measures what the ledger holds and nobody has read yet (root ADR-0169 §1).
+/// The command that measures what the ledger holds and nobody has read yet.
 pub(in crate::remote_lakehouse_job) const MEASURE_COMMAND: &str =
     "scripts/ops/bronze-object-members.sh";
 /// The region of a national lane's one object.
@@ -63,8 +63,8 @@ pub(in crate::remote_lakehouse_job) enum Completeness {
     /// One national object; its vintage is its ledger snapshot date.
     National,
     /// One object for each region the contract lists (`LandRule::listed_regions`), all of one
-    /// vintage: the 용도지역지구 layers a release serves, one national shapefile each (root
-    /// ADR-0362). Objects of regions the contract does not list are not this lane's.
+    /// vintage: the 용도지역지구 layers a release serves, one national shapefile each. Objects of
+    /// regions the contract does not list are not this lane's.
     Listed,
 }
 
@@ -111,7 +111,7 @@ impl LandRule {
     /// Where the export of `vintage` puts one object's handoff: the prefix, the release, the object's
     /// file stem and the suffix. The release is in the key because V-World names a region's ZIP the
     /// same in every vintage (`<date>DS<n>-<region>.zip` carries no vintage), while the handoff holds
-    /// that release's identity: editions exported side by side (root ADR-0652) must not share a key,
+    /// that release's identity: editions exported side by side must not share a key,
     /// nor may one find another's handoff already present.
     pub(in crate::remote_lakehouse_job) fn handoff_key(
         &self,
@@ -323,9 +323,9 @@ impl LandRelease {
 }
 
 /// Every complete release, oldest first: what a land lane loads, each newer than the newest its table holds, one
-/// commit each, so a rebuilt table replays the history the ledger holds and a held one takes the vintages after (root
-/// ADR-0169 §2–3, the hub lanes' `release::select_all`; coordinator 2026-12-10: Lakekeeper lacked the older releases
-/// Basin held, because a land lane loaded only the newest).
+/// commit each, so a rebuilt table replays the history the ledger holds and a held one takes the vintages after (the
+/// hub lanes' `release::select_all`; coordinator 2026-12-10: Lakekeeper lacked the older releases Basin held, because
+/// a land lane loaded only the newest).
 ///
 /// A vintage whose objects do not name exactly its regions (for a 시도 lane the 시도 `sido` lists on the vintage's
 /// day, for a national lane one) is incomplete; the incomplete vintages newer than the last complete one are named in
@@ -395,7 +395,7 @@ fn vintage_release(
             .or_default()
             .push(&candidate.object);
     }
-    // Root ADR-0372, 2026-12-10 addendum: a 시도 the provider filed again under another code is
+    // A 시도 the provider filed again under another code is
     // read from the side it updated later.
     let mut superseded = Vec::new();
     if let Some(sido) = sido {
@@ -416,7 +416,7 @@ fn vintage_release(
             .iter()
             .map(String::as_str)
             .collect::<BTreeSet<_>>()),
-        // Root ADR-0372: a harvest still under a 시도 code the list ended is complete when the
+        // A harvest still under a 시도 code the list ended is complete when the
         // recorded 시도 pairs carry its codes onto exactly the day's 시도.
         (_, Some(sido)) => sido
             .carried(&held, vintage)
@@ -444,12 +444,12 @@ fn vintage_release(
 
 /// The 시도 of the official 법정동 code list, each with the days it began and ended, from the
 /// list's newest snapshot (`silver.legal_dong_code`; code.go.kr gives every code its
-/// 생성일 and 폐지일, root ADR-0143 §2). It is the one place a 시도 lane learns its regions.
+/// 생성일 and 폐지일). It is the one place a 시도 lane learns its regions.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::remote_lakehouse_job) struct SidoCalendar {
     /// Two-digit code, first day (`YYYYMMDD`, `None`: always), day it ended (`None`: still).
     codes: Vec<(String, Option<String>, Option<String>)>,
-    /// The 시도-level pairs of `silver.legal_dong_code_change` in force (root ADR-0329: a pair a
+    /// The 시도-level pairs of `silver.legal_dong_code_change` in force (a pair a
     /// `supersession` withdrew is not one): old two-digit code -> (new code, effective `YYYYMMDD`).
     pairs: BTreeMap<String, Vec<(String, String)>>,
 }
@@ -489,8 +489,8 @@ impl SidoCalendar {
     pub(in crate::remote_lakehouse_job) fn from_snapshot_rows(
         rows: &[JsonMap<String, JsonValue>],
     ) -> anyhow::Result<Self> {
-        // The newest snapshot by the table's contract, as every Spark reader takes it (root
-        // ADR-0286 §3), not by an order of its own.
+        // The newest snapshot by the table's contract, as every Spark reader takes it, not
+        // by an order of its own.
         let newest_rows = REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.newest_edition_rows(rows)?;
         let newest = newest_rows
             .first()
@@ -619,7 +619,7 @@ impl SidoCalendar {
         Some((*successor).clone())
     }
 
-    /// The regions of a vintage `by_region` that a re-issue supersedes (root ADR-0372, 2026-12-10
+    /// The regions of a vintage `by_region` that a re-issue supersedes (2026-12-10
     /// addendum).
     ///
     /// A 시도 held under its code on `day` and carried onto from ended codes too is one 시도 filed
@@ -691,7 +691,7 @@ impl SidoCalendar {
 
 /// The heads the 시도 list is read at, both pinned before either is read: the code list's current
 /// snapshot (required) and the code change table's (its 시도 pairs, when it has one). Both tables are
-/// edges of every land lane (root ADR-0624 A1: the run's list refuses any other table).
+/// edges of every land lane (the run's list refuses any other table).
 ///
 /// # Errors
 /// A catalog that cannot be asked, a code list with no snapshot, or a table outside the run's list.
@@ -732,7 +732,7 @@ pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
         "ends_with(region_cd, '00000')",
     )?;
     let calendar = SidoCalendar::from_snapshot_rows(&rows)?;
-    // Root ADR-0372: the 시도 pairs, so a harvest under codes a merger ended is read through them.
+    // The 시도 pairs, so a harvest under codes a merger ended is read through them.
     let Some(snapshot) = pairs else {
         return Ok(calendar);
     };
@@ -749,7 +749,7 @@ pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
 
 /// The rows of `contract`'s table at `snapshot` that `filter` keeps, each column as text, read
 /// through the stage: on the Lakekeeper catalog a table's files are read with the credential the
-/// catalog vends for that table (root ADR-0624 P7), which the lane's own R2 reader is not (it
+/// catalog vends for that table, which the lane's own R2 reader is not (it
 /// reaches the lane's Bronze and handoff prefixes only; incident: B1's land lanes on AWS,
 /// 2026-12-03 20:41Z, could not read `silver.legal_dong_code`'s manifest lists).
 fn rows_at(
@@ -908,7 +908,7 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
     Ok(objects.into_values().collect())
 }
 
-/// Exports one edition (root ADR-0652): every region's object to its handoff in the work store, one after another, each
+/// Exports one edition: every region's object to its handoff in the work store, one after another, each
 /// export reading with every thread of the task. The editions are Dagster's dynamic partitions, each run in its own
 /// task (orchestration/foundation_dagster/edition_lane.py), and the commit takes them in order ([`load`]): no run holds two
 /// editions, so none sizes a pool of its own (the regions' pool of 2026-10-11 went with W144). Keeps each region's
@@ -961,7 +961,7 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
 }
 
 /// Loads a release its edition's export left in the work store ([`export_edition`]): the handoffs read where they
-/// are, the release compared from a local copy, its changes one commit (root ADR-0599). `exported_rows` is what the
+/// are, the release compared from a local copy, its changes one commit. `exported_rows` is what the
 /// export converted, when it converted every region, and `unkept` the rows its regions read and rejected, by reason.
 /// Returns the rows the release holds.
 pub(in crate::remote_lakehouse_job) async fn load(

@@ -34,7 +34,7 @@ export type RunNowRecorded = DataCatalogSchemas["RunNowRecorded"];
 export type AuditEvent = DataCatalogSchemas["AuditEventView"];
 export type AuditEventPage = DataCatalogSchemas["AuditEventPage"];
 export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
-/** A listing version as the listing API writes it (its contract, root ADR-0658 §2). */
+/** A listing version as the listing API writes it (its contract). */
 export type Listing = ListingComponents["schemas"]["Listing"];
 /** The review queue: listings waiting for review, oldest submission first. */
 export type ReviewListingPage = ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];

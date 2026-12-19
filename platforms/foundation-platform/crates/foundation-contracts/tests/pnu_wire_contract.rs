@@ -29,7 +29,7 @@ fn catalog_openapi_uses_the_standard_pnu_pattern_everywhere() -> TestResult {
     let catalog_openapi: serde_json::Value =
         serde_json::from_str(include_str!("../../../docs/openapi/catalog.v1.json"))?;
 
-    // No route takes a PNU path parameter since the by-PNU reads left (root ADR-0194 §3).
+    // No route takes a PNU path parameter since the by-PNU reads left.
     assert_eq!(
         catalog_openapi["components"]["schemas"]["ParcelResponse"]["properties"]["pnu"]["pattern"],
         standard_pnu_pattern()

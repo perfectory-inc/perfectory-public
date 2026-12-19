@@ -1,6 +1,5 @@
 //! `build-unit-official-price-versions`: each price vintage's unit prices, composed by `DuckDB`
-//! inside the publisher and compared into `silver.unit_official_price` (root ADR-0317 §5.3 and its
-//! 2026-12-10 addendum).
+//! inside the publisher and compared into `silver.unit_official_price`.
 //!
 //! The vintages are the ones the price table's commits record (its lane appends a vintage as its
 //! changed keys). Those newer than the newest this table records are

@@ -388,7 +388,7 @@ class ATableStateLane(unittest.TestCase):
         sale = sorted([attempt, "silver.industrial_land_sale_notice_attachment"])
         detail = "silver.industrial_complex_notice_detail"
         ilis = sorted([detail, "silver.industrial_complex_notice_attachment"])
-        # Root ADR-0635 (S) adds its 59 tables; these four stay as decided.
+        # The move adds 59 tables; these four stay as decided.
         self.assertLessEqual(set(sale + ilis), set(declared["tables"]))
         # Each versioned table is granted with its current table.
         def kept(*tables):
@@ -570,7 +570,7 @@ class ATableGroupIsDueAsASourceIs(unittest.TestCase):
 
 
 class WhatBronzeLacks(unittest.TestCase):
-    """Root ADR-0514 §3 on AWS: a source is late when a listed file Bronze lacks is older than the lane's bound; an
+    """On AWS, a source is late when a listed file Bronze lacks is older than the lane's bound; an
     undated one is the oldest; a plan that reported nothing is late as a whole (definitions.unfetched_result)."""
 
     NOW = datetime.datetime(2099, 6, 10, 12, tzinfo=datetime.timezone.utc)
@@ -767,7 +767,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertTrue(8192 <= xlarge["memory"] <= 30720 and 21 <= xlarge["ephemeral_storage_gib"] <= 200)
 
     def test_a_load_starts_on_the_lanes_that_produce_its_inputs_and_has_no_beat(self):
-        # ADR-0623 section 1-2: Silver and Gold are eager(); the producers are read from the graph, never listed.
+        # Silver and Gold are eager(); the producers are read from the graph, never listed.
         lane = LANES["industrial_land_sale_notice_silver"]
         self.assertTrue(collect_lane.started_by_inputs(lane))
         self.assertNotIn("beat", lane)
@@ -826,7 +826,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
 
     def test_the_titles_load_is_the_silver_refresh_in_its_lane_s_own_directories(self):
-        # Root ADR-0635 §2 (W101d): the HUB titles load is run-silver-refresh for one lane. The publisher keeps its state
+        # W101d: the HUB titles load is run-silver-refresh for one lane. The publisher keeps its state
         # under <prefix>_OUTPUT_DIR (silver_refresh.rs STATE_ROOT_ENV) and its DuckDB stage in a work dir
         # (duckdb_release.rs DUCKDB_ROOT_ENV), never a host path; the root switch (S) unpaused it with its Lakekeeper table.
         lane = LANES["silver_refresh_building_register_titles"]

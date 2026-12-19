@@ -86,7 +86,7 @@ raise SystemExit("data_go_kr_file_shrink: 1 rows shrank past the 1000 rows befor
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class TheGatesAreChecksOfTheirTables(unittest.TestCase):
-    """Root ADR-0647, addendum 2026-12-09 on stage 5: each load's table carries the checks of the acceptance gates the
+    """Each load's table carries the checks of the acceptance gates the
     gate list names it for, and what a failed command reported of a gate stands."""
 
     def test_each_lane_table_carries_the_gates_the_list_names_it_for(self):

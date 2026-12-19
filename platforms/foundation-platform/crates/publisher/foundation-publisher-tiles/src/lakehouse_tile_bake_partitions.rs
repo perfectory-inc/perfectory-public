@@ -377,7 +377,7 @@ impl JoinNext {
     }
 }
 
-/// Root ADR-0316, ADR-0576, ADR-0613: the partition archives merged into `work/unit.pmtiles`
+/// The partition archives merged into `work/unit.pmtiles`
 /// (`pmtiles_merge`: a tile one archive holds is copied as stored, a tile several hold is merged).
 /// The result is kept create-only as the joined archive; a later run that finds it links it
 /// instead of merging again.

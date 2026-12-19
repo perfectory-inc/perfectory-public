@@ -1,7 +1,7 @@
 """The document text job's own logic: positions, citations, the partial plan, the contract rows.
 
 The tools themselves (pdfplumber, ocrmypdf, LibreOffice) run in the image and are measured
-there (root ADR-0477 §Consequences); nothing here imports them.
+there; nothing here imports them.
 """
 
 from __future__ import annotations

@@ -114,7 +114,7 @@ pub(super) const SILVER_INDUSTRIAL_COMPLEXES_COLUMNS: &[LakehouseColumn] = &[
     // blank in all 1,442 rows — a provider that empties a whole column empties single cells too.
     // Requiring any of them would mean one blank cell rejects the entire snapshot.
     //
-    // `frst_regist_de` is deliberately absent. See root ADR-0044 and the header block in
+    // `frst_regist_de` is deliberately absent. See the header block in
     // `services/foundation-outbox-publisher/src/industrial_complex_bronze_raw_jsonl_export/\
     // profile_workbook_decoder.rs`.
     LakehouseColumn {

@@ -4,7 +4,7 @@
 What failing this prevents: on 2026-10-04 the same fact, "region code X became Y", was found in 13
 places. One stored crosswalk had two writers with different idempotency keys, two algorithms paired
 dongs, the change table and the parcel lineage read each other, and the directions disagreed.
-ADR-0145 kept one home for code pairs and one for parcel pairs and retired the rest. This check
+One home was kept for code pairs and one for parcel pairs, and the rest were retired. This check
 keeps them retired: the next copy would look entirely reasonable to whoever adds it.
 
 Everything it knows comes from the definition file
@@ -106,8 +106,7 @@ def main(argv: list[str]) -> int:
         for problem in problems:
             print(f"FAIL region-code-pairs-have-one-home: {problem}", file=sys.stderr)
         print(f"    Code pairs live in {definition['homes']['code_pairs']}, parcel pairs in "
-              f"{definition['homes']['parcel_pairs']}; read a view of them instead. Definition: {DEFINITION}. "
-              "root ADR-0145", file=sys.stderr)
+              f"{definition['homes']['parcel_pairs']}; read a view of them instead. Definition: {DEFINITION}.", file=sys.stderr)
         return 1
     print("OK region-code-pairs-have-one-home")
     return 0

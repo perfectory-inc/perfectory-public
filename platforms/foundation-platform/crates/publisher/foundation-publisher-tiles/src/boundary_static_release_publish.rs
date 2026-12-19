@@ -1,6 +1,6 @@
 //! Publishes the active boundary source of one publication unit as an immutable static release.
 //!
-//! ADR-0053 fixes the order: build from the active dynamic source, validate both archive formats,
+//! The order is fixed: build from the active dynamic source, validate both archive formats,
 //! create the derivative object once, rehash every stored byte, prove Martin can decode that exact
 //! release-addressed source, then and only then record and promote the build.
 //!

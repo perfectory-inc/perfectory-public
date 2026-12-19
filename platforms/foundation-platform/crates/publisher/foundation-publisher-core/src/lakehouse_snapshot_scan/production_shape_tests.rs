@@ -24,8 +24,7 @@ const LEDGER: &str = "../../../contracts/lakehouse/lakehouse-production-shape.js
 
 /// The 법정동 code table under its name on Basin, whose capture the ledger is: the root switch gave it
 /// its final name on the Lakekeeper catalog, and the frozen Basin copy still holds the
-/// files of its first shape, which T17's compare reads with the new contract. Removed when Basin goes
-/// (root ADR-0626 N-last).
+/// files of its first shape, which T17's compare reads with the new contract. Removed when Basin goes.
 /// names-are-declared-once: Basin's name of the frozen table the production shape ledger records.
 const LEGAL_DONG_ON_BASIN: (&str, &str) = (
     "silver.legal_dong_code",
@@ -35,7 +34,7 @@ const LEGAL_DONG_ON_BASIN: (&str, &str) = (
 /// The unit prices, whose versions shape took the entity's name on the Lakekeeper catalog: the ledger's
 /// record of that name is the frozen Basin table of composed batches, and no reader reads its files with
 /// this contract, since the new table is composed from the price table, not copied. Removed when Basin
-/// goes (root ADR-0626 N-last). names-are-declared-once: the Lakekeeper table whose name the ledger
+/// goes. names-are-declared-once: the Lakekeeper table whose name the ledger
 /// records for another shape.
 const RESHAPED_ON_LAKEKEEPER: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name;

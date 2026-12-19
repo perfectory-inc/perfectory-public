@@ -1,4 +1,4 @@
-//! Where the tile bake's two pinned tools run (W135, root ADR-0618 §4 and its 2026-12-09 addendum): the host's
+//! Where the tile bake's two pinned tools run: the host's
 //! `docker run` of the contract's images, or the AWS tiles task's installed GDAL and tippecanoe.
 
 use std::ffi::OsString;

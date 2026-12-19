@@ -14,7 +14,7 @@
   version, refuse it unless it carries every secret the version serving now has (its variables are
   the config's alone: keep_vars is refused, and a hand-set variable is dropped by name), move 100% to
   it, apply the config's routes, and hold it to the smoke (for a by-PNU Worker: capabilities, then
-  the edge probe's GET-twice reads of every lane it serves and its media, root ADR-0327, against
+  the edge probe's GET-twice reads of every lane it serves and its media, against
   each lane's newest gate sample); a smoke that fails moves 100% back to the version that served before.
   A listed Worker the account lacks is first created by `wrangler deploy` in its turn;
 - mints the secrets a Worker checks (config/aws-platform.contract.json collect.minted_source_secrets)

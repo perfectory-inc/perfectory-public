@@ -172,7 +172,7 @@ const VectorTileRuntimeManifestSchema = contract<Contract["VectorTileRuntimeMani
       schema_version: z.literal(2),
       current_version: uuidSchema,
       manifest_generation: safeGenerationSchema,
-      // OpenAPI can only say "integer >= 0"; GZ-ADR-0036 fixes the value at 4. The poller reads it
+      // OpenAPI can only say "integer >= 0"; the contract fixes the value at 4. The poller reads it
       // from here, so this is the one place the client states it.
       refresh_after_seconds: z.literal(4),
       published_at: z.string().datetime({ offset: true }),

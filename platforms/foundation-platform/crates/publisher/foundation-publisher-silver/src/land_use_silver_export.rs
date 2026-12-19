@@ -560,8 +560,7 @@ mod real_estate_broker_lanes;
 pub use real_estate_broker_lanes::{run_real_estate_broker_member, run_real_estate_broker_office};
 use real_estate_broker_lanes::{REAL_ESTATE_BROKER_MEMBER_LANE, REAL_ESTATE_BROKER_OFFICE_LANE};
 
-/// What a caller that starts one of these commands as a child needs from it (the Silver refresh,
-/// root ADR-0169 step 3): the environment prefix the command reads, the Silver table it writes,
+/// What a caller that starts one of these commands as a child needs from it (the Silver refresh): the environment prefix the command reads, the Silver table it writes,
 /// and whether a ZIP member is the one it converts. Read from the lanes above, so the caller keeps
 /// no second copy of them.
 #[derive(Clone, Copy)]

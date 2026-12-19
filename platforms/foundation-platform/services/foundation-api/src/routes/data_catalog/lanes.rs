@@ -1,4 +1,4 @@
-//! The AWS lanes and an operator's run-now of one (root ADR-0282 2026-12-11 addendum).
+//! The AWS lanes and an operator's run-now of one.
 //!
 //! A lane's runs and their state are Dagster's own screen; this lists only what the job list
 //! declares. A run-now is a row of the append-only ledger `catalog.operator_action`, under a staff

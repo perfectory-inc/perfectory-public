@@ -13,8 +13,8 @@ rules:
     languages: [rust]
     severity: ERROR
     message: >-
-      A collector waits only on the provider's answers (outbound_http_infrastructure::ProviderRate,
-      root ADR-0629); a fixed sleep or spacing made the 2026-12-01 Onbid run take 6,212 s.
+      A collector waits only on the provider's answers (outbound_http_infrastructure::ProviderRate);
+      a fixed sleep or spacing made the 2026-12-01 Onbid run take 6,212 s.
     paths:
       include:
         - "/platforms/foundation-platform/services/foundation-outbox-publisher/src/*collect*"

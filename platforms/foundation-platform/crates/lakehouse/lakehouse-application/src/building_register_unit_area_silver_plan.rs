@@ -4,7 +4,7 @@
 //! Area rows attach to 전유부 rows by the provider's shared `mgm_bldrgst_pk`,
 //! so this plan performs no
 //! entity matching of its own: it preserves raw provider fields, derives the
-//! shared `unit_designation`, converts parcel identity per ADR 0023, and types
+//! shared `unit_designation`, converts parcel identity, and types
 //! the 전유/공용 split plus the ㎡ area value.
 
 use crate::building_register_row_identity::{
@@ -605,7 +605,7 @@ pub fn building_register_unit_area_silver_row_to_jsonl(
 
 /// Serializes a Silver unit-area row of one handoff part, naming the part.
 ///
-/// The part (`source_part_id`) is the table's load identity since root ADR-0391's addendum. It is
+/// The part (`source_part_id`) is the table's load identity. It is
 /// where the row was loaded from, not what it says: the row checksum leaves it out, so a row moved
 /// to another part of an identical release is still the same row.
 ///

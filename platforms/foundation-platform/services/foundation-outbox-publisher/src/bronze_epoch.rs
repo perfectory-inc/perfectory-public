@@ -1,4 +1,4 @@
-//! `rekey-bronze-epoch`: the Bronze epoch of root ADR-0626 §8 N2, done once for the whole class.
+//! `rekey-bronze-epoch`: the Bronze epoch, done once for the whole class.
 //!
 //! What moves: every Bronze object whose leaf carries a run stamp (G5) and every object of a source
 //! the naming registry renamed (`naming.renames.sources`), each to the key today's writer builds
@@ -24,10 +24,10 @@
 //!
 //! Nothing is deleted: Bronze is never deleted (owner, 2026-12-19), so every old key stays beside its
 //! copy, and the objects of an id no registry holds and the ledger never recorded (debris,
-//! `rtmolitkr__*`: root ADR-0626 F1) stay where they are.
+//! `rtmolitkr__*`) stay where they are.
 //!
 //! Silver and Gold rows that hold the old keys as data are not rewritten: their component's
-//! Lakekeeper switch rebuilds them from Bronze (root ADR-0624 10-6); until then readers match the
+//! Lakekeeper switch rebuilds them from Bronze; until then readers match the
 //! old ids through the naming registry and the ledger's former keys.
 
 mod rekey;

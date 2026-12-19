@@ -4,7 +4,7 @@ use thiserror::Error;
 /// 색인 단위. 하나의 원천 문서를 순서대로 자른 조각이다.
 ///
 /// `content_checksum_sha256`은 색인 입력(제목 경로 + 본문)의 정규화 결과에 대한 해시이며
-/// 임베딩 입력이 아니다. Intelligence ADR-0002가 요구하는 네 식별자 중
+/// 임베딩 입력이 아니다. 색인이 요구하는 네 식별자 중
 /// `content_checksum`에 해당한다.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KnowledgeChunk {

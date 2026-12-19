@@ -10,7 +10,7 @@
 //!
 //! Two lanes run it, each its steps (`STEPS` in the lane's contract environment): `pairing` (the
 //! pairing, the crosswalk and the pairing's steward lists) and `lineage` (the relation lines of the
-//! land transfer history, root ADR-0645 §2, then the derive, the steward fold and the review queue,
+//! land transfer history, then the derive, the steward fold and the review queue,
 //! which read tables of later switches: the real transactions and the land transfer history). Each
 //! table has one writer lane (a lane's tables are its assets).
 //!
@@ -26,7 +26,7 @@
 //!   database's decisions are read as on the host;
 //! - the daily summary is the outcome's; a steward pair the official record contradicts warns the
 //!   run; so do the lots of a 동 code no official pair carries, which the derive leaves unlinked and
-//!   names instead of refusing their group (root ADR-0645 §4(e); the host failed the run).
+//!   names instead of refusing their group (the host failed the run).
 
 use std::{
     ffi::OsString,
@@ -385,8 +385,8 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
     if unpaired == 0 {
         pipes::outcome(word, Some(&summary));
     } else {
-        // Which lots, of which 동 codes, are in the derive's `parcel-lineage-unpaired` lines above
-        // (root ADR-0645 §4(e)): no one decides them, the code table or 30527 will.
+        // Which lots, of which 동 codes, are in the derive's `parcel-lineage-unpaired` lines above:
+        // no one decides them, the code table or 30527 will.
         pipes::outcome_warned(
             word,
             Some(&summary),

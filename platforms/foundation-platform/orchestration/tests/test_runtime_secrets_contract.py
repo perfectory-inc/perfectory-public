@@ -26,7 +26,7 @@ READER_UNIT = "foundation-planted-reader.service"
 READER = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID"
 READER_SECRET = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY"
 CATALOG_WRITER = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN"
-# Names these credentials went by before root ADR-0247. Spelled in pieces: the credential-names guard
+# Names these credentials went by before the naming contract. Spelled in pieces: the credential-names guard
 # refuses a retired name written whole anywhere in the tree.
 OLD = {
     READER: "FOUNDATION_PLATFORM_" + "R2_LAKEHOUSE_READER_ACCESS_KEY_ID",
@@ -361,7 +361,7 @@ class TheHost(unittest.TestCase):
         self.assertTrue(runtime_secrets.not_a_setting("FOUNDATION_PLATFORM_SOME_DATABASE_URL", {}))
 
     def test_an_old_line_goes_when_its_value_is_under_another_held_name(self):
-        """A file held a token under another token's old name (root ADR-0247 phase three: the operations map's file
+        """A file held a token under another token's old name (the operations map's file
         held the catalog reader token under the writer's old name)."""
         old_catalog = OLD[CATALOG_WRITER]
         held = "".join(f"{name}=planted-{name}\n" for name in sorted(self.contract.groups["lakehouse-reader"].holds))

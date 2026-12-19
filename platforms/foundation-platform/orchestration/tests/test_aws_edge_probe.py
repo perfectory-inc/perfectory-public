@@ -1,4 +1,4 @@
-"""The edge probe on AWS (infra/aws/edge-probe.tf, edge-probe/handler.py; root ADR-0327, coordinator 2026-12-18 and
+"""The edge probe on AWS (infra/aws/edge-probe.tf, edge-probe/handler.py, coordinator 2026-12-18 and
 2026-12-19): what it watches is the generated public services list, and each service fails on its health or its SLO."""
 
 from __future__ import annotations

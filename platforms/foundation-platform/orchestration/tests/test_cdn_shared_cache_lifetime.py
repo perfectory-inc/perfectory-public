@@ -1,8 +1,8 @@
 """A shared cache keeps a mutable answer no longer than its Worker does.
 
 The Seoul front door stores what the Workers answer for as long as their Cache-Control
-lets a shared cache. A URL whose answer changes in place (a by-PNU document; a patched tile until root
-ADR-0650 put its patch generation in the URL and made it immutable) said
+lets a shared cache. A URL whose answer changes in place (a by-PNU document; a patched tile until its patch generation
+was put in the URL and made it immutable) said
 `public, max-age=3600`, which Cloudflare's own edge never stored, so the hour was the browser's
 alone; behind CloudFront it became the edge's too: the catalog door was held on 2026-11-09 because
 an hour-old document there outlives a publish the hourly monitor and every visitor would miss. Every

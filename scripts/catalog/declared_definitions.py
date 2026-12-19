@@ -73,7 +73,7 @@ PLATFORM_HOSTS = "products/gongzzang/apps/web/lib/platform-hosts.json"
 # one with no health declaration fails generating.
 PUBLIC_SERVICES = "platforms/foundation-platform/config/public-services.v1.json"
 DEPLOYS = "platforms/foundation-platform/config/worker-deploys.contract.json"
-# The listing filters Gongzzang's web draws (SSOT item 4, root ADR-0658 slice 5): the listing contract's properties
+# The listing filters Gongzzang's web draws (SSOT item 4): the listing contract's properties
 # that carry x-listing.filter, then the filter catalog's place attributes, the same ones the
 # platform's list takes in a CQL2 filter (/v1/listings/queryables).
 LISTING = "platforms/foundation-platform/config/listing.contract.json"
@@ -361,7 +361,7 @@ def naming_registry(naming):
     """G1: the naming registry holds one key per provider and one provider per domain.
 
     A provider id is a fixed key in the identifier grammar, at most `provider_id_max_length` characters
-    and without `__` (it is the left half of a source id). Prevents what root ADR-0032 recorded:
+    and without `__` (it is the left half of a source id). Prevents what was once recorded:
     `rtmolitkr` was written in code alone, without a decision, and left 98 orphan objects (W106)."""
     grammar = re.compile(naming["identifier"]["pattern"])
     longest = naming["identifier"]["provider_id_max_length"]
@@ -690,7 +690,7 @@ def lakekeeper_declaration(documents, aws):
       (`service_grants`);
     - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
       prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
-      their ledger rows, ADR-0626 §4, whether or not their collector holds a grant), whose host ledger rows move
+      their ledger rows, whether or not their collector holds a grant), whose host ledger rows move
       to the AWS ledger with it; and per lane that states `state: ledger` (what it has
       done is the Bronze ledger) and runs (not paused), its
       write and read prefixes' sources, with or without a grant: it decides what Bronze holds from those rows, so
@@ -755,8 +755,8 @@ def lakekeeper_declaration(documents, aws):
 
 def service_grants(aws, held, current_of, platform_root=None):
     """{principal: {"select": [table]}} of the platform's always-on services that read the catalog: every block of
-    config/aws-platform.contract.json with a `catalog_principal` and `reads` (the domain-1 data API data_api, root
-    ADR-0655 decision 3, ADR-0657 §3; the domain-2 listing API listing_api). A service's tables are
+    config/aws-platform.contract.json with a `catalog_principal` and `reads` (the domain-1 data API data_api;
+    the domain-2 listing API listing_api). A service's tables are
     the values its contracts name (`reads`: {contract file: [dotted field path]}), so the grant follows the code's own
     declaration and is never a hand list; a versioned table's current table comes with it. Select only:
     no service writes a table. Refuses a table the catalog does not hold (the service could not read it) and a field
@@ -823,7 +823,7 @@ def load_module(name, path, search):
 
 
 def derived(root, documents, renderers_root=None):
-    """The artifacts generated before root ADR-0415, from the generated sources, by their own renderers
+    """The artifacts generated from the generated sources, by their own renderers
     (those under `renderers_root`; the tree's own when None)."""
     renderers_root = renderers_root or root
     catalog = renderers_root / "scripts/catalog"
@@ -1061,7 +1061,7 @@ def family_definitions(contracts):
                     "source_slugs": [f"hubgokr__{snake}"],
                     "description": (f"{entry['title']}({entry['inner_file'].removesuffix('.txt')}) "
                                     f"{entry['column_count']}칸을 바뀐 행만 append-only Silver 로 쌓는다"
-                                    f"(루트 ADR-0551 계열 레인, {path.name})."),
+                                    f"(HUB 가족 레인, {path.name})."),
                     "pnu_resolution": shared["pnu_resolution"],
                 }, {
                     # A read only its code named until W109f: the export composes each PNU through
@@ -1089,13 +1089,13 @@ def family_definitions(contracts):
             # Each lane's release is its own commit and the next run resumes at the lane it did not finish.
             "commits": "as_it_goes",
             "description": (
-                f"Silver refresh of the {len(estimates)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
+                f"Silver refresh of the {len(estimates)} HUB family lanes ("
                 f"{', '.join(files)}), one run for all, as the AWS lane of the same id (config/aws-platform.contract.json "
                 "collect.lanes, handover none): for each lane in name order pick the newest "
                 "complete hub.go.kr release in the Bronze ledger and, unless its table already records it or a newer one "
                 "(seconds, nothing written), export it, compare it, in the publisher's DuckDB, with the table's current "
-                "rows and append to main only the changed rows and a removal marker per row it no longer holds (root "
-                "ADR-0318). The first lane that runs out of the run's time ends the run and the next run resumes it. "
+                "rows and append to main only the changed rows and a removal marker per row it no longer holds. "
+                "The first lane that runs out of the run's time ends the run and the next run resumes it. "
                 "`changed` when any lane changed."),
             "pipeline_graph_edges": edges,
             "expected_outcome": dict(shared["expected_outcome"]),

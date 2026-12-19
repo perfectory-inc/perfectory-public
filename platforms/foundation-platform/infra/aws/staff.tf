@@ -235,7 +235,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "DAWNEER_PUBLIC_BASE_URL", value = local.staff.public_base_url },
         { name = "DAWNEER_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" },
-        # Listing review goes to the listing API through the API edge, which passes the staff token on (root ADR-0658).
+        # Listing review goes to the listing API through the API edge, which passes the staff token on.
         { name = "DAWNEER_LISTING_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
         { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=require&application_name=dawneer" },
         { name = "RUST_LOG", value = "info" },

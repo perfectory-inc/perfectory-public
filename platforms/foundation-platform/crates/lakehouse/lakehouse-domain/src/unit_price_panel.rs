@@ -22,7 +22,7 @@ const COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
     // The building's parcel's place, decided once at the build by the one resolver
-    // (`place_id_join`, root ADR-0646 step 2): the by-PNU bake keys its packs by it.
+    // (`place_id_join`): the by-PNU bake keys its packs by it.
     // Null for a PNU the bridge does not place.
     LakehouseColumn {
         name: "place_id",
@@ -66,7 +66,7 @@ pub const GOLD_UNIT_PRICE_PANEL: LakehouseTableContract = LakehouseTableContract
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu", "building_id"]),
-        // Root ADR-0626 rule 7 and its renames: its versions table since its build moved to AWS
+        // Naming rule 7 and its renames: its versions table since its build moved to AWS
         // (B5 W136), the unit official price.
         twin: Some("gold.unit_official_price"),
     },

@@ -1,4 +1,4 @@
-"""Fault injection for ADR-0086: omissions, duplicates, owner growth and dangling edges."""
+"""Fault injection for the pipeline graph: omissions, duplicates, owner growth and dangling edges."""
 
 from copy import deepcopy
 import json
@@ -16,7 +16,7 @@ def write_json(path: Path, value: dict) -> None:
 
 
 # A parcel-source edge resolved by its own step, not placed by the place-link engine: the 공매 edge was
-# this sample until ADR 0646 PR 4b gave it to the engine, where an exemption is refused outright.
+# this sample until the engine took it over, where an exemption is refused outright.
 RESOLVED_ELSEWHERE = "source-courtauction-go-kr-to-silver-court-auction-sale-result"
 
 
@@ -138,7 +138,7 @@ def main() -> None:
         check("(a) new endpoint owner group", "source groups")
         shutil.copyfile(ROOT / ENDPOINTS, root / ENDPOINTS)
 
-        # A not-collected endpoint names a true reason (the ADR-0355 §6 false signal).
+        # A not-collected endpoint names a true reason (not a false signal).
         def decision_case(label: str, diagnostic: str, mutate) -> None:
             doc = load_json(ROOT / ENDPOINTS)
             mutate(doc["endpoints"])

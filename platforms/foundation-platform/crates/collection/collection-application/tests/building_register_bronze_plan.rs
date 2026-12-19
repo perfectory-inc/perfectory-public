@@ -59,7 +59,7 @@ fn building_register_bronze_plan_builds_canonical_object_metadata() -> TestResul
         payload,
     })?;
 
-    // ADR 0016 T1.2 / D-D: the object key drops the redundant `operation=getBrTitleInfo` segment
+    // The object key drops the redundant `operation=getBrTitleInfo` segment
     // (1:1 with the slug's `building_register_main` dataset), but lineage keeps the operation.
     assert_eq!(
         plan.object_key.as_str(),
@@ -138,7 +138,7 @@ fn building_register_bronze_plan_uses_page_number_as_part_sequence() -> TestResu
     })?;
 
     // Object key drops the redundant `operation=` segment (page number remains the leaf); lineage
-    // keeps the operation (ADR 0016 T1.2 / D-D).
+    // keeps the operation.
     assert_eq!(
         plan.object_key.as_str(),
         "bronze/source=datagokr__building_register_main/sigungu=11680/bjdong=10300/page-000002.json"

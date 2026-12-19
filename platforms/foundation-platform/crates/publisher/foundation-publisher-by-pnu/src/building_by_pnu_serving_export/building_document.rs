@@ -67,7 +67,7 @@ impl BuildingByPnuDocument {
     }
 }
 
-/// Where one page sits among its document's pages (root ADR-0325); page 1 answers the PNU's own
+/// Where one page sits among its document's pages; page 1 answers the PNU's own
 /// path, page `n` the path `<pnu>/<n>`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -77,7 +77,7 @@ pub struct PageOf {
     pub count: u32,
 }
 
-/// One page of a building document too large for one request (root ADR-0325). The pages, in
+/// One page of a building document too large for one request. The pages, in
 /// order, hold the document's buildings and unlinked units; a building cut across pages appears on
 /// each with its fields, its floors on its first page only, and the next page's units continue
 /// its own. A reader joins consecutive buildings of the same id ([`join_pages`]).
@@ -91,7 +91,7 @@ pub struct BuildingByPnuPage {
     pub page: PageOf,
     pub buildings: Vec<BuildingPanelBuilding>,
     pub unlinked_units: Vec<UnitResponse>,
-    /// Why the document is not served (root ADR-0325 §4): it cannot be cut into pages within the
+    /// Why the document is not served: it cannot be cut into pages within the
     /// contract. The page then holds nothing else and is the only one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withheld: Option<String>,
@@ -107,7 +107,7 @@ impl BuildingByPnuPage {
     }
 }
 
-/// What one PNU's building document is served as (root ADR-0325).
+/// What one PNU's building document is served as.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Served {
     /// The document whole: its member fits what one request may copy.
@@ -302,7 +302,7 @@ fn cut(
         .collect()
 }
 
-/// The document a set of pages holds, as every reader joins them (root ADR-0325): pages 1 to
+/// The document a set of pages holds, as every reader joins them: pages 1 to
 /// `count` of one PNU and one Gold snapshot, in order; consecutive buildings of one id are one
 /// building, its floors and units continued.
 ///

@@ -153,7 +153,7 @@ export function DevX9TestClient() {
   return (
     <div className="flex h-screen w-screen flex-col">
       <header className="flex items-center justify-between bg-emerald-600 px-4 py-2 text-white">
-        <div className="font-mono text-sm">SP9 ADR 0036 vector tile manifest check</div>
+        <div className="font-mono text-sm">Vector tile manifest check</div>
         <div className="font-mono text-xs">{status}</div>
       </header>
       <div ref={containerRef} className="flex-1" />

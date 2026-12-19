@@ -113,8 +113,7 @@ pub(super) const SILVER_BUILDING_REGISTER_FLOORS_COLUMNS: &[LakehouseColumn] = &
 ];
 
 /// Columns of the 표제부 Silver table, measured off the July 2026 national snapshot
-/// (77 pipe-delimited fields; the mapping and the area-column disambiguation are in root
-/// ADR-0073).
+/// (77 pipe-delimited fields).
 pub(super) const SILVER_BUILDING_REGISTER_TITLES_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "title_row_id",
@@ -625,7 +624,7 @@ pub(super) const SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS: &[LakehouseColumn]
         logical_type: "string",
         required: false,
     },
-    // The handoff part the row was loaded from: the table's load identity (as ADR-0357's part
+    // The handoff part the row was loaded from: the table's load identity (as in the part
     // lanes; required like every load column). A release loaded whole is one part named by
     // its run, which the migration backfills on older rows.
     LakehouseColumn {
@@ -794,7 +793,7 @@ pub(super) const GOLD_COMPLEX_CATALOG_COLUMNS: &[LakehouseColumn] = &[
     //
     // `primary_bjdong_code` is deliberately not among them. Silver declares the column, but zero of
     // its 1,442 rows carry a value — the address resolution reaches sigungu granularity at best.
-    // Projecting it would add a column no producer fills, which is the shape root ADR-0040 exists
+    // Projecting it would add a column no producer fills, which is a shape
     // to refuse. It reaches Gold when something fills it in Silver, not before.
     LakehouseColumn {
         name: "address_text",

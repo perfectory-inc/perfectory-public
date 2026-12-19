@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import { rateLimitBinding } from "../../edge-visitor/limits.mjs";
 
 /// One source, one Wrangler config per by-PNU lane: `wrangler.building.jsonc`,
-/// `wrangler.parcel.jsonc` and one per pack-only lane of the contract's `by_pnu_lanes` (root
-/// ADR-0190), each the lane's gateway block and a `define` that fixes the lane the bundle serves
+/// `wrangler.parcel.jsonc` and one per pack-only lane of the contract's `by_pnu_lanes`,
+/// each the lane's gateway block and a `define` that fixes the lane the bundle serves
 /// (`src/lane.ts`). Deploy one with `wrangler deploy -c <file>`. A lane written as a host and a kind
 /// has no Worker of its own: its host's Worker serves it by path.
 const contractUrl = new URL("../../../config/r2-connections.contract.json", import.meta.url);
@@ -54,7 +54,7 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
   if (hostnames.some((hostname) => typeof hostname !== "string" || hostname === "")) {
     throw new Error(`${block}.public_hostname(_aliases) must be non-empty strings`);
   }
-  // An explicit CPU limit (Workers Paid, root ADR-0151 Revision): the contract's value, never the
+  // An explicit CPU limit (Workers Paid): the contract's value, never the
   // plan's 30 s default, and inherited by the preview so the gate measures what the live Worker runs.
   const cpuMs = gateway.cpu_limit_ms;
   if (!Number.isSafeInteger(cpuMs) || cpuMs < 1 || typeof gateway.cpu_limit_reason !== "string") {

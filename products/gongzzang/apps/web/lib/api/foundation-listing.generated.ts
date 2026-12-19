@@ -183,9 +183,9 @@ export interface components {
             land_options?: components["schemas"]["LandOptions"];
             /** @description 보이는 순서. */
             order_number: number;
-            /** @description 자산이 놓인 장소의 id (root ADR-0646): 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 해석되기 전에는 null. */
+            /** @description 자산이 놓인 장소의 id: 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 해석되기 전에는 null. */
             place_id?: string | null;
-            /** @description 자산이 놓인 필지의 PNU, 입력된 그대로. 장소 해석기(root ADR-0646)의 입력일 뿐 조인에는 쓰지 않는다. */
+            /** @description 자산이 놓인 필지의 PNU, 입력된 그대로. 장소 해석기의 입력일 뿐 조인에는 쓰지 않는다. */
             pnu?: string | null;
             unit_options?: components["schemas"]["UnitOptions"];
         };
@@ -340,7 +340,7 @@ export interface components {
             occupancy_status?: "owner_occupied" | "tenant_occupied" | "vacant" | null;
             /** @description 사진 객체 키, 보이는 순서대로. */
             photos?: string[];
-            /** @description 대표 자산의 장소 id (root ADR-0646). 해석되기 전에는 null. */
+            /** @description 대표 자산의 장소 id. 해석되기 전에는 null. */
             place_id?: string | null;
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
@@ -356,7 +356,7 @@ export interface components {
             /** @description 매매가 (원). */
             sale_price_krw?: number;
             /**
-             * @description 이 판의 생애 단계 (root ADR-0658 §5). 공개 읽기는 published 나 closed 인 가장 새 판이 published 일 때 그 판을 낸다.
+             * @description 이 판의 생애 단계. 공개 읽기는 published 나 closed 인 가장 새 판이 published 일 때 그 판을 낸다.
              * @enum {unknown}
              */
             status: "draft" | "in_review" | "rejected" | "published" | "closed";

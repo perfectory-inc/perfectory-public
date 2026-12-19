@@ -1,4 +1,4 @@
-# CI's compiler cache (root ADR-0294 path B, W126e): the one sccache store every CI Rust build reads, the release
+# CI's compiler cache (W126e): the one sccache store every CI Rust build reads, the release
 # builds inside BuildKit and the pull request and merge queue jobs alike. Only main writes it: the write token's
 # S3 key pair is a secret of the GitHub environment ci-cache-write, which only main may enter; every other run
 # gets the read-only token's pair, the repository secrets of the same names (CI_SCCACHE_ACCESS_KEY_ID,
@@ -7,9 +7,9 @@
 # every same-repository pull request held, not the bucket. Path B's objects live under their own prefix
 # (tools/sccache.env SCCACHE_KEY_PREFIX), and the rule below deletes what that key wrote within 30 days. The prefix
 # holds only once that key is gone: it can write under any prefix, so it is revoked before the new pairs are set, and
-# the prefix is checked empty in between (root ADR-0294 path B).
+# the prefix is checked empty in between.
 #
-# A tooling bucket, outside root ADR-0626 rule 9's data names (jobs/platform.definition.json
+# A tooling bucket, outside the data names (jobs/platform.definition.json
 # buckets_reason). It sits in this stack because this is the stack cloudflare-apply.yml applies to make R2
 # buckets; the lakehouse bucket's resources do not read anything here, nor this anything of theirs.
 

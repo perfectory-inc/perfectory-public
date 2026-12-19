@@ -33,7 +33,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # sccache's shared Rust compiler cache on R2 (root ADR-0294 path B). This repository's key pair reads the store and
+  # sccache's shared Rust compiler cache on R2. This repository's key pair reads the store and
   # never writes it; the pair that writes is the main-only environment ci-cache-write's, which only
   # ci-compiler-cache-fill.yml and the release build enter. A fork pull request gets no pair and builds without the
   # cache. The endpoint is a secret too — not because it is a key (it names the bucket's account), but because
@@ -147,7 +147,7 @@ jobs:
           workspaces: |
             platforms/foundation-platform
             tools/xtask
-          # The entries saved before ADR-0210 hold no dependency builds (the stash took
+          # The entries saved earlier hold no dependency builds (the stash took
           # them) and a key is never overwritten, so this cache starts under a new name.
           shared-key: rust-quality-dependencies
           save: main

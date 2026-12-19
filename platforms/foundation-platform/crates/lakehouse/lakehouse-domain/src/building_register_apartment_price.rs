@@ -96,7 +96,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// The apartment-price vintages stored as versions under the entity's name.
 ///
-/// Root ADR-0317 §5.3; ADR-0626 rule 7: no table name says `versions`. The Silver refresh lane
+/// No table name says `versions`. The Silver refresh lane
 /// compares into it.
 ///
 /// The first vintage is stored whole, then per vintage only the rows of the

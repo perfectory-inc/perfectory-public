@@ -12,8 +12,7 @@
 //! the shadow commit and refuses unless the packs reflect the replaced table's build
 //! (`show-gold-takeover-switch`). Then every document must say what the served one says: its
 //! content (the version stamp and the source set aside, a null read as absent, numbers and instants
-//! compared as values, not as either engine writes them, as the expansion probe reads it, root
-//! ADR-0320; rules.txt "no Spark byte emulation") equal, and no served PNU left without a document.
+//! compared as values, not as either engine writes them, as the expansion probe reads it; rules.txt "no Spark byte emulation") equal, and no served PNU left without a document.
 //! The served format changes once, at this bake; what it says does not. One difference
 //! is the switch changing documents no Gold change explains (a renderer or a current-row rule that
 //! reads the new table otherwise than the old) and refuses its dong before anything of it is
@@ -259,7 +258,7 @@ impl BasinServed {
 /// The contract the served Basin table `served` is read with, for the switch to the lane's
 /// `table`.
 ///
-/// - Its replaced shape: a versions table that took the served table's name (root ADR-0626 rule
+/// - Its replaced shape: a versions table that took the served table's name (naming rule
 ///   7) is listed beside it under that name. An industrial complex table is stated by its own.
 /// - The lane's table under its pre-switch name, `<replaced>_versions`: its
 ///   lane was taken over on Basin, and its table moved to Lakekeeper under the name the registry

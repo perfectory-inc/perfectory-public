@@ -124,7 +124,7 @@ fn public_data_bronze_plan_builds_provider_neutral_metadata_for_any_json_api() -
 
 /// Plans a minimal but valid `getBr*` building-register page at the given `num_of_rows`.
 ///
-/// `getBrTitleInfo` pins to canonical page size 100 (ADR 0016 D-A), so this helper drives the
+/// `getBrTitleInfo` pins to canonical page size 100, so this helper drives the
 /// canonical-page-size guard in [`plan_public_data_bronze_page`]. The inner result is returned so a
 /// caller can assert either success or the guard error.
 fn plan_building_register_page(
@@ -166,7 +166,7 @@ fn plan_building_register_page(
 }
 
 /// A pinned operation whose request page size differs from its canonical SSOT must FAIL at plan
-/// compile (never silently write a colliding `page-NNNNNN` object) — ADR 0016 acceptance #7 / D-A.
+/// compile (never silently write a colliding `page-NNNNNN` object).
 #[test]
 fn canonical_page_size_violation_fails_at_plan_time() -> TestResult {
     let error = plan_building_register_page("getBrTitleInfo", 999)?

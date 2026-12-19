@@ -157,7 +157,7 @@ impl ListingCopy {
     ) -> anyhow::Result<Page> {
         let listings = self.fresh().await?;
         // shortcut: the filter judges every public listing in memory, until there are too many for
-        // that (then the same filter is served as SQL and tiles; root ADR-0658 slice 5).
+        // that (then the same filter is served as SQL and tiles).
         let kept: Vec<&Arc<Listed>> = listings
             .iter()
             .filter(|listed| {

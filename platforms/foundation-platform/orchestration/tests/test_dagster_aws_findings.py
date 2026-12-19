@@ -8,8 +8,7 @@ run, the `findings` its command would put in its outcome's summary; what the che
   read, none included (a lane not cut over);
 - heads_warm warns when a bake that published packs left some of their heads unread by the live hostname, and judges
   nothing of a run that published none;
-- base_pins_held warns when a versions build's inputs no longer held a pin its base recorded (root ADR-0624 addendum
-  2026-12-10), and passes when it lost none.
+- base_pins_held warns when a versions build's inputs no longer held a pin its base recorded, and passes when it lost none.
 Snapshots here are made up.
 """
 

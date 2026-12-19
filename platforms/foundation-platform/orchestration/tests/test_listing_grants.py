@@ -1,7 +1,7 @@
-"""The listing service's role appends to the listing store and never rewrites it (root ADR-0658 §4, §7); only the
+"""The listing service's role appends to the listing store and never rewrites it; only the
 erasure role deletes, and only what erasure needs (config/privacy-retention.contract.json).
 
-What failing this prevents (root ADR-0001): a grant file or a migration giving the listing role UPDATE or DELETE on a
+What failing this prevents: a grant file or a migration giving the listing role UPDATE or DELETE on a
 version, an outbox event or the audit chain, so a listing's history could be rewritten without a version or an audit
 event saying so.
 """

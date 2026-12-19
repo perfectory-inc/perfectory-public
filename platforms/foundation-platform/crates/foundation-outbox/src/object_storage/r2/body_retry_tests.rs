@@ -45,7 +45,7 @@ pub(super) async fn serve(broken: usize) -> TestResult<(String, Arc<AtomicUsize>
     Ok((endpoint, requests))
 }
 
-/// The ADR-0102 policy with millisecond waits, so a test of the bounded attempts takes no time.
+/// The read-retry policy with millisecond waits, so a test of the bounded attempts takes no time.
 pub(super) fn fast_policy() -> read_retry::R2ReadPolicy {
     read_retry::R2ReadPolicy {
         max_attempts: 5,

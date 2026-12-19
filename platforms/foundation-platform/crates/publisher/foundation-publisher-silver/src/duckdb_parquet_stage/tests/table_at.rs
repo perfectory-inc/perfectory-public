@@ -54,7 +54,7 @@ fn a_table_read_at_a_snapshot_takes_an_alias_a_join_and_a_filter() -> anyhow::Re
     Ok(())
 }
 
-// Root ADR-0624 A1 (W109f): `DuckDB` reads the attached catalog without the publisher's table load,
+// `DuckDB` reads the attached catalog without the publisher's table load,
 // so the relation helpers refuse a table outside the run's list as the table load does.
 #[test]
 fn a_table_outside_the_run_s_list_is_refused_by_name() {

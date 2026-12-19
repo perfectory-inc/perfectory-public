@@ -1,4 +1,4 @@
-"""The ceiling's decisions, request by request (infra/aws-ci-root boundaries.tf, root ADR-0640; W130c).
+"""The ceiling's decisions, request by request (infra/aws-ci-root boundaries.tf; W130c).
 
 The ceiling is one managed policy of at most 6,144 characters, so it says each refusal once: a resource that another
 statement already holds (an IAM write outside the managed names, an alias through its key) is not named twice. These

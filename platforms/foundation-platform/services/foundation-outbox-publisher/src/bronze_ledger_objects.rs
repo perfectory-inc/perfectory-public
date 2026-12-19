@@ -1,5 +1,5 @@
 //! The Bronze objects of a source as the ledger records them, the one place a Silver plan learns what
-//! there is to load (amended 2026-11-28 by root ADR-0626 §4).
+//! there is to load.
 //!
 //! A Bronze write commits its ledger row (`catalog.bronze_object`), so the ledger
 //! holds every object, when its collector's run collected it (`collected_at`) and when it landed

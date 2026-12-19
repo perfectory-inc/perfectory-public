@@ -3,8 +3,8 @@
 
 Prevents: an Onbid field we already receive silently stopping short of the screen. On 2026-10-25 the
 bid results (낙찰가·입찰자 수) had been collected and loaded into Silver for six days and were served
-nowhere, the item detail's appraisal, tenancy and notice fields reached no table, and ADR-0296 §4
-planned a separate usage-code collection for names every response already carried inline; nobody
+nowhere, the item detail's appraisal, tenancy and notice fields reached no table, and a plan
+called for a separate usage-code collection for names every response already carried inline; nobody
 could tell, because no file said which provider field went where.
 
 `data-go-kr-onbid.fields.json` is that file. This guard holds its claims to the contracts:

@@ -124,13 +124,13 @@ fn pack_shape(
         ("source".to_owned(), true),
     ]);
     if lane.document_schema_revision.is_some() {
-        // Optional: the subject's earlier documents carry none (root ADR-0336).
+        // Optional: the subject's earlier documents carry none.
         shape.insert("schema_revision".to_owned(), false);
     }
     for (path, required) in shape_of::<Source<'static>>()? {
         shape.insert(format!("source.{path}"), required);
     }
-    // A kind line's latency baseline is its host (root ADR-0193 §4).
+    // A kind line's latency baseline is its host.
     let host = hosts
         .get(lane.latency_baseline_lane.as_str())
         .with_context(|| format!("{name}: no host document {}", lane.latency_baseline_lane))?;
@@ -146,7 +146,7 @@ fn pack_shape(
             continue;
         }
         // A Spark job writes this lane's content; its own test holds it to the record (the lane
-        // line's `spark_held_test`, root ADR-0418 §8c).
+        // line's `spark_held_test`).
         if lane.spark_held_test.is_some() {
             held.push(field.to_owned());
             continue;
@@ -212,7 +212,7 @@ fn check(version: &str, shape: &Shape, held: &[String]) -> anyhow::Result<()> {
     newest(version)
 }
 
-/// A registered subject's current revision as fields (root ADR-0336): the registry's schema file,
+/// A registered subject's current revision as fields: the registry's schema file,
 /// walked as a type's schema is. `None` for a lane whose subject the registry does not list.
 fn registered(lane: &str) -> anyhow::Result<Option<(String, Shape)>> {
     let Some(subject) = schema_registry::subject_of_lane(lane)? else {
@@ -291,7 +291,7 @@ fn newest(version: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Why a reader of `new` cannot read every `old` document as one of its own (root ADR-0320); empty
+/// Why a reader of `new` cannot read every `old` document as one of its own; empty
 /// when `new` expands `old`. An `old` document has no field `new` added, so an added field must be
 /// optional, or lie under an added optional field (a new optional object may require its parts);
 /// every `old` field stays, and none becomes required. The records hold paths and requiredness
@@ -322,14 +322,14 @@ fn expansion_violations(old: &Shape, new: &Shape) -> Vec<String> {
 }
 
 /// Every version a lane declares its current one expands has a record, and the current record
-/// only adds optional fields to it (root ADR-0320): the bake then patches a served base of that
+/// only adds optional fields to it: the bake then patches a served base of that
 /// version instead of rebaking every document, and the documents of it stay served beside the new.
 #[test]
 fn every_declared_expansion_only_adds_optional_fields() -> anyhow::Result<()> {
     let mut failures = Vec::new();
     for lane in ByPnuLane::all()? {
         // A registered subject's revisions are held to FULL compatibility by the registry's own
-        // check (scripts/schema_registry.py, root ADR-0336), its records frozen at revision 2.
+        // check (scripts/schema_registry.py), its records frozen at revision 2.
         if schema_registry::subject_of_lane(lane.name())?.is_some() {
             continue;
         }
@@ -420,7 +420,7 @@ fn every_by_pnu_document_has_the_fields_its_schema_version_recorded() -> anyhow:
             ByPnuLane::Building => (building.clone(), Vec::new()),
             ByPnuLane::Pack(pack) => pack_shape(lane.name(), pack, &hosts)?,
         };
-        // A registered subject is held to its current revision in the registry (root ADR-0336),
+        // A registered subject is held to its current revision in the registry,
         // so a new revision there is the whole change; every other lane to its record.
         let held_to = match registered(lane.name())? {
             Some((source, revision)) => compare(&revision, &shape, &held, &source),
@@ -430,8 +430,8 @@ fn every_by_pnu_document_has_the_fields_its_schema_version_recorded() -> anyhow:
             failures.push(format!("{} lane: {error:#}", lane.name()));
         }
     }
-    // A building document past one request is served as pages of their own schema (root
-    // ADR-0325), beside the lane's whole documents.
+    // A building document past one request is served as pages of their own schema,
+    // beside the lane's whole documents.
     if let Err(error) = check(
         BUILDING_PAGE_SCHEMA_VERSION,
         &shape_of::<BuildingByPnuPage>()?,

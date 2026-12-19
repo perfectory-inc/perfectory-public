@@ -25,7 +25,7 @@ rules:
           - pattern: $STORAGE.put_object(...)
           - pattern: $STORAGE.put_streaming_object(...)
 
-  # Root ADR-0626 §7 G7, widened by the Bronze epoch (§8 N2) to the lanes it fixed: the court, onbid
+  # Widened by the Bronze epoch to the lanes it fixed: the court, onbid
   # and notice collectors put a run stamp in each leaf and their Silver stages parsed it back as the
   # object's snapshot (3,969 rows in 24 sources, F12); the snapshot is the ledger's collected_at, which
   # the plan carries (foundation-publisher-silver silver_load_plan).

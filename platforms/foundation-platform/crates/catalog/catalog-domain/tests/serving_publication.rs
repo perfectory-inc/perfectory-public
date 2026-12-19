@@ -151,7 +151,7 @@ fn v2_manifest_rejects_static_source_identity_that_does_not_match_release_filena
         serde_json::json!("gold/vector-tiles/releases/parcels.pmtiles");
     assert!(serde_json::from_value::<VectorTileRuntimeManifest>(value).is_err());
 
-    // The nested `releases/{release_id}/…` form ADR-0004 documented. The validator used to compare
+    // The nested `releases/{release_id}/…` form a design document described. The validator used to compare
     // only the filename, so this passed while the publisher wrote the flat form — a consumer
     // building a URL from the documented layout would have received a 404.
     let mut value = valid_manifest();

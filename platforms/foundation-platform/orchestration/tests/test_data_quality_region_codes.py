@@ -136,7 +136,7 @@ class RegionCodesArePaired(unittest.TestCase):
         self.assertTrue(Run(self.job, under={OLD: 11}, last=recorded, paired=(RENUMBERED, OLDER)).counted())
 
     def test_the_rule_only_reports_at_any_age(self):
-        # Root ADR-0609 2026-12-10 addendum (superseded by 0646 §1-6): Silver keeps the source's PNU of its own date,
+        # Silver keeps the source's PNU of its own date,
         # and a row the change table carries nowhere is the bridge's unplaced row. 2026-12-10: the demolitions'
         # reload stopped on 210 such rows of 17 codes abolished 2003-2026, every one on the pairing's review list.
         key = f"{TABLE}#{CHECK}"

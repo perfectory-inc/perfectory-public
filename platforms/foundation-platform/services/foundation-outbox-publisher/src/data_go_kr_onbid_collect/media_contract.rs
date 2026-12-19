@@ -17,7 +17,7 @@ pub(crate) struct Media {
     pub(crate) daily_download_limit: u32,
     /// Downloads attempted in one collect run — bounds one run's wall time (attempts ×
     /// `download_timeout_seconds`) so a high daily budget cannot make a run exceed its time limit
-    /// (ADR-0300 H: every collection job declares a per-run bound).
+    /// (every collection job declares a per-run bound).
     pub(crate) per_run_limit: u32,
     /// Per-download timeout (seconds); short because photos are small — a hung link must not let the
     /// media step eat the job's time limit.

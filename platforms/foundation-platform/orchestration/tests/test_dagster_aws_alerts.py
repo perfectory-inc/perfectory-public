@@ -1,5 +1,5 @@
-"""An incident of a lane, an asset that went stale and a failed check reach the alarm topic as names and ids only (root
-ADR-0616 §6), one per lane per incident and one line when it is over (W134, coordinator 2026-12-10).
+"""An incident of a lane, an asset that went stale and a failed check reach the alarm topic as names and ids only, one per lane per incident and one line
+when it is over (W134, coordinator 2026-12-10).
 
 orchestration/foundation_dagster/alerts.py against a real Dagster instance (in memory): jobs and assets that fail and succeed
 under a lane's tag, freshness state changes, a check that fails, a load left behind its inputs (Dagster's clock frozen

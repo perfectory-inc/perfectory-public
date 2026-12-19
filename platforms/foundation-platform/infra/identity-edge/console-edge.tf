@@ -24,7 +24,7 @@ locals {
   zitadel       = "https://${local.issuer.host}"
 }
 
-# Created through the API on 2026-11-07 (root ADR-0436 Context). The team domain Cloudflare generated is kept:
+# Created through the API on 2026-11-07. The team domain Cloudflare generated is kept:
 # renaming it would move every login URL (and contract staff.access.callback).
 resource "cloudflare_zero_trust_organization" "console" {
   account_id = var.account_id

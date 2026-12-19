@@ -1,4 +1,4 @@
-//! The publisher's build of root ADR-0646's place links: `build-place-link-versions`.
+//! The publisher's build of the place links: `build-place-link-versions`.
 //!
 //! `DuckDB` inside the publisher places the rows of each source the method list names
 //! (`place_sources`, `foundation_publisher_silver::place_link_stage`) in the three steps: the
@@ -451,7 +451,7 @@ async fn build() -> anyhow::Result<()> {
         process_memory::cgroup_peak_bytes()
     );
     // Each source's counts by method and by reason, one line a 시도, and its placed share: the
-    // run's log is what a reader without the catalog sees (root ADR-0648's logs-query), and the
+    // run's log is what a reader without the catalog sees (the logs-query), and the
     // summary file stays with the lane.
     for (source, by_scope) in &counts {
         let (mut rows, mut placed) = (0_u64, 0_u64);

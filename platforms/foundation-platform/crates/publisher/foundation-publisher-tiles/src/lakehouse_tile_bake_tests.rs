@@ -1229,7 +1229,7 @@ fn zoning_keeps_only_its_drawn_properties_and_merges_them_below_maxzoom() -> any
         .context("a -j filter")?;
     let filter: Value = serde_json::from_str(&args[at + 1])?;
     let clauses = filter["zoning"].as_array().context("an all clause")?;
-    // The urban facility clause of root ADR-0375 §3 is still first.
+    // The urban facility clause is still first.
     assert_eq!(clauses[0], json!("all"));
     assert_eq!(clauses[1][0], json!("any"));
     let dropped: Vec<&Value> = clauses[2..].iter().map(|clause| &clause[1]).collect();

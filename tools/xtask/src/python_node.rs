@@ -141,7 +141,7 @@ pub(crate) fn executed_python_test_count(output: &str) -> usize {
 /// this repository: `unittest discover` matching nothing exits 5 under the host's
 /// Python 3.13 but exits 0 and prints `OK` under the 3.11.2 in the pinned
 /// verification image. The verdict would depend on where the command ran, which
-/// is the local/CI split ADR-0004 exists to remove.
+/// is the local/CI split the verification command exists to remove.
 pub(crate) fn python_capturing_output(plan: &PythonCommandPlan) -> Result<String, String> {
     python_capturing_output_with(plan, plan.args)
 }

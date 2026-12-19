@@ -18,14 +18,14 @@ intelligence-platform/
 ├── crates/knowledge/           지식 원천 registry·색인
 ├── services/intelligence-api   HTTP API
 ├── services/intelligence-worker  비동기 워커
-├── jobs/document_text          문서 쪽·위치 텍스트 작업(루트 ADR-0477)
+├── jobs/document_text          문서 쪽·위치 텍스트 작업
 ├── config/                     계약(document-extraction.contract.json)·예시 env
 └── schemas/                    이벤트 스키마
 ```
 
 이 Rust workspace가 API·검증·출처·멱등성·outbox 상태·adapter·Foundation Platform 제출을
-포함한 플랫폼 경계의 **정본 구현**입니다. 이전 Python prototype은 2026-07-08에 폐기되었고
-(`ITP-ADR-0001`), 더 이상 배포 대상이나 계약 참고 집합에
+포함한 플랫폼 경계의 **정본 구현**입니다. 이전 Python prototype은 2026-07-08에 폐기되었고,
+더 이상 배포 대상이나 계약 참고 집합에
 포함되지 않습니다. Foundation Platform wire 계약은 이 영역과 `schemas/`에서만 정의합니다.
 
 ## 구성
@@ -66,7 +66,7 @@ intelligence-platform/
 ### 인바운드 인증(fail-closed)
 
 loopback이 아닌 주소에 bind하려면 `INTELLIGENCE_INBOUND_AUTH_MODE=identity`가 필수다. 그 밖의 모드로
-non-loopback에 bind하면 프로세스는 시작하지 않는다(루트 ADR-0216).
+non-loopback에 bind하면 프로세스는 시작하지 않는다.
 
 - `identity`(운영): 호출자는 Identity 가 발급한 workload token 을 Bearer 로 보낸다. 보호 경로마다 필요한 동작을
   Identity `POST /identity/v1/policy/decisions` 에 묻고, 허용된 principal 만 통과한다. 호출자가 누구인지와
@@ -175,7 +175,7 @@ cargo run -p intelligence-worker --bin knowledge_scaffold_query
   Foundation submitter 제출). env로 dry-run을 지원한다.
 - `building_register_unit_normalization` — 건축물대장 **단위** 정규화 제안 작업.
 - `knowledge_scaffold_index`·`knowledge_scaffold_query` — `tenant:scaffold` 비계 코퍼스 전용 개발 CLI. 승인 전 production
-  RAG endpoint를 두지 않는다는 Intelligence ADR-0002에 따라 HTTP route 대신 CLI로만 둔다.
+  RAG endpoint를 두지 않는 규칙에 따라 HTTP route 대신 CLI로만 둔다.
 
 ### Observability
 
@@ -214,7 +214,7 @@ cargo run -p intelligence-api
 - `POST /intelligence/v1/normalization/generate-validate-submit`
 - `POST /intelligence/v1/normalization/submit-proposal`
 
-플랫폼 전용 route는 루트 ADR-0001 §6에 따라 `/intelligence/v1/...` 아래에 둔다.
+플랫폼 전용 route는 `/intelligence/v1/...` 아래에 둔다.
 OpenAI 호환 표면(`/v1/models`, `/v1/chat/completions`)은 생태계가 요구하는 경로이므로 예외로 기록한다.
 
 `/v1/chat/completions`는 정책이 적용된 chat 경계다. OpenAI 호환 비스트리밍 요청을 받고
@@ -270,8 +270,7 @@ MODEL_RUNTIME_API_KEY=optional-token
 MODEL_RUNTIME_REASONING_EFFORT=none
 ```
 
-로컬 예시 profile은 `config/local-ollama.env.example`에 있고, 기본 모델 값은 그 파일이 정본이다
-(선택 근거: Intelligence ADR-0006).
+로컬 예시 profile은 `config/local-ollama.env.example`에 있고, 기본 모델 값은 그 파일이 정본이다.
 Load it through the deployment environment or secret/config mechanism; it is
 configuration data, not an executable production wrapper. Any
 non-loopback bind requires `INTELLIGENCE_INBOUND_AUTH_MODE=identity`; see

@@ -1,4 +1,4 @@
-# No code makes a photo's rendition ladder (superseding ADR-0427). A photo's display
+# No code makes a photo's rendition ladder. A photo's display
 # sizes are made at the edge when it is viewed, from the stored original; the collectors store what
 # they received and nothing beside it.
 #

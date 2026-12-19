@@ -4,8 +4,8 @@ use anyhow::{ensure, Context as _};
 
 /// The base of the tile URL written into the release. That URL is immutable once published and
 /// is what browsers are told to fetch (changing a serving address is a new publication),
-/// so it must be an address a browser outside this host can reach. Platform ADR-0004 requires the
-/// publish gate to refuse plain HTTP, loopback included; the first national bake recorded
+/// so it must be an address a browser outside this host can reach. The
+/// publish gate must refuse plain HTTP, loopback included; the first national bake recorded
 /// `http://127.0.0.1:3111` because nothing did.
 pub fn public_tiles_base_url(raw: &str) -> anyhow::Result<String> {
     let value = base_url(raw)?;

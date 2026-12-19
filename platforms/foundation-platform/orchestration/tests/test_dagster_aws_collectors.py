@@ -1,6 +1,5 @@
 """The AWS code location makes one asset and one automation sensor per lane, starts a lane only at its beat and
-never while it runs, and reports what a run did as Dagster's own events (ADR-0623 §1 and §4;
-foundation_dagster/lanes.py).
+never while it runs, and reports what a run did as Dagster's own events (foundation_dagster/lanes.py).
 
 In process with Dagster 1.13 (skipped where Dagster is not installed), collect_lane.collect replaced:
 - a lane is an asset `collect/<job>` with the checks `ready` and `collected`, and its sensor carries the lane's
@@ -169,7 +168,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertEqual(module.finished_keys(two, set(two), None), two)
 
     def test_a_load_starts_when_its_own_logic_changes_and_a_lane_carries_its_files_version(self):
-        # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules re-pairs, as the host
+        # A release that changes only the pairing rules re-pairs, as the host
         # did on the rules' digest. A load's condition holds Dagster's code_version_changed() until its sensor asks
         # (definitions.CODE_CHANGED), and every lane's assets carry its version: the Rust it runs
         # (code_versions) with the release files it is given (platform_files and their imports).
@@ -432,7 +431,7 @@ class WhatARunReports(unittest.TestCase):
                           for each, record in written.items()})
 
     def test_only_an_approved_national_run_may_build_a_current_table_never_built(self):
-        module, _ = load()  # root ADR-0656 §8: a first build reads the parent's whole history
+        module, _ = load()  # a first build reads the parent's whole history
         runs = (("", ""), ("x", "36"), ("ok", ""))
         self.assertEqual([module.first_build_environment(reason, sido) for reason, sido in runs],
                          [{}, {}, {module.FIRST_BUILD_ENV: "ok"}])
@@ -953,7 +952,7 @@ print("foundation-job-outcome changed")
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class FilesAreTheLanesPartitions(unittest.TestCase):
-    """Root ADR-0623, 2026-12-03 W101e note (the JobBus's lease and attempts, replaced): a lane with `files` adds its
+    """Replacing the JobBus's lease and attempts: a lane with `files` adds its
     plan's provider files as dynamic partitions at its beat, on_missing() starts one run of the new ones, the run
     records each file as its partition with its Bronze object and fails for a failed file after it recorded the
     others, and Dagster's run retries run it again."""
@@ -1112,7 +1111,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
-    """Root ADR-0514 §3 on AWS (the host's "listed but not in Bronze" page left with its sweep, #1949): the V-World
+    """On AWS (the host's "listed but not in Bronze" page left with its sweep, #1949): the V-World
     sweep's plan has the blocking check `unfetched`, which fails when a source lacks in Bronze a listed file older than
     the contract's bound, so the plan's run fails and the run failure alarm reports it; the plan's files are added
     first, and the check does not hold back the files' start (on_missing() waits for no check). Incident it prevents:
@@ -1438,7 +1437,7 @@ class OneRunOfALaneAtATime(unittest.TestCase):
     def test_a_pool_dagster_has_never_seen_holds_only_from_the_queue_s_next_pass(self):
         # Dagster's own behaviour, pinned (1.13.27 and upstream master, GlobalOpConcurrencyLimitsCounter reads the
         # pools it knows before it makes the new one): on the pass that first sees a lane, both of two queued runs
-        # of it start. When this fails, Dagster holds a new pool at once and root ADR-0630 §3's note can go.
+        # of it start. When this fails, Dagster holds a new pool at once and the note can go.
         self.assertEqual(len(dequeued([], [("first", self.ONBID, "job"), ("second", self.ONBID, "sensor")],
                                       seen=False)), 2)
 

@@ -342,8 +342,8 @@ const AREAS: &[Area] = &[
                 ],
                 covers: &["scripts/lakehouse/tests"],
             },
-            // The suite below belonged to no runner until ADR-0011 (so did the dbt
-            // contract tests, deleted with the dbt project by root ADR-0588).
+            // The suite below belonged to no runner until it was adopted (so did the dbt
+            // contract tests, deleted with the dbt project).
             PythonTests {
                 dir: ".",
                 python_path: None,
@@ -572,7 +572,7 @@ const AREAS: &[Area] = &[
     // actually ran. The mechanism guaranteeing every other suite runs was the one
     // suite nothing guaranteed.
     //
-    // ADR-0010 already found the neighbouring half of this: an xtask change
+    // The neighbouring half of this was already found: an xtask change
     // retriggered no area CI, fixed by `scripts/guard/xtask-path-coverage.sh`.
     // That made the workflows *rerun* on an xtask change; it did not make any of
     // them *test* xtask. A path filter is not coverage.
@@ -848,7 +848,7 @@ fn repository_guard(log: &mut FailureLog) {
 }
 
 /// Run an area's live-DB integration tests against an ALREADY-provisioned database
-/// — the ADR-0004 SSOT for the *command*, so it can't drift across CI and local.
+/// — the SSOT for the *command*, so it can't drift across CI and local.
 /// `verify` (offline, DB-less) skips these; the DB is supplied by the caller via
 /// `url_vars` (CI's service container). xtask refuses to run without them, so a DB-less invocation can
 /// never masquerade as a pass — closing the "locally green, only CI runs the DB

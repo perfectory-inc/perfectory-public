@@ -38,7 +38,7 @@ const IDENTITY_SUFFIXES: &[&str] = &["_no", "_nsq", "_id", "_number", "_seq", "s
 
 /// The served Basin tables the 12-04 purge took while their lanes' packs still reflected them, so
 /// their switch compares documents field by field; each with its format changes: the path and what
-/// the 2026-12-10 addendum (a) of root ADR-0564 §6-5 says the served Spark Gold did and the
+/// the served Spark Gold did and the
 /// `_versions` table does.
 pub(super) const FIELD_COMPARED: &[(&str, &[(&str, &str)])] = &[
     ("gold.parcel_sub_parcels", &[]),

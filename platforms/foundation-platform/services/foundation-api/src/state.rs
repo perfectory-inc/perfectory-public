@@ -192,7 +192,7 @@ impl Default for DatabaseBudgetConfig {
             max_connections: 8,
             min_connections: 1,
             acquire_timeout_ms: 500,
-            // Root ADR-0597, from ai-server 2026-11-20 10:28Z: the API's first connection did not
+            // Measured on ai-server 2026-11-20 10:28Z: the API's first connection did not
             // reach Postgres within the request budget (500 ms) while the host's disk was saturated
             // (I/O pressure full 45-48%), the process exited and `up --wait foundation-api` failed
             // the deploy. Its first connection arrived 36 s after the container's first start. The

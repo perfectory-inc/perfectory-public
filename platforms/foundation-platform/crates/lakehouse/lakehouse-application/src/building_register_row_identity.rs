@@ -80,7 +80,7 @@ pub fn natural_key_occurrences(mut ranks: Vec<NaturalKeyRank>) -> Vec<u32> {
 /// Names one row by its identifying columns and occurrence: `<kind>:nk1:<32 hex>`.
 ///
 /// The hex is the first 128 bits of SHA-256 over the identity and the occurrence joined by the
-/// unit separator (U+001F), so a reader can recompute it in SQL (ADR-0331 §crosswalk). `nk1`
+/// unit separator (U+001F), so a reader can recompute it in SQL. `nk1`
 /// tells these ids from the location ids (`<kind>:bronze/…#line-N`) older batches keep.
 #[must_use]
 pub fn natural_row_identity(kind: &str, identity: &[&str], occurrence: u32) -> String {

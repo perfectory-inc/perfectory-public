@@ -44,12 +44,12 @@ if [ "${1:-}" = --write ]; then
 fi
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 repo_root="${1:-$(cd "$(dirname "$0")/../.." && pwd -P)}"
-# Build scripts 1 -> 6: root ADR-0201 has CI keep the workspace crates main built,
+# Build scripts 1 -> 6: CI keeps the workspace crates main built,
 # so a package is rebuilt only when cargo sees one of its inputs change. The five
 # other packages that embed the migration set get the same one-line
 # `rerun-if-changed` the API already had; without it an added migration would
 # leave a reused binary with the old set. Each reads nothing and writes nothing.
-# 6 -> 10: root ADR-0269 gives each multi-member workspace a hakari workspace-hack crate; cargo
+# 6 -> 10: each multi-member workspace has a hakari workspace-hack crate; cargo
 # only builds a package's [build-dependencies] when it has a build script, so each carries an empty
 # `fn main() {}` that hakari writes. It reads nothing and writes nothing.
 # 10 -> 11: SSOT item 16 — foundation-shared-kernel's build script writes settings::names from

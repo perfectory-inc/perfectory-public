@@ -31,7 +31,7 @@ const PARCEL_HOST: &str = "parcel_by_pnu_gateway";
 pub const PLACE_IDENTITY_COLUMNS: [&str; 1] = ["place_id"];
 /// What the resolver adds beside `place_id` in every table that carries one.
 ///
-/// Root ADR-0646 §6.3, `place_id_join::fill_place_units`: the pack unit of the code the place was born under, where
+/// `place_id_join::fill_place_units`: the pack unit of the code the place was born under, where
 /// the by-PNU bake packs it, and the end of the row's own code's period (null while open), by which
 /// the bake answers a place's newest code. No lane line names or sets them.
 pub const PLACE_RESOLVER_COLUMNS: [&str; 2] = ["place_unit", "place_code_until"];

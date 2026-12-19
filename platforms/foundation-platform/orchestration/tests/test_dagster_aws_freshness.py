@@ -1,5 +1,5 @@
 """Every collector is held to a freshness policy, and a load to the window its job states (W134, coordinator 2026-12-10;
-ADR-0616 2026-12-10 addendum; coordinator 2026-12-16, W136): a collector to the days its source contract states, else its
+coordinator 2026-12-16, W136): a collector to the days its source contract states, else its
 beat (Dagster's cron policy: the run of each beat has materialized by the next one); a load to its job's
 `expected_outcome.changes_within_hours` when it states one, else to nothing here: it runs when its inputs change, and the
 incident sensor holds it to them (alerts.judge_behind, test_dagster_aws_alerts).

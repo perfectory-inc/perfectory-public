@@ -1,6 +1,6 @@
 //! Keys of both by-PNU serving lanes, built and recognised from the R2 connection contract.
 //!
-//! One grammar per lane block (root ADR-0096 parcels, ADR-0100 buildings, ADR-0141 patches):
+//! One grammar per lane block (parcels, buildings, patches):
 //!
 //! - base object   `{root}/v{generation}/{pnu}{suffix}`
 //! - patch object  `{root}/v{generation}/p{patch}/{pnu}{suffix}` — a changed document or a

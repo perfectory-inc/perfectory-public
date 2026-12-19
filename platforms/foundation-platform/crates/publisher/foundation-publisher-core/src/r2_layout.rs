@@ -43,7 +43,7 @@ pub fn vector_tile_manifest_key(manifest_id: &str) -> anyhow::Result<String> {
 ///
 /// The spelling rule comes from `catalog_domain::is_publication_unit_key`, which is also what
 /// `catalog.vector_tile_publication_unit_key_check` states in SQL. Restating it here was how this
-/// function came to disagree with the column in three directions at once (ADR-0013 남은 부채 1).
+/// function came to disagree with the column in three directions at once.
 pub fn vector_tile_release_key(publication_unit: &str, release_id: &str) -> anyhow::Result<String> {
     anyhow::ensure!(
         catalog_domain::is_publication_unit_key(publication_unit),

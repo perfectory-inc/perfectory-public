@@ -1,4 +1,4 @@
-"""An apply takes the images of one release commit only after their signatures checked out (root ADR-0616 §2-4).
+"""An apply takes the images of one release commit only after their signatures checked out.
 
 scripts/deploy/aws-release-images.py with the registry and `gh` stood in for: it reads the commit's record,
 verifies the record and every image it names against the contract's repository, workflow, ref and that commit,
@@ -107,7 +107,7 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
                                    "raon_image": f"{self.images['repository']}@{digest(f'{COMMIT}-raon')}",
                                    "tiles_image": f"{self.images['repository']}@{digest(f'{COMMIT}-tiles')}",
                                    # W130: a record before the service images names neither; the stack defines nothing then.
-                                   # Root ADR-0662 §5: likewise before the matching image.
+                                   # Likewise before the matching image.
                                    "console_image": None, "identity_image": None, "matching_image": None,
                                    "gongzzang_api_image": None, "gongzzang_web_image": None})
         targets = [call[3] for call in gh.calls]

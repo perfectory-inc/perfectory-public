@@ -105,7 +105,7 @@ fn a_well_formed_export_is_read() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// ADR-0043's rule, stated where the operator finds out cheaply.
+/// The rule that a locally minted UUID v7 is refused, stated where the operator finds out cheaply.
 #[test]
 fn a_locally_minted_uuid_v7_is_refused() {
     let root = root("v7");

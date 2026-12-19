@@ -85,7 +85,7 @@ pub async fn run() -> anyhow::Result<()> {
             deferred_files::held_or_deferred_selection_archive_reports(archives, &repo, &uow)
                 .await
                 .context("failed to check held VWorld selection archives")?;
-        // Root ADR-0172 as amended by ADR-0606: no budget that refuses. Every listed file Bronze
+        // No budget that refuses. Every listed file Bronze
         // does not hold is fetched, each committed on its own, newest first up to the run's cap of
         // new bytes; the rest wait for the next run, which skips what this one landed.
         let indexed = selected_files.into_iter().enumerate().collect::<Vec<_>>();
@@ -693,7 +693,7 @@ fn holds_listed_release(object: &BronzeObject, file: &VWorldDatasetFileInventory
 
 /// Whether the ledger knows the held object's bytes: a SHA-256 the committer recorded.
 ///
-/// The key form is not part of "held" (amending ADR-0152). A release committed under
+/// The key form is not part of "held". A release committed under
 /// a plain provider-file key before content-addressed keys existed is the same release: same
 /// provider file id, same provider update date, its checksum in the ledger. Refusing to skip it made
 /// a content-addressed run download every such file again; a reader that needs a key naming its

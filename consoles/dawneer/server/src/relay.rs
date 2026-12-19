@@ -90,7 +90,7 @@ const DATA_CATALOG_ROUTES: &[(Method, &[Segment])] = &[
     (Method::GET, &[Literal("audit"), Literal("import-status")]),
 ];
 
-/// The listing review routes (root ADR-0658 §5·§6): the browser asks `/api/listing/<path>` and only these are
+/// The listing review routes: the browser asks `/api/listing/<path>` and only these are
 /// relayed to `<listing>/v1/<path>`: the queue, one listing, and the two transitions a reviewer makes. The listing
 /// API checks the reviewer's role; this list only narrows what a signed-in browser can ask for.
 const LISTING_ROUTES: &[(Method, &[Segment])] = &[

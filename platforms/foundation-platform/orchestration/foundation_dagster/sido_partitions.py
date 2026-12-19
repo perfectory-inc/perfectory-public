@@ -14,7 +14,7 @@ every 시도 of its inputs and head (`sidos` in its summary); one that is no par
 blocking check CHECK fails the run that found it.
 
 A lane built whole (no partition) that a person narrows to one 시도 takes it as its run's config (RunScope), Dagster's own
-input of a run, not a tag of it (root ADR-0663 R4 decision point A (b)).
+input of a run, not a tag of it.
 """
 
 from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetRecordsFilter, Config,

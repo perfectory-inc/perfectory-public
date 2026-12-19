@@ -1,5 +1,5 @@
-//! 국토교통부 실거래가, 12 kinds, from the data.go.kr RTMS `OpenAPI`: the one channel (owner 2026-11-28, root
-//! ADR-0348 as amended), run as an AWS lane.
+//! 국토교통부 실거래가, 12 kinds, from the data.go.kr RTMS `OpenAPI`: the one channel (owner 2026-11-28),
+//! run as an AWS lane.
 //!
 //! The unit is one (kind, 계약 달) nationwide, as the export it replaces: every 시군구 (`LAWD_CD`) and page of
 //! that month is asked, and the month lands as one Bronze object only when every call answered and every

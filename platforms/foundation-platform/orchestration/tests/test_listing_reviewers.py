@@ -1,6 +1,6 @@
-"""A listing's reviewers are roles of the platform project, by the same keys (root ADR-0658 §5, ADR-0664).
+"""A listing's reviewers are roles of the platform project, by the same keys.
 
-What failing this prevents (root ADR-0001): the listing contract naming a reviewer role the platform Zitadel does not
+What failing this prevents: the listing contract naming a reviewer role the platform Zitadel does not
 define (or spells otherwise), so no token ever carries it and nothing is ever published, with every review answered 403.
 """
 

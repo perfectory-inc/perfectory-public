@@ -766,7 +766,7 @@ fn the_removed_overwrite_and_repoint_switches_are_refused_when_set() {
     }
 }
 
-/// Root ADR-0141 §5 lets `K` and the prefix length be tuned. A live manifest written under the
+/// The design lets `K` and the prefix length be tuned. A live manifest written under the
 /// old values must keep serving and must not block the full bake that compacts it.
 #[tokio::test]
 async fn a_manifest_written_under_a_larger_k_or_another_prefix_length_is_compacted_by_a_full_bake(

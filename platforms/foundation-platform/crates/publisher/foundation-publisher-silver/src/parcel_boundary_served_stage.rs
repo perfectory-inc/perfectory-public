@@ -1,6 +1,6 @@
 //! The served parcel boundaries in `DuckDB` inside the publisher.
 //!
-//! Root ADR-0133 §2, ADR-0559; on the shared Gold versions driver.
+//! It runs on the shared Gold versions driver.
 //!
 //! One cadastral edition of `silver.parcel_boundary` as the source holds it ([`ServedBoundaries`]):
 //! parcel geometry takes no staff edits, so every served row is the edition's.

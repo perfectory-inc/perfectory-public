@@ -16,7 +16,7 @@ rules:
     severity: ERROR
     message: >-
       $M is a hand-written React error-boundary lifecycle. Use ErrorBoundary from
-      @suspensive/react — root ADR-0027.
+      @suspensive/react.
     patterns:
       - pattern-either:
           - pattern: $M(...) { ... }

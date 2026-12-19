@@ -5,7 +5,7 @@ import type { DawneerClient } from "../api/client";
 import { ApiError } from "../api/client";
 import { ASSET_TYPE_LABEL, CATEGORY_LABEL, priceText, refusalMessage } from "../lib/listingReview";
 
-/** Listings waiting for a reviewer, oldest submission first, page by page (root ADR-0658 §5). */
+/** Listings waiting for a reviewer, oldest submission first, page by page. */
 export function ListingReviewListPage({ client }: { client: DawneerClient }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);

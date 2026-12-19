@@ -28,7 +28,7 @@ pub struct Config {
     pub client_secret: String,
     /// Foundation API base.
     pub foundation_base: Url,
-    /// The listing API's base: the API edge (root ADR-0655 decision 6), which passes the staff token on.
+    /// The listing API's base: the API edge, which passes the staff token on.
     pub listing_base: Url,
     /// Built screens (`web/dist`).
     pub web_dir: PathBuf,

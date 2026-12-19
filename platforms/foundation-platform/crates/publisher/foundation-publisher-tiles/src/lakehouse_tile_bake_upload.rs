@@ -365,7 +365,7 @@ pub(super) async fn upload_gated(
 
 /// Starts a build of `summary`'s snapshot over the active release, records what `build` gives (a
 /// failure too), promotes it, and only then lets the edit store forget the edits the snapshot folds:
-/// what every bake that publishes shares, the host's one-pass bake and the release of root ADR-0618 §2.
+/// what every bake that publishes shares, the host's one-pass bake and the release.
 pub(super) async fn publish<F, Fut>(
     config: &Config,
     pool: &PgPool,

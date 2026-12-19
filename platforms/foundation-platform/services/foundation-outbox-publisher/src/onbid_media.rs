@@ -212,7 +212,7 @@ pub(crate) struct MediaReport {
     /// no file for that photo (an HTML page at both URLs, measured 2026-11-11), which no rule
     /// reaches, so they are not counted as the rule's miss.
     pub(crate) originals_provider_missing: usize,
-    /// Wall time of the downloads (root ADR-0629 run evidence). A photo's display sizes are made at
+    /// Wall time of the downloads (run evidence). A photo's display sizes are made at
     /// the edge when it is viewed, so the media step is the downloads alone.
     pub(crate) download_millis: u64,
 }
@@ -298,7 +298,7 @@ fn stop_reason(report: &mut MediaReport, deadline: Instant, capped_by_day: bool)
 
 /// Mirrors the photos and appraisal attachments of this run's 물건상세 responses: first the photos of
 /// every line, then the appraisals of every line, each pass one detail line (one item) at a time in
-/// the order the lines were asked (photos first by root ADR-0339 footnote
+/// the order the lines were asked (photos first, as of
 /// 2026-10-29 — 93% of the bytes are appraisals, so one shared budget let a few items' PDFs hold
 /// back every other item's photos).
 ///

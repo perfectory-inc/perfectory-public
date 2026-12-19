@@ -14,7 +14,7 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   resolves to the modules its dispatch arm in main.rs calls;
 - the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
   module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
-  author raises it, as root ADR-0592 has authors declare a Gold's version; the SQL and data files such a module
+  author raises it, as a Gold's author declares its version; the SQL and data files such a module
   include_str!s count by their bytes, so an edit of the legal-dong rule's SQL re-runs every lane that reads it
   (owner 10-31) without a raise;
 - its data files: the release files the lane is given (platform_files), a contract counted without its row-neutral

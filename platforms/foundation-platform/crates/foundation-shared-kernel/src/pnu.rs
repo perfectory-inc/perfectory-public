@@ -146,7 +146,7 @@ impl From<Pnu> for String {
 /// Composes a **standard** PNU from hub building-register address code columns.
 ///
 /// The hub register 대지구분코드 (`0`=대지, `1`=산, `2`=블록) is a different code
-/// table from the standard cadastral PNU digit (`1`=일반, `2`=산) — ADR 0023.
+/// table from the standard cadastral PNU digit (`1`=일반, `2`=산).
 /// Block parcels (`2`) and unknown codes have no standard PNU and yield `None`;
 /// fabricating a lot number for them is forbidden.
 #[must_use]
@@ -555,7 +555,7 @@ mod tests {
 
     #[test]
     fn a_merged_sido_code_composes_as_the_source_gives_it() -> Result<(), SigunguCrosswalkError> {
-        // root ADR-0646 §1 (PR 4a): 원천 PNU 는 그 날짜의 것 그대로다. 짝이 있는 코드(99110)도 없는
+        // 원천 PNU 는 그 날짜의 것 그대로다. 짝이 있는 코드(99110)도 없는
         // 코드(99990)도 대응표로 옛 코드에 되돌리지 않는다. 코드 변경은 다리만 싣는다.
         let crosswalk = SigunguCrosswalk::new(
             HashMap::from([("99110".to_owned(), "99999".to_owned())]),

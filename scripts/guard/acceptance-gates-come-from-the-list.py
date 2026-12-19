@@ -67,7 +67,7 @@ DEFINITION = f"{JOB_DEFINITIONS}/platform.definition.json"
 SERVING_ARTIFACT = f"{AREA}/config/r2-connections.contract.json"
 SERVING_SECTIONS = frozenset({"cutover_gate", "canary", "monitor", "by_pnu_lane_rule"})
 NOT_SOURCE = frozenset({"target", "node_modules", "__pycache__", ".venv", ".git"})
-# What ADR-0647 §5 says is no gate though named like a bound: concurrency, request counts, retries.
+# What is no gate though named like a bound: concurrency, request counts, retries.
 NOT_A_BOUND = re.compile(r"(?:^|_)(?:in_flight|concurrency|requests|retries|attempts)(?:_|$)")
 # ODCS v3.1.0 DataQuality: the keys a quality entry may hold, the dimensions it names, the operators that compare
 # a measured number with one bound (odcs-json-schema-v3.1.0.json, DataQuality and DataQualityOperators).

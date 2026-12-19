@@ -1,4 +1,4 @@
-# The tiles task image (W135; root ADR-0618 §4 as the coordinator decided it on 2026-12-09): the map tile bakes run in an
+# The tiles task image (W135): the map tile bakes run in an
 # ECS task of their own that their lane's run starts through Dagster Pipes (orchestration/foundation_dagster/task_lane.py, as
 # the RAON archives' task), so no code server stays on for GDAL and tippecanoe and no other lane's image carries them.
 # The task holds the lane's whole command (the contract's collect.lanes.<id>.task): the publisher, its DuckDB extension
@@ -26,7 +26,7 @@ COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-p
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 
 # What the lane runner reads at run time, at its paths in the platform tree, as the code location image has them
-# (Dockerfile.aws; the generated artifacts of root ADR-0418 are made before the build).
+# (Dockerfile.aws; the generated artifacts are made before the build).
 COPY orchestration /opt/foundation-platform/current/orchestration
 COPY config /opt/foundation-platform/current/config
 COPY jobs /opt/foundation-platform/current/jobs

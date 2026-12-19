@@ -15,18 +15,18 @@ pub struct CatalogParcelResponse {
     pub pnu: String,
     /// Foundation-owned parcel kind wire value.
     ///
-    /// Nullable upstream since root ADR-0070: the boundary source carries neither use nor
+    /// Nullable upstream: the boundary source carries neither use nor
     /// area, so a parcel may arrive with no kind at all — a consumer that keeps promising a
-    /// value breaks on the first honest row (root ADR-0078 §1; the building fields were fixed
+    /// value breaks on the first honest row (the building fields were fixed
     /// then, this field was the one left behind).
     pub kind: Option<String>,
-    /// Land-use zoning verdicts, 포함 before 저촉 then zone-code order (root ADR-0083 §5).
+    /// Land-use zoning verdicts, 포함 before 저촉 then zone-code order.
     ///
     /// Defaulted so a Foundation deployed before the zoning projection still answers —
     /// absent and empty both mean the plan ledger names no zone here.
     #[serde(default)]
     pub zonings: Vec<CatalogParcelZoning>,
-    /// Newest official land price assessment (root ADR-0085 §3).
+    /// Newest official land price assessment.
     ///
     /// Defaulted so a Foundation deployed before the price projection still answers —
     /// absent and null both mean the assessment ledger names no price here.
@@ -44,21 +44,21 @@ pub struct CatalogParcelResponse {
     /// First page of registered unit-level land rights in Foundation's published order.
     #[serde(default)]
     pub land_rights: Vec<CatalogParcelLandRight>,
-    /// Total registered land-right rows, independent of the published page bound (root ADR-0093).
+    /// Total registered land-right rows, independent of the published page bound.
     #[serde(default)]
     pub land_right_total: u64,
-    /// Contract the edge document was written under (root ADR-0096): its subject and major in the
-    /// foundation's schema registry, `<subject>.v<major>` (root ADR-0336). Absent on the retired API
+    /// Contract the edge document was written under: its subject and major in the
+    /// foundation's schema registry, `<subject>.v<major>`. Absent on the retired API
     /// shape.
     #[serde(default)]
     pub schema_version: Option<String>,
-    /// Gold snapshot the edge document was baked from — the as-of of every value in it
-    /// (root ADR-0223). Absent on the retired API shape.
+    /// Gold snapshot the edge document was baked from — the as-of of every value in
+    /// it. Absent on the retired API shape.
     #[serde(default)]
     pub source: Option<CatalogParcelSource>,
 }
 
-/// Which Gold snapshot a parcel edge document was baked from (root ADR-0096 `source`).
+/// Which Gold snapshot a parcel edge document was baked from (`source`).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct CatalogParcelSource {
     /// Iceberg snapshot of the Gold table the document represents.
@@ -139,8 +139,8 @@ pub struct CatalogParcelCharacteristic {
     pub road_contact: Option<String>,
 }
 
-/// One parcel's newest official land price assessment the Foundation Catalog carries
-/// (root ADR-0085).
+/// One parcel's newest official land price assessment the Foundation Catalog
+/// carries.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct CatalogParcelPrice {
     /// Official land price in won per square meter, the source's integer unchanged.
@@ -153,7 +153,7 @@ pub struct CatalogParcelPrice {
     pub announced_date: Option<String>,
 }
 
-/// One land-use zoning verdict the Foundation Catalog carries for a parcel (root ADR-0083).
+/// One land-use zoning verdict the Foundation Catalog carries for a parcel.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct CatalogParcelZoning {
     /// LMIS zone code exactly as the plan ledger stated it (e.g. `UQA320`).
@@ -166,17 +166,17 @@ pub struct CatalogParcelZoning {
     pub inclusion_code: String,
 }
 
-/// Public R2-edge path for pre-baked parcel-by-PNU objects (root ADR-0109).
+/// Public R2-edge path for pre-baked parcel-by-PNU objects.
 const PARCEL_BY_PNU_EDGE_PATH: &str = "parcels/by-pnu/";
 
-/// Reads pre-baked parcel-by-PNU objects from the public R2 edge (root ADR-0109).
+/// Reads pre-baked parcel-by-PNU objects from the public R2 edge.
 ///
 /// This is the CDN serving surface, not the authenticated `catalog/v1` API: no
 /// version prefix and no workload auth. The object is the same
 /// [`CatalogParcelResponse`] the API contract carries — the edge adds
 /// `schema_version`/`source`, which that DTO reads as optional provenance — so a caller reuses the same
 /// mapper no matter which surface answered. foundation-api no longer serves parcel
-/// detail (root ADR-0109); the R2 edge is the single serving surface for it.
+/// detail; the R2 edge is the single serving surface for it.
 pub struct CatalogParcelEdgeClient {
     base_url: reqwest::Url,
     /// Every send using this client is owned by `execute` below.

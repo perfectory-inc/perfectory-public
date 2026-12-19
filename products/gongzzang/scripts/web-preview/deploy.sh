@@ -81,7 +81,7 @@ printf '%s\n' "${vars[@]}" >"$work/build.env"
 git -C "$repo" archive --format=tar -o "$work/src.tar" "$commit" products/gongzzang platforms/foundation-platform/config
 mkdir -p "$work/generated/products/gongzzang/apps/web/lib/listings"
 cp "$hosts_json" "$work/generated/products/gongzzang/apps/web/lib/platform-hosts.json"
-# The listing filters the filter bar draws, generated from the listing contract (ADR-0658 slice 5).
+# The listing filters the filter bar draws, generated from the listing contract.
 python3 "$repo/scripts/catalog/declared_definitions.py" show --root "$repo" --rev "$commit" \
   --path products/gongzzang/apps/web/lib/listings/listing-filters.json \
   >"$work/generated/products/gongzzang/apps/web/lib/listings/listing-filters.json"

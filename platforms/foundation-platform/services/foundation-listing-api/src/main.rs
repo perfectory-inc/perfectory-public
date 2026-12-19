@@ -1,4 +1,4 @@
-//! `foundation-listing-api`: the listings domain's server (root ADR-0655 domain 2, ADR-0658), and with `erase-owner
+//! `foundation-listing-api`: the listings domain's server, and with `erase-owner
 //! <member_id…>` the erasure run's closing of those members' listings.
 
 use std::io::Write as _;

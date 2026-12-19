@@ -25,13 +25,13 @@ pub enum IdentityEventV1 {
     /// A capability was revoked from a service principal by the workload policy.
     #[serde(rename = "identity.service_principal.capability_revoked.v1")]
     ServiceCapabilityRevoked(ServiceCapabilityChangedV1),
-    /// A source's account was tied to a staff member (root ADR-0569).
+    /// A source's account was tied to a staff member.
     #[serde(rename = "identity.staff.external_account_linked.v1")]
     StaffExternalAccountLinked(StaffExternalAccountChangedV1),
-    /// A source's account stopped belonging to a staff member (root ADR-0569).
+    /// A source's account stopped belonging to a staff member.
     #[serde(rename = "identity.staff.external_account_unlinked.v1")]
     StaffExternalAccountUnlinked(StaffExternalAccountChangedV1),
-    /// A staff member's Zitadel subject was re-linked by the ledger move's correction (root ADR-0644).
+    /// A staff member's Zitadel subject was re-linked by the ledger move's correction.
     #[serde(rename = "identity.staff.subject_relinked.v1")]
     StaffSubjectRelinked(StaffSubjectRelinkedV1),
 }

@@ -605,7 +605,7 @@ impl KindVersionsStage for PublicAuctionKind {
     ///
     /// A block table a round is joined to holds one row per key ([`BLOCK_TABLES`]). 2026-11-22: an
     /// announcement round got a detail per revision of its announcement, and 246 served rounds were
-    /// repeated in 45 parcels; nothing refused it (root ADR-0564 Revision 2026-11-24 §3).
+    /// repeated in 45 parcels; nothing refused it.
     fn result_checks(&self) -> Vec<ResultCheck> {
         let mut checks = vec![ResultCheck {
             name: "rounds_carry_their_media",

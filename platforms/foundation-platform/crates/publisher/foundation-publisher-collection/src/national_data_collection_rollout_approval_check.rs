@@ -377,7 +377,7 @@ fn validate_approval(approval: &JsonValue, blockers: &mut Vec<String>) {
 /// prelaunch proofs. The shapefile lane's equivalents are enforced downstream by its own
 /// machinery — contract completeness, the current-snapshot gate, the sealed quality report's
 /// zero-defect requirement, and the CAS manifest gate — so its evidence writer validates the
-/// operator artifact directly (superseding that one indirection of ADR-0030 §1
+/// operator artifact directly (superseding that one indirection
 /// for this lane). This module still owns the contract: the field rules here are the writer's.
 pub fn validate_parcel_publication_national_approval_artifact(
     approval: &JsonValue,

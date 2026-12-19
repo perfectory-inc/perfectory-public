@@ -943,7 +943,7 @@ fn service_route_cases() -> [ServiceRouteCase; 2] {
     // PNU-scoped read is left; `complex_notices` is the representative catalog read. Several tests
     // use `service_route_cases()[0]` as that representative, so it must stay a live route.
     [
-        // Was `complex_parcels` until ADR-0021 deleted that route. Replaced rather than dropped:
+        // Was `complex_parcels` until that route was deleted. Replaced rather than dropped:
         // this is the matrix's only complex-id-scoped case, so removing it would have stopped
         // anything from proving that a complex route passes its own `{id}` to the policy as the
         // resource id. `/notices` carries the identical `protected_route(.., SERVICE_CATALOG_READ,

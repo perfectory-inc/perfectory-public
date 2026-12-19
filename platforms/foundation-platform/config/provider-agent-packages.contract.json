@@ -1,7 +1,6 @@
 {
   "$comment": "Provider agent packages an image installs: where the bytes come from and which bytes they must be, stated once. It lives in the area's config, not tools/technology-versions.contract.json, because a release carries only this subtree and scripts/ops/raon-large-files.sh reads the pin at run time to pass it to the Dockerfiles as build arguments (RAON_DEB_URL, RAON_DEB_SHA256, which have no defaults); the build checks the downloaded bytes against the sha256 before installing them. orchestration/tests/test_raon_large_files_command.py refuses a second file that restates the URL or the checksum. host_install_forbidden names what the package leaves on a host when it is installed there directly, which the lane refuses.",
   "schema_version": 1,
-  "decision": "ADR-0170",
   "packages": {
     "raonk-2018": {
       "version": "2018.2.8",

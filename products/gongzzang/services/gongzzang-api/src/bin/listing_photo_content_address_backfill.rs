@@ -1,6 +1,6 @@
-//! Copies id-key listing photos into the content-addressed media store (root ADR-0427 §3 ③).
+//! Copies id-key listing photos into the content-addressed media store.
 //!
-//! Before ADR-0427 a listing photo was put at an id key (`media/listing-photo/listings/<lst>/photos/
+//! Before content addressing a listing photo was put at an id key (`media/listing-photo/listings/<lst>/photos/
 //! <lph>.<ext>`). This job reads each such photo that has no hash yet, puts the same bytes at
 //! `media/listing-photo/sha256/<hex>.<ext>` (write-once: `If-None-Match: *`, the store checks the
 //! sha256) and appends `(old key -> hash)` to `listing_photo_content_address`. It never deletes or
@@ -10,8 +10,7 @@
 //! unmapped, confirmed, non-deleted photos; a mapped photo is never read again. A photo whose bytes
 //! are not the format its row declares is counted and left unmapped (it keeps its old key).
 //!
-//! Run by the person who operates gongzzang, after the code that reads both layouts is deployed
-//! (root ADR-0427 배포 순서 ②→③). No deploy runs it. Env: `DATABASE_URL`,
+//! Run by the person who operates gongzzang, after the code that reads both layouts is deployed. No deploy runs it. Env: `DATABASE_URL`,
 //! `LISTING_PHOTO_R2_ACCOUNT_ID`, `LISTING_PHOTO_R2_ACCESS_KEY`, `LISTING_PHOTO_R2_SECRET_KEY`,
 //! `LISTING_PHOTO_R2_BUCKET`.
 

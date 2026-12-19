@@ -1,6 +1,6 @@
 # What the platform serves (tiles, catalog, buildings, profiles) answers on perfectory.io; gongzzang.app is the
 # product's own domain, never a hostname a platform Worker attaches, a front door answers or a smoke reads
-# (owner 2026-12-03; root ADR-0461 doors). A product origin that calls the platform (a CORS origin) is not a
+# (owner 2026-12-03). A product origin that calls the platform (a CORS origin) is not a
 # host and is not matched: only the host fields are.
 #
 # Prevents: the gongzzang.app aliases (catalog/buildings/tiles.gongzzang.app as Worker custom domains,

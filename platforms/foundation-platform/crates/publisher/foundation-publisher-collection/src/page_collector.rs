@@ -1,6 +1,6 @@
-//! Shared page-collection loop (ADR 0017 — the `PageCollector` seam).
+//! Shared page-collection loop (the `PageCollector` seam).
 //!
-//! ADR 0016's [`BronzeCommitter`](collection_application::BronzeCommitter) unified the Bronze *write*; this is
+//! The [`BronzeCommitter`](collection_application::BronzeCommitter) unified the Bronze *write*; this is
 //! the *collection* side of the same pipeline. Every data.go.kr / V-World **page lane** ran a
 //! byte-identical persist loop:
 //!
@@ -23,8 +23,8 @@
 //! The *fetch* loop (`plan_pages`) stays per-lane: it genuinely diverges (per-lane stop conditions,
 //! provider total-count JSON pointers, single vs multi request-window iteration, and different client
 //! method signatures), so forcing it into this seam would need an ugly signature. The honest shared
-//! seam is the persist/commit loop above — the fetch-side parallel of the write-side scatter ADR 0016
-//! fixed.
+//! seam is the persist/commit loop above — the fetch-side parallel of the write-side scatter the
+//! committer fixed.
 
 use anyhow::{anyhow, bail, Context};
 use chrono::Utc;

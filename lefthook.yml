@@ -75,7 +75,7 @@ pre-commit:
 # here also runs in a required CI job; a green hook is a convenience, never a verification
 # claim. To add a check: put it in CI first, then optionally mirror it here.
 #
-# Moved to CI only by ADR-0149: the Foundation ownership boundary scan (65 s locally; one perl
+# Moved to CI only: the Foundation ownership boundary scan (65 s locally; one perl
 # process per Rust file) — gongzzang-ci.yml `Policy gates` (job `policy`).
 pre-push:
   parallel: true

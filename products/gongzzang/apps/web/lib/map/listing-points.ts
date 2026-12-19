@@ -1,8 +1,8 @@
 import { LISTING_TYPE_COLOR_FALLBACK } from "@gongzzang/ui/tokens.js";
 
 /**
- * The map's listings: one GeoJSON source the list fills (`/v1/listings?f=geojson&bbox=…&filter=…`, root ADR-0658
- * slice 5), so the map and the list ask one question. Each feature is a listing at its parcel's centre.
+ * The map's listings: one GeoJSON source the list fills (`/v1/listings?f=geojson&bbox=…&filter=…`),
+ * so the map and the list ask one question. Each feature is a listing at its parcel's centre.
  */
 export const LISTING_POINT_SOURCE_ID = "listing-points";
 export const LISTING_POINT_LAYER_ID = "listing-points-circle";

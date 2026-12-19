@@ -9,9 +9,9 @@
 //!   holds a Bronze object of and no export yet, while none of its writers is running (W136, coordinator
 //!   2026-12-11: the host retires, so a lane that moves after it imports the rows from their export), its rows as `to_jsonb` lines, one gzip JSON Lines object,
 //!   create-only, at `control/evidence/ledger_move/<date>-<source>.jsonl.gz` (a header line, then one line
-//!   per row; the evidence form of root ADR-0626 §6-2). A source the host never wrote gets a header alone.
+//!   per row). A source the host never wrote gets a header alone.
 //! - `import-bronze-ledger-rows` (the rollout's one-off on AWS, `collect_lane.py import-ledger`): one export
-//!   into this ledger in one transaction. A source row is matched by its id (the slug: root ADR-0626 rule 1,
+//!   into this ledger in one transaction. A source row is matched by its id (the slug,
 //!   `ON CONFLICT (slug)` would make a second row), runs and objects keep their ids and every timestamp, and
 //!   what is already there stays: a second import inserts nothing. An object whose dedupe key this ledger
 //!   already holds under another row is one more collection of it, and the ledger keeps every collection: the
@@ -31,7 +31,7 @@
 //! header counts them under `left_on_host`; those loads stay on the host until then.
 //!
 //! The catalog tables whose writer moved to AWS ride the same move once, one export per group
-//! (`table_move`: the lineage steward tables, root ADR-0635; the industrial-complex canonical tables, W130).
+//! (`table_move`: the lineage steward tables; the industrial-complex canonical tables, W130).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
@@ -48,7 +48,7 @@ use crate::bronze_epoch::{put_create_only, refuse_while_active};
 use crate::bronze_ledger_objects::ledger_from_env;
 use foundation_shared_kernel::settings;
 
-/// Where the exports live (root ADR-0626 §6-2's evidence area).
+/// Where the exports live (the evidence area).
 pub(crate) const EXPORT_PREFIX: &str = "control/evidence/ledger_move/";
 pub(crate) const EXPORT_SUFFIX: &str = ".jsonl.gz";
 const SCHEMA: &str = "foundation-platform.bronze_ledger_rows.v1";

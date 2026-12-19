@@ -1,4 +1,4 @@
-//! The listing contract (root ADR-0658): its columns are the store's, it holds no person, and it
+//! The listing contract: its columns are the store's, it holds no person, and it
 //! checks a write.
 
 use std::error::Error;
@@ -39,7 +39,7 @@ fn the_contracts_column_properties_are_the_stores_columns() -> Result<(), Box<dy
 
 #[test]
 fn no_property_holds_a_person() -> Result<(), Box<dyn Error>> {
-    // Names and phones live in the members-and-customers domain (root ADR-0658 §6).
+    // Names and phones live in the members-and-customers domain.
     const PERSON: [&str; 11] = [
         "phone",
         "tel",

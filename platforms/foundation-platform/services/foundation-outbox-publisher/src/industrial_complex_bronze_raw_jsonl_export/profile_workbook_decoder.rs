@@ -41,8 +41,7 @@ const HEADER_INVITED_INDUSTRIES: &str = "invite_upj";
 
 // The worksheet has twenty header columns and this decoder reads eighteen of them. The two it
 // leaves alone are left alone on measured evidence, recorded here because the next reader will
-// otherwise see two unread columns and assume they were forgotten. Root ADR-0044 holds the full
-// argument.
+// otherwise see two unread columns and assume they were forgotten.
 //
 // `frst_regist_de` carries the Excel serial `45809` in all 1,442 rows — `1899-12-30 + 45809 days`
 // is `2025-06-01`, which is the first day of the snapshot month `sta_ym=202506`. It is the date the
@@ -50,7 +49,7 @@ const HEADER_INVITED_INDUSTRIES: &str = "invite_upj";
 // into a column named for the latter would attach the same fabricated fact to all 1,442 complexes.
 //
 // `rent_hsmp_se_code` is blank in all 1,442 rows. A column no snapshot fills is a column with no
-// producer, and root ADR-0040 exists to refuse exactly that shape.
+// producer, a shape this code refuses.
 
 /// Headers a row cannot be decoded without.
 ///
@@ -746,7 +745,7 @@ mod tests {
     }
 
     /// The two provider columns this decoder deliberately does not read. Naming them in a test is
-    /// what stops a later reader from "fixing" the omission: root ADR-0044 records why, and this
+    /// what stops a later reader from "fixing" the omission, and this
     /// fails if either header quietly acquires a constant here.
     #[test]
     fn the_two_excluded_provider_columns_stay_unread() {

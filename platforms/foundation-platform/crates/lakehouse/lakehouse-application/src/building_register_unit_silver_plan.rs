@@ -62,7 +62,7 @@ pub struct BuildingRegisterUnitSourceRow {
     pub source_line_number: Option<u64>,
     /// Occurrence among the release's rows that share this unit's key, when the caller ranked a
     /// release larger than one batch ([`unit_key_rank`]); `None` ranks within the batch (as
-    /// ADR-0331 for floors).
+    /// floors do).
     pub key_occurrence: Option<u32>,
 }
 
@@ -655,7 +655,7 @@ fn build_silver_row(
     Ok(row)
 }
 
-/// ADR 0023 재유입 차단 불변식: 표준 `pnu`가 없는 행은 블록 필지(내부 키의
+/// 재유입 차단 불변식: 표준 `pnu`가 없는 행은 블록 필지(내부 키의
 /// 대지구분 자리가 `2`)뿐이어야 하고, 블록 필지는 표준 `pnu`를 가질 수 없다.
 /// 예외는 하나다: 시군구가 선언된 허브 자리표시자인 행은 대지구분과 무관하게 `pnu` 가
 /// 없어야 한다. 조립 함수 드리프트를 소스에서 시끄럽게 잡는다.
@@ -869,7 +869,7 @@ mod tests {
     #[test]
     fn parses_and_normalizes_a_unit_row() -> Result<(), Box<dyn std::error::Error>> {
         let row = normalize_one(&line("102동", "624호", "20", "지상", "6"))?;
-        // 표준 PNU: 허브 대지구분 0(대지) → 표준 1(일반) — ADR 0023.
+        // 표준 PNU: 허브 대지구분 0(대지) → 표준 1(일반).
         assert_eq!(row.pnu.as_deref(), Some("9999900401100890004"));
         // 내부 조인 키는 허브 조립 그대로 (PNU 아님).
         assert_eq!(row.register_parcel_key, "9999900401000890004");
@@ -882,7 +882,7 @@ mod tests {
         Ok(())
     }
 
-    /// Root ADR-0347 (2026-10-29: 5,933,490 of 5,945,309 building documents changed because a
+    /// Since 2026-10-29 (5,933,490 of 5,945,309 building documents changed because a
     /// new monthly file moved every line): a unit is named by its key, not its file and line.
     #[test]
     fn a_unit_keeps_its_id_when_the_next_release_moves_its_line(
@@ -957,7 +957,7 @@ mod tests {
     #[test]
     fn pnu_block_invariant_rejects_drift() {
         // 불변식: pnu 빈값 ⟺ 내부 키 대지구분 '2'(블록). 조립이 한쪽만 바뀌는
-        // 미래 드리프트를 소스에서 시끄럽게 잡는다 (ADR 0023 재유입 차단).
+        // 미래 드리프트를 소스에서 시끄럽게 잡는다 (재유입 차단).
         assert!(validate_pnu_block_invariant(
             Some("9999900401100890004"),
             "9999900401000890004",

@@ -20,8 +20,8 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   started from the asset graph has none, so it has no lane role and fails at its first read (the pool still holds
   it);
 - a run whose command ran materializes the lane's assets, at a data version that changes only when it wrote
-  something new: the run's id then, else the asset's previous version (ADR-0616 §6 and its 2026-12-02 addendum:
-  under Dagster Pipes every run materializes, so "nothing new" is an unchanged data version); a run that read its
+  something new: the run's id then, else the asset's previous version (under Dagster Pipes
+  every run materializes, so "nothing new" is an unchanged data version); a run that read its
   source to the end also reports the check `collected` passed; a lane that asked nothing because it is not ready
   (vendor inert, a source key not placed, no state to start from, or its command said so) reports `ready` failed
   and names what it waits for;
@@ -41,10 +41,8 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   contract (contract_rules.py), run in the load's own run after it materializes (a run that wrote nothing, its
   tables at their previous data version, skips them), so a failure fails the run and alerts.py's run failure alarm
   reports it (W109f);
-- each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py,
-  root ADR-0632);
-- the masked-lot models are trained only when prod-check launch-training backfills them, a 시도 at a time (matching.py,
-  root ADR-0662 §5);
+- each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py);
+- the masked-lot models are trained only when prod-check launch-training backfills them, a 시도 at a time (matching.py);
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
   files as the dynamic partitions of `collect/<job>/files`; on_missing() starts a run of each new one, which records
   each file as its partition with its Bronze object, and Dagster's run retries run a failed one again
@@ -253,7 +251,7 @@ def start_condition(lane, key=None, table=None):
     own code version change starts it beside that, once no run of it is in progress (CODE_CHANGED). A collector's
     trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
     progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26). A load
-    that also has a beat (a computed current table, whose answer moves with the day: root ADR-0656) starts at it too."""
+    that also has a beat (a computed current table, whose answer moves with the day) starts at it too."""
     if collect_lane.started_by_inputs(lane):
         trigger = INPUTS_CHANGED if key is None else (INPUTS_CHANGED | waiting(key))
         if "beat" in lane:
@@ -353,8 +351,8 @@ def freshness_policy(lane, entry=None):
     (judge_behind, which also counts one never made though its inputs were). A load whose job entry `entry` states how
     often its outcome changes (`expected_outcome.changes_within_hours`: its sources change that often) is also held to
     that window, so a served output whose inputs stop moving altogether is late too (coordinator 2026-12-16, W136: a
-    served output had no producer for 20 days and nothing noticed). A load that states none (a by-PNU bake, root
-    ADR-0444) has the behind judge alone. dagster 1.13 freshness_evaluator.py; alerts.py posts a FAIL."""
+    served output had no producer for 20 days and nothing noticed). A load that states none (a by-PNU bake) has the
+    behind judge alone. dagster 1.13 freshness_evaluator.py; alerts.py posts a FAIL."""
     if collect_lane.started_by_inputs(lane) or lane.get("started_by") == collect_lane.HAND:
         hours = ((entry or {}).get("expected_outcome") or {}).get("changes_within_hours")
         return FreshnessPolicy.time_window(fail_window=datetime.timedelta(hours=hours)) if hours else None
@@ -736,8 +734,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     done = LOADED if load else COLLECTED
     unfetched_hours = collect_lane.unfetched_within_hours(lane)
     unfetched_specs = [AssetCheckSpec(UNFETCHED, asset=key, blocking=True, description=(
-        f"Bronze holds every file the lane lists within {unfetched_hours} hours of its provider date (root ADR-0514 "
-        "§3): a failure fails the run, which the run failure alarm reports."))] if unfetched_hours else []
+        f"Bronze holds every file the lane lists within {unfetched_hours} hours of its provider date: "
+        "a failure fails the run, which the run failure alarm reports."))] if unfetched_hours else []
 
     # Every table of a load: whether its run reached it before its time limit (WITHIN_TIME_LIMIT, cut_off).
     time_limit_specs = [AssetCheckSpec(WITHIN_TIME_LIMIT, asset=each, description=(
@@ -1433,7 +1431,7 @@ def definitions():
     assets, sensors, jobs, checks, schedules, loads = [], [], [], [], [], {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
-            # A tile lane is the four assets of root ADR-0618 §2 (tile_lane.py), not one lane asset.
+            # A tile lane is the four assets (tile_lane.py), not one lane asset.
             tile_assets, tile_sensor, tile_jobs, tile_schedule = tile_lane.definitions(job_id, lane, platform, job_list,
                                                                                          CODE_CHANGED)
             assets.extend(tile_assets)

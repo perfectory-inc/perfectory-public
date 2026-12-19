@@ -10,7 +10,7 @@ Every string literal shaped like a catalog table, `"<namespace>.<table>"` with a
   - a generated companion `<table>__<role>` of one of those.
 Test code is not read (a test's own synthetic names are its input), nor migrations (append-only history),
 nor comment and docstring lines, nor the Lakekeeper dev rig's probes (`infra/aws-lakekeeper/probes/`: they make
-the dev warehouse's smoke tables, the one place root ADR-0626 rule 7 lets a smoke table live). A literal that
+the dev warehouse's smoke tables, the one place a smoke table may live). A literal that
 is a name prefix of declared tables (`"silver.land_"`, `"silver.industrial_land_sale_notice"` for its
 `_attachment`) is a prefix, not a table. A literal that only looks like a table (an authorization resource)
 carries `names-are-declared-once: <why>` on its line or anywhere above it in the same block (no blank line
@@ -112,8 +112,8 @@ def problems(root: pathlib.Path, paths: list[str] | None = None) -> list[str]:
             if COMMENT.match(line):
                 continue
             if SUFFIX_BUILT.search(line) and not marked(lines, number):
-                found.append(f"{path}:{number}: builds a table name from the pre-switch `_versions` suffix (root "
-                             "ADR-0626 rule 7); ask the contracts' pairing (versions_of / replaced_of)")
+                found.append(f"{path}:{number}: builds a table name from the pre-switch `_versions` suffix; "
+                             "ask the contracts' pairing (versions_of / replaced_of)")
             for match in LITERAL.finditer(line):
                 name, table = match.group(1), match.group(2)
                 if name in known or table.endswith("_") or table in FILE_SUFFIXES:

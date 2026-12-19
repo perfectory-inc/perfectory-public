@@ -1,6 +1,6 @@
 //! Canonical Bronze `source_slug` generator (the single SSOT producer).
 //!
-//! `source_slug = providerid + "__" + dataset_slug` (FP-ADR-0014 D1/D3).
+//! `source_slug = providerid + "__" + dataset_slug`.
 //!
 //! - The `providerid` is a fixed key of the naming registry
 //!   (`config/naming.contract.json`, generated from `jobs/platform.definition.json`). It is

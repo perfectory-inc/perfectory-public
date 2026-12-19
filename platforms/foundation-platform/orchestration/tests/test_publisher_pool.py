@@ -1,6 +1,6 @@
 """Every AWS collection lane's command makes its Postgres pool from config/ledger-database.contract.json.
 
-Root ADR-0630 §5 (coordinator 2026-12-02): a run holds the connections its database work uses, not sqlx's default of
+A run holds the connections its database work uses, not sqlx's default of
 ten, so the run queue can count every lane's connections and the database is sized for them. The pool is
 foundation-publisher-core's ledger_pool: connect (one step at a time) or connect_concurrent (width + 1, at most the
 contract's concurrent_max). A lane whose command is not in LANE_COMMANDS fails here: read its code for side-by-side
@@ -76,8 +76,7 @@ LANE_COMMANDS = {
     "import-gongzzang-listings": {f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
     # The one-off member import reads the copy restored for its run (not the ledger), one step at a time.
     "import-gongzzang-members": {f"{SERVICE}/gongzzang_member_import.rs": {"connect"}},
-    # The listing versions' Silver load reads the store's outbox events, one query, and commits to the catalog
-    # (root ADR-0658 slice 2).
+    # The listing versions' Silver load reads the store's outbox events, one query, and commits to the catalog.
     "run-listing-version-load": {f"{SERVICE}/listing_version_load.rs": {"connect"}},
     # It reads the accepted editions, not the ledger: no database work.
     "run-parcel-boundaries-silver": {},
@@ -115,7 +114,7 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         self.assertEqual(commands, set(LANE_COMMANDS))
 
     def test_each_lane_s_declared_pool_is_what_its_command_opens(self) -> None:
-        # Root ADR-0630 §4-§5 (2026-12-03 note): the run queue's limit is computed from what each lane declares it
+        # The run queue's limit is computed from what each lane declares it
         # opens (config/aws-platform.contract.json dagster.run_queue), so the declaration must be the code's: a lane
         # whose command (or files command) calls connect_concurrent is a concurrent lane with its width, one that
         # opens no ledger pool is ledgerless, any other is sequential. Three concurrent lanes were counted as

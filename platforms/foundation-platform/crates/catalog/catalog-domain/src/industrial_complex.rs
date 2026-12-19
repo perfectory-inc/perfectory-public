@@ -189,7 +189,7 @@ pub enum ParseIndustrialComplexLotSalesStatusError {
 /// How far the complex's site formation has got, one value per word the source states.
 ///
 /// Replaces [`IndustrialComplexStatus`], which merged `준비중` and `보상중` into one value and named
-/// `조성완료` "operating", a fact the source does not state (root ADR-0121). Each value is named
+/// `조성완료` "operating", a fact the source does not state. Each value is named
 /// after its source word, and only words a measured snapshot produced exist here: a new word is a
 /// fact about the source to fail over, not a bucket to hide in.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -247,7 +247,7 @@ pub enum ParseIndustrialComplexDevelopmentStageError {
 /// Canonical industrial complex aggregate root.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IndustrialComplex {
-    /// The complex's one id, derived from its official code (root ADR-0250).
+    /// The complex's one id, derived from its official code.
     pub id: ComplexId,
     /// Source-side official industrial-complex code.
     pub official_complex_code: String,
@@ -258,8 +258,8 @@ pub struct IndustrialComplex {
     /// primary legal-dong code that defines the complex parcel scope, when one was sourced.
     ///
     /// `None` is a fact, not a gap to be filled: the sourced industrial complexes resolve to
-    /// sigungu granularity at best (root ADR-0034), and root ADR-0040 dropped the column's
-    /// `NOT NULL` rather than let a producer invent ten digits.
+    /// sigungu granularity at best, so the column's
+    /// `NOT NULL` was dropped rather than let a producer invent ten digits.
     pub primary_bjdong_code: Option<String>,
     /// Official complex area in square meters.
     pub area_m2: u64,
@@ -270,10 +270,10 @@ pub struct IndustrialComplex {
     /// optional because the source workbook leaves cells blank, and a blank cell is `None` — never
     /// `""`, never a zero, never a substituted neighbour value.
     pub status: Option<IndustrialComplexStatus>,
-    /// How far site formation has got, one value per source word (root ADR-0121). Supersedes
+    /// How far site formation has got, one value per source word. Supersedes
     /// [`Self::status`].
     pub development_stage: Option<IndustrialComplexDevelopmentStage>,
-    /// The source's own words for [`Self::kind`], trimmed (root ADR-0117 §5).
+    /// The source's own words for [`Self::kind`], trimmed.
     ///
     /// The three `_raw` words here are what a person is shown; the codes beside them are what a
     /// filter matches. Several words can share one code (`준비중` and `보상중` are both `planned`),

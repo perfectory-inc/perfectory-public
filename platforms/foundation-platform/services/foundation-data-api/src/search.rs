@@ -1,5 +1,5 @@
 //! `GET /v1/search`: names by kind from the search engine, lot numbers from the parcel copy, in one
-//! answer per keystroke (root ADR-0655 decision 10, ADR-0657 §3).
+//! answer per keystroke.
 
 use std::sync::{Arc, Mutex};
 

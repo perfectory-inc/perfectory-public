@@ -64,8 +64,7 @@ pub const UNIT_SOURCE: lakehouse_domain::TableName =
 /// current (`unit_official_price_versions_build`).
 pub const PRICE_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name;
-/// The commit property that names the newest vintage's composition a commit read (root ADR-0564 §9
-/// 차례 4): a new vintage explains a change of any size.
+/// The commit property that names the newest vintage's composition a commit read: a new vintage explains a change of any size.
 pub const PRICE_BATCH_PROPERTY: &str = "foundation.unit-price-batch";
 /// The building of a unit no evidenced link places in one.
 pub const UNLINKED_BUILDING_ID: &str = "00000000-0000-0000-0000-000000000000";
@@ -405,7 +404,7 @@ impl KindVersionsStage for UnitPrice {
     }
 
     // The registers and their placement, once, nationally (8,081,287 title and 19,902,649 unit rows,
-    // root ADR-0617's measurement of 2026-11-24), narrow: a key, two PNUs and two ids per unit. A
+    // measured on 2026-11-24), narrow: a key, two PNUs and two ids per unit. A
     // unit is placed under its building's PNU, which its own row does not name, so no 시도 of the
     // units is placed without every title.
     fn prepare(

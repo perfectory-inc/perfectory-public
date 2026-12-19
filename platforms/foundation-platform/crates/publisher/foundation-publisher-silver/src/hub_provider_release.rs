@@ -8,8 +8,8 @@
 //! - a file's **provider day**: the `YYYYMMDD` in its name ([`provider_day`]);
 //! - its **provider month**: the month of that day ([`ProviderMonth::of_file`]);
 //! - **one release**: files of one provider month that the provider exported on one day
-//!   ([`ProviderRelease`]). Root ADR-0169 §5② states both conditions for the Silver lanes ("파일 이름은 그
-//!   월 안이어야 하고, 여러 역할은 같은 내보내기 날이어야 한다") and calls it FLOOR's rule. The same export day is what ties
+//!   ([`ProviderRelease`]). Both conditions are stated for the Silver lanes ("파일 이름은 그
+//!   월 안이어야 하고, 여러 역할은 같은 내보내기 날이어야 한다"; it is FLOOR's rule. The same export day is what ties
 //!   a unit to the titles and basis outlines it is checked against (unit parent evidence): two
 //!   exports of one month are two different states of the register, and mixing them would judge one
 //!   state's units against another state's parents;

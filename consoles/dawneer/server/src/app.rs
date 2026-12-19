@@ -388,7 +388,7 @@ async fn data_catalog_route(
     .await
 }
 
-/// Listing review (root ADR-0658 §5): the same relay, to the listing API through the API edge.
+/// Listing review: the same relay, to the listing API through the API edge.
 async fn listing_route(
     State(state): State<Arc<AppState>>,
     Path(path): Path<String>,

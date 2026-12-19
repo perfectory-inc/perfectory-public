@@ -378,7 +378,7 @@ describe("Foundation polygon layer setup", () => {
     }
   });
 
-  // Root ADR-0225 step 1b publishes the PNU anchor units before a web release knows them: rejecting
+  // The Catalog publishes the PNU anchor units before a web release knows them: rejecting
   // the whole manifest for them took parcels, admin and complex off the map with it.
   it("skips a unit this client does not own and draws the units it does", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);

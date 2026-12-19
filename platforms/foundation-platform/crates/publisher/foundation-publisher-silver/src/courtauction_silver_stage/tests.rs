@@ -1254,7 +1254,7 @@ fn properties(stage: &DuckDbParquetStage, relation: &str) -> anyhow::Result<Vec<
     Ok(found)
 }
 
-/// Root ADR-0631, the reason the pass relation exists: one complete item search no longer holds
+/// The reason the pass relation exists: one complete item search no longer holds
 /// property 1, the next one of the same pass holds it again. Against the head and the rows the
 /// first search added, the second appends property 1 again; against the head alone it would read
 /// as unchanged and be dropped, leaving the 물건 marked removed.

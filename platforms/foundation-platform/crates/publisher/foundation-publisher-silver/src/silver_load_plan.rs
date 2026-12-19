@@ -1,5 +1,5 @@
 //! The plan `plan-silver-load-objects` writes, as every Silver stage reads it (amended
-//! 2026-11-28 by root ADR-0626 §4).
+//! 2026-11-28).
 //!
 //! The planner takes each owed object from the Bronze ledger, so an entry carries what the ledger
 //! knows of it: `collected_at`, when its collector's run collected it, and `landed_at`, when its row

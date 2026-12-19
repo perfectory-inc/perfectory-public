@@ -13,7 +13,7 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
     let pool = PgPool::connect(&database_url)
         .await
         .context("failed to connect to database")?;
-    // Root ADR-0636 §3 (2026-12-16): the tile release writes the runtime manifest, so the relay
+    // The tile release writes the runtime manifest, so the relay
     // delivers every event to its receivers and writes no object.
     let catalog_broadcaster = fallback_broadcaster()?;
     let config = PublisherConfig::default();
@@ -68,7 +68,7 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
     let pool = PgPool::connect(&database_url)
         .await
         .context("failed to connect to database")?;
-    // Root ADR-0636 §3 (2026-12-16): the tile release writes the runtime manifest, so the relay
+    // The tile release writes the runtime manifest, so the relay
     // delivers every event to its receivers and writes no object.
     let catalog_broadcaster = fallback_broadcaster()?;
     let config = PublisherConfig::default();
@@ -89,7 +89,7 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
         "outbox publish-once succeeded"
     );
     let pending = queue_left(&pool, max_retries).await?;
-    // Root ADR-0636 §2 (coordinator 2026-12-03): what the tick did and what it left, into the run's
+    // What the tick did and what it left, into the run's
     // materialization; the AWS asset warns when pending grows or a row was quarantined.
     let summary = serde_json::json!({
         "delivered": catalog_stats.published,

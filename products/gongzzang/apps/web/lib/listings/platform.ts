@@ -11,7 +11,7 @@ const PAGE_SIZE = 20;
 /** The most a page holds (the list's `limit` maximum). */
 const MAP_PAGE_SIZE = 100;
 
-/** The list's URL: the filters as its CQL2 `filter` (root ADR-0658 slice 5). */
+/** The list's URL: the filters as its CQL2 `filter`. */
 function listUrl(filters: ListingFilters, limit: number, after: string | undefined): URL {
   const url = new URL(`${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "")}/v1/listings`);
   url.searchParams.set("limit", String(limit));

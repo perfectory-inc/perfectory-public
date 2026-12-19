@@ -148,7 +148,7 @@ describe("building edge transport", () => {
     await expect(fetchBuildingProfile(pnu)).rejects.toThrow("503");
   });
 
-  // Root ADR-0325 (the 2026-10-28 building lane stop): a document too large for one request is
+  // The 2026-10-28 building lane stop: a document too large for one request is
   // served as pages; the client reads every page and joins them, never drawing page 1 alone.
   const pages = () => {
     const whole = document();

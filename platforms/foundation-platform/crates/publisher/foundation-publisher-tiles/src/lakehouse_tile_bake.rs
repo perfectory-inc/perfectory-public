@@ -174,7 +174,7 @@ pub struct BakeContract {
     /// the run started; the run ends deferred and the next start continues from the cache.
     #[serde(default)]
     pub partition_run_budget_seconds: std::collections::BTreeMap<String, u64>,
-    /// Root ADR-0576, ADR-0613: the run that only joins bounds its merge this many seconds after the run
+    /// The run that only joins bounds its merge this many seconds after the run
     /// started, in place of the one-tool bound; past it the run fails and keeps no joined archive.
     #[serde(default)]
     pub tile_join_run_budget_seconds: std::collections::BTreeMap<String, u64>,
@@ -698,7 +698,7 @@ struct Config {
     tile_max_zoom: Option<u8>,
     /// When this run starts no more partitions, if the contract budgets them.
     partition_deadline: Option<std::time::Instant>,
-    /// Root ADR-0576, ADR-0613: when the merge of a run that only joins is stopped, if the contract says.
+    /// When the merge of a run that only joins is stopped, if the contract says.
     join_deadline: Option<std::time::Instant>,
 }
 
@@ -910,7 +910,7 @@ async fn build_archive(
     partitions::join_partitions(config, work, &archives, config.tool_timeout).await
 }
 
-/// Everything besides the rows that decides a baked tile's bytes. ADR-0316: the tippecanoe
+/// Everything besides the rows that decides a baked tile's bytes: the tippecanoe
 /// version, not the release's image ID, which every release build changes while the pinned source
 /// commit (and so the bytes it bakes) stays the same.
 fn bake_inputs(

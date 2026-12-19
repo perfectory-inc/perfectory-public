@@ -655,7 +655,7 @@ fn judge_extra(geometry: Vec<u8>) -> anyhow::Result<(bool, Equivalence)> {
 #[test]
 fn a_small_span_with_an_area_above_the_tiny_bound_is_unexplained_and_refused() -> anyhow::Result<()>
 {
-    // 10 x 10: a span of 10 units, but 100 square units of area (ADR-0135 §2 decides by area).
+    // 10 x 10: a span of 10 units, but 100 square units of area (it is decided by area).
     let (passed, outcome) = judge_extra(rect(100, 100, 10, 10))?;
     assert!(!passed);
     assert_eq!(outcome.extra_inside.tiny.count, 0);
@@ -795,7 +795,7 @@ fn an_id_the_new_edition_holds_nowhere_left_it_and_its_dong_decides_the_class() 
     );
     assert!(!passed, "the missing id fails the tile");
 
-    // Without an edition the same tile is three missing ids, as before ADR-0251.
+    // Without an edition the same tile is three missing ids, as before.
     let mut outcome = Equivalence::default();
     compare_tile(
         Some(&active),

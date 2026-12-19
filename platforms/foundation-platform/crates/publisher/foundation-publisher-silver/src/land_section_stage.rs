@@ -28,7 +28,7 @@
 //!
 //! Every PNU source reaches the served PNU the way every kind's rows do: the row sets are read by
 //! their contracts' current rows and re-keyed to the served code by the shared spool
-//! (`kind_versions_stage`, root ADR-0329 §3, the step root ADR-0646 PR E moves into the bridge). The
+//! (`kind_versions_stage`, the step that moves into the bridge). The
 //! lineage is not read (`attached_via` is null), as the profile does not read it.
 
 use std::collections::BTreeMap;
@@ -315,7 +315,7 @@ const DUPLICATE_ROWS: &str =
     md5(row(...)), which is not portable, so the build refuses them";
 
 /// One kind's documents: its section's present rows on the served PNUs of `@targets@`, each with
-/// its parcel's place id (`place_id_join`, root ADR-0646 PR 6: the bake keys its packs by it).
+/// its parcel's place id (`place_id_join`: the bake keys its packs by it).
 const KIND_SQL: &str = "\
 INSERT INTO built \
 SELECT *, sha256(to_json({@digest@})::VARCHAR) AS row_digest, \

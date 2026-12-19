@@ -6,7 +6,7 @@
   wrote under the bucket's `audit.github_prefix` (merged pull requests, aws-apply runs), from the last run's end less
   the overlap (90 days the first time), and hands them to the publisher's import-audit-events as one events file
   (FOUNDATION_AUDIT_EVENTS_FILE); the importer appends them through audit.append, each row once.
-- `audit/digest`, hourly (`audit.digest.cron`, UTC, as root ADR-0584): prepare-audit-digest, then the pinned cosign
+- `audit/digest`, hourly (`audit.digest.cron`, UTC): prepare-audit-digest, then the pinned cosign
   signs each pending digest with the KMS witness key (`awskms:///<alias>`, the key never leaves KMS) into the public
   Rekor log, then record-audit-digest keeps each bundle; the first run of each week also verifies every kept bundle
   against a declared key (the KMS key, or a retired one under config/audit-witness-keys).

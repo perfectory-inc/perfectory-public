@@ -1,5 +1,5 @@
 //! The decode-equivalence gate a lakehouse bake passes before it replaces a release that was not
-//! itself baked from the lakehouse (root ADR-0133 §4 as amended by ADR-0135).
+//! itself baked from the lakehouse.
 //!
 //! The first lakehouse bake of a unit swaps oven as well as data: the active archive came from
 //! PostGIS through `martin-cp`, the new one from GDAL and tippecanoe. The maxzoom id gate proves the
@@ -661,7 +661,7 @@ pub struct Equivalence {
     pub type_changed: Tally,
     pub extra_in_buffer: u64,
     pub regions: BTreeMap<String, RegionTally>,
-    /// ADR-0251, for a unit baked from an edition.
+    /// For a unit baked from an edition.
     pub edition: Option<EditionTally>,
     /// The contract bounds this outcome was judged by, kept with it as evidence.
     pub tiny_max_area_tile_units: f64,

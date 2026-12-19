@@ -201,8 +201,7 @@ pub(super) fn run_national_checks(
             .transpose()?;
         let refused = national_verdict(check, breaches, of, bound);
         if let Some(gate) = check.bound {
-            // A check bounded by an acceptance gate is the gate's verdict on the table too (root
-            // ADR-0647 addendum on stage 5).
+            // A check bounded by an acceptance gate is the gate's verdict on the table too.
             foundation_publisher_core::pipes::gate_verdict(
                 gate,
                 table,

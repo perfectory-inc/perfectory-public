@@ -209,7 +209,7 @@ describe("Foundation vector source refresh", () => {
         },
       },
     });
-    // Root ADR-0225 step 1b: the Catalog publishes a unit before a web release knows it. It is
+    // The Catalog publishes a unit before a web release knows it. It is
     // never registered, and the units this client owns keep refreshing.
     const added: string[] = [];
     expect(

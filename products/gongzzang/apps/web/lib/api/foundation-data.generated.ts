@@ -153,7 +153,7 @@ export interface components {
         Place: {
             /** @description Its code now (a parcel's PNU), when it has one. */
             current_code?: string | null;
-            /** @description The baked document of a current parcel (root ADR-0147), on the parcel edge. */
+            /** @description The baked document of a current parcel, on the parcel edge. */
             document?: string | null;
             /** @description Every version the registry appended, oldest first: its code history. */
             history: components["schemas"]["PlaceVersion"][];

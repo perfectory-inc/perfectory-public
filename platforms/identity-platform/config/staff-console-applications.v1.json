@@ -8,7 +8,7 @@
       "redirect_uris": ["https://console.perfectory.io/auth/callback"],
       "post_logout_redirect_uris": ["https://console.perfectory.io/"],
       "dev_mode": false,
-      "dev_mode_reason": "The console is served from the data host at its https origin behind Cloudflare Access; the laptop loopback origin of root ADR-0116 §5 is retired with it."
+      "dev_mode_reason": "The console is served from the data host at its https origin behind Cloudflare Access; the laptop loopback origin is retired with it."
     },
     {
       "name": "datahub",

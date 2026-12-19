@@ -1,7 +1,7 @@
 //! Media (image / document) format detection and content-addressed object keys.
 //!
 //! A source's photos and attachments are stored once by the hash of their bytes, under one store
-//! shared by every parcel source (root ADR-0290 §7 for court auction, ADR-0296 §2 for public
+//! shared by every parcel source (court auction and public
 //! auction). This module is the pure part — magic-byte format detection and the key scheme under the
 //! one media store `media/`: `<prefix>/display/sha256/<hash>.<ext>` for what the edge serves,
 //! `<prefix>/received/sha256/…` for a received file no screen reads, `<prefix>/document/sha256/…` for
@@ -284,7 +284,7 @@ pub enum Sha256HexError {
 }
 
 /// Builds the content-addressed media object key `<prefix>/display/sha256/<hash>.<ext>`
-/// (the form words are root ADR-0626 §6-1's), the served store.
+/// (the form words are the naming registry's), the served store.
 ///
 /// The same bytes always resolve to the same key, so a photo seen in many rounds is stored once.
 ///

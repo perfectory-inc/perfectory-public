@@ -18,7 +18,7 @@ use crate::{
 /// Provider operation for the cadastral 2D Data API. `GetFeature` is the ONLY operation this lane
 /// ever issues, so it is a per-lane constant: it stays in the lineage (`source_partition_key` +
 /// `request_params`) for traceability but is intentionally dropped from the object key, which would
-/// otherwise carry a redundant `operation=GetFeature` segment (Task 3 / T1.1, ADR 0016 / OD-2).
+/// otherwise carry a redundant `operation=GetFeature` segment.
 const OPERATION: &str = "GetFeature";
 const LOGICAL_ITEMS_POINTER: &str = "/response/result/featureCollection/features";
 const VWORLD_CADASTRAL_KEY_SUFFIX: &str = "properties.pnu";
@@ -89,7 +89,7 @@ impl VWorldCadastralPageRequest {
 
         // Object-key partition fields: dataset (a real, varying, human-readable layer id) + the
         // human-readable scope parsed from `attr_filter` (`pnu=`/`emd=` or `filter_fingerprint=`).
-        // Dropped vs the old key (Task 3 / T1.1, ADR 0016 / OD-2 / D-D):
+        // Dropped vs the old key:
         //   - `operation=GetFeature` — a per-lane constant; kept in lineage (see `OPERATION`).
         //   - `filter_kind=attr`     — a `const`, zero information.
         //   - `filter_sha256=<64hex>`— opaque; replaced by the human-readable scope below.
@@ -146,7 +146,7 @@ pub type VWorldCadastralBronzePlanError = PublicDataBronzePlanError;
 /// [`OPERATION`]). The provider operation stays in `source_partition_key` + `request_params` for
 /// lineage, but the object key keeps only the meaningful, varying Hive partitions
 /// (`dataset=<layer>` + the human-readable `attr_filter` scope) so it reads cleanly and passes the
-/// future Bronze semantic guard (Task 3 / T1.1, ADR 0016 / OD-2 / D-D).
+/// future Bronze semantic guard.
 ///
 /// # Errors
 ///
@@ -320,8 +320,7 @@ fn validate_crs(crs: &str) -> Result<(), VWorldCadastralBronzePlanError> {
     ))
 }
 
-/// Derives the human-readable object-key scope partition for a cadastral `attr_filter`
-/// (Task 3 / T1.1, ADR 0016 / OD-2 / D-D).
+/// Derives the human-readable object-key scope partition for a cadastral `attr_filter`.
 ///
 /// REFUSAL-TO-MISLABEL is the core rule: a scope key is emitted ONLY for a filter that is
 /// unambiguously a single `field:=:value` over a known clean field; anything else falls back to a

@@ -3,7 +3,7 @@
 //! The rollback lever of a lane that serves section packs is the manifest the history holds for
 //! its previous pack state, not the per-PNU objects (the pack bake does not refresh them): an older
 //! generation of its packs, or, when the lane has never had one, the live generation without its
-//! newest pack patches. A superseded generation and the manifests naming it are kept for ADR-0242's window
+//! newest pack patches. A superseded generation and the manifests naming it are kept for a retention window
 //! after its successor went live; past it the generation is deleted and the way back is a bake
 //! from Gold, so a target whose packs are gone is refused here rather than served half.
 

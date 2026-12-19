@@ -283,7 +283,7 @@ const STAFF_SPATIAL_MAP_EDIT: IdentityRoutePolicy = IdentityRoutePolicy {
     resource: "foundation.spatial",
     action: "map_edit",
 };
-/// Reading the data catalog (root ADR-0117, ADR-0119).
+/// Reading the data catalog.
 const STAFF_METADATA_READ: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.metadata",
@@ -299,13 +299,13 @@ const STAFF_LINEAGE_ADJUDICATE: IdentityRoutePolicy = IdentityRoutePolicy {
     resource: "foundation.lineage",
     action: "adjudicate",
 };
-/// Running an AWS lane once now (root ADR-0282 2026-12-11 addendum).
+/// Running an AWS lane once now.
 const STAFF_JOBS_OPERATE: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.operations",
     action: "operate",
 };
-/// Reading the audit chain of every change to the platform (root ADR-0569 §7).
+/// Reading the audit chain of every change to the platform.
 const STAFF_AUDIT_READ: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.operations",
@@ -316,7 +316,7 @@ const SERVICE_NORMALIZATION_PROPOSE: IdentityRoutePolicy = IdentityRoutePolicy {
     resource: "foundation.normalization",
     action: "propose",
 };
-/// Checking one person against the 부동산중개업 roster at sign-up (root ADR-0550 §4).
+/// Checking one person against the 부동산중개업 roster at sign-up.
 const SERVICE_REAL_ESTATE_BROKER_VERIFY: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Service,
     resource: "foundation.real_estate_broker",
@@ -325,7 +325,7 @@ const SERVICE_REAL_ESTATE_BROKER_VERIFY: IdentityRoutePolicy = IdentityRoutePoli
 
 /// Every Identity policy a Foundation route asks for. The same list, as data, is
 /// `config/identity-route-policies.contract.json` (checked by `routes::tests::route_policies`), and
-/// Identity checks its staff role matrix and workload policy against that file (root ADR-0214).
+/// Identity checks its staff role matrix and workload policy against that file.
 #[cfg(test)]
 const ROUTE_POLICIES: [IdentityRoutePolicy; 11] = [
     STAFF_CATALOG_WRITE,
@@ -500,7 +500,7 @@ async fn ready(State(state): State<Arc<AppState>>) -> (StatusCode, Json<Readines
     let database_ready = state.database_ready().await;
     // Connectivity is not readiness. For six weeks the database answered `SELECT 1` while
     // holding 4 of 33 migrations, so this endpoint said ready and the API answered 500 —
-    // a database this binary cannot use is one it must not claim (root ADR-0071).
+    // a database this binary cannot use is one it must not claim.
     let schema = if database_ready {
         state.schema_ready().await
     } else {
@@ -788,7 +788,7 @@ fn canonical_route_label(path: &str) -> String {
         ["catalog", "v1", "complexes", _, "archive"] => {
             "/catalog/v1/complexes/{id}/archive".to_owned()
         }
-        // Every by-PNU parcel read was retired (root ADR-0109, ADR-0194 §3), but requests still
+        // Every by-PNU parcel read was retired, but requests still
         // arrive (old clients, scanners) and 404. Keep the PNU normalized so those 404s stay one
         // metric label instead of one per PNU — this normalizer bounds cardinality, it does not route.
         ["catalog", "v1", "parcels", "by-pnu", ..] => "/catalog/v1/parcels/by-pnu/{pnu}".to_owned(),

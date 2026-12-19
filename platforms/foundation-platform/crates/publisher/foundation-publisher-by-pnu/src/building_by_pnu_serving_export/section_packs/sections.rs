@@ -1,11 +1,10 @@
-//! What a lane's pack holds per PNU (superseding the split of ADR-0147 §1, §3).
+//! What a lane's pack holds per PNU (superseding the earlier split).
 //!
 //! One section, `documents`: each PNU's served document whole, the exact bytes the object lane
 //! served. The Worker answers a PNU with that one gzip member as it is (`Content-Encoding: gzip`),
 //! without decompressing or parsing anything: the earlier split of the building document into
 //! `buildings`, `floors`, `units` and `unit_prices` made the Worker gunzip, parse, join and
-//! re-serialise four fragments per request, which cost more CPU than the Workers plan allows
-//! (ADR-0151 Context).
+//! re-serialise four fragments per request, which cost more CPU than the Workers plan allows.
 //!
 //! A new panel field therefore re-bakes every pack of the lane, not one section's. The machinery
 //! stays generic over the contract's section list (generations, patches and `patch_floor` per

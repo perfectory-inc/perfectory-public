@@ -1,5 +1,5 @@
-# Every language reads R2 through one path (root ADR-0261): code outside its area's one place may
-# not build its own S3/R2 client or spell R2 read-retry settings, so the ADR-0102 retry (a new
+# Every language reads R2 through one path: code outside its area's one place may
+# not build its own S3/R2 client or spell R2 read-retry settings, so the retry (a new
 # connection and jittered backoff when a read breaks) is written once per language.
 #
 # Prevents: R2 resets idle connections, and the retry that survives it was written once per
@@ -15,9 +15,9 @@ rules:
     message: >-
       Builds an aws-sdk-s3 client or config outside its area's R2 read path. Read R2 through
       foundation-outbox's R2ObjectStorage (foundation-platform) or gongzzang-r2-object-storage
-      (gongzzang) — root ADR-0261.
+      (gongzzang).
     paths:
-      # Areas share no Cargo path dependency (root ADR-0001), so each area that talks to R2 has its
+      # Areas share no Cargo path dependency, so each area that talks to R2 has its
       # own one place: foundation-outbox's R2 client and its read policy (r2/read_retry.rs), and
       # gongzzang's gongzzang-r2-object-storage crate (its client builder and the same policy).
       exclude:
@@ -41,19 +41,19 @@ rules:
     severity: ERROR
     message: >-
       Builds an S3 client or imports an object-store filesystem. Spark reads R2 through the Iceberg
-      catalog or the s3a settings that lakehouse_engine builds — root ADR-0261.
+      catalog or the s3a settings that lakehouse_engine builds.
     paths:
       # The Lakekeeper dev rig's probes (W109) make raw S3 calls on purpose: they prove what a vended
       # credential can and cannot reach (one call each, no retry wanted), and only the warehouse task
       # lists the dev bucket with its own token. They read no data a lane serves.
-      # An AWS collector lane's state (W101c, root ADR-0616 §8 C): one LIST, one GET and one conditional PUT per
+      # An AWS collector lane's state (W101c): one LIST, one GET and one conditional PUT per
       # run under the lane's own collector-state/<lane>/ prefix, with the lane's vended credential; and the rollout's
       # ledger import (W109e) lists control/evidence/ledger_move/ with its own alias's read credential and hands
       # each key to the publisher. It is no lake read: the data goes through the publisher.
-      # The audit import (orchestration/foundation_dagster/audit.py, root ADR-0642 §2) reads no R2 at all: it lists and
+      # The audit import (orchestration/foundation_dagster/audit.py) reads no R2 at all: it lists and
       # gets the GitHub events the audit-events workflow wrote to the platform's AWS S3 audit bucket (github/ only,
       # its run role's one grant) and hands them to the publisher.
-      # The check runner's load test (orchestration/foundation_dagster/prod_check.py, root ADR-0649 PR B) reads no R2 and no
+      # The check runner's load test (orchestration/foundation_dagster/prod_check.py) reads no R2 and no
       # object at all: it puts its own run's files (k6's summary, samples and report, the browser's) into the platform's
       # AWS S3 load results bucket, under runs/ only, its task role's one grant.
       # The erasure run (orchestration/foundation_dagster/privacy.py) reads no R2 either: it lists the erasure ledger in the
@@ -81,7 +81,7 @@ rules:
     severity: ERROR
     message: >-
       Spells an s3a or S3FileIO retry/HTTP-client key; a Spark's R2 read settings come from the
-      engine contract's r2_read (orchestration/foundation_dagster/maintenance.py r2_reads) — root ADR-0261.
+      engine contract's r2_read (orchestration/foundation_dagster/maintenance.py r2_reads).
     paths:
       # Tests assert those keys, so they may name them.
       exclude:
@@ -101,9 +101,9 @@ rules:
     message: >-
       Gives a DuckDB an S3 secret or httpfs retry settings outside the stage opener. A DuckDB reads
       R2 through DuckDbParquetStage::open_reading_lakehouse, which sets the engine contract's
-      r2_read retries (root ADR-0102) and holds the read-only key pair only.
+      r2_read retries and holds the read-only key pair only.
     paths:
-      # The publisher's DuckDB is the Rust side's other R2 reader (root ADR-0559): its retries are
+      # The publisher's DuckDB is the Rust side's other R2 reader: its retries are
       # httpfs settings, written in one place from the contract. Tests may name them.
       include:
         - /platforms/foundation-platform/**/*.rs
@@ -120,7 +120,7 @@ rules:
     languages: [typescript, javascript]
     severity: ERROR
     message: >-
-      Builds an S3 client. A Worker reads R2 through its R2 binding — root ADR-0261.
+      Builds an S3 client. A Worker reads R2 through its R2 binding.
     pattern-either:
       - pattern: new S3Client(...)
       - pattern: import "@aws-sdk/client-s3"

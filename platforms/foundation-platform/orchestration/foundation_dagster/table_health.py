@@ -11,7 +11,7 @@ In its place every table is held, after each load that changed it, to three chec
   shrink guard `gold_unit_price_history_shrink` holds one Gold to, for every table); a 시도 the official code change
   table renumbered (전라남도·광주 to 12, 2026) is compared under its new code; and every group is held exactly to what
   the run's commits said became of the rows they read (`account_verdict`: the shared commit's `row_account`);
-- `contract_resolution`: the rows the ADR-0646 resolver placed (its identity column not null) and placed by an
+- `contract_resolution`: the rows the resolver placed (its identity column not null) and placed by an
   inferred method (`method_kind`), per group (`source` in its output), against the previous evaluation; in its output
   (`gold.place_link`) also each group's share of every outcome (the method that placed a row, or the reason none
   did: the method list's names) and a sample of its unplaced rows, shown, not judged.

@@ -65,7 +65,7 @@ impl TableName {
 
 /// The dev rig's smoke table (T8).
 ///
-/// The catalog writes check's own synthetic table, no contract's, the one place root ADR-0626 rule 7
+/// The catalog writes check's own synthetic table, no contract's, the one place the naming registry's rule 7
 /// lets it live (`foundation-outbox-publisher` `lakehouse_catalog_writes_check`).
 // names-are-declared-once: the dev rig's synthetic smoke table, which no contract declares (above).
 pub const CATALOG_WRITES_CHECK_SMOKE: TableName =

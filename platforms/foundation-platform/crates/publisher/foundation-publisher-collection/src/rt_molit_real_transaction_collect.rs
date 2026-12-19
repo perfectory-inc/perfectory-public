@@ -893,7 +893,7 @@ pub async fn run() -> anyhow::Result<()> {
 
 /// The append-only refusal ledger in the state directory.
 const REFUSAL_LEDGER: &str = "refusals.jsonl";
-/// The old collector's stop file (superseded by root ADR-0446).
+/// The old collector's stop file (superseded).
 const LEGACY_REFUSAL_FILE: &str = "refused.json";
 
 fn append_ledger(path: &Path, line: &JsonValue) -> anyhow::Result<()> {

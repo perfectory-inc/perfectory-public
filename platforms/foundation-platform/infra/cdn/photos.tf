@@ -1,4 +1,4 @@
-# A photo's display sizes are made at the edge when it is viewed (root ADR-0634): Cloudflare's image
+# A photo's display sizes are made at the edge when it is viewed: Cloudflare's image
 # transformations on the zone of the photo hosts, from the stored original. Three things, all read from
 # the R2 connection contract's parcel_media.display (generated from jobs/platform.definition.json)
 # and never copied here:
@@ -11,7 +11,7 @@
 #   a URL is anyone's to write, so the cap is the edge's, not only the web's URL builder's: a month's
 #   unique transformations stay at most the originals viewed that month times the widths.
 # Applied with the front door by .github/workflows/cloudflare-apply.yml with the edge apply token
-# perfectory-ci-edge-apply (Zone Settings Edit and Zone WAF Edit, root ADR-0637).
+# perfectory-ci-edge-apply (Zone Settings Edit and Zone WAF Edit).
 
 locals {
   display = local.r2.parcel_media.display
@@ -81,12 +81,12 @@ resource "cloudflare_zone_setting" "photo_transformation_sources" {
 resource "cloudflare_ruleset" "photo_widths" {
   zone_id     = data.cloudflare_zone.front.zone_id
   name        = "photo transformation widths"
-  description = "Only the contract's photo widths and formats pass /cdn-cgi/image/ (root ADR-0634); the load test's login skip while it runs."
+  description = "Only the contract's photo widths and formats pass /cdn-cgi/image/; the load test's login skip while it runs."
   kind        = "zone"
   phase       = "http_request_firewall_custom"
   rules = concat(local.identity_load_test_rules, [{
     ref         = "photo_widths"
-    description = "A transformation that is not one of parcel_media.display's option prefixes on a photo host (root ADR-0634)."
+    description = "A transformation that is not one of parcel_media.display's option prefixes on a photo host."
     expression  = local.photo_width_rule
     action      = "block"
     enabled     = true
@@ -94,7 +94,7 @@ resource "cloudflare_ruleset" "photo_widths" {
 }
 
 output "photo_option_prefixes" {
-  description = "The /cdn-cgi/image/ option prefixes the WAF rule lets through (root ADR-0634)."
+  description = "The /cdn-cgi/image/ option prefixes the WAF rule lets through."
   value       = local.photo_option_prefixes
 }
 

@@ -4,7 +4,7 @@
 //! For every entry with an approved provider domain this asserts
 //! `entry.bronze.source_slug == source_slug(entry.provider, entry.dataset_slug)`, which makes the
 //! catalog file unable to drift away from the generator. `mixed_public_source` / POI entries
-//! are the only named non-provider sentinel (none is left since ADR-0401): they keep their legacy slug and carry no `dataset_slug`
+//! are the only named non-provider sentinel (none is left): they keep their legacy slug and carry no `dataset_slug`
 //! (Phase 2 scope boundary). Every other unregistered label fails.
 
 use std::{error::Error, path::Path, path::PathBuf};
@@ -87,15 +87,15 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
 
     // Guardrail: the in-scope / out-of-scope split must stay as authored (184 in-scope).
     // The three ILIS entries joined when the industrial-complex address source got a collector;
-    // the 124th is the data.go.kr getStanReginCdList 법정동코드 endpoint (ADR-0103 Wave 1); the
-    // 125th is the code.go.kr 법정동 full table (ADR-0144 dropped the notice board); the
+    // the 124th is the data.go.kr getStanReginCdList 법정동코드 endpoint; the
+    // 125th is the code.go.kr 법정동 full table (the notice board was dropped); the
     // 126th is VWorld 필지고유번호변동연혁 (MK/30527), the official step of the pairing; the
     // 127th–130th are the four data.go.kr 차세대 온비드 public-auction APIs. The
     // factoryon.go.kr 공장등록현황 placeholder became the data.go.kr file it is fetched as (same count); the
     // 131st–132nd are the two courtauction.go.kr list searches; the 133rd is the
-    // data.go.kr 차세대 온비드 물건상세 getRlstDtlInf2 (15157247), registered as a source by ADR-0296 §1
+    // data.go.kr 차세대 온비드 물건상세 getRlstDtlInf2 (15157247), registered as a source
     // (its collector wiring is Stage B, not yet built); the 134th–135th are 물건상세 입찰정보
-    // getCltrBidInf2 (15157251) and 공고상세 getPbancDtlInf2 (15157218), root ADR-0340 §3; the
+    // getCltrBidInf2 (15157251) and 공고상세 getPbancDtlInf2 (15157218); the
     // 136th–147th are the twelve rt.molit.go.kr 실거래가 bulk exports; the
     // 148th–154th are seven of the other public bulk files, whose real provider is the data.go.kr
     // file data (the two mois.go.kr ones were already in scope); the 155th–157th are
@@ -277,7 +277,7 @@ fn operation_dataset_slug_maps_match_catalog() -> TestResult {
 
 /// Parity: every `dataset_slug` the in-code V-World NED `operation -> dataset_slug` map produces must
 /// exist as a `VWorld` `dataset_slug` in the catalog, so the map (whose provider-native operations
-/// drive the Bronze object-key operation collapse, ADR 0016 T1.2 / D-C) cannot point at a dataset the
+/// drive the Bronze object-key operation collapse) cannot point at a dataset the
 /// catalog does not define. The catalog's V-World `operation` field is the canonical `snake_case`
 /// dataset name (== `dataset_slug`), distinct from the provider-native API operation in the code map,
 /// so this parity is keyed on the resolved `dataset_slug`, not the operation string.

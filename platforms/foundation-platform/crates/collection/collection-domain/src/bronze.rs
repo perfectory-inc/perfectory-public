@@ -757,7 +757,7 @@ fn validate_partition_path(field: &'static str, value: &str) -> Result<(), Bronz
                 "each partition segment must be exactly one non-empty 'key=value' pair",
             ));
         }
-        // SEMANTIC GUARD 1 (ADR 0016 T1.3): reserved partition-KEY blocklist. A partition key names
+        // SEMANTIC GUARD 1: reserved partition-KEY blocklist. A partition key names
         // *what a slice of the dataset is* (region, period, dataset, pnu). These reserved names are
         // request knobs (page-size, format, paging) or constants/secrets (service key, filter kind)
         // — they are NOT a meaningful partition axis and were the seed of prior cadastral jank. A
@@ -769,7 +769,7 @@ fn validate_partition_path(field: &'static str, value: &str) -> Result<(), Bronz
                  partition axis (e.g. size, pageno, format, servicekey, filter_kind)",
             ));
         }
-        // SEMANTIC GUARD 2a (ADR 0016 T1.3): an opaque hash/uuid as a partition VALUE means the path
+        // SEMANTIC GUARD 2a: an opaque hash/uuid as a partition VALUE means the path
         // encodes an unreadable digest instead of meaning (the old `filter_sha256=<region hash>`).
         if is_opaque_hash_or_uuid(partition_value) {
             return Err(invalid_bronze_key_part(
@@ -884,7 +884,7 @@ fn validate_leaf_name(value: &str) -> Result<(), BronzeObjectKeyError> {
             "must not contain traversal markers",
         ));
     }
-    // SEMANTIC GUARD 2b (ADR 0016 T1.3): the leaf names a provider file/page (`page-000001`,
+    // SEMANTIC GUARD 2b: the leaf names a provider file/page (`page-000001`,
     // `OPN209912310000000002`), not a content hash. An opaque hash/uuid stem means the path is
     // digest-only blob paths instead of file/page identity → reject them structurally.
     if is_opaque_hash_or_uuid(value) {

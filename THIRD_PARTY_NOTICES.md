@@ -23,7 +23,7 @@ The following bundled third-party material is excluded from that license.
 - License: Apache License 2.0
 - Upstream: https://github.com/smithy-lang/smithy-rs/blob/main/rust-runtime/aws-smithy-runtime/src/client/retries/client_rate_limiter.rs
   (crate aws-smithy-runtime 1.16.2)
-- Modified: the file's header lists the changes from upstream (root ADR-0629).
+- Modified: the file's header lists the changes from upstream.
 - License text: `LICENSES/Apache-2.0.txt`
 
 Apart from the file above, Cargo and npm dependencies are not copied into this source tree. Their

@@ -1,4 +1,4 @@
-# The domain-3 member API (root ADR-0664 §9 slice 2; contract member_api): one always-on task of two containers, after
+# The domain-3 member API (contract member_api): one always-on task of two containers, after
 # the listing API's shape (listing-api.tf):
 #   api          foundation-member-api on the loopback (api_port), from the release's code-location image. It reads the
 #                store as its own database role, the only role on the schema member, and verifies a member's token with

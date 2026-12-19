@@ -8,8 +8,7 @@ module, with one Elastic IP.
 - its role carries the workload boundary and is named within the managed names (its role, policy and instance profile
   take the module's name), it has no SSM policy and no SSH (no shell into it), and it replaces a failed instance itself;
 - it routes the private subnets' route table, and its address is the Elastic IP the stack makes;
-- the contract names every lane or check that keeps a public IP of its own, each with its reason (the load test alone,
-  root ADR-0649), and the address-filtering providers it knows.
+- the contract names every lane or check that keeps a public IP of its own, each with its reason (the load test alone), and the address-filtering providers it knows.
 """
 
 from __future__ import annotations
@@ -84,7 +83,7 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
     instance: the services, the one-off tasks (pre-deploy.sh, probe.sh) and so the runs, which take the daemon's network
     (dagster.yaml use_current_ecs_task_config) and give it to their Pipes tasks (collect_lane.child_task_kwargs). A
     lane or check that must keep its own address is an exception the contract names (network.egress.exceptions): the load
-    test's instances alone (root ADR-0649), which the launcher starts in the public subnets with their own group, but for
+    test's instances alone, which the launcher starts in the public subnets with their own group, but for
     a scenario whose egress is nat (the login's), which it starts in the NAT's private subnet."""
 
     STACKS = (STACK, PLATFORM / "infra" / "aws-lakekeeper")

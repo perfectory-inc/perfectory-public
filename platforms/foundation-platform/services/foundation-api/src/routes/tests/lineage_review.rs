@@ -1,4 +1,4 @@
-//! The steward routes (root ADR-0115, ADR-0263): who may call them, what reaches the store, and
+//! The steward routes: who may call them, what reaches the store, and
 //! what each refusal answers, for parcel and 법정동 items alike.
 
 use super::*;

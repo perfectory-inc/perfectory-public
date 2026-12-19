@@ -39,24 +39,24 @@ Valkey, Identity, Spark/Trino compute처럼 실제 production endpoint가 레포
 
 | 역할 | canonical 기술(버전은 계약이 소유) | 근거·현재 상태 |
 |---|---|---|
-| Rust backend/toolchain | Rust (`tools/technology-versions.contract.json` 의 `rust_toolchain`) | 루트 `rust-toolchain.toml`, Docker builder, ADR-0001 이 단일 기준. 실행 중 |
+| Rust backend/toolchain | Rust (`tools/technology-versions.contract.json` 의 `rust_toolchain`) | 루트 `rust-toolchain.toml` 과 Docker builder 가 단일 기준. 실행 중 |
 | HTTP backend | Axum, Tokio — 판은 각 Cargo workspace 가 소유 | 네 플랫폼의 API/worker Cargo manifest. 실행 중 |
-| JavaScript runtime | Node — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | `.nvmrc`·CI `node-version`·package `engines`가 계약 값과 일치하는지 guard가 대조 (ADR-0097) |
-| JavaScript package manager | pnpm — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | `packageManager`가 계약 값과 일치하는지 guard가 대조 (ADR-0097) |
-| Frontend core | Next.js, React/React DOM, TypeScript — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | 매니페스트가 계약 값과 일치하는지 guard가 대조 (ADR-0097) |
-| Frontend build/test | Tailwind, Vite, Vitest, Turborepo, Biome — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | 매니페스트가 계약 값과 일치하는지 guard가 대조 (ADR-0097) |
-| Relational database | PostgreSQL — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | 모노레포 ADR 0001의 전역 규칙. 모든 Compose DB 이미지 통일 |
+| JavaScript runtime | Node — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | `.nvmrc`·CI `node-version`·package `engines`가 계약 값과 일치하는지 guard가 대조 |
+| JavaScript package manager | pnpm — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | `packageManager`가 계약 값과 일치하는지 guard가 대조 |
+| Frontend core | Next.js, React/React DOM, TypeScript — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | 매니페스트가 계약 값과 일치하는지 guard가 대조 |
+| Frontend build/test | Tailwind, Vite, Vitest, Turborepo, Biome — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | 매니페스트가 계약 값과 일치하는지 guard가 대조 |
+| Relational database | PostgreSQL — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | 모노레포 전역 규칙. 모든 Compose DB 이미지 통일 |
 | Spatial database | PostGIS on PostgreSQL — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation/Gongzzang/tile proof Compose 통일 |
 | Static tile release toolchain | `martin-cp`, `mbtiles`, `pmtiles` | 버전·배포물·실행 파일·이미지 신원은 [`static-release-toolchain.contract.json`](../platforms/foundation-platform/config/static-release-toolchain.contract.json)만 소유 |
-| Cache | Valkey (Redis protocol) — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Gongzzang ADR 0007 및 모든 앱 Compose 통일 |
+| Cache | Valkey (Redis protocol) — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | 모든 앱 Compose 통일 |
 | Edge 게이트웨이(데이터 전달) | Cloudflare Workers(module Worker, Wrangler) — 이름·호스트·캐시 헤더·CPU 한도는 [r2-connections.contract.json](../platforms/foundation-platform/config/r2-connections.contract.json) 만 소유 | 타일·by-PNU·프로필·지도 편집 Worker 가 비공개 R2 를 읽어 낸다. 실행 중 |
-| CDN 앞문 | Amazon CloudFront(별도 AWS 계정, OpenTofu `hashicorp/aws`) — 문·캐시 정책·예산은 [cdn-front-door.contract.json](../platforms/foundation-platform/config/cdn-front-door.contract.json) 만 소유 | 한국 방문자가 읽는 문(타일·카탈로그·미리보기)을 서울 엣지에서 받고 원점 Worker 의 `Cache-Control` 을 따른다. 루트 ADR-0461·0470. 실행 중 |
+| CDN 앞문 | Amazon CloudFront(별도 AWS 계정, OpenTofu `hashicorp/aws`) — 문·캐시 정책·예산은 [cdn-front-door.contract.json](../platforms/foundation-platform/config/cdn-front-door.contract.json) 만 소유 | 한국 방문자가 읽는 문(타일·카탈로그·미리보기)을 서울 엣지에서 받고 원점 Worker 의 `Cache-Control` 을 따른다. 실행 중 |
 | Object storage | Cloudflare R2, S3 API | `aws-sdk-s3` adapter. 출시 전에는 private 설정으로 production R2 공유; 이후 dev R2 분리. MinIO 미채택 |
 | Lakehouse compute | DuckDB(Rust 발행기 안) — 모든 변환과 조회·검사. Spark — Iceberg 표 유지보수와, 아직 옮기지 않은 변환(장부: [lakehouse-engine.contract.json](../platforms/foundation-platform/contracts/lakehouse/lakehouse-engine.contract.json) `engines.spark_sessions`). DuckDB 가 R2 의 Bronze 와 Iceberg 를 읽는 확장(httpfs·avro·iceberg)은 실행 중 내려받지 않고 릴리스가 싣는다 — 판과 다이제스트는 [duckdb-extensions.contract.json](../platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json). Trino — 독자가 옮겨 갈 때까지. 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation lakehouse Compose. 역할은 ADR-0559 |
 | 층 자료 임시 그룹 처리 | DuckDB — 정확한 crate 버전은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유 | 기존 Rust 정규화에 완전한 건물 그룹을 전달. 영속 원장 아님. ADR-0127, 기존 Cargo 검증 경로에서 검사하며 운영 설치·실행은 별도 확인 |
 | Unix 입력 파일 열기 | [rustix](https://github.com/bytecodealliance/rustix) — 버전은 Foundation Cargo workspace/lockfile 소유 | 파일 교체 중에도 no-follow·nonblocking open을 보장. 직접 syscall/OS 숫자 상수를 만들지 않음 |
 | Lakehouse table/catalog | Iceberg Spark runtime — 판과 최소 판은 [lakehouse-engine.contract.json](../platforms/foundation-platform/contracts/lakehouse/lakehouse-engine.contract.json) `iceberg` 만 소유, R2 REST catalog 설정 | 자격증명 주입 시 실행; 기본 Compose는 shell |
-| SQL transform | 발행기 안의 DuckDB(루트 ADR-0559) — SQL 프레임워크는 두지 않는다(루트 ADR-0588) | 변환은 Dagster 파티션 + `code_version` |
+| SQL transform | 발행기 안의 DuckDB — SQL 프레임워크는 두지 않는다 | 변환은 Dagster 파티션 + `code_version` |
 | Observability | Prometheus, Alertmanager — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유; tracing/OpenTelemetry/Sentry adapters | Compose/manifest 실행 경로 확인 |
 | Identity provider | Zitadel local image — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | local Compose만 실행 중; production provider/version 배선 미완료 |
 
@@ -73,11 +73,11 @@ Valkey, Identity, Spark/Trino compute처럼 실제 production endpoint가 레포
 | `debounce`, `throttle`, `groupBy`, `chunk`, deep clone/equal 같은 범용 유틸리티 | [es-toolkit](https://github.com/toss/es-toolkit) | 같은 함수가 파일마다 조금씩 다르게 존재하고, 어느 것이 맞는지 판정할 SSOT가 없다 |
 | error boundary, Suspense 경계, loading flash 방지, client-only 렌더 | [@suspensive/react](https://github.com/toss/suspensive) | 클래스 컴포넌트로 boundary를 매번 새로 짠다. reset·selective catch·중첩 boundary는 대개 빠진 채로 남는다 |
 | 모달·다이얼로그·시트를 여닫고 결과를 돌려받기 | [overlay-kit](https://github.com/toss/overlay-kit) | 화면마다 `isOpen` state와 콜백이 흩어지고, 오버레이 UI가 그것을 띄운 화면에 묶여 재사용이 안 된다 |
-| 노드·간선 그림(파이프라인 지도, 계보)과 그 자동 배치 | [@xyflow/react](https://github.com/xyflow/xyflow) 위에 [elkjs](https://github.com/kieler/elkjs)(layered) — root ADR-0188 | 좌표를 손으로 계산하는 배치가 화면마다 생기고, 순환·떨어진 노드·단계 열 순서에서 조용히 틀린다 |
-| Iceberg 표에 데이터 스냅샷을 커밋(매니페스트·매니페스트 목록·커밋 본문·충돌 재적용) | [apache/iceberg-rust](https://github.com/apache/iceberg-rust)(`iceberg`·`iceberg-catalog-rest`·`iceberg-storage-opendal` 의 S3 만; 정확한 판은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유) — 발행기의 `lakehouse_data_commit` 하나만 부른다. 추가(append)만 한다. root ADR-0560 | Avro 매니페스트·순번·요약 집계·낙관적 커밋 재시도를 손으로 다시 만들게 된다. 읽기와 태그·가지 옮기기는 지금의 `iceberg_rest_catalog.rs`·`lakehouse_snapshot_scan` 그대로다 |
-| JSON 문서를 JSON Schema(스키마 레지스트리의 draft 2020-12 파일)로 검증 | [jsonschema](https://github.com/Stranger6667/jsonschema)(Rust, MIT, 기본 기능 없이 — 원격·파일 참조를 읽지 않는다) — 넘겨받기 판정이 후보 문서마다 부른다. root ADR-0564 Revision 2026-11-22(둘째) | `type`·`required`·`pattern`·`enum` 을 손으로 걷는 검사기가 생기고, `pattern` 의 ECMA-262 정규식과 `integer`(소수점 0 의 실수도 정수) 같은 규격의 구석에서 조용히 틀린다 |
-| 원천(공공 API·웹사이트)에 묻는 속도: 스로틀·시간 초과·끊긴 연결이면 늦추고 `Retry-After` 를 지킨다 | AWS SDK 적응형 재시도 모드의 CUBIC 토큰 버킷 — aws-smithy-runtime `1.16.2` 의 `client_rate_limiter.rs` 를 그대로 들여온 `foundation-provider-pace::ProviderRate`(Apache-2.0, 그 크레이트는 그 두 메서드를 공개하지 않는다). HTTP 답은 `outbound-http-infrastructure` 의 `execute_paced`·`record_response` 가 읽는다. root ADR-0629 | 원천마다 손으로 고른 고정 간격(500 ms·5 초·15 초)이 생기고, 그 숫자가 run 을 몇 시간 늘린다(2026-12-01 공매 6,212 초). semgrep 규칙 `collectors-wait-only-on-the-provider` 가 수집기의 `sleep` 을 거부한다 |
-| 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` — root ADR-0629 | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
+| 노드·간선 그림(파이프라인 지도, 계보)과 그 자동 배치 | [@xyflow/react](https://github.com/xyflow/xyflow) 위에 [elkjs](https://github.com/kieler/elkjs)(layered) | 좌표를 손으로 계산하는 배치가 화면마다 생기고, 순환·떨어진 노드·단계 열 순서에서 조용히 틀린다 |
+| Iceberg 표에 데이터 스냅샷을 커밋(매니페스트·매니페스트 목록·커밋 본문·충돌 재적용) | [apache/iceberg-rust](https://github.com/apache/iceberg-rust)(`iceberg`·`iceberg-catalog-rest`·`iceberg-storage-opendal` 의 S3 만; 정확한 판은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유) — 발행기의 `lakehouse_data_commit` 하나만 부른다. 추가(append)만 한다. | Avro 매니페스트·순번·요약 집계·낙관적 커밋 재시도를 손으로 다시 만들게 된다. 읽기와 태그·가지 옮기기는 지금의 `iceberg_rest_catalog.rs`·`lakehouse_snapshot_scan` 그대로다 |
+| JSON 문서를 JSON Schema(스키마 레지스트리의 draft 2020-12 파일)로 검증 | [jsonschema](https://github.com/Stranger6667/jsonschema)(Rust, MIT, 기본 기능 없이 — 원격·파일 참조를 읽지 않는다) — 넘겨받기 판정이 후보 문서마다 부른다. | `type`·`required`·`pattern`·`enum` 을 손으로 걷는 검사기가 생기고, `pattern` 의 ECMA-262 정규식과 `integer`(소수점 0 의 실수도 정수) 같은 규격의 구석에서 조용히 틀린다 |
+| 원천(공공 API·웹사이트)에 묻는 속도: 스로틀·시간 초과·끊긴 연결이면 늦추고 `Retry-After` 를 지킨다 | AWS SDK 적응형 재시도 모드의 CUBIC 토큰 버킷 — aws-smithy-runtime `1.16.2` 의 `client_rate_limiter.rs` 를 그대로 들여온 `foundation-provider-pace::ProviderRate`(Apache-2.0, 그 크레이트는 그 두 메서드를 공개하지 않는다). HTTP 답은 `outbound-http-infrastructure` 의 `execute_paced`·`record_response` 가 읽는다. | 원천마다 손으로 고른 고정 간격(500 ms·5 초·15 초)이 생기고, 그 숫자가 run 을 몇 시간 늘린다(2026-12-01 공매 6,212 초). semgrep 규칙 `collectors-wait-only-on-the-provider` 가 수집기의 `sleep` 을 거부한다 |
+| 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
 | 초성 검색, 조사(은/는·이/가) 자동 선택, 한글 분해·조합 | [es-hangul](https://github.com/toss/es-hangul) | 자모 배열과 유니코드 산술을 손으로 적게 된다. 한국어가 1차 언어인 제품에서 가장 조용히 틀리는 자리다 |
 | 서버가 받은 Zitadel JWT 의 서명 확인(API·identity·Foundation) | [jsonwebtoken](https://github.com/Keats/jsonwebtoken) 의 `jwk::JwkSet`·`DecodingKey::from_jwk`, 영역마다 검증기 하나(영역 간 Cargo 의존 금지라 영역마다 하나): 발견 문서의 `jwks_uri`, 모르는 `kid` 는 최소 간격 뒤에만 다시, 받기는 한 번에 하나. 값과 검증기 목록은 `tools/token-verification.contract.json`, 지킴이 `one-jwks-verifier` 가 다른 곳의 JWKS 받기를 거부한다. 시험 키는 시험이 돌 때 만든다(gitleaks 규칙 `private-key-body-without-header`) | 영역마다 손으로 짠 캐시가 갈라져 모르는 `kid` 마다 IdP 를 부르고(2026-12-02 감사), 시험용 개인 키가 PEM 머리를 나눠 비밀 스캐너를 피한 채 커밋된다 |
 | 웹 로그인(OIDC 인가 코드·PKCE·갱신·로그아웃)과 받은 JWT 의 서명 확인 | [oauth4webapi](https://github.com/panva/oauth4webapi) — 인가·로그아웃·폐기(RFC 7009) 주소는 발견 문서에서 읽는다; [jose](https://github.com/panva/jose) `jwtVerify`·`createRemoteJWKSet`(모르는 `kid` 는 마지막으로 받은 뒤 쿨다운이 지나야 다시 받는다). 서명 확인 없이 claim 을 읽는 `decodeJwt` 는 Biome 이 거부한다 | IdP 경로를 손으로 쓰면 옮길 때 조용히 깨지고, payload 를 손으로 풀어 읽은 `jti` 가 거부 목록·감사 기록에 들어간다(2026-12-02 W123) |
@@ -119,9 +119,9 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | 공공 source HTTP / Foundation | `reqwest` + rustls로 VWorld/data.go.kr/hub.go.kr/rt.molit 호출 | mock/fixture 또는 보호된 live smoke | 같은 HTTP adapter + staging credentials | 같은 HTTP adapter + production credentials/quota | 실행 중. provider credential은 환경별 |
 | Bronze raw bytes / Foundation | 기준은 원격 dev R2지만 출시 전 private 설정은 production R2 공유 | 보호된 live smoke는 전용 CI R2, credential-free smoke는 logging adapter | 전용 staging R2 bucket | 전용 production R2 bucket | 실행 중. `FOUNDATION_PLATFORM_RUNTIME_ENV`와 bucket guard가 강제 |
 | Bronze ledger / Foundation | PostgreSQL + SQLx | ephemeral PostgreSQL | staging PostgreSQL | production PostgreSQL | 실행 중. DB endpoint만 변경 |
-| outbox/event ledger / Foundation | PostgreSQL outbox + 웹훅/로그 전달기 | Postgres round-trip 계약 테스트 | 같은 전달기 | AWS 의 Dagster 자산 `outbox/catalog` 이 RDS 의 outbox 를 전함 | 브로커 없음. Kafka 전달기는 소비자가 없어 지웠다(루트 ADR-0636); 소비자가 생기면 관리형 표준으로 다시 연다 |
+| outbox/event ledger / Foundation | PostgreSQL outbox + 웹훅/로그 전달기 | Postgres round-trip 계약 테스트 | 같은 전달기 | AWS 의 Dagster 자산 `outbox/catalog` 이 RDS 의 outbox 를 전함 | 브로커 없음. Kafka 전달기는 소비자가 없어 지웠다; 소비자가 생기면 관리형 표준으로 다시 연다 |
 | Silver handoff / Foundation | Spark/Python fixture·JSONL/Parquet | 결정론적 fixture 작업 | Spark batch runtime + R2/Iceberg 자격증명 필요 | 관리형 Spark 호환 runtime + R2/Iceberg | batch 코드는 있으나 실제 backend 종단 간 증거는 제한적 |
-| Gold projection / Foundation | 발행기 안의 DuckDB + 공통 판 드라이버(`kind_versions_build`, 루트 ADR-0615·ADR-0622) | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 판 표는 발행기가 짓는다; 남은 Spark Gold 작업은 엔진 장부(`lakehouse-engine.contract.json`)가 센다(dbt 는 루트 ADR-0588 로 지움) |
+| Gold projection / Foundation | 발행기 안의 DuckDB + 공통 판 드라이버(`kind_versions_build`) | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 판 표는 발행기가 짓는다; 남은 Spark Gold 작업은 엔진 장부(`lakehouse-engine.contract.json`)가 센다(dbt 는 지움) |
 | Iceberg/Trino query / Foundation | Trino shell; R2 catalog 속성을 주입하면 실제 조회 | 자격증명 없는 shell 또는 보호된 R2 | R2 catalog + staging 자격증명 | R2 catalog + production 자격증명 | Compose만으로 backend 연결은 증명되지 않음 |
 | 데이터 전달(edge) / Foundation | `wrangler dev --local` + local R2(각 게이트웨이 `verify:local`) | workerd 시험·생성 구성 drift 검사(`config:check`), `tofu test` 모의 프로바이더 | 미리보기 Worker·레인(`*-preview`) | Cloudflare Worker custom domain, 문 셋은 서울 CloudFront 앞문 뒤 | 실행 중 |
 | Catalog publish / Foundation | 기준은 dev R2 + local Postgres지만 출시 전 private 설정은 production R2/catalog 공유 | logging/protected smoke | staging R2/Postgres | production R2/Postgres | code path 실행 중, production rollout gate 필요 |
@@ -129,7 +129,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | normalization review/apply / Foundation | review/apply against local Postgres | fixture DB | staging approval gate | production approval gate | Foundation write authority; Intelligence write 권한 없음 |
 | Identity / Auth | Zitadel + PostgreSQL + Valkey Compose | mock/protected identity tests | Zitadel deployment/issuer 필요 | Zitadel deployment/issuer 필요 | local IdP 실행, production 배선 미완료 |
 | App cache/session / Gongzzang | Valkey; code env is `REDIS_URL` | test fixture or isolated cache | managed Valkey endpoint | managed Valkey endpoint | runtime version 통일, endpoint만 변경 |
-| Search | PostgreSQL 전문검색(`simple`) 신호 3종(형태소·원문·제목) + `lindera` `5.1` 한국어 형태소(mecab-ko-dic), RRF(k=60) 융합; Meilisearch ADR only | 인메모리·Postgres 공유 계약 테스트 | provider 미선정 | provider 미선정 | 비계 테넌트 한정. HTTP route 없음. 벡터·재순위 없음. 결과 조립은 출처별 상한 3 + 이웃 문맥. 근거는 ADR-0003·ADR-0004·ADR-0005 |
+| Search | PostgreSQL 전문검색(`simple`) 신호 3종(형태소·원문·제목) + `lindera` `5.1` 한국어 형태소(mecab-ko-dic), RRF(k=60) 융합; Meilisearch ADR only | 인메모리·Postgres 공유 계약 테스트 | provider 미선정 | provider 미선정 | 비계 테넌트 한정. HTTP route 없음. 벡터·재순위 없음. 결과 조립은 출처별 상한 3 + 이웃 문맥 |
 | Embedding/LLM | developer-owned gateway/Ollama tools | mock/protected lane | provider credentials 필요 | provider/모델/비용 정책 미선정 | 계획·미연결 |
 | Metrics/alerts | Prometheus + Alertmanager Compose | CI smoke/metrics checks | managed scrape/alert target 필요 | managed scrape/alert target 필요 | local Compose 실행, production target 별도 |
 
@@ -149,8 +149,8 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 버전 혼용은 현재 canonical 기준으로 정리했지만 다음은 “버전 문제”가 아니라 아직 운영
 선택·배선이 끝나지 않은 항목이다.
 
-1. (지움) Kafka 전달기와 Redpanda/Karapace 시험 compose 는 소비자가 없어 루트 ADR-0636 으로 지웠다.
-2. (지움) dbt 프로젝트는 아무도 돌리지 않아 루트 ADR-0588 로 지웠다.
+1. (지움) Kafka 전달기와 Redpanda/Karapace 시험 compose 는 소비자가 없어 지웠다.
+2. (지움) dbt 프로젝트는 아무도 돌리지 않아 지웠다.
 3. R2/Iceberg Compose는 credential-less shell을 띄울 수 있을 뿐 실제 catalog backend 연결을
    증명하지 않는다.
 4. Production Zitadel/LLM/search provider는 issuer, model, quota, secret wiring이 확정되지 않았다.
@@ -161,7 +161,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 
 - `scripts/catalog/sync-technology-versions.py`가 `tools/technology-versions.contract.json`에서 판의 사본을 모두 쓴다: `.nvmrc`·워크플로
   `node-version`·pnpm 판, package.json 정확 핀, `rust-toolchain.toml`·워크스페이스 루트 `rust-version`·Docker
-  builder의 `rust:` 태그, `cargo_version_requirements`(루트 ADR-0256), `requirements*.in`, OpenTofu provider 판.
+  builder의 `rust:` 태그, `cargo_version_requirements`, `requirements*.in`, OpenTofu provider 판.
   `scripts/ci/verify_change.py generated`가 돌려 사본이 바뀌면 실패한다. 고칠 수 없는 것(규범 밖 DB/cache 이미지,
   영역 toolchain 파일, 멤버 크레이트의 리터럴 `rust-version`)은 거부한다.
 - Biome `noRestrictedImports`([`tools/biome/one-library-per-role.jsonc`](../tools/biome/one-library-per-role.jsonc))가
@@ -175,11 +175,9 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 - 새 버전 도입은 이 문서 갱신 → ADR/마이그레이션 → local/CI/staging 검증 → production rollout
   순서로 한다. Compose에 임의의 두 번째 버전을 추가하지 않는다.
 - Foundation의 환경/bucket policy는
-  FP-ADR-0029 와
   [`runtime_environment.rs`](../platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs)가 소유한다.
 
 ## 근거 파일
 
-- ADR-0001
 - [`products/gongzzang/package.json`](../products/gongzzang/package.json), [`products/gongzzang/pnpm-lock.yaml`](../products/gongzzang/pnpm-lock.yaml)
 - [`platforms/foundation-platform/docker-compose.yml`](../platforms/foundation-platform/docker-compose.yml)

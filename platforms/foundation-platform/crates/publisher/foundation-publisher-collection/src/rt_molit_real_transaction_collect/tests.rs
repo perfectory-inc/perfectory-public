@@ -321,7 +321,7 @@ fn a_refusal_stays_a_refusal_and_the_daily_limit_waits() {
 
 #[test]
 fn the_collector_source_uses_no_disguise() {
-    // Root ADR-0281 §4 as the court-auction collector holds it: no proxy, rotation, browser
+    // As the court-auction collector holds it: no proxy, rotation, browser
     // disguise, CAPTCHA handling or randomness.
     let source = include_str!("../rt_molit_real_transaction_collect.rs");
     let ingest = include_str!("../rt_molit_real_transaction_export_ingest.rs");

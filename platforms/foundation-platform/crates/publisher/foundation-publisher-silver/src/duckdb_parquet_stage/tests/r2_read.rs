@@ -17,7 +17,7 @@ fn a_stage_retries_r2_reads_with_the_contracts_numbers() -> anyhow::Result<()> {
             "{expected} is not in {settings}"
         );
     }
-    // The contract's ADR-0102 values: ten more requests after the first, from 200 ms.
+    // The contract's values: ten more requests after the first, from 200 ms.
     assert_eq!((policy.num_retries, policy.min_wait_ms), (10, 200));
     Ok(())
 }

@@ -1,4 +1,4 @@
-"""The quarter-hourly edge probe from outside Cloudflare (root ADR-0327; coordinator 2026-12-19, edge-probe.tf).
+"""The quarter-hourly edge probe from outside Cloudflare (coordinator 2026-12-19, edge-probe.tf).
 
 What it watches is config/public-services.v1.json, generated from the contracts (scripts/catalog/declared_definitions.py
 `public_services`): every public service of the platform with its one health declaration. No service is named here.

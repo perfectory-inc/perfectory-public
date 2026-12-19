@@ -589,7 +589,7 @@ async fn every_lines_thumbnails_land_before_any_original_and_an_original_complet
     .await;
     assert_eq!((next.report.reused, next.report.downloaded), (2, 2));
     assert!(next.outcomes.iter().all(|outcome| outcome.complete));
-    // Each line's photo now shows at full size (root ADR-0486's coverage series).
+    // Each line's photo now shows at full size.
     assert!(next.outcomes.iter().all(|outcome| outcome.originals == 1));
     let record: serde_json::Value = serde_json::from_str(&next.lines[1])?;
     let response: serde_json::Value =

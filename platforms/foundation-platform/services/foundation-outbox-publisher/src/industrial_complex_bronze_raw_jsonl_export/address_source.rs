@@ -414,7 +414,7 @@ mod tests {
     }
 
     /// Dropping the code does not drop the words: a codeless line with no address text has no
-    /// location left to record and is refused (root ADR-0035 keeps `address_text` required).
+    /// location left to record and is refused; `address_text` stays required.
     #[test]
     fn rejects_a_codeless_resolution_that_also_leaves_the_address_text_blank() {
         let line = VALID_CODELESS_LINE.replace(

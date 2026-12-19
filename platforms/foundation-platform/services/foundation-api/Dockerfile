@@ -1,4 +1,4 @@
-# CI's compiler cache (root ADR-0294 path B, W126d): the release build (scripts/deploy/foundation-release-build.py)
+# CI's compiler cache: the release build (scripts/deploy/foundation-release-build.py)
 # puts the pinned sccache in this empty stage's place, and when its job holds the store's key it hands the settings in
 # as the secret `sccache`, which the cargo RUN below sources. Without them (a build by hand, a fork's pull request),
 # or with a key the store refuses (sccache v0.18.0 then fails to start its server: src/server.rs storage check),

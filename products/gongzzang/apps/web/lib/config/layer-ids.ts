@@ -1,5 +1,5 @@
 /**
- * SP9 ADR 0021 — Vector tile layer ID 트리. 본 파일이 *프론트 측 layer ID SSOT*.
+ * Vector tile layer ID 트리. 본 파일이 *프론트 측 layer ID SSOT*.
  * listing-map / dev-x9-test 등이 본 상수
  * 만 import — string literal 흩어짐 0.
  *

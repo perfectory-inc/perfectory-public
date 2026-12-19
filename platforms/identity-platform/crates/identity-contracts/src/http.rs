@@ -11,7 +11,7 @@ pub const VERIFY_STAFF_SESSION_ROUTE: &str = "/identity/v1/staff/sessions/verify
 pub const REVOKE_STAFF_SESSION_ROUTE: &str = "/identity/v1/staff/sessions/revoke";
 /// Route for assigning a role to a staff principal.
 pub const ASSIGN_STAFF_ROLE_ROUTE: &str = "/identity/v1/staff/{staff_id}/roles";
-/// Route for linking or unlinking a source's account to a staff principal (root ADR-0569).
+/// Route for linking or unlinking a source's account to a staff principal.
 pub const STAFF_EXTERNAL_ACCOUNTS_ROUTE: &str = "/identity/v1/staff/{staff_id}/external-accounts";
 /// Route for requesting an authorization policy decision.
 pub const POLICY_DECISION_ROUTE: &str = "/identity/v1/policy/decisions";

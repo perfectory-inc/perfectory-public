@@ -1,6 +1,6 @@
-//! Staff routes that read the data catalog (root ADR-0117, ADR-0119, ADR-0609).
+//! Staff routes that read the data catalog.
 //!
-//! No fact lives in a catalog store of its own (root ADR-0609 §1): a dataset is a node of the
+//! No fact lives in a catalog store of its own: a dataset is a node of the
 //! pipeline graph, its columns are its Iceberg table's current schema, and a lane's runs and
 //! their checks are Dagster's own screen. Every route is staff-only and authorized by the Identity
 //! Platform. Foundation asks fixed questions and returns its own types, so the console depends on
@@ -26,7 +26,7 @@ use super::api_error::ApiError;
 use crate::state::AppState;
 
 /// The lakehouse catalog the staff routes read table metadata from, with the reader's settings: the
-/// read-only token (root ADR-0247), as the operations map reads it. The API is a service, not a lane:
+/// read-only token, as the operations map reads it. The API is a service, not a lane:
 /// it holds no Lakekeeper client, and its token is its identity. A lane opens its catalog through
 /// `foundation_publisher_core::lakehouse_catalog::CatalogSettings::rest_catalog`, which this service
 /// does not compile in (its build stage copies none of that crate's contracts); reading Lakekeeper
@@ -53,7 +53,7 @@ mod lanes;
     info(
         title = "Foundation Platform staff data catalog API",
         version = "1.0.0",
-        description = "Find data and read its description, columns and one step of lineage either way (root ADR-0117, ADR-0119); list the AWS lanes and run one once now (root ADR-0282); read the audit chain (root ADR-0569)."
+        description = "Find data and read its description, columns and one step of lineage either way; list the AWS lanes and run one once now; read the audit chain."
     ),
     paths(
         entities::search,
@@ -136,7 +136,7 @@ pub(super) fn routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
                 Some("lane_id"),
             ),
         )
-        // The audit chain (root ADR-0569 §7).
+        // The audit chain.
         .route(
             "/data-catalog/v1/audit/events",
             super::protected_route(

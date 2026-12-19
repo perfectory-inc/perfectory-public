@@ -62,8 +62,8 @@ def render(graph: dict, catalog: dict) -> str:
         '이 카탈로그에 없으므로 추정하지 않습니다. 실행 경로가 있다는 표시는 운영 배포·전국 적재 완료를 뜻하지 않습니다.', '',
         # No whole-graph totals here: a line that every new dataset rewrites made
         # two PRs adding unrelated datasets conflict. The rows below are one per entry.
-        f'정본: [파이프라인 그래프](../{GRAPH.as_posix()}) · [원천 카탈로그](../{ENDPOINTS.as_posix()}) · ',
-        '결정 ADR-0086.', '',
+        f'정본: [파이프라인 그래프](../{GRAPH.as_posix()}) · [원천 카탈로그](../{ENDPOINTS.as_posix()})',
+        '',
         '## 원천 가족별 전체 범위', '',
         '| 원천 | 수집규모 | 연결 상태 |', '|---|---:|---|',
     ]

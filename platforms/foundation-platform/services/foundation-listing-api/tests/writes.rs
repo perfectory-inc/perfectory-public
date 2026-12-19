@@ -1,4 +1,4 @@
-//! A listing's writes through the router on the migrated store (root ADR-0658 §5-§7, slice 4), with a stand-in token
+//! A listing's writes through the router on the migrated store (slice 4), with a stand-in token
 //! issuer and member service: a member creates a draft and owns it; a stranger sees none of it; a write names the
 //! version it changes; the owner submits, a reviewer finds it waiting and publishes and only then the public reads
 //! it; a member of its office edits it while the published version stays shown; and every write is one audit event in

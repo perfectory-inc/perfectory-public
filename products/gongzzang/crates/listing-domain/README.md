@@ -22,7 +22,7 @@ last_reviewed: 2026-11-11
   매물은 얼어 있어요. 검토 요청·승인 같은 이름 붙은 전이로는 공개 매물을 검토로 돌리지 못해요.
 - `ListingRepository` 트레이트: 저장·조회, 상세(`ListingDetail`), 조회수, 필지 비정규화.
   `Postgres` 구현은 `gongzzang-persistence`의 `PgListingRepository`. 매물 목록·필터·지도는 플랫폼의
-  `/v1/listings`(루트 ADR-0658)가 맡아요.
+  `/v1/listings`가 맡아요.
 
 ## 의존
 

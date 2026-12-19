@@ -1,4 +1,4 @@
-"""The lakehouse bucket's lifecycle list (config/lakehouse-bucket.contract.json, root ADR-0634 §8).
+"""The lakehouse bucket's lifecycle list (config/lakehouse-bucket.contract.json).
 
 infra/lakehouse-bucket applies the list whole, so a wrong rule deletes data within a day: no delete rule
 may reach a store that is kept (Bronze, the tables, the evidence, the photo and document originals), and
@@ -18,7 +18,7 @@ R2 = json.loads((ROOT / "config" / "r2-connections.contract.json").read_text(enc
 BUCKET = R2["connections"]["lakehouse"]["expected_values"]["FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET"]
 RULES = CONTRACT["lifecycle"]["rules"]
 LOCK = json.loads((ROOT / "infra" / "cloudflare" / f"{BUCKET}.bucket-lock.json").read_text(encoding="utf-8"))
-# Root ADR-0634: the photo ladders are derived and deleted; every other form of a kept area is kept.
+# The photo ladders are derived and deleted; every other form of a kept area is kept.
 DERIVED_FORMS = {("media", "rendition")}
 
 

@@ -1,4 +1,4 @@
-//! Public baked building panel shapes (root ADR-0100).
+//! Public baked building panel shapes.
 //! The Catalog runtime timestamp is intentionally absent; units reuse the canonical DTO.
 use crate::catalog::UnitResponse;
 use serde::{Deserialize, Serialize};
@@ -8,18 +8,18 @@ use uuid::Uuid;
 /// Wire version of one baked building panel.
 ///
 /// v4 is v2 with the register's names beside its codes (`purpose_name`, `structure_name`); v3
-/// stays reserved for v2 without the unit prices (root ADR-0190, ADR-0252). Every version's
+/// stays reserved for v2 without the unit prices. Every version's
 /// fields: `contracts/by-pnu-documents`.
 pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_profile.v4";
 
-/// The earlier versions v4 only adds optional fields to (root ADR-0320).
+/// The earlier versions v4 only adds optional fields to.
 ///
 /// A served base of one of them takes v4 patches, and its documents stay served beside them until the next whole
 /// generation. v3 has no record of its fields, so a v3 base is still rebaked whole.
 pub const BUILDING_DOCUMENT_SCHEMA_EXPANDS: &[&str] =
     &["foundation-platform.building_by_pnu_profile.v2"];
 
-/// Wire version of one page of a building document too large for one request (root ADR-0325).
+/// Wire version of one page of a building document too large for one request.
 ///
 /// The document's fields cut into pages, each naming its index and the page count. Its own schema,
 /// so a reader that knows only the whole document refuses a page instead of taking it as whole.
@@ -33,9 +33,9 @@ pub struct BuildingPanelBuilding {
     /// Parcel that owns this building.
     pub parcel_id: Uuid,
     /// Natural key: the title-register record (관리대장 PK) this building was loaded from —
-    /// the name a person calls the building by (ADR-0076 §2).
+    /// the name a person calls the building by.
     pub register_pk: String,
-    /// Source building purpose code. `null` when the register stated nothing (ADR-0076 §1).
+    /// Source building purpose code. `null` when the register stated nothing.
     pub purpose_code: Option<String>,
     /// The register's name for `purpose_code` (주용도코드명) exactly as it wrote it. Absent when
     /// the register stated none.

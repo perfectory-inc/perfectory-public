@@ -103,7 +103,7 @@ fn a_lineage_steward_reviews_and_only_an_adjudicator_rules(
 #[test]
 fn only_a_job_operator_and_the_owner_operate_scheduled_jobs(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Foundation root ADR-0282: JOB_OPERATOR is the one listed role; MASTER_ADMIN holds every action.
+    // JOB_OPERATOR is the one listed role; MASTER_ADMIN holds every action.
     let operates = |role: &str| -> Result<bool, Box<dyn std::error::Error>> {
         Ok(evaluate_policy(&PolicyInput::resource_action(
             vec![RoleCode::parse(role)?],
@@ -138,7 +138,7 @@ fn only_a_job_operator_and_the_owner_operate_scheduled_jobs(
 #[test]
 fn only_an_audit_reader_and_the_owner_read_the_audit_chain(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Foundation root ADR-0569 §7: the chain names who changed what; it is its own capability.
+    // The chain names who changed what; it is its own capability.
     let reads = |role: &str| -> Result<bool, Box<dyn std::error::Error>> {
         Ok(evaluate_policy(&PolicyInput::resource_action(
             vec![RoleCode::parse(role)?],

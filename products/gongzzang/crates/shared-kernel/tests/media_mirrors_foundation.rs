@@ -1,8 +1,8 @@
 //! 공짱의 `media` 는 foundation 이 쓰고 서빙하는 것의 사본이다(영역 간 Cargo path 의존 금지,
 //! AGENTS.md). 2026-11-06 까지 매물 사진은 형식(`PhotoContentType`)과 키를 따로 정의해 공매·경매
-//! 사진과 같은 파이프라인에 들지 못했다(root ADR-0427 "남은 중복"). 이 시험이 사본을 원본에 묶는다:
-//! foundation `media.rs` 의 사진 형식(`sniff` 가 내는 것)·확장자·media type. 표시 사다리는 루트 ADR-0634
-//! 로 없어졌다. 고시 첨부의 문서 형식(`sniff_document` 만 내는 HWP·HWPX·ZIP·bin)은
+//! 사진과 같은 파이프라인에 들지 못했다. 이 시험이 사본을 원본에 묶는다:
+//! foundation `media.rs` 의 사진 형식(`sniff` 가 내는 것)·확장자·media type. 표시 사다리는
+//! 없어졌다. 고시 첨부의 문서 형식(`sniff_document` 만 내는 HWP·HWPX·ZIP·bin)은
 //! 공짱이 받거나 내지 않으므로 사본에 없다.
 //! 파일은 컴파일 때가 아니라 시험 때 읽는다(이미지 빌드 문맥에 다른 영역 파일이 없어도 된다).
 

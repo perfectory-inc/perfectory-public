@@ -6,7 +6,7 @@ audit, and the copies drifted (the inventory never learned `consoles/dawneer`). 
 registry. This guard refuses the next copy: a tracked non-prose file that names all areas but one or
 more (the drift case is exactly a list missing one) is a hand-written area list. An area counts as
 named by its path, or by its last segment in quotes, the form the inventory's copy used. Markdown is
-prose and exempt (root ADR-0009 rewrites it freely).
+prose and exempt (it is rewritten freely).
 """
 
 from __future__ import annotations

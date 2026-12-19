@@ -1,5 +1,5 @@
 //! The documents a Gold of row versions serves, held to the schema registry before a reader sees
-//! them (root ADR-0564 Revision 2026-11-24, ADR-0615 §7; rules: a port does not reproduce Spark's
+//! them (rules: a port does not reproduce Spark's
 //! bytes, and every document it serves validates against its subject's schema).
 //!
 //! Each row is rendered by the lane's own renderer (the one the bake runs,

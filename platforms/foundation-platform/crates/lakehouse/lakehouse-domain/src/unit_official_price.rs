@@ -8,7 +8,7 @@ use crate::lakehouse::{
 
 /// The unit prices stored as versions under the entity's name.
 ///
-/// Root ADR-0317 §5.3; ADR-0626 rule 7: no table name says `versions`. The publisher composes each
+/// No table name says `versions`. The publisher composes each
 /// vintage in `DuckDB` (`build-unit-official-price-versions`, `unit_official_price_stage`) and
 /// compares it into this table: the first vintage is stored
 /// whole, then per vintage only the rows of the `(mgm_bldrgst_pk, base_date)` keys whose row

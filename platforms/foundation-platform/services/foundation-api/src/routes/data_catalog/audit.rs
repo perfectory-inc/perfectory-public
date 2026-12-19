@@ -1,4 +1,4 @@
-//! The audit record, read by account, object and time, and exported (root ADR-0569 §7, ADR-0584 §3).
+//! The audit record, read by account, object and time, and exported.
 //!
 //! Every route is staff-only as `foundation.operations:audit_read`. The order is always `seq`, the
 //! record's own: a filter by time selects rows but never reorders them, so an event imported late
@@ -31,8 +31,8 @@ use crate::identity_authorization::AuthorizedPrincipal;
 /// Rows one page answers by default and at most.
 const PAGE_DEFAULT: u32 = 100;
 const PAGE_MAX: u32 = 500;
-/// Rows one export answers at most. The chain grows by fewer than 100 rows a day (root ADR-0569
-/// §5), so this is more than a year; a wider export is refused rather than cut short.
+/// Rows one export answers at most. The chain grows by fewer than 100 rows a day, so this is
+/// more than a year; a wider export is refused rather than cut short.
 const EXPORT_MAX: u32 = 50_000;
 
 /// Which events to read. Every filter given must hold.

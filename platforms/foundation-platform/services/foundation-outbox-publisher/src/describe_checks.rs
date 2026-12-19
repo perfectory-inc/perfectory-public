@@ -2,7 +2,7 @@
 //!
 //! The answer is read from the places the run reads its checks (`kind_versions_build::declared`),
 //! so whoever declares the checks (the code location, from a manifest its image build writes with
-//! this answer: root ADR-0615 §7 note 2026-11-25) declares what the program reports, not a list
+//! this answer) declares what the program reports, not a list
 //! beside it. A run reports a check only through the Pipes message of `foundation_publisher_core::pipes`, and refuses a
 //! name this answer does not hold.
 //!

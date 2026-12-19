@@ -123,7 +123,7 @@ fn explicit_parent_key_wins_over_a_different_name_match_in_real_export() -> anyh
     Ok(())
 }
 
-/// Root ADR-0347, incident 2026-10-29: the next monthly release moved every line and renamed the
+/// Incident 2026-10-29: the next monthly release moved every line and renamed the
 /// files, and every unit's id and link evidence changed with them although no relation did.
 #[test]
 fn the_next_release_with_moved_lines_keeps_unit_ids_and_link_evidence() -> anyhow::Result<()> {

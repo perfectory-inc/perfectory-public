@@ -4,7 +4,7 @@
 /// Shared transport plumbing for Silver handoff exporters.
 pub mod silver_handoff_io;
 
-/// 시군구 canonical crosswalk seed loader (ADR-0103 geography identity Wave 1).
+/// 시군구 canonical crosswalk seed loader (geography identity).
 pub mod sigungu_crosswalk;
 
 /// The code.go.kr 법정동 source contract, embedded once.
@@ -181,7 +181,7 @@ pub mod legal_dong_pairing_stage;
 pub mod parcel_boundaries_stage;
 /// The parcel nearby kind's Gold in `DuckDB`.
 pub mod parcel_nearby_stage;
-/// The parcel panel's Gold in `DuckDB` (ADR-0564 §9 차례 5).
+/// The parcel panel's Gold in `DuckDB`.
 pub mod parcel_panel_stage;
 pub mod parcel_registry_stage;
 /// The places' filter attributes in `DuckDB`.
@@ -190,7 +190,7 @@ pub mod place_filter_attribute_stage;
 pub mod place_id_join;
 /// The place-id release's registry and bridge.
 pub mod place_id_release_stage;
-/// Each source row placed in the three steps of root ADR-0646, and the first Gold keyed by place id.
+/// Each source row placed in the three steps, and the first Gold keyed by place id.
 pub mod place_link_stage;
 /// The register kinds' Gold in `DuckDB`: 총괄표제부, 철거·멸실.
 pub mod record_kind_stage;
@@ -199,7 +199,7 @@ pub mod regulation_zone_stage;
 pub mod search_name_stage;
 /// One vintage's unit prices in `DuckDB`, the Spark join they replace.
 pub mod unit_official_price_stage;
-/// The unit price Gold in `DuckDB` (ADR-0564 §9 차례 4).
+/// The unit price Gold in `DuckDB`.
 pub mod unit_price_stage;
 
 /// The building profile Gold in `DuckDB`.

@@ -229,7 +229,7 @@ fn parcel_boundary_contract_is_canonical_geoparquet_partitioned_by_edition() {
     assert!(has_column(&contract, "geometry_checksum_sha256"));
     // Every reader takes one edition of the several the table holds side by side,
     // so the edition may be the partition and PNU ranges are what files split on.
-    // ADR-0063 dropped the `pnu` bucket and ADR-0066 sigungu: a region partition only caps file
+    // The `pnu` bucket and sigungu were dropped: a region partition only caps file
     // size, since a PNU's leading digits already are the region.
     //
     // Asserted as a property rather than as a copy of the spec. Three tests in this file pinned

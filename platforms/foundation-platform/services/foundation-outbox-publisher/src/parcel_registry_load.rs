@@ -1,5 +1,4 @@
-//! `probe-parcel-registry` and `load-parcel-registry`: the next step of `silver.parcel_registry`
-//! (root ADR-0113 §2·§3·§7(b)).
+//! `probe-parcel-registry` and `load-parcel-registry`: the next step of `silver.parcel_registry`.
 //!
 //! `parcel-registry-cycle.sh` asks which regions a run takes (`probe-parcel-registry`: the 시도 the
 //! registry holds nothing for, or the regions no row registers the candidate edition for yet) and

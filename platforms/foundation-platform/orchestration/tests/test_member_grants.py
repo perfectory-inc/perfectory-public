@@ -1,5 +1,4 @@
-"""Only the member service's role reaches the schema member, and it reaches nothing else but the broker roster (root
-ADR-0664 §4). The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
+"""Only the member service's role reaches the schema member, and it reaches nothing else but the broker roster. The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
 else (config/privacy-retention.contract.json), and the old Gongzzang members' import's, which only adds the members it
 maps (config/gongzzang-member-import.contract.json).
 

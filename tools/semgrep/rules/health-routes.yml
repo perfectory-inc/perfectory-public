@@ -8,7 +8,7 @@ rules:
     languages: [rust]
     severity: ERROR
     message: >-
-      Use /healthz and /readyz (dependency detail under /readyz/<dep>), not $PATH — root ADR-0001 §5.
+      Use /healthz and /readyz (dependency detail under /readyz/<dep>), not $PATH.
     paths:
       include:
         - "/products/*/services/**"

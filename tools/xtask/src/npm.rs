@@ -1,4 +1,4 @@
-//! `cargo xtask npm <command>`: the npm overrides, lockfile and advisory commands of root ADR-0158.
+//! `cargo xtask npm <command>`: the npm overrides, lockfile and advisory commands.
 //!
 //! - `refresh-locks [tree ...]` regenerates every tracked `pnpm-lock.yaml` (or the named trees) with the
 //!   toolchain the trees pin: `corepack pnpm@<pin> install --lockfile-only` inside the pinned Node image,

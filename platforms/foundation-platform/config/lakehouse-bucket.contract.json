@@ -1,7 +1,6 @@
 {
   "schema_version": "foundation-platform.lakehouse_bucket.v1",
-  "decision": "ADR-0634",
-  "$comment": "The lakehouse bucket's lifecycle list as code (root ADR-0634 §8, coordinator 2026-12-02): infra/lakehouse-bucket applies this whole list, and nothing else writes the bucket's lifecycle (semgrep one-writer-of-the-lakehouse-lifecycle). Cloudflare's lifecycle API takes the list whole, so a rule missing here is a rule deleted at the next apply. The bucket's name is the R2 connection contract's (connections.lakehouse FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET). Seeded on 2026-12-02 from the bucket's own list, read once (5 rules; the coordinator's read-only GET), then the photo ladders' rule added. A rule is added or removed by editing this list, never by a hand tool (the area mover that edited it, scripts/ops/r2_move.py, went on 2026-12-19, coordinator: no hand tool writes or deletes R2).",
+  "$comment": "The lakehouse bucket's lifecycle list as code: infra/lakehouse-bucket applies this whole list, and nothing else writes the bucket's lifecycle (semgrep one-writer-of-the-lakehouse-lifecycle). Cloudflare's lifecycle API takes the list whole, so a rule missing here is a rule deleted at the next apply. The bucket's name is the R2 connection contract's (connections.lakehouse FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET). Seeded on 2026-12-02 from the bucket's own list, read once (5 rules; the coordinator's read-only GET), then the photo ladders' rule added. A rule is added or removed by editing this list, never by a hand tool (the area mover that edited it, scripts/ops/r2_move.py, went on 2026-12-19, coordinator: no hand tool writes or deletes R2).",
   "lock_reason": "bronze/ is locked Indefinite (infra/cloudflare/<bucket>.bucket-lock.json, applied whole by infra/lakehouse-bucket): no Bronze object is ever deleted or overwritten (owner). Bronze holds no member's personal data (checked 2026-12-20): members live only in the platform database's member schema (the old Gongzzang's members are imported there, never to Bronze), and the old Gongzzang's listings go to the listing store with their personal_fields dropped (config/gongzzang-listing-import.contract.json). What Bronze does hold of people comes from public sources as the provider published it: court auction pages name creditors, debtors and owners unmasked; VWorld's 부동산중개업 register names each office's representative and its brokers and assistants; workplace registers (국민연금, 고용보험, 등록공장) name businesses, a sole proprietor's business often by the person. VWorld's 토지소유정보 (AL_D161) names no person, only the kind of owner.",
   "lifecycle": {
     "rules": [
@@ -15,55 +14,55 @@
         "id": "adr-0626 area work expiry_days=7",
         "prefix": "work/",
         "delete_after_seconds": 604800,
-        "reason": "Root ADR-0626 §2: the work/ area holds scratch objects for at most 7 days."
+        "reason": "the work/ area holds scratch objects for at most 7 days."
       },
       {
         "id": "adr-0626 by_pnu_documents serving/parcels/by-pnu/v2/",
         "prefix": "serving/parcels/by-pnu/v2/",
         "delete_after_seconds": 86400,
-        "reason": "Root ADR-0626 §6-2: r2_move plan by_pnu_documents, the old prefix after its move."
+        "reason": "r2_move plan by_pnu_documents, the old prefix after its move."
       },
       {
         "id": "adr-0626 media onbid/media/",
         "prefix": "onbid/media/",
         "delete_after_seconds": 86400,
-        "reason": "Root ADR-0626 §6-1: r2_move plan media, the old onbid/media/ spelling (its renditions/r1/ ladders included) after its move to media/."
+        "reason": "r2_move plan media, the old onbid/media/ spelling (its renditions/r1/ ladders included) after its move to media/."
       },
       {
         "id": "adr-0626 silver_handoff silver-handoff/",
         "prefix": "silver-handoff/",
         "delete_after_seconds": 86400,
-        "reason": "Root ADR-0626 §6-2: r2_move plan silver_handoff, the old prefix after its move."
+        "reason": "r2_move plan silver_handoff, the old prefix after its move."
       },
       {
         "id": "adr-0634 photo ladders media/rendition/ladder=1/",
         "prefix": "media/rendition/ladder=1/",
         "delete_after_seconds": 86400,
-        "reason": "Root ADR-0634 §8 (owner approval 2026-12-02): the pre-made photo ladders, derived data no code writes or serves any more; a photo's display sizes are made at the edge from its original under media/display/sha256/, which no rule touches."
+        "reason": "The pre-made photo ladders, derived data no code writes or serves any more; a photo's display sizes are made at the edge from its original under media/display/sha256/, which no rule touches."
       },
       {
         "id": "adr-0413 retired parcel marker anchors gold/parcel-marker-anchor-pbf/",
         "prefix": "gold/parcel-marker-anchor-pbf/",
         "delete_after_seconds": 86400,
-        "reason": "Root ADR-0413, ADR-0658 piece 5 (coordinator 2026-12-18: pre-launch Gold, deleted by a lifecycle rule): the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
+        "reason": "Pre-launch Gold, deleted by a lifecycle rule: the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
       },
       {
         "id": "adr-0413 retired parcel marker anchors gold/parcel-marker-anchor-aggregate-pbf/",
         "prefix": "gold/parcel-marker-anchor-aggregate-pbf/",
         "delete_after_seconds": 86400,
-        "reason": "Root ADR-0413, ADR-0658 piece 5 (coordinator 2026-12-18: pre-launch Gold, deleted by a lifecycle rule): the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
+        "reason": "Pre-launch Gold, deleted by a lifecycle rule: the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
       },
       {
         "id": "adr-0413 retired parcel marker anchors gold/parcel-marker-anchor-runtime/",
         "prefix": "gold/parcel-marker-anchor-runtime/",
         "delete_after_seconds": 86400,
-        "reason": "Root ADR-0413, ADR-0658 piece 5 (coordinator 2026-12-18: pre-launch Gold, deleted by a lifecycle rule): the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
+        "reason": "Pre-launch Gold, deleted by a lifecycle rule: the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
       },
       {
         "id": "adr-0413 retired parcel marker anchors gold/parcel-marker-anchors/",
         "prefix": "gold/parcel-marker-anchors/",
         "delete_after_seconds": 86400,
-        "reason": "Root ADR-0413, ADR-0658 piece 5 (coordinator 2026-12-18: pre-launch Gold, deleted by a lifecycle rule): the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
+        "reason": "Pre-launch Gold, deleted by a lifecycle rule: the parcel marker anchor pipeline, its readers and its Postgres tables are retired; nothing writes or reads this folder."
       }
     ]
   }

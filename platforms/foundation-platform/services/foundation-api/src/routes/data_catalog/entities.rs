@@ -1,5 +1,5 @@
-//! Finding data and reading one dataset with its columns and one step of lineage either way
-//! (root ADR-0609 §1, §3).
+//! Finding data and reading one dataset with its columns and one step of lineage either
+//! way.
 //!
 //! An entity is a node of the pipeline graph (`docs/catalog/pipeline-graph.v1.json`, the file
 //! `GET /catalog/v1/pipeline-graph` serves): its identifier is the node's `id`, its neighbours are
@@ -221,7 +221,7 @@ fn neighbours(graph: &JsonValue, id: &str) -> (Vec<DataCatalogEntity>, Vec<DataC
 
 /// The columns of `table`'s current schema; none for a table the lakehouse does not have yet.
 async fn columns_of(table: lakehouse_domain::TableName) -> Result<Vec<DataCatalogField>, ApiError> {
-    // Table metadata only, so the read-only token (root ADR-0247), as the operations map reads it.
+    // Table metadata only, so the read-only token, as the operations map reads it.
     let catalog = super::metadata_catalog().map_err(|error| {
         tracing::warn!(%error, "lakehouse catalog client could not be built");
         ApiError::Unavailable("the lakehouse catalog is not configured".to_owned())

@@ -23,7 +23,7 @@ use crate::{
     gold_versions_support::{contract, judge_commit},
 };
 
-/// The bounds of root ADR-0564 §3-4 on a commit of the whole table, against its base
+/// The bounds on a commit of the whole table, against its base
 /// ([`judge_commit`]); a first commit has no base and none. Returns the explanation the commit
 /// records.
 ///

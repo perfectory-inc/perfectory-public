@@ -1,4 +1,4 @@
-//! The listings domain of the API platform (root ADR-0655 domain 2).
+//! The listings domain of the API platform.
 //!
 //! No listing field is spelled here. `config/listing.contract.json` declares them: every write is
 //! validated with it, the `OpenAPI` document publishes it, and a listing is stored as its shape in the

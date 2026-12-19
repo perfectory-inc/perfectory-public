@@ -482,7 +482,7 @@ struct Block {
 #[serde(deny_unknown_fields)]
 struct CompareBlock {
     /// The columns a row's content is: never one the load writes (`data_reference_date` changes on
-    /// every row of every release and made each row look changed, root ADR-0275 step 1).
+    /// every row of every release and made each row look changed).
     content_columns: Vec<String>,
     /// How many leading characters of the key's first column name a compare bucket: each
     /// bucket is compared and committed alone, so a run that runs out of time resumes at the

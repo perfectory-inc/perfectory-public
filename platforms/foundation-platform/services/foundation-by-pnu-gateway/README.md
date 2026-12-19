@@ -8,12 +8,12 @@ last_reviewed: 2026-11-11
 # Foundation By-PNU Gateway
 
 비공개 lakehouse R2의 미리 구운 by-PNU 문서(필지 상세, 건물·층·호)를 서빙하는 Cloudflare module
-Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving manifest 가 고정한다.
+Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving manifest 가 고정한다.
 
-**한 소스, 두 레인**(루트 ADR-0160): 필지 Worker(`foundation-parcel-gateway`, `catalog.perfectory.io`)와
+**한 소스, 두 레인**: 필지 Worker(`foundation-parcel-gateway`, `catalog.perfectory.io`)와
 건물 Worker(`foundation-building-gateway`, `buildings.perfectory.io`)는 이 소스 하나를 레인만 바꿔 묶는다.
 필지 레인의 공개 이름은 서울 CloudFront 앞문 뒤에 있고 Worker 는 그 원점 이름(`catalog-origin.perfectory.io`)으로 답한다
-(루트 ADR-0461·0470, `config/cdn-front-door.contract.json`).
+(`config/cdn-front-door.contract.json`).
 레인은 묶을 때 정해진다(`src/lane.ts`, Wrangler 의 `define`). 배포는 레인의 설정 파일로 한다:
 `wrangler deploy -c wrangler.parcel.jsonc` / `-c wrangler.building.jsonc`. 시험은 레인마다 따로 돈다
 (`vitest.config.ts` 의 두 project; `parcel-*.test.ts` 가 필지 레인). 레인의 차이는 코드가 아니라 계약
@@ -28,7 +28,7 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
 
 - 허용: `GET`, `HEAD`, `OPTIONS`와 정확한 `/buildings/by-pnu/{pnu}` (PNU 19자리, 11번째
   자리는 대장 구분 `[1289]`)
-- 묶음 전용(루트 ADR-0274, 계약 `pack_only`): 모든 레인은 manifest 의 `section_packs` 로만 답한다. 묶음 굽기는
+- 묶음 전용(계약 `pack_only`): 모든 레인은 manifest 의 `section_packs` 로만 답한다. 묶음 굽기는
   PNU 마다의 객체를 더 쓰지 않으므로 객체는 굽기 뒤 옛 문서이고, Worker 는 객체를 읽지 않는다 — 묶음 없는
   manifest 는 503 이다. 되돌리기는 이전 묶음 상태를 manifest 로 발행하는 것이다(발행 명령의
   `..._ROLLBACK_TO_PREVIOUS_PACK_STATE=true`). 객체는 R2 에 그대로 남는다: 지우는 것은 이 전환 배포 30일 뒤 이후의 소유자
@@ -38,19 +38,19 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
   `pnu_prefix_length` 는 발행 명령이 새 manifest 를 쓸 때만 본다.
 - `GET /buildings/by-pnu/_capabilities` 는 이 Worker 가 읽는 manifest 스키마 목록을 낸다. 발행 명령은 첫 v2
   manifest 를 쓰기 전에 이것을 확인한다 — 게이트웨이를 먼저 배포한다.
-- 묶음 파일(루트 ADR-0147, ADR-0151, `src/packs.ts`): v2 manifest 에 `section_packs` 블록(자체 schema 3)이 있으면
+- 묶음 파일(`src/packs.ts`): v2 manifest 에 `section_packs` 블록(자체 schema 3)이 있으면
   객체 대신 묶음으로 서빙한다. 건물 레인의 항목은 `documents` 하나이고(계약 `section_packs.sections`), 한 PNU 의
   항목은 문서 바이트를 gzip 한 덩어리다. Worker 는 법정동 묶음의 머리에서 이분 탐색해 그 덩어리를
   풀지도 파싱하지도 않고 `Content-Encoding: gzip` 으로 낸다(gzip 을 받지 않는 클라이언트에게만 풀어 준다). 그래서
   CPU 는 저장된 바이트를 내주는 일뿐이다 — 2026-10-05 계정이 Workers Free(요청당 10ms)이던 때 항목을 Worker 가 합치던 방식은 오류
-  1102(503)를 냈다(ADR-0151). gzip 여부는 엣지가 바꿔 쓴 `Accept-Encoding` 이 아니라 클라이언트 원래 값
+  1102(503)를 냈다. gzip 여부는 엣지가 바꿔 쓴 `Accept-Encoding` 이 아니라 클라이언트 원래 값
   (`cf.clientAcceptEncoding`)으로 정한다. `ETag` 는 묶음의 R2 `etag` 와 덩어리 위치이고, 푼 답은 다른 표현이라
-  `-identity` 를 붙인 다른 태그다. CPU 한도는 계약 `cpu_limit_ms` 를 `limits.cpu_ms` 로 투영한다(Workers Paid). 배치는 계약 `placement`(버킷 옆 Tokyo, ADR-0154)를
+  `-identity` 를 붙인 다른 태그다. CPU 한도는 계약 `cpu_limit_ms` 를 `limits.cpu_ms` 로 투영한다(Workers Paid). 배치는 계약 `placement`(버킷 옆 Tokyo)를
   운영과 미리보기 둘 다에 투영한다. 패치는 `patch_floor` 위의 것 중
   법정동이 목록에 있는 것만 읽는다. 툼스톤은 typed 404, 없으면 404, 목록의 묶음이 없거나 형식이 어긋나면 503 이다.
   `_capabilities` 는 `[2, 3, 4]`(뒤의 둘은 계약 `manifest_section_packs_schema_version`·
   `manifest_section_packs_parted_schema_version`).
-  - 조각(루트 ADR-0233, 계약 `by_pnu_section_packs.parts`): schema 4 블록의 항목은 `parts: {key, sha256,
+  - 조각(계약 `by_pnu_section_packs.parts`): schema 4 블록의 항목은 `parts: {key, sha256,
     parted_units}` 로 그 세대의 조각 목록 객체(`{root}/{항목}/g{n}/parts.json`)를 가리킨다. Worker 는 그 객체를
     isolate 마다 한 번 읽어 sha256·스키마·항목·세대·해시·조각 수(2 이상)를 확인하고 메모리에 둔다(몇 개까지).
     어긋나거나 없으면 503 이다. PNU 의 단위는 법정동, 또는 목록이 K > 1 이라 하면 `{법정동}-{fnv1a32(PNU) mod K}` 이고,
@@ -61,11 +61,11 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
   - 읽기(계약 `by_pnu_section_packs.read_path`): 범위 없는 GET 하나가 머리를 찾는다. 묶음이 `whole_pack_max_bytes`
     이하면 그 GET 으로 통째 읽고 문서도 그 바이트에서 꺼낸다(R2 한 번). 크면 머리까지만 읽고 끊은 뒤 문서를
     범위 읽기로 꺼내고, 답의 `etag` 가 머리의 것과 다르면 합치지 않는다(조건 `onlyIf` 는 보내지 않는다: 키가
-    create-only 라 아무것도 가르지 않으면서 CPU 를 썼다, ADR-0154). R2 가 범위를 잘라 주기를 기대하지 않는다.
-  - 묶음 사본은 isolate 메모리(바이트 예산 LRU)에만 둔다. 엣지 캐시에는 두지 않는다(ADR-0154): Worker 를 버킷
+    create-only 라 아무것도 가르지 않으면서 CPU 를 썼다). R2 가 범위를 잘라 주기를 기대하지 않는다.
+  - 묶음 사본은 isolate 메모리(바이트 예산 LRU)에만 둔다. 엣지 캐시에는 두지 않는다: Worker 를 버킷
     옆에 두면(계약 `placement`) 한 번 읽힌 묶음의 R2 읽기가 엣지 조회만큼 싸고, 사본 쓰기가 나머지 읽기보다 CPU 를
     더 썼다.
-  - PNU 마다의 엣지 응답 사본(ADR-0154): 한 번 답한 문서의 덩어리를 묶음 계획의 지문(`plan.fingerprint`) 아래
+  - PNU 마다의 엣지 응답 사본: 한 번 답한 문서의 덩어리를 묶음 계획의 지문(`plan.fingerprint`) 아래
     합성 주소에 둔다. 같은 서빙 상태에서 그 PNU 를 다시 읽으면 캐시 조회 하나로 답한다. 툼스톤과 부재는 두지 않는다. 새 세대나 패치가 발행되면 지문이 바뀌어 옛 사본을 쓰지 않는다.
   - R2 일시 오류는 `r2_attempts` 번까지, `r2_deadline_ms` 안에서 전체 지터 백오프로 다시 묻는다. 시도 하나는
     `r2_attempt_timeout_ms` 를 넘기면 버리고 다시 묻는다(멈춘 읽기 하나가 기한을 다 쓰지 않게). 형식 불일치는
@@ -73,8 +73,8 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
     종류·경과)를 남긴다.
   - 미리보기 버전은 `Server-Timing` 을 낸다: `outcome`, `r2;dur=…;desc="gets=… retries=…"`, 항목마다
     `pack-{항목};dur=…;desc="{memory|edge|r2}-{whole|head}[+range]"`, `total`.
-  - 새 코드는 버전 비율로 올리고 내린다(`scripts/ops/by-pnu-gateway-canary.sh <레인> rollout`, ADR-0151
-    Revision). 묶음 경로를 끄던 `*_PACK_SERVING` 바인딩은 ADR-0274 로 은퇴했다 — 끌 객체 경로가 없다.
+  - 새 코드는 버전 비율로 올리고 내린다(`scripts/ops/by-pnu-gateway-canary.sh <레인> rollout`).
+    묶음 경로를 끄던 `*_PACK_SERVING` 바인딩은 은퇴했다 — 끌 객체 경로가 없다.
   `?packs=g{n}` 은 미리보기 Worker(바인딩 `FOUNDATION_PLATFORM_BUILDING_PACK_PREVIEW=true`, 계약
   `section_packs.preview_worker`, `wrangler.<레인>.jsonc` 의 `env.preview`)에서만 미발행 세대를 서빙하고, 운영 경로에서는
   manifest 가 그 세대를 가리킬 때만 답한다(전환 관문).
@@ -85,14 +85,13 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
   `manifest-invalid`, `no-section-packs`, `r2-unavailable`, `pack-inconsistent`, `unexpected`. 감시와 카나리아는
   실패를 `http-503:<원인>` 으로 기록한다(2026-10-18 감시의 503 한 건은 원인이 남지 않았다).
 - 모든 답은 자기를 만든 버전 id 를 계약 `version_header`(`Foundation-Worker-Version`)에 적는다. 값은 버전
-  메타데이터 바인딩(`version_metadata_binding`)에서 오고, 카나리아 단계가 고정 읽기의 도달을 이것으로 센다(ADR-0157).
+  메타데이터 바인딩(`version_metadata_binding`)에서 오고, 카나리아 단계가 고정 읽기의 도달을 이것으로 센다.
 - PNU 부재는 CORS 헤더를 포함한 404 `no-store`다. 웹은 이를 `BuildingNotServedError`로 구분한다.
 - 거부: query, 원시 객체 키, 다른 prefix, traversal, 비정규 PNU는 404; 다른 method는 405;
   미허용 Origin은 403
-- 캐시: 문서 응답은 `public, max-age=3600, s-maxage=60`(공유 캐시 — 서울 앞문 CloudFront — 는 manifest 캐시와 같은 1분, 루트 ADR-0470). 개별 PNU 응답의 엣지 캐시 키에 서빙 상태의 지문(묶음 계획의 지문)이
+- 캐시: 문서 응답은 `public, max-age=3600, s-maxage=60`(공유 캐시 — 서울 앞문 CloudFront — 는 manifest 캐시와 같은 1분). 개별 PNU 응답의 엣지 캐시 키에 서빙 상태의 지문(묶음 계획의 지문)이
   들어가므로, 새 패치나 새 기본 세대가 발행되면 엣지는 옛 응답을 즉시 쓰지 않는다(manifest 캐시 1분 이내).
-  **브라우저는 다르다**: 같은 URL 의 응답을 `max-age`(계약의 `cache_control`) 동안 다시 묻지 않고 쓸 수 있다
-  (루트 ADR-0141 2026-10-04 개정 주석).
+  **브라우저는 다르다**: 같은 URL 의 응답을 `max-age`(계약의 `cache_control`) 동안 다시 묻지 않고 쓸 수 있다.
 - 조건부 요청: 묶음 덩어리의 ETag 와 `If-None-Match` 를 약하게 비교해 일치하면 304. 툼스톤은 typed 404 이고
   조건부 헤더로 삭제된 PNU 의 304 를 받아 낼 수 없다.
 - 권한: R2 binding 하나의 `get`만 타입에 노출; list/write와 S3 자격증명 없음
@@ -133,13 +132,13 @@ corepack pnpm@12.21.0 run verify:local
    없으면 Worker는 설계대로 503만 낸다.
 
 배포와 Dashboard 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 데이터 호스트가 main 을 배포한
-뒤 레인마다 미리보기 → 운영 순서로 스스로 한다(루트 ADR-0175). 묶음
+뒤 레인마다 미리보기 → 운영 순서로 스스로 한다. 묶음
 경로를 버전 비율로 켜고 끄는 카나리아는 여전히 운영자의 `by-pnu-gateway-canary.sh` 이고, 트래픽이 나뉘어 있는 동안
 자동 배포는 그 Worker 를 건드리지 않는다.
 
 ## Gold와 웹 계약 검증
 
-Gold 는 AWS 판 표 `gold.building_profile`(`gold_building_profile_versions_build`, 루트 ADR-0646 PR 4a)이다.
+Gold 는 AWS 판 표 `gold.building_profile`(`gold_building_profile_versions_build`)이다.
 다섯 Silver 원천의 판을 고정하고 자연키를 검증해 PNU당 건물·층·호를 묶는다.
 
 Foundation 디렉터리에서 기존 Python CI 스위트로 순수 계약을 검증한다. `cargo xtask verify

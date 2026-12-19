@@ -893,7 +893,7 @@ fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Res
     Ok(())
 }
 
-/// The unit areas load part by part, the way ADR-0357's part lanes do, so
+/// The unit areas load part by part, the way the part lanes do, so
 /// no step of theirs is the 7,246s one-run load of 2026-10-20.
 #[test]
 fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {

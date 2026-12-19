@@ -130,7 +130,7 @@ function canonicalTile(url: URL): TileAddress | null {
   if (parts.length !== 5 && parts.length !== 6) return null;
   const sourceId = parts[1];
   if (sourceId === undefined || !sourcePattern.test(sourceId)) return null;
-  // Root ADR-0650: /<source>/p<N>/z/x/y names patch archive N of a unit the contract patches.
+  // A path /<source>/p<N>/z/x/y names patch archive N of a unit the contract patches.
   let patch: number | null = null;
   if (parts.length === 6) {
     const generation = patchSegment.exec(parts[2] ?? "")?.[1];

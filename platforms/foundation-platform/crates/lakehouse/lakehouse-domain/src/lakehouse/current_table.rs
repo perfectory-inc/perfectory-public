@@ -52,7 +52,7 @@ pub fn current_tables() -> &'static [LakehouseTableContract] {
 
 /// A current table computed from other tables.
 ///
-/// Root ADR-0656, the interface agreed with SSOT item 1: a `DuckDB` batch the publisher holds by name, which reads each input at the head it is
+/// The interface: a `DuckDB` batch the publisher holds by name, which reads each input at the head it is
 /// pinned to (`{<input>}`) and the run's day (`{today}`, KST `YYYYMMDD`), and leaves its rows in
 /// `result`. Its own lane (`run-computed-current-table`) replaces its rows when an input head or
 /// the day moved; no other writer computes it.

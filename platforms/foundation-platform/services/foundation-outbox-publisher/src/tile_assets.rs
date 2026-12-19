@@ -10,7 +10,7 @@
 //! `silver.land_use_zone_area`, which the tiles show as is: a layer's input version is
 //! its current rows' count and digest sum, its handoff the v1 file of its current zones.
 //!
-//! - `inputs`: each 시도's input version at the served table's head (root ADR-0618 §2 "입력의 버전"):
+//! - `inputs`: each 시도's input version at the served table's head:
 //!   its current rows and digest sum as the head's partition states record them, or its build
 //!   version where they record no sum; reported with the head's snapshot.
 //! - `partition`: exports the prefix's served rows (`STEP_PREFIX`, a 시도) at the served table's head
@@ -18,7 +18,7 @@
 //!   the lane's); reports the partition with its input version.
 //! - `merge`: merges the partitions `STEP_PARTITIONS` lists (a JSON array of the partitions the
 //!   `partition` runs reported) for the head as it is then, and gates the result; a prefix behind
-//!   the head is a refusal, as a gate's is (root ADR-0618 §2 "한 스냅숏"); reports its evidence.
+//!   the head is a refusal, as a gate's is; reports its evidence.
 //! - `release`: publishes the merge whose evidence `STEP_EVIDENCE_KEY` names.
 //!
 //! Each reports its outcome as every lane command does (`pipes::outcome`): `changed` with what it

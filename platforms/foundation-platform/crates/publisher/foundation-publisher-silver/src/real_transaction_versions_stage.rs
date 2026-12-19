@@ -1,6 +1,6 @@
 //! The 실거래 kind's Gold rows as a stage of the shared versions build.
 //!
-//! The stage is root ADR-0564 §6 and ADR-0615 §7's, for `gold.parcel_real_transaction`: the versions
+//! The stage is for `gold.parcel_real_transaction`: the versions
 //! table took the replaced Gold's own name on the Lakekeeper catalog.
 //!
 //! A deal has no PNU until it is placed, and a placement may leave the deal's own 시군구: a code pair

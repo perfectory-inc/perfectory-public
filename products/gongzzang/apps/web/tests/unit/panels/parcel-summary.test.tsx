@@ -158,7 +158,7 @@ describe("parcel panel sections", () => {
   });
 
   it("lists the lane's zones for a parcel no map ever loaded, by family, with the layers not collected", async () => {
-    // Root ADR-0375 acceptance: no map instance and no tile exist in this test; only the parcel
+    // Acceptance: no map instance and no tile exist in this test; only the parcel
     // edge answers, with zones the Foundation computed for this PNU.
     const zone = (id: string, layerCode: string, layerName: string, zoneName: string) => ({
       zone_id: `${layerCode}:${id}`,

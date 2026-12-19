@@ -1,4 +1,4 @@
-//! Disk spool for content-addressed Bronze keys (amending ADR-0152).
+//! Disk spool for content-addressed Bronze keys.
 //!
 //! A content-addressed key names the SHA-256 of the bytes, so the bytes must be read whole before the
 //! key is known. Holding them in memory capped a file at 256 MiB; the swept VWorld land datasets list

@@ -434,7 +434,7 @@ while IFS= read -r workflow; do
   privileged_triggers='pull_request_target:|workflow_run:|issue_comment:'
   # aws-apply.yml runs after the release build on main by workflow_run. That workflow runs on
   # no pull request and the apply takes none of its artifacts; tools/conftest/workflow holds the trigger to
-  # exactly foundation-release-build, completed, main. Root ADR-0637: cloudflare-apply.yml likewise
+  # exactly foundation-release-build, completed, main; the same holds for cloudflare-apply.yml
   # (after_release_trigger there). W123o: the CI-health reports main-health.yml and security-alerts.yml run after the
   # same release build (GitHub runs this repository's schedules about once a day) and read only GitHub's API. W136:
   # rerun-runner-failures.yml runs after it too and re-runs, once, a release build Sigstore's log failed (GitHub's API).
@@ -449,7 +449,7 @@ while IFS= read -r workflow; do
     fail "$workflow uses a self-hosted or variable runner; public code must use a literal GitHub-hosted runner"
   fi
   if grep -q 'secrets\.' "$workflow"; then
-    # root ADR-0294 path B: foundation-ci.yml, foundation-release-build.yml and ci-compiler-cache-fill.yml
+    # Only foundation-ci.yml, foundation-release-build.yml and ci-compiler-cache-fill.yml
     # may name exactly the R2 compiler-cache secrets (the endpoint and the store's pair: the repository's
     # reads, environment ci-cache-write's writes) so public CI shares a compiler cache.
     # Those keys reach only their bucket, so a leak touches build output, not live data. Any other

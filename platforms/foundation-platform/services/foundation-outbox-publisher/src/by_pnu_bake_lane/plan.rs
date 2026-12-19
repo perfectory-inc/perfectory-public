@@ -209,7 +209,7 @@ fn revisions(export: Option<u64>, served: &Value) -> Option<String> {
 impl Served {
     /// Whether the packs are of another table or another pack format than the lane bakes now.
     ///
-    /// Another table is a takeover; another format is root ADR-0646 §6.3 PR 6.
+    /// Another table is a takeover; another format is later work.
     ///
     /// Both are switched by one whole generation, its first 시도 alone first.
     pub(super) fn takeover(&self) -> bool {

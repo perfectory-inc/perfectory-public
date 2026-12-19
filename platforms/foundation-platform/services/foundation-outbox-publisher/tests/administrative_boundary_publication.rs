@@ -8,7 +8,7 @@
 //!
 //! Before these tests the only thing that exercised either end to end was a Docker Compose and
 //! Martin slice proof, which is not in CI (it was deleted with the rest of the retired Martin
-//! serving path). ADR-0016 records that absence as the reason earlier regressions in exactly this
+//! serving path). That absence is why earlier regressions in exactly this
 //! path reached the branch uncaught. Neither command needs any of that: both are `DATABASE_URL` and
 //! their own inputs.
 //!
@@ -67,7 +67,7 @@ async fn a_publish_run_opens_one_load_and_closes_it_with_the_rows_it_wrote() -> 
     assert!(String::from_utf8_lossy(&output.stdout)
         .contains("administrative-boundary-postgis-publish-ok"));
 
-    // The revision the load names belongs to the unit the load names. Before ADR-0017 a revision
+    // The revision the load names belongs to the unit the load names. Once, a revision
     // could only be registered in the administrative boundary ledger, so this pairing had nowhere
     // to be asserted.
     let revision = sqlx::query(
@@ -127,7 +127,7 @@ async fn a_publish_run_opens_one_load_and_closes_it_with_the_rows_it_wrote() -> 
     fixture.finish(pool).await
 }
 
-/// The regression ADR-0016 names: a count read by revision rather than by load.
+/// The regression this guards: a count read by revision rather than by load.
 ///
 /// Under the revision-scoped count the second run reported the first run's rows as its own, so a
 /// run that wrote nothing still closed `succeeded` with a plausible number. Asserting that *both*

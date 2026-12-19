@@ -3,7 +3,7 @@
 //! The rules of `placed_deals` in `real_transaction_silver_to_gold.py` and the resolver functions it
 //! calls (W81c slice 1): an unmasked lot is carried to its current parcel (`deals.sql`, `resolve.sql`);
 //! a masked lot (`3**`) is scored by the Fellegi-Sunter weights the 실거래 contract holds (`scoring`,
-//! root ADR-0662, rendered from `place_inference`) and takes its linked parcel or its listed
+//! rendered from `place_inference`) and takes its linked parcel or its listed
 //! candidates; a deal on a retired parcel follows the lineage (`placed.sql`, over the candidates
 //! `lineage_carry` walks).
 

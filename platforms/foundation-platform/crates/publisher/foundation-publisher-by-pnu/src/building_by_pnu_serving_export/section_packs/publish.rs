@@ -13,7 +13,7 @@
 //!   that generation (gate 가, 나), both passing.
 //! - **patch** — the summaries hold patch `m` of every section, each under the generation the lane
 //!   serves that section from: exactly the change set's upserts as documents and its deletes as
-//!   tombstones (root ADR-0141 §7 on packs).
+//!   tombstones.
 //! - **reflect** — no summaries and an empty change set: the packs already hold the new snapshot,
 //!   only the reflected snapshot moves.
 //!

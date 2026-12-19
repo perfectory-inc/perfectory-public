@@ -30,7 +30,7 @@ impl TenantScope {
     }
 }
 
-/// 색인 1회분. 교체 단위이며 Intelligence ADR-0002의 `release_id`에 해당한다.
+/// 색인 1회분. 교체 단위이며 `release_id`에 해당한다.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReleaseRef {
     pub scope: TenantScope,
@@ -50,7 +50,7 @@ impl ReleaseRef {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexedChunk {
     pub chunk: KnowledgeChunk,
-    /// 원본 파일 전체의 SHA-256. ADR-0002의 `source_snapshot_id`에 해당한다.
+    /// 원본 파일 전체의 SHA-256. `source_snapshot_id`에 해당한다.
     pub source_snapshot_id: String,
 }
 
@@ -109,7 +109,7 @@ impl std::error::Error for KnowledgeIndexError {}
 /// 색인기 경계. 구현을 바꿔도 이 위의 코드는 바뀌지 않는다.
 ///
 /// 지금의 유일한 실구현은 Postgres 전문검색이다. 임베딩·벡터 인덱스 어댑터는
-/// Intelligence ADR-0002가 요구하는 별도 ADR이 승인된 뒤에만 추가한다.
+/// 별도 승인이 있은 뒤에만 추가한다.
 #[async_trait]
 pub trait KnowledgeIndexPort: Send + Sync {
     /// 청크를 특정 release에 넣는다. 같은 release에 두 번 넣어도 결과가 같아야 한다.

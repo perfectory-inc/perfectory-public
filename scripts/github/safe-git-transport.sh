@@ -78,7 +78,7 @@ clean_environment+=(
   GIT_TERMINAL_PROMPT=0
 )
 # Git's HTTP client reads $HOME/.netrc whatever the helper list says, so an
-# anonymous read gets a HOME that cannot hold one (ADR-0136 invariant 1).
+# anonymous read gets a HOME that cannot hold one.
 if [ "$anonymous" -eq 1 ]; then
   clean_environment+=(XDG_CONFIG_HOME= HOME=/dev/null)
 fi

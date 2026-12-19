@@ -1,6 +1,6 @@
 """The files of a lane that run in an ECS task of their own (orchestration/foundation_dagster/task_lane.py), and the one architecture exception they carry.
 
-Every AWS task and run is Graviton (root ADR-0619 section 7): the release builds the AWS images for linux/arm64 only,
+Every AWS task and run is Graviton: the release builds the AWS images for linux/arm64 only,
 so a task definition on another architecture runs an image built for it or fails at its first start with
 "exec format error". The V-World sweep's RAON archives' task is the one exception (the vendor's agent is amd64 only), a
 step of that lane and not a lane (coordinator 2026-12-03 option B), named in the contract with its reason; a second one

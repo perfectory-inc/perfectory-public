@@ -1052,7 +1052,7 @@ pub const STATIC_RELEASE_OBJECT_ROOT: &str = "gold/vector-tiles/releases";
 /// `a_publication_unit_key_is_spelled_the_same_way_in_both_languages` holds the two together. Before
 /// that they disagreed in three directions at once — the column admitted upper case and refused `.`,
 /// while the publisher refused upper case, admitted `.`, and let a key start with anything — which
-/// ADR-0013 남은 부채 1 recorded as the publisher merely being "narrower".
+/// was recorded as the publisher merely being "narrower".
 #[must_use]
 pub fn is_publication_unit_key(candidate: &str) -> bool {
     let mut characters = candidate.chars();
@@ -1112,7 +1112,7 @@ fn static_build_scoped_uuid(build_job_id: VectorTileBuildJobId, role: &[u8]) -> 
 /// Derives the write-once `PMTiles` object key for a static release.
 ///
 /// This is the one definition of the layout. It used to be stated in three places that did not
-/// agree: this crate's validator checked only the filename, ADR-0004 documented a nested
+/// agree: this crate's validator checked only the filename, a design document described a nested
 /// `releases/{release_id}/…` form, and the publisher wrote the flat form. The lenient check is why
 /// the disagreement survived — a consumer building a URL from the documented layout would have
 /// received a 404 from the layout that actually shipped.

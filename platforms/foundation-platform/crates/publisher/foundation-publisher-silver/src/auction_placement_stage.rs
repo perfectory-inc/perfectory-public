@@ -131,8 +131,7 @@ fn plain(name: &str) -> bool {
 /// Leaves `crosswalk(old_code, current_code)` and `served_forms(_code10, _form10, _rank)`.
 ///
 /// They come from `current` (the codes' resolution, `silver.legal_dong_code_current` at the run's
-/// pin): the one place-identity resolver's (`place_identity_stage`, root ADR-0288 §1,
-/// ADR-0329, SSOT item 1), which `place_identity_resolver.crosswalk_of` and `served_forms` read in Spark. No 법정동 name is read: an auction row names its code, not its
+/// pin): the one place-identity resolver's (`place_identity_stage`), which `place_identity_resolver.crosswalk_of` and `served_forms` read in Spark. No 법정동 name is read: an auction row names its code, not its
 /// address.
 ///
 /// # Errors

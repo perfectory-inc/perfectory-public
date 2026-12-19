@@ -27,8 +27,8 @@ gongzzang/
 ## 모노레포 내 위치
 
 perfectory 모노레포의 `products/gongzzang` 영역이다. 모든 영역의 공통 규칙(도구 사슬 단일 핀,
-상태 점검 라우트, 마이그레이션 이름 규칙 등)은 [루트 README](../../README.md) →
-루트 ADR-0001이 SSOT다.
+상태 점검 라우트, 마이그레이션 이름 규칙 등)은 [루트 README](../../README.md)가
+SSOT다.
 
 ## 빠른 시작
 

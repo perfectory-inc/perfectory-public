@@ -1,6 +1,6 @@
 # A test that did not run must not read as a test that passed.
 #
-# Prevents: ADR-0004 unified the verification command but deferred live-backend tests, and in that
+# Prevents: the verification command was unified but deferred live-backend tests, and in that
 # gap one area's tests read a connection variable, printed a notice and returned — cargo reported
 # PASSED, so a whole transport could rot untested behind a green check. foundation-outbox's
 # publish_roundtrip carried the let-else form for six contract tests, and intelligence's

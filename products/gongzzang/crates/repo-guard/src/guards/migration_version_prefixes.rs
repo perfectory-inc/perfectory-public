@@ -6,7 +6,7 @@ pub struct MigrationVersionPrefixesReport {
     pub files: usize,
 }
 
-/// ADR-0001 §7 (monorepo governance): migration filenames must match
+/// Monorepo governance: migration filenames must match
 /// `^[0-9]{14}_[a-z0-9_]+\.sql$` — a 14-digit UTC `YYYYMMDDHHMMSS` timestamp
 /// (the `sqlx migrate add` default) followed by a snake_case intent slug.
 pub fn check_migration_version_prefixes(

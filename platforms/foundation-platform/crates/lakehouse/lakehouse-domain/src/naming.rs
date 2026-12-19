@@ -1,7 +1,7 @@
-//! The table-name rules of the naming registry (root ADR-0626 rules 6-7, §5).
+//! The table-name rules of the naming registry.
 //!
 //! The registry (`config/naming.contract.json`, generated from `jobs/platform.definition.json`,
-//! never committed: root ADR-0418) is the one home of the namespaces, the role suffix, the words a
+//! never committed) is the one home of the namespaces, the role suffix, the words a
 //! table name may not hold, and the temporary rename work list. This module reads it and holds every
 //! table name to it: the contract test `tests/naming.rs` (G2) and the catalog reconciler before it
 //! creates a table (G3).

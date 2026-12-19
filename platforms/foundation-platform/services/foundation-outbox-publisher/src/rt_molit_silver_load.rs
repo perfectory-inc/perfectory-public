@@ -11,7 +11,7 @@
 //! (dataset, month); a later export of the month is the next pass's. A quarantined export is recorded with no row.
 //! An object not started before the contract's run time budget is left unrecorded, so the next run's plan owes it
 //! again. It was `rt_molit_real_transaction.py load` (Spark). `run-rt-molit-real-transaction-silver` is the AWS
-//! lane's one command (`silver_load_lane::run_passes`, root ADR-0635 §2, B3): the same `load` over one plan of the
+//! lane's one command (`silver_load_lane::run_passes`, B3): the same `load` over one plan of the
 //! data.go.kr RTMS API objects (`api_pages`); the rt.molit bulk exports stay in Bronze and are no input.
 //!
 //! Before the summary, one Dagster Pipes `report_asset_check` line per table and result check
@@ -185,7 +185,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         "rt-molit-real-transaction.contract.json",
     )?;
     let source = RtMolitSource::compiled()?;
-    // Root ADR-0348 addendum 2026-12-09 (owner): the RTMS API objects only. The rt.molit bulk exports stay in Bronze,
+    // Owner 2026-12-09: the RTMS API objects only. The rt.molit bulk exports stay in Bronze,
     // never deleted, and are no input of Silver; nothing waits for their history import any more.
     let slugs = source.source_slugs();
     let lane = LanePlan {

@@ -317,7 +317,7 @@ pub enum CurrentRowsError {
 /// the newest version per key ends with a column its commit stamps (`ingested_at_utc`, or a Gold
 /// versions table's commit number `version_seq`).
 ///
-/// What failing this prevents: a re-derivation (a lane's code version changed, root ADR-0120, #2220)
+/// What failing this prevents: a re-derivation (a lane's code version changed, #2220)
 /// appends a read again under its source snapshot and line, as a newer version of it. The court
 /// auction tables ordered their versions by snapshot and line alone, so the two versions tied, the
 /// current-row rule (`rank() = 1`) kept both, and four tables held 43,245 keys twice (W121g,

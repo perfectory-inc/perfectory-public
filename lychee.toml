@@ -28,7 +28,7 @@ glob_ignore_case = false
 # Directories that are never link-checked:
 #   - target / node_modules: build output & vendored deps, not authored docs.
 # Historical plans, reviews, and operational evidence are outside the public code
-# tree under ADR-0007, so they need no checker exception here.
+# tree, so they need no checker exception here.
 exclude_path = [
   "target",
   "node_modules",

@@ -10,22 +10,22 @@
 
 ## 1. 기술 스택 (확정)
 
-| 영역 | 선택 | 결정 근거 |
+| 영역 | 선택 | 비고 |
 |------|------|---------|
-| 백엔드 언어 | **Rust** (`tools/technology-versions.contract.json` 의 `rust_toolchain`) | 모노레포 루트 `rust-toolchain.toml` 단일 기준 → GZ-ADR-0001 |
-| 프론트엔드 | **Next.js 16 + React 19 + TypeScript 5.9.3** | 실제 workspace manifest 기준 → GZ-ADR-0003 |
-| DB | **PostgreSQL 17 + PostGIS** | → GZ-ADR-0004 |
-| HTTP 서버 | **Axum** + tokio | ADR-0001 |
-| ORM/SQL | **SQLx** (compile-time SQL 검증) | ADR-0001 |
-| 지도 | **Naver Maps SDK** (한국어/한국 시장) | ADR-0003 |
-| 인증 IdP | **Zitadel** (Go, API-first, 가벼움) | → GZ-ADR-0005 |
-| API 계약 | **REST + OpenAPI 3.1** (utoipa + openapi-typescript) | → GZ-ADR-0006 |
-| 캐시 | **moka (L1) + Valkey (L2)** | → GZ-ADR-0007 |
-| 검색 | **PostgreSQL FTS** (Phase 1) → **Meilisearch** (Phase 3) | (작성 예정) |
-| 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | → GZ-ADR-0011 |
-| 모노레포 | **Cargo workspace + pnpm + Turborepo** | → GZ-ADR-0002 |
-| 코드 스타일 | **Biome v2.4** (단독, 보안은 Semgrep+Snyk+gitleaks) | (작성 예정) |
-| 관측성 | **Grafana + Prometheus + Loki + Tempo + Sentry + OTel** | → GZ-ADR-0008 |
+| 백엔드 언어 | **Rust** (`tools/technology-versions.contract.json` 의 `rust_toolchain`) | 모노레포 루트 `rust-toolchain.toml` 단일 기준 |
+| 프론트엔드 | **Next.js 16 + React 19 + TypeScript 5.9.3** | 실제 workspace manifest 기준 |
+| DB | **PostgreSQL 17 + PostGIS** | |
+| HTTP 서버 | **Axum** + tokio | |
+| ORM/SQL | **SQLx** (compile-time SQL 검증) | |
+| 지도 | **Naver Maps SDK** (한국어/한국 시장) | |
+| 인증 IdP | **Zitadel** (Go, API-first, 가벼움) | |
+| API 계약 | **REST + OpenAPI 3.1** (utoipa + openapi-typescript) | |
+| 캐시 | **moka (L1) + Valkey (L2)** | |
+| 검색 | **PostgreSQL FTS** (Phase 1) → **Meilisearch** (Phase 3) | |
+| 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | |
+| 모노레포 | **Cargo workspace + pnpm + Turborepo** | |
+| 코드 스타일 | **Biome v2.4** (단독, 보안은 Semgrep+Snyk+gitleaks) | |
+| 관측성 | **Grafana + Prometheus + Loki + Tempo + Sentry + OTel** | |
 | 본인인증 | **NICE 평가정보** (도입 시점은 sub-project 3) | |
 
 ---

@@ -3,7 +3,7 @@
 infra/aws/r2-vend (vend.py, r2_credentials.py) with Cloudflare and Secrets Manager replaced: the lane is the
 alias the call came through; `credentials` are read-write on the lane's write prefixes and read-only on its read
 prefixes only, with an expiration from the one platform lifetime; an empty scope is refused, never widened; a lane
-naming tables and the `pin` call are refused (the table half waits for root ADR-0624); before the owner places the
+naming tables and the `pin` call are refused (the table half waits); before the owner places the
 token it is inert; every call logs the lane, the run and the expiry, never a value.
 """
 
@@ -111,7 +111,7 @@ class CredentialsOnTheLanesObjects(unittest.TestCase):
 
 
 class ABakeLaneReadsItsOwnServedBasinTable(unittest.TestCase):
-    """Root ADR-0564 §6-5, 2026-12-10 addendum (coordinator option B): a bake lane whose packs still answer from a table
+    """A bake lane whose packs still answer from a table
     on Basin is minted read-only on that one table's prefix, as the Lakekeeper stack's resolver wrote it, and told its
     table, snapshot and metadata file. A lane the resolver did not name, or one the package does not mark, gets no
     Basin read, and a prefix outside Basin's is refused."""
@@ -153,7 +153,7 @@ class ABakeLaneReadsItsOwnServedBasinTable(unittest.TestCase):
 
 
 class ATileLaneGetsItsUnitOnTheTileBucket(unittest.TestCase):
-    """Root ADR-0618 2026-12-09 addendum 5 (W135): a tile lane's releases and prefix cache live on the tile derivatives
+    """W135: a tile lane's releases and prefix cache live on the tile derivatives
     bucket. It gets a read-write and a read-only pair there, each on its tile prefixes alone, beside its own pair on
     the lakehouse bucket; no other lane gets one."""
 

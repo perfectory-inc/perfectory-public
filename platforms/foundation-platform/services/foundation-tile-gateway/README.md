@@ -8,7 +8,7 @@ last_reviewed: 2026-11-11
 # Foundation Tile Gateway
 
 비공개 R2의 불변 PMTiles v3 release 객체에서 MVT 타일을 읽는 Cloudflare module Worker다.
-ADR-0111의 A1 범위이며, 전국 base release를 서빙한다. changed-tile patch 합성은 후속 범위다.
+전국 base release를 서빙한다. changed-tile patch 합성은 후속 범위다.
 
 ## 계약과 응답
 
@@ -33,7 +33,7 @@ ADR-0111의 A1 범위이며, 전국 base release를 서빙한다. changed-tile p
   다시 인코딩하므로, 목록에 없는 `application/vnd.mapbox-vector-tile`이던 때에는 캐시 히트마다 gzip을 풀어
   1.8~2.4배 크기로 보냈다(2026-11-09 측정, `content_type_reason`).
 - 주소: 기본판은 `/<unit>-<release>/{z}/{x}/{y}`, 패치 대상 unit(계약 `patches.units`)의 패치 N 위는
-  `/<unit>-<release>/p<N>/{z}/{x}/{y}`다(루트 ADR-0650). runtime manifest 가 고른 N 을 웹이 URL 에 담는다. 패치 N 에
+  `/<unit>-<release>/p<N>/{z}/{x}/{y}`다. runtime manifest 가 고른 N 을 웹이 URL 에 담는다. 패치 N 에
   없는 타일은 기본판에서, 툼스톤은 204로 답하고, 기본판 타일은 기본판 URL 의 캐시 키를 쓴다. 없는 패치 archive 는 404다.
 - 캐시: 두 주소 모두 바뀌지 않는 바이트(release, create-only 누적 패치)라 모든 답에 계약의 1년 immutable 정책을 적용한다. 성공한 GET만 canonical URL에
   계약의 `cache_key_revision`(`?v=`)을 붙인 키로 `caches.default`에 저장한다. 저장되는 응답 헤더가 바뀌면
@@ -47,7 +47,7 @@ ADR-0111의 A1 범위이며, 전국 base release를 서빙한다. changed-tile p
 
 ## 로컬 검증
 
-Node·pnpm 버전은 parcel gateway의 `package.json`과 동일하게 고정한다. `pnpm-workspace.yaml` 의 `overrides`는 손으로 고치지 않는다 — `tools/npm/security-overrides.contract.json`에서 렌더된다(루트 ADR-0158, ADR-0572).
+Node·pnpm 버전은 parcel gateway의 `package.json`과 동일하게 고정한다. `pnpm-workspace.yaml` 의 `overrides`는 손으로 고치지 않는다 — `tools/npm/security-overrides.contract.json`에서 렌더된다.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -68,13 +68,13 @@ test, build 검사를 실행한다. CI의 Node 검증 경로를 별도로 추가
 
 ## 배포
 
-평소에는 데이터 호스트가 main 을 배포한 뒤 이 Worker 를 스스로 배포한다(루트 ADR-0175). 아래는 처음 연결과 비상시의 손 배포다.
+평소에는 데이터 호스트가 main 을 배포한 뒤 이 Worker 를 스스로 배포한다. 아래는 처음 연결과 비상시의 손 배포다.
 
 운영자가 CORS binding을 설정하고 release 객체 존재를 확인한 뒤, 이 서비스 디렉터리에서
 `pnpm run config:render`와 검증을 거쳐 `pnpm exec wrangler deploy`로 배포한다.
 생성 구성은 계약의 alias와 서울 앞문(`config/cdn-front-door.contract.json` 의 `tiles` 문)의 원점 이름을 custom domain으로
 붙이고, 문이 `answered_by: cloudfront` 인 동안은 공개 hostname을 붙이지 않는다(그 이름은 CloudFront 배포를 가리키는
-DNS-only CNAME, 루트 ADR-0461). `workers_dev: false`로 닫는다. R2 bucket 이름은 `connections.tile_derivatives.expected_values`에서 읽는다.
+DNS-only CNAME). `workers_dev: false`로 닫는다. R2 bucket 이름은 `connections.tile_derivatives.expected_values`에서 읽는다.
 CORS 허용 origin 은 계약 `config/r2-connections.contract.json` 의 `browser_origins` 한 목록이고, 생성 구성의 `vars` 로 배포가 넣는다(손 설정·`keep_vars` 없음).
 
 배포와 Cloudflare/R2 계정 변경은 로컬 구현·검증에 포함하지 않는다.

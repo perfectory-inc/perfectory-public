@@ -1,5 +1,4 @@
-"""The Cloudflare Workers' deploy from GitHub Actions (scripts/deploy/worker_autodeploy.py ci, root ADR-0175,
-ADR-0637).
+"""The Cloudflare Workers' deploy from GitHub Actions (scripts/deploy/worker_autodeploy.py ci).
 
 A fixture checkout holds the real contracts and Wrangler configs and a stub source per gateway, in a git history of its
 own. Stand-ins answer for the rest: `corepack` plays pnpm and Wrangler against a small fake account, `curl` answers

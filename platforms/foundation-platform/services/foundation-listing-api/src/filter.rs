@@ -1,4 +1,4 @@
-//! The list's filter (root ADR-0658 slice 5): CQL2 in its JSON encoding, over its queryables alone.
+//! The list's filter: CQL2 in its JSON encoding, over its queryables alone.
 //!
 //! Basic CQL2 and `in`, over the properties the contract marks `x-listing.filter` and the place
 //! attributes of the filter catalog's `places` section. Each queryable has one owner:

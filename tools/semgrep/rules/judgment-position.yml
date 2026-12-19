@@ -19,8 +19,8 @@ rules:
     languages: [generic]
     severity: ERROR
     message: >-
-      `$?` after a pipeline is the last stage's status, not the command's (2026-08-05, ADR-0012
-      rule 2). Write the command's output to a file and judge the command itself.
+      `$?` after a pipeline is the last stage's status, not the command's (2026-08-05).
+      Write the command's output to a file and judge the command itself.
     paths:
       include:
         - "*.sh"

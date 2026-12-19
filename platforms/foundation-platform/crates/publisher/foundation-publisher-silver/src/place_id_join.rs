@@ -4,7 +4,7 @@
 //! read by every kind stage that joins it.
 //!
 //! `place_id` is the parcel id `gold.place_id_bridge` holds for the row's PNU (unit `parcel`, the
-//! release of root ADR-0481): the open period of that code, else its latest closed one. A code
+//! release): the open period of that code, else its latest closed one. A code
 //! change's line is a dated period of its own (PR 3): a PNU under a superseded
 //! code reads its closed period's id, the same id its current code's line holds. A PNU whose region
 //! has not been released yet has none (null).

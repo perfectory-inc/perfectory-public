@@ -6,7 +6,7 @@
 //!
 //! A PNU's document carries the items in progress as of the build (the site's in-progress flag, a
 //! sale date on or after the build's day, not removed), soonest sale first, each with its case's
-//! photos and its `detail` (the 물건상세's documents and the case's own, root ADR-0540 §4-§5, each code
+//! photos and its `detail` (the 물건상세's documents and the case's own, each code
 //! with the site's name beside it); and the parcel's 매각결과, newest sale first, at most
 //! [`SALE_RESULT_BOUND`] within [`SALE_RESULT_BYTES`], with their total. The items take the rest of
 //! the document ceiling (256 KiB less an envelope). Where a row is served is

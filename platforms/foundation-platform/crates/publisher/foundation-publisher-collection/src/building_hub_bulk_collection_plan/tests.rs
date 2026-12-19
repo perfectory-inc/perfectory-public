@@ -117,7 +117,7 @@ fn compile_plan_excludes_provider_inventory_missing_endpoint() -> TestResult {
 
 #[test]
 fn compile_plan_fails_closed_on_uncataloged_provider_inventory() {
-    // ADR 0014 §6/§7 (owner-confirmed): an inventory task that no cataloged endpoint covers has no
+    // An inventory task that no cataloged endpoint covers has no
     // canonical dataset_slug, so the planner must fail closed rather than mint the old opaque
     // `hub-go-kr-public-bulk-task-*` slug. Register the task in the catalog before collecting it.
     let catalog = r#"

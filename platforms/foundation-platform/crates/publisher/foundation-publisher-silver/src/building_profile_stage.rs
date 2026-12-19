@@ -752,7 +752,7 @@ impl KindVersionsStage for BuildingProfile {
     }
 
     // The registers, floors, areas and prices once, nationally (8,081,287 title and 19,902,649
-    // unit rows, root ADR-0617's measurement of 2026-11-24): a unit is placed under its building's
+    // unit rows, measured on 2026-11-24): a unit is placed under its building's
     // PNU, which its own row does not name, and a floor or an area names only its register key, so
     // no 시도 of them is placed without every title.
     fn spool_more(

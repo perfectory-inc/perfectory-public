@@ -2,7 +2,7 @@
 //!
 //! The twins of `parcel_place_id_release` (unit `parcel`, one 시도 at a time) and of
 //! `place_id_release.admin_release` (unit `admin`, the national 읍면동 ids), for the
-//! versions tables of root ADR-0564 §6-9. The code pairs a superseded code is carried by are the one
+//! versions tables. The code pairs a superseded code is carried by are the one
 //! crosswalk every place-identity reader uses (`place_identity_stage`'s `place_remap` and
 //! `place_ambiguous`).
 //!

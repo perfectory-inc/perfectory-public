@@ -1,5 +1,5 @@
-"""The CI identity of the AWS platform account (infra/aws-ci and its fixed layer infra/aws-ci-root,
-root ADR-0640) against the stacks it applies.
+"""The CI identity of the AWS platform account (infra/aws-ci and its fixed layer infra/aws-ci-root)
+against the stacks it applies.
 
 infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names, as the parser reads them (aws_stack.py):
 
@@ -641,7 +641,7 @@ SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParame
 KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:GenerateDataKeyWithoutPlaintext",
                     "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
 # What a key's one role may do with it when it calls KMS itself, by the key's usage: a signing key's (sigstore
-# pkg/signature/kms/aws v1.10.8 client.go, root ADR-0642: the audit witness), a contact's sealing key and a phone's
+# pkg/signature/kms/aws v1.10.8 client.go: the audit witness), a contact's sealing key and a phone's
 # HMAC key (the member service).
 DIRECT_USE = {
     "SIGN_VERIFY": {"kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"},
@@ -1069,7 +1069,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertEqual((settings["effect"], settings["resources"]), ("Deny", ["${local.state_bucket}"]))
         for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
             self.assertIn(call, settings["actions"])
-        # Bucket settings only on the stacks' own buckets by their names (the audit bucket; root ADR-0649:
+        # Bucket settings only on the stacks' own buckets by their names (the audit bucket;
         # the load test's results; W140: the work store), never a wildcard that would reach the state bucket's (which the
         # ceiling refuses besides).
         settings_statements = [statement for statement in apply.values() if statement.get("effect", "Allow") == "Allow"

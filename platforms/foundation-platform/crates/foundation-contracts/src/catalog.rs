@@ -100,8 +100,7 @@ pub struct ArchiveComplexRequest {
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct IndustrialComplexResponse {
     /// The complex's one id: the `UUIDv5` derived from its official code, the same value `complex`
-    /// vector tiles publish as their feature id and Gold artifact keys are computed from
-    /// (root ADR-0250).
+    /// vector tiles publish as their feature id and Gold artifact keys are computed from.
     pub id: Uuid,
     /// Source-side official industrial-complex code.
     pub official_complex_code: String,
@@ -113,7 +112,7 @@ pub struct IndustrialComplexResponse {
     /// primary legal-dong code shared by parcels that belong to the complex.
     ///
     /// `null` for every complex sourced from the Gold catalog: that projection resolves addresses
-    /// to sigungu granularity at best, so no legal-dong code exists to publish (root ADR-0040).
+    /// to sigungu granularity at best, so no legal-dong code exists to publish.
     pub primary_bjdong_code: Option<String>,
     /// Official complex area in square meters.
     pub area_m2: u64,
@@ -124,10 +123,10 @@ pub struct IndustrialComplexResponse {
     /// this contract does not recognize, `null` means it stated none.
     ///
     /// Deprecated: it merges the source's `준비중` and `보상중` into `planned` and calls `조성완료`
-    /// `operating`. Read `development_stage` (root ADR-0121); this field goes once consumers move.
+    /// `operating`. Read `development_stage`; this field goes once consumers move.
     #[schema(deprecated)]
     pub status: Option<String>,
-    /// How far site formation has got, one value per word the source states (root ADR-0121).
+    /// How far site formation has got, one value per word the source states.
     ///
     /// Wire values: `site_completed` (조성완료), `site_in_progress` (조성중), `preparing` (준비중),
     /// `compensating` (보상중). `null` when the complex has no source row or was loaded before
@@ -226,7 +225,7 @@ pub struct IndustrialComplexListResponse {
     /// Whether a further page exists behind `total`.
     pub has_next: bool,
     /// Every 시도 at least one live complex is in, ascending by code, whatever this request's
-    /// filters: the 시도 filter's options, from the 법정동 code table through the load (root ADR-0426).
+    /// filters: the 시도 filter's options, from the 법정동 code table through the load.
     pub sido_facet: Vec<IndustrialComplexSidoFacetEntry>,
 }
 
@@ -275,7 +274,7 @@ pub struct IndustrialComplexGoldPointerResponse {
 /// Canonical parcel response.
 ///
 /// Carries no industrial complex. Membership is a dated fact between two entities rather than a
-/// property of the parcel (ADR-0019), and most parcels belong to no complex at all.
+/// property of the parcel, and most parcels belong to no complex at all.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct ParcelResponse {
     /// Stable foundation-platform identifier for the parcel.
@@ -290,12 +289,12 @@ pub struct ParcelResponse {
     /// Parcel kind. Wire values: `factory`, `support`, `public`, `river`, `other`.
     ///
     /// Absent until a person decides one. The vocabulary describes land use inside an
-    /// industrial complex and most parcels belong to none (root ADR-0070).
+    /// industrial complex and most parcels belong to none.
     pub kind: Option<String>,
     /// Official parcel area in square meters.
     ///
     /// Absent until a source carrying the cadastral area is collected. Not derived from the
-    /// boundary polygon: a measured area is a different fact (root ADR-0020).
+    /// boundary polygon: a measured area is a different fact.
     pub area_m2: Option<u64>,
     /// Monotonic record version used for optimistic concurrency.
     pub version: i64,
@@ -310,7 +309,7 @@ pub struct ParcelLandRightResponse {
     pub right_serial_no: String,
     /// Building name, unchanged.
     pub building_name: Option<String>,
-    /// Building dong designation; empty when the provider row leaves it blank (root ADR-0093).
+    /// Building dong designation; empty when the provider row leaves it blank.
     #[serde(default)]
     pub dong_name: String,
     /// Floor designation; empty when the provider row leaves it blank.
@@ -347,7 +346,7 @@ pub struct ParcelTransferEventResponse {
     pub area_m2: Option<f64>,
     /// Provider event sequence within the parcel.
     pub history_seq: i64,
-    /// 토지이력순번 — disambiguates events sharing one `history_seq` (root ADR-0090).
+    /// 토지이력순번 — disambiguates events sharing one `history_seq`.
     pub parcel_history_seq: String,
     /// Provider closure sequence, unchanged.
     pub closure_seq: Option<String>,
@@ -370,7 +369,7 @@ pub struct ParcelForestLedgerResponse {
     pub co_owner_count: Option<i32>,
 }
 
-/// One parcel's newest cadastral characteristics (root ADR-0087).
+/// One parcel's newest cadastral characteristics.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct ParcelCharacteristicResponse {
     /// Cadastral land category name exactly as the source wrote it.
@@ -387,7 +386,7 @@ pub struct ParcelCharacteristicResponse {
     pub road_contact: Option<String>,
 }
 
-/// One parcel's newest official land price assessment (root ADR-0085).
+/// One parcel's newest official land price assessment.
 ///
 /// Foundation carries the source's integers verbatim; formatting money and interpreting the
 /// announcement date are the consumer's decisions.
@@ -403,7 +402,7 @@ pub struct ParcelPriceResponse {
     pub announced_date: Option<String>,
 }
 
-/// One land-use zoning verdict on a parcel (root ADR-0083).
+/// One land-use zoning verdict on a parcel.
 ///
 /// Foundation carries the LMIS code and its resolved anchor; translating the anchor into a
 /// product vocabulary is the consumer's decision.
@@ -428,9 +427,9 @@ pub struct BuildingResponse {
     /// Parcel that owns this building.
     pub parcel_id: Uuid,
     /// Natural key: the title-register record (관리대장 PK) this building was loaded from —
-    /// the name a person calls the building by (ADR-0076 §2).
+    /// the name a person calls the building by.
     pub register_pk: String,
-    /// Source building purpose code. `null` when the register stated nothing (ADR-0076 §1).
+    /// Source building purpose code. `null` when the register stated nothing.
     pub purpose_code: Option<String>,
     /// Source building structure code. `null` when the register stated nothing.
     pub structure_code: Option<String>,
@@ -483,9 +482,9 @@ pub struct UnitResponse {
     pub id: Uuid,
     /// Parcel that owns this unit.
     pub parcel_id: Uuid,
-    /// Building this unit hangs in (ADR-0074). `null` when the register's own link was
+    /// Building this unit hangs in. `null` when the register's own link was
     /// unresolved or the building is absent from the catalog — hiding it would claim every
-    /// unit is linked, which is not what was measured (ADR-0076 §4).
+    /// unit is linked, which is not what was measured.
     pub building_id: Option<Uuid>,
     /// 건물명 (normalized building name, may be empty).
     pub building_name: String,
@@ -507,7 +506,7 @@ pub struct UnitResponse {
     pub official_price_history: Vec<UnitOfficialPriceResponse>,
 }
 
-/// One keyset page of a building's units (ADR-0076 §3).
+/// One keyset page of a building's units.
 ///
 /// Born paginated: a single building holds up to 5,372 measured units, and a list that grows
 /// with the resource must never be an unbounded array. `next_cursor` is opaque — a caller
@@ -523,7 +522,7 @@ pub struct UnitPageResponse {
 /// Manufacturer read response that deliberately omits sensitive business identifiers.
 ///
 /// No route returns this today: the complex-scoped manufacturer list was deleted rather than
-/// migrated to the membership table, because nothing called it (ADR-0021). The shape is kept
+/// migrated to the membership table, because nothing called it. The shape is kept
 /// because its field list *is* a decision — `business_registration_number` is on the domain type
 /// and deliberately absent here — and that decision would be silently lost if the type went with
 /// the route. A future manufacturer read starts from this shape rather than re-deciding it.
@@ -773,7 +772,7 @@ pub struct VectorTileStaticPmtilesResponse {
     pub pmtiles_sha256: String,
     /// `PMTiles` object size in bytes.
     pub pmtiles_bytes: u64,
-    /// The cumulative patch archive over this base the tile URL names as `p<N>` (root ADR-0650);
+    /// The cumulative patch archive over this base the tile URL names as `p<N>`;
     /// `null` serves the base alone.
     pub patch_generation: Option<u64>,
 }
@@ -826,7 +825,7 @@ impl VectorTileRuntimeManifestResponse {
 }
 
 /// An administrator's polygon edit, shown to customers before the next bake folds it into the
-/// tiles (root ADR-0112).
+/// tiles.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct MapEditRequest {
     /// The feature id the unit's tiles carry, e.g. a `complex_id`.
@@ -855,7 +854,7 @@ pub struct MapEditResponse {
     pub replayed: bool,
 }
 
-/// The v2 runtime manifest as the API serves it and the publisher writes it to R2 (root ADR-0254):
+/// The v2 runtime manifest as the API serves it and the publisher writes it to R2:
 /// one conversion, so the two copies cannot differ.
 impl From<catalog_domain::VectorTileRuntimeManifest> for VectorTileRuntimeManifestResponse {
     fn from(manifest: catalog_domain::VectorTileRuntimeManifest) -> Self {

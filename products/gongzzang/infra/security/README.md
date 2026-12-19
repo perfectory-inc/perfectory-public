@@ -17,5 +17,4 @@ last_reviewed: 2026-12-17
 (CI `policy` 잡 가 같은 명령으로 어긋남을 검사한다).
 `cargo run -p gongzzang-api --bin generate-traffic-auth-policy`.
 
-현재 상태: 이 규칙 목록을 읽어 WebACL 을 만드는 코드는 없다. Pulumi 프로그램은 지웠다
-(ADR-0660).
+현재 상태: 이 규칙 목록을 읽어 WebACL 을 만드는 코드는 없다. Pulumi 프로그램은 지웠다.

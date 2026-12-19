@@ -6,7 +6,7 @@ blocks name the token and its slot refuses every other reader; neither a lane's 
 read it; a lane role may invoke its own alias, read the database role's secret and its own source keys, nothing
 else, and sits under the contract's run path, the only one Dagster may pass; no block names a lane (a lane is
 data); and each lane's scope is its own: Bronze and media prefixes no other lane writes, its state prefix
-generated from its id, no table (the table half waits for root ADR-0624).
+generated from its id, no table (the table half waits).
 """
 
 import hashlib
@@ -99,8 +99,8 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
                          "the unqualified function would serve any lane")
 
     def test_a_lane_reads_one_database_role_the_runtime_s_unless_it_publishes(self) -> None:
-        # Root ADR-0618 2026-12-09 addendum 2 (W135): the tile lanes connect as the publisher, which alone may write the
-        # publication revisions, and so do the map-edit folds (addendum 6), which read the publication ledger for the
+        # W135: the tile lanes connect as the publisher, which alone may write the
+        # publication revisions, and so do the map-edit folds, which read the publication ledger for the
         # release each edit was saved over; every other lane as the runtime role. The choice is the contract's lane
         # `database`.
         chosen = aws_stack.stack()["locals"]["lane_database_secret"]
@@ -179,7 +179,7 @@ def bake_prefixes(lane: str) -> set[str]:
 
 def followed_reads(lane: str) -> set[str]:
     """What a by-PNU bake lane reads of another: the by-pnu folder of the lane its documents follow, whose served state
-    its gate reads (documents_follow_lane, root ADR-0190; W129)."""
+    its gate reads (documents_follow_lane; W129)."""
     contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
     followed = contract.get("by_pnu_lanes", {}).get(lane, {}).get("documents_follow_lane")
     if not followed:

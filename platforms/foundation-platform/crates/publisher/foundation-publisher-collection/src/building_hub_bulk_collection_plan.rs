@@ -129,7 +129,7 @@ fn compile_building_hub_bulk_collection_plan(
         .into_iter()
         .map(cataloged_job_report)
         .collect::<Vec<_>>();
-    // Fail closed (ADR 0014 §6/§7, owner-confirmed): a building_hub_bulk inventory item that no
+    // Fail closed: a building_hub_bulk inventory item that no
     // cataloged endpoint covers has no canonical dataset_slug, so we refuse to emit the old opaque
     // `hub-go-kr-public-bulk-task-*` slug. Registered tasks never reach here — they go through
     // `cataloged_job_report` with the catalog's generator-derived `bronze.source_slug`.

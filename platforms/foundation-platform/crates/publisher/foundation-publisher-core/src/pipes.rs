@@ -1,5 +1,5 @@
 //! The Dagster Pipes messages the publisher writes: one module, so every command reports in the
-//! protocol's one shape (root ADR-0615 §7 "Pipes 줄").
+//! protocol's one shape.
 //!
 //! A message is one JSON line (`{"__dagster_pipes_version", "method", "params"}`, the protocol's
 //! envelope, version 0.1 in Dagster 1.13.27). A check message names its severity, as Dagster's

@@ -21,7 +21,7 @@ git -C "$fixture" init -q
 git -C "$fixture" add .
 
 prefix="FOUNDATION_PLATFORM"
-# The catalog writer token's name before root ADR-0247, in pieces so this file spells it nowhere whole.
+# The catalog writer token's former name, in pieces so this file spells it nowhere whole.
 retired="${prefix}_LAKEHOUSE_""CATALOG_TOKEN"
 
 probe() {

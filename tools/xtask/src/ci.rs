@@ -1,8 +1,7 @@
 //! `cargo xtask ci <command>`: CI steps that were `scripts/ci/*.sh` (shell inventory).
 //!
 //! - `install-cargo-deny` puts the cargo-deny release aqua.yaml pins on the GitHub Actions job's PATH;
-//!   aqua downloads and checks it against aqua-checksums.json (ADR-0197 and its aqua
-//!   addendum).
+//!   aqua downloads and checks it against aqua-checksums.json.
 //! - `osv-gate [--report-path <path>] [repository]` scans every tracked `Cargo.lock` and `pnpm-lock.yaml`
 //!   with the pinned OSV-Scanner under the one allow list `osv-scanner.toml`: an advisory it does not
 //!   list, or one whose `ignoreUntil` has passed, fails. Threat model: honest-mistake detection, not

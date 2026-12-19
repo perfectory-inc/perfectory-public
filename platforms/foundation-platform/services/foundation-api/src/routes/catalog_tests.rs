@@ -229,7 +229,7 @@ fn industrial_complex_list_response_attaches_gold_pointer_by_complex_id() {
 
 /// The manufacturer wire shape still omits the business registration number.
 ///
-/// No route returns it since ADR-0021 deleted the complex-scoped list, and the mapper went with
+/// No route returns it since the complex-scoped list was deleted, and the mapper went with
 /// that route. The assertion is kept and rewritten against the DTO directly, because what it
 /// guards is not the mapper but the shape: `Manufacturer` carries
 /// `business_registration_number` and `ManufacturerResponse` must not. Deleting this test with the

@@ -1,5 +1,5 @@
 //! `GET /v1/places/{place_id}` and `GET /v1/places:lookup?pnu=`: a place's identity and code history
-//! from the registry copy, and the PNU as the way in (root ADR-0655 decisions 1 and 2).
+//! from the registry copy, and the PNU as the way in.
 //!
 //! The copy (`config/search-index.contract.json`'s `places`) holds the registry's current row of every
 //! place of the task's 시도, made by the registry contract's current-rows rule, and every version the
@@ -35,7 +35,7 @@ pub struct Place {
     pub current_code: Option<String>,
     /// The place it became, when redirected.
     pub redirect_to: Option<String>,
-    /// The baked document of a current parcel (root ADR-0147), on the parcel edge.
+    /// The baked document of a current parcel, on the parcel edge.
     pub document: Option<String>,
     /// Every version the registry appended, oldest first: its code history.
     pub history: Vec<PlaceVersion>,

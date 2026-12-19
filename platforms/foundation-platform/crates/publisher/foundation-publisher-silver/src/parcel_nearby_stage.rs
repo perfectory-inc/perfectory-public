@@ -1,6 +1,6 @@
 //! The parcel nearby kind's Gold in `DuckDB` inside the publisher.
 //!
-//! Root ADR-0465, ADR-0559, ADR-0564 §9 turn 2; on the shared Gold versions driver
+//! It runs on the shared Gold versions driver
 //! (`kind_versions_build`).
 //!
 //! What is near each served parcel, from its boundary's centroid: the nearest 공항, 철도역,
@@ -10,8 +10,7 @@
 //! never committed: four national builds ran to the 160-minute unit bound (2026-11-12..13). Judged on
 //! 경기 (5,208,587 parcels) against that job on the same pins: no parcel on one side only, every
 //! differing value either nearer here (at most 216 m) or an equal-distance tie Sedona broke
-//! arbitrarily, nearer in Spark never. The owner chose this result (2026-11-12, root ADR-0559
-//! exception ⓑ) and its tie rule: the nearest by distance, then the facility's `row_key`
+//! arbitrarily, nearer in Spark never. The owner chose this result (2026-11-12) and its tie rule: the nearest by distance, then the facility's `row_key`
 //! (`nearest.sql`).
 //!
 //! What the lane gives the shared driver ([`NEARBY`]): the facilities, the highway list and the

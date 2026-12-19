@@ -176,8 +176,8 @@ class RecordingPort:
 
 
 class ControlCharacterTest(unittest.TestCase):
-    """A NUL in a PDF text layer ended the prompt there: ILIS notice 20117 (2026-11-11, root
-    ADR-0478) reached the model as 255 of its ~9,060 tokens. Nothing sent may carry one."""
+    """A NUL in a PDF text layer ended the prompt there: ILIS notice 20117 (2026-11-11)
+    reached the model as 255 of its ~9,060 tokens. Nothing sent may carry one."""
 
     CONTROL = {chr(c) for c in (*range(0x00, 0x09), 0x0b, *range(0x0e, 0x20))}
 

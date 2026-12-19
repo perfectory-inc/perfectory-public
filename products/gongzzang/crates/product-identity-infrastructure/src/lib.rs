@@ -4,8 +4,6 @@
 //! - [`middleware`] — Axum tower layer (`Bearer` → `Extension<AuthenticatedUser>`)
 //! - [`extractor::AuthenticatedUser`] — 핸들러용 extractor
 //! - [`role_guard::require_role`] — `UserRole` 가드 helper
-//!
-//! Contract context: `GZ-ADR-0005`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

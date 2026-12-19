@@ -101,8 +101,8 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         self.assertEqual(plan["compaction"]["min-input-files"], str(CONTRACT["compaction"]["trigger_small_file_count"]))
         self.assertEqual(set(plan["retention"]), {"history.expire.max-snapshot-age-ms", "history.expire.min-snapshots-to-keep"})
         self.assertEqual(plan["orphan_cleanup"]["safety_days"], CONTRACT["orphan_cleanup"]["safety_days"])
-        # A table's skip travels with the plan (the floors skipped compaction until their move, root ADR-0635
-        # 2026-12-10 addendum; no table skips one now).
+        # A table's skip travels with the plan (the floors skipped compaction until their move;
+        # no table skips one now).
         skipping = dict(CONTRACT, tables={"silver.synthetic": {"skip": ["compaction"], "reason": "synthetic"}})
         self.assertEqual(maintenance.plan(["silver.synthetic"], skipping)["skip"]["silver.synthetic"], ["compaction"])
 
@@ -189,7 +189,7 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         self.assertIn(TABLES[1], expired[0])
 
     def test_the_input_pins_follow_each_consumers_recorded_base_and_drop_what_none_records(self):
-        # Root ADR-0624 P4, revision 2026-12-05: the consumer's newest commit that records the version sequence names
+        # The consumer's newest commit that records the version sequence names
         # the pin; a later compaction (no version sequence) does not move it, and another consumer's tag goes.
         job = spark_program()
         history = [{"summary": {"operation": "replace"}},

@@ -1,5 +1,5 @@
 //! `GET /v1/queryables`: the attributes `/v1/places` and `:count` filter on, as OGC API Features
-//! Part 3 queryables (root ADR-0655 decision 4).
+//! Part 3 queryables.
 //!
 //! The one filter catalog (`config/filter-catalog.contract.json`) declares them; its `places` section
 //! is already the JSON Schema object, so the document is that section less what only the platform
@@ -16,7 +16,7 @@ use axum::{
 
 use crate::AppState;
 
-/// The one filter catalog (root ADR-0655 E4).
+/// The one filter catalog.
 const FILTER_CATALOG: &str = include_str!("../../../config/filter-catalog.contract.json");
 /// The JSON Schema dialect the catalog's sections are written in.
 const SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";

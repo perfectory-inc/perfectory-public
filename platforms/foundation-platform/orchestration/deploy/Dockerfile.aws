@@ -63,7 +63,7 @@ COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 COPY --from=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 /usr/bin/k6 /usr/local/bin/k6
 
 # What the code location reads at run time, at its paths in the platform tree (the generated
-# artifacts of root ADR-0418 are made before the build, as the release's are).
+# artifacts are made before the build, as the release's are).
 COPY orchestration /opt/foundation-platform/current/orchestration
 COPY config /opt/foundation-platform/current/config
 COPY jobs /opt/foundation-platform/current/jobs
@@ -77,8 +77,8 @@ COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundat
 # Every lane's Rust version, baked above (code_versions.BAKED): a release that changes a lane's entry or a declaration
 # it reaches re-runs that lane alone.
 COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/foundation_dagster/code-versions.json
-# A tile lane's prefixes take the digest of their shape as their code version (tile_lane.PARTITION_SHAPE, root
-# ADR-0618 addendum 9), digested here where the tile lane runs.
+# A tile lane's prefixes take the digest of their shape as their code version (tile_lane.PARTITION_SHAPE),
+# digested here where the tile lane runs.
 COPY crates/publisher/foundation-publisher-tiles/src /opt/foundation-platform/current/crates/publisher/foundation-publisher-tiles/src
 # Prod's acceptance and Basin resolver tasks run their probe files from here, pinned by SHA-256 in their task
 # definitions (infra/aws-lakekeeper/probes.tf): inline, acceptance.py and measure.py passed the 64 KiB an ECS

@@ -32,7 +32,7 @@ type Cql2 = { op: string; args: unknown[] };
 const property = (name: string) => ({ property: name });
 
 /**
- * The filters as the CQL2-JSON the platform's list takes (`filter`, root ADR-0658 slice 5): `in` → in, a range →
+ * The filters as the CQL2-JSON the platform's list takes (`filter`): `in` → in, a range →
  * `>=` and `<=` on its set bounds, `eq` → `=`, `prefix` → `like '<code>%'`; all of them joined by `and`. `undefined`
  * when none is set.
  */

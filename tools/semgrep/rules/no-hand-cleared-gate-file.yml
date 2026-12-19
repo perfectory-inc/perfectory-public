@@ -4,9 +4,9 @@
 # Prevents: on 2026-11-06 the court-auction collector read the site's ipcheck=false as a refusal after
 # 1,528 requests and wrote collector/refused.json; the 2026-11-07 16:05Z run then sent no request and
 # failed with "no run starts until a person checks it and removes .../refused.json", and so would every
-# night until someone did (removed by ADR-0289 2단계 d, #1155). The rt.molit collector
-# carried the same stop ("later runs are blocked until a person removes refused.json", root ADR-0348
-# §3, removed by ADR-0446). A refusal waits and asks again (backoff, session renewal); a step that is
+# night until someone did (removed in #1155). The rt.molit collector
+# carried the same stop ("later runs are blocked until a person removes refused.json", since
+# removed). A refusal waits and asks again (backoff, session renewal); a step that is
 # truly a person's is one click in the console, never a file to delete by hand.
 #
 # Such a gate always tells the person what to do, so the rule reads that sentence: "until a person /

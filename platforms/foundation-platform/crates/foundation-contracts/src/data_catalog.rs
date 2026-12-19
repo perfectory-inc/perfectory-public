@@ -1,4 +1,4 @@
-//! Wire contract of the staff data catalog (root ADR-0117, ADR-0119).
+//! Wire contract of the staff data catalog.
 //!
 //! Staff read the data catalog through Foundation; the catalog's own store (`DataHub`) is behind
 //! this API and never reached by a browser. The staff console (Dawneer) uses these types by path.
@@ -70,7 +70,7 @@ pub struct DataCatalogNeighbourhood {
     pub downstream: Vec<DataCatalogEntity>,
 }
 
-/// One lane of the AWS code location (root ADR-0623), as `orchestration/jobs.v1.json` `aws_jobs` declares it.
+/// One lane of the AWS code location, as `orchestration/jobs.v1.json` `aws_jobs` declares it.
 ///
 /// Its runs and their state are Dagster's (its own screen), never a list of this API's.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
@@ -90,7 +90,7 @@ pub struct AwsLanes {
     pub lanes: Vec<AwsLane>,
 }
 
-/// A request to run one lane once now (root ADR-0282 2026-12-11 addendum).
+/// A request to run one lane once now.
 ///
 /// The ledger row is the request, which the AWS code location's sensor `operator_run_now` starts once, if it is not
 /// past its expiry.
@@ -115,7 +115,7 @@ pub struct RunNowRecorded {
     pub expires_at: DateTime<Utc>,
 }
 
-/// One change in the audit chain (root ADR-0569 §2). Names and mail are not here: the console adds
+/// One change in the audit chain. Names and mail are not here: the console adds
 /// them from the identity API when it shows a row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct AuditEventView {
@@ -182,7 +182,7 @@ pub struct AuditEventPage {
     pub next_before_seq: Option<i64>,
 }
 
-/// Where one importer has read its source to (root ADR-0569 §6).
+/// Where one importer has read its source to.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct AuditImportSource {
     /// The source.
@@ -195,7 +195,7 @@ pub struct AuditImportSource {
     pub advanced_at: DateTime<Utc>,
 }
 
-/// One digest of the record and its public witness (root ADR-0584 §2): it covers the rows written
+/// One digest of the record and its public witness: it covers the rows written
 /// by transactions its `to_snapshot` sees and its `from_snapshot` did not.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct AuditDigestView {

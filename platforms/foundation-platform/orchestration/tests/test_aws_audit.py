@@ -1,4 +1,4 @@
-"""The audit chain's AWS parts are made dark and hold only what root ADR-0642 gives them (infra/aws audit.tf, the
+"""The audit chain's AWS parts are made dark and hold only what they are given (infra/aws audit.tf, the
 contract's audit block, .github/workflows/audit-events.yml).
 
 What failing this prevents: a witness key any role of the account could sign with (a forged witness of

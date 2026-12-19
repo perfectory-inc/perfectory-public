@@ -1,5 +1,5 @@
-//! A Silver lane that refreshes itself from the newest complete release in the Bronze ledger
-//! (root ADR-0169 §2–4), in the shape of the FLOOR cycle (root ADR-0128).
+//! A Silver lane that refreshes itself from the newest complete release in the Bronze
+//! ledger, in the shape of the FLOOR cycle.
 //!
 //! One run of the lane's AWS lane (`run-silver-refresh`, the lane in `LANE`):
 //!
@@ -10,12 +10,12 @@
 //!    it is, or a newer release of the lane is, that release is `unchanged` and nothing is read;
 //! 3. otherwise stages the release's Bronze (verified against the ledger's bytes), runs the lane's
 //!    export, and appends the release in one commit with the publisher's `DuckDB`
-//!    (`duckdb_release`, root ADR-0599), recording it: `changed`. So a rebuilt (empty) table replays
+//!    (`duckdb_release`), recording it: `changed`. So a rebuilt (empty) table replays
 //!    every release the ledger holds, oldest first, and a held one takes the months after its newest
 //!    (append-only for all data, coordinator 2026-12-04, W121g).
 //!
 //! The last line of every successful run is `silver-refresh-outcome lane=… outcome=changed|unchanged
-//! …` (ADR-0169 §4). The lane's runner values are its contract's (`lane.rs`); this file holds none.
+//! …`. The lane's runner values are its contract's (`lane.rs`); this file holds none.
 //!
 //! The VWorld land lanes (step 3) differ only in step 1 and in what one release is: a vintage
 //! whose objects, read by their ZIP member names, cover the contract's regions (`land.rs`); every
@@ -46,7 +46,7 @@ use lane::{ExportKind, Lane, LaneContract};
 use release::Release;
 
 /// The publisher command every lane's contract names as its export. The executable owns the
-/// command parser, so it checks that each one is a command the release can start (root ADR-0200).
+/// command parser, so it checks that each one is a command the release can start.
 pub fn export_commands() -> anyhow::Result<Vec<String>> {
     Lane::all()
         .into_iter()
@@ -71,17 +71,17 @@ const EXPORTED_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_EXPORTED";
 /// The tables Dagster selected for this run (comma-separated), set when it asks for some of a lane's tables:
 /// the family runs only the members that write them (orchestration/foundation_dagster/definitions.py, W121g).
 const SELECTED_TABLES_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_SELECTED_TABLES";
-/// A run's time limit: the compare buckets' deadline counts against it (root ADR-0318). The host unit that held it
+/// A run's time limit: the compare buckets' deadline counts against it. The host unit that held it
 /// as its `TimeoutStartSec` left with the host (W136, 2026-12-15); the AWS lane runs under it.
 pub(super) const UNIT_TIME_LIMIT_MINUTES: i64 = 150;
-/// No compare bucket starts later than this into a run (root ADR-0318). The largest bucket of the
+/// No compare bucket starts later than this into a run. The largest bucket of the
 /// largest compared table, 시도 41 of `silver.land_use_plan` (46,842,275 of 247,584,668 rows,
 /// measured 2026-10-28), is about 31 minutes at the 2026-10-21 rate (131,664,668 rows in 87 minutes),
 /// so the 40 minutes left hold it and the publish.
 pub(super) const LAST_BUCKET_START_MINUTES: i64 = UNIT_TIME_LIMIT_MINUTES - LARGEST_BUCKET_MINUTES;
 /// What the deadline leaves for the lane that starts last (see above). The lanes' measured
-/// `run_budget` was the slowest Spark step (root ADR-0391); a lane's release is now one `DuckDB`
-/// commit (root ADR-0599), and no run reads a per-lane step any more.
+/// `run_budget` was the slowest Spark step; a lane's release is now one `DuckDB`
+/// commit, and no run reads a per-lane step any more.
 const LARGEST_BUCKET_MINUTES: i64 = 40;
 
 /// What the run found, and what it reports on its last line.
@@ -95,7 +95,7 @@ pub(super) enum Decision {
     LoadOnly,
 }
 
-/// The instance that runs every HUB family lane in one run (root ADR-0551 §2): one job holds its
+/// The instance that runs every HUB family lane in one run: one job holds its
 /// pool slot once for the family, not once per lane.
 pub(super) const FAMILY_INSTANCE: &str = "hub-lane-family";
 
@@ -118,7 +118,7 @@ pub(super) async fn run() -> anyhow::Result<()> {
 
 /// Prints the run's line. A run's outcome (not a plan's) is also the job's, reported as every lane reports it
 /// (`pipes::outcome`): the host's `foundation-job-outcome` line, and under a Dagster Pipes session the lane's done check
-/// and its tables' materializations (root ADR-0635, W101d).
+/// and its tables' materializations.
 /// `summary` holds the line and what else the run reports: a family run's `tables`, the tables it finished (a run that
 /// stopped at its time limit names only the members it ran, so Dagster materializes those and asks for the others
 /// again, definitions.py, W121g); a land step's editions, export or commits (edition_lane.py).
@@ -220,7 +220,7 @@ async fn run_lane(
 ) -> anyhow::Result<(String, Decision)> {
     let contract = lane.contract()?;
     let runtime = runtime(lane, lookup)?;
-    // One step at a time: the ledger read, then nothing else (root ADR-0630 §5).
+    // One step at a time: the ledger read, then nothing else.
     let pool = foundation_publisher_core::ledger_pool::connect(&super::required_lookup(
         lookup,
         "DATABASE_URL",
@@ -306,7 +306,7 @@ async fn lakehouse_catalog() -> anyhow::Result<IcebergRestCatalog> {
         .context("cannot build the Iceberg catalog client")
 }
 
-/// What a land lane's run does, which Dagster names (root ADR-0652, orchestration/foundation_dagster/edition_lane.py): list
+/// What a land lane's run does, which Dagster names (orchestration/foundation_dagster/edition_lane.py): list
 /// the editions the table lacks, export one of them, or commit the exported ones in order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum LandStep {
@@ -422,7 +422,7 @@ async fn refresh_land(
                 .map(|release| release.vintage.as_str())
                 .collect();
             if editions.is_empty() && !plan {
-                // Nothing to commit: the table's current table still follows its head (root ADR-0656).
+                // Nothing to commit: the table's current table still follows its head.
                 if let Some(table) =
                     lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
                         &contract.table,
@@ -645,7 +645,7 @@ pub(super) fn recorded(keys: &[String], runtime: &Runtime) -> Vec<String> {
         .collect()
 }
 
-/// The one line a run ends with, for the job log and whatever reads it next (ADR-0169 §4).
+/// The one line a run ends with, for the job log and whatever reads it next.
 pub(super) fn outcome_line(
     lane: Lane,
     release: &str,
@@ -699,7 +699,7 @@ async fn refresh_run(
     if decision != Decision::ExportAndLoad || plan {
         return Ok((decision, identity, None));
     }
-    // Root ADR-0599: the export's local handoff is read where it is, no branch and no Spark.
+    // The export's local handoff is read where it is, no branch and no Spark.
     println!(
         "silver-refresh lane={} release={} identity={identity}: exporting",
         contract.lane.id(),
@@ -740,7 +740,7 @@ async fn refresh_run(
     Ok((decision, identity, Some(rows)))
 }
 
-/// The R2 manifest the hub export publishes after its last part (root ADR-0092).
+/// The R2 manifest the hub export publishes after its last part.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub(super) struct HubManifest {
     pub schema_version: u32,
@@ -775,8 +775,8 @@ pub(super) fn manifest_key(prefix: &str, release: &Release) -> anyhow::Result<St
 }
 
 /// What a manifest must be before its parts are loaded: this release, this prefix, complete, and
-/// parts that add up, every part full but the last (root ADR-0092; moved here from
-/// `source_handoff_inputs.py`, the hand planner root ADR-0169 step 3 retired).
+/// parts that add up, every part full but the last (moved here from
+/// `source_handoff_inputs.py`, the hand planner that was retired).
 pub(super) fn validate_manifest(
     manifest: &HubManifest,
     prefix: &str,
@@ -866,7 +866,7 @@ pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
         .map(|month| month.vintage())
 }
 
-/// A lane whose objects are releases (root ADR-0396): one run loads the first object, oldest first,
+/// A lane whose objects are releases: one run loads the first object, oldest first,
 /// whose parts are not all in the table, and reports it. That one release is the run's cap: a month
 /// is 1.46M rows, the size of a hub part lane's monthly load. Every object already loaded: `unchanged`.
 async fn refresh_each_object(
@@ -966,7 +966,7 @@ async fn refresh_parts(
         validate_manifest(manifest, prefix, release)?;
     }
     let mut decision = match &manifest {
-        // An object is its own release: a newer one loaded first says nothing about it (ADR-0396).
+        // An object is its own release: a newer one loaded first says nothing about it.
         None if contract.releases_each_object => Decision::ExportAndLoad,
         _ => decide_parts(
             prefix,
@@ -976,7 +976,7 @@ async fn refresh_parts(
             runtime.rebuild.as_deref(),
         ),
     };
-    // The unit areas loaded a release as one run until 2026-11 (root ADR-0391 addendum): a month a
+    // The unit areas loaded a release as one run until 2026-11: a month a
     // run identity records is held, whatever its parts would be called.
     if contract.kind == ExportKind::UnitArea {
         if let Decision::Unchanged(reason) =
@@ -997,7 +997,7 @@ async fn refresh_parts(
         );
         let identity = release.run_identity(contract.lane.id());
         if contract.kind == ExportKind::UnitArea {
-            // The unit-area export reads its ZIP from the work directory, twice (root ADR-0331).
+            // The unit-area export reads its ZIP from the work directory, twice.
             execute::stage(release, &runtime.work()).await?;
         }
         let environment =
@@ -1079,10 +1079,10 @@ fn local_handoffs(handoff: &std::path::Path, kind: ExportKind) -> anyhow::Result
     Ok(parts)
 }
 
-/// What the DuckDB append of a release did, kept as the run's evidence (root ADR-0599).
+/// What the DuckDB append of a release did, kept as the run's evidence.
 const DUCKDB_SUMMARY: &str = "silver-release-append.json";
 
-/// Appends `release` on DuckDB (root ADR-0599): no load branch and no Spark, the handoffs read
+/// Appends `release` on DuckDB: no load branch and no Spark, the handoffs read
 /// where they are, the release compared from a local copy, its changes one commit. Prints and
 /// keeps the summary with `evidence`, and drops the branches a Spark run of the release left
 /// (`main` moved past them). Returns the release's row count.

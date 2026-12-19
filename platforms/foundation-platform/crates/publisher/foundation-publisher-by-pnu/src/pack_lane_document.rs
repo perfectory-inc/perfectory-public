@@ -1,14 +1,14 @@
-//! The served document of a pack-only lane (root ADR-0190): its Gold panel row, rendered by rule.
+//! The served document of a pack-only lane: its Gold panel row, rendered by rule.
 //!
 //! A pack-only lane's Gold is one row per PNU with at least one `*_json` content column (checked
 //! when the contract is read). The document is the lane's document schema, the PNU, the Gold
 //! snapshot it was read from, then each content column in the Gold contract's column order: a
 //! `*_json` column's JSON under its name without `_json`, any other column's value as it is under
-//! its own name (a kind's `attached_via` path or a count, root ADR-0193 §2):
+//! its own name (a kind's `attached_via` path or a count):
 //!
 //! `{"schema_version":…,"pnu":…,"source":{"table":…,"iceberg_snapshot_id":…},"units":[…]}`
 //!
-//! A lane whose subject the schema registry lists (root ADR-0336) writes `schema_revision` after
+//! A lane whose subject the schema registry lists writes `schema_revision` after
 //! `schema_version` once its current revision is one the registry made.
 //!
 //! It is a pure function of the snapshot and the row, so a re-bake writes the same bytes. No code
@@ -39,8 +39,8 @@ pub fn fields(lane: &PackLane) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// The key `row` answers for in `lane`: its PNU, then its key suffix when the lane has one (root
-/// ADR-0204). The bake selects, groups and writes by this key.
+/// The key `row` answers for in `lane`: its PNU, then its key suffix when the lane has one. The
+/// bake selects, groups and writes by this key.
 ///
 /// # Errors
 /// Refuses a row without a PNU, or without a suffix of the lane's pattern.
@@ -82,7 +82,7 @@ pub fn render(
     let mut document = Vec::with_capacity(256);
     document.extend_from_slice(b"{\"schema_version\":");
     serde_json::to_writer(&mut document, &lane.document_schema_version)?;
-    // A registered subject's revision rides beside its major (root ADR-0336): information only.
+    // A registered subject's revision rides beside its major: information only.
     if let Some(revision) = lane.document_schema_revision {
         document.extend_from_slice(format!(",\"schema_revision\":{revision}").as_bytes());
     }
@@ -162,7 +162,7 @@ mod tests {
             .context("the contract names the unit-price lane")
     }
 
-    /// A building id of the unit-price lane's key suffix (root ADR-0204).
+    /// A building id of the unit-price lane's key suffix.
     const BUILDING: &str = "00000000-0000-0000-0000-00000000000b";
 
     fn row(units: &str) -> JsonMap<String, JsonValue> {
@@ -186,7 +186,7 @@ mod tests {
         let units =
             r#"[{"id":"u","official_price_history":[{"base_date":"20250101","price_won":7}]}]"#;
         let (key, bytes) = render(lane, "gold.unit_price", "999990000000000001", &row(units))?;
-        // Root ADR-0204: the key is the PNU then the building id; the document names both.
+        // The key is the PNU then the building id; the document names both.
         assert_eq!(key, format!("9999900000100000000{BUILDING}"));
         assert_eq!(
             String::from_utf8(bytes.clone())?,
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_keyed_lane_refuses_a_row_or_a_document_without_its_suffix() -> anyhow::Result<()> {
-        // Root ADR-0204: a unit-price row without a building id, or with one outside the
+        // A unit-price row without a building id, or with one outside the
         // contract's pattern (a slash would split the request path), has no key.
         let lane = lane()?;
         for bad in [
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn a_parcel_kind_carries_its_lineage_path_as_text_or_null() -> anyhow::Result<()> {
-        // Root ADR-0193 §2: a column that is not `*_json` (the lineage path) goes out as its value.
+        // A column that is not `*_json` (the lineage path) goes out as its value.
         let lane = ByPnuLane::named("parcel-zoning")?
             .and_then(ByPnuLane::pack_lane)
             .context("the contract names the zoning lane")?;

@@ -1,4 +1,4 @@
-//! Placing the rows of every source the method list names, in the three steps of root ADR-0646.
+//! Placing the rows of every source the method list names, in the three steps.
 //!
 //! The sources are the method list's `place_sources` (`parcel-lineage.contract.json`): each names
 //! its Silver table, the column of its own code, its step-1 recipe, the column of its own date and
@@ -43,7 +43,7 @@ pub const SOURCE_PNU_METHOD: &str = "source_pnu";
 /// run is refused).
 pub const STEWARD_METHOD: &str = "steward";
 /// The method of a bridge line a code pair carried (the official code change table's): the line
-/// names it (`gold.place_id_bridge` `method`, root ADR-0646 §2.2, PR 3).
+/// names it (`gold.place_id_bridge` `method`).
 pub use crate::place_id_release_stage::CODE_CHANGE_METHOD as CODE_PAIR_METHOD;
 /// The version of this stage's rules, before each method's.
 pub const RULES_VERSION: &str = "place-link.v1";

@@ -213,7 +213,7 @@ def with_check(**fields):
 
 
 class AnAwsOnlyJob(unittest.TestCase):
-    """Root ADR-0623 note 2026-12-02, SSOT 19: every job is AWS-only, a definition's `aws_jobs`; a host field is
+    """SSOT 19: every job is AWS-only, a definition's `aws_jobs`; a host field is
     refused, and it pairs with a lane that has no host copy."""
 
     def test_a_job_that_commits_nothing_reads_the_start_of_its_edges_and_writes_no_end(self):

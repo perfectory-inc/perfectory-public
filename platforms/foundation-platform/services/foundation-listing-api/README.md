@@ -7,13 +7,13 @@ last_reviewed: 2026-12-20
 
 # foundation-listing-api
 
-API 플랫폼 도메인 2(매물)의 서비스입니다(루트 ADR-0655, ADR-0658). 경로는 게시된 매물 하나 `GET /v1/listings/{listing_id}`(저장소에서 읽어 쓴 사람이 곧바로 봄)와 게시된 매물 목록·개수 `GET /v1/listings`(레이크하우스 사본, `filter` 는 CQL2-JSON), 그 필터가 말할 수 있는 속성 `GET /v1/listings/queryables`(계약의 `x-listing.filter`) 입니다.
+API 플랫폼 도메인 2(매물)의 서비스입니다. 경로는 게시된 매물 하나 `GET /v1/listings/{listing_id}`(저장소에서 읽어 쓴 사람이 곧바로 봄)와 게시된 매물 목록·개수 `GET /v1/listings`(레이크하우스 사본, `filter` 는 CQL2-JSON), 그 필터가 말할 수 있는 속성 `GET /v1/listings/queryables`(계약의 `x-listing.filter`) 입니다.
 
 - 필드 정본: [`config/listing.contract.json`](../../config/listing.contract.json) — 쓰기 검증·API 스키마·(필터 조각에서) 필터가 모두 여기서 나옵니다. 필드는 코드에 없습니다.
 - 계약 문서: [`docs/openapi/listing.v1.json`](../../docs/openapi/listing.v1.json) — `cargo run -p foundation-listing-api --bin export-listing-openapi -- docs/openapi/listing.v1.json`
 - 저장소: 플랫폼 RDS `foundation` 의 `listing` 스키마. 판은 덧붙이기만 하고(`listing.listing_version`), 현재 판은 `listing.listing_current` 입니다.
 - 목록 사본: `silver.listing_version` 의 머리에서 공개 규칙(`shown`, 하나 읽기와 같은 문장)으로 만든 DuckDB 표. 30초마다 머리를 묻고 움직였을 때만 다시 만든다. 카탈로그는 서비스 주체의 것(`FOUNDATION_PLATFORM_LAKEHOUSE_*`)이고, 없으면 목록은 `503` 입니다.
-- 쓰기(`src/write.rs`, ADR-0658 조각 4): `POST /v1/listings`(새 초안, 부른 회원이 소유자, `brokerage_id` 는 그 소속일 때만), `PUT /v1/listings/{id}`(고친 새 초안), `POST /v1/listings/{id}:{submit|publish|reject|close}`. 전이와 누가 하는지는 계약의 `x-listing.transitions`·`reviewers` 가 정본입니다. 쓰기마다 `If-Match: "<판>"` 가 가장 새 판이어야 하고(없으면 428, 다르면 412), 새 판·outbox 사건·감사 사건(출처 `listing`)을 한 트랜잭션에 씁니다. 로그인은 Zitadel 토큰(`..._OIDC_ISSUER`·`..._OIDC_AUDIENCE`), 회원 id·사무소 소속은 회원 서비스(`..._MEMBER_API_URL`, Access 서비스 토큰 `..._MEMBER_API_ACCESS_CLIENT_ID`·`_SECRET`)가 답합니다. 셋 중 하나라도 없으면 쓰기는 `503` 입니다.
+- 쓰기(`src/write.rs`): `POST /v1/listings`(새 초안, 부른 회원이 소유자, `brokerage_id` 는 그 소속일 때만), `PUT /v1/listings/{id}`(고친 새 초안), `POST /v1/listings/{id}:{submit|publish|reject|close}`. 전이와 누가 하는지는 계약의 `x-listing.transitions`·`reviewers` 가 정본입니다. 쓰기마다 `If-Match: "<판>"` 가 가장 새 판이어야 하고(없으면 428, 다르면 412), 새 판·outbox 사건·감사 사건(출처 `listing`)을 한 트랜잭션에 씁니다. 로그인은 Zitadel 토큰(`..._OIDC_ISSUER`·`..._OIDC_AUDIENCE`), 회원 id·사무소 소속은 회원 서비스(`..._MEMBER_API_URL`, Access 서비스 토큰 `..._MEMBER_API_ACCESS_CLIENT_ID`·`_SECRET`)가 답합니다. 셋 중 하나라도 없으면 쓰기는 `503` 입니다.
 - 검토자 읽기(`src/write.rs`): `GET /v1/review/listings?limit&cursor`(검토 중인 매물, 오래 기다린 것부터, `{"listings":[…],"next_cursor"}`)와 `GET /v1/review/listings/{id}`(상태와 상관없이 가장 새 판). 토큰 역할이 계약의 `reviewers` 일 때만(아니면 403), 회원 서비스는 묻지 않습니다. GET 의 ETag 는 본문 해시라서, 게시·반려의 `If-Match` 는 문서의 `version` 으로 적습니다.
 - 탈퇴 회원 매물 닫기(`src/erase.rs`): `foundation-listing-api erase-owner <member_id…>` — 매일 삭제 run 이 부릅니다. 그 회원들이 소유한 매물 중 가장 새 판이 closed 가 아닌 것마다 그 판을 그대로 닫은 새 판(계약의 `erase` 전이, `by: system`, 경로 없음)을 outbox 사건·감사 사건(출처 `erasure`, id·판·상태만)과 한 트랜잭션에 씁니다. 연결은 `FOUNDATION_PLATFORM_LISTING_ERASE_DATABASE_URL`(역할 `foundation_listing_eraser`, 비밀번호는 `PGPASSWORD`)뿐이고, 결과는 JSON 한 줄 `{"owners","listings_closed","already_closed"}`, 다시 돌려도 바뀌는 것이 없습니다.
 - 헬스: `/healthz`

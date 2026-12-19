@@ -36,7 +36,7 @@ fn bounded_output_tokens(requested: Option<u32>) -> u32 {
         .min(MAX_CHAT_OUTPUT_TOKENS)
 }
 
-/// Two route namespaces coexist per root ADR-0001 §6: the OpenAI-compatible
+/// Two route namespaces coexist: the OpenAI-compatible
 /// surface (`/v1/models`, `/v1/chat/completions`) keeps its ecosystem-mandated
 /// paths (recorded exception), while platform-native routes mount under
 /// `/intelligence/v1/...`.

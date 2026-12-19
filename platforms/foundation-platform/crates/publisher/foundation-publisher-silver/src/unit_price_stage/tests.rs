@@ -242,7 +242,7 @@ fn the_newest_composition_is_recorded() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// ADR-0564's second revision of 2026-11-22: the verdict does not compare `row_digest`, so each
+/// The verdict does not compare `row_digest`, so each
 /// port shows here that every content column of the replaced table moves it.
 #[test]
 fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {

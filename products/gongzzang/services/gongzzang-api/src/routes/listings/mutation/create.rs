@@ -81,8 +81,8 @@ pub async fn create_listing(
         from_listing_repo_error(&e)
     })?;
 
-    // SP9 T4 / ADR 0018: PNU lookup → denormalize 컬럼 채움. best-effort —
-    // 실패 시 listing 은 생성됨 (denormalize NULL). 갱신 경로: root ADR-0223.
+    // SP9 T4: PNU lookup → denormalize 컬럼 채움. best-effort —
+    // 실패 시 listing 은 생성됨 (denormalize NULL).
     populate_parcel_denormalize(&state, &listing).await;
 
     Ok((

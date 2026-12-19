@@ -1,4 +1,4 @@
-"""A Silver lane by edition (orchestration/foundation_dagster/edition_lane.py, root ADR-0652, W144).
+"""A Silver lane by edition (orchestration/foundation_dagster/edition_lane.py, W144).
 
 A lane whose source comes in editions (config/aws-platform.contract.json collect.lanes.<id>.editions: the VWorld land
 lanes) is three steps of one command: its editions (the ones its table lacks), each edition's export as a dynamic

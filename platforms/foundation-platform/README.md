@@ -22,7 +22,7 @@ foundation-platform/
 ├── crates/lakehouse/        Silver/Gold 처리 경계
 ├── crates/normalization/    Foundation 검토·적용
 ├── crates/stewardship/      자동 도출이 못 정한 검토 항목의 steward 결정
-├── crates/publisher/        outbox-publisher 레인 라이브러리 (루트 ADR-0200)
+├── crates/publisher/        outbox-publisher 레인 라이브러리
 ├── services/foundation-api  published HTTP API
 ├── services/foundation-outbox-publisher  수집·outbox 운영 CLI
 ├── services/foundation-*-gateway         Cloudflare Worker 서빙 관문 (by-pnu·map-edit·profile·tile)

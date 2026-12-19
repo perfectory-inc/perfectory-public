@@ -6,8 +6,7 @@
 //! down: a throttling answer, a timeout or a lost connection. Then the AWS client rate limiter (a
 //! token bucket whose rate follows CUBIC, cut to 0.7 of the measured send rate at the first throttle
 //! after an answer, and held there for the rest of the run: a provider that blocks a rate past its
-//! limit for a minute makes every upward probe cost that minute; [`crate::client_rate_limiter`],
-//! root ADR-0629 addenda f and g) paces every later request of that API, and a `Retry-After` holds
+//! limit for a minute makes every upward probe cost that minute; [`crate::client_rate_limiter`]) paces every later request of that API, and a `Retry-After` holds
 //! the API until it has passed. The API's limit carries to the next run ([`ProviderRate::resume`]),
 //! so it starts at its ceiling. As in AWS Retry Behavior 2.1, every attempt takes one send token and
 //! every answer updates the rate.

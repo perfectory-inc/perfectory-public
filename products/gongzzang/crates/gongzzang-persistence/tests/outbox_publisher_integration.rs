@@ -224,7 +224,7 @@ async fn expired_lease_is_reclaimable_by_another_worker() {
     assert_eq!(reclaimed[0].id.as_str(), first_claim[0].id.as_str());
 }
 
-/// Root ADR-0639 (W125 NV-13): an event the sink always refuses is quarantined on its fifth failure
+/// An event the sink always refuses is quarantined on its fifth failure
 /// and never claimed again, and an event behind it is published.
 #[tokio::test]
 async fn an_event_that_always_fails_is_quarantined_after_five_attempts_and_no_longer_blocks() {

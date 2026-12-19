@@ -5,7 +5,7 @@ CI gates every pull request on two ledgers: the lakehouse's (lakehouse-productio
 Postgres's (postgres-production-shape.json). This job captures both, read-only, right after each
 deploy (started_once_after_deploy) and daily after the loads, and publishes them to the shape ledger
 bucket (foundation-platform-shape-ledger-prod), which CI reads anonymously through its public read
-domain: no copy into a pull request, no GitHub token, no App (root ADR-0476 supersedes ADR-0279).
+domain: no copy into a pull request, no GitHub token, no App.
 
 The bucket is append-only: each distinct shape is one object under shape-ledger/objects/, named by
 the SHA-256 of the shape (the capture without its time), written only when new (If-None-Match) and
@@ -161,8 +161,8 @@ CHANGE_LOG_SUFFIX = "__changes"
 
 def clustered_tables(contracts: dict) -> dict[str, str]:
     """Each table written range-distributed by a cluster key the check knows a region of, with
-    that key. Only contract tables: a derived change log (`gold.<table>__changes`, root ADR-0191
-    §1) has no contract and is not judged — it is appended one commit per change set and read by
+    that key. Only contract tables: a derived change log (`gold.<table>__changes`)
+    has no contract and is not judged — it is appended one commit per change set and read by
     snapshot, never pruned by key range, so neither its layout nor its byte share says anything."""
     return {name: spec["sort_order"][0] for name, spec in sorted(contracts.items())
             if not name.endswith(CHANGE_LOG_SUFFIX)
@@ -184,7 +184,7 @@ def layout_findings(table: str, key: str, bounds: list[tuple[str, str]], summary
     (`summary` and Iceberg `operation`, None for a table with no commit after its first).
 
     A whole `overwrite` is the full rebuild, a declared exception: it says how many
-    keys it changed since root ADR-0347, and the check names that share instead of failing it."""
+    keys it changed, and the check names that share instead of failing it."""
     failures, notes = [], []
     share, limit = region_read_share(bounds, REGION_DIGITS[key]), table_layout.read_share_limit(len(bounds))
     if share > limit:

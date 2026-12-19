@@ -47,7 +47,6 @@ authors = ["Perfectory"]
 publish = false
 
 # Foundation workspace for Catalog, collection, lakehouse, and spatial capabilities.
-# 자세한 아키텍처는 GZ-ADR-0030~0033.
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -110,8 +109,8 @@ petgraph = { version = "0.8.3", default-features = false }
 hmac = "0.12"
 tempfile = "3.27"
 duckdb = { version = "=1.20000.1", default-features = false }
-# A takeover verdict holds every document it renders to the schema registry's JSON Schema (root
-# ADR-0564 Revision 2026-11-22, second): draft 2020-12, the registry's files compiled in. No default features:
+# A takeover verdict holds every document it renders to the schema registry's JSON Schema:
+# draft 2020-12, the registry's files compiled in. No default features:
 # no reference is fetched over HTTP or from files, and no IDNA formats (the registry admits none).
 jsonschema = { version = "=0.62.0", default-features = false }
 futures-util = "0.3"

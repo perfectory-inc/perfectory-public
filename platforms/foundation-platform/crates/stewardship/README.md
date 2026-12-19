@@ -8,10 +8,9 @@ last_reviewed: 2026-10-16
 # Foundation 스튜어드십
 
 자동 도출이 가르지 못한 항목을 사람이 결정하는 경계다. 항목은 두 종류(`unit`)다: 필지 계보(`parcel`)와
-폐지된 법정동 코드의 짝(`legal_dong`, 루트 ADR-0263). 화면은 더니어가 맡고(루트 ADR-0114), 이 영역은 결정의 규칙과
+폐지된 법정동 코드의 짝(`legal_dong`). 화면은 더니어가 맡고, 이 영역은 결정의 규칙과
 저장을 소유한다.
 
-- 결정: ADR-0115
 - `stewardship-domain` — 순수 규칙: 근거 지문, 결정 검사, 두 사람 승인, 멱등 키, 맡기 만료
 - `stewardship-application` — 저장소 포트(`LineageStewardshipStore`)
 - `stewardship-infrastructure` — `PostgreSQL` 구현. 결정마다 항목을 잠그고 규칙을 다시 돈다
@@ -32,16 +31,16 @@ last_reviewed: 2026-10-16
 역할(`identity-platform` 정책): `LINEAGE_STEWARD` = review, `LINEAGE_ADJUDICATOR` = review + adjudicate,
 `MASTER_ADMIN` = 전부. 요청·응답 타입은 `foundation-contracts::lineage_review` 이고 더니어가 그대로 쓴다.
 
-## 레이크하우스로 접기 (ADR-0115 §9)
+## 레이크하우스로 접기
 
 1. `foundation-outbox-publisher export-lineage-steward-fold` — 서 있고(대체 안 됨), 효력 있고(승인 불필요 또는 승인됨),
    근거가 그대로이고, 아직 안 접힌 결정을 계보 행 파일로 쓴다. 행 모양은 `stewardship_domain::fold::lineage_row`.
 2. `foundation-outbox-publisher append-lineage-steward-fold` — 파일을 다시 검사하고, 발행기 안의 DuckDB 가 행을 준비해
-   발행기가 `silver.parcel_lineage` 에 한 번의 Iceberg 추가 커밋으로 덧붙인다(ADR-0560; Spark 세션을 열지 않는다).
+   발행기가 `silver.parcel_lineage` 에 한 번의 Iceberg 추가 커밋으로 덧붙인다(Spark 세션을 열지 않는다).
    결정 id 로 만든 run id 라 재실행해도 두 번 쌓이지 않는다.
 3. `foundation-outbox-publisher record-lineage-steward-folds` — 요약을 읽어 접힘을 기록한다.
 
-법정동 짝(ADR-0263)은 `export-legal-dong-steward-decisions` 가 서 있는 승인을 내보내고, 짝 맞추기
+법정동 짝은 `export-legal-dong-steward-decisions` 가 서 있는 승인을 내보내고, 짝 맞추기
 (`legal_dong_code_change_pairs.py --steward-decision-export`)가 다시 검사해 `silver.legal_dong_code_change` 에
 쌓은 뒤, 같은 `record-lineage-steward-folds` 로 접힘을 기록한다. 목록은 짝 맞추기의 `--review-handoff-output` 을
 `load-lineage-review-items` 가 적재한다(AWS 레인 `lineage_stewardship`).

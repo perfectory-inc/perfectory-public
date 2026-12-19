@@ -4,7 +4,7 @@
 //! engine-equality verdict against the rows the job wrote; the SQL here is that
 //! job's rules and values. Its text is `DuckDB`'s own, not Spark's or Java's (a double is
 //! `json_double`'s): the verdict reads the JSON columns as values and does not compare
-//! `row_digest` (root ADR-0564 Revision 2026-11-22, the second), and the switch bakes every
+//! `row_digest`, and the switch bakes every
 //! document once. The verdicts below were judged on the job's text, before that rule:
 //!
 //! - `region_stats.sql`: the region statistics (`region_rows`, `region_gold_rows`). Judged
@@ -135,7 +135,7 @@ pub const CONTENT_COLUMNS: [&str; 5] = [
 /// The `row_digest` of a built row: the SHA-256 of `to_json` of every content column.
 ///
 /// The versions table appends only the keys whose digest moved, so a column the digest left out
-/// would change unseen (root ADR-0564 Revision 2026-11-22, the second).
+/// would change unseen.
 #[must_use]
 pub fn row_digest_sql() -> String {
     let fields = CONTENT_COLUMNS

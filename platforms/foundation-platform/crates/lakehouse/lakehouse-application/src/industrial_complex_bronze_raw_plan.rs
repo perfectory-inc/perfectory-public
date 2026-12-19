@@ -5,13 +5,13 @@
 //! classification, dates, and area, but carries no administrative location at all. Rather than let
 //! a producer paper over that with an empty string, an [`IndustrialComplexBronzeRawRow`] owns an
 //! [`IndustrialComplexAddress`] by value: there is no row shape that can exist without a sourced
-//! address text and its provenance. See root ADR-0033.
+//! address text and its provenance.
 //!
 //! What the address may leave out is the administrative code. Region is not a requirement of this
 //! pipeline today, and for one complex in 1,442 no source states a current district code at all;
 //! the row writes `null` for `sido_code`, `sigungu_code`, and `primary_bjdong_code` rather than a
 //! blank or a zero, and only [`IndustrialComplexAddress::try_new_without_administrative_code`]
-//! produces that shape. See root ADR-0035.
+//! produces that shape.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -127,7 +127,7 @@ const COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED: &[(&str, &str)] = &[
 /// This is not a data defect to be fixed later. An industrial complex is a polygon over many
 /// eup/myeon/dong and sometimes over several provinces — `서울특별시 구로구 구로동, 금천구 가산동
 /// 일원, 인천광역시 부평구 청천동 …` is one complex — so for most complexes there is no single
-/// legal-dong to name. See root ADR-0034.
+/// legal-dong to name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IndustrialComplexAddressGranularity {
     /// The code names a city/county/district (`sigungu`); its last five digits are zeros.

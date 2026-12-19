@@ -22,7 +22,7 @@ artifact, where a worker reads them with gh.
   service and usage type of it at DAILY_FLOOR_USD or more, largest first (the usage type names the resource: a Fargate
   vCPU-hour on demand or Spot, an EC2 instance type, a NAT hour, a transfer out).
 - rightsizing: the account's Compute Optimizer enrollment, then Compute Optimizer's recommendation for every ECS service
-  on Fargate in the Region (contract sizing; root ADR-0574's size source): its finding and reasons, its performance
+  on Fargate in the Region (contract sizing): its finding and reasons, its performance
   risk, its current task size and scaling, the utilization it read and each recommended size with its monthly saving.
   No arguments.
 - dagster-runs: the newest runs from the Dagster webserver's GraphQL (`limit` 1-100, `job`, `lane`, `statuses`,

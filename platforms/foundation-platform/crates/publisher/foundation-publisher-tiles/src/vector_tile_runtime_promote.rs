@@ -244,7 +244,7 @@ struct Config {
     canonical_snapshot_id: String,
     /// The release's own lineage record, which `catalog.vector_tile_release.source_record_id` and
     /// the runtime manifest contract still require. It describes the release this command mints,
-    /// not the file the projection was built from — root ADR-0046 separates the two.
+    /// not the file the projection was built from — the two are separate.
     source_record_id: Uuid,
     source_file_asset_id: Uuid,
     /// The collected object the *revision* was published from, for a ledger that names one.

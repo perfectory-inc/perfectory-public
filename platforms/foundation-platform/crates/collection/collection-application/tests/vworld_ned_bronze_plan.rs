@@ -44,7 +44,7 @@ fn plans_operation_specific_ned_bronze_key_without_date_partition() -> TestResul
         }),
     })?;
 
-    // ADR 0016 T1.2 / D-C / D-D: the V-World NED object key drops the redundant
+    // The V-World NED object key drops the redundant
     // `operation=getLandCharacteristic` segment (1:1 with the slug's `land_characteristic` dataset
     // via the collection-domain V-World map); lineage keeps the provider operation.
     assert_eq!(

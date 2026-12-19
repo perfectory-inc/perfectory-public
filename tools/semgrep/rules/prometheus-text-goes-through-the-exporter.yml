@@ -1,4 +1,4 @@
-# Prometheus text is written by a client library, not by string formatting (W126, root ADR-0410 R1,
+# Prometheus text is written by a client library, not by string formatting (W126,
 # inventory A-F26·A-F27). Rust renders through `metrics` + `metrics-exporter-prometheus`: the process
 # recorder for live series, or a recorder of its own (`build_recorder`, `metrics::with_local_recorder`,
 # `handle().render()`) for scrape-time gauges and node-exporter textfiles.

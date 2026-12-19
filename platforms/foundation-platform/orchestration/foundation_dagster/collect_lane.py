@@ -8,7 +8,7 @@ this module; nothing here names a lane. For a run:
 1. When: at the beat its source contract declares, only when no run of it is in progress.
 2. Its lakehouse access, from the credential vendor (infra/aws/r2-vend) through the lane's own alias under the
    lane's own role, with the run's id: object read-write on its write prefixes and its state prefix (and read-only
-   on its read prefixes), with an expiration. Step one of ADR-0623 §2-5: a collector commits as it goes and stops
+   on its read prefixes), with an expiration. Step one: a collector commits as it goes and stops
    and resumes safely, so the credentials are not renewed; a run past the lifetime loses its last request and the
    next beat goes on. Before the owner has placed the token the vendor answers inert.
 3. Its source keys (contract collect.source_secrets) from Secrets Manager under its own role; its database is the
@@ -174,7 +174,7 @@ def jobs():
 
 
 def all_jobs(job_list=None):
-    """Every job: each an AWS lane's (`aws_jobs`, root ADR-0623 note 2026-12-02; SSOT 19)."""
+    """Every job: each an AWS lane's (`aws_jobs`; SSOT 19)."""
     job_list = job_list or jobs()
     return job_list.get("aws_jobs", [])
 
@@ -215,7 +215,7 @@ def _beside(module):
 
 def lanes_here(platform=None):
     """{job id: lane} of the lanes that run: every lane but one the contract pauses (`paused`, with its
-    `paused_reason`: root ADR-0626 §8 N2 paused onbid's lane for the Bronze epoch)."""
+    `paused_reason`: onbid's lane was paused for the Bronze epoch)."""
     platform = platform or contract()
     return {job_id: lane for job_id, lane in platform["collect"]["lanes"].items() if not lane.get("paused")}
 
@@ -445,8 +445,8 @@ def table_owners(here, declaration):
 
 def input_tables(job_id, lane, declaration, job_list=None):
     """The tables lane `job_id` reads as inputs: its select grants but those read only at a pinned snapshot (contract
-    `pinned_reads`, W135) with their current tables, and those only a check reads (check_reads). A current table (root
-    ADR-0656) is an input of its own, versioned apart from its table (its first build appends nothing to the table)."""
+    `pinned_reads`, W135) with their current tables, and those only a check reads (check_reads). A current table
+    is an input of its own, versioned apart from its table (its first build appends nothing to the table)."""
     artifact = _read_graph(LAKEHOUSE_CONTRACTS / "industrial_complex_lakehouse_contracts.json")["contracts"]
     pinned = set(lane.get("pinned_reads", {}))
     skipped = {*pinned, *check_reads(job_id, job_list, declaration)}
@@ -741,7 +741,7 @@ OOM_KILLED = (-9, 137)
 
 def retried_in_run(load, report):
     """Whether a failed step runs again within its run (the lane's RetryPolicy, step_retry): the lanes' one
-    classification of a failure as passing or deterministic (coordinator 2026-12-11, root ADR-0623 addendum of that day).
+    classification of a failure as passing or deterministic.
 
     - The platform's: the command did not run (an AWS call before it failed: `report` is None), or a signal other than
       SIGKILL ended it (a lost worker's SIGTERM; a negative code), or it is not known how it exited. Retried.
@@ -822,7 +822,7 @@ class Report(typing.NamedTuple):
     memory_mib: int | None = None
 
 
-# A run whose command's peak reaches this share of its task's memory is near its limit (root ADR-0574 §1 near: 80%).
+# A run whose command's peak reaches this share of its task's memory is near its limit (80%).
 NEAR_LIMIT_SHARE = 0.8
 
 
@@ -1132,8 +1132,8 @@ def reader_environment(reader, refresh):
 
 
 def basin_environment(prefix, basin):
-    """The served Basin table a bake lane's vend answer names (infra/aws/r2-vend, root ADR-0564 §6-5 2026-12-10
-    addendum): the table its packs still answer from, the snapshot they reflect and that table's metadata file, which
+    """The served Basin table a bake lane's vend answer names (infra/aws/r2-vend): the table its packs still
+    answer from, the snapshot they reflect and that table's metadata file, which
     the run's reader pair reaches alone. None for any other lane, and none once Basin is off (A9)."""
     if not basin:
         return {}
@@ -1236,7 +1236,7 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
 
 def task_of(lane):
     """The ECS task a lane's work runs in, or None: its whole run's (`task`, W135: the map tile bakes, whose tools only
-    the tiles image holds) or its files' (`files.task`, root ADR-0170: the RAON archives)."""
+    the tiles image holds) or its files' (`files.task`: the RAON archives)."""
     return lane.get("task") or lane.get("files", {}).get("task")
 
 

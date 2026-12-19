@@ -1,7 +1,5 @@
 //! `load-courtauction-go-kr-silver`: the 법원경매정보 Silver load.
 //!
-//! The documents are root ADR-0280, ADR-0540 and ADR-0575's.
-//!
 //! the AWS lane's `run-court-auction-silver` runs it over the plan directories of its tables; the run's objects
 //! are one pass. `run-court-auction-silver` is the AWS lane's one command
 //! (`silver_load_lane::run_passes` over the same plans). For each object, oldest first, `DuckDB` inside the publisher builds

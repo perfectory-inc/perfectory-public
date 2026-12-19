@@ -896,7 +896,7 @@ async fn referenced_by_main(
 /// The durable copies of the batch records a commit of `batch` on `table`'s `main` writes: its
 /// own, named by its batch token, since iceberg-rust draws the snapshot id inside the commit
 /// (0.11 `generate_unique_snapshot_id`); and the record of every earlier commit of `main` that
-/// has no copy yet, named by its snapshot as root ADR-0332's copies are. A commit made before
+/// has no copy yet, named by its snapshot as the copies are. A commit made before
 /// the copies existed is thereby copied by the next one, before expiry can reach it.
 fn durable_records(table: &Table, batch: &[String]) -> BTreeMap<String, String> {
     let metadata = table.metadata();

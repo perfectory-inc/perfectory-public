@@ -2,7 +2,7 @@
 //! `lakehouse_data_commit` appends through apache/iceberg-rust, and the publisher's own snapshot
 //! scan reads the rows back. The catalog is the library's in-memory one over local files, so the
 //! metadata, manifest lists and manifests are the real formats; the REST catalog and R2 are not
-//! in it (the scratch-table probe of ADR-0560 covered those).
+//! in it (the scratch-table probe covered those).
 //!
 //! Every PNU here is synthetic (`99999…`).
 

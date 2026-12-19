@@ -4,7 +4,7 @@
 use; the migrations spell the same lists as `audit.event` CHECKs and `audit.source` rows, which are
 what the database enforces. Two spellings drift: a source added to the CHECK but not to
 `audit.source` is a source nobody may write, and one added to `audit.source` for the wrong role lets
-that role write another's events (the forgery ADR-0569 §3 closes). These tests refuse any
+that role write another's events (a forgery). These tests refuse any
 difference, and an operator ledger action that the audit trigger would emit without the contract
 listing it.
 """

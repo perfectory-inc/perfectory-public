@@ -1,4 +1,4 @@
-//! A member's interests and notifications (root ADR-0664 slice 6): what a product screen bookmarks and what it
+//! A member's interests and notifications: what a product screen bookmarks and what it
 //! tells a member. Both name their target by kind and id alone and a person by `member_id`, so no answer here
 //! holds a person's values and none is audited.
 

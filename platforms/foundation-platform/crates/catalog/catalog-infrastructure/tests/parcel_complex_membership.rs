@@ -169,7 +169,7 @@ impl Fixture {
 ///
 /// This is the proposition `catalog.parcel.complex_id NOT NULL` was reaching for, and the only part
 /// of it that is true — "at most one", not "exactly one". Whether real government data ever
-/// violates it is unverified (ADR-0020 남은 부채 2); the constraint is enforced so that if it does,
+/// violates it is unverified; the constraint is enforced so that if it does,
 /// the load stops under this constraint's name instead of accumulating two silent answers.
 ///
 /// Both memberships below say `official_list`, so nothing about the asserter can explain the
@@ -233,7 +233,7 @@ async fn a_parcel_belongs_to_at_most_one_complex_at_a_time() -> TestResult {
 /// `_one_complex_excl` must refuse overlap and nothing more. The first interval is closed before
 /// the second opens, and the pair must be accepted.
 ///
-/// This is also the shape ADR-0020 §Decision 4 requires of every fact: the earlier membership is
+/// This is also the shape every fact is required to have: the earlier membership is
 /// still there afterwards. Nothing was overwritten.
 #[tokio::test]
 #[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
@@ -310,7 +310,7 @@ async fn a_parcel_can_change_complex_across_disjoint_intervals() -> TestResult {
 /// constraint refusing everything could not pass this test either.
 ///
 /// `geometry_overlay` is among the refused spellings on purpose. It was admitted by this column
-/// until ADR-0020, and a vocabulary that quietly still accepts it would leave the rule in prose
+/// until membership became a dated fact, and a vocabulary that quietly still accepts it would leave the rule in prose
 /// only.
 #[tokio::test]
 #[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
@@ -471,7 +471,7 @@ async fn a_membership_snapshot_must_match_its_revision() -> TestResult {
 
 /// A parcel carries no industrial complex, and one outside every complex can exist.
 ///
-/// Step 2 froze `catalog.parcel.complex_id` against UPDATE; step 3 dropped it, and root ADR-0194
+/// Step 2 froze `catalog.parcel.complex_id` against UPDATE; step 3 dropped it, and a later migration
 /// dropped `catalog.parcel` itself. Asserted with `to_regclass` rather than by attempting a write,
 /// because a write would fail with the same error whether the table is absent or misspelled here.
 ///
@@ -483,7 +483,7 @@ async fn a_membership_snapshot_must_match_its_revision() -> TestResult {
 async fn a_parcel_carries_no_complex_and_may_belong_to_none() -> TestResult {
     let pool = pool().await?;
 
-    // ADR-0194 §1 went further than dropping the column: the parcel, building and unit copies are
+    // That migration went further than dropping the column: the parcel, building and unit copies are
     // gone, while the parcel facts that still have a home (identifiers, membership) stay.
     for (table, expected) in [
         ("catalog.parcel", false),
@@ -668,7 +668,7 @@ async fn a_pre_existing_parcel_is_backfilled_with_its_membership() -> TestResult
     .await
 }
 
-/// Version of the root ADR-0194 migration that drops the catalog parcel, building and unit copies.
+/// Version of the migration that drops the catalog parcel, building and unit copies.
 const CATALOG_COPY_DROP_MIGRATION_VERSION: i64 = 20_261_014_021_000;
 
 /// The drop refuses a database whose copies still hold rows until the owner's approval is recorded,
@@ -730,7 +730,7 @@ async fn a_populated_catalog_copy_is_dropped_only_after_the_owner_approves() -> 
     .await
 }
 
-/// Version of the root ADR-0250 migration that gives an industrial complex one id.
+/// Version of the migration that gives an industrial complex one id.
 ///
 /// Its tests live here because this file already owns the crate's two-pass migrator; another migrator
 /// site would cost the build-coupling budget for no extra assertion.
@@ -897,7 +897,7 @@ async fn a_lakehouse_id_that_is_not_the_derivation_stops_the_migration() -> Test
     .await
 }
 
-/// Version of the root ADR-0250 step 3b migration that drops the mirrored lakehouse column.
+/// Version of the migration that drops the mirrored lakehouse column.
 const LAKEHOUSE_COLUMN_DROP_MIGRATION_VERSION: i64 = 20_261_016_090_000;
 
 /// The production shape after step 1 (every row's `lakehouse_complex_id` equal to its derived id,

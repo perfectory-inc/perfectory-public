@@ -3,7 +3,7 @@
 
 Read-only: the REST catalog for every table of every namespace a contract names, and each table's
 manifests for the column sets its live data files hold, read by the release's publisher with the
-lakehouse read-only key (`lakehouse-file-shapes`, root ADR-0565; it asked Trino's `$files` before, 1,390
+lakehouse read-only key (`lakehouse-file-shapes`; it asked Trino's `$files` before, 1,390
 statements a day). Writes, per table, whether its current snapshot holds rows, its columns now, and
 every other set of columns a live data file was written with. No row value leaves the catalog, so the
 ledger is safe for the public repository.

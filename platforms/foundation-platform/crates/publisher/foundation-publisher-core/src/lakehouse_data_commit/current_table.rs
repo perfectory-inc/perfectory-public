@@ -12,7 +12,7 @@ pub use lakehouse_domain::{CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
 
 use super::{row_account, LakehouseDataCommitter, RowAccount, StagedFile, Unit};
 
-/// What keeps a versioned table's current table (`<table>__current`, root ADR-0656, SSOT item 2) at
+/// What keeps a versioned table's current table (`<table>__current`) at
 /// its parent's head. Called after every append to a table that keeps one: the core has no SQL
 /// engine, so the binary registers one ([`register_current_rows`]) and every committer of the
 /// process calls it, with no lane wiring it.

@@ -454,7 +454,7 @@ pub mod tests {
     }
 
     /// A patch of a version that expands the base's names it; one of the base's does not, and
-    /// a block written before root ADR-0320 reads as all of the base's.
+    /// a block written before this existed reads as all of the base's.
     #[test]
     fn a_patch_of_an_expanding_version_names_it_beside_the_base() -> anyhow::Result<()> {
         let mut block = state(1)?;

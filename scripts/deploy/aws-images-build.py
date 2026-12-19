@@ -13,16 +13,16 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
 - the code location (orchestration/deploy/Dockerfile.aws) is built for linux/arm64 only, because only
   AWS runs it: <commit>-aws-code-location. It carries the arm64 publisher and the arm64 DuckDB extension
   files the contract pins, and before anything is pushed its publisher loads them with no network.
-- the maintenance Spark task (orchestration/deploy/Dockerfile.maintenance, root ADR-0632: the stock Spark image
+- the maintenance Spark task (orchestration/deploy/Dockerfile.maintenance: the stock Spark image
   with Iceberg's runtime, Dagster Pipes' external half and the procedure program, which the AWS location's
   maintenance runs start through Pipes) is built for linux/arm64 only: <commit>-aws-maintenance. Before anything
   is pushed its jars, program and Pipes are there and spark-submit answers, with no network;
-- the masked-lot training task (orchestration/deploy/Dockerfile.matching, root ADR-0662 §5: Splink on DuckDB, Dagster
+- the masked-lot training task (orchestration/deploy/Dockerfile.matching: Splink on DuckDB, Dagster
   Pipes' external half and the training program, which the AWS location's matching runs start through Pipes) is built
   for linux/arm64 only: <commit>-aws-matching. Before anything is pushed its program imports Splink and DuckDB, with no
   network. Its inputs are its own three files, so a release whose commits touched none of them takes it (`--base`);
-- the tiles task (orchestration/deploy/Dockerfile.aws-tiles, W135: the map tile bakes' lanes run their command in it,
-  root ADR-0618 §4) is built for linux/arm64 only on the pinned GDAL image, with tippecanoe built for this platform
+- the tiles task (orchestration/deploy/Dockerfile.aws-tiles, W135: the map tile bakes' lanes run their command in it)
+  is built for linux/arm64 only on the pinned GDAL image, with tippecanoe built for this platform
   from infra/tiles/tippecanoe/Dockerfile and the publisher of this run: <commit>-aws-tiles. Before anything is
   pushed both tools answer with the tile-bake contract's banners, with no network;
 - the Dagster image (orchestration/deploy/Dockerfile.aws-dagster: the webserver and the daemon, no

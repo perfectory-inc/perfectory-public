@@ -77,7 +77,7 @@ resource "aws_secretsmanager_secret_version" "listing_api_tunnel" {
 }
 
 # The listing service asks the member service, server to server, who a caller is and which office they hold a place in
-# (root ADR-0658 §6; foundation-listing-api write.rs Members): its own Access service token, which the member hostname
+# (foundation-listing-api write.rs Members): its own Access service token, which the member hostname
 # admits (member-api-edge.tf), and the token's pair in a secret the listing task reads (contract
 # listing_api.member_access_secret). This stack owns the secret and its value, write-only, as the tunnel's.
 resource "cloudflare_zero_trust_access_service_token" "listing_api_members" {

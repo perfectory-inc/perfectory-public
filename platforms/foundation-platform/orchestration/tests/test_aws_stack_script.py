@@ -613,7 +613,7 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
 
 
 class TheReleaseAnApplyRunApplies(unittest.TestCase):
-    """Root ADR-0627 §5 (2026-12-02 W120 note): every run applies the newest release, whichever release build started it
+    """Every run applies the newest release, whichever release build started it
     and however it ended, and only when that release carries the workflow that runs it. 2026-12-02 02:42Z: a failed
     build's run replaced the waiting run of 342ebf86 and applied nothing. 03:13Z: release 9ceef878 finished late under
     e5ddb8ab's workflow, whose jobs asked 9ceef878's scripts for a flag and a contract key they did not have; every
@@ -660,7 +660,7 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         self.assertNotIn("workflow_run", json.dumps(job))
 
     def test_release_builds_of_main_coalesce_and_the_running_one_finishes(self) -> None:
-        # Root ADR-0276 §9 (2026-12-02 W120 note): one group for main's pushes, so a waiting older build is replaced by
+        # One group for main's pushes, so a waiting older build is replaced by
         # the newer one; the running build is never cancelled.
         workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")
         concurrency = workflow["concurrency"]
@@ -815,7 +815,7 @@ class TheSnapshotBeforeAnApply(unittest.TestCase):
 
     def test_only_a_change_to_the_instance_or_work_on_it_is_snapshotted(self) -> None:
         # W133, 2026-12-09: every release replaces the reconciler's and the acceptance task's definitions (they run the
-        # release's image, ADR-0633's 12-04 addendum), so a snapshot before any plan that is not empty was one per
+        # release's image), so a snapshot before any plan that is not empty was one per
         # release: 100 in a week, RDS's quota. The migrations, the bootstrap and the instance itself are what it is for.
         module = load()
         stack = module.contract()["ci"]["stacks"]["lakekeeper-prod"]
@@ -1058,7 +1058,7 @@ class TheEdgeStacks(unittest.TestCase):
         named = dict(line.split("=", 1) for line in aws_role.outputs(self.contract, ["cloudflare"]))
         self.assertTrue(named["cloudflare"].endswith(f"role/perfectory-ci/{self.contract['ci']['cloudflare']['role']}"), named)
         self.assertIn(f"environment: {self.contract['ci']['cloudflare']['environment']}", workflow)
-        # The environment's secrets by their ADR-0247 names; the edge apply token reaches OpenTofu as CLOUDFLARE_API_TOKEN.
+        # The environment's secrets by their names; the edge apply token reaches OpenTofu as CLOUDFLARE_API_TOKEN.
         for name, secret in {"CLOUDFLARE_API_TOKEN": "PERFECTORY_CI_EDGE_APPLY_TOKEN", "CLOUDFLARE_ACCOUNT_ID": "CLOUDFLARE_ACCOUNT_ID",
                              "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
                              "PERFECTORY_CI_TOFU_STATE_TOKEN": "PERFECTORY_CI_TOFU_STATE_TOKEN"}.items():

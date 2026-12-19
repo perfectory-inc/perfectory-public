@@ -1,6 +1,6 @@
 //! Typed access to the by-PNU gateway sections of the R2 connection contract.
 //!
-//! The contract JSON is the SSOT (root ADR-0096 parcels, ADR-0100 buildings, ADR-0141 patches):
+//! The contract JSON is the SSOT:
 //! the exports, the manifest publisher, and the by-PNU gateway Worker
 //! (`services/foundation-by-pnu-gateway`, both lanes) all read the same blocks, so the key grammar the uploader
 //! writes under and the grammar the Workers resolve are one fact. Every lane shares one shape.
@@ -107,8 +107,7 @@ impl ByPnuLane {
     }
 
     /// The Gold table the lane bakes: a contract lane's `gold_table`; for the parcel and building
-    /// lanes, their panel's table of appended row versions, the profiles built on AWS (root ADR-0564
-    /// §9 차례 5). A panel without one is named itself, and the bake refuses a table
+    /// lanes, their panel's table of appended row versions, the profiles built on AWS. A panel without one is named itself, and the bake refuses a table
     /// that is not a versions table before anything is read.
     pub fn gold(self) -> &'static LakehouseTableContract {
         match self {
@@ -536,7 +535,7 @@ pub const PACK_LANE_NON_CONTENT_COLUMNS: [&str; 4] = [
 ];
 
 /// The Gold join columns a kind may carry and its document does not: the parcel's
-/// stable place id and what the resolver adds beside it, for the joins ADR-0288 §5 makes by place
+/// stable place id and what the resolver adds beside it, for the joins made by place
 /// id. The lakehouse contract's `by_pnu_kind::PLACE_IDENTITY_COLUMNS` names the id.
 pub const PACK_LANE_JOIN_COLUMNS: [&str; 3] = [
     "place_id",
@@ -784,7 +783,7 @@ pub struct SectionPackPolicy {
     pub manifest_section_packs_parted_schema_version: u32,
     /// How a large dong is cut into parts read whole.
     pub parts: PackPartsPolicy,
-    /// What the gateway reads in one GET (root ADR-0147 Revision).
+    /// What the gateway reads in one GET.
     pub read_path: PackReadPathPolicy,
     /// Digits of the PNU one pack covers: the legal dong.
     pub unit_prefix_length: usize,
@@ -830,7 +829,7 @@ pub struct HashTestVector {
 /// The gateway's read bounds the bake must respect.
 #[derive(Debug, Deserialize)]
 pub struct PackReadPathPolicy {
-    /// The bound a part of a dong cut into parts is held to; since root ADR-0233
+    /// The bound a part of a dong cut into parts is held to; now
     /// only a patch over a generation baked in parts is.
     pub whole_pack_max_bytes: u64,
     pub request_cpu_budget: RequestCpuBudget,

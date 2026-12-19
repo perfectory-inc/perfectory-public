@@ -5,8 +5,8 @@
 //! *kind* here: without a geometric judgement only one kind of membership remains, and the row's
 //! existence is the assertion.
 //!
-//! The one vocabulary below is written down twice — here and in
-//! `parcel_complex_membership_asserted_by_check` — which is the shape ADR-0018 exists for, so the
+//! The one vocabulary below is written down twice, here and in
+//! `parcel_complex_membership_asserted_by_check`, so the
 //! enum carries `ALL` and `a_database_vocabulary_is_spelled_the_same_way_in_both_languages` reads
 //! the installed CHECK constraint and compares it against that. The list is not restated by that
 //! test.

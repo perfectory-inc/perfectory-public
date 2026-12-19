@@ -3,10 +3,10 @@ import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
 import { ParcelCourtAuctionByPnuSchema as Generated } from "./court-auction.generated";
 
-// A parcel's 법원경매 (court auctions) are their own by-PNU document on the parcel edge (`parcel-court-auction` lane, root
-// ADR-0280), apart from the parcel document, mirroring the 공매 lane, with the parcel's 매각결과 beside its items in progress. The
-// panel shows the source's own words. The document's shape is the foundation's schema registry's: the generated schema is its
-// current revision narrowed to what this panel reads, accepting every revision of the major, so this file only extends it.
+// A parcel's 법원경매 (court auctions) are their own by-PNU document on the parcel edge (`parcel-court-auction` lane), apart from
+// the parcel document, mirroring the 공매 lane, with the parcel's 매각결과 beside its items in progress. The panel shows the
+// source's own words. The document's shape is the foundation's schema registry's: the generated schema is its current
+// revision narrowed to what this panel reads, accepting every revision of the major, so this file only extends it.
 // `source_attribution` stays in the document but is not shown.
 export const CourtAuctionDocumentSchema = Generated.extend({ pnu: PnuSchema });
 

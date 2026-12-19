@@ -1,5 +1,4 @@
-"""Every code location on AWS is its own gRPC code server, and a code release leaves Dagster running (root
-ADR-0616 §1, §2-2, coordinator 2026-11-26).
+"""Every code location on AWS is its own gRPC code server, and a code release leaves Dagster running.
 
 Read from the stack, the workspace and the contract as their parsers read them (aws_stack.py). 2026-11-26 (W107
 review of origin/main): the one code location was loaded in process by the webserver and the daemon of one task,

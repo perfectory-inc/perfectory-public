@@ -32,7 +32,7 @@ pub(crate) fn changed_key_share() -> anyhow::Result<Bound> {
     acceptance_gates::threshold(CHANGED_KEY_SHARE_GATE, "changed_key_share")
 }
 
-/// What the bounds of root ADR-0564 §3-4 say of one commit.
+/// What the bounds say of one commit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
     /// Within the bounds, or past the changed-key share with what explains it (the commit records
@@ -60,13 +60,13 @@ pub(crate) fn judge_commit(
     }
 }
 
-/// The bounds of root ADR-0564 §3-4 on a commit of `table`, or of its 시도 `sido`, against the
+/// The bounds on a commit of `table`, or of its 시도 `sido`, against the
 /// `rows_before` current rows it starts from: it may not hold fewer than `max_loss` allows, nor change
 /// more keys than [`changed_key_share`] admits unless `explain` (asked once the rows are kept) says
 /// why. A changed key a renumbering only re-issued (`renumbered`, [`Renumbered`]) is not counted;
-/// the gate records how many and in which columns the renumbered keys differ
-/// (2026-12-10 addendum). Each verdict is reported as the table's check of its gate
-/// (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
+/// the gate records how many and in which columns the renumbered keys differ.
+/// Each verdict is reported as the table's check of its gate
+/// (`pipes::gate_verdict`).
 ///
 /// # Errors
 /// The gate's bound is unreadable, its verdict is not reported, or `explain` fails; a refusal is a

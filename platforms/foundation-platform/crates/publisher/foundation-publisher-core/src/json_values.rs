@@ -1,5 +1,5 @@
 //! A JSON document as the values it says, not as one engine writes it (rules.txt "no Spark byte
-//! emulation"; root ADR-0564 §6-5 and its Revision 2026-11-22 (둘째)).
+//! emulation").
 //!
 //! The one reading both ends of a takeover hold two engines' writings to: the switch's content check
 //! (`section_packs::expansion::same_content` of the by-PNU publisher) compares the documents it

@@ -72,7 +72,7 @@ fn building_response_exposes_catalog_building_read_model() -> Result<(), serde_j
 /// A fact the register did not state serialises as an explicit `null`, not an absent key.
 ///
 /// The wire distinction matters: an absent key reads as "this API does not carry the field",
-/// a `null` reads as "the register said nothing" — and ADR-0076 §1 chose the latter for the
+/// a `null` reads as "the register said nothing" — and the latter was chosen for the
 /// five columns migration 20260903000003 made nullable.
 #[test]
 fn building_response_unstated_facts_serialise_as_nulls() -> Result<(), serde_json::Error> {

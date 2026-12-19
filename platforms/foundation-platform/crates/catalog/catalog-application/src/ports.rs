@@ -296,11 +296,11 @@ impl StartStaticReleaseReaddressCommand {
 }
 
 /// Starts a lakehouse bake: a new archive baked from a lakehouse snapshot of source plus admin
-/// edits, replacing the active validated static release (root ADR-0112).
+/// edits, replacing the active validated static release.
 ///
 /// The build takes a new data revision over `canonical_iceberg_snapshot_id`. Without
 /// `silver_source` it is bound to the same collected source as the input's revision; with it, to
-/// the Silver snapshot the served Gold was read from (root ADR-0133 §5). Everything else is read
+/// the Silver snapshot the served Gold was read from. Everything else is read
 /// from the locked ledger rows.
 #[derive(Clone, Debug)]
 pub struct StartLakehouseBakeCommand {
@@ -318,16 +318,16 @@ pub struct StartLakehouseBakeCommand {
     /// The Silver snapshot the parcels served summary names. `None` for every other unit.
     pub silver_source: Option<LakehouseBakeSilverSource>,
     /// Lowercase hex SHA-256 of the recipe that bakes the archive (images, tippecanoe version,
-    /// SRID, arguments; root ADR-0316). Recorded on the release it promotes, so a recipe change
+    /// SRID, arguments). Recorded on the release it promotes, so a recipe change
     /// rebakes the snapshot the input already serves. `None`: the recipe is not recorded.
     pub bake_inputs_sha256: Option<String>,
-    /// The maxzoom the archive is cut to when it differs from the input release's (root
-    /// ADR-0492); the promoted release's layer carries it. `None`: the input's.
+    /// The maxzoom the archive is cut to when it differs from the input release's; the
+    /// promoted release's layer carries it. `None`: the input's.
     pub tile_max_zoom: Option<u8>,
 }
 
-/// The Silver snapshot a lakehouse bake read (ADR-0133 §5). The ADR-0113 §7 matching verdict that
-/// had to pass it is shelved (root ADR-0645 §8); build rows from before keep theirs.
+/// The Silver snapshot a lakehouse bake read. The matching verdict that
+/// had to pass it is shelved; build rows from before keep theirs.
 #[derive(Clone, Debug)]
 pub struct LakehouseBakeSilverSource {
     /// `silver.parcel_boundary` `source_snapshot_id` the served Gold was built from.
@@ -416,7 +416,7 @@ impl PromoteTileLayerStaticCommand {
     }
 }
 
-/// Registers a publication unit whose first release is a lakehouse bake (root ADR-0374).
+/// Registers a publication unit whose first release is a lakehouse bake.
 ///
 /// A unit created this way never had a dynamic `PostGIS` release: the unit row, its first data
 /// revision, the validated static release and its layer, and a complete runtime manifest selecting
@@ -501,7 +501,7 @@ pub struct UpsertIndustrialComplexCommand {
     ///
     /// This is the value to write, so `None` clears an existing code rather than leaving it in
     /// place. A caller whose source does not carry the column is saying the canonical row must not
-    /// claim one either (root ADR-0040 decision 5).
+    /// claim one either.
     pub primary_bjdong_code: Option<String>,
     /// Official complex area in square meters.
     pub area_m2: u64,
@@ -515,7 +515,7 @@ pub struct UpsertIndustrialComplexCommand {
     pub sido_code: Option<String>,
     /// City/county/district administrative code to write.
     pub sigungu_code: Option<String>,
-    /// Current name of `sido_code` in the 법정동 code table to write (root ADR-0426).
+    /// Current name of `sido_code` in the 법정동 code table to write.
     pub sido_name: Option<String>,
     /// Address text to write.
     pub address_text: Option<String>,
@@ -547,9 +547,9 @@ pub struct UpsertIndustrialComplexCommand {
     pub development_purpose_raw: Option<String>,
     /// Invited industry types to write, verbatim.
     pub invited_industries_raw: Option<String>,
-    /// Development stage to write (root ADR-0121).
+    /// Development stage to write.
     pub development_stage: Option<IndustrialComplexDevelopmentStage>,
-    /// The source's words for the kind to write (root ADR-0117 §5).
+    /// The source's words for the kind to write.
     pub kind_raw: Option<String>,
     /// The source's words for the status to write.
     pub status_raw: Option<String>,
@@ -609,7 +609,7 @@ pub trait CatalogRepository: Send + Sync {
         query: &ComplexSearchQuery,
     ) -> Result<ComplexSearchResult<IndustrialComplex>, CatalogError>;
 
-    /// Every 시도 at least one live complex is in, ascending by code (root ADR-0426).
+    /// Every 시도 at least one live complex is in, ascending by code.
     ///
     /// # Errors
     /// Returns `CatalogError` when repository access fails.
@@ -837,7 +837,7 @@ pub trait CatalogUnitOfWork: Send + Sync {
         ))
     }
 
-    /// Starts a lakehouse bake that replaces the active validated static release (root ADR-0112).
+    /// Starts a lakehouse bake that replaces the active validated static release.
     ///
     /// # Errors
     /// Returns an error for a nonactive/nonstatic input, a snapshot equal to the input's, or a
@@ -914,7 +914,7 @@ pub trait CatalogUnitOfWork: Send + Sync {
     }
 }
 
-/// One administrator edit, already checked, on its way to the edit store (ADR-0112).
+/// One administrator edit, already checked, on its way to the edit store.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MapEditRecord {
     /// The publication unit the edit belongs to, e.g. `complex`.
@@ -933,7 +933,7 @@ pub struct MapEditRecord {
     /// The caller's retry identity; the same key with the same edit is answered, not repeated.
     pub idempotency_key: String,
     /// The release the unit served when the edit was saved: the Gold build resolves it to the
-    /// source state the edit is pinned to (root ADR-0621 §3).
+    /// source state the edit is pinned to.
     pub base_release_id: VectorTileReleaseId,
 }
 
@@ -960,7 +960,7 @@ pub enum MapEditStoreError {
     Unavailable(String),
 }
 
-/// The small store of edits not yet folded into the base tiles (ADR-0112).
+/// The small store of edits not yet folded into the base tiles.
 #[async_trait]
 pub trait MapEditStore: Send + Sync {
     /// Appends one edit.
@@ -971,7 +971,7 @@ pub trait MapEditStore: Send + Sync {
     async fn append(&self, record: &MapEditRecord) -> Result<MapEditAppended, MapEditStoreError>;
 }
 
-/// The release each publication unit serves now, which an edit is made over (root ADR-0621 §3).
+/// The release each publication unit serves now, which an edit is made over.
 #[async_trait]
 pub trait ServedReleases: Send + Sync {
     /// The release `unit` serves now; `None` when it serves none.
@@ -983,7 +983,7 @@ pub trait ServedReleases: Send + Sync {
         -> Result<Option<VectorTileReleaseId>, CatalogError>;
 }
 
-/// One `run_now` request as the ledger records it (root ADR-0282 §2, 2026-12-11 addendum).
+/// One `run_now` request as the ledger records it.
 ///
 /// The AWS Dagster's `operator_run_now` sensor reads the new rows and starts the lane's job once each.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1010,7 +1010,7 @@ pub enum OperatorActionLedgerError {
     Unavailable(String),
 }
 
-/// The append-only ledger of operator requests (root ADR-0282 §2).
+/// The append-only ledger of operator requests.
 #[async_trait]
 pub trait OperatorActionLedger: Send + Sync {
     /// Appends one request.
@@ -1021,10 +1021,10 @@ pub trait OperatorActionLedger: Send + Sync {
     async fn record(&self, record: &OperatorActionRecord) -> Result<(), OperatorActionLedgerError>;
 }
 
-/// One row of the audit record `audit.event` as the console reads it (root ADR-0569 §2).
+/// One row of the audit record `audit.event` as the console reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuditEvent {
-    /// Its place in the record's order; a rolled-back write leaves a gap (root ADR-0584 §1).
+    /// Its place in the record's order; a rolled-back write leaves a gap.
     pub seq: i64,
     /// The event's id.
     pub event_id: Uuid,
@@ -1072,7 +1072,7 @@ pub struct AuditEvent {
     pub error: Option<String>,
     /// The id every event of one change shares.
     pub change_id: Option<Uuid>,
-    /// The transaction that wrote it (`xid8` as text): which digest covers it (root ADR-0584 §1).
+    /// The transaction that wrote it (`xid8` as text): which digest covers it.
     pub txid: String,
 }
 
@@ -1102,13 +1102,13 @@ pub struct AuditEventFilter {
     /// Only rows before this `seq` (the next page's cursor).
     pub before_seq: Option<i64>,
     /// Only rows this snapshot (`pg_snapshot` as text) did not see: an export's cursor, so that
-    /// a row committed late is never skipped (root ADR-0584 §3).
+    /// a row committed late is never skipped.
     pub after_snapshot: Option<String>,
     /// At most this many rows.
     pub limit: u32,
 }
 
-/// One event to append through `audit.append` (root ADR-0569 §3, ADR-0584 §1). The record fills
+/// One event to append through `audit.append`. The record fills
 /// `seq`, `txid` and `recorded_at`; the database checks the caller's role may write `source`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuditAppend {
@@ -1146,7 +1146,7 @@ pub struct AuditAppend {
     pub change_id: Option<Uuid>,
 }
 
-/// Where an importer has read its source to (root ADR-0569 §6).
+/// Where an importer has read its source to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuditImportStatus {
     /// The source.
@@ -1159,7 +1159,7 @@ pub struct AuditImportStatus {
     pub advanced_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// One digest of the record and its public witness (root ADR-0584 §2): it covers the rows its
+/// One digest of the record and its public witness: it covers the rows its
 /// `to_snapshot` sees and its `from_snapshot` did not.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuditDigest {
@@ -1183,7 +1183,7 @@ pub struct AuditDigest {
     pub made_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Every row an export selects, read in one snapshot (root ADR-0584 §3).
+/// Every row an export selects, read in one snapshot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuditExport {
     /// The rows, oldest first; at most one more than asked, so the caller can tell it was cut.
@@ -1204,7 +1204,7 @@ pub enum AuditStoreError {
     Unavailable(String),
 }
 
-/// The audit chain (root ADR-0569): read by the console, appended through `audit.append`.
+/// The audit chain: read by the console, appended through `audit.append`.
 #[async_trait]
 pub trait AuditEventStore: Send + Sync {
     /// Reads one page of events, newest first.

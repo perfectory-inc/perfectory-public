@@ -5,8 +5,7 @@
 //! first generations ran 243 shards for one lane, 134 of them over prefixes that hold no row; each
 //! still opened the catalog and every manifest (about 42 s), 37% of the bake's shard time, and the
 //! refused shards were read twice. The manifests already say which rows can be where: a data file
-//! whose PNU bounds exclude a prefix holds none of it ([`ScannedDataFile::excludes_prefix`], root
-//! ADR-0164, the table written in PNU order).
+//! whose PNU bounds exclude a prefix holds none of it ([`ScannedDataFile::excludes_prefix`], the table written in PNU order).
 //!
 //! The plan counts, for a prefix, the records of every data file the bounds cannot exclude — an
 //! upper bound on its rows, so a planned shard under the cap is under it when baked. A prefix with

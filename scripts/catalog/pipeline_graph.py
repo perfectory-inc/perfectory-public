@@ -53,7 +53,7 @@ COLLECTION_VERDICTS = {
 REFUSED_LANES = {"disabled_api_duplicate", "provider_inventory_missing"}
 # Lanes the daily source sweep collects whether or not a Silver lane reads them.
 SWEPT_LANES = {"bulk_file", "provider_dataset_file"}
-# The four classes of root ADR-0400, in the order the map shows them.
+# The four classes, in the order the map shows them.
 COLLECTION_CLASSES = ("served", "collected", "not_collected", "deliberate")
 # intelligence_table: a table only the intelligence platform writes and foundation only reads.
 # No reference_table: the namespace is the layer, and the code lists are Silver tables.
@@ -345,7 +345,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
 def place_id_problems(nodes: list[dict], edges: list[dict], columns_by_table: dict[str, set[str]]) -> list[str]:
     """every PNU-keyed Gold a resolver-placed parcel source feeds carries `place_id` and reads it
     from the place-id bridge. A parcel source is a Silver whose source edge goes through the resolver
-    (RESOLVER_VIA), the set ADR-0288 §1 holds; a Gold without `pnu` (a region's statistics) is keyed by
+    (RESOLVER_VIA), the set held here; a Gold without `pnu` (a region's statistics) is keyed by
     something else and is not held here."""
     by_id = {n["id"]: n for n in nodes}
     live = [e for e in edges if e.get("relation") == DATA_RELATION and e["from"] in by_id and e["to"] in by_id]

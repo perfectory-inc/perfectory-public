@@ -461,7 +461,7 @@ impl CourtAuctionSource {
         })
     }
 
-    /// The Bronze source slug of a role's objects (root ADR-0014 `{provider}__{dataset}`).
+    /// The Bronze source slug of a role's objects (`{provider}__{dataset}`).
     ///
     /// # Errors
     /// Returns an error when the contract names no dataset for the role.

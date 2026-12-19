@@ -56,7 +56,7 @@ fn real_transaction_bronze_plan_builds_canonical_lawd_month_partition() -> TestR
         payload,
     })?;
 
-    // ADR 0016 T1.2 / D-D: the object key drops the redundant `operation=getRTMSDataSvcInduTrade`
+    // The object key drops the redundant `operation=getRTMSDataSvcInduTrade`
     // segment (1:1 with the slug's `real_transaction_industrial_trade` dataset); lineage keeps it.
     assert_eq!(
         plan.object_key.as_str(),

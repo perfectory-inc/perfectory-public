@@ -42,5 +42,3 @@ last_reviewed: 2026-11-11
 - JWT 검증 실패 = 401(재시도 없음)
 - 역할 위반 = 403(`RoleGuardDenied` 감사 이벤트)
 - `User` 자동 생성 실패 = 500
-
-현재 결정: GZ-ADR-0005.

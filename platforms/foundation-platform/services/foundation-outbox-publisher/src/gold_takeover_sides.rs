@@ -8,7 +8,7 @@
 //! (`checks.json`: rows, unique keys, the key hash sum, the content hash sum, non-null counts per
 //! column); renders the candidate's documents of one 시도 and holds each to the schema registry
 //! (`gold_documents_check`); and writes both sides' rows of that 시도 as Parquet with the columns
-//! they share and a `sides.json` naming them (root ADR-0559 and ADR-0564 revisions of 2026-11-22).
+//! they share and a `sides.json` naming them.
 //! `query-takeover-sides` runs one SQL statement over the two files and prints its rows as JSON, so
 //! `engine_equality.py` reaches its verdict through this `DuckDB` (the release images have no Python
 //! `duckdb`).
@@ -65,7 +65,7 @@ const BUILD_STAMPS: &[(&str, &[&str])] = &[
 /// The row digest: a hash of the bytes a build wrote, which two engines need not
 /// write alike. The verdict compares the content it stands for, as values, and not the digest.
 const DIGEST: &str = "row_digest";
-/// The 시도 compared when the verdict names none: 경기도, the largest (ADR-0559's measurements).
+/// The 시도 compared when the verdict names none: 경기도, the largest.
 pub(crate) const DEFAULT_SIDO: &str = "41";
 /// The key columns a 시도 is read from, in order: the first three begin with the 시도 code (a PNU; a
 /// region code of every level the region stats hold, `legal_dong` and `sigungu`; the steward queue's

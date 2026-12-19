@@ -1,5 +1,4 @@
-//! The next step of `silver.parcel_registry` on `DuckDB` (root ADR-0113 §2·§3·§7(b), ADR-0490
-//! §4a).
+//! The next step of `silver.parcel_registry` on `DuckDB`.
 //!
 //! It was the Spark job `parcel_registry_to_silver.py` over `parcel_registry_frames.py`. The
 //! registry is append-only and every row names the edition it registered, so it is read **as of
@@ -47,7 +46,7 @@ pub const LINEAGE_RUN_TABLE: lakehouse_domain::TableName =
 ///
 /// `v2` carries an id over the current lineage
 /// ([`crate::parcel_lineage_stage::current_lineage`]) and its stewards' decisions alone, along the four
-/// official relations of root ADR-0645 (`step.sql`'s `carry`). A chain reads only its own rows.
+/// official relations (`step.sql`'s `carry`). A chain reads only its own rows.
 pub const ID_RULES_VERSION: &str = "parcel-identity.v2";
 /// The chain before [`ID_RULES_VERSION`]: readers take it until the new chain has caught up
 /// ([`read_rules_version`]), and an id only it registered is redirected (`step.sql`'s `earlier`).

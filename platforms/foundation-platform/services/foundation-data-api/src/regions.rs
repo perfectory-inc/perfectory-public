@@ -1,5 +1,5 @@
 //! `GET /v1/regions?parent=`: the 시도, a 시도's 시군구, a 시군구's 읍면동 or an 읍면동's 리, with their
-//! names (root ADR-0655 E7).
+//! names.
 //!
 //! The copy holds the index table's region names nationwide, less every code the code-current read
 //! model (SSOT item 1, `silver.legal_dong_code_current`) says moved, and those moves: a parent asked

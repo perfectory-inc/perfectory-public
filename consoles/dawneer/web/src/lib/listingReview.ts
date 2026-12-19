@@ -1,4 +1,4 @@
-// What the listing review screens say about a listing version (root ADR-0658 §5).
+// What the listing review screens say about a listing version.
 import type { Listing } from "../api/client";
 
 export const LISTING_STATUS_LABEL: Record<Listing["status"], string> = {

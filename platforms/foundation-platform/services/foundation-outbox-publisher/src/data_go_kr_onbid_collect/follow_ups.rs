@@ -1,4 +1,4 @@
-//! The two follow-up APIs of root ADR-0340 §3: 물건상세 입찰정보 once per open item, and 공고상세
+//! The two follow-up APIs: 물건상세 입찰정보 once per open item, and 공고상세
 //! once per listed announcement. Each stays within its own daily call limit and run cap, and a
 //! failure is isolated like the item detail's: counted, the loop stops, the run still succeeds.
 

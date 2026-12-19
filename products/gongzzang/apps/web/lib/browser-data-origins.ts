@@ -11,7 +11,7 @@ import {
  */
 export function browserDataOrigins() {
   return {
-    // ADR 0036 / foundation-platform ADR 0004: the manifest's host; tile URLs follow the manifest.
+    // The manifest's host; tile URLs follow the manifest.
     tiles: resolveVectorTileAllowedOrigins(),
     // The admin edit overlay is read alongside the tiles.
     mapEdits: new URL(env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL).origin,

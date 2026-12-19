@@ -1,4 +1,4 @@
-//! The judgment of root ADR-0621 §4 on synthetic edits (`served_gold_common.judge`'s cases).
+//! The judgment on synthetic edits (`served_gold_common.judge`'s cases).
 
 use duckdb::Connection;
 

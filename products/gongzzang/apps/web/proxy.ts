@@ -18,12 +18,12 @@ import { hasAnyRole } from "@/lib/session/roles";
 import { getSession, type SessionData } from "@/lib/session/store";
 import { sanitizeReturnTo } from "@/lib/url";
 
-// SP9 ADR 0036 / foundation-platform ADR 0004 채택 후 — 우리 origin 의 PMTiles/SW prefix
+// foundation-platform manifest 채택 후 — 우리 origin 의 PMTiles/SW prefix
 // 모두 폐기. 클라가 foundation-platform manifest 를 읽고, 표준 mapbox-gl `type:"vector"`
 // source 의 tile URL 은 manifest.tiles_url_template 이 결정한다.
 //
 // `/dev-tiles` — dev 환경에서만 Next dev 가 자체 호스팅 (apps/web/public/dev-tiles/).
-// `/dev-x9-test` — ADR 0021 X9 path 시각 검증 page. dev 한정.
+// `/dev-x9-test` — X9 path 시각 검증 page. dev 한정.
 // `/fonts` — Pretendard variable subset CSS + woff2 정적 자산 (모든 페이지에 필요).
 // production 빌드는 R2 직결이라 본 prefix 없음. dev 의 *X9 path 시각 검증* 용도.
 const PUBLIC_PATHS = [ROUTES.login, ROUTES.forbidden, AUTH_PATH_PREFIX, "/fonts"];

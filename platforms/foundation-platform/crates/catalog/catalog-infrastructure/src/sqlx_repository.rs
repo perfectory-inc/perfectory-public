@@ -1,7 +1,7 @@
 //! sqlx 기반 `CatalogRepository` — 읽기 전용 조회만.
 //!
 //! Mutation 은 `unit_of_work.rs` 의 `PgCatalogUnitOfWork` 가 담당. 책임 분리는
-//! ADR 0032 기둥 2 의 At-least-once invariant 를 명확히 만들기 위함이다.
+//! At-least-once invariant 를 명확히 만들기 위함이다.
 
 use async_trait::async_trait;
 use catalog_application::complex_search::{

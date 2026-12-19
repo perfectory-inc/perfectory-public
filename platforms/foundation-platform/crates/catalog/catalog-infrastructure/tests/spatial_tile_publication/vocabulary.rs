@@ -10,8 +10,8 @@ use super::*;
 /// [`catalog_domain::is_publication_unit_key`] in Rust — decide the same thing about storage. They
 /// cannot share a definition across languages, so this compares them instead of trusting that they
 /// were written to agree. They did not: the column admitted upper case and refused `.`, the
-/// publisher refused upper case, admitted `.`, and let a key start with anything, and ADR-0013
-/// 남은 부채 1 recorded that as the publisher being "narrower".
+/// publisher refused upper case, admitted `.`, and let a key start with anything, and that was
+/// recorded as the publisher being "narrower".
 ///
 /// The candidates are chosen one per axis of that disagreement, plus the length boundary on both
 /// sides of the limit.
@@ -104,7 +104,7 @@ fn admitted_values(constraint: &str, definition: &str) -> Vec<String> {
 /// The Rust side comes from each enum's own `ALL`, and the SQL side is read out of the installed
 /// constraint. Neither list is restated here — only the binding between them, which is the one
 /// thing that is genuinely this test's to know. That is what keeps registering a vocabulary down to
-/// one row, and what lets ADR-0019 require it of every new one.
+/// one row, and what lets that be required of every new one.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> TestResult {

@@ -1,6 +1,6 @@
 //! Catalog tables whose writer moved to AWS move their rows once to the AWS ledger, and stay read-only on
-//! the host (root ADR-0635 for the lineage steward tables, coordinator 2026-12-03; its 2026-12-04 addendum
-//! for the industrial-complex canonical tables, W130).
+//! the host (the lineage steward tables, then
+//! the industrial-complex canonical tables, W130).
 //!
 //! A table here is written by a run that moved to AWS. The two ledgers are not connected, so a
 //! row written on the host after the move would never reach AWS; until the staff plane moved (W130e) the host

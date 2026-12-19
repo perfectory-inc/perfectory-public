@@ -1,4 +1,4 @@
-//! Reports what a by-PNU serving lane has to do (root ADR-0122 scheduled jobs).
+//! Reports what a by-PNU serving lane has to do (for scheduled jobs).
 //!
 //! The scheduled bake (`scripts/ops/by-pnu-serving-bake.sh`) asks one question before it scans
 //! anything: has the published state already reflected the Gold table's settled head? The

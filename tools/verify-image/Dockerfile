@@ -1,5 +1,5 @@
-# The image `scripts/verify/cargo-verify.sh` verifies inside, and the one test image on the data host
-# (root ADR-0601): the signed release carries it (compose.verify-image.yml, build-only) and the deploy
+# The image `scripts/verify/cargo-verify.sh` verifies inside, and the one test image on the data host:
+# the signed release carries it (compose.verify-image.yml, build-only) and the deploy
 # tags it perfectory-verify:local there, so a crate test on the host runs in exactly this environment.
 # On 2026-11-21 the host had a second, hand-written definition (perfectory-rust-test:20261121b, its
 # own apt list and its own copy of the sccache pin); every value below comes from a file CI reads.

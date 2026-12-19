@@ -1,6 +1,6 @@
 //! `PgCatalogUnitOfWork` — Catalog mutation + Outbox 이벤트를 한 sqlx 트랜잭션에 묶는다.
 //!
-//! ADR 0032 기둥 2 의 At-least-once invariant 의 인프라 측 책임자.
+//! At-least-once invariant 의 인프라 측 책임자.
 //! 각 메서드:
 //! 1. `pool.begin()` → `Transaction<'_, Postgres>` 획득
 //! 2. 비즈니스 row INSERT/UPDATE — 같은 `&mut *tx` 사용

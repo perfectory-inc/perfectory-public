@@ -1,7 +1,7 @@
 //! 비계 색인을 질의하는 개발용 CLI.
 //!
-//! HTTP route를 만들지 않는 이유는 Intelligence ADR-0002가 승인 전 production RAG
-//! endpoint를 금지하기 때문이다. route가 없으면 실수로 노출될 수 없다.
+//! HTTP route를 만들지 않는 이유는 승인 전 production RAG
+//! endpoint가 금지되어 있기 때문이다. route가 없으면 실수로 노출될 수 없다.
 
 use clap::Parser;
 use knowledge_application::{KnowledgeIndexPort, TenantScope, SCAFFOLD_TENANT_ID};

@@ -39,7 +39,7 @@ that fail most often.
 ### 3. migration-naming
 
 - Failing means: a file in an area `migrations/` doesn't match
-  `YYYYMMDDHHMMSS_<snake_case>.sql` (ADR-0001 §7; observed 3 naming schemes
+  `YYYYMMDDHHMMSS_<snake_case>.sql` (observed 3 naming schemes
   pre-merge caused sqlx version-ordering chaos).
 - Fix: rename to the 14-digit form (see the `add-migration` skill; prefer
   `sqlx migrate add --timestamp`). Renaming an already-applied file
@@ -82,7 +82,7 @@ that fail most often.
   knowledge). Never add a `nosemgrep` comment to pass; fix the code or change
   the rule (with its fixture) in a reviewed PR.
 - Fix: liveness `/healthz`, readiness `/readyz`, metrics `/metrics`;
-  dependency-specific diagnostics nest under `/readyz/<dep>` (ADR-0001 §5).
+  dependency-specific diagnostics nest under `/readyz/<dep>`.
 
 ### 7. semgrep-rules `workflows-run-cargo-through-xtask` / `scripts-run-cargo-test-through-xtask`
 
@@ -91,8 +91,8 @@ that fail most often.
   `cargo test`, outside `cargo xtask` (rule file
   `tools/semgrep/rules/cargo-goes-through-xtask.yml`). That is exactly how the
   flags drifted across areas (clippy `--all-features`/`--locked` mismatches)
-  and broke local/CI parity — the incident behind ADR-0004 — and how
-  identity's `live_provisioning` never ran (ADR-0011).
+  and broke local/CI parity — and how
+  identity's `live_provisioning` never ran.
 - Fix: replace the raw `cargo fmt`/`cargo clippy`/`cargo test` trio with a
   single `cargo xtask verify <area>` step (run from the repo root, i.e.
   `working-directory: ${{ github.workspace }}` when the job defaults to an
@@ -102,6 +102,6 @@ that fail most often.
 ## Never do this
 
 - Do not push with `--no-verify` / skip hooks to get past a red guard.
-- Do not edit the guard script to make your case pass. Guards encode ADR-0001
-  decisions; if the guard itself is wrong, that is an ADR change (guard
+- Do not edit the guard script to make your case pass. Guards encode the
+  monorepo's decisions; if the guard itself is wrong, that is a decision change (guard
   policy: every guard must answer "what real incident does failing prevent?").

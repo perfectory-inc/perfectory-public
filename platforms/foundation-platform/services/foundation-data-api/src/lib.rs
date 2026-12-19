@@ -1,5 +1,5 @@
-//! The public data API (root ADR-0655, domain 1): one service behind the edge, its first route the
-//! text search (root ADR-0657), beside it the place, region and queryables routes.
+//! The public data API (domain 1): one service behind the edge, its first route the
+//! text search, beside it the place, region and queryables routes.
 //!
 //! It runs in the search task beside Meilisearch and cloudflared and listens on the task's loopback
 //! only: the tunnel is its one way in. What it reads the task's init container leaves on the shared
@@ -28,9 +28,9 @@ pub use places::{Found, Place, PlaceVersion};
 pub use regions::{Level, Region, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 
-/// The index's one declaration, shared with the sync that fills it (root ADR-0657 §2).
+/// The index's one declaration, shared with the sync that fills it.
 const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
-/// The edge contract: where a parcel's baked document is served (root ADR-0147).
+/// The edge contract: where a parcel's baked document is served.
 const CONNECTIONS_CONTRACT: &str = include_str!("../../../config/r2-connections.contract.json");
 
 /// What the service reads of the index contract.
@@ -68,7 +68,7 @@ pub struct PlaceCopy {
     pub redirected_status: String,
 }
 
-/// The region tables of the copy (root ADR-0655 E7).
+/// The region tables of the copy.
 #[derive(Debug, Deserialize)]
 pub struct RegionCopy {
     /// The regions in force with their names.
@@ -202,7 +202,7 @@ pub fn router(state: AppState) -> Router {
         ))
 }
 
-/// The `OpenAPI` document of the routes (`docs/openapi/data.v1.json`, root ADR-0655 decision 7).
+/// The `OpenAPI` document of the routes (`docs/openapi/data.v1.json`).
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Perfectory data API", version = "1"),

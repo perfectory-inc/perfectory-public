@@ -412,7 +412,7 @@ fn wanted(sa: &str) -> super::detail::Wanted {
 #[tokio::test]
 async fn the_details_ride_the_same_pool_a_block_renews_and_photos_become_hashes(
 ) -> anyhow::Result<()> {
-    // Before root ADR-0289 the detail phase stopped the night on its first ipcheck=false.
+    // The detail phase used to stop the night on its first ipcheck=false.
     let contract = source_contract()?;
     let server = detail_site(&contract, 1).await;
     let pool = session_pool(&contract, &server.uri())?;

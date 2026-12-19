@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The served cadastral edition is the last promotion of the source contract's ledger, and every
-# promotion since root ADR-0291 carries the readiness it passed.
+# promotion carries the readiness it passed.
 #
 # What failing this prevents: until 2026-10-21 served_edition was a literal moved by hand. 202606
 # stayed served four months while two newer editions sat collected, and nothing said whether a newer

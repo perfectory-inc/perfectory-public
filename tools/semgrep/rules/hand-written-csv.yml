@@ -1,4 +1,4 @@
-# CSV is read and written by a library, not by our code (W126, root ADR-0622 §2 "규칙 0"). A provider's
+# CSV is read and written by a library, not by our code (W126). A provider's
 # file going to Silver is read by the publisher's DuckDB (`read_csv`, after `encoding_rs` transcodes it
 # strictly to UTF-8, as `rt_molit_silver_stage` does); every other CSV goes through the `csv` crate
 # (`csv::Reader`, `csv::Writer`): quoting, a doubled quote, a line end inside a quoted field and the

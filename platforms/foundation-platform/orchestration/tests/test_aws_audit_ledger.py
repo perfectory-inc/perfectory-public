@@ -1,4 +1,4 @@
-"""The audit chain's move to AWS (W130 P3 with W136, root ADR-0584; config/ledger-dumps.contract.json `audit-ledger`): the
+"""The audit chain's move to AWS (W130 P3 with W136; config/ledger-dumps.contract.json `audit-ledger`): the
 host dumps the chain once in the window, the AWS one-off restores it into an empty chain with the tables' own triggers
 off, compares the counts and the events' hash, and closes the host's epoch (audit.record_move). Dark until the window
 pins an export."""

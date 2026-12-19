@@ -1,5 +1,5 @@
 //! Which Bronze objects a Silver load still owes, decided from the Bronze ledger
-//! (amended 2026-11-28 by root ADR-0626 §4: it was decided from R2 alone).
+//! (it was decided from R2 alone).
 //!
 //! The record of what a table has loaded is the table itself: every `append_batch_once` commit
 //! lists its Bronze objects in the snapshot summary (`foundation.ingest-batch-objects`), and the
@@ -22,7 +22,7 @@
 //! so a load that had been failing for longer than the window cannot pass unseen (a check that sees
 //! nothing happening must not read as green). Only an object whose window ran out while the table
 //! already held a snapshot is late: a table born later (a component's switch rebuilds its tables from
-//! Bronze, root ADR-0624 10-6) never had a load that could fail it, and its first fill would
+//! Bronze) never had a load that could fail it, and its first fill would
 //! otherwise fail every run that loads history.
 
 use std::{

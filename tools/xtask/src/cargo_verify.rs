@@ -205,7 +205,7 @@ pub(crate) fn path_with(directory: &Path) -> std::ffi::OsString {
     std::env::join_paths(paths).unwrap_or_default()
 }
 
-/// The directory holding the pinned `cargo-<tool>` (`cargo-nextest`, root ADR-0205;
+/// The directory holding the pinned `cargo-<tool>` (`cargo-nextest`;
 /// `cargo-hakari`), installed on first use.
 ///
 /// aqua.yaml pins it and aqua installs and verifies it (`aqua_tool`), so CI restores it from its

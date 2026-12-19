@@ -12,7 +12,7 @@ type Source = Kind["source"];
 /**
  * Where the value was read: the notice and the page, opening the document at that page.
  *
- * Not a data-source credit (root ADR-0428 keeps those off the screens): it is the value's own
+ * Not a data-source credit (those stay off the screens): it is the value's own
  * evidence, the way an appraisal report opens from the auction panel. Only a PDF is served by the
  * edge (`parcel_media.path_pattern`), so an HWP notice names its page without a link; its page
  * number is that of the printed PDF the text was read from.
@@ -63,8 +63,8 @@ function Heading({ label }: { label: string }) {
 
 /**
  * What the complex's notice attachments state, read by the local model platform and admitted by
- * foundation only for the fact kinds whose hand-checked precision passed its gate (root ADR-0477
- * §5). Each kind is one notice — the newest that states it — so two plans never show side by side.
+ * foundation only for the fact kinds whose hand-checked precision passed its gate.
+ * Each kind is one notice — the newest that states it — so two plans never show side by side.
  * Labelled "AI 추출" because no person typed these values: a reader should know to check the page.
  */
 export function ComplexDocumentFactsSection({

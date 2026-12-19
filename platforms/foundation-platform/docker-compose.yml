@@ -163,7 +163,7 @@ services:
       ZITADEL_ISSUER_URL: ${ZITADEL_ISSUER_URL:-https://identity.example.test}
       FOUNDATION_PLATFORM_ZITADEL_AUDIENCE: ${FOUNDATION_PLATFORM_ZITADEL_AUDIENCE:-foundation-api}
       FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED: ${FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED:-false}
-      # 브라우저가 v2 runtime manifest 를 직접 읽으므로(ADR-0076 소비), 허용 origin 은
+      # 브라우저가 v2 runtime manifest 를 직접 읽으므로 허용 origin 은
       # 환경 파일이 정하고 여기서는 나르기만 한다. 비우면 운영 기본값 = 아무 origin 도 없음.
       FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS: ${FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS:-}
       RUST_LOG: ${RUST_LOG:-info}

@@ -135,7 +135,7 @@ docker_args=(
   run --rm
   # Offline verification, enforced rather than assumed. Cargo resolves from the mounted registry and
   # every apt dependency is already in the image, so nothing here has a reason to reach the network —
-  # and a test that quietly reaches one to decide it can pass now cannot (ADR-0010 남은 부채 4).
+  # and a test that quietly reaches one to decide it can pass now cannot.
   # Loopback still exists, so tests that stand up their own local server are unaffected.
   --network none
   --security-opt no-new-privileges

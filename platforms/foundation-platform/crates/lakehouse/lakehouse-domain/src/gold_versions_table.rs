@@ -232,11 +232,11 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
         .map(|(replaced, _)| *replaced)
 }
 
-/// The Golds outside the by-PNU lanes that have a versions table. Root ADR-0564 §6-9: the 실거래 region
+/// The Golds outside the by-PNU lanes that have a versions table. The 실거래 region
 /// statistics are read by their producer alone, so the versions table is born with the producer that
 /// appends to it and nothing switches over. The served parcel boundaries are read by the parcel tile
-/// bake through its handoff (row 6 of the ADR's waves, with the geometry handoff). Root ADR-0564 §9
-/// 차례 4·5: the unit price Gold and the parcel panel are their lanes' Golds, which the lanes name as
+/// bake through its handoff (with the geometry handoff). The
+/// unit price Gold and the parcel panel are their lanes' Golds, which the lanes name as
 /// constants, not by a kind line (`by_pnu_lanes`), as is the building panel, whose building lane
 /// names it. The steward queue is read by the steward database through its handoff, which the
 /// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
@@ -244,8 +244,7 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// that one reader. The industrial-complex catalog is read whole by the canonical load and the
 /// profile and edge exports. The place links and the first Gold keyed by place id are root
 /// Keyed by source row and by place id, never by PNU. The served administrative and
-/// complex boundaries are read by their tile bakes and the map-edit fold lane (root ADR-0618 addenda
-/// 4 and 6). The search names are read by the search index's sync alone. The places' filter
+/// complex boundaries are read by their tile bakes and the map-edit fold lane. The search names are read by the search index's sync alone. The places' filter
 /// attributes are read by the place list and count.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS,

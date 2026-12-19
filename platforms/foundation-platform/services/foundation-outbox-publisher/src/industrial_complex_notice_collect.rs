@@ -98,7 +98,7 @@ pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
 }
 
 /// The prefix the attachments are stored under: the shared store's, as its writer's contract names
-/// it (one store, root ADR-0296 §2; the court-auction photos point at the same value).
+/// it (one store; the court-auction photos point at the same value).
 pub(crate) fn attachment_prefix(attachments: &Attachments) -> anyhow::Result<ObjectKeyPrefix> {
     media_prefix(&attachments.object_prefix_from)
 }

@@ -44,7 +44,7 @@ pub struct ProviderBlockedFileRow {
 
 /// How much one run may take: the first `max_files` candidates, newest provider update first, and
 /// refused whole when their listed bytes exceed `new_bytes_budget` (the regular
-/// VWorld lane has had no such budget since ADR-0172).
+/// VWorld lane has had no such budget).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProviderAcquisitionPlanLimits {
     pub max_files: Option<usize>,

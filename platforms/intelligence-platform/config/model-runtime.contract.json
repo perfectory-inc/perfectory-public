@@ -18,7 +18,7 @@
       "concurrency": 1
     },
     "strata_qwen38_flash_next": {
-      "$comment": "The owner's choice (2026-11-11) for the intelligence platform's model: Strata serving Qwen3.8-Flash-Next 125B MoE, ISTA-DASLab Q2_0. Tried on today's host on 2026-11-11 under a 22G cgroup with the experts mapped from the SATA SSD (ADR-0478 §2 has the numbers); it serves only once the host has the RAM and NVMe of §3. Strata runs natively: the host has no NVIDIA container runtime, so the release's own packages are pinned here by SHA-256 (GitHub release asset digests, the same as the release's SHA256SUMS.txt); this file is the one place they are stated.",
+      "$comment": "The owner's choice (2026-11-11) for the intelligence platform's model: Strata serving Qwen3.8-Flash-Next 125B MoE, ISTA-DASLab Q2_0. Tried on today's host on 2026-11-11 under a 22G cgroup with the experts mapped from the SATA SSD; it serves only once the host has the RAM and NVMe this model needs. Strata runs natively: the host has no NVIDIA container runtime, so the release's own packages are pinned here by SHA-256 (GitHub release asset digests, the same as the release's SHA256SUMS.txt); this file is the one place they are stated.",
       "status": "awaiting_hardware",
       "engine": {
         "kind": "strata",

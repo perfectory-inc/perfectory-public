@@ -1,4 +1,4 @@
-//! The VWorld land lanes (root ADR-0169 step 3): release selection from the ledger's ZIP members,
+//! The VWorld land lanes: release selection from the ledger's ZIP members,
 //! the table's own record, the contracts and what a changed run starts. Fixtures are synthetic:
 //! region codes 97–99, object keys and dates that name no real file.
 use crate::legal_dong_code_change_stage::PairInForce;
@@ -1228,7 +1228,7 @@ fn no_compare_bucket_starts_too_late_for_the_unit_to_finish() {
     const _: () = assert!(super::LAST_BUCKET_START_MINUTES + 30 <= super::UNIT_TIME_LIMIT_MINUTES);
 }
 
-// Root ADR-0624 A1 (W109g): the 시도 list's two heads, pinned through the run's list, are the code
+// The 시도 list's two heads, pinned through the run's list, are the code
 // list and the code change table, both edges of every land lane.
 #[tokio::test]
 async fn the_sido_list_s_tables_are_on_every_land_lane_s_list() -> anyhow::Result<()> {

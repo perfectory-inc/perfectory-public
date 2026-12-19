@@ -116,8 +116,7 @@ pub(crate) struct KindBuild {
     pub partitioning: Partitioning,
 }
 
-/// How a lane's table is cut into the parts that carry state (root ADR-0615 §1 and its revision of
-/// 2026-11-26).
+/// How a lane's table is cut into the parts that carry state.
 pub(crate) enum Partitioning {
     /// By 시도: a table keyed by PNU, built a 시군구 at a time.
     Sido {

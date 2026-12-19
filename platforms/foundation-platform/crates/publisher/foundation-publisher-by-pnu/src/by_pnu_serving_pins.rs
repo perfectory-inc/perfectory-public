@@ -2,7 +2,7 @@
 //!
 //! The next change set is computed against `reflected_gold_iceberg_snapshot_id`. When Iceberg
 //! snapshot expiry removes that snapshot, the change set is unknown and the lane can only be
-//! re-based (a full bake, or the verified re-base of ADR-0146 §1). So every publish tags the
+//! re-based (a full bake, or the verified re-base). So every publish tags the
 //! snapshot its manifest reflects, and Iceberg's expiry keeps every snapshot a live tag names.
 //!
 //! - The tag is named after the publish that made it:

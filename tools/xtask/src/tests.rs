@@ -682,7 +682,7 @@ fn every_live_lane_runs_as_one_serial_cargo_test_process() {
 /// `#[ignore]` way fails twice over: without `--features integration` the
 /// suite is an empty file that cannot even reference the code it tests, and
 /// `--ignored` then selects none of the (nonexistent) tests. cargo exits 0.
-/// That is ADR-0010's own defect reproduced one layer up, in the lane that
+/// That is the original defect reproduced one layer up, in the lane that
 /// was supposed to end it.
 #[test]
 fn feature_gated_lane_compiles_its_suite_and_never_filters_on_ignored() {
@@ -742,7 +742,7 @@ fn ignore_gated_lane_keeps_ignored_and_enables_no_feature() {
 /// that are switches rather than connection strings.
 ///
 /// An audit of all 55 targets found lanes whose contract was short (the
-/// Kafka lane, deleted with its broadcaster by root ADR-0636, passed against
+/// Kafka lane, deleted with its broadcaster, passed against
 /// no broker without its mode switch). `r2_smoke_contract`'s second ignored
 /// test asserts on FOUNDATION_PLATFORM_R2_INVENTORY_LIVE_SMOKE, which nothing
 /// in the repository exports: the lane's promised refusal could not fire —
@@ -965,7 +965,7 @@ fn foundation_python_plan_preserves_provider_and_discovers_spark_tests() {
             "test_*.py",
         ],
     );
-    // The suite ADR-0011 adopted (its dbt twin left with the dbt project).
+    // The suite the harness adopted (its dbt twin left with the dbt project).
     // Naming its discovery root here keeps the assertion honest about *which* trees the
     // harness took responsibility for, not merely how many commands it emits.
     assert_eq!(

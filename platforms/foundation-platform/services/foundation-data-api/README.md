@@ -7,7 +7,7 @@ last_reviewed: 2026-12-17
 
 # foundation-data-api
 
-API 플랫폼 도메인 1(공개 데이터)의 서비스입니다(루트 ADR-0655). 첫 경로는 텍스트 검색 `GET /v1/search` 이고(루트 ADR-0657), 장소 `GET /v1/places/{place_id}`(정체·코드 이력·구운 문서 주소)·`GET /v1/places:lookup?pnu=`(303, 바뀐 장소는 301)·필터 속성 `GET /v1/queryables`(필터 목록 하나의 places 칸)·지역 `GET /v1/regions?parent=`(E7)가 옆에 있습니다. 목록·개수 경로도 이 서비스로 옵니다.
+API 플랫폼 도메인 1(공개 데이터)의 서비스입니다. 첫 경로는 텍스트 검색 `GET /v1/search` 이고, 장소 `GET /v1/places/{place_id}`(정체·코드 이력·구운 문서 주소)·`GET /v1/places:lookup?pnu=`(303, 바뀐 장소는 301)·필터 속성 `GET /v1/queryables`(필터 목록 하나의 places 칸)·지역 `GET /v1/regions?parent=`(E7)가 옆에 있습니다. 목록·개수 경로도 이 서비스로 옵니다.
 
 - 계약: [`docs/openapi/data.v1.json`](../../docs/openapi/data.v1.json) — `cargo run -p foundation-data-api --bin export-data-openapi -- docs/openapi/data.v1.json`
 - 돌아가는 곳: 검색 작업 하나(Meilisearch·cloudflared 와 같은 작업, 루프백에서만 듣는다)

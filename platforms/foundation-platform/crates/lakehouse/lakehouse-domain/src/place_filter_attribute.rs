@@ -6,7 +6,7 @@
 //! build reads the parcel profile, the building profile and the 실거래 Gold at their heads, and the
 //! shared Gold versions driver appends the parcels whose digest moved and a removal marker for one
 //! that left. Born as a table of appended row versions under its own name:
-//! nothing is replaced. Its name is singular, the noun of one row (rule 7), where ADR-0655 spells it
+//! nothing is replaced. Its name is singular, the noun of one row (rule 7), where the plan spells it
 //! `place_filter_attributes`.
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,

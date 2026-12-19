@@ -1,7 +1,5 @@
 //! `silver.parcel_boundary` from an accepted cadastral edition, on `DuckDB`.
 //!
-//! Root ADR-0148, ADR-0559, ADR-0631.
-//!
 //! It was the hand-run Spark step `vworld_parcel_boundaries_handoff_to_silver.py` over the JSONL
 //! the converter wrote (runbook `vworld-parcel-editions.md` §4). The converter's rows
 //! (`vworld_cadastral_shapefile_silver_export::for_each_silver_row`) now go straight into the stage:

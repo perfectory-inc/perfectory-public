@@ -196,7 +196,7 @@ fn export_handoff_via(
     Ok(TitleExportReport { row_count })
 }
 
-/// ADR-0073 asked for the required-column fill rates to be measured and recorded at
+/// The required-column fill rates were to be measured and recorded at
 /// implementation time; this summary is that record, per run.
 #[allow(clippy::too_many_arguments)]
 fn write_summary(
