@@ -14,6 +14,9 @@ locals {
     { name = "OPENFGA_DATASTORE_URI", value = "postgres://${local.database.address}:${local.database.port}/${local.databases.authz.name}?sslmode=require" },
     { name = "OPENFGA_DATASTORE_USERNAME", value = local.databases.authz.username },
     { name = "OPENFGA_LOG_FORMAT", value = "json" },
+    # Warnings and errors only: at info it logged every check's whole request and answer (grpc_req_complete), two thirds
+    # of the catalog's log volume (12-19); Lakekeeper's own audit lines keep who was allowed what.
+    { name = "OPENFGA_LOG_LEVEL", value = "warn" },
   ]
   authz_database_secrets = [
     { name = "OPENFGA_DATASTORE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.database["authz"].arn}:password::" },

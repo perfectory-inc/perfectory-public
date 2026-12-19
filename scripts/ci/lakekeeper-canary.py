@@ -173,6 +173,7 @@ def authz_datastore(s: dict) -> dict:
         "OPENFGA_DATASTORE_USERNAME": "openfga",
         "OPENFGA_DATASTORE_PASSWORD": s["authz_db"],
         "OPENFGA_LOG_FORMAT": "json",
+        "OPENFGA_LOG_LEVEL": "warn",
     }
 
 
