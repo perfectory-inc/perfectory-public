@@ -31,6 +31,7 @@ variables {
   access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
   smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
   load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
+  member_import         = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active
   smtp_user             = "synthetic"
   smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
   member_org_name       = "Members"

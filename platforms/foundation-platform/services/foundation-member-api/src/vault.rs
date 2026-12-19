@@ -176,10 +176,9 @@ impl S3MemberKeys {
     /// # Errors
     /// `url` is not an S3 prefix.
     pub async fn new(url: &str) -> anyhow::Result<Self> {
-        let (bucket, prefix) = crate::erasure::s3_prefix(url, "the members' keys")?;
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+        let (client, bucket, prefix) = crate::erasure::s3_at(url, "the members' keys").await?;
         Ok(Self {
-            client: aws_sdk_s3::Client::new(&config),
+            client,
             bucket,
             prefix,
         })

@@ -697,7 +697,9 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         )
         .execute(&pool)
         .await?;
-        assert!(erasure::erase(&pool, &Shredded::default(), &[], &keep()).await?.is_empty());
+        assert!(erasure::erase(&pool, &Shredded::default(), &[], &keep())
+            .await?
+            .is_empty());
         let mut kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.consent")
             .fetch_all(&pool)
             .await?;
@@ -730,7 +732,9 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
         .execute(&pool)
         .await?;
         // The run ends old checks even on a day no one is erased.
-        assert!(erasure::erase(&pool, &Shredded::default(), &[], &keep()).await?.is_empty());
+        assert!(erasure::erase(&pool, &Shredded::default(), &[], &keep())
+            .await?
+            .is_empty());
         let kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
             .fetch_all(&pool)
             .await?;

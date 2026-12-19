@@ -47,10 +47,9 @@ impl S3Ledger {
     /// # Errors
     /// `url` is not an S3 prefix.
     pub async fn new(url: &str) -> anyhow::Result<Self> {
-        let (bucket, prefix) = s3_prefix(url, "the erasure ledger")?;
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+        let (client, bucket, prefix) = s3_at(url, "the erasure ledger").await?;
         Ok(Self {
-            client: aws_sdk_s3::Client::new(&config),
+            client,
             bucket,
             prefix,
         })
@@ -81,6 +80,20 @@ impl ErasureLedger for S3Ledger {
             Err(error) => Err(anyhow::Error::new(error).context("the erasure ledger")),
         }
     }
+}
+
+/// The member API's one S3 client (AWS S3, not R2: the erasure ledger and the members' keys), the task's
+/// credentials, with the bucket and prefix of `url`.
+///
+/// # Errors
+/// `url` is not an S3 prefix.
+pub(crate) async fn s3_at(
+    url: &str,
+    what: &str,
+) -> anyhow::Result<(aws_sdk_s3::Client, String, String)> {
+    let (bucket, prefix) = s3_prefix(url, what)?;
+    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+    Ok((aws_sdk_s3::Client::new(&config), bucket, prefix))
 }
 
 /// (bucket, prefix) of `s3://<bucket>/<prefix>/`, `what` named when it is not one.
