@@ -801,18 +801,19 @@ resource "aws_cloudwatch_metric_alarm" "database" {
 # also out of INSUFFICIENT_DATA, where every new or changed alarm starts. CloudWatch sends every state change of
 # these alarms to EventBridge; this rule keeps ALARM -> OK and publishes a Chatbot custom notification (name and
 # time only: the topic carries metadata only) through its own role, so the topic's policy stays AWS's default.
+# It matches alarm names, not ARNs: an event pattern holds 2048 characters, and the ARNs of every alarm passed it.
 locals {
-  alarm_arns = concat(
-    [for alarm in aws_cloudwatch_metric_alarm.dagster_not_running : alarm.arn],
-    [for alarm in aws_cloudwatch_metric_alarm.near_limit : alarm.arn],
-    [for alarm in aws_cloudwatch_metric_alarm.database_load : alarm.arn],
-    [for alarm in aws_cloudwatch_metric_alarm.database : alarm.arn],
-    [aws_cloudwatch_metric_alarm.nat_saturated.arn],
-    [aws_cloudwatch_metric_alarm.sensor_ticks_failing.arn],
-    aws_cloudwatch_metric_alarm.ai_node_silent[*].arn,
-    aws_cloudwatch_metric_alarm.ai_node_root_disk[*].arn,
-    [for alarm in aws_cloudwatch_metric_alarm.edge_probe_service : alarm.arn],
-    [aws_cloudwatch_metric_alarm.edge_probe_silent.arn],
+  alarm_names = concat(
+    [for alarm in aws_cloudwatch_metric_alarm.dagster_not_running : alarm.alarm_name],
+    [for alarm in aws_cloudwatch_metric_alarm.near_limit : alarm.alarm_name],
+    [for alarm in aws_cloudwatch_metric_alarm.database_load : alarm.alarm_name],
+    [for alarm in aws_cloudwatch_metric_alarm.database : alarm.alarm_name],
+    [aws_cloudwatch_metric_alarm.nat_saturated.alarm_name],
+    [aws_cloudwatch_metric_alarm.sensor_ticks_failing.alarm_name],
+    aws_cloudwatch_metric_alarm.ai_node_silent[*].alarm_name,
+    aws_cloudwatch_metric_alarm.ai_node_root_disk[*].alarm_name,
+    [for alarm in aws_cloudwatch_metric_alarm.edge_probe_service : alarm.alarm_name],
+    [aws_cloudwatch_metric_alarm.edge_probe_silent.alarm_name],
   )
 }
 
@@ -822,8 +823,8 @@ resource "aws_cloudwatch_event_rule" "alarm_ok_after_alarm" {
   event_pattern = jsonencode({
     source        = ["aws.cloudwatch"]
     "detail-type" = ["CloudWatch Alarm State Change"]
-    resources     = local.alarm_arns
     detail = {
+      alarmName     = local.alarm_names
       previousState = { value = ["ALARM"] }
       state         = { value = ["OK"] }
     }
