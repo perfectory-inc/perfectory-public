@@ -176,8 +176,12 @@ impl Run {
                     "onbid_changes"
                 }
                 role if role.compared() => {
-                    line["changes"] =
-                        json!(compared_changes(stage, table_contract, pass.current())?);
+                    line["changes"] = json!(compared_changes(
+                        stage,
+                        table_contract,
+                        pass.current(),
+                        pass.rederives()
+                    )?);
                     "onbid_changed"
                 }
                 _ => "onbid_rows",

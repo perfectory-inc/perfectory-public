@@ -107,6 +107,33 @@ pub fn same(columns: &[&str]) -> String {
         .join(" AND ")
 }
 
+/// `c` is a row of `s`'s key newer than `s` in the contract's order.
+///
+/// The order is `newest_first` but its last column, which the commit stamps and a staged row has not yet: what a
+/// re-derived read that is not current loses to.
+///
+/// # Errors
+/// Refuses a table that keeps no versions per key.
+pub fn superseded(contract: &LakehouseTableContract) -> anyhow::Result<String> {
+    let latest = contract
+        .current_row_latest()
+        .with_context(|| format!("{} keeps no versions per key", contract.table_name))?;
+    let order = &latest.newest_first[..latest.newest_first.len().saturating_sub(1)];
+    let newer = order
+        .iter()
+        .rev()
+        .fold("FALSE".to_owned(), |later, column| {
+            format!("(c.{column} > s.{column} OR (c.{column} = s.{column} AND {later}))")
+        });
+    let key = latest
+        .key
+        .iter()
+        .map(|column| format!("c.{column} IS NOT DISTINCT FROM s.{column}"))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    Ok(format!("{key} AND {newer}"))
+}
+
 /// The query of `columns` of the current rows of `table` among the versions `filter` holds.
 ///
 /// `table` is the table's rows the load compares with: a pass's relation or the table at a pinned
@@ -146,7 +173,8 @@ pub(crate) fn current_rows_of(
 ///
 /// A row is compared with every current row of its key in `table` (the table's rows the load
 /// compares with: a pass's relation, `silver_load_pass::PassRows::current`; `None`: it has no
-/// snapshot yet). Returns how many.
+/// snapshot yet). Under a re-derivation (`rederived`), a row whose key has a current row newer in the
+/// contract's order is not kept either ([`superseded`]). Returns how many.
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
@@ -158,7 +186,16 @@ pub(crate) fn changed_of(
     table: Option<&str>,
     (staged, out): (&str, &str),
     compared: &[&str],
+    rederived: bool,
 ) -> anyhow::Result<u64> {
+    let superseded = if rederived && table.is_some() {
+        format!(
+            "EXISTS (SELECT 1 FROM {out}_current c WHERE {})",
+            superseded(contract)?
+        )
+    } else {
+        "FALSE".to_owned()
+    };
     let columns = contract
         .columns
         .iter()
@@ -174,7 +211,8 @@ pub(crate) fn changed_of(
                 )
                 .replace("{staged}", staged)
                 .replace("{out}", out)
-                .replace("{matches}", &same(compared)),
+                .replace("{matches}", &same(compared))
+                .replace("{superseded}", &superseded),
         )
         .with_context(|| {
             format!(
