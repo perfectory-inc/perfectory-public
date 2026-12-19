@@ -45,7 +45,7 @@ def run(contract: dict, rows: list[dict]) -> list[dict]:
         connection.executemany(f"INSERT INTO versions VALUES ({', '.join('?' for _ in columns)})",
                                [[row.get(name) for name in columns] for row in rows])
         sql = render(contract, "versions", columns)
-        return [dict(zip(columns, found)) for found in connection.execute(sql).fetchall()]
+        return [dict(zip(columns, found, strict=True)) for found in connection.execute(sql).fetchall()]
     finally:
         connection.close()
 
