@@ -72,6 +72,8 @@ data "aws_iam_policy_document" "cloudflare" {
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.tunnel_secret}-*",
       # The member API's tunnel (contract member_api.tunnel_secret; infra/aws member-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.member_api.tunnel_secret}-*",
+      # The Gongzzang task's tunnel (contract gongzzang_app.tunnel_secret; infra/aws gongzzang.tf injects it).
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.gongzzang_app.tunnel_secret}-*",
       # The Access service token the listing API shows the member API's edge (contract listing_api.member_access_secret;
       # infra/identity-edge listing-api-edge.tf makes it, write-only; infra/aws listing-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.member_access_secret}-*",
