@@ -80,7 +80,8 @@ for t in "${FORBIDDEN_TABLES[@]}"; do
 done
 
 EXPECTED_COUNT=${#EXPECTED_TABLES[@]}
-COUNT=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_tables where schemaname='public' and tablename not like '\\_sqlx%' and tablename not in ('spatial_ref_sys');")
+# A partition (audit_log's months) is its parent's, not a table of its own.
+COUNT=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_tables t where schemaname='public' and tablename not like '\\_sqlx%' and tablename not in ('spatial_ref_sys') and not exists (select 1 from pg_inherits i where i.inhrelid = format('%I.%I', t.schemaname, t.tablename)::regclass);")
 if [ "$COUNT" != "$EXPECTED_COUNT" ]; then
   echo "FAIL: expected exactly $EXPECTED_COUNT RDS tables (excl _sqlx_*, spatial_ref_sys), got $COUNT" >&2
   echo "All public tables:" >&2
@@ -116,7 +117,7 @@ if ! sql_true "select 1 from pg_constraint where conrelid='listing'::regclass an
   exit 1
 fi
 
-for tbl in business_verification_queue listing_review_queue; do
+for tbl in listing_review_queue; do
   EXISTS=$(psql "$DATABASE_URL" -t -A -c "select 1 from information_schema.columns where table_schema='public' and table_name='$tbl' and column_name='version' and data_type='bigint' and is_nullable='NO';")
   if [ "$EXISTS" != "1" ]; then
     echo "FAIL: $tbl.version missing or wrong type/nullability (V003_02)" >&2
@@ -136,9 +137,36 @@ if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::re
 fi
 
 # People are the member service's member_id (uuid, no FK); gongzzang keeps no person table.
-NON_UUID_PEOPLE=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and (table_name, column_name) in (('listing','owner_id'),('admin_action','admin_id'),('audit_log','actor_id'),('listing_report','handler_id'),('search_history','user_id')) and data_type <> 'uuid';")
+NON_UUID_PEOPLE=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and (table_name, column_name) in (('listing','owner_id'),('admin_action','admin_id'),('audit_log','actor_id'),('listing_report','handler_id')) and data_type <> 'uuid';")
 if [ "$NON_UUID_PEOPLE" != "0" ]; then
   echo "FAIL: person columns must be uuid member ids, $NON_UUID_PEOPLE are not" >&2
+  exit 1
+fi
+
+# audit_log keeps months: the months ahead exist, a month past retention leaves whole, nothing shorter than the
+# legal year is accepted, and a row is never deleted one by one.
+if ! sql_true "select 1 from pg_partitioned_table where partrelid = 'audit_log'::regclass;"; then
+  echo "FAIL: audit_log must be partitioned by month" >&2
+  exit 1
+fi
+if ! sql_true "select 1 from pg_class where relname = 'audit_log_' || to_char(now() at time zone 'UTC', 'YYYYMM');"; then
+  echo "FAIL: this month's audit_log partition is missing" >&2
+  exit 1
+fi
+OLD_MONTH=$(psql "$DATABASE_URL" -t -A -c "select to_char(now() at time zone 'UTC' - interval '3 years', 'YYYYMM');")
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "select audit_log_month((now() at time zone 'UTC' - interval '3 years')::date);" \
+  -c "insert into audit_log (id, action, resource_kind, resource_id, correlation_id, created_at) values ('aud_test_old_month_00000000000', 'test', 'test', 'test', 'cor_test', now() - interval '3 years');"
+if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "delete from audit_log where id = 'aud_test_old_month_00000000000';" >/dev/null 2>&1; then
+  echo "FAIL: an audit_log row must never be deleted" >&2
+  exit 1
+fi
+if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "select audit_log_keep_months(30);" >/dev/null 2>&1; then
+  echo "FAIL: audit_log_keep_months must refuse fewer than 365 days" >&2
+  exit 1
+fi
+DROPPED=$(psql "$DATABASE_URL" -t -A -c "select audit_log_keep_months(365);")
+if [ "$DROPPED" != "1" ] || sql_true "select 1 from pg_class where relname = 'audit_log_$OLD_MONTH';"; then
+  echo "FAIL: the month past retention must leave whole (dropped $DROPPED)" >&2
   exit 1
 fi
 

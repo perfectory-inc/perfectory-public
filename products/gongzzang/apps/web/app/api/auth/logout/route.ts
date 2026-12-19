@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // 읽기와 지우기를 한 번에(GETDEL): 진행 중인 refresh 는 이 뒤로 세션을 다시 쓰지 못하고
+  // 읽기와 지우기를 한 번에(DELETE … RETURNING): 진행 중인 refresh 는 이 뒤로 세션을 다시 쓰지 못하고
   // (`replaceSessionIfCurrent`), 이 앞에 썼다면 여기서 받은 것이 그 새 토큰이다 — 어느 쪽이든
   // 아래의 거부·폐기가 이 sid 의 마지막 토큰에 닿는다(보안 감사 run-1 NV-19, W125).
   const session = await takeSession(sid);

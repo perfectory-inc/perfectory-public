@@ -1,6 +1,7 @@
 //! The expired rows of the tables the web's sessions and this API's limits live in (migration
-//! `..._sessions_tokens_locks_and_rate_windows_live_in_postgres`). Every reader already treats an expired row
-//! as absent; this only keeps the tables small.
+//! `..._sessions_tokens_locks_and_rate_windows_live_in_postgres`), and `audit_log`'s months (migration
+//! `..._audit_log_is_kept_by_month`). Every reader already treats an expired row as absent; a month of
+//! `audit_log` leaves whole once the retention is past it, and the months ahead exist before a row needs them.
 
 use std::time::Duration;
 
@@ -14,9 +15,22 @@ const TABLES: [&str; 4] = [
     "rate_limit_window",
 ];
 
-/// Deletes every expired row of [`TABLES`] every [`EVERY`], for as long as the process runs. A failed pass is
-/// logged and the next one tries again.
-pub async fn sweep_expired(pool: PgPool) {
+/// Makes this month's and the next two months' `audit_log` partitions and, given `keep_days`, drops the months
+/// that ended more than `keep_days` ago. Returns how many months it dropped.
+///
+/// # Errors
+///
+/// The database's error: `keep_days` under the legal floor (365) is refused there.
+pub async fn keep_audit_months(pool: &PgPool, keep_days: Option<i32>) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT audit_log_keep_months($1)")
+        .bind(keep_days)
+        .fetch_one(pool)
+        .await
+}
+
+/// Every [`EVERY`], for as long as the process runs: deletes every expired row of [`TABLES`] and keeps
+/// `audit_log`'s months ([`keep_audit_months`]). A failed pass is logged and the next one tries again.
+pub async fn sweep_expired(pool: PgPool, audit_keep_days: Option<i32>) {
     let mut every = tokio::time::interval(EVERY);
     loop {
         every.tick().await;
@@ -25,6 +39,11 @@ pub async fn sweep_expired(pool: PgPool) {
             if let Err(error) = sqlx::query(&sql).execute(&pool).await {
                 tracing::warn!(error = %error, table, "expired session rows were not swept");
             }
+        }
+        match keep_audit_months(&pool, audit_keep_days).await {
+            Ok(0) => {}
+            Ok(dropped) => tracing::info!(dropped, "audit_log months past retention dropped"),
+            Err(error) => tracing::warn!(error = %error, "audit_log months were not kept"),
         }
     }
 }
