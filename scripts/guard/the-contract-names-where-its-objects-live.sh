@@ -15,7 +15,7 @@ set -uo pipefail
 
 name="the-contract-names-where-its-objects-live"
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd -P)}"
-contract="$root/platforms/foundation-platform/infra/lakehouse/contracts/vworld-parcel-source-objects.json"
+contract="$root/platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
 failed=0
 
 report() {

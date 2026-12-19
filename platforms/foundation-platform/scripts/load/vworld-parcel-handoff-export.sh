@@ -39,7 +39,7 @@ EDITION="${VWORLD_PARCEL_EDITION:-}"   # 원천 계약의 판(YYYYMM). 계보 �
 RELEASE="${FOUNDATION_PLATFORM_RELEASE_DIR:-/opt/foundation-platform/current}"
 STATE="${VWORLD_PARCEL_EXPORT_STATE_DIR:-$HOME/parcel-export-state}"
 JOBS="${VWORLD_PARCEL_EXPORT_JOBS:-8}"
-CONTRACT="${VWORLD_PARCEL_SOURCE_CONTRACT:-$RELEASE/infra/lakehouse/contracts/vworld-parcel-source-objects.json}"
+CONTRACT="${VWORLD_PARCEL_SOURCE_CONTRACT:-$RELEASE/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json}"
 EDITIONS="$RELEASE/infra/lakehouse/spark/jobs/vworld_parcel_editions.py"
 PUBLISHER="${FOUNDATION_PLATFORM_PUBLISHER_BIN:-$RELEASE/bin/foundation-outbox-publisher}"
 editions() { python3 "$EDITIONS" "$@" --contract "$CONTRACT"; }

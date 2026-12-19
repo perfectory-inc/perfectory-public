@@ -17,7 +17,7 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 use serde_json::{json, Value};
 
 pub(crate) const PARCEL_SOURCE_CONTRACT: &str =
-    include_str!("../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
+    include_str!("../../../datasets/silver/parcel-boundary/vworld-parcel-source-objects.json");
 pub(crate) const REBUILD_CONTRACT: &str =
     include_str!("../../../infra/lakehouse/contracts/gold-panel-rebuild.contract.json");
 /// The acceptance gate a commit's loss of current rows is judged by.

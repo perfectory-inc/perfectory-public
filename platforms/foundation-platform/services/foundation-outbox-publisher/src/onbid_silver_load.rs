@@ -46,7 +46,7 @@ use foundation_shared_kernel::settings;
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER_OUTPUT_DIR";
 pub(crate) const PARCEL_SOURCE: &str =
-    include_str!("../../../infra/lakehouse/contracts/vworld-parcel-source-objects.json");
+    include_str!("../../../datasets/silver/parcel-boundary/vworld-parcel-source-objects.json");
 
 pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
