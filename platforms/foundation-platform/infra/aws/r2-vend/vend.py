@@ -16,9 +16,6 @@ A tile lane (root ADR-0618 2026-12-09 addendum 5) also gets a pair on the tile d
 read-write and read-only, each on its `tile_prefixes` alone (its unit's releases and its prefix cache), as
 `tile_derivatives`. Two pairs, because the publisher holds the release's reader apart from its writer.
 
-A lane that names `whole_buckets` (the production checks' r2-list alone, contract checks.r2_list.whole_buckets) also
-gets a read-only credential on each of those other buckets whole, as `whole_buckets`: never a writer there.
-
 A by-PNU bake lane whose packs still answer from a table on Basin (root ADR-0564 §6-5, 2026-12-10 addendum) is also
 minted read-only on that one table's prefix, and told its table, snapshot and metadata file as `basin`: the Lakekeeper
 stack's resolver writes them to the parameter BASIN_PARAMETER (infra/aws-lakekeeper/basin.tf), the only one of that
@@ -134,11 +131,6 @@ def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None,
             role: {**r2_credentials.mint(token, account, tile_bucket, permission, tile_prefixes, ttl_seconds, call, parent),
                    "expiration": expiration}
             for role, permission in (("writer", "object-read-write"), ("reader", "object-read-only"))}}
-    whole_buckets = lane.get("whole_buckets") or []
-    if whole_buckets:
-        answer["whole_buckets"] = {name: {**r2_credentials.mint(token, account, name, "object-read-only", [], ttl_seconds,
-                                                                call, parent, whole_bucket=True), "expiration": expiration}
-                                   for name in whole_buckets}
     return answer
 
 

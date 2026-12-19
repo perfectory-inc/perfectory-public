@@ -201,7 +201,6 @@ fn validate_bucket(bucket: &str) -> anyhow::Result<()> {
     for protected in [
         "foundation-platform-lakehouse-prod",
         "gongzzang-lakehouse-prod",
-        "foundation-platform-postgres-recovery-prod",
         "agency-public-assets",
         "dawneer-lakehouse-prod",
     ] {

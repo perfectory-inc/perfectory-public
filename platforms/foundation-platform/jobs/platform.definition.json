@@ -1027,10 +1027,6 @@
           "purpose": "tile-derivatives",
           "environment": "prod"
         },
-        "foundation-platform-postgres-recovery-prod": {
-          "purpose": "postgres-recovery",
-          "environment": "prod"
-        },
         "foundation-platform-shape-ledger-prod": {
           "purpose": "shape-ledger",
           "environment": "prod"
