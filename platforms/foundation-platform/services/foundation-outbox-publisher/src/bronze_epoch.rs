@@ -2,10 +2,9 @@
 //!
 //! What moves: every Bronze object whose leaf carries a run stamp (G5) and every object of a source
 //! the naming registry renamed (`naming.renames.sources`), each to the key today's writer builds
-//! ([`rekey`]); and the objects of an id whose provider the naming registry does not hold and the
-//! ledger never recorded (debris, `rtmolitkr__*`: root ADR-0626 F1), which are deleted. The writers and readers of the moved sources are off in the
-//! release that ships this (orchestration/jobs.v1.json), and the run refuses while any of their
-//! runs is in progress or was a moment ago.
+//! ([`rekey`]). The writers and readers of the moved sources are off in the release that ships this
+//! (orchestration/jobs.v1.json), and the run refuses while any of their runs is in progress or was a
+//! moment ago.
 //!
 //! The order, each step resumable, so a run started again goes on where the last one stopped:
 //!
@@ -22,9 +21,10 @@
 //!    replaced row (ADR-0264), which is the way back.
 //! 4. **Verify.** Every moved row names its new key, and every new key holds the manifest's size
 //!    and `ETag`. The report is written create-only beside the manifest.
-//! 5. **Delete only after verifying**, and only an object past the bucket's lock on `bronze/`
-//!    (infra/cloudflare/…bucket-lock.json): the run deletes what the lock lets go and reports the
-//!    rest, and the next run deletes more. Once every old key is gone the run has nothing to do.
+//!
+//! Nothing is deleted: Bronze is never deleted (owner, 2026-12-19), so every old key stays beside its
+//! copy, and the objects of an id no registry holds and the ledger never recorded (debris,
+//! `rtmolitkr__*`: root ADR-0626 F1) stay where they are.
 //!
 //! Silver and Gold rows that hold the old keys as data are not rewritten: their component's
 //! Lakekeeper switch rebuilds them from Bronze (root ADR-0624 10-6); until then readers match the
@@ -58,10 +58,6 @@ const MANIFEST_SCHEMA: &str = "foundation-platform.bronze_epoch_manifest.v1";
 const REPORT_SCHEMA: &str = "foundation-platform.bronze_epoch_report.v1";
 const LIST_PAGE: i32 = 1000;
 const COPIES_IN_FLIGHT: usize = 8;
-/// After its lock lets an object go, how long the run still waits before deleting it.
-const LOCK_MARGIN_HOURS: i64 = 1;
-const BUCKET_LOCK: &str =
-    include_str!("../../../infra/cloudflare/foundation-platform-lakehouse-prod.bucket-lock.json");
 
 /// One move of the manifest.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -80,7 +76,7 @@ enum Move {
         last_modified: String,
         checksum_sha256: String,
     },
-    /// An object of an id no registry declares and the ledger never recorded.
+    /// Debris the 2026-11-28 manifest named for deletion: read back from it, never acted on.
     Delete {
         slug: String,
         old_key: String,
@@ -94,12 +90,6 @@ impl Move {
     fn old_key(&self) -> &str {
         match self {
             Self::Rekey { old_key, .. } | Self::Delete { old_key, .. } => old_key,
-        }
-    }
-
-    fn last_modified(&self) -> &str {
-        match self {
-            Self::Rekey { last_modified, .. } | Self::Delete { last_modified, .. } => last_modified,
         }
     }
 
@@ -166,33 +156,6 @@ async fn list(storage: &R2ObjectStorage, prefix: &str) -> anyhow::Result<BTreeMa
             )
         })
         .collect())
-}
-
-/// `bronze/source=<slug>/…` → `<slug>`.
-fn slug_of(key: &str) -> Option<&str> {
-    key.strip_prefix("bronze/source=")?
-        .split_once('/')
-        .map(|(slug, _)| slug)
-}
-
-/// How long the bucket's lock keeps an object under `bronze/` (the declared rule).
-fn bronze_lock() -> anyhow::Result<Duration> {
-    let lock: JsonValue =
-        serde_json::from_str(BUCKET_LOCK).context("the bucket lock rules are not valid")?;
-    let seconds = lock["rules"]
-        .as_array()
-        .context("the bucket lock lists no rules")?
-        .iter()
-        .find(|rule| rule["prefix"] == "bronze/" && rule["enabled"] == true)
-        .and_then(|rule| rule["condition"]["maxAgeSeconds"].as_i64())
-        .context("the bucket lock holds no enabled age rule on bronze/")?;
-    Ok(Duration::seconds(seconds))
-}
-
-fn instant(text: &str, what: &str) -> anyhow::Result<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text)
-        .map(|at| at.with_timezone(&Utc))
-        .with_context(|| format!("{what} {text:?} is not an instant"))
 }
 
 /// Every row of the sources the epoch may move: a renamed source's, or a source that holds a run
@@ -303,23 +266,6 @@ fn plan_moves(
             etag: listed.etag.clone(),
             last_modified: listed.last_modified.clone(),
             checksum_sha256: row.checksum_sha256.clone(),
-        });
-    }
-    for (key, listed) in listing {
-        let Some(slug) = slug_of(key) else {
-            continue;
-        };
-        // Debris is an id outside the registry (its provider is no key of it) that the ledger never
-        // recorded; a registered id's objects are never deleted here, recorded or not.
-        if collection_domain::is_canonical_source_slug(slug) || known_slugs.contains(slug) {
-            continue;
-        }
-        moves.push(Move::Delete {
-            slug: slug.to_owned(),
-            old_key: key.clone(),
-            size_bytes: listed.size_bytes,
-            etag: listed.etag.clone(),
-            last_modified: listed.last_modified.clone(),
         });
     }
     Ok(moves)
@@ -556,7 +502,6 @@ pub async fn run() -> anyhow::Result<()> {
             "created_at_utc": now.to_rfc3339(),
             "moves": moves.len(),
             "rekey": moves.iter().filter(|m| matches!(m, Move::Rekey { .. })).count(),
-            "delete": moves.iter().filter(|m| matches!(m, Move::Delete { .. })).count(),
         });
         put_create_only(
             &storage,
@@ -725,7 +670,6 @@ pub async fn run() -> anyhow::Result<()> {
             "verified_at_utc": Utc::now().to_rfc3339(),
             "rekeyed_objects": rekeyed,
             "rekeyed_bytes": bytes,
-            "deleted_ids": moves.iter().filter(|m| matches!(m, Move::Delete { .. })).count(),
             "objects_per_new_source": per_source,
             "etag_not_comparable": parts_originals,
             "checks": "every moved ledger row names its new key, and every new key holds the manifest's size after a full-byte SHA-256 readback, and its ETag unless the original was uploaded in parts (etag_not_comparable, W108 3c)",
@@ -734,25 +678,6 @@ pub async fn run() -> anyhow::Result<()> {
     )
     .await?;
 
-    // Delete what was verified, as the bucket's lock lets it go.
-    let release = bronze_lock()? + Duration::hours(LOCK_MARGIN_HOURS);
-    let mut deleted = 0_usize;
-    let mut held = 0_usize;
-    let mut next: Option<DateTime<Utc>> = None;
-    for entry in &moves {
-        let key = entry.old_key();
-        if !listing.contains_key(key) {
-            continue;
-        }
-        let free_at = instant(entry.last_modified(), key)? + release;
-        if free_at <= now {
-            storage.delete_object(key).await?;
-            deleted += 1;
-        } else {
-            held += 1;
-            next = Some(next.map_or(free_at, |at: DateTime<Utc>| at.min(free_at)));
-        }
-    }
     let summary = json!({
         "manifest": manifest_key,
         "moves": moves.len(),
@@ -760,12 +685,9 @@ pub async fn run() -> anyhow::Result<()> {
         "copied_now": copied,
         "ledger_rows_moved_now": updated,
         "report_written_now": reported,
-        "old_keys_deleted_now": deleted,
-        "old_keys_held_by_the_lock": held,
-        "next_release_utc": next.map(|at| at.to_rfc3339()),
     });
     println!("bronze-epoch-summary-json {summary}");
-    let changed = copied + updated + deleted > 0 || reported;
+    let changed = copied + updated > 0 || reported;
     foundation_publisher_core::pipes::outcome(if changed { "changed" } else { "unchanged" }, None);
     ledger.close().await;
     Ok(())

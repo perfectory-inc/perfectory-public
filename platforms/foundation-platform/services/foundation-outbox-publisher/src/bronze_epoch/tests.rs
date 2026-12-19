@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::rekey::fixture::pre_epoch_row;
 use super::rekey::LedgerRow;
 use super::{
-    bronze_lock, etag_carries_over, gzip_lines, manifest_key_of, plan_moves, read_manifest,
-    slug_of, Listed, Move, MANIFEST_SCHEMA,
+    etag_carries_over, gzip_lines, manifest_key_of, plan_moves, read_manifest, Listed, Move,
+    MANIFEST_SCHEMA,
 };
 
 const SHA: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
@@ -38,8 +38,7 @@ fn renamed() -> BTreeMap<String, String> {
 }
 
 #[test]
-fn the_plan_moves_each_stamped_row_once_and_deletes_only_unregistered_unrecorded_ids(
-) -> anyhow::Result<()> {
+fn the_plan_moves_each_stamped_row_once_and_deletes_nothing() -> anyhow::Result<()> {
     let row = court_row("auction-item-20990102t160504z")?;
     let listing = BTreeMap::from([
         (row.object_key.clone(), listed(9)),
@@ -48,7 +47,7 @@ fn the_plan_moves_each_stamped_row_once_and_deletes_only_unregistered_unrecorded
                 .to_owned(),
             listed(3),
         ),
-        // A registered id the ledger lacks: never deleted by the epoch (reported elsewhere).
+        // Debris and a registered id the ledger lacks: Bronze is never deleted, so neither is planned.
         (
             "bronze/source=datagokr__pension_workplace/pension-workplace--sha256-00.csv".to_owned(),
             listed(4),
@@ -56,7 +55,7 @@ fn the_plan_moves_each_stamped_row_once_and_deletes_only_unregistered_unrecorded
     ]);
     let known = BTreeSet::from([row.slug.clone()]);
     let moves = plan_moves(std::slice::from_ref(&row), &listing, &renamed(), &known)?;
-    assert_eq!(moves.len(), 2, "{moves:#?}");
+    assert_eq!(moves.len(), 1, "{moves:#?}");
     let Move::Rekey {
         new_key,
         new_slug,
@@ -69,9 +68,6 @@ fn the_plan_moves_each_stamped_row_once_and_deletes_only_unregistered_unrecorded
     assert_eq!(new_slug, "courtauctiongokr__item");
     assert_eq!(new_key, &format!("bronze/source=courtauctiongokr__item/operation=searchControllerMain/item--sha256-{SHA}.gz"));
     assert_eq!(etag, "0123456789abcdef0123456789abcdef");
-    assert!(
-        matches!(&moves[1], Move::Delete { slug, .. } if slug == "rtmolitkr__real_transaction_land_trade")
-    );
     Ok(())
 }
 
@@ -105,6 +101,7 @@ fn the_plan_refuses_what_would_split_or_overwrite_the_ledger() -> anyhow::Result
 
 #[test]
 fn the_manifest_reads_back_what_was_written_and_refuses_a_short_one() -> anyhow::Result<()> {
+    // The 2026-11-28 manifest names debris as delete: it still reads back, and nothing acts on it.
     let moves = vec![Move::Delete {
         slug: "rtmolitkr__x".to_owned(),
         old_key: "bronze/source=rtmolitkr__x/a.csv".to_owned(),
@@ -134,12 +131,8 @@ fn the_manifest_reads_back_what_was_written_and_refuses_a_short_one() -> anyhow:
 }
 
 #[test]
-fn the_lock_is_read_from_its_declaration() -> anyhow::Result<()> {
-    assert_eq!(bronze_lock()?.num_days(), 30);
+fn a_part_uploaded_originals_etag_is_not_compared() {
     // A part-uploaded original's ETag is not its copy's (W108 3c); its SHA-256 readback proves it.
     assert!(etag_carries_over("0123456789abcdef0123456789abcdef"));
     assert!(!etag_carries_over("0123456789abcdef0123456789abcdef-4"));
-    assert_eq!(slug_of("bronze/source=a__b/c.gz"), Some("a__b"));
-    assert_eq!(slug_of("control/x"), None);
-    Ok(())
 }
