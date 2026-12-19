@@ -300,6 +300,24 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
         unknown.is_empty(),
         "terms types the import contract does not sort: {unknown:?}"
     );
+    // The old users table holds the staff (their own realm) beside the members: only the members' realm moves.
+    let member_realm = contract["realms"]["members"]
+        .as_str()
+        .context("the import contract names no members' realm")?;
+    let sorted = &names(&contract["realms"]["staff"]) | &BTreeSet::from([member_realm.to_owned()]);
+    let realms: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT realm FROM gz_core.users WHERE realm IS NOT NULL ORDER BY 1",
+    )
+    .fetch_all(source)
+    .await?;
+    let unsorted: Vec<&String> = realms
+        .iter()
+        .filter(|realm| !sorted.contains(*realm))
+        .collect();
+    ensure!(
+        unsorted.is_empty(),
+        "realms the import contract does not sort: {unsorted:?}"
+    );
     let rows: Vec<OldRow> =
         sqlx::query_as(
             "SELECT u.id, u.active, coalesce(nullif(btrim(v.verified_name), ''), \
@@ -312,9 +330,11 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
              LEFT JOIN LATERAL (SELECT max(a.agreed_at) AS agreed_at FROM gz_core.user_terms_agreement a \
                                 JOIN gz_core.terms_version t ON t.id = a.terms_version_id \
                                 WHERE a.user_id = u.id AND t.type = ANY($1)) m ON true \
+             WHERE u.realm = $2 \
              ORDER BY u.id",
         )
         .bind(marketing.into_iter().collect::<Vec<_>>())
+        .bind(member_realm)
         .fetch_all(source)
         .await?;
     Ok(rows

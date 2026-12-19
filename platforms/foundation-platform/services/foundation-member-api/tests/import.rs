@@ -268,14 +268,16 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
     run_in_disposable_database("member_import_copy", |pool| async move {
         sqlx::raw_sql(
             "CREATE SCHEMA gz_core;
-             CREATE TABLE gz_core.users (id uuid, active boolean, first_name text, last_name text, email_address text);
+             CREATE TABLE gz_core.users (id uuid, active boolean, first_name text, last_name text, email_address text,
+                 realm text);
              CREATE TABLE gz_core.user_pass_verification (user_id uuid, version integer, ci text, verified_name text,
                  phone_number text, verified_at timestamptz);
              CREATE TABLE gz_core.terms_version (id uuid, type text);
              CREATE TABLE gz_core.user_terms_agreement (user_id uuid, terms_version_id uuid, agreed_at timestamptz);
              INSERT INTO gz_core.users VALUES
-                 ('00000000-0000-0000-0000-000000000001', true, '길동', '홍', ' member@example.com '),
-                 ('00000000-0000-0000-0000-000000000002', false, NULL, NULL, NULL);
+                 ('00000000-0000-0000-0000-000000000001', true, '길동', '홍', ' member@example.com ', 'Members'),
+                 ('00000000-0000-0000-0000-000000000002', false, NULL, NULL, NULL, 'Members'),
+                 ('00000000-0000-0000-0000-000000000003', true, NULL, NULL, 'staff@example.com', 'Staff');
              INSERT INTO gz_core.user_pass_verification VALUES
                  ('00000000-0000-0000-0000-000000000001', 1, 'old-ci', '홍길동', '010-0000-0000', '2099-01-01'),
                  ('00000000-0000-0000-0000-000000000001', 2, 'synthetic-ci', '홍길동', '010-0000-0000', '2099-01-02');
@@ -289,13 +291,15 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
         .await?;
         let mut contract = json!({
             "tables": {
-                "gz_core.users": { "mapped": ["id", "active", "first_name", "last_name", "email_address"], "dropped": [] },
+                "gz_core.users": {
+                    "mapped": ["id", "active", "first_name", "last_name", "email_address", "realm"], "dropped": [] },
                 "gz_core.user_pass_verification": {
                     "mapped": ["user_id", "version", "ci", "verified_name", "phone_number"], "dropped": ["verified_at"] },
                 "gz_core.terms_version": { "mapped": ["id", "type"], "dropped": [] },
                 "gz_core.user_terms_agreement": { "mapped": ["user_id", "terms_version_id", "agreed_at"], "dropped": [] }
             },
-            "terms_types": { "marketing": ["MARKETING"], "not_moved": [] }
+            "terms_types": { "marketing": ["MARKETING"], "not_moved": [] },
+            "realms": { "members": "Members", "staff": [] }
         });
         import::check_columns(&pool, &contract).await?;
         contract["tables"]["gz_core.users"]["mapped"] = json!(["id", "active", "first_name", "last_name"]);
@@ -303,6 +307,9 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
         assert!(import::read_members(&pool, &contract).await.is_err(), "a terms type nobody sorts fails");
 
         contract["terms_types"]["not_moved"] = json!(["SERVICE"]);
+        assert!(import::read_members(&pool, &contract).await.is_err(), "a realm nobody sorts fails");
+
+        contract["realms"]["staff"] = json!(["Staff"]);
         let members = import::read_members(&pool, &contract).await?;
         assert_eq!(members.len(), 2);
         let member = &members[0];
@@ -312,7 +319,7 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
         assert_eq!(member.phone.as_deref(), Some("010-0000-0000"));
         assert_eq!(member.ci.as_ref().map(|(ci, _)| ci.as_str()), Some("synthetic-ci"), "the newest verification");
         assert_eq!(member.marketing, Some(Utc.with_ymd_and_hms(2099, 1, 3, 0, 0, 0).unwrap()), "marketing only");
-        assert!(!members[1].active && members[1].email.is_none());
+        assert!(!members[1].active && members[1].email.is_none(), "the staff's realm is not read");
         Ok(())
     })
     .await
