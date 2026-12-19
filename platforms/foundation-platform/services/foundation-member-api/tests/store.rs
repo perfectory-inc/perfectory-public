@@ -608,6 +608,12 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .fetch_one(&pool)
         .await?;
         assert_eq!(left, 3, "the staying member keeps their contact, interest and verification");
+        let kept: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(kept, [(leaving, "ab".repeat(32))], "the leaving's CI HMAC stays for the rejoin check");
 
         // A restored store forgot the leaving: the run appends it again, and deletes nothing more the second time.
         sqlx::query("DELETE FROM member.member_version WHERE member_id = $1 AND version = 2")

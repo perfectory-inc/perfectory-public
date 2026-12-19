@@ -24,6 +24,7 @@ ERASE_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_member_erase",
     "GRANT SELECT ON TABLE member.member TO foundation_member_erase",
     "GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase",
+    "GRANT INSERT ON TABLE member.left_identity TO foundation_member_erase",
     "GRANT USAGE ON SCHEMA audit TO foundation_member_erase",
     "GRANT EXECUTE ON FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
