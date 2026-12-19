@@ -426,6 +426,32 @@ data "aws_iam_policy_document" "lane" {
       resources = [statement.value.snapshot_key]
     }
   }
+  # A lane that hands its copy on (restored_database.hand_off, contract member_import): it writes the copy's address to
+  # that task's source secret and starts and follows its state machine, nothing else of it.
+  dynamic "statement" {
+    for_each = try(each.value.handoff, null) == null ? [] : [local.contract[each.value.handoff.to]]
+    content {
+      sid       = "HandTheCopyOn"
+      actions   = ["secretsmanager:PutSecretValue"]
+      resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${statement.value.source_secret}-*"]
+    }
+  }
+  dynamic "statement" {
+    for_each = try(each.value.handoff, null) == null ? [] : [local.contract[each.value.handoff.to]]
+    content {
+      sid       = "StartTheTaskItHandsTo"
+      actions   = ["states:StartExecution"]
+      resources = ["arn:aws:states:${local.contract.region}:${local.contract.account.id}:stateMachine:${statement.value.launcher}"]
+    }
+  }
+  dynamic "statement" {
+    for_each = try(each.value.handoff, null) == null ? [] : [local.contract[each.value.handoff.to]]
+    content {
+      sid       = "FollowIt"
+      actions   = ["states:DescribeExecution"]
+      resources = ["arn:aws:states:${local.contract.region}:${local.contract.account.id}:execution:${statement.value.launcher}:*"]
+    }
+  }
 }
 
 locals {

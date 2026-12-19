@@ -183,12 +183,15 @@ locals {
     owner_password = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_results.arn]
     # The erasure run's Zitadel task (privacy.tf): its Zitadel's and the admin token.
     erase = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
+    # The old Gongzzang members' import task (member-import.tf): its Zitadel's, the import machine user's token, the
+    # import's database role and the restored copy's address. No admin token.
+    member_import = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_member_import.arn, aws_secretsmanager_secret.foundation_member_import.arn, aws_secretsmanager_secret.member_import_source.arn]
   }
 }
 
 resource "aws_iam_role" "identity_execution" {
   # The tasks by name only: a role reaches no secret but through its policy below.
-  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "ledger", "owner_password", "erase"] : [])
+  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "ledger", "owner_password", "erase", "member_import"] : [])
   name                 = "${local.project}-identity-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
