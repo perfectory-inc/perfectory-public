@@ -67,10 +67,11 @@ python3 "$work/base/scripts/catalog/declared_definitions.py" generate --root "$w
 project=platforms/foundation-platform/orchestration
 base_project="$(cd "$work/base" && dirname "$(ls $project/dg.toml $project/dagster/dg.toml 2>/dev/null | head -1)")"
 # DAGSTER_HOME: without it `dg check defs` makes its instance a temporary directory in the working one, which is the
-# read-only repository here (main 2026-12-18: OSError read-only file system).
+# read-only repository here (main 2026-12-18: OSError read-only file system). PYTHONPATH=. : the project is not
+# installed (the images name its folder the same way), and dg imports its components module in its own process.
 dg_run() {
   docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -v "$work/base:/base:ro" -v "$work/out:/out" \
-    -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONUTF8=1 -e DAGSTER_DISABLE_TELEMETRY=1 -e HOME=/tmp -e DAGSTER_HOME=/tmp \
+    -e PYTHONPATH=. -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONUTF8=1 -e DAGSTER_DISABLE_TELEMETRY=1 -e HOME=/tmp -e DAGSTER_HOME=/tmp \
     foundation-dagster-aws-tests:local sh -c "$1"
 }
 # The code versions and default statuses dg does not list come from the head's script, run in each tree.
