@@ -73,8 +73,6 @@ export function datasetKind(node: Kinded): { icon: string; word: string } {
       return { icon: "🚪", word: "들어오는 입구" };
     case "consumer_receiver":
       return { icon: "📬", word: "받는 곳" };
-    case "missing_capability":
-      return { icon: "🚧", word: "아직 만드는 중인 기능" };
     default:
       return { icon: "🌐", word: "서비스" };
   }

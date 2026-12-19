@@ -82,9 +82,10 @@ fn pipeline_graph_response_from_artifacts(
         message: "pipeline graph registry artifact root is not a JSON object".to_owned(),
     })?;
 
-    let mut runtime = runtime_overlay(snapshot, &binding_index);
-    add_missing_capability_overlays(&mut runtime, &artifacts.registry)?;
-    graph_object.insert("runtime".to_owned(), runtime);
+    graph_object.insert(
+        "runtime".to_owned(),
+        runtime_overlay(snapshot, &binding_index),
+    );
     Ok(graph)
 }
 
@@ -265,65 +266,6 @@ fn runtime_overlay(snapshot: &RuntimeSnapshot, binding_index: &RuntimeBindingInd
         "database_ready": snapshot.database_ready,
         "nodes": nodes,
     })
-}
-
-fn add_missing_capability_overlays(
-    runtime: &mut JsonValue,
-    registry: &JsonValue,
-) -> Result<(), PipelineGraphError> {
-    let runtime_nodes = runtime
-        .get_mut("nodes")
-        .and_then(JsonValue::as_object_mut)
-        .ok_or_else(|| PipelineGraphError {
-            message: "pipeline graph runtime nodes root is not a JSON object".to_owned(),
-        })?;
-
-    for node in registry
-        .get("nodes")
-        .and_then(JsonValue::as_array)
-        .ok_or_else(|| PipelineGraphError {
-            message: "pipeline graph registry artifact nodes is not an array".to_owned(),
-        })?
-    {
-        if node.get("surface_kind").and_then(JsonValue::as_str) != Some("missing_capability") {
-            continue;
-        }
-
-        let Some(node_id) = node.get("id").and_then(JsonValue::as_str) else {
-            continue;
-        };
-        let status = node
-            .get("status")
-            .and_then(JsonValue::as_str)
-            .unwrap_or("missing");
-        let reason = node
-            .get("blocking_reason")
-            .or_else(|| node.get("description"))
-            .and_then(JsonValue::as_str)
-            .unwrap_or("missing capability has no runtime evidence");
-        let target_state = node
-            .get("target_state")
-            .and_then(JsonValue::as_str)
-            .unwrap_or("");
-        let evidence_refs = node
-            .get("evidence_refs")
-            .cloned()
-            .unwrap_or_else(|| json!([]));
-
-        runtime_nodes.insert(
-            node_id.to_owned(),
-            json!({
-                "status": status,
-                "reason": reason,
-                "observed": {
-                    "target_state": target_state,
-                    "evidence_refs": evidence_refs
-                }
-            }),
-        );
-    }
-
-    Ok(())
 }
 
 fn ingestion_overlay(metric: &IngestionRunMetric) -> JsonValue {
@@ -518,19 +460,6 @@ mod tests {
         .expect("runtime bindings")
     }
 
-    /// The registry's own declaration of a node, so a test compares against it instead of a copy.
-    fn registry_node(id: &str) -> serde_json::Value {
-        pipeline_graph_artifacts()
-            .expect("pipeline graph artifacts")
-            .registry["nodes"]
-            .as_array()
-            .expect("nodes array")
-            .iter()
-            .find(|node| node["id"] == id)
-            .cloned()
-            .expect("node in the registry")
-    }
-
     #[test]
     fn registry_is_the_foundation_platform_pipeline_graph_contract() {
         let graph = &pipeline_graph_artifacts()
@@ -646,7 +575,7 @@ mod tests {
                     {
                         "id": "custom-cutover-blocker",
                         "type": "serving_surface",
-                        "surface_kind": "missing_capability",
+                        "surface_kind": "quality_gate",
                         "status": "blocked",
                         "owner": "foundation-platform",
                         "title": "Custom blocker",
@@ -675,10 +604,7 @@ mod tests {
         .expect("file-backed graph response");
 
         assert_eq!(graph["schema_version"], 2);
-        assert_eq!(
-            graph["runtime"]["nodes"]["custom-cutover-blocker"]["reason"],
-            "external proof required"
-        );
+        assert_eq!(graph["nodes"][0]["id"], "custom-cutover-blocker");
 
         let _ = std::fs::remove_dir_all(root);
         Ok(())
@@ -826,44 +752,6 @@ mod tests {
     }
 
     #[test]
-    fn response_exposes_missing_capabilities_as_runtime_evidence_nodes() {
-        let graph = pipeline_graph_response(&RuntimeSnapshot {
-            database_ready: false,
-            lakehouse_batch_runs: Vec::new(),
-            ingestion_runs: Vec::new(),
-            outbox_queues: Vec::new(),
-        })
-        .expect("pipeline graph response");
-
-        // The overlay carries what the registry declares; it does not decide it. Pinning the
-        // declared value here would turn a real change in the graph into a red test.
-        let declared = registry_node("production-orchestrator");
-        assert_eq!(
-            graph["runtime"]["nodes"]["production-orchestrator"]["status"],
-            declared["status"]
-        );
-        assert_eq!(
-            graph["runtime"]["nodes"]["openlineage-production-receiver"]["status"],
-            "missing"
-        );
-        assert!(
-            graph["runtime"]["nodes"]["openlineage-production-receiver"]["reason"]
-                .as_str()
-                .expect("reason")
-                .contains("production receiver endpoint")
-        );
-        assert_eq!(
-            graph["runtime"]["nodes"]["production-orchestrator"]["reason"],
-            declared["blocking_reason"]
-        );
-        assert!(
-            graph["runtime"]["nodes"]["production-orchestrator"]["observed"]
-                .get("blocker_status")
-                .is_none()
-        );
-    }
-
-    #[test]
     fn runtime_overlay_derives_slo_policy_status_from_observed_signals() {
         let healthy = RuntimeSnapshot {
             database_ready: true,
@@ -910,31 +798,5 @@ mod tests {
             runtime_overlay(&failed, &bindings)["nodes"]["lakehouse-slo-policy"]["status"],
             "failed"
         );
-    }
-
-    #[test]
-    fn response_exposes_static_missing_capabilities_without_completion_metadata() {
-        let graph = pipeline_graph_response(&RuntimeSnapshot {
-            database_ready: true,
-            lakehouse_batch_runs: Vec::new(),
-            ingestion_runs: Vec::new(),
-            outbox_queues: Vec::new(),
-        })
-        .expect("pipeline graph response");
-
-        let declared = registry_node("production-orchestrator");
-        assert_eq!(
-            graph["runtime"]["nodes"]["production-orchestrator"]["status"],
-            declared["status"]
-        );
-        assert_eq!(
-            graph["runtime"]["nodes"]["consumer-deployed-receiver-e2e"]["status"],
-            "blocked"
-        );
-        assert_eq!(
-            graph["runtime"]["nodes"]["production-orchestrator"]["reason"],
-            declared["blocking_reason"]
-        );
-        assert!(graph["runtime"].get("cutover").is_none());
     }
 }

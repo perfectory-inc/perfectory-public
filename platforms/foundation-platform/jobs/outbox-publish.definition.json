@@ -10,9 +10,7 @@
       "owner": "foundation-platform",
       "title": "이벤트 계약 등록부",
       "description": "현재 webhook 및 향후 브로커 연결의 이벤트 계약을 기록한다.",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/events/event-fabric-registry.v1.example.json"
-      ],
+      "evidence_refs": [],
       "surface_kind": "event_fabric_registry"
     },
     {
