@@ -1,0 +1,18 @@
+-- After every migration (gongzzang.tf, the migrate task's last step), as the migrator, the tables' owner, connected to
+-- gongzzang. The writer group is what the API inherits: migrations/20260719000106_db_roles.sql gave it every table's
+-- reads and writes then, and later migrations granted their own tables, some narrower (a history only read or
+-- appended). A table the migrations granted the writer nothing on gets the same reads and writes here; one they
+-- granted keeps what they gave. The web reads and writes the session tables alone. Idempotent.
+\set ON_ERROR_STOP on
+
+GRANT USAGE ON SCHEMA public TO gongzzang_app_writer, gongzzang_web;
+
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO gongzzang_app_writer', c.relname)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relowner = current_user::regrole
+  AND c.relname <> '_sqlx_migrations'
+  AND NOT has_table_privilege('gongzzang_app_writer', c.oid, 'SELECT, INSERT, UPDATE, DELETE') \gexec
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO gongzzang_app_writer;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON web_session, denied_token, single_flight_lock, rate_limit_window TO gongzzang_web;

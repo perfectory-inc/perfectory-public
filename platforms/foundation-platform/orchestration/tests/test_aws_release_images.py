@@ -108,7 +108,8 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
                                    "tiles_image": f"{self.images['repository']}@{digest(f'{COMMIT}-tiles')}",
                                    # W130: a record before the service images names neither; the stack defines nothing then.
                                    # Root ADR-0662 §5: likewise before the matching image.
-                                   "console_image": None, "identity_image": None, "matching_image": None})
+                                   "console_image": None, "identity_image": None, "matching_image": None,
+                                   "gongzzang_api_image": None, "gongzzang_web_image": None})
         targets = [call[3] for call in gh.calls]
         self.assertTrue(targets[0].endswith("aws-images.json"), "the record is verified first")
         self.assertEqual(len(targets), 8, "the record and its seven images")

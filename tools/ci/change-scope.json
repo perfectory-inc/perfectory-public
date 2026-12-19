@@ -213,6 +213,8 @@
         "platforms/identity-platform/docker-compose.yml",
         "platforms/foundation-platform/**",
         "products/gongzzang/apps/web/lib/map/zoning-families.ts",
+        "products/gongzzang/apps/web/lib/session/db.ts",
+        "products/gongzzang/services/gongzzang-api/src/startup.rs",
         "platforms/identity-platform/config/staff-console-applications.v1.json",
         "platforms/identity-platform/config/member-applications.v1.json",
         "platforms/identity-platform/config/staff-login-policy.v1.json",

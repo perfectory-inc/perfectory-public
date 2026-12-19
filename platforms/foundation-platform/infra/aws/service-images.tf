@@ -22,3 +22,23 @@ variable "console_image" {
     error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
   }
 }
+
+variable "gongzzang_api_image" {
+  description = "The release's Gongzzang API image by digest (products/gongzzang/services/gongzzang-api/Dockerfile, linux/arm64; it carries gongzzang-migrate too), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and gongzzang.tf defines no task."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.gongzzang_api_image == null || (startswith(coalesce(var.gongzzang_api_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.gongzzang_api_image, "-"), "${local.contract.images.repository}@"))))
+    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+  }
+}
+
+variable "gongzzang_web_image" {
+  description = "The release's Gongzzang web image by digest (products/gongzzang/apps/web/Dockerfile, linux/arm64), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and gongzzang.tf defines no task."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.gongzzang_web_image == null || (startswith(coalesce(var.gongzzang_web_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.gongzzang_web_image, "-"), "${local.contract.images.repository}@"))))
+    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+  }
+}

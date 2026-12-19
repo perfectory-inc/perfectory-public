@@ -195,5 +195,6 @@ platforms/intelligence-platform/crates/normalization/intelligence-normalization-
 products/gongzzang/crates/foundation-platform-client/tests/catalog_client_boundary.rs:1
 products/gongzzang/crates/gongzzang-persistence/tests/listing_integration.rs:1
 products/gongzzang/crates/shared-kernel/src/land_use_type.rs:1
+products/gongzzang/services/gongzzang-api/src/bin/gongzzang-migrate.rs:1
 products/gongzzang/services/gongzzang-api/src/route_policy.rs:1
 tools/xtask/src/process.rs:1

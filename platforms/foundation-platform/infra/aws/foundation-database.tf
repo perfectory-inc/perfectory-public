@@ -314,6 +314,8 @@ locals {
     ]
     # The audit chain's restore runs as the migrator, the tables' owner (audit-ledger.tf).
     audit_ledger = [aws_secretsmanager_secret.foundation_migrator.arn]
+    # Gongzzang's rollout: the master's steps and its own logins' (gongzzang.tf).
+    gongzzang = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.gongzzang.arn]
   }
   master_password   = "${aws_db_instance.platform.master_user_secret[0].secret_arn}:password::"
   migrator_password = "${aws_secretsmanager_secret.foundation_migrator.arn}:password::"
