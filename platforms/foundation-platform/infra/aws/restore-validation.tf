@@ -17,6 +17,8 @@ locals {
     (aws_db_instance.platform.identifier) = [local.database.name, local.database.foundation.name]
     (local.catalog_database.identifier)   = [local.catalog_databases.catalog.name, local.catalog_databases.authz.name]
   }
+  # The instance and database whose copy also opens the canary member's contact (contract member_api.canary).
+  restore_canary = { instance = aws_db_instance.platform.identifier, database = local.database.foundation.name }
 }
 
 # Out: AWS's APIs over TLS (through the NAT) and a drill's copy. Nothing comes in.
@@ -107,6 +109,14 @@ resource "aws_iam_role_policy" "restore_validation" {
   policy = data.aws_iam_policy_document.restore_validation.json
 }
 
+# The canary's data key alone (member-keys.tf); the contact key's policy lets this role (contract
+# member_api.canary.check_roles) open that key and no other member's.
+resource "aws_iam_role_policy" "restore_validation_canary" {
+  name   = "member-canary"
+  role   = aws_iam_role.restore_validation.id
+  policy = data.aws_iam_policy_document.member_canary_read.json
+}
+
 resource "aws_ecs_task_definition" "restore_validation" {
   family                   = local.restore_validation
   requires_compatibilities = ["FARGATE"]
@@ -127,6 +137,11 @@ resource "aws_ecs_task_definition" "restore_validation" {
     environment = [
       { name = "AWS_REGION", value = local.contract.region },
       { name = "RESTORE_EXPECTED_DATABASES", value = jsonencode(local.restore_expected_databases) },
+      { name = "RESTORE_CANARY", value = jsonencode(local.restore_canary) },
+      # foundation-member-api check-canary's keys, as the member task has them (member-api.tf).
+      { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
+      { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
+      { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
     ]
     logConfiguration = {
       logDriver = "awslogs"

@@ -150,6 +150,36 @@ data "aws_iam_policy_document" "member_contact_key" {
       }
     }
   }
+  # S3 opens the keys bucket's objects with this key for the reader (member-keys.tf: SSE-KMS with a bucket key, whose
+  # context is the bucket's ARN, not member_id), so a check role reads the canary's object through S3 alone; its IAM
+  # policy (member_canary_read) names that one object.
+  dynamic "statement" {
+    for_each = local.member_api.canary.check_roles
+    content {
+      sid       = "S3OpensTheCanarysObjectFor${statement.key}"
+      actions   = ["kms:Decrypt"]
+      resources = ["*"]
+      principals {
+        type        = "AWS"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "ArnEquals"
+        variable = "aws:PrincipalArn"
+        values   = ["arn:aws:iam::${local.contract.account.id}:role/${statement.value}"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["s3.${local.contract.region}.amazonaws.com"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "kms:EncryptionContext:aws:s3:arn"
+        values   = ["arn:aws:s3:::${local.member_api.contact_keys.bucket}"]
+      }
+    }
+  }
   # The old Gongzzang members' import seals the contacts it writes and opens them to compare (member-import.tf), while the
   # contract's member_import.active holds.
   dynamic "statement" {

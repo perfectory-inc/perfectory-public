@@ -87,13 +87,29 @@ class FakeBoto:
         return self.clients[name]
 
 
-def run(stages, password, rows, expected=EXPECTED):
+def run(stages, password, rows, expected=EXPECTED, canary=None, opens=None):
     backup = FakeBackup()
-    code = restore_validation.main(["restore_validation.py", json.dumps(DETAIL)],
-                                   env={"RESTORE_EXPECTED_DATABASES": json.dumps(expected)},
-                                   boto3=FakeBoto(FakeSecrets(stages), backup), connect=connector(password, rows))
+    env = {"RESTORE_EXPECTED_DATABASES": json.dumps(expected)}
+    if canary:
+        env["RESTORE_CANARY"] = json.dumps(canary)
+    code = restore_validation.main(["restore_validation.py", json.dumps(DETAIL)], env=env,
+                                   boto3=FakeBoto(FakeSecrets(stages), backup), connect=connector(password, rows),
+                                   run=opens or CheckCanary(password))
     [result] = backup.results
     return code, result
+
+
+class CheckCanary:
+    """foundation-member-api check-canary: opens the canary when the copy takes the password it is given."""
+
+    def __init__(self, snapshot_password, opened=True):
+        self.snapshot_password, self.opened, self.calls = snapshot_password, opened, []
+
+    def __call__(self, command, env, **_):
+        self.calls.append((command, env))
+        ok = self.opened and env["PGPASSWORD"] == self.snapshot_password
+        out = json.dumps({"canary": "opened"}) + "\n" if ok else ""
+        return type("Done", (), {"returncode": 0 if ok else 1, "stdout": out})()
 
 
 class TheVerdictIsOnTheJob(unittest.TestCase):
@@ -119,6 +135,35 @@ class TheVerdictIsOnTheJob(unittest.TestCase):
     def test_an_instance_nobody_declared_fails(self):
         code, result = run({"AWSCURRENT": "now"}, "now", {}, expected={})
         self.assertEqual((code, result["ValidationStatus"]), (1, "FAILED"))
+
+
+class TheCanaryOpensInThePlatformsCopy(unittest.TestCase):
+    CANARY = {"instance": "synthetic-db", "database": "beta"}
+    ROWS = {"alpha": (3, 10), "beta": (1, 2)}
+
+    def test_the_canary_opening_is_part_of_a_pass_and_its_password_is_never_in_the_url(self):
+        opens = CheckCanary("then")
+        code, result = run({"AWSCURRENT": "now", "AWSPREVIOUS": "then"}, "then", self.ROWS, canary=self.CANARY,
+                           opens=opens)
+        self.assertEqual((code, result["ValidationStatus"]), (0, "SUCCESSFUL"))
+        self.assertIn("canary opened", result["ValidationStatusMessage"])
+        for command, env in opens.calls:
+            self.assertEqual(command, ["/opt/foundation-platform/release/foundation-member-api", "check-canary"])
+            url = env["FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL"]
+            self.assertTrue(url.startswith("postgres://admin@copy.invalid:5432/beta?"), url)
+            self.assertNotIn(env["PGPASSWORD"], url)
+
+    def test_a_canary_that_does_not_open_fails_the_restore(self):
+        code, result = run({"AWSCURRENT": "now"}, "now", self.ROWS, canary=self.CANARY,
+                           opens=CheckCanary("now", opened=False))
+        self.assertEqual((code, result["ValidationStatus"]), (1, "FAILED"))
+        self.assertIn("canary", result["ValidationStatusMessage"])
+
+    def test_another_instances_copy_runs_no_canary(self):
+        opens = CheckCanary("now")
+        code, result = run({"AWSCURRENT": "now"}, "now", self.ROWS, canary={"instance": "catalog", "database": "beta"},
+                           opens=opens)
+        self.assertEqual((code, result["ValidationStatus"], opens.calls), (0, "SUCCESSFUL", []))
 
 
 if __name__ == "__main__":
