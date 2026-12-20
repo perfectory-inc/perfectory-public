@@ -28,9 +28,6 @@ pub struct Settings {
     /// listing API, where listings live.
     #[arg(long, env = "FOUNDATION_PLATFORM_API_BASE_URL")]
     pub foundation_platform_api_base_url: Option<String>,
-    /// The workload identity token file for Foundation calls.
-    #[arg(long, env = "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE")]
-    pub foundation_platform_workload_identity_token_file: Option<String>,
     /// Release named in Sentry.
     #[arg(long, env = "GIT_SHA")]
     pub git_sha: Option<String>,

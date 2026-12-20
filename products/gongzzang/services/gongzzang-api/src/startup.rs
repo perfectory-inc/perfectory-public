@@ -9,7 +9,7 @@ use crate::http::client_address::{parse_client_ip_source, CLIENT_IP_SOURCE_ENV};
 use crate::photo_upload;
 use crate::routes;
 use crate::settings::Settings;
-use foundation_platform_client::{FoundationServiceAuth, ListingApiClient, MemberApiClient};
+use foundation_platform_client::{ListingApiClient, MemberApiClient};
 use product_identity_infrastructure::middleware::{DevMembers, MemberDirectory};
 
 #[derive(Debug, thiserror::Error)]
@@ -90,18 +90,6 @@ pub fn is_production_env() -> bool {
     let settings = Settings::from_env();
     settings.app_env.as_deref() == Some("production")
         || settings.node_env.as_deref() == Some("production")
-}
-
-fn build_foundation_service_auth(
-    workload_identity_token_file: Option<String>,
-) -> Result<FoundationServiceAuth, StartupError> {
-    let token_file = workload_identity_token_file.ok_or_else(|| {
-        production_config_error(
-            "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE must be set because Foundation Platform APIs require a Zitadel workload bearer",
-        )
-    })?;
-    FoundationServiceAuth::from_workload_identity_token_file(token_file.as_str())
-        .map_err(|error| production_config_error(error.to_string()))
 }
 
 pub fn build_photo_upload_issuer(
@@ -288,18 +276,15 @@ pub fn build_internal_auth_secret(is_production: bool) -> Result<Arc<str>, Start
 ///
 /// # Errors
 ///
-/// Returns a startup error when a real verifier has no member API, or the member API endpoint or
-/// workload token fails validation.
+/// Returns a startup error when a real verifier has no member API, or the member API endpoint
+/// fails validation.
 pub fn build_members(
     dev_mode: bool,
 ) -> Result<(routes::members::Members, Arc<dyn MemberDirectory>), StartupError> {
     let settings = Settings::from_env();
     let members = match optional_setting(settings.foundation_platform_api_base_url) {
         Some(base_url) => {
-            let auth = build_foundation_service_auth(optional_setting(
-                settings.foundation_platform_workload_identity_token_file,
-            ))?;
-            let client = MemberApiClient::new(&base_url, auth).map_err(|error| {
+            let client = MemberApiClient::new(&base_url).map_err(|error| {
                 production_config_error(format!(
                     "FOUNDATION_PLATFORM_API_BASE_URL invalid: {error}"
                 ))

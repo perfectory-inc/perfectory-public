@@ -122,9 +122,6 @@ locals {
     { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
     { name = "INTERNAL_AUTH_SECRET", valueFrom = "${local.gongzzang_secret}:internal_auth_secret::" },
   ]
-  # The API reads its platform token from a file (foundation-platform-client): the entry point writes the placed
-  # value to the container's own temporary directory before it starts the server.
-  gongzzang_token_file = "/tmp/foundation-workload-token"
   # How long audit_log keeps a month: the privacy retention contract's kind whose stores name it, written nowhere else;
   # the migrate task's grants step writes it into the database (gongzzang-grants-aws.sql), where the API cannot change it.
   gongzzang_retention_kinds = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).kinds
@@ -147,11 +144,9 @@ resource "aws_ecs_task_definition" "gongzzang" {
   }
   container_definitions = jsonencode([
     {
-      name       = "api"
-      image      = var.gongzzang_api_image
-      essential  = true
-      entryPoint = ["/bin/sh", "-c"]
-      command    = ["umask 077 && printf '%s' \"$FOUNDATION_WORKLOAD_TOKEN\" > ${local.gongzzang_token_file} && unset FOUNDATION_WORKLOAD_TOKEN && exec /usr/local/bin/gongzzang-api"]
+      name      = "api"
+      image     = var.gongzzang_api_image
+      essential = true
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the platform's tasks' (member-api.tf).
       environment = [
         { name = "APP_ENV", value = "production" },
@@ -161,12 +156,10 @@ resource "aws_ecs_task_definition" "gongzzang" {
         # The tunnel's edge writes the caller's address (cloudflared forwards Cloudflare's headers).
         { name = "CLIENT_IP_SOURCE", value = "CfConnectingIp" },
         { name = "FOUNDATION_PLATFORM_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
-        { name = "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE", value = local.gongzzang_token_file },
         { name = "LISTING_PHOTO_R2_BUCKET", value = local.gongzzang.listing_photo_bucket },
       ]
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:api::" },
-        { name = "FOUNDATION_WORKLOAD_TOKEN", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.FOUNDATION_WORKLOAD_TOKEN}::" },
         { name = "LISTING_PHOTO_R2_ACCOUNT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.LISTING_PHOTO_R2_ACCOUNT_ID}::" },
         { name = "LISTING_PHOTO_R2_ACCESS_KEY", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.LISTING_PHOTO_R2_ACCESS_KEY}::" },
         { name = "LISTING_PHOTO_R2_SECRET_KEY", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.LISTING_PHOTO_R2_SECRET_KEY}::" },

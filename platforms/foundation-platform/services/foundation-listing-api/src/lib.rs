@@ -81,7 +81,8 @@ pub const VERSION_APPENDED: &str = "listing.version.appended.v1";
 
 /// A listing's next version and its outbox event, in one statement: its columns from the document, the rest
 /// as `attributes`, and who holds it (its owner and office, never published; the newest version's when not given);
-/// the event carries the whole version to the lakehouse's history. Nothing is written unless the version is one past the listing's newest (the first is 1).
+/// the event carries the whole version to the lakehouse's history, and its owner to the member service, which tells
+/// them what review made of it (the listing service writes nothing of a member). Nothing is written unless the version is one past the listing's newest (the first is 1).
 const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
     appended AS (
         INSERT INTO listing.listing_version
@@ -94,10 +95,11 @@ const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
         FROM input LEFT JOIN listing.listing_current AS newest ON newest.listing_id = (l->>'listing_id')::uuid
         WHERE (l->>'version')::integer = 1 + coalesce(
             (SELECT max(version) FROM listing.listing_version WHERE listing_id = (l->>'listing_id')::uuid), 0)
-        RETURNING listing_id, version, status, contract, recorded_at)
+        RETURNING listing_id, version, status, contract, recorded_at, owner_member_id)
     INSERT INTO catalog.outbox_event (event_id, type, payload, occurred_at)
     SELECT $3, $4, jsonb_build_object('listing_id', listing_id, 'version', version, 'status', status,
-        'contract', contract, 'recorded_at', recorded_at, 'listing', (SELECT l FROM input)), recorded_at
+        'contract', contract, 'recorded_at', recorded_at, 'owner_member_id', owner_member_id,
+        'listing', (SELECT l FROM input)), recorded_at
     FROM appended";
 
 /// The contract as JSON.

@@ -93,10 +93,5 @@
       "reason": "key_strategy_not_representable_in_wafv2"
     }
   ],
-  "service_identity_rules": [
-    {
-      "source_policy_id": "gongzzang_api_to_foundation_catalog",
-      "target_auth_method": "zitadel_workload_bearer"
-    }
-  ]
+  "service_identity_rules": []
 }

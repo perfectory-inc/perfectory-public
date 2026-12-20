@@ -151,9 +151,6 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
-    let listing_repo_shared: Arc<dyn listing_domain::repository::ListingRepository> = Arc::new(
-        gongzzang_persistence::listing::PgListingRepository::new(auth_event_state.pool.clone()),
-    );
     let bookmarks_state = routes::bookmarks::BookmarksState {
         members: members.clone(),
     };
@@ -165,33 +162,6 @@ async fn async_main() -> Result<(), StartupError> {
         )
         .route("/me/bookmarks", get(routes::bookmarks::list_my_bookmarks))
         .with_state(bookmarks_state)
-        .layer(middleware::from_fn_with_state(
-            backend_authorization_state.clone(),
-            enforce_backend_roles,
-        ))
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ))
-        .layer(middleware::from_fn_with_state(
-            auth_state.clone(),
-            auth_layer,
-        ));
-
-    let admin_listings_state = routes::admin_listings::AdminListingsState {
-        listing_repo: listing_repo_shared,
-        members: members.clone(),
-    };
-    let admin_router: Router<()> = Router::new()
-        .route(
-            "/admin/listings/{id}/approve",
-            axum::routing::post(routes::admin_listings::approve_listing),
-        )
-        .route(
-            "/admin/listings/{id}/reject",
-            axum::routing::post(routes::admin_listings::reject_listing),
-        )
-        .with_state(admin_listings_state)
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),
             enforce_backend_roles,
@@ -245,7 +215,6 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(protected)
         .merge(listings_router)
         .merge(bookmarks_router)
-        .merge(admin_router)
         .merge(notifications_router)
         .merge(internal)
         .layer(client_ip_source.into_extension())

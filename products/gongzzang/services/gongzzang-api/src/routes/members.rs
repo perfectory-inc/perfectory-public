@@ -1,15 +1,13 @@
 //! 플랫폼 회원 서비스 — 회원의 찜과 알림은 거기 있어요.
 //!
-//! 회원 본인의 일은 회원의 로그인 토큰을 그대로 넘겨 부르고, 다른 회원에게 보내는 알림은 공짱의
-//! 워크로드 토큰으로 보내요. 알림에는 종류와 id 만 실어요 (이름·연락처 없음).
+//! 회원의 로그인 토큰을 그대로 넘겨 불러요. 매물 주인에게 가는 알림(승인·반려·찜)은 회원 서비스가
+//! 매물 서비스의 판 사건을 보고 스스로 남겨요.
 
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use foundation_platform_client::{MemberApiClient, MemberApiError, NewMemberNotification};
+use foundation_platform_client::{MemberApiClient, MemberApiError};
 use product_identity_infrastructure::middleware::AuthenticatedUser;
-use shared_kernel::id::{Id, ListingMarker};
-use shared_kernel::member::MemberId;
 
 use crate::http::problem::{problem, ProblemResponse};
 
@@ -73,26 +71,4 @@ pub async fn require_brokerage(
         ));
     }
     Ok(())
-}
-
-/// 매물 주인에게 `kind` 알림을 보내요. 알림은 덤이라 실패해도 요청은 성공해요.
-pub async fn tell_listing_owner(
-    members: &Members,
-    owner: MemberId,
-    kind: &str,
-    listing_id: &Id<ListingMarker>,
-    actor: Option<MemberId>,
-) {
-    let Some(client) = members.as_deref() else {
-        return;
-    };
-    let notification = NewMemberNotification {
-        kind,
-        target_kind: "listing",
-        target_id: listing_id.as_str(),
-        actor_member_id: actor.map(|actor| actor.to_string()),
-    };
-    if let Err(error) = client.notify(&owner.to_string(), &notification).await {
-        tracing::warn!(error = %error, kind, "member notification failed — proceeding");
-    }
 }

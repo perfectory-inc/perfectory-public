@@ -1,7 +1,4 @@
-//! Zitadel workload bearer authentication for Foundation Platform calls.
-
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+//! Gongzzang's clients of the Foundation Platform APIs: each call carries the member's own sign-in token.
 
 use thiserror::Error;
 
@@ -11,7 +8,7 @@ mod member;
 pub use listing::{ListingApiAnswer, ListingApiClient, ListingApiConfigError, ListingApiError};
 pub use member::{
     MemberApiClient, MemberApiConfigError, MemberApiError, MemberApiHttpError, MemberInterest,
-    MemberNotification, NewMemberNotification,
+    MemberNotification,
 };
 
 /// Parses and validates a Foundation Platform endpoint URL.
@@ -80,150 +77,6 @@ pub enum FoundationEndpointUrlError {
     /// The endpoint contains a fragment.
     #[error("Foundation Platform endpoint URL must not contain a fragment")]
     Fragment,
-}
-
-/// Redacted workload authentication applied to Foundation Platform requests.
-#[derive(Clone)]
-pub struct FoundationServiceAuth {
-    token_source: FoundationTokenSource,
-}
-
-#[derive(Clone)]
-enum FoundationTokenSource {
-    Bearer(Arc<str>),
-    WorkloadIdentityTokenFile(Arc<PathBuf>),
-}
-
-impl FoundationServiceAuth {
-    /// Builds authentication from an already-issued Zitadel workload bearer.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the bearer is blank or too short.
-    pub fn from_bearer_token(token: &str) -> Result<Self, FoundationServiceAuthError> {
-        let token = validate_token(token)?;
-        Ok(Self {
-            token_source: FoundationTokenSource::Bearer(Arc::from(token)),
-        })
-    }
-
-    /// Builds authentication from a rotating Zitadel workload token file.
-    ///
-    /// The file is read before each request so token rotation does not require
-    /// a process restart.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the path is blank, unreadable, or contains an
-    /// invalid bearer.
-    pub fn from_workload_identity_token_file(
-        token_file: impl AsRef<Path>,
-    ) -> Result<Self, FoundationServiceAuthError> {
-        let token_file = normalize_token_file_path(token_file.as_ref())?;
-        let token = read_workload_identity_token(&token_file)?;
-        validate_token(&token)?;
-        Ok(Self {
-            token_source: FoundationTokenSource::WorkloadIdentityTokenFile(Arc::new(token_file)),
-        })
-    }
-
-    /// Applies only the Zitadel workload bearer to a Foundation request.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when a rotating token file cannot be read or contains
-    /// an invalid bearer.
-    pub fn apply(
-        &self,
-        request: reqwest::RequestBuilder,
-    ) -> Result<reqwest::RequestBuilder, FoundationServiceAuthError> {
-        Ok(request.bearer_auth(self.token_for_request()?))
-    }
-
-    fn token_for_request(&self) -> Result<String, FoundationServiceAuthError> {
-        match &self.token_source {
-            FoundationTokenSource::Bearer(token) => Ok(token.to_string()),
-            FoundationTokenSource::WorkloadIdentityTokenFile(token_file) => {
-                let token = read_workload_identity_token(token_file)?;
-                validate_token(&token)?;
-                Ok(token)
-            }
-        }
-    }
-}
-
-fn validate_token(token: &str) -> Result<&str, FoundationServiceAuthError> {
-    let token = token.trim();
-    if token.is_empty() {
-        return Err(FoundationServiceAuthError::EmptyToken);
-    }
-    if token.len() < 16 {
-        return Err(FoundationServiceAuthError::TokenTooShort);
-    }
-    Ok(token)
-}
-
-fn normalize_token_file_path(token_file: &Path) -> Result<PathBuf, FoundationServiceAuthError> {
-    let path = token_file.as_os_str().to_string_lossy().trim().to_owned();
-    if path.is_empty() {
-        return Err(FoundationServiceAuthError::EmptyWorkloadIdentityTokenFilePath);
-    }
-    Ok(PathBuf::from(path))
-}
-
-fn read_workload_identity_token(token_file: &Path) -> Result<String, FoundationServiceAuthError> {
-    std::fs::read_to_string(token_file)
-        .map(|token| token.trim().to_owned())
-        .map_err(
-            |source| FoundationServiceAuthError::ReadWorkloadIdentityTokenFile {
-                path: token_file.display().to_string(),
-                source,
-            },
-        )
-}
-
-impl std::fmt::Debug for FoundationServiceAuth {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("FoundationServiceAuth")
-            .field("token_source", &self.token_source)
-            .finish()
-    }
-}
-
-impl std::fmt::Debug for FoundationTokenSource {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Bearer(_) => formatter.write_str("Bearer(<redacted>)"),
-            Self::WorkloadIdentityTokenFile(path) => formatter
-                .debug_tuple("WorkloadIdentityTokenFile")
-                .field(path)
-                .finish(),
-        }
-    }
-}
-
-/// Configuration failures for Foundation Platform workload authentication.
-#[derive(Debug, Error)]
-pub enum FoundationServiceAuthError {
-    /// Bearer value is blank.
-    #[error("Foundation Platform workload bearer must not be empty")]
-    EmptyToken,
-    /// Bearer value is implausibly short.
-    #[error("Foundation Platform workload bearer must be at least 16 characters")]
-    TokenTooShort,
-    /// Workload identity token file path is blank.
-    #[error("FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE must not be empty")]
-    EmptyWorkloadIdentityTokenFilePath,
-    /// Workload identity token file cannot be read.
-    #[error("FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE could not be read: {path}")]
-    ReadWorkloadIdentityTokenFile {
-        /// Configured token file path.
-        path: String,
-        /// Underlying file read failure.
-        #[source]
-        source: std::io::Error,
-    },
 }
 
 #[cfg(test)]

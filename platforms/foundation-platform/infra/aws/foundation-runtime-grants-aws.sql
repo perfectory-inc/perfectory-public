@@ -47,6 +47,9 @@ GRANT INSERT ON TABLE member.member, member.member_version, member.contact_versi
     member.consent_terms, member.consent TO foundation_member;
 GRANT USAGE ON SCHEMA catalog TO foundation_member;
 GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member TO foundation_member;
+-- A listing's owner and what review made of it, from the listing service's version events alone (never the listing
+-- store): it tells the owner of an approval, a rejection and an interest taken.
+GRANT SELECT ON TABLE catalog.listing_version_event TO foundation_member;
 -- Its read audit (root ADR-0664 §5): one event per answer that returns a person's values, written through the
 -- audit chain's door as source member (audit.source names this role its writer), in the read's own transaction.
 GRANT USAGE ON SCHEMA audit TO foundation_member;

@@ -233,14 +233,5 @@
       }
     }
   ],
-  "service_to_service_rules": [
-    {
-      "source_policy_id": "gongzzang_api_to_foundation_catalog",
-      "source_service": "gongzzang-api",
-      "target_service": "foundation-api",
-      "target_auth_method": "zitadel_workload_bearer",
-      "service_identity": "gongzzang-api",
-      "current_auth_env": "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE"
-    }
-  ]
+  "service_to_service_rules": []
 }

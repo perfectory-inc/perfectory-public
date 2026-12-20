@@ -15,7 +15,7 @@ use catalog_domain::real_estate_broker::BrokerVerifyQuery;
 use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
-    erasure, publish_terms, schema, terms,
+    erasure, publish_terms, schema, tell_reviewed_listings, terms,
     vault::{phone_digits, Vault},
     Claim, Consented, MemberKind, NewConsent, NewContact, NewMember, NewNotification, Notified,
     PersonalReadError, Queries,
@@ -428,6 +428,85 @@ async fn a_member_keeps_interests_and_reads_what_services_tell_them() -> TestRes
         assert_eq!(queries.read_all(&pool, owner, None).await?, 0);
         assert_eq!(queries.unread(&pool, owner).await?, 0);
         assert_eq!(queries.notifications(&pool, owner, false, 2).await?.as_array().map(Vec::len), Some(2));
+        Ok(())
+    })
+    .await
+}
+
+/// One version event of the listing service, as its append writes it (the payload's fields the member service reads).
+async fn listing_event(
+    pool: &PgPool,
+    listing_id: &str,
+    version: i32,
+    status: &str,
+    owner: Option<Uuid>,
+) -> TestResult {
+    sqlx::query(
+        "INSERT INTO catalog.outbox_event (event_id, type, payload) VALUES ($1, 'listing.version.appended.v1', \
+         jsonb_build_object('listing_id', $2::text, 'version', $3::integer, 'status', $4::text, 'owner_member_id', $5::uuid))",
+    )
+    .bind(Uuid::now_v7())
+    .bind(listing_id)
+    .bind(version)
+    .bind(status)
+    .bind(owner)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_events() -> TestResult {
+    run_in_disposable_database("member_listing_news", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let owner = member(&pool, "synthetic-sub-owner", false).await?;
+        let fan = member(&pool, "synthetic-sub-fan", false).await?;
+        let left = member(&pool, "synthetic-sub-left", true).await?;
+        let (approved, rejected, edited, gone) = ("l-approved", "l-rejected", "l-edited", "l-gone");
+        for (listing, owner, last) in
+            [(approved, owner, "published"), (rejected, owner, "rejected"), (gone, left, "published")]
+        {
+            listing_event(&pool, listing, 1, "draft", Some(owner)).await?;
+            listing_event(&pool, listing, 2, "in_review", Some(owner)).await?;
+            listing_event(&pool, listing, 3, last, Some(owner)).await?;
+        }
+        // Published, then closed by its owner: no review in between, nothing to tell of the closing.
+        listing_event(&pool, edited, 1, "published", Some(owner)).await?;
+        listing_event(&pool, edited, 2, "closed", Some(owner)).await?;
+        // An event written before events carried an owner tells no one.
+        listing_event(&pool, "l-old", 1, "in_review", None).await?;
+        listing_event(&pool, "l-old", 2, "published", None).await?;
+
+        assert_eq!(tell_reviewed_listings(&pool).await?, 2);
+        assert_eq!(tell_reviewed_listings(&pool).await?, 0, "a second look adds none");
+        let told: Vec<(String, String)> = sqlx::query_as(
+            "SELECT kind, target_id FROM member.notification WHERE member_id = $1 ORDER BY kind",
+        )
+        .bind(owner)
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(
+            told,
+            vec![
+                ("listing_approved".to_owned(), approved.to_owned()),
+                ("listing_rejected".to_owned(), rejected.to_owned())
+            ]
+        );
+
+        // An interest tells the owner once, however often it is dropped and taken again; their own tells no one.
+        queries.take_interest(&pool, fan, "listing", approved).await?;
+        queries.drop_interest(&pool, fan, "listing", approved).await?;
+        queries.take_interest(&pool, fan, "listing", approved).await?;
+        queries.take_interest(&pool, owner, "listing", rejected).await?;
+        queries.take_interest(&pool, fan, "listing", gone).await?;
+        let bookmarked: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT member_id, target_id, actor_member_id FROM member.notification WHERE kind = 'listing_bookmarked'",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(bookmarked, vec![(owner, approved.to_owned(), Some(fan))]);
         Ok(())
     })
     .await

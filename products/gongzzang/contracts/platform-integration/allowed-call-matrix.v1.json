@@ -10,27 +10,6 @@
   "policy_model": "explicit_allow_only",
   "allowed_calls": [
     {
-      "id": "gongzzang_api_to_foundation_platform_catalog_read",
-      "status": "active",
-      "direction": "outbound",
-      "source_repo": "gongzzang",
-      "source_service": "gongzzang-api",
-      "target_repo": "foundation-platform",
-      "target_service": "foundation-api",
-      "protocol": "https",
-      "methods": ["GET"],
-      "allowed_surfaces": ["/catalog/v1/vector-tiles/runtime-manifest"],
-      "traffic_policy_id": "gongzzang_api_to_foundation_catalog",
-      "service_auth_policy_id": "gongzzang_api_to_foundation_api",
-      "required_controls": [
-        "zitadel_workload_bearer_token_file",
-        "timeout",
-        "circuit_breaker",
-        "default_deny_authorization",
-        "no_direct_database"
-      ]
-    },
-    {
       "id": "dawneer_to_foundation_platform_catalog_read",
       "status": "planned",
       "direction": "cross_repo_reference",

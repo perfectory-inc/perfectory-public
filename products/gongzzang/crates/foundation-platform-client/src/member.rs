@@ -6,7 +6,7 @@ use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError, FoundationServiceAuth};
+use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError};
 
 /// What a member keeps an eye on (`Interest` of the member contract).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,20 +38,6 @@ pub struct MemberNotification {
     pub created_at: String,
 }
 
-/// A notification gongzzang sends a member (`NewNotification` of the member contract).
-#[derive(Debug, Clone, Serialize)]
-pub struct NewMemberNotification<'a> {
-    /// What happened.
-    pub kind: &'a str,
-    /// The kind of what it is about.
-    pub target_kind: &'a str,
-    /// The id of what it is about.
-    pub target_id: &'a str,
-    /// The member who caused it, or none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub actor_member_id: Option<String>,
-}
-
 /// Why a member API call gave no answer.
 #[derive(Debug, Error)]
 pub enum MemberApiError {
@@ -75,9 +61,6 @@ pub enum MemberApiHttpError {
     /// The URL could not be built.
     #[error("the member API URL could not be built: {0}")]
     BuildUrl(String),
-    /// The workload token could not be read.
-    #[error("the workload token could not be read: {0}")]
-    ServiceAuth(#[from] crate::FoundationServiceAuthError),
     /// The transport failed.
     #[error("the member API request failed: {0}")]
     Request(#[from] reqwest::Error),
@@ -86,22 +69,13 @@ pub enum MemberApiHttpError {
     RetriableStatus(StatusCode),
 }
 
-/// Whose token a call carries.
-#[derive(Clone, Copy)]
-enum Caller<'a> {
-    /// The member's own sign-in token.
-    Member(&'a str),
-    /// Gongzzang's workload token.
-    Service,
-}
-
-/// One call: its name for the breaker's log, its route, whose token it carries and its body.
+/// One call: its name for the breaker's log, its route, the member's sign-in token it carries and its body.
 struct Call<'a> {
     operation: &'static str,
     method: Method,
     path: &'a str,
     query: &'a [(&'a str, String)],
-    caller: Caller<'a>,
+    token: &'a str,
     body: Option<&'a serde_json::Value>,
 }
 
@@ -111,27 +85,22 @@ pub struct MemberApiClient {
     /// Every send using this client is owned by `send` below.
     #[allow(clippy::disallowed_types)]
     client: reqwest::Client,
-    service: FoundationServiceAuth,
     breaker: Breaker,
     policy: Policy,
 }
 
 impl MemberApiClient {
-    /// A client of the member API at `base_url` (the API edge), writing notifications as `service`.
+    /// A client of the member API at `base_url` (the API edge).
     ///
     /// # Errors
     /// The URL is not a Foundation endpoint, or the HTTP client cannot be built.
-    pub fn new(
-        base_url: &str,
-        service: FoundationServiceAuth,
-    ) -> Result<Self, MemberApiConfigError> {
+    pub fn new(base_url: &str) -> Result<Self, MemberApiConfigError> {
         let base_url = parse_foundation_endpoint_url(base_url)?;
         #[allow(clippy::disallowed_types)]
         let client = reqwest::Client::builder().build()?;
         Ok(Self {
             base_url,
             client,
-            service,
             breaker: Breaker::new(),
             policy: Policy::foundation_platform_default(),
         })
@@ -143,7 +112,7 @@ impl MemberApiClient {
             method,
             path,
             query,
-            caller,
+            token,
             body,
         } = call;
         let response = execute(&self.breaker, &self.policy, operation, || async {
@@ -154,11 +123,7 @@ impl MemberApiClient {
             if !query.is_empty() {
                 url.query_pairs_mut().extend_pairs(query);
             }
-            let request = self.client.request(method.clone(), url);
-            let request = match caller {
-                Caller::Member(token) => request.bearer_auth(token),
-                Caller::Service => self.service.apply(request)?,
-            };
+            let request = self.client.request(method.clone(), url).bearer_auth(token);
             let request = match body {
                 Some(body) => request.json(body),
                 None => request,
@@ -204,7 +169,7 @@ impl MemberApiClient {
                 method: Method::GET,
                 path: "v1/members/me/id",
                 query: &[],
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
@@ -234,7 +199,7 @@ impl MemberApiClient {
                 method: Method::GET,
                 path: "v1/members/me",
                 query: &[],
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
@@ -268,7 +233,7 @@ impl MemberApiClient {
                 method: Method::POST,
                 path: "v1/members/me",
                 query: &[],
-                caller: Caller::Member(token),
+                token,
                 body: Some(&body),
             })
             .await?;
@@ -297,7 +262,7 @@ impl MemberApiClient {
                 method: Method::GET,
                 path: "v1/members/me/interests",
                 query: &query,
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
@@ -332,7 +297,7 @@ impl MemberApiClient {
                 method: Method::PUT,
                 path: &path,
                 query: &[],
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
@@ -357,7 +322,7 @@ impl MemberApiClient {
                 method: Method::DELETE,
                 path: &path,
                 query: &[],
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
@@ -387,7 +352,7 @@ impl MemberApiClient {
                 method: Method::GET,
                 path: "v1/members/me/notifications",
                 query: &query,
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
@@ -409,7 +374,7 @@ impl MemberApiClient {
                 method: Method::GET,
                 path: "v1/members/me/notifications/unread",
                 query: &[],
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
@@ -429,7 +394,7 @@ impl MemberApiClient {
                 method: Method::POST,
                 path: &path,
                 query: &[],
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
@@ -459,40 +424,11 @@ impl MemberApiClient {
                 method: Method::POST,
                 path: "v1/members/me/notifications/read",
                 query: &query,
-                caller: Caller::Member(token),
+                token,
                 body: None,
             })
             .await?;
         Ok(Self::json::<Marked>(response).await?.marked)
-    }
-
-    /// Tells the member `member_id` something, as gongzzang's workload.
-    ///
-    /// # Errors
-    /// The call failed or was refused (no such member, a kind the contract does not name).
-    pub async fn notify(
-        &self,
-        member_id: &str,
-        new: &NewMemberNotification<'_>,
-    ) -> Result<(), MemberApiError> {
-        let id = uuid_segment(member_id)?;
-        let body =
-            serde_json::to_value(new).map_err(|error| MemberApiError::Decode(error.to_string()))?;
-        let path = format!("v1/members/{id}/notifications");
-        let response = self
-            .send(Call {
-                operation: "notify",
-                method: Method::POST,
-                path: &path,
-                query: &[],
-                caller: Caller::Service,
-                body: Some(&body),
-            })
-            .await?;
-        match response.status() {
-            StatusCode::NO_CONTENT => Ok(()),
-            status => Err(MemberApiError::Status(status)),
-        }
     }
 }
 

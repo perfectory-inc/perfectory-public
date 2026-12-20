@@ -12,6 +12,7 @@ use foundation_identity_token::VerifiedPrincipalKind;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use std::time::Duration;
 use uuid::Uuid;
 
 use crate::{answer, bearer, body, refused, subject, uuid_parameter, AppState, Queries};
@@ -25,6 +26,33 @@ const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days'";
 
 /// The badge counts no further: past 99 it reads "99+".
 pub const UNREAD_COUNT_CAP: i64 = 1000;
+
+/// How often the service looks for listings review published or rejected: an owner hears of it this late at most.
+pub const LISTING_NEWS_EVERY: Duration = Duration::from_secs(30);
+
+/// Tells each owner of a listing version review just published or rejected (the version before it was in review), from
+/// the listing service's version events alone: one notification per event, its id the event's, so a second look adds
+/// none. A week back is far more than a look misses; an event older than that, or of an owner who left, tells no one.
+const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+     SELECT e.event_id, e.owner_member_id, \
+         CASE e.status WHEN 'published' THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id \
+     FROM catalog.listing_version_event e \
+     JOIN catalog.listing_version_event prior \
+         ON prior.listing_id = e.listing_id AND prior.version = e.version - 1 AND prior.status = 'in_review' \
+     JOIN member.member_current m ON m.member_id = e.owner_member_id AND m.left_at IS NULL \
+     WHERE e.status IN ('published', 'rejected') AND e.occurred_at > now() - interval '7 days' \
+     ON CONFLICT DO NOTHING";
+
+/// Tells a listing's owner (its newest version event's) that `$2` took an interest in it, once per person; never the
+/// owner of their own listing, nor one who left.
+const TELL_BOOKMARKED: &str = "INSERT INTO member.notification \
+         (notification_id, member_id, kind, target_kind, target_id, actor_member_id) \
+     SELECT $1, owner.owner_member_id, 'listing_bookmarked', 'listing', $3, $2 \
+     FROM (SELECT owner_member_id FROM catalog.listing_version_event WHERE listing_id = $3 \
+           ORDER BY version DESC LIMIT 1) owner \
+     JOIN member.member_current m ON m.member_id = owner.owner_member_id AND m.left_at IS NULL \
+     WHERE owner.owner_member_id <> $2 \
+     ON CONFLICT DO NOTHING";
 
 /// The body of a notification a service sends (`NewNotification` of the contract).
 #[derive(Debug, Deserialize)]
@@ -113,6 +141,14 @@ impl Queries {
             .bind(current.map_or(1, |(version, _)| version + 1))
             .execute(&mut *tx)
             .await?;
+            if target_kind == "listing" {
+                sqlx::query(TELL_BOOKMARKED)
+                    .bind(Uuid::now_v7())
+                    .bind(member_id)
+                    .bind(target_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         let interest = sqlx::query_scalar(&format!(
             "SELECT {INTEREST} FROM member.interest_current i \
@@ -268,6 +304,35 @@ impl Queries {
                 Ok(Notified::NoActor)
             }
             Err(error) => Err(error),
+        }
+    }
+}
+
+/// Tells the owners of listing versions review just published or rejected ([`TELL_REVIEWED`]); how many were told.
+///
+/// # Errors
+/// The store cannot be read or written.
+pub async fn tell_reviewed_listings(pool: &PgPool) -> sqlx::Result<u64> {
+    Ok(sqlx::query(TELL_REVIEWED)
+        .execute(pool)
+        .await?
+        .rows_affected())
+}
+
+/// Looks for listing review news every [`LISTING_NEWS_EVERY`] while the service runs; a look that fails is tried
+/// again at the next.
+pub async fn tell_listing_news(pool: PgPool) {
+    let mut every = tokio::time::interval(LISTING_NEWS_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        match tell_reviewed_listings(&pool).await {
+            Ok(0) => {}
+            Ok(told) => tracing::info!(
+                told,
+                "listing owners told what review made of their listings"
+            ),
+            Err(error) => tracing::warn!(%error, "listing review news was not read"),
         }
     }
 }

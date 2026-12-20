@@ -342,26 +342,6 @@
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.backend.admin_listing_approve",
-      "path": "/admin/listings/:id/approve",
-      "methods": ["POST"],
-      "router_group": "protected",
-      "exposure_class": "privileged",
-      "auth_policy": "bearer_jwt",
-      "required_roles": ["Admin", "Operator"],
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.backend.admin_listing_reject",
-      "path": "/admin/listings/:id/reject",
-      "methods": ["POST"],
-      "router_group": "protected",
-      "exposure_class": "privileged",
-      "auth_policy": "bearer_jwt",
-      "required_roles": ["Admin", "Operator"],
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
       "id": "gongzzang.backend.notifications_list",
       "path": "/me/notifications",
       "methods": ["GET"],
@@ -406,29 +386,5 @@
       "auth_policy": "internal_shared_secret"
     }
   ],
-  "service_call_policies": [
-    {
-      "id": "gongzzang_api_to_foundation_catalog",
-      "source_service": "gongzzang-api",
-      "target_service": "foundation-api",
-      "purpose": "Catalog published contract consumption without direct Foundation Platform database access.",
-      "current_auth_policy": {
-        "method": "zitadel_workload_bearer_token_file",
-        "env": "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE"
-      },
-      "target_auth_policy": {
-        "method": "zitadel_workload_bearer",
-        "service_identity": "gongzzang-api"
-      },
-      "allowed_contracts": [
-        "foundation-platform.catalog.parcel_by_pnu",
-        "foundation-platform.catalog.vector_tile_manifest"
-      ],
-      "required_resilience": {
-        "timeout_required": true,
-        "circuit_breaker_required": true,
-        "quota_policy_required": true
-      }
-    }
-  ]
+  "service_call_policies": []
 }

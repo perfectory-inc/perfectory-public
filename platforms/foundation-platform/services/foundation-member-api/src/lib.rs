@@ -33,7 +33,7 @@ mod inbox;
 pub mod vault;
 
 pub use consent::{publish_terms, terms, Consented, NewConsent, TERMS_CONTRACT};
-pub use inbox::{NewNotification, Notified, UNREAD_COUNT_CAP};
+pub use inbox::{tell_reviewed_listings, NewNotification, Notified, UNREAD_COUNT_CAP};
 use vault::{phone_digits, Vault};
 
 /// The one definition of the domain's resources.
@@ -1106,6 +1106,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
+    tokio::spawn(inbox::tell_listing_news(pool.clone()));
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
     // shortcut: [scale-ledger S42] no graceful shutdown (a stop drops reads in flight), until the service is deployed.
