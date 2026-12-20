@@ -561,6 +561,7 @@ async fn take_down(
         document: current,
         owner,
         brokerage,
+        business,
         ..
     }) = held(&state.pool, listing_id).await?
     else {
@@ -578,7 +579,17 @@ async fn take_down(
     document.insert("status".to_owned(), json!(transition.to));
     document.insert("updated_at".to_owned(), json!(Utc::now()));
     let document = Value::Object(document);
-    if !append_in(tx, &writes.contract, &document, owner, brokerage, None).await? {
+    if !append_in(
+        tx,
+        &writes.contract,
+        &document,
+        owner,
+        brokerage,
+        business,
+        None,
+    )
+    .await?
+    {
         anyhow::bail!("another write changed listing {listing_id} first");
     }
     audit_object(

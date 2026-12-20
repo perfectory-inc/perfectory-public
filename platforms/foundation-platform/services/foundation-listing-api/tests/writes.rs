@@ -734,6 +734,10 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         let reporter_token = token(&issuer.uri(), "reporter-sub", &[])?;
         let reviewer_token = token(&issuer.uri(), "reviewer-sub", &["Operator"])?;
         let members = members(&[(owner_token.as_str(), owner), (reporter_token.as_str(), reporter)], office, &[]).await;
+        // The owner lists directly, as the business they represent: a restriction still holds them (no office).
+        let firm = Uuid::now_v7();
+        represents(&members, firm, owner).await;
+        let direct = format!("/v1/listings?business_id={firm}");
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, reporter_t, reviewer_t) =
             (Some(owner_token.as_str()), Some(reporter_token.as_str()), Some(reviewer_token.as_str()));
@@ -741,7 +745,7 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         // Two published listings of the owner.
         let mut ids = Vec::new();
         for _ in 0..2 {
-            let (_, _, draft) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+            let (_, _, draft) = ask(&app, Method::POST, &direct, owner_t, None, Some(&fields())).await?;
             let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
             assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?.0, StatusCode::OK);
             assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?.0, StatusCode::OK);
@@ -779,6 +783,13 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
             Some(&json!({ "decision": "take_down", "note": "현장 확인: 없는 매물" }))).await?;
         assert_eq!((decided, taken["report"]["decision"]["decision"].as_str()), (StatusCode::OK, Some("take_down")));
         assert_eq!(taken["listing"]["status"].as_str(), Some("closed"));
+        let kept: Option<Uuid> = sqlx::query_scalar(
+            "SELECT business_id FROM listing.listing_current WHERE listing_id = $1::uuid",
+        )
+        .bind(taken["listing"]["listing_id"].as_str())
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(kept, Some(firm), "the take-down keeps who listed it");
         assert_eq!(ask(&app, Method::GET, &ids[0], None, None, None).await?.0, StatusCode::NOT_FOUND);
         assert_eq!(
             ask(&app, Method::POST, &decide, reviewer_t, None, Some(&json!({ "decision": "dismiss" }))).await?.0,
@@ -798,7 +809,7 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         assert_eq!(restricted, StatusCode::OK);
         assert_eq!(held["owner_restrictions"].as_array().map(Vec::len), Some(1));
         // The restricted owner lists nothing new and submits nothing until it ends.
-        let (refused, _, why) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+        let (refused, _, why) = ask(&app, Method::POST, &direct, owner_t, None, Some(&fields())).await?;
         assert_eq!(refused, StatusCode::FORBIDDEN);
         assert!(why["detail"].as_str().is_some_and(|detail| detail.starts_with("posting is restricted until")));
 
