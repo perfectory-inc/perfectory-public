@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::{
     business::{self, BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
     erasure::{self, ErasureLedger},
-    office::role,
+    office::{ineligible, role, Refusal},
     roster::PgRealEstateBrokerRoster,
     vault::{phone_digits, Vault},
 };
@@ -918,7 +918,8 @@ fn skip(report: &mut Report, why: &str) {
 /// Puts the members the import made, and who have not left, in their old offices without verifying again.
 ///
 /// Owner 2026-12-21: a broker where the roster finds the name their old identity verification returned under the old
-/// office's registration number, in the role the roster gives; a business's 대표 when the old service held the
+/// office's registration number, in the role the roster gives, when the roster holds the office 영업중 and does not
+/// list them as a 중개보조원 (the claim's rule); a business's 대표 when the old service held the
 /// business verified and open, their verified name is its 대표's and the tax office holds it open. Who was both is
 /// left to staff. A member already active there is left as they are; anyone else is counted skipped by why, and
 /// verifies as a new member does.
@@ -1006,6 +1007,11 @@ async fn broker_office(
     else {
         return Ok(Err("broker:no_match"));
     };
+    match ineligible(&found) {
+        Some(Refusal::OfficeNotOpen) => return Ok(Err("broker:office_not_open")),
+        Some(_) => return Ok(Err("broker:assistant")),
+        None => {}
+    }
     let role = role(&found);
     let mut tx = pool.begin().await?;
     sqlx::query(

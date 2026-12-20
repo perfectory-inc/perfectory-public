@@ -1,15 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, StaffBrokeragePlacement } from "../api/client";
+import type {
+	DawneerClient,
+	StaffBrokerageMembership,
+	StaffBrokeragePlacement,
+} from "../api/client";
 import { ApiError } from "../api/client";
 import { MemberBusinesses } from "./MemberBusinesses";
 
-const ROLE_LABEL: Record<StaffBrokeragePlacement["role"], string> = {
+const ROLE_LABEL: Record<StaffBrokerageMembership["role"], string> = {
 	representative: "대표 공인중개사",
 	broker: "소속 공인중개사",
 	assistant: "중개보조원",
 };
+// A 중개보조원 is not placed: they may not advertise property (공인중개사법 제18조의2).
+const PLACED_ROLES: StaffBrokeragePlacement["role"][] = [
+	"representative",
+	"broker",
+];
 const VERIFIED_LABEL: Record<string, string> = {
 	registry: "명부",
 	vworld_live: "브이월드 조회",
@@ -265,9 +274,9 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 									})
 								}
 							>
-								{Object.entries(ROLE_LABEL).map(([role, label]) => (
+								{PLACED_ROLES.map((role) => (
 									<option key={role} value={role}>
-										{label}
+										{ROLE_LABEL[role]}
 									</option>
 								))}
 							</select>

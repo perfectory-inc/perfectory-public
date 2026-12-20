@@ -183,7 +183,7 @@ impl BrokerRegister for TestRoster {
             position_name: Some("대표".to_owned()),
             registration_no: "99999-0000-00001".to_owned(),
             office_name: Some("예시공인중개사사무소".to_owned()),
-            office_status_name: Some("영업".to_owned()),
+            office_status_name: Some("영업중".to_owned()),
             data_reference_date: None,
             sigungu_code: Some("99999".to_owned()),
             roster_member_id: Some(1),

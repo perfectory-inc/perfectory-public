@@ -50,6 +50,10 @@ pub enum Refusal {
     IdentityMismatch,
     /// The roster lists no one by that name in that office: the sources that answered.
     NoMatch(Vec<&'static str>),
+    /// The roster does not hold the office 영업중 (휴업, 업무정지 … or no office row).
+    OfficeNotOpen,
+    /// The roster lists the person as a 중개보조원.
+    Assistant,
 }
 
 impl Refusal {
@@ -61,6 +65,8 @@ impl Refusal {
             Self::IdentityRefused => "identity_refused",
             Self::IdentityMismatch => "identity_mismatch",
             Self::NoMatch(_) => "no_match",
+            Self::OfficeNotOpen => "office_not_open",
+            Self::Assistant => "assistant",
         }
     }
 }
@@ -125,6 +131,19 @@ pub fn role(found: &BrokerMatch) -> &'static str {
         "assistant"
     } else {
         "broker"
+    }
+}
+
+/// Why the roster row that found a member does not let them hold its office, if it does not. A 중개보조원 is never
+/// let in: one who is not a 개업공인중개사 may not advertise property (공인중개사법 제18조의2), and holding an office
+/// is what lets a member list its property.
+pub fn ineligible(found: &BrokerMatch) -> Option<Refusal> {
+    if found.office_status_name.as_deref() != Some("영업중") {
+        Some(Refusal::OfficeNotOpen)
+    } else if role(found) == "assistant" {
+        Some(Refusal::Assistant)
+    } else {
+        None
     }
 }
 
@@ -247,6 +266,9 @@ impl Queries {
         let Some(sigungu_code) = found.sigungu_code.as_deref() else {
             return Ok(Claim::OfficeNotInRoster);
         };
+        if let Some(refusal) = ineligible(&found) {
+            return refuse(pool, member_id, refusal).await;
+        }
         let verified_by = if found.roster_member_id.is_some() {
             "registry"
         } else {
@@ -667,7 +689,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "403": { "description": "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)." },
                     "404": no_member,
                     "409": { "description": "실시간 등록부에서만 찾았다. 명부에 사무소가 오른 뒤(하루 이틀) 다시 든다." },
-                    "422": { "description": "거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음). 하루 실패 수에 센다." },
+                    "422": { "description": "거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, assistant 명부가 그 사람을 중개보조원으로 둠: 공인중개사법 제18조의2로 매물을 광고할 수 없다). 하루 실패 수에 센다." },
                     "429": { "description": "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증을 묻지도 않는다." },
                     "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관이나 명부를 읽지 못했다." }
                 }
@@ -743,5 +765,41 @@ mod tests {
         assert_eq!(super::role(&found("공인중개사", "일반")), "broker");
         assert_eq!(super::role(&found("중개인", "일반")), "broker");
         assert_eq!(super::role(&found("중개보조원", "일반")), "assistant");
+    }
+
+    #[test]
+    fn only_an_open_office_takes_a_broker_and_never_an_assistant() {
+        use super::Refusal;
+        let found =
+            |kind: &str, status: Option<&str>| catalog_domain::real_estate_broker::BrokerMatch {
+                member_kind_name: Some(kind.to_owned()),
+                position_name: Some("일반".to_owned()),
+                registration_no: "99999-2099-00001".to_owned(),
+                office_name: None,
+                office_status_name: status.map(str::to_owned),
+                data_reference_date: None,
+                sigungu_code: Some("99999".to_owned()),
+                roster_member_id: Some(1),
+            };
+        assert_eq!(
+            super::ineligible(&found("공인중개사", Some("영업중"))),
+            None
+        );
+        assert_eq!(
+            super::ineligible(&found("공인중개사", Some("휴업"))),
+            Some(Refusal::OfficeNotOpen)
+        );
+        assert_eq!(
+            super::ineligible(&found("공인중개사", Some("업무정지"))),
+            Some(Refusal::OfficeNotOpen)
+        );
+        assert_eq!(
+            super::ineligible(&found("공인중개사", None)),
+            Some(Refusal::OfficeNotOpen)
+        );
+        assert_eq!(
+            super::ineligible(&found("중개보조원", Some("영업중"))),
+            Some(Refusal::Assistant)
+        );
     }
 }

@@ -158,7 +158,7 @@ pub enum BrokerageClaimed {
     /// The member has no identity verification on record (403).
     NotVerified,
     /// Refused, and counted against the member's day (422): `invalid`, `identity_refused`,
-    /// `identity_mismatch` or `no_match`.
+    /// `identity_mismatch`, `no_match`, `office_not_open` or `assistant`.
     Refused(String),
     /// Refused too often in the last day (429).
     TooManyFailures,
