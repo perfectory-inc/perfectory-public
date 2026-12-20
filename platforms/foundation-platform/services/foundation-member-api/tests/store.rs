@@ -651,18 +651,21 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
             .bind(actor)
             .execute(&pool)
         };
-        for kind in schema()?["$defs"]["Notification"]["properties"]["kind"]["enum"]
+        let schema = schema()?;
+        let kinds = schema["$defs"]["Notification"]["properties"]["kind"]["enum"]
             .as_array()
-            .ok_or("no notification kinds")?
-        {
+            .ok_or("no notification kinds")?;
+        for kind in kinds {
             tell(kind.as_str().ok_or("not a string")?.to_owned(), None).await?;
         }
         tell("listing_bookmarked".to_owned(), Some(fan)).await?;
         tell("listing_bookmarked".to_owned(), Some(fan)).await?;
-        assert_eq!(queries.unread(&pool, owner).await?, 4);
+        // One of each kind, and the bookmark that names its person once.
+        let told = i64::try_from(kinds.len())? + 1;
+        assert_eq!(queries.unread(&pool, owner).await?, told);
         let all = queries.notifications(&pool, owner, false, 50).await?;
         let all = all.as_array().ok_or("not a list")?;
-        assert_eq!(all.len(), 4);
+        assert_eq!(i64::try_from(all.len())?, told);
         assert_eq!(all[0]["actor_member_id"], fan.to_string());
         assert!(all[0]["read_at"].is_null());
 
@@ -670,10 +673,11 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         assert!(queries.read(&pool, owner, first).await?);
         assert!(queries.read(&pool, owner, first).await?);
         assert!(!queries.read(&pool, fan, first).await?);
-        assert_eq!(queries.unread(&pool, owner).await?, 3);
-        assert_eq!(queries.notifications(&pool, owner, true, 50).await?.as_array().map(Vec::len), Some(3));
+        assert_eq!(queries.unread(&pool, owner).await?, told - 1);
+        let unread = queries.notifications(&pool, owner, true, 50).await?;
+        assert_eq!(unread.as_array().map(Vec::len).map(i64::try_from).transpose()?, Some(told - 1));
         assert_eq!(queries.read_all(&pool, owner, Some("listing_approved")).await?, 1);
-        assert_eq!(queries.read_all(&pool, owner, None).await?, 2);
+        assert_eq!(queries.read_all(&pool, owner, None).await?, told - 2);
         assert_eq!(queries.read_all(&pool, owner, None).await?, 0);
         assert_eq!(queries.unread(&pool, owner).await?, 0);
         assert_eq!(queries.notifications(&pool, owner, false, 2).await?.as_array().map(Vec::len), Some(2));
