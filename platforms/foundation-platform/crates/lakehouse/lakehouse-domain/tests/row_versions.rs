@@ -237,11 +237,47 @@ fn the_newest_edition_sql_is_rendered_only_for_editions_read_newest_first() {
     assert_eq!(
         factory,
         "SELECT a FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST, \
-         foundation_edition_newest_1 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, \
-         max(source_snapshot_id) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_0, \
-         max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_1 FROM t)) \
+         foundation_edition_newest_1 DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_edition_rank \
+         FROM (SELECT *, \
+         max(source_snapshot_id) OVER (PARTITION BY source_snapshot_id, ingested_at_utc) AS foundation_edition_newest_0, \
+         max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id, ingested_at_utc) AS foundation_edition_newest_1 FROM t)) \
          WHERE foundation_edition_rank = 1 AND (f)"
     );
+}
+
+/// An edition appended again (a reload, a re-derivation under a new code version) is a newer load
+/// of it: only that load is read, not both (2026-12-20: `silver.registered_factory` read 441,410
+/// rows, its one 기준일 twice).
+#[test]
+fn an_edition_loaded_twice_is_read_as_its_newest_load() {
+    use lakehouse_domain::{
+        SILVER_ADMINISTRATIVE_BOUNDARIES as ADMIN, SILVER_REGISTERED_FACTORY as FACTORY,
+    };
+    use serde_json::{json, Map, Value};
+
+    let row = |edition: &str, at: &str, line: i64| -> Map<String, Value> {
+        json!({"source_snapshot_id": edition, "ingested_at_utc": at, "source_line_number": line})
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+    };
+    let rows = [
+        row("20991231", "2099-12-31T00:00:00Z", 1),
+        row("20991231", "2099-12-31T00:00:00Z", 2),
+        row("20991231", "2100-01-01T00:00:00Z", 1),
+        row("20991231", "2100-01-01T00:00:00Z", 2),
+    ];
+    for contract in [FACTORY, ADMIN] {
+        assert_eq!(
+            contract.newest_edition_rows(&rows).map(|rows| rows
+                .iter()
+                .map(|row| row["ingested_at_utc"].clone())
+                .collect::<Vec<_>>()),
+            Ok(vec![json!("2100-01-01T00:00:00Z"); 2]),
+            "{}",
+            contract.table_name
+        );
+    }
 }
 
 /// A table born empty is one whose first commit is its first event: an events table.
