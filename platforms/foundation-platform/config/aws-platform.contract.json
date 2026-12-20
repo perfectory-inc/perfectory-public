@@ -3487,11 +3487,11 @@
         "cpu": 256,
         "memory": 512
       },
-      "desired_count": 0,
+      "desired_count": 1,
       "api_port": 8080,
       "log_prefix": "member-api"
     },
-    "desired_count_reason": "Owner 2026-12-19 (coordinator): what costs money runs once, after the code freeze. The task is defined and stays at no task until then; one task of 0.25 vCPU and 0.5 GB, Fargate's least as the listing API's, is about 8.3 USD a month once it is set to 1.",
+    "desired_count_reason": "Owner 2026-12-20 (the Gongzzang site is on, one copy each; coordinator 2026-12-21): the site the owner checks (gongzzang_app) signs in, shows a member's own page, business claims and the inbox through this service, so it runs as one task as the site does, run as it is at launch. One task of 0.25 vCPU and 0.5 GB, Fargate's least as the listing API's, about 8.3 USD a month (scale-ledger S09). Running, it also defines the daily erasure run (privacy) and makes the canary member at its start.",
     "task": {
       "family": "perfectory-platform-member-api",
       "execution_role": "perfectory-platform-member-api-execution",
