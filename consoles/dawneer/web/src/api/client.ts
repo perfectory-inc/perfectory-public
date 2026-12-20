@@ -73,6 +73,10 @@ export type BusinessMembership =
 	MemberComponents["schemas"]["BusinessMembership"];
 export type StaffBusinessPlacement =
 	MemberComponents["schemas"]["StaffBusinessPlacement"];
+/** A business claim left to staff (another member represents it, or its address could not be checked). */
+export type BusinessRequest = MemberComponents["schemas"]["BusinessRequest"];
+export type StaffBusinessDecision =
+	MemberComponents["schemas"]["StaffBusinessDecision"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
@@ -501,6 +505,23 @@ export class DawneerClient {
 		return this.call(
 			`staff/members/${encodeURIComponent(memberId)}/businesses`,
 			{ method: "POST", body: JSON.stringify(placement) },
+			"member",
+		);
+	}
+
+	/** The business claims waiting for staff, oldest first. */
+	staffBusinessRequests(): Promise<BusinessRequest[]> {
+		return this.call("staff/business-requests", {}, "member");
+	}
+
+	/** Approves or refuses a business claim waiting for staff, once, with the memo of what was checked. */
+	staffDecideBusinessRequest(
+		claimId: string,
+		decision: StaffBusinessDecision,
+	): Promise<BusinessMembership | undefined> {
+		return this.call(
+			`staff/business-requests/${encodeURIComponent(claimId)}/decision`,
+			{ method: "POST", body: JSON.stringify(decision) },
 			"member",
 		);
 	}

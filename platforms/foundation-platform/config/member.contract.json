@@ -111,7 +111,7 @@
       }
     },
     "BusinessClaimState": {
-      "description": "국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 셋 중 하나로 정해진다: joined 대표로 들었다, broker_office 영업 중인 중개사무소와 주소(장소·동·층·호)가 같고 상호에 '공인중개사사무소'·'부동산중개'가 있거나 명부 대표가 본인이라 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다.",
+      "description": "국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 셋 중 하나로 정해진다: joined 대표로 들었다, broker_office 영업 중인 중개사무소와 주소(장소·동·층·호)가 같고 상호에 '공인중개사사무소'·'부동산중개'가 있거나 명부 대표가 본인이라 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다.",
       "type": "object",
       "additionalProperties": false,
       "required": ["claim_id", "business_no", "trade_name", "state", "claimed_at", "decided_at"],
@@ -119,9 +119,9 @@
         "claim_id": { "description": "신청 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
         "trade_name": { "description": "국세청이 맞다고 한 상호.", "type": "string", "x-member": { "pii": "none" } },
-        "state": { "description": "checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인.", "enum": ["checking", "joined", "broker_office", "represented", "address_unchecked"], "x-member": { "pii": "none" } },
+        "state": { "description": "checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인, refused 직원이 서류를 보고 거절.", "enum": ["checking", "joined", "broker_office", "represented", "address_unchecked", "refused"], "x-member": { "pii": "none" } },
         "claimed_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
-        "decided_at": { "description": "정해진 때. checking 이면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
+        "decided_at": { "description": "정해진 때(직원이 정했으면 그때). checking 이면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
       }
     },
     "BusinessMembership": {
@@ -331,6 +331,32 @@
       "x-member": { "request": true },
       "properties": {
         "evidence": { "description": "근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다.", "type": "string", "minLength": 1, "maxLength": 2000, "x-member": { "pii": "sensitive" } }
+      }
+    },
+    "StaffBusinessDecision": {
+      "description": "직원이 서류(사업자등록증·대표 신분)를 확인하고 직원 확인을 기다리는 사업자 인증 신청을 한 번 받거나 거절한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approve", "evidence"],
+      "x-member": { "request": true },
+      "properties": {
+        "approve": { "description": "받으면 true(그 회원이 대표로 든다, 원래 대표는 그대로), 거절하면 false.", "type": "boolean", "x-member": { "pii": "none" } },
+        "evidence": { "description": "근거: 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다.", "type": "string", "minLength": 1, "maxLength": 2000, "x-member": { "pii": "sensitive" } }
+      }
+    },
+    "BusinessRequest": {
+      "description": "직원 확인을 기다리는 사업자 인증 신청 하나. 주소는 개인 값이라 싣지 않는다(직원은 서류에서 본다).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim_id", "member_id", "business_no", "trade_name", "outcome", "claimed_at", "representatives"],
+      "properties": {
+        "claim_id": { "description": "신청 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "member_id": { "description": "신청한 회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
+        "trade_name": { "description": "국세청이 맞다고 한 상호.", "type": "string", "x-member": { "pii": "none" } },
+        "outcome": { "description": "represented 다른 회원이 이미 대표, address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호나 명부가 중개사무소라 한다.", "enum": ["represented", "address_unchecked"], "x-member": { "pii": "none" } },
+        "claimed_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "representatives": { "description": "지금 그 사업자의 대표인 회원 id.", "type": "array", "items": { "type": "string", "format": "uuid" }, "x-member": { "pii": "none" } }
       }
     },
     "ConsentRecipient": {

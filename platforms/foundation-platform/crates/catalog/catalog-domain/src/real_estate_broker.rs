@@ -4,11 +4,22 @@
 //! the office they are registered to. The check answers whether that one person is on the roster;
 //! it never lists people, and a name alone is not a question.
 
-/// The comparable form of a person's name: trimmed, inner whitespace collapsed to one space.
+/// The comparable form of a person's name: every whitespace removed, so `홍 길동` and `홍길동` are one name.
+///
+/// Roster rows loaded before keep one space between the parts: a lookup compares their key without its spaces.
 #[must_use]
 pub fn name_key(name: &str) -> Option<String> {
-    let key = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let key: String = name.split_whitespace().collect();
     (!key.is_empty()).then_some(key)
+}
+
+/// The name keys of a field that may name several people (공동대표: `홍길동, 김철수`).
+///
+/// Each name the field lists, split at a comma, a middle dot or a slash (as the business claim's roster lookup splits
+/// it): a person matches the field when their key is one of them.
+#[must_use]
+pub fn name_keys(names: &str) -> Vec<String> {
+    names.split([',', '·', '/']).filter_map(name_key).collect()
 }
 
 /// The comparable form of a 자격증번호 or 등록번호: every space and hyphen removed.
@@ -24,9 +35,9 @@ pub fn number_key(number: &str) -> Option<String> {
 /// The comparable 동·층·호 of an address (`101동 2층 201호`), `None` when it names none.
 ///
 /// The one form an office's roster address and a business's address are compared in. A 동 is a building's (ASCII digits or one letter, so the 법정동 `역삼동` and the
-/// 행정동 `역삼1동` are not one), a 층 under ground is `B<n>층`, and a part already found is not
-/// replaced by a later one. A space between a number and its 동·층·호, or after 지하 or 제, is read as none
-/// (`3 층 301 호`): the tax office ignores spaces, so an address written so must not lose its unit.
+/// 행정동 `역삼1동` are not one), a 층 or 호 under ground is `B<n>층`/`B<n>호`, and a part already
+/// found is not replaced by a later one. A space between a number and its 동·층·호, or after 지하 or 제, is read as
+/// none (`3 층 301 호`): the tax office ignores spaces, so an address written so must not lose its unit.
 #[must_use]
 pub fn unit_key(address: &str) -> Option<String> {
     let (mut building, mut floor, mut room) = (None, None, None);
@@ -47,12 +58,10 @@ pub fn unit_key(address: &str) -> Option<String> {
                 })
         };
         if let Some(body) = piece.strip_suffix('호') {
-            room = room.or_else(|| digits(body).map(|number| format!("{number}호")));
+            let (mark, body) = under_ground(body);
+            room = room.or_else(|| digits(body).map(|number| format!("{mark}{number}호")));
         } else if let Some(body) = piece.strip_suffix('층') {
-            let under = body
-                .strip_prefix("지하")
-                .or_else(|| body.strip_prefix(['B', 'b']));
-            let (mark, body) = under.map_or(("", body), |under| ("B", under));
+            let (mark, body) = under_ground(body);
             floor = floor.or_else(|| digits(body).map(|number| format!("{mark}{number}층")));
         } else if let Some(body) = piece.strip_suffix('동') {
             let letter = body.len() == 1 && body.bytes().all(|byte| byte.is_ascii_alphabetic());
@@ -73,6 +82,13 @@ pub fn unit_key(address: &str) -> Option<String> {
         .collect::<Vec<_>>()
         .join(" ");
     (!key.is_empty()).then_some(key)
+}
+
+/// `body`'s mark under ground (`B` for 지하 or B) and the rest.
+fn under_ground(body: &str) -> (&'static str, &str) {
+    body.strip_prefix("지하")
+        .or_else(|| body.strip_prefix(['B', 'b']))
+        .map_or(("", body), |under| ("B", under))
 }
 
 /// `address` without the spaces between a number and its 동·층·호 and after 지하 or 제 before a number.
@@ -255,8 +271,13 @@ mod tests {
 
     #[test]
     fn names_and_numbers_compare_without_layout() {
-        assert_eq!(name_key("  홍  길동 ").as_deref(), Some("홍 길동"));
+        assert_eq!(name_key("  홍  길동 ").as_deref(), Some("홍길동"));
         assert_eq!(name_key(" \t "), None);
+        assert_eq!(
+            name_keys("홍 길동, 김철수 / 이 영희·"),
+            ["홍길동", "김철수", "이영희"]
+        );
+        assert!(name_keys(" , ").is_empty());
         assert_eq!(
             number_key(" 99999-2026 -00001 ").as_deref(),
             Some("99999202600001")
@@ -290,6 +311,10 @@ mod tests {
             Some("B1층 3호")
         );
         // The 법정동, the 행정동 and a shop's 호점 are no unit.
+        assert_eq!(
+            unit_key("서울특별시 강남구 역삼로 99 B115호(역삼동)").as_deref(),
+            Some("B115호")
+        );
         assert_eq!(unit_key("서울특별시 강남구 역삼동 99-9"), None);
         assert_eq!(unit_key("서울특별시 강남구 역삼1동 99 1호점"), None);
     }

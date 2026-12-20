@@ -180,6 +180,16 @@
 			"method": "POST",
 			"api": "member",
 			"path": "staff/members/00000000-0000-5000-8000-000000000001/businesses/00000000-0000-5000-8000-000000000001/remove"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/business-requests"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/business-requests/00000000-0000-5000-8000-000000000001/decision"
 		}
 	]
 }

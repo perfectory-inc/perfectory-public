@@ -22,7 +22,7 @@
       "on_leave": "erase",
       "days": 0,
       "basis": "개인정보 보호법 제21조.",
-      "stores": ["member.interest_version", "member.listing_event", "member.listing_report_event", "member.notification", "member.notification_read", "member.brokerage_membership_version", "member.business_membership_version", "member.business_claim", "member.business_claim_place", "member.business_claim_decision", "member.brokerage_claim_failure", "gongzzang.session"]
+      "stores": ["member.interest_version", "member.listing_event", "member.listing_report_event", "member.notification", "member.notification_read", "member.brokerage_membership_version", "member.business_membership_version", "member.business_claim", "member.business_claim_place", "member.business_claim_decision", "member.business_claim_review", "member.brokerage_claim_failure", "gongzzang.session"]
     },
     {
       "kind": "identity_verification",

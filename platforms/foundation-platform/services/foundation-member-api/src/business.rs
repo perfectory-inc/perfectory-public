@@ -493,8 +493,7 @@ impl Queries {
             return Ok(None);
         };
         let statement = format!(
-            "SELECT {CLAIM_STATE} FROM member.business_claim c \
-             LEFT JOIN member.business_claim_decision d USING (claim_id) \
+            "SELECT {CLAIM_STATE} FROM member.business_claim c {CLAIM_JOINS} \
              WHERE c.member_id = $1 ORDER BY c.recorded_at DESC LIMIT 10"
         );
         Ok(Some(
@@ -771,14 +770,18 @@ pub(crate) async fn place(
 
 /// A claim as `BusinessClaimState`, of `member.business_claim c` left-joined to `member.business_claim_decision d`.
 const CLAIM_STATE: &str = "jsonb_build_object('claim_id', c.claim_id, 'business_no', c.business_no, \
-    'trade_name', c.trade_name, 'state', coalesce(d.outcome, 'checking'), 'claimed_at', c.recorded_at, \
-    'decided_at', d.decided_at)";
+    'trade_name', c.trade_name, 'state', CASE r.approved WHEN true THEN 'joined' WHEN false THEN 'refused' \
+    ELSE coalesce(d.outcome, 'checking') END, 'claimed_at', c.recorded_at, \
+    'decided_at', coalesce(r.reviewed_at, d.decided_at))";
+
+/// The joins `CLAIM_STATE` reads a claim `c` through: its decision `d` and staff's review `r`.
+const CLAIM_JOINS: &str = "LEFT JOIN member.business_claim_decision d USING (claim_id) \
+    LEFT JOIN member.business_claim_review r USING (claim_id)";
 
 /// The claim `claim_id` as it stands.
 async fn claim_state(tx: &mut sqlx::PgConnection, claim_id: Uuid) -> sqlx::Result<Value> {
     sqlx::query_scalar(&format!(
-        "SELECT {CLAIM_STATE} FROM member.business_claim c \
-         LEFT JOIN member.business_claim_decision d USING (claim_id) WHERE c.claim_id = $1"
+        "SELECT {CLAIM_STATE} FROM member.business_claim c {CLAIM_JOINS} WHERE c.claim_id = $1"
     ))
     .bind(claim_id)
     .fetch_one(&mut *tx)
@@ -1049,6 +1052,28 @@ pub struct StaffBusinessRemoval {
     pub evidence: String,
 }
 
+/// The body of a staff decision on a claim left to them (`StaffBusinessDecision`). No `Debug`: the memo may name a
+/// person.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaffBusinessDecision {
+    /// Whether the claimant joins the business.
+    pub approve: bool,
+    /// The memo of the documents checked.
+    pub evidence: String,
+}
+
+/// What a staff decision on a claim left to them came to.
+#[derive(Debug)]
+pub enum BusinessDecided {
+    /// The claimant represents the business now: the membership as it stands.
+    Approved(Value),
+    /// The claim is refused; the claimant holds no place.
+    Rejected,
+    /// No claim of that id waits for staff.
+    NoRequest,
+}
+
 fn ten_digits(business_no: &str) -> bool {
     business_no.len() == 10 && business_no.bytes().all(|b| b.is_ascii_digit())
 }
@@ -1112,6 +1137,98 @@ impl Queries {
             .await?;
         tx.commit().await?;
         Ok(Some(membership))
+    }
+
+    /// The claims left to staff (`represented`, `address_unchecked`) that staff have not decided, of members who have not
+    /// left, oldest first: each with its business and the business's representatives now (its address is a person's,
+    /// so staff read it on the documents).
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn business_requests(&self, pool: &PgPool) -> anyhow::Result<Vec<Value>> {
+        Ok(sqlx::query_scalar(
+            "SELECT jsonb_build_object('claim_id', c.claim_id, 'member_id', c.member_id, \
+             'business_no', c.business_no, 'trade_name', c.trade_name, \
+             'outcome', d.outcome, 'claimed_at', c.recorded_at, 'representatives', \
+             coalesce((SELECT jsonb_agg(s.member_id ORDER BY s.member_id) \
+                        FROM member.business_membership_current s JOIN member.business b USING (business_id) \
+                        WHERE b.business_no = c.business_no AND s.active), '[]'::jsonb)) \
+             FROM member.business_claim c JOIN member.business_claim_decision d USING (claim_id) \
+             JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+             WHERE d.outcome IN ('represented', 'address_unchecked') \
+               AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
+             ORDER BY c.recorded_at, c.claim_id LIMIT 200",
+        )
+        .fetch_all(pool)
+        .await?)
+    }
+
+    /// `staff` decides the claim `claim_id` left to them, once, with the memo: approved, its member joins the business
+    /// beside its representatives (staff take one out on the member's page); refused, they hold no place.
+    ///
+    /// # Errors
+    /// The store cannot be read or written.
+    pub async fn staff_decide_business_claim(
+        &self,
+        pool: &PgPool,
+        staff: &str,
+        claim_id: Uuid,
+        decision: &StaffBusinessDecision,
+    ) -> anyhow::Result<BusinessDecided> {
+        let memo = evidence(&decision.evidence)
+            .ok_or_else(|| anyhow::anyhow!("a decision without its memo"))?;
+        let mut tx = pool.begin().await?;
+        // The claim's row is locked so two staff deciding it at once decide it once.
+        let waiting: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT c.member_id, c.business_no FROM member.business_claim c \
+             JOIN member.business_claim_decision d USING (claim_id) \
+             JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+             WHERE c.claim_id = $1 AND d.outcome IN ('represented', 'address_unchecked') \
+               AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
+             FOR UPDATE OF c",
+        )
+        .bind(claim_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((member_id, business_no)) = waiting else {
+            return Ok(BusinessDecided::NoRequest);
+        };
+        sqlx::query(
+            "INSERT INTO member.business_claim_review (claim_id, approved, staff_subject, staff_evidence) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(claim_id)
+        .bind(decision.approve)
+        .bind(staff)
+        .bind(memo)
+        .execute(&mut *tx)
+        .await?;
+        if !decision.approve {
+            audit(
+                &mut tx,
+                "business.staff_reject",
+                &format!("staff:{staff}"),
+                &member_id.to_string(),
+                &json!({ "claim_id": claim_id, "evidence": true }),
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(BusinessDecided::Rejected);
+        }
+        let business_id = business(&mut tx, &business_no).await?;
+        place(&mut tx, business_id, member_id, Some((staff, memo))).await?;
+        let statement = format!(
+            "SELECT {} FROM member.business_membership_current s JOIN member.business b USING (business_id) \
+             WHERE s.business_id = $1 AND s.member_id = $2",
+            business_membership_object("s")
+        );
+        let membership = sqlx::query_scalar(&statement)
+            .bind(business_id)
+            .bind(member_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(BusinessDecided::Approved(membership))
     }
 
     /// `staff` takes `member_id` out of `business_id`, with the memo. `false` when they do not represent it now.
@@ -1236,6 +1353,43 @@ pub async fn staff_remove(
     }
 }
 
+/// `GET /v1/staff/business-requests`: the business claims waiting for staff.
+pub async fn staff_requests(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(refused) = staff_subject(&state, &headers).await {
+        return refused.into_response();
+    }
+    match state.queries.business_requests(&state.pool).await {
+        Ok(requests) => Json(requests).into_response(),
+        Err(error) => failed("business requests", &error),
+    }
+}
+
+/// `POST /v1/staff/business-requests/{claim_id}/decision`: staff decide a business claim waiting for them.
+pub async fn staff_decide(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(claim_id): Path<Uuid>,
+    Json(decision): Json<StaffBusinessDecision>,
+) -> Response {
+    let staff = match staff_subject(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refused) => return refused.into_response(),
+    };
+    if evidence(&decision.evidence).is_none() {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    }
+    match state
+        .queries
+        .staff_decide_business_claim(&state.pool, &staff, claim_id, &decision)
+        .await
+    {
+        Ok(BusinessDecided::Approved(membership)) => Json(membership).into_response(),
+        Ok(BusinessDecided::Rejected) => StatusCode::NO_CONTENT.into_response(),
+        Ok(BusinessDecided::NoRequest) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => failed("business decision", &error),
+    }
+}
+
 /// The `OpenAPI` paths of a member's business.
 #[must_use]
 // One JSON literal, one path after another.
@@ -1333,6 +1487,37 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "401": staff_unsigned,
                     "403": staff_forbidden,
                     "404": { "description": "그 회원은 이 사업자의 대표가 아니다." },
+                    "422": { "description": "근거가 비었거나 너무 길다." },
+                    "503": staff_unavailable
+                }
+            }
+        },
+        "/v1/staff/business-requests": {
+            "get": {
+                "operationId": "staffBusinessRequests",
+                "summary": "직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음), 오래된 것부터.",
+                "security": staff_security,
+                "responses": {
+                    "200": list("기다리는 신청들.", "BusinessRequest"),
+                    "401": staff_unsigned,
+                    "403": staff_forbidden,
+                    "503": staff_unavailable
+                }
+            }
+        },
+        "/v1/staff/business-requests/{claim_id}/decision": {
+            "post": {
+                "operationId": "staffDecideBusinessRequest",
+                "summary": "직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 대표로 들고(원래 대표는 그대로, 빼려면 그 회원 화면에서 뺀다), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다.",
+                "security": staff_security,
+                "parameters": [uuid_parameter("claim_id")],
+                "requestBody": body("StaffBusinessDecision"),
+                "responses": {
+                    "200": answer("받았다: 그 회원의 그 사업자 소속.", "BusinessMembership"),
+                    "204": { "description": "거절했다." },
+                    "401": staff_unsigned,
+                    "403": staff_forbidden,
+                    "404": { "description": "그 신청은 직원 확인을 기다리고 있지 않다." },
                     "422": { "description": "근거가 비었거나 너무 길다." },
                     "503": staff_unavailable
                 }

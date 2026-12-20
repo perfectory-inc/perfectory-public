@@ -436,6 +436,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/business-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음), 오래된 것부터. */
+        get: operations["staffBusinessRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/business-requests/{claim_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 대표로 들고(원래 대표는 그대로, 빼려면 그 회원 화면에서 뺀다), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
+        post: operations["staffDecideBusinessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/members/lookup": {
         parameters: {
             query?: never;
@@ -627,7 +661,7 @@ export interface components {
             /** @description 사업자등록증의 상호, 적힌 그대로. 맞으면 사업자 정보로 신청에 남는다. */
             trade_name: string;
         };
-        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 셋 중 하나로 정해진다: joined 대표로 들었다, broker_office 영업 중인 중개사무소와 주소(장소·동·층·호)가 같고 상호에 '공인중개사사무소'·'부동산중개'가 있거나 명부 대표가 본인이라 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다. */
+        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 셋 중 하나로 정해진다: joined 대표로 들었다, broker_office 영업 중인 중개사무소와 주소(장소·동·층·호)가 같고 상호에 '공인중개사사무소'·'부동산중개'가 있거나 명부 대표가 본인이라 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
         BusinessClaimState: {
             /** @description 사업자등록번호 10자리. */
             business_no: string;
@@ -643,14 +677,14 @@ export interface components {
             claimed_at: string;
             /**
              * Format: date-time
-             * @description 정해진 때. checking 이면 null.
+             * @description 정해진 때(직원이 정했으면 그때). checking 이면 null.
              */
             decided_at: string | null;
             /**
-             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인.
+             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인, refused 직원이 서류를 보고 거절.
              * @enum {unknown}
              */
-            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked";
+            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "refused";
             /** @description 국세청이 맞다고 한 상호. */
             trade_name: string;
         };
@@ -680,6 +714,35 @@ export interface components {
              * @enum {unknown}
              */
             verified_by: "nts" | "staff" | "gongzzang-import";
+        };
+        /** @description 직원 확인을 기다리는 사업자 인증 신청 하나. 주소는 개인 값이라 싣지 않는다(직원은 서류에서 본다). */
+        BusinessRequest: {
+            /** @description 사업자등록번호 10자리. */
+            business_no: string;
+            /**
+             * Format: uuid
+             * @description 신청 id (UUID v7).
+             */
+            claim_id: string;
+            /**
+             * Format: date-time
+             * @description 신청한 때.
+             */
+            claimed_at: string;
+            /**
+             * Format: uuid
+             * @description 신청한 회원 id.
+             */
+            member_id: string;
+            /**
+             * @description represented 다른 회원이 이미 대표, address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호나 명부가 중개사무소라 한다.
+             * @enum {unknown}
+             */
+            outcome: "represented" | "address_unchecked";
+            /** @description 지금 그 사업자의 대표인 회원 id. */
+            representatives: string[];
+            /** @description 국세청이 맞다고 한 상호. */
+            trade_name: string;
         };
         /** @description 회원이 동의서 판 하나에 준 지금의 동의 또는 철회. */
         Consent: {
@@ -954,6 +1017,13 @@ export interface components {
         /** @description 직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절). */
         StaffBrokerageRemoval: {
             /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
+            evidence: string;
+        };
+        /** @description 직원이 서류(사업자등록증·대표 신분)를 확인하고 직원 확인을 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. */
+        StaffBusinessDecision: {
+            /** @description 받으면 true(그 회원이 대표로 든다, 원래 대표는 그대로), 거절하면 false. */
+            approve: boolean;
+            /** @description 근거: 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
         };
         /** @description 직원이 서류(사업자등록증·대표 신분 확인)를 확인하고 회원을 사업자의 대표로 넣는다. 국세청 조회가 안 될 때를 위한 것이다. 사업자가 아직 없으면 만든다. */
@@ -2500,6 +2570,115 @@ export interface operations {
                 content?: never;
             };
             /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffBusinessRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 기다리는 신청들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessRequest"][];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffDecideBusinessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffBusinessDecision"];
+            };
+        };
+        responses: {
+            /** @description 받았다: 그 회원의 그 사업자 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessMembership"];
+                };
+            };
+            /** @description 거절했다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그 신청은 직원 확인을 기다리고 있지 않다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 근거가 비었거나 너무 길다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
             503: {
                 headers: {
                     [name: string]: unknown;

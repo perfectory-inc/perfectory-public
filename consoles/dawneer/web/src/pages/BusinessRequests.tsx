@@ -1,0 +1,145 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import type { DawneerClient } from "../api/client";
+
+/** 123-45-67890. */
+function businessNo(no: string): string {
+	return no.length === 10
+		? `${no.slice(0, 3)}-${no.slice(3, 5)}-${no.slice(5)}`
+		: no;
+}
+
+/**
+ * The business claims left to staff: one the tax office confirmed for a business another member already represents, or
+ * one whose address could not be checked while its trade name or the roster says broker. Staff check the documents and
+ * approve (the claimant joins beside the representatives, who stay until staff take one out on their member page) or
+ * refuse, once, with a memo.
+ */
+export function BusinessRequests({
+	client,
+	onNotice,
+	onOpenMember,
+	describe,
+}: {
+	client: DawneerClient;
+	onNotice: (notice: string | null) => void;
+	onOpenMember: (memberId: string) => void;
+	describe: (error: unknown) => string;
+}) {
+	const queries = useQueryClient();
+	const [memo, setMemo] = useState("");
+	const requests = useQuery({
+		queryKey: ["staff-business-requests"],
+		queryFn: () => client.staffBusinessRequests(),
+	});
+	const decide = useMutation({
+		mutationFn: ({ claimId, approve }: { claimId: string; approve: boolean }) =>
+			client.staffDecideBusinessRequest(claimId, {
+				approve,
+				evidence: memo.trim(),
+			}),
+		onSuccess: (_, { approve }) => {
+			onNotice(
+				approve ? "인증을 받아 대표로 넣었습니다." : "인증을 거절했습니다.",
+			);
+			setMemo("");
+			void queries.invalidateQueries({
+				queryKey: ["staff-business-requests"],
+			});
+		},
+		onError: (e) => onNotice(describe(e)),
+	});
+
+	return (
+		<div className="space-y-3 rounded-lg bg-white p-4 shadow-sm">
+			<h2 className="font-semibold">사업자 인증 확인 대기</h2>
+			<p className="text-sm text-slate-500">
+				국세청 확인은 마쳤지만 자동으로 넣지 않은 신청입니다: 이미 다른 회원이
+				대표인 사업자이거나, 주소를 동·층·호까지 맞추지 못했는데 상호나 명부가
+				중개사무소라고 합니다. 서류를 확인하고 받거나 거절하세요. 원래 대표를
+				빼려면 그 회원을 열어 뺍니다.
+			</p>
+			{requests.isPending && <p className="text-slate-500">불러오는 중…</p>}
+			{requests.isError && (
+				<p className="text-red-700">{describe(requests.error)}</p>
+			)}
+			{requests.data &&
+				(requests.data.length === 0 ? (
+					<p className="text-sm text-slate-500">기다리는 신청이 없습니다.</p>
+				) : (
+					<ul className="space-y-2 text-sm">
+						{requests.data.map((r) => (
+							<li
+								key={r.claim_id}
+								className="flex flex-wrap items-center justify-between gap-2"
+							>
+								<span>
+									<span className="font-mono">{businessNo(r.business_no)}</span>{" "}
+									{r.trade_name} ·{" "}
+									{r.outcome === "represented"
+										? "다른 대표 있음"
+										: "주소 확인 못 함"}{" "}
+									· 신청한 회원{" "}
+									<button
+										type="button"
+										onClick={() => onOpenMember(r.member_id)}
+										className="font-mono underline"
+									>
+										{r.member_id}
+									</button>{" "}
+									· 지금 대표{" "}
+									{r.representatives.map((id) => (
+										<button
+											key={id}
+											type="button"
+											onClick={() => onOpenMember(id)}
+											className="mr-1 font-mono underline"
+										>
+											{id}
+										</button>
+									))}
+								</span>
+								<span className="flex gap-1">
+									<button
+										type="button"
+										disabled={decide.isPending || !memo.trim()}
+										onClick={() => {
+											onNotice(null);
+											decide.mutate({ claimId: r.claim_id, approve: true });
+										}}
+										className="rounded bg-slate-900 px-2 py-0.5 text-white disabled:opacity-40"
+									>
+										받기
+									</button>
+									<button
+										type="button"
+										disabled={decide.isPending || !memo.trim()}
+										onClick={() => {
+											onNotice(null);
+											decide.mutate({ claimId: r.claim_id, approve: false });
+										}}
+										className="rounded border border-red-300 px-2 py-0.5 text-red-700 disabled:opacity-40"
+									>
+										거절
+									</button>
+								</span>
+							</li>
+						))}
+					</ul>
+				))}
+			<label className="block text-sm">
+				<span className="text-slate-500">
+					근거 (필수, 사업자등록증·대표 신분 확인 메모 — 개인정보는 적지 마세요)
+				</span>
+				<textarea
+					className="mt-1 w-full rounded border border-slate-300 p-2"
+					rows={2}
+					maxLength={2000}
+					value={memo}
+					onChange={(e) => setMemo(e.target.value)}
+				/>
+			</label>
+		</div>
+	);
+}

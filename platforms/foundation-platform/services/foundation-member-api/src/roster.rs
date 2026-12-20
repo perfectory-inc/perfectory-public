@@ -20,7 +20,7 @@ macro_rules! find_sql {
     LEFT JOIN member.real_estate_broker_office o
       ON o.sigungu_code = m.sigungu_code AND o.registration_no = m.registration_no
      AND o.retired_by_load_id IS NULL
-    WHERE m.retired_by_load_id IS NULL AND m.name_key = $1 AND m.",
+    WHERE m.retired_by_load_id IS NULL AND replace(m.name_key, ' ', '') = $1 AND m.",
             $column,
             " = $2
     ORDER BY m.loaded_by_load_id DESC, m.id DESC
