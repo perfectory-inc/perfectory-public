@@ -484,13 +484,14 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
         let office: Uuid =
             sqlx::query_scalar("SELECT brokerage_id FROM member.brokerage").fetch_one(&pool).await?;
         assert!(queries.membership(&pool, office, staff).await?.is_none());
-        assert!(queries.requests(&pool, "synthetic-sub-2", office).await?.is_none());
+        assert!(queries.requests(&pool, &TestVault, "synthetic-sub-2", office).await?.is_none());
         let waiting = queries
-            .requests(&pool, "synthetic-sub-1", office)
+            .requests(&pool, &TestVault, "synthetic-sub-1", office)
             .await?
             .ok_or("the representative reads no requests")?;
         assert_eq!(waiting.len(), 1);
         assert_eq!(waiting[0]["member_id"], staff.to_string());
+        assert_eq!(waiting[0]["contact_hint"], "m***@e***.com");
         assert!(matches!(
             queries.decide(&pool, "synthetic-sub-2", office, staff, true).await?,
             Decision::NotRepresentative
@@ -535,7 +536,7 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
             audited,
             [
                 "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim", "brokerage.request",
-                "brokerage.approve", "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim_refused",
+                "brokerage.requests_read", "brokerage.approve", "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim_refused",
             ]
         );
         let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;

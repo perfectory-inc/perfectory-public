@@ -136,6 +136,14 @@ fn request_object(alias: &str) -> String {
     )
 }
 
+/// `hong@gmail.com` as `h***@g***.com`: enough for a representative to know a colleague, not to write to them.
+fn email_hint(email: &str) -> Option<String> {
+    let (local, domain) = email.trim().split_once('@')?;
+    let first = |text: &str| text.chars().next();
+    let tld = domain.rsplit_once('.').map(|(_, tld)| tld)?;
+    Some(format!("{}***@{}***.{tld}", first(local)?, first(domain)?))
+}
+
 /// The current version of `member_id`'s place in `brokerage_id`: version, role, active, pending, and the proof.
 type Current = (i32, String, bool, bool, Option<String>, Option<i64>);
 
@@ -337,35 +345,68 @@ impl Queries {
     }
 
     /// The requests waiting in `brokerage_id`, the oldest first, when the member `zitadel_sub` represents it; `None`
-    /// when they do not (or are no member).
+    /// when they do not (or are no member). Each carries the requester's masked email (`contact_hint`), so the
+    /// representative knows whom they let in; opening it is an audited read.
     ///
     /// # Errors
-    /// The store cannot be read.
+    /// The store cannot be read, or a requester's email cannot be opened.
     pub async fn requests(
         &self,
         pool: &PgPool,
+        vault: &dyn Vault,
         zitadel_sub: &str,
         brokerage_id: Uuid,
     ) -> anyhow::Result<Option<Vec<Value>>> {
+        use base64::Engine as _;
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(None);
         };
-        let mut connection = pool.acquire().await?;
-        if !represents(&mut connection, brokerage_id, member_id).await? {
+        let mut tx = pool.begin().await?;
+        if !represents(&mut tx, brokerage_id, member_id).await? {
             return Ok(None);
         }
         let statement = format!(
-            "SELECT {} FROM member.brokerage_membership_current s \
+            "SELECT {}, s.member_id, c.contact_id, encode(c.email, 'base64') \
+             FROM member.brokerage_membership_current s \
              JOIN member.member_current v ON v.member_id = s.member_id AND v.left_at IS NULL \
+             JOIN member.contact_current c ON c.contact_id = v.contact_id \
              WHERE s.brokerage_id = $1 AND s.pending ORDER BY s.recorded_at, s.member_id",
             request_object("s")
         );
-        Ok(Some(
-            sqlx::query_scalar(&statement)
-                .bind(brokerage_id)
-                .fetch_all(&mut *connection)
-                .await?,
-        ))
+        let rows: Vec<(Value, Uuid, Uuid, Option<String>)> = sqlx::query_as(&statement)
+            .bind(brokerage_id)
+            .fetch_all(&mut *tx)
+            .await?;
+        let mut requests = Vec::with_capacity(rows.len());
+        for (mut request, requester, contact_id, sealed) in rows {
+            let hint = match sealed {
+                Some(sealed) => {
+                    // Postgres's base64 breaks a line every 76 characters.
+                    let sealed: String = sealed.split_whitespace().collect();
+                    let sealed = base64::engine::general_purpose::STANDARD.decode(sealed)?;
+                    email_hint(&vault.open(requester, "email", contact_id, &sealed).await?)
+                }
+                None => None,
+            };
+            request["contact_hint"] = Value::from(hint);
+            requests.push(request);
+        }
+        if !requests.is_empty() {
+            let members: Vec<&Value> = requests
+                .iter()
+                .map(|request| &request["member_id"])
+                .collect();
+            audit(
+                &mut tx,
+                "brokerage.requests_read",
+                &format!("member:{member_id}"),
+                &brokerage_id.to_string(),
+                &json!({ "attributes": ["contact_hint"], "member_ids": members }),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(Some(requests))
     }
 
     /// The representative `zitadel_sub` approves or refuses `member_id`'s request to join `brokerage_id`: the next
@@ -513,7 +554,7 @@ pub async fn requests(
     };
     match state
         .queries
-        .requests(&state.pool, &subject, brokerage_id)
+        .requests(&state.pool, state.vault.as_ref(), &subject, brokerage_id)
         .await
     {
         Ok(Some(requests)) => Json(requests).into_response(),
@@ -623,6 +664,21 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_email_shows_its_first_letters_and_its_top_level_domain() {
+        assert_eq!(
+            super::email_hint("hong@gmail.com").as_deref(),
+            Some("h***@g***.com")
+        );
+        assert_eq!(
+            super::email_hint("a@b.co.kr").as_deref(),
+            Some("a***@b***.kr")
+        );
+        assert_eq!(super::email_hint("no-at-sign"), None);
+        assert_eq!(super::email_hint("@example.com"), None);
+        assert_eq!(super::email_hint("x@localhost"), None);
+    }
+
     #[test]
     fn a_roster_row_names_the_members_role() {
         let found = |kind: &str, position: &str| catalog_domain::real_estate_broker::BrokerMatch {

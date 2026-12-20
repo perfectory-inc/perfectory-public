@@ -97,7 +97,7 @@ export function BrokerageClaim(): React.ReactElement {
   );
 }
 
-/** 대표가 보는, 사무소에 들어오려는 신청. 이름은 없어요 — 누구인지는 사무소 안에서 확인해요. */
+/** 대표가 보는, 사무소에 들어오려는 신청. 실명 대신 가린 이메일과 신청 시각으로 알아봐요. */
 function OfficeRequests({
   membership,
 }: {
@@ -125,6 +125,7 @@ function OfficeRequests({
           <li key={request.member_id} className="flex items-center justify-between gap-3">
             <span>
               {t("requests.item", {
+                who: request.contact_hint ?? t("requests.unknown"),
                 role: t(`role.${request.role}`),
                 at: new Date(request.requested_at).toLocaleString("ko-KR"),
               })}
