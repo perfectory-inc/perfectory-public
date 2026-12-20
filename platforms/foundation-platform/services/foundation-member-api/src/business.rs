@@ -434,16 +434,18 @@ pub(crate) async fn place(
     .bind(staff.map(|(_, memo)| memo))
     .execute(&mut *tx)
     .await?;
+    let version = now.map_or(1, |(version, _)| version + 1);
     let (action, actor) = match staff {
         Some((subject, _)) => ("business.staff_place", format!("staff:{subject}")),
         None => ("business.claim", format!("member:{member_id}")),
     };
+    // A staff memo stays on the version; the event names that version and that it has one.
     audit(
         &mut *tx,
         action,
         &actor,
         &member_id.to_string(),
-        &json!({ "business_id": business_id }),
+        &json!({ "business_id": business_id, "version": version, "evidence": staff.is_some() }),
     )
     .await?;
     Ok(true)
@@ -680,7 +682,7 @@ impl Queries {
             "business.staff_remove",
             &format!("staff:{staff}"),
             &member_id.to_string(),
-            &json!({ "business_id": business_id }),
+            &json!({ "business_id": business_id, "version": version + 1, "evidence": true }),
         )
         .await?;
         tx.commit().await?;

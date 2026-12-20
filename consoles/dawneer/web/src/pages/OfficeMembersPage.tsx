@@ -104,8 +104,8 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 					본인인증으로 확인되지 않거나 명부에 늦게 오르는 사무소의 회원을,
 					서류를 확인한 직원이 소속으로 넣고 뺍니다. 국세청 조회가 안 되는
 					사업자 대표(직거래)도 같은 방식으로 넣고 뺍니다. 근거 메모는 소속
-					기록에 남고, 감사 기록에는 누가 어느 사무소·사업자에 했는지만
-					남습니다.
+					기록에 남고, 감사 기록에는 누가 어느 사무소·사업자의 몇 번째 판에
+					메모를 남겼는지만 남습니다.
 				</p>
 			</div>
 
@@ -216,7 +216,7 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 						))}
 					<label className="block text-sm">
 						<span className="text-slate-500">
-							뺄 때 근거 (필수, 확인한 서류와 이유)
+							뺄 때 근거 (필수, 확인한 서류와 이유 — 개인정보는 적지 마세요)
 						</span>
 						<textarea
 							className="mt-1 w-full rounded border border-slate-300 p-2"
@@ -274,7 +274,7 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 					</div>
 					<label className="block text-sm">
 						<span className="text-slate-500">
-							근거 (필수, 확인한 서류 메모)
+							근거 (필수, 확인한 서류 메모 — 개인정보는 적지 마세요)
 						</span>
 						<textarea
 							className="mt-1 w-full rounded border border-slate-300 p-2"

@@ -2,8 +2,9 @@
 //!
 //! For when the identity verification cannot be had or the roster lists the office late (`x-member.office_staff`). The
 //! same membership versions as a claim's, `verified_by` staff, naming the staff member and the memo; one audit event
-//! each, never the memo. A staff token reaches these routes alone (the staff verifier, the staff project's audience),
-//! holding an `x-member.office_staff` role.
+//! each naming the version and that it holds a memo, never the memo (the version is kept by its retention class). A
+//! staff token reaches these routes alone (the staff verifier, the staff project's audience), holding an
+//! `x-member.office_staff` role.
 
 use axum::{
     extract::{Path, State},
@@ -199,6 +200,7 @@ impl Queries {
             .as_ref()
             .is_some_and(|(_, role, active)| *active && *role == placement.role);
         if !holds {
+            let version = now.as_ref().map_or(1, |row| row.0 + 1);
             sqlx::query(
                 "INSERT INTO member.brokerage_membership_version \
                  (brokerage_id, member_id, version, role, active, pending, verified_by, staff_subject, staff_evidence) \
@@ -206,7 +208,7 @@ impl Queries {
             )
             .bind(brokerage_id)
             .bind(member_id)
-            .bind(now.as_ref().map_or(1, |row| row.0 + 1))
+            .bind(version)
             .bind(&placement.role)
             .bind(staff)
             .bind(memo)
@@ -217,7 +219,8 @@ impl Queries {
                 "brokerage.staff_place",
                 &format!("staff:{staff}"),
                 &member_id.to_string(),
-                &json!({ "brokerage_id": brokerage_id, "role": placement.role }),
+                // The memo stays on the version; the event names that version and that it has one.
+                &json!({ "brokerage_id": brokerage_id, "role": placement.role, "version": version, "evidence": true }),
             )
             .await?;
         }
@@ -279,7 +282,7 @@ impl Queries {
             "brokerage.staff_remove",
             &format!("staff:{staff}"),
             &member_id.to_string(),
-            &json!({ "brokerage_id": brokerage_id, "role": role }),
+            &json!({ "brokerage_id": brokerage_id, "role": role, "version": version + 1, "evidence": true }),
         )
         .await?;
         tx.commit().await?;
