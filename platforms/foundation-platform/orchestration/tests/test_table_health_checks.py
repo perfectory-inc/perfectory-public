@@ -181,6 +181,22 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual(found["contract_key_unique"][0], False)
         self.assertEqual([sql for _, sql in queries if not sql.startswith("DESCRIBE")], [])
 
+    def test_a_run_that_accounts_for_an_unchanged_snapshot_is_counted_again(self):
+        rows = [(f"99999{i:014d}", None, None, None, "current", "99") for i in range(30)]
+        first, _ = self.run_checks(rows, [ROWS])
+        # The snapshot's last count failed: the load that wrote it said nothing of its rows.
+        failed = {(TABLE, "contract_rows_by_sido"): (False, first["contract_rows_by_sido"][2])}
+        found, queries = self.run_checks(rows, [ROWS], failed, account={})
+        self.assertFalse(found["contract_rows_by_sido"][0], "a run that said nothing new leaves the verdict standing")
+        self.assertEqual([sql for _, sql in queries if not sql.startswith("DESCRIBE")], [])
+        # A computed current table's batch found its answer held and wrote nothing: the answer is the whole table.
+        held = {"unit": "rows", "property": "sido_code", "whole": True, "from_empty": False, "groups": {
+            "99": {"read": 30, "dropped": {}, "replaced": 30}}}
+        found, _ = self.run_checks(rows, [ROWS], failed, account=held)
+        passed, _, metadata = found["contract_rows_by_sido"]
+        self.assertTrue(passed, metadata)
+        self.assertEqual(metadata["unexplained_groups"], "{}")
+
     def test_shared_keys_are_counted_and_named(self):
         rows = [("9999900000000000001", None, None, None, "current")] * 2 + [("9999900000000000002", None, None, None, "current")]
         found, _ = self.run_checks(rows, [KEYED])

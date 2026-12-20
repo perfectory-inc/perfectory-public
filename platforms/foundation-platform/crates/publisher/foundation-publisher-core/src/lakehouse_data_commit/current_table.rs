@@ -37,10 +37,10 @@ pub trait CurrentRows: Send + Sync {
         history_bytes: Option<u64>,
     ) -> anyhow::Result<()>;
 
-    /// Replaces `computed`'s rows with its batch's answer over its inputs at `pins` and `today`, and
-    /// gives the rows it wrote per group (`group`, the SQL of a row's group,
-    /// [`RowAccount::group_sql`]); `None` when the table held the answer already and nothing was
-    /// written.
+    /// Replaces `computed`'s rows with its batch's answer over its inputs at `pins` and `today`
+    /// (nothing is written when the table holds the answer already), and gives the answer's rows per
+    /// group (`group`, the SQL of a row's group, [`RowAccount::group_sql`]): the table's rows either
+    /// way.
     ///
     /// # Errors
     /// When the inputs cannot be read, the batch fails, or the table cannot be written.
@@ -50,7 +50,7 @@ pub trait CurrentRows: Send + Sync {
         pins: &[(String, i64)],
         today: &str,
         group: &str,
-    ) -> anyhow::Result<Option<BTreeMap<String, u64>>>;
+    ) -> anyhow::Result<BTreeMap<String, u64>>;
 }
 
 /// The owner's approval of a national run (Dagster's `perfectory-platform/approved-national` tag,
@@ -171,9 +171,9 @@ impl LakehouseDataCommitter {
     /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head or the run's day moved
     /// since its rows ([`COMPUTED_FROM_PROPERTY`]), or `whole` (its lane's code moved, and the mark
     /// records no code version), then marks it: the one writer of a computed
-    /// current table, its own lane's command (owner 2026-12-17). A batch that wrote says what
-    /// became of the table's rows as every commit does ([`RowAccount`]): its answer is the whole
-    /// table, so the table's `contract_rows_by_sido` check holds it to the rows written.
+    /// current table, its own lane's command (owner 2026-12-17). The batch says what became of the
+    /// table's rows as every commit does ([`RowAccount`]): its answer is the whole table, written or
+    /// already held, so the table's `contract_rows_by_sido` check holds it to the answer's rows.
     ///
     /// # Errors
     /// When an input cannot be read, or the table cannot be computed or marked.
@@ -202,12 +202,12 @@ impl LakehouseDataCommitter {
         }
         let from_empty = table.metadata().current_snapshot().is_none();
         let mut account = RowAccount::replacing_all_of(Unit::Rows, computed.contract);
-        if let Some(written) = keeper
+        let answer = keeper
             .compute(computed, &pins, &today, &account.group_sql())
-            .await?
-        {
-            row_account::record(name.as_str(), account.read_all(&written), from_empty)?;
-        }
+            .await?;
+        // A batch that found its answer held still says the table is its answer, so the check
+        // judges the rows it stands at rather than expecting none.
+        row_account::record(name.as_str(), account.read_all(&answer), from_empty)?;
         let table = self.load(name).await?;
         record_rows_head(name.as_str(), table.metadata());
         let transaction = Transaction::new(&table);

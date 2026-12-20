@@ -528,8 +528,10 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
             fingerprint = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:16]
             previous = previous_of.get((physical, check))
             severity = table_health.severity(HEALTH_GATES[check])
+            # A run's account of the rows is evidence the last count did not have: the rows check counts again.
+            accounted = check == ROWS_BY_SIDO and accounts is not None and bool(accounts(physical))
             if (snapshot is not None and previous is not None and previous[1].get("snapshot_id") == str(snapshot)
-                    and previous[1].get("rules") == fingerprint):
+                    and previous[1].get("rules") == fingerprint and not accounted):
                 passed, values = previous
                 publish(physical, check, passed, severity,
                         {name: value for name, value in values.items() if name != RESTATED_FROM})
