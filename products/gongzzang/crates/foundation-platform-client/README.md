@@ -11,5 +11,4 @@ last_reviewed: 2026-11-11
 제공기관을 직접 호출하지 않습니다. 주소 검증, Zitadel 작업 신원 인증, 회원 API 클라이언트(`MemberApiClient`, 호출은
 `circuit-breaker` 를 거침), 매물 API 클라이언트(`ListingApiClient`, 회원 토큰 그대로 한 번만 보냄)를 제공합니다.
 
-
 - 검증: `cargo test -p foundation-platform-client`
