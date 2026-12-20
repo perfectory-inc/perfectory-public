@@ -71,7 +71,7 @@ artifact, where a worker reads them with gh.
   the deployment's sensors and schedules, then the launch check that follows the plan (contract checks.acceptance:
   each verifying lane once for one 시도, priced from its runs that verified it, else at its cost); january_preview.py
   renders it beside the code that will run. No arguments.
-- logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
+- logs-query: the newest lines of one of the reader's log groups (config/reader-log-groups.v1.json, generated from contract reader: every service's but a withheld one's, by exact name) that
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
   (replace, substr, concat), so none is taken.
@@ -150,6 +150,7 @@ RUNS_QUERY = """query Runs($filter: RunsFilter, $limit: Int) {
 QUERY_WAIT_SECONDS = 600
 DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
 LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
+READER_LOG_GROUPS = PLATFORM_ROOT / "config" / "reader-log-groups.v1.json"
 LOAD_SCRIPTS = PLATFORM_ROOT / "orchestration" / "load"
 # Round 1's script, the one a flow without its own (flows.<flow>.script) runs.
 LOAD_SCRIPT = LOAD_SCRIPTS / "read-paths.js"
@@ -995,7 +996,7 @@ def logs_query_text(contains, stream, limit):
 
 
 def logs_query(args, context):
-    groups = context.contract["reader"]["log_groups"]
+    groups = json.loads(READER_LOG_GROUPS.read_text(encoding="utf-8"))["log_groups"]
     group = args.get("log_group")
     if group not in groups:
         raise Refused(f"log_group is one of {', '.join(groups)}")

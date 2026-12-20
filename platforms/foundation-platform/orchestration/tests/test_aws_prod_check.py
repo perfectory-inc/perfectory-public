@@ -18,6 +18,7 @@ read-only check of production runs as the check task, which only the launcher st
   decrypt, and admits from the checks' security group.
 """
 
+import importlib.util
 import io
 import json
 import os
@@ -36,6 +37,11 @@ PLATFORM = aws_stack.PLATFORM
 from foundation_dagster import prod_check  # noqa: E402
 
 CONTRACT = prod_check.contract()
+_spec = importlib.util.spec_from_file_location("declared_definitions_for_prod_check",
+                                               PLATFORM.parents[1] / "scripts/catalog/declared_definitions.py")
+declared = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = declared
+_spec.loader.exec_module(declared)
 CHECKS = CONTRACT["checks"]
 STACK = PLATFORM / "infra" / "aws"
 CI_STACK = PLATFORM / "infra" / "aws-ci"
@@ -1440,12 +1446,17 @@ class TheReadsAreOneSet(unittest.TestCase):
             for action in statement["actions"]:
                 self.assertTrue(action.split(":", 1)[1].startswith(reads), f"{sid}: {action}")
         self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
-        # Each log group by its exact name, one a stack makes from its contract (SSOT item 38: the list names, it never
-        # spells a new group), and the identity service's is not one of them.
+        # Each log group by its exact name, every one a service of the contract declares (no hand list: a new service's
+        # log is read), and the withheld identity service's is not one of them.
         lakekeeper = json.loads((PLATFORM / "config" / "lakekeeper-prod.contract.json").read_text(encoding="utf-8"))["name"]
-        declared = {CONTRACT["dagster"]["log_group"], CONTRACT["data_api"]["task"]["log_group"], f"/{lakekeeper}"}
-        self.assertLessEqual(set(CONTRACT["reader"]["log_groups"]), declared)
-        self.assertNotIn(CONTRACT["identity"]["service"]["log_group"], CONTRACT["reader"]["log_groups"])
+        groups = declared.reader_log_groups(CONTRACT, lakekeeper)["log_groups"]
+        for service in ("staff", "identity"):
+            self.assertEqual(CONTRACT[service]["service"]["log_group"] in groups, service == "staff", service)
+        for api in ("listing_api", "member_api", "data_api", "gongzzang_app"):
+            self.assertIn(CONTRACT[api]["task"]["log_group"], groups, api)
+        self.assertLessEqual({CONTRACT["dagster"]["log_group"], f"/{lakekeeper}"}, set(groups))
+        with self.assertRaises(declared.DefinitionError):
+            declared.reader_log_groups({**CONTRACT, "reader": {"withheld": ["identity_renamed"]}}, lakekeeper)
         attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
         made = aws_stack.stack(STACK)["resource"]

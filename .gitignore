@@ -50,6 +50,7 @@ docs/superpowers/
 /platforms/foundation-platform/orchestration/job-tables.v1.json
 /products/gongzzang/apps/web/lib/platform-hosts.json
 /platforms/foundation-platform/config/public-services.v1.json
+/platforms/foundation-platform/config/reader-log-groups.v1.json
 /products/gongzzang/apps/web/lib/listings/listing-filters.json
 /products/gongzzang/apps/web/lib/listings/listing-report.json
 /consoles/dawneer/web/src/lib/listing-report.json
