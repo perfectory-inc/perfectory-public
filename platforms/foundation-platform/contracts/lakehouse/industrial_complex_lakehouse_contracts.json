@@ -6021,7 +6021,7 @@
       "current_rows_sql": null,
       "row_versions": {
         "kind": "unwritten",
-        "reason": "planned: the dated membership fact of root ADR-0019 and ADR-0020; no production writer yet"
+        "reason": "planned: the dated membership fact; no production writer yet"
       },
       "columns": [
         {

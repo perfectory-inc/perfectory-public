@@ -429,7 +429,7 @@ pub const SILVER_COMPLEX_PARCEL_MEMBERSHIPS: LakehouseTableContract = LakehouseT
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Unwritten {
-        reason: "planned: the dated membership fact of root ADR-0019 and ADR-0020; no production writer yet",
+        reason: "planned: the dated membership fact; no production writer yet",
     },
     columns: SILVER_COMPLEX_PARCEL_MEMBERSHIPS_COLUMNS,
     partition_spec: &["sigungu_code", "bucket(256, pnu)"],

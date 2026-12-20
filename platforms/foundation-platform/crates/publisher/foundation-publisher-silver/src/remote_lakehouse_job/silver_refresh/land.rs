@@ -189,7 +189,7 @@ pub(in crate::remote_lakehouse_job) fn candidates(
     ensure!(
         unmeasured.is_empty(),
         "{} Bronze objects of {} have no ZIP member reading yet, so the release cannot be told \
-         (first: {}). Measure them, then run again: {MEASURE_COMMAND} {} (root ADR-0169 §1)",
+         (first: {}). Measure them, then run again: {MEASURE_COMMAND} {}",
         unmeasured.len(),
         rule.source,
         unmeasured

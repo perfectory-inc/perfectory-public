@@ -178,14 +178,14 @@ def validate(contract: Mapping[str, Any]) -> None:
     validate_promotions(contract)
 
 
-# The day root ADR-0291 gated promotion: a promotion before it rested on a reviewed pull request alone.
+# The day promotion was gated on readiness: a promotion before it rested on a reviewed pull request alone.
 READINESS_GATED_FROM = "2026-10-21"
 PROMOTION_STAGES = ("source", "silver", "rehearsal")
 
 
 def validate_promotions(contract: Mapping[str, Any]) -> None:
-    """The served edition is the last promotion of an append-only ledger, and each promotion after root
-    ADR-0291 carries the readiness it passed (`parcel_edition_readiness.promote` is its one writer).
+    """The served edition is the last promotion of an append-only ledger, and each promotion since the readiness
+    gate carries the readiness it passed (`parcel_edition_readiness.promote` is its one writer).
     A hand edit of `served_edition` fails here, in every reader and every test that loads the contract."""
 
     gate = contract.get("readiness") or {}

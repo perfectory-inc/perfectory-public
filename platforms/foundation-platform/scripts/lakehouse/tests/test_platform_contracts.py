@@ -156,7 +156,7 @@ def named_tables(source: str, tables: set[str]) -> set[str]:
     def names(text: str, table: str) -> bool:
         # A read names the table as an identifier (`silver.x`, `r2.silver.x`, the bare default `x`,
         # an f-string piece of a path) or after FROM/JOIN/INTO/TABLE in SQL; a message that mentions
-        # it ("silver.x holds no row of this edition", root ADR-0379's readiness check) does not read it.
+        # it ("silver.x holds no row of this edition", the readiness check) does not read it.
         token = rf"(?<!\w)`?{re.escape(table.split('.', 1)[1])}`?(?!\w)"
         if not re.search(token, text):
             return False
@@ -227,7 +227,7 @@ def readers_bypassing_canonical_reader(jobs: Path, graph: dict, readers: dict[st
     return found
 
 
-# A statement or call that changes an Iceberg table (root ADR-0286 stage 3). SQL keywords are
+# A statement or call that changes an Iceberg table. SQL keywords are
 # matched in upper case, as the jobs write them, so prose in a help string does not count.
 WRITE_SQL = re.compile(
     r"\b(INSERT\s+(INTO|OVERWRITE)|MERGE\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM|"
@@ -444,7 +444,7 @@ class RowVersionsTest(unittest.TestCase):
 
 
 class WriterAdmissionTest(unittest.TestCase):
-    """Root ADR-0286 stage 3: a write follows the table's `row_versions`, and every write asks."""
+    """A write follows the table's `row_versions`, and every write asks."""
 
     def test_a_table_takes_only_the_writes_its_declaration_allows(self) -> None:
         main = "`c`.`{}`.`{}`"

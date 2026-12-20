@@ -1,6 +1,6 @@
 """The SQL every reader takes a versioned table's current rows through is the contract artifact's.
 
-Root ADR-0564 §4: the current-row rule is defined once (the contract) and its SQL is rendered once
+The current-row rule is defined once (the contract) and its SQL is rendered once
 (the Rust contract, into `current_rows_sql` of the artifact). The incident this prevents is
 2026-10-16: `silver.industrial_complex` was read with no current-row rule, every complex came back
 three times (4,326 rows) and the boundary release stopped. A reader that renders its own rank query

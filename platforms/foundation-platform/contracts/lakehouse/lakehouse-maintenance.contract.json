@@ -9,7 +9,7 @@
   "order_reason": "Compaction first, because it is what creates superseded files. Expiry second, because it releases the snapshots that were holding those files. Orphan cleanup last, because it is the only step that reaches files no snapshot ever referenced — the debris a job leaves when it dies mid-write, which expiry cannot see. Run out of order and the debris survives.",
   "compaction": {
     "target_file_bytes": 536870912,
-    "target_file_bytes_reason": "512 MB: the Iceberg default and the size Netflix targets. Below roughly 128 MB the per-file cost of finding, opening and reading a footer starts to outweigh the rows inside; above about 1 GB a file stops splitting across workers. Root ADR-0066.",
+    "target_file_bytes_reason": "512 MB: the Iceberg default and the size Netflix targets. Below roughly 128 MB the per-file cost of finding, opening and reading a footer starts to outweigh the rows inside; above about 1 GB a file stops splitting across workers.",
     "trigger_small_file_count": 10,
     "trigger_small_file_fraction": 0.25,
     "partial_progress_max_commits": 10,
@@ -87,7 +87,7 @@
   },
   "current_table_first_fill": {
     "max_history_rows": 50000000,
-    "reason": "Root ADR-0656 §7 (coordinator 2026-12-18): a versioned table's current table that was never built is built by the next run of its parent's writer, before that run reads its rows, when the history it ranks holds at most this many rows; a larger one waits for the owner's approved national run (FOUNDATION_PLATFORM_CURRENT_TABLE_FIRST_BUILD, §8). The ranking OOMed at 131,176,973 rows (silver.building_register_unit_area, 15.2 GiB temp of a 16 GiB task, 2026-12-16 #2511); 50,000,000 keeps well under it.",
+    "reason": "Coordinator 2026-12-18: a versioned table's current table that was never built is built by the next run of its parent's writer, before that run reads its rows, when the history it ranks holds at most this many rows; a larger one waits for the owner's approved national run (FOUNDATION_PLATFORM_CURRENT_TABLE_FIRST_BUILD, §8). The ranking OOMed at 131,176,973 rows (silver.building_register_unit_area, 15.2 GiB temp of a 16 GiB task, 2026-12-16 #2511); 50,000,000 keeps well under it.",
     "evaluatedBy": ["platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/current_first_fill.rs"]
   },
   "orphan_cleanup": {

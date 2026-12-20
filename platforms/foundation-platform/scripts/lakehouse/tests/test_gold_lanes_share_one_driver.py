@@ -48,7 +48,7 @@ DECLARED = {
         "set per Iceberg bucket, in one COPY for the commit; it splits no lane's read",
     "crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs":
         "spool_more of a stage on the shared driver: a deal is keyed by its address code, so the stage "
-        "spools it once for every part that reads it (ADR-0615 §7 part_tables); the driver loads and splits it",
+        "spools it once for every part that reads it (part_tables); the driver loads and splits it",
     "services/foundation-outbox-publisher/src/lineage_review_queue_versions_build.rs":
         "not a table by PNU: the steward queue is keyed by (unit, subject_code) and partitioned by unit, "
         "and is small (22,068 keys); it has no 시도 to split by",
@@ -57,7 +57,7 @@ DECLARED = {
         "the registry, then a region at a time",
     "services/foundation-outbox-publisher/src/place_link_versions_build.rs":
         "not a table by PNU: the place links are keyed by (source, scope, row key) and the place panel by "
-        "(scope, place id), root ADR-0646 §3; one read of the titles and the bridge, then a 시도 at a time",
+        "(scope, place id), one read of the titles and the bridge, then a 시도 at a time",
 }
 
 
