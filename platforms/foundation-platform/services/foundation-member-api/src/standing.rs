@@ -84,7 +84,7 @@ SELECT s.brokerage_id, s.member_id, s.version, s.role,
             WHEN EXISTS (SELECT FROM member.real_estate_broker_member v
                           WHERE v.id = s.verified_roster_member_id
                             AND NOT EXISTS (SELECT FROM member.real_estate_broker_member m
-                                             WHERE m.name_key = v.name_key AND m.sigungu_code = b.sigungu_code
+                                             WHERE replace(m.name_key, ' ', '') = replace(v.name_key, ' ', '') AND m.sigungu_code = b.sigungu_code
                                                AND m.registration_no = b.registration_no AND m.retired_by_load_id IS NULL))
               THEN 'person_gone'
        END AS why

@@ -18,7 +18,7 @@ use anyhow::{bail, ensure, Context};
 use async_trait::async_trait;
 use base64::Engine as _;
 use catalog_application::verify_real_estate_broker::BrokerRegister;
-use catalog_domain::real_estate_broker::{name_key, BrokerVerifyQuery};
+use catalog_domain::real_estate_broker::{name_key, name_keys, BrokerVerifyQuery};
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde_json::{json, Value};
@@ -1073,13 +1073,19 @@ async fn business_office(
     if !old.held {
         return Ok(Err("business:not_verified_before"));
     }
-    let (Some(verified), Some(representative)) = (
-        old.verified_name.as_deref().and_then(name_key),
-        old.representative_name.as_deref().and_then(name_key),
-    ) else {
+    let representatives = old
+        .representative_name
+        .as_deref()
+        .map(name_keys)
+        .unwrap_or_default();
+    let Some(verified) = old.verified_name.as_deref().and_then(name_key) else {
         return Ok(Err("business:no_identity"));
     };
-    if verified != representative {
+    if representatives.is_empty() {
+        return Ok(Err("business:no_identity"));
+    }
+    // A 공동대표 field names several: the person is one of them.
+    if !representatives.contains(&verified) {
         return Ok(Err("business:not_representative"));
     }
     let Some(business_no) = old.business_no.as_deref().and_then(business_digits) else {

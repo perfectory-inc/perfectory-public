@@ -25,7 +25,14 @@ const ClaimSchema = z.object({
   claim_id: z.string(),
   business_no: z.string(),
   trade_name: z.string(),
-  state: z.enum(["checking", "joined", "broker_office", "represented", "address_unchecked"]),
+  state: z.enum([
+    "checking",
+    "joined",
+    "broker_office",
+    "represented",
+    "address_unchecked",
+    "refused",
+  ]),
   claimed_at: z.string(),
   decided_at: z.string().nullable(),
 });

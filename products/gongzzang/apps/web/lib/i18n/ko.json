@@ -1157,7 +1157,8 @@
       "joined": "{tradeName}: 사업자 인증이 끝났어요. 이제 직거래 매물을 올릴 수 있어요.",
       "brokerOffice": "{tradeName}: 중개사무소로 확인돼 사업자 인증을 할 수 없어요. 위의 중개사 인증으로 사무소에 들어와 주세요.",
       "represented": "{tradeName}: 이미 다른 분이 이 사업자의 대표로 인증돼 있어요. 직원이 확인한 뒤 알려 드려요.",
-      "addressUnchecked": "{tradeName}: 사업장 주소를 확인하지 못했어요. 직원이 확인한 뒤 알려 드려요."
+      "addressUnchecked": "{tradeName}: 사업장 주소를 확인하지 못했어요. 직원이 확인한 뒤 알려 드려요.",
+      "refused": "{tradeName}: 직원이 서류를 확인했지만 사업자 인증을 할 수 없었어요. 궁금하면 고객센터로 문의해 주세요."
     }
   },
   "membership": {

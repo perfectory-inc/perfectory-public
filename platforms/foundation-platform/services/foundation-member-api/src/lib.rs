@@ -791,6 +791,11 @@ pub fn router(state: AppState) -> Router {
             "/v1/staff/members/{member_id}/businesses/{business_id}/remove",
             post(business::staff_remove),
         )
+        .route("/v1/staff/business-requests", get(business::staff_requests))
+        .route(
+            "/v1/staff/business-requests/{claim_id}/decision",
+            post(business::staff_decide),
+        )
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
             "/v1/brokerages/{brokerage_id}/members/{member_id}",

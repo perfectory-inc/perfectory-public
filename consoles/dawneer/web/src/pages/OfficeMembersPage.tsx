@@ -7,6 +7,7 @@ import type {
 	StaffBrokeragePlacement,
 } from "../api/client";
 import { ApiError } from "../api/client";
+import { BusinessRequests } from "./BusinessRequests";
 import { MemberBusinesses } from "./MemberBusinesses";
 
 const ROLE_LABEL: Record<StaffBrokerageMembership["role"], string> = {
@@ -118,6 +119,16 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 					메모를 남겼는지만 남습니다.
 				</p>
 			</div>
+
+			<BusinessRequests
+				client={client}
+				onNotice={setNotice}
+				onOpenMember={(id) => {
+					setMembers([id]);
+					setMemberId(id);
+				}}
+				describe={message}
+			/>
 
 			<form
 				className="flex items-end gap-2 rounded-lg bg-white p-4 shadow-sm"
