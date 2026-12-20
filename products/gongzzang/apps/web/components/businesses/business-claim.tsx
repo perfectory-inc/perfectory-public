@@ -10,9 +10,11 @@ import {
   BUSINESS_STANDING_QUERY_KEY,
   BUSINESSES_QUERY_KEY,
   type BusinessClaimState,
+  CERTIFICATE_ACCEPT,
   claimBusiness,
   fetchMyBusinessStanding,
   formatBusinessNo,
+  uploadBusinessCertificate,
 } from "@/lib/members/businesses";
 import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 
@@ -46,6 +48,22 @@ export function BusinessClaim(): React.ReactElement {
   const [tradeName, setTradeName] = useState("");
   const [address, setAddress] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [certificateNote, setCertificateNote] = useState<string | null>(null);
+
+  const read = useMutation({
+    mutationFn: uploadBusinessCertificate,
+    onMutate: () => setCertificateNote(null),
+    onSuccess: (reading) => {
+      // What was read fills the fields; the person checks it against the certificate before claiming.
+      if (reading.business_no) setBusinessNo(formatBusinessNo(reading.business_no));
+      if (reading.start_date) setStartDate(reading.start_date);
+      if (reading.trade_name) setTradeName(reading.trade_name);
+      if (reading.address) setAddress(reading.address);
+      setCertificateNote(t(reading.business_no ? "certificate.read" : "certificate.unread"));
+    },
+    onError: async (error) =>
+      setCertificateNote((await claimRefusal(error)) ?? t("certificate.error")),
+  });
 
   const claim = useMutation({
     mutationFn: async (verification: Promise<string | null>) =>
@@ -112,6 +130,27 @@ export function BusinessClaim(): React.ReactElement {
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <p className="text-sm text-[var(--color-muted)]">{t("claim.identity")}</p>
         <p className="text-sm text-[var(--color-muted)]">{t("claim.asWritten")}</p>
+        <div className="flex flex-col gap-1.5">
+          <label className="inline-block cursor-pointer text-sm underline">
+            {read.isPending ? t("certificate.reading") : t("certificate.upload")}
+            <input
+              type="file"
+              accept={CERTIFICATE_ACCEPT}
+              className="sr-only"
+              disabled={read.isPending}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) read.mutate(file);
+                event.target.value = "";
+              }}
+            />
+          </label>
+          {certificateNote && (
+            <p role="status" className="text-sm text-[var(--color-muted)]">
+              {certificateNote}
+            </p>
+          )}
+        </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="business-no">{t("claim.businessNo")}</Label>
           <Input

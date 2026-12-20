@@ -1,13 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const post = vi.fn();
+const upload = vi.fn();
 vi.mock("@/lib/api/api-proxy-client.generated", () => ({
   apiProxyClient: {
     businessClaim: { postJson: (...args: unknown[]) => post(...args) },
+    businessCertificate: { postJson: (...args: unknown[]) => upload(...args) },
   },
 }));
 
-import { claimBusiness, formatBusinessNo } from "@/lib/members/businesses";
+import {
+  claimBusiness,
+  formatBusinessNo,
+  uploadBusinessCertificate,
+} from "@/lib/members/businesses";
 
 describe("사업자 인증", () => {
   beforeEach(() => post.mockReset());
@@ -60,5 +66,28 @@ describe("사업자 인증", () => {
   it("사업자번호를 000-00-00000 으로 보여 줘요", () => {
     expect(formatBusinessNo("9999900001")).toBe("999-99-00001");
     expect(formatBusinessNo("123")).toBe("123");
+  });
+});
+
+describe("사업자등록증 읽기", () => {
+  beforeEach(() => upload.mockReset());
+
+  it("PDF 는 그대로 base64 로 보내고 읽은 값을 돌려줘요", async () => {
+    const reading = {
+      certificate_id: "r",
+      business_no: "9999900001",
+      unread_reason: null,
+      trade_name: "합성 상회",
+      start_date: "2020-01-01",
+      address: "예시도 예시시 예시로 99",
+      sectors: ["제조업"],
+      items: ["금속가공"],
+    };
+    upload.mockResolvedValue(reading);
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "c.pdf", { type: "application/pdf" });
+    expect(await uploadBusinessCertificate(file)).toEqual(reading);
+    expect(upload).toHaveBeenCalledWith({
+      json: { media_type: "application/pdf", photo: "JVBERg==" },
+    });
   });
 });
