@@ -7,26 +7,47 @@ import { type FormEvent, useState } from "react";
 
 import { claimRefusal } from "@/lib/members/brokerages";
 import {
+  BUSINESS_STANDING_QUERY_KEY,
   BUSINESSES_QUERY_KEY,
+  type BusinessClaimState,
   claimBusiness,
-  fetchMyBusinesses,
+  fetchMyBusinessStanding,
   formatBusinessNo,
 } from "@/lib/members/businesses";
 import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 
-/** 내 사업자와 사업자 인증 폼. 인증되면 목록이 다시 읽혀 바로 직거래 매물을 낼 수 있어요. */
+/** 확인 중인 신청이 있는 동안 다시 읽는 간격. 주소 확인은 몇 분 걸려요. */
+const CHECKING_REFETCH_MS = 5_000;
+
+const STATE_KEY = {
+  checking: "checking",
+  joined: "joined",
+  broker_office: "brokerOffice",
+  represented: "represented",
+} as const satisfies Record<BusinessClaimState["state"], string>;
+
+/** 내 사업자, 최근 신청의 결과와 사업자 인증 신청 폼. 확인 중이면 끝날 때까지 다시 읽어요. */
 export function BusinessClaim(): React.ReactElement {
   const t = useTranslations("business");
   const tIdentity = useTranslations("identity");
   const queryClient = useQueryClient();
-  const businesses = useQuery({ queryKey: BUSINESSES_QUERY_KEY, queryFn: fetchMyBusinesses });
+  const standing = useQuery({
+    queryKey: BUSINESS_STANDING_QUERY_KEY,
+    queryFn: fetchMyBusinessStanding,
+    refetchInterval: (query) =>
+      query.state.data?.claims.some((claim) => claim.state === "checking")
+        ? CHECKING_REFETCH_MS
+        : false,
+  });
   const [businessNo, setBusinessNo] = useState("");
   const [startDate, setStartDate] = useState("");
+  const [tradeName, setTradeName] = useState("");
+  const [address, setAddress] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
 
   const claim = useMutation({
     mutationFn: async (verification: Promise<string | null>) =>
-      claimBusiness(businessNo, startDate, await identityToken(verification)),
+      claimBusiness({ businessNo, startDate, tradeName, address }, await identityToken(verification)),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BUSINESSES_QUERY_KEY }),
     onError: async (error) => {
@@ -41,22 +62,24 @@ export function BusinessClaim(): React.ReactElement {
     claim.mutate(verifyIdentity());
   }
 
-  if (businesses.isLoading) {
+  if (standing.isLoading) {
     return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
   }
-  if (businesses.isError || !businesses.data) {
+  if (standing.isError || !standing.data) {
     return <p className="text-sm text-[var(--color-error)]">{t("loadError")}</p>;
   }
+  const { businesses, claims } = standing.data;
+  const latest = claims[0];
 
   return (
     <div className="flex flex-col gap-8">
-      {businesses.data.length > 0 && (
+      {businesses.length > 0 && (
         <section aria-labelledby="business-verified">
           <h3 id="business-verified" className="font-semibold text-[var(--color-ink)]">
             {t("verified")}
           </h3>
           <ul className="mt-3 flex flex-col gap-2">
-            {businesses.data.map((membership) => (
+            {businesses.map((membership) => (
               <li
                 key={membership.business_id}
                 className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] px-4 py-3 text-sm"
@@ -68,8 +91,22 @@ export function BusinessClaim(): React.ReactElement {
         </section>
       )}
 
+      {latest && (
+        <p
+          role="status"
+          className={
+            latest.state === "broker_office"
+              ? "text-sm text-[var(--color-error)]"
+              : "text-sm text-[var(--color-ink)]"
+          }
+        >
+          {t(`state.${STATE_KEY[latest.state]}`, { tradeName: latest.trade_name })}
+        </p>
+      )}
+
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <p className="text-sm text-[var(--color-muted)]">{t("claim.identity")}</p>
+        <p className="text-sm text-[var(--color-muted)]">{t("claim.asWritten")}</p>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="business-no">{t("claim.businessNo")}</Label>
           <Input
@@ -91,19 +128,42 @@ export function BusinessClaim(): React.ReactElement {
             onChange={(event) => setStartDate(event.target.value)}
           />
         </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="business-trade-name">{t("claim.tradeName")}</Label>
+          <Input
+            id="business-trade-name"
+            required
+            maxLength={200}
+            value={tradeName}
+            onChange={(event) => setTradeName(event.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="business-address">{t("claim.address")}</Label>
+          <Input
+            id="business-address"
+            required
+            maxLength={300}
+            autoComplete="off"
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+          />
+        </div>
         {refusal && (
-          <p role="alert" className="text-sm text-[var(--color-error)]">
-            {refusal}
-          </p>
-        )}
-        {claim.isSuccess && (
-          <p role="status" className="text-sm text-[var(--color-ink)]">
-            {t("claim.done")}
-          </p>
+          <div role="alert" className="flex flex-col gap-1 text-sm text-[var(--color-error)]">
+            <p>{refusal}</p>
+            <p className="text-[var(--color-muted)]">{t("claim.staffHelp")}</p>
+          </div>
         )}
         <Button
           type="submit"
-          disabled={claim.isPending || businessNo.trim() === "" || startDate === ""}
+          disabled={
+            claim.isPending ||
+            businessNo.trim() === "" ||
+            startDate === "" ||
+            tradeName.trim() === "" ||
+            address.trim() === ""
+          }
         >
           {t("claim.submit")}
         </Button>

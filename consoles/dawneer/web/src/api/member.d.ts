@@ -212,6 +212,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/members/me/business-claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 부른 회원의 최근 사업자 인증 신청 열 건과 각각의 결과, 새것부터. */
+        get: operations["myBusinessClaims"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/members/me/businesses": {
         parameters: {
             query?: never;
@@ -222,7 +239,7 @@ export interface paths {
         /** 부른 회원이 지금 대표로 인증된 사업자들. */
         get: operations["myBusinesses"];
         put?: never;
-        /** 사업자 인증: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)을 맞추고, 계속사업자면 그 사업자의 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. */
+        /** 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다. */
         post: operations["claimBusiness"];
         delete?: never;
         options?: never;
@@ -594,17 +611,48 @@ export interface components {
              */
             role: "broker" | "assistant";
         };
-        /** @description 사업자 인증: 국세청 사업자등록 진위확인으로 사업자번호·개업일·대표자명을 맞춘다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다), 비교에만 쓰고 남기지 않는다. 계속사업자만 들고 휴업·폐업이면 거절한다. */
+        /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다) 비교에만 쓰고 남기지 않는다. 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
         BusinessClaim: {
+            /** @description 사업자등록증의 사업장 소재지, 적힌 그대로(동·층·호까지). 맞으면 사업자 정보로 신청에 남는다. */
+            address: string;
             /** @description 사업자등록번호 10자리(하이픈 없이). */
             business_no: string;
             /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
             identity_token: string;
             /**
              * Format: date
-             * @description 사업자등록증의 개업일. 비교에만 쓰고 남기지 않는다.
+             * @description 사업자등록증의 개업일. 맞으면 사업자 정보로 신청에 남는다.
              */
             start_date: string;
+            /** @description 사업자등록증의 상호, 적힌 그대로. 맞으면 사업자 정보로 신청에 남는다. */
+            trade_name: string;
+        };
+        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 셋 중 하나로 정해진다: joined 대표로 들었다, broker_office 영업 중인 중개사무소와 주소(장소·동·층·호)가 같고 상호에 '공인중개사사무소'·'부동산중개'가 있거나 명부 대표가 본인이라 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로). */
+        BusinessClaimState: {
+            /** @description 사업자등록번호 10자리. */
+            business_no: string;
+            /**
+             * Format: uuid
+             * @description 신청 id (UUID v7).
+             */
+            claim_id: string;
+            /**
+             * Format: date-time
+             * @description 신청한 때.
+             */
+            claimed_at: string;
+            /**
+             * Format: date-time
+             * @description 정해진 때. checking 이면 null.
+             */
+            decided_at: string | null;
+            /**
+             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인.
+             * @enum {unknown}
+             */
+            state: "checking" | "joined" | "broker_office" | "represented";
+            /** @description 국세청이 맞다고 한 상호. */
+            trade_name: string;
         };
         /** @description 회원 하나가 사업자 하나의 대표로 인증됨. 대표자명은 싣지 않는다. */
         BusinessMembership: {
@@ -1698,6 +1746,47 @@ export interface operations {
             };
         };
     };
+    myBusinessClaims: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 신청과 결과. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessClaimState"][];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     myBusinesses: {
         parameters: {
             query?: never;
@@ -1752,13 +1841,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 지금의 사업자 소속. */
+            /** @description 이미 대표로 서 있는 사업자 소속. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["BusinessMembership"];
+                };
+            };
+            /** @description 국세청이 맞다고 한 신청(checking, 또는 다른 대표가 있으면 represented). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessClaimState"];
                 };
             };
             /** @description 로그인 토큰이 없거나 검증되지 않았다. */
@@ -1782,7 +1880,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 거절했다(result: invalid 번호나 날짜 형식이 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명이 맞지 않음, suspended 휴업, closed 폐업). 하루 실패 수에 센다. */
+            /** @description 거절했다(result: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;

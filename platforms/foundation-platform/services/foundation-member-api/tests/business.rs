@@ -1,12 +1,14 @@
 //! A business claim on the migrated schema with a synthetic member and a fake tax office: the member's own identity
-//! verification and an open business make them its 대표 once; another person, a malformed number, the wrong 대표 and a
-//! closed or suspended business are refused and counted with office claims toward one daily limit. Staff put a member
+//! verification and an open business whose number, opening date, 대표, trade name and address all match make a claim
+//! that waits for its address's place; another person, a malformed number, the wrong 대표 and a closed or suspended
+//! business are refused and counted with office claims toward one daily limit. A placed claim is decided once: a broker
+//! office's refused, one whose business another member represents left to staff, the rest joined. Staff put a member
 //! in a business on documents they checked, and take them out, each with one audit event and never the memo.
 
 use async_trait::async_trait;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::business::{
-    BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
+    Asked, BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
     StaffBusinessPlacement,
 };
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
@@ -95,26 +97,22 @@ async fn member(pool: &PgPool, sub: &str, ci: &str) -> TestResult<Uuid> {
     Ok(member_id)
 }
 
-/// A tax office without the tax office: `99999000NN` opened 2020-01-01 under `합성 대표` stands as its last digit says
-/// (1 open, 2 suspended, 3 closed), anything else is no match.
+/// A tax office without the tax office: `99999000NN` opened 2020-01-01 under `합성 대표` at an address of 예시시 stands
+/// as its last digit says (1, 4 and 5 open, 2 suspended, 3 closed), anything else is no match.
 struct FakeRegistry;
 
 #[async_trait]
 impl BusinessRegistry for FakeRegistry {
-    async fn validate(
-        &self,
-        business_no: &str,
-        start_date: chrono::NaiveDate,
-        name: &str,
-    ) -> anyhow::Result<Registered> {
+    async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
         let opened =
             chrono::NaiveDate::from_ymd_opt(2020, 1, 1).ok_or_else(|| anyhow::anyhow!("a date"))?;
+        let matches = asked.start_date == opened
+            && asked.name == "합성 대표"
+            && !asked.trade_name.is_empty()
+            && asked.address.starts_with("예시도 예시시");
         Ok(
-            match (
-                business_no.strip_prefix("99999000"),
-                start_date == opened && name == "합성 대표",
-            ) {
-                (Some("01"), true) => Registered::Open,
+            match (asked.business_no.strip_prefix("99999000"), matches) {
+                (Some("01" | "04" | "05"), true) => Registered::Open,
                 (Some("02"), true) => Registered::Suspended,
                 (Some("03"), true) => Registered::Closed,
                 _ => Registered::NoMatch,
@@ -125,7 +123,7 @@ impl BusinessRegistry for FakeRegistry {
 
 /// Another member the old Gongzzang's import placed as the 대표 of business `business_no`: the member and the business.
 async fn imported_representative(pool: &PgPool, business_no: &str) -> TestResult<(Uuid, Uuid)> {
-    let imported = member(pool, "synthetic-sub-2", "synthetic-ci-2").await?;
+    let imported = member(pool, "synthetic-sub-3", "synthetic-ci-3").await?;
     let business = Uuid::now_v7();
     sqlx::query("INSERT INTO member.business (business_id, business_no) VALUES ($1, $2)")
         .bind(business)
@@ -143,16 +141,64 @@ async fn imported_representative(pool: &PgPool, business_no: &str) -> TestResult
     Ok((imported, business))
 }
 
+/// The synthetic address every claim gives, with its 동·층·호.
+const ADDRESS: &str = "예시도 예시시 예시로 99, 3층 301호";
+
 fn business_claim(business_no: &str, start_date: &str, token: &str) -> BusinessClaim {
     BusinessClaim {
         business_no: business_no.to_owned(),
         start_date: start_date.to_owned(),
+        trade_name: "합성 상회".to_owned(),
+        address: ADDRESS.to_owned(),
         identity_token: token.to_owned(),
     }
 }
 
+/// The place the lane gives the claim `claim_id`: `place_id`, or why none.
+async fn placed(pool: &PgPool, claim_id: &str, place_id: Option<&str>) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.business_claim_place (claim_id, place_id, place_unresolved_reason) \
+         VALUES ($1::uuid, $2, CASE WHEN $2 IS NULL THEN 'unresolved' END)",
+    )
+    .bind(claim_id)
+    .bind(place_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// An open roster office at the place `place_id` and the claims' 동·층·호, its 대표 `representative`.
+async fn roster_office(
+    pool: &PgPool,
+    registration_no: &str,
+    place_id: &str,
+    representative: &str,
+) -> TestResult {
+    let load: i64 = sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id,
+             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
+         VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
+    )
+    .fetch_one(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key,
+             office_name, status_code, status_name, representative_name, place_id, address_unit, loaded_by_load_id)
+         VALUES ('99999', $1, $1, '합성 중개사무소', '1', '영업중', $2, $3, '3층 301호', $4)",
+    )
+    .bind(registration_no)
+    .bind(representative)
+    .bind(place_id)
+    .bind(load)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One claim's story from refusals to decisions, in order.
+#[allow(clippy::too_many_lines)]
 async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_it_open(
 ) -> TestResult {
     run_in_disposable_database("member_business_claim", |pool| async move {
@@ -196,18 +242,36 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             claim("synthetic-sub-1", "9999900003", "2020-01-01", "synthetic-ci-1|합성 대표").await?,
             BusinessClaimed::Refused(BusinessRefusal::Closed)
         ));
-        // The old Gongzzang's import placed another member as this business's 대표 without its opening date.
+        // The old Gongzzang's import placed another member as this business's 대표 without its opening date: a
+        // verified claim is no other 대표's, and its join takes the imported member's place.
         let (imported, business) = imported_representative(&pool, "9999900001").await?;
-        for _ in 0..2 {
-            let BusinessClaimed::Joined(membership) =
-                claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?
-            else {
-                return Err("the open business's owner did not join".into());
-            };
-            assert_eq!(membership["member_id"], owner.to_string());
-            assert_eq!(membership["business_no"], "9999900001");
-            assert_eq!(membership["verified_by"], "nts");
-        }
+        // Confirmed: the claim waits for its place, and nothing joins before it is decided.
+        let BusinessClaimed::Claimed(state) =
+            claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?
+        else {
+            return Err("the open business's claim was not kept".into());
+        };
+        assert_eq!(state["state"], "checking");
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 0);
+        let kept: (String, Option<String>, Vec<String>) = sqlx::query_as(
+            "SELECT trade_name, address_unit, named_offices FROM member.business_claim WHERE claim_id = $1::uuid",
+        )
+        .bind(state["claim_id"].as_str())
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(kept, ("합성 상회".to_owned(), Some("3층 301호".to_owned()), vec![]));
+        // An address the resolver could not place is no broker office's: the owner joins, once.
+        placed(&pool, state["claim_id"].as_str().ok_or("no id")?, None).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 0);
+        let BusinessClaimed::Joined(membership) =
+            claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?
+        else {
+            return Err("the owner did not join".into());
+        };
+        assert_eq!(membership["member_id"], owner.to_string());
+        assert_eq!(membership["business_no"], "9999900001");
+        assert_eq!(membership["verified_by"], "nts");
         // The second claim added nothing; the verified claim took the imported member's place, once.
         let versions: Vec<(i32, bool, String)> = sqlx::query_as(
             "SELECT version, active, verified_by FROM member.business_membership_version WHERE member_id = $1",
@@ -229,6 +293,45 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         assert_eq!(mine.len(), 1);
         assert!(queries.businesses(&pool, "no-such-sub").await?.is_none());
 
+        // Another person who is also its 대표 waits for staff, and the owner stays.
+        member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
+        let BusinessClaimed::Claimed(state) =
+            claim("synthetic-sub-2", "9999900001", "2020-01-01", "synthetic-ci-2|합성 대표").await?
+        else {
+            return Err("the second 대표's claim was not kept".into());
+        };
+        assert_eq!(state["state"], "represented");
+        assert!(queries.business_membership(&pool, business, owner).await?.is_some());
+
+        // At an open roster office's place and 동·층·호: refused when its 대표 is the person, whatever the trade name.
+        roster_office(&pool, "합성-1", "place-of-office", "합성 대표").await?;
+        let BusinessClaimed::Claimed(state) =
+            claim("synthetic-sub-1", "9999900004", "2020-01-01", "synthetic-ci-1|합성 대표").await?
+        else {
+            return Err("the claim was not kept".into());
+        };
+        placed(&pool, state["claim_id"].as_str().ok_or("no id")?, Some("place-of-office")).await?;
+        // A claim at another place joins.
+        let BusinessClaimed::Claimed(elsewhere) =
+            claim("synthetic-sub-1", "9999900005", "2020-01-01", "synthetic-ci-1|합성 대표").await?
+        else {
+            return Err("the claim was not kept".into());
+        };
+        placed(&pool, elsewhere["claim_id"].as_str().ok_or("no id")?, Some("another-place")).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 2);
+        let claims = queries.business_claims(&pool, "synthetic-sub-1").await?.ok_or("no member")?;
+        let states: Vec<(&str, &str)> = claims
+            .iter()
+            .filter_map(|claim| Some((claim["business_no"].as_str()?, claim["state"].as_str()?)))
+            .collect();
+        assert_eq!(states, [("9999900005", "joined"), ("9999900004", "broker_office"), ("9999900001", "joined")]);
+        let matched: (String, String) = sqlx::query_as(
+            "SELECT office_registration_no, matched_by FROM member.business_claim_decision WHERE outcome = 'broker_office'",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(matched, ("합성-1".to_owned(), "representative".to_owned()));
+
         // The four refusals count with office claims toward one limit: the next refusal stops the member first.
         claim("synthetic-sub-1", "9999900002", "2020-01-01", "synthetic-ci-1|합성 대표").await?;
         assert!(matches!(
@@ -244,7 +347,9 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             audited,
             [
                 "business.claim_refused", "business.claim_refused", "business.claim_refused", "business.claim_refused",
-                "business.claim", "business.import_superseded", "business.claim_refused",
+                "business.claim", "business.claim_decided", "business.join", "business.import_superseded", "business.claim", "business.claim_decided",
+                "business.claim", "business.claim", "business.claim_decided", "business.claim_decided", "business.join",
+                "business.claim_refused",
             ]
         );
         Ok(())

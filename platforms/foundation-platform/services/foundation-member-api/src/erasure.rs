@@ -316,6 +316,12 @@ pub async fn erase(
             ("brokerage_membership_version", "DELETE FROM member.brokerage_membership_version WHERE member_id = $1"),
             ("business_membership_version", "DELETE FROM member.business_membership_version WHERE member_id = $1"),
             ("brokerage_claim_failure", "DELETE FROM member.brokerage_claim_failure WHERE member_id = $1"),
+            // A claim's place and decision go before it.
+            ("business_claim_place", "DELETE FROM member.business_claim_place WHERE claim_id IN \
+              (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
+            ("business_claim_decision", "DELETE FROM member.business_claim_decision WHERE claim_id IN \
+              (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
+            ("business_claim", "DELETE FROM member.business_claim WHERE member_id = $1"),
             ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
             ("contact_version", "DELETE FROM member.contact_version WHERE member_id = $1 OR contact_id IN \
               (SELECT contact_id FROM member.member_version WHERE member_id = $1 AND contact_id IS NOT NULL)"),

@@ -88,6 +88,10 @@ pub struct Queries {
     recipient_contacts: String,
     /// The refused office claims a member may have in a day (`x-member.claims.failures_per_day`).
     claim_failures_per_day: i64,
+    /// The words of a broker office's trade name (`x-member.broker_office.trade_name_words`).
+    broker_office_words: Vec<String>,
+    /// The roster's name of an open office's standing (`x-member.broker_office.open_status_name`).
+    broker_office_open: String,
 }
 
 /// The values of the enum at `pointer` in `schema`.
@@ -185,6 +189,12 @@ impl Queries {
                 .and_then(Value::as_i64)
                 .filter(|cap| *cap > 0)
                 .context("config/member.contract.json has no positive x-member.claims.failures_per_day")?,
+            broker_office_words: enumerated(schema, "/x-member/broker_office/trade_name_words")?,
+            broker_office_open: schema
+                .pointer("/x-member/broker_office/open_status_name")
+                .and_then(Value::as_str)
+                .context("config/member.contract.json has no x-member.broker_office.open_status_name")?
+                .to_owned(),
             target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
             notification_kinds: enumerated(schema, "/$defs/Notification/properties/kind/enum")?,
         })
@@ -729,6 +739,7 @@ pub fn router(state: AppState) -> Router {
             "/v1/members/me/businesses",
             get(business::memberships).post(business::claim),
         )
+        .route("/v1/members/me/business-claims", get(business::claims))
         .route("/v1/members/me/interests", get(inbox::interests))
         .route("/v1/consents/terms", get(consent::current_terms))
         .route("/v1/consents/terms/versions", get(consent::terms_versions))
@@ -1332,6 +1343,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let agency = identity(settings)?;
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
+    tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
     // shortcut: [scale-ledger S42] no graceful shutdown (a stop drops reads in flight), until the service is deployed.

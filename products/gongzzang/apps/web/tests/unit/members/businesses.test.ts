@@ -12,7 +12,35 @@ import { claimBusiness, formatBusinessNo } from "@/lib/members/businesses";
 describe("사업자 인증", () => {
   beforeEach(() => post.mockReset());
 
-  it("사업자번호는 숫자만 보내고 인증된 사업자를 읽어요", async () => {
+  it("사업자번호는 숫자만, 상호·주소는 앞뒤 공백만 빼고 보내고 신청을 읽어요", async () => {
+    const claim = {
+      claim_id: "c",
+      business_no: "9999900001",
+      trade_name: "합성 상회",
+      state: "checking",
+      claimed_at: "2026-12-21T00:00:00Z",
+      decided_at: null,
+    };
+    post.mockResolvedValue(claim);
+    const certificate = {
+      businessNo: " 999-99-00001 ",
+      startDate: "2020-01-01",
+      tradeName: " 합성 상회 ",
+      address: " 예시도 예시시 예시로 99, 3층 301호 ",
+    };
+    expect(await claimBusiness(certificate, "token")).toEqual(claim);
+    expect(post).toHaveBeenCalledWith({
+      json: {
+        business_no: "9999900001",
+        start_date: "2020-01-01",
+        trade_name: "합성 상회",
+        address: "예시도 예시시 예시로 99, 3층 301호",
+        identity_token: "token",
+      },
+    });
+  });
+
+  it("이미 대표인 사업자는 그 소속으로 읽어요", async () => {
     const membership = {
       business_id: "b",
       business_no: "9999900001",
@@ -20,10 +48,13 @@ describe("사업자 인증", () => {
       since: "2026-12-20T00:00:00Z",
     };
     post.mockResolvedValue(membership);
-    expect(await claimBusiness(" 999-99-00001 ", "2020-01-01", "token")).toEqual(membership);
-    expect(post).toHaveBeenCalledWith({
-      json: { business_no: "9999900001", start_date: "2020-01-01", identity_token: "token" },
-    });
+    const certificate = {
+      businessNo: "9999900001",
+      startDate: "2020-01-01",
+      tradeName: "가",
+      address: "나",
+    };
+    expect(await claimBusiness(certificate, "token")).toEqual(membership);
   });
 
   it("사업자번호를 000-00-00000 으로 보여 줘요", () => {
