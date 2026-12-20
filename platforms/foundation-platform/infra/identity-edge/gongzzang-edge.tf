@@ -1,6 +1,7 @@
 # Gongzzang's edge (owner 2026-12-19, decision 8; contract gongzzang_app): its tunnel, the tunnel's route to the web on the
-# task's loopback, and the token in the task's secret. The task (infra/aws gongzzang.tf) runs the connector. The site is
-# public: no Access application.
+# task's loopback, and the token in the task's secret. The task (infra/aws gongzzang.tf) runs the connector. Until launch
+# the site is the owner's to check (coordinator 2026-12-20): an Access application lets in only the staff the console's
+# policy lets in, and it goes at launch (docs/scale-ledger.md S85).
 #
 # The hostname's record is made only once the service is to run (gongzzang_app.service.desired_count above 0), so until
 # launch the zone keeps whatever answers there now and this stack does not touch it.
@@ -40,15 +41,30 @@ data "cloudflare_zone" "gongzzang" {
   }
 }
 
+resource "cloudflare_zero_trust_access_application" "gongzzang" {
+  account_id                = var.account_id
+  name                      = "gongzzang-preview"
+  type                      = "self_hosted"
+  domain                    = local.gongzzang_hostname
+  destinations              = [{ type = "public", uri = local.gongzzang_hostname }]
+  session_duration          = "24h"
+  allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+  policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
+}
+
+# Only once Access guards the hostname does the name resolve to the tunnel.
 resource "cloudflare_dns_record" "gongzzang" {
-  count   = local.gongzzang_running ? 1 : 0
-  zone_id = data.cloudflare_zone.gongzzang[0].zone_id
-  name    = local.gongzzang_hostname
-  type    = "CNAME"
-  content = "${cloudflare_zero_trust_tunnel_cloudflared.gongzzang.id}.cfargotunnel.com"
-  proxied = true
-  ttl     = 1
-  comment = "Gongzzang web tunnel (owner decision 8, 2026-12-19)"
+  count      = local.gongzzang_running ? 1 : 0
+  zone_id    = data.cloudflare_zone.gongzzang[0].zone_id
+  name       = local.gongzzang_hostname
+  type       = "CNAME"
+  content    = "${cloudflare_zero_trust_tunnel_cloudflared.gongzzang.id}.cfargotunnel.com"
+  proxied    = true
+  ttl        = 1
+  comment    = "Gongzzang web tunnel (owner decision 8, 2026-12-19)"
+  depends_on = [cloudflare_zero_trust_access_application.gongzzang]
 }
 
 data "cloudflare_zero_trust_tunnel_cloudflared_token" "gongzzang" {

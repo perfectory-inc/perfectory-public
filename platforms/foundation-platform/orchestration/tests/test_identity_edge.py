@@ -120,6 +120,13 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
         # Never a provider default: true denies every hostname no Access application matches.
         self.assertIs(organization["deny_unmatched_requests"], False)
 
+    def test_gongzzang_answers_only_behind_the_staff_access_until_launch(self) -> None:
+        app = body("cloudflare_zero_trust_access_application.gongzzang", EDGE)
+        self.assertEqual(app["domain"], "${local.gongzzang_hostname}")
+        self.assertEqual(app["policies"], [{"id": "${cloudflare_zero_trust_access_policy.console.id}", "precedence": 1}])
+        self.assertEqual(body("cloudflare_dns_record.gongzzang", EDGE)["depends_on"],
+                         ["${cloudflare_zero_trust_access_application.gongzzang}"])
+
 
 
 class TheIdentityProvidersMailDomain(unittest.TestCase):
