@@ -60,10 +60,10 @@ resource "aws_secretsmanager_secret" "gongzzang_placed" {
   description = "Gongzzang's values put by the owner (${join(", ", values(local.gongzzang.placed))}); never written by the stack."
 }
 
-# The tunnel's secret, which infra/identity-edge makes: named, not looked up, since both stacks apply from the same
-# release at once and the first apply here may come before that secret exists (ECS takes a secret's name in its Region).
-locals {
-  gongzzang_tunnel_secret_arn = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.gongzzang.tunnel_secret}-??????"
+# The tunnel's secret, which infra/identity-edge makes, by its full ARN, as the member task names its (member-api.tf):
+# ECS reads a bare name as an SSM parameter (12-20: the task failed to start on ssm:GetParameters).
+data "aws_secretsmanager_secret" "gongzzang_tunnel" {
+  name = local.gongzzang.tunnel_secret
 }
 
 resource "aws_cloudwatch_log_group" "gongzzang" {
@@ -88,7 +88,7 @@ data "aws_iam_policy_document" "gongzzang_execution" {
   statement {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
-    resources = [local.gongzzang_secret, local.gongzzang_placed, local.gongzzang_tunnel_secret_arn,
+    resources = [local.gongzzang_secret, local.gongzzang_placed, data.aws_secretsmanager_secret.gongzzang_tunnel.arn,
     aws_secretsmanager_secret.identity_results.arn]
   }
 }
@@ -195,7 +195,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
       essential   = true
       command     = ["tunnel", "--no-autoupdate", "run"]
       environment = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
-      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = local.gongzzang.tunnel_secret }]
+      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.gongzzang_tunnel.arn }]
       dependsOn   = [{ containerName = "web", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the member task's (member-api.tf).
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
