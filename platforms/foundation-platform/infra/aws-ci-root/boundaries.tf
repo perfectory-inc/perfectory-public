@@ -79,6 +79,11 @@ data "aws_iam_policy_document" "ceiling" {
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.smtp.secret}-*",
       "${local.state_bucket}/${dirname(local.contract.identity.smtp.state_key)}/*",
       "${local.state_bucket}/${dirname(local.ci.root.state_key)}/*",
+      # What only a person's SSO session uses (contract ci.root.sso_secrets_reason): the SSO-only secrets, the token
+      # stack's runtime token secret and its state (infra/cloudflare-tokens).
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.ci.root.sso_only_secret_prefix}*",
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.ci.cloudflare.tokens.photo_purge_secret}-*",
+      "${local.state_bucket}/${dirname(local.ci.cloudflare.tokens.state_key)}/*",
     ]
   }
   # The CI's roles are this layer's too (roles.tf): who may assume one, its session and its boundary are never a CI

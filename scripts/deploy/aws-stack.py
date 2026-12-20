@@ -103,7 +103,7 @@ EDGE_SECRETS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_
 CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 EDGE_WORKFLOW = ".github/workflows/cloudflare-apply.yml"
 # Who applies a stack in CI: `ci` the apply role, `iam` the IAM pipeline role (infra/aws-ci). `sso` is the
-# laptop's only (infra/aws-ci-root, infra/aws-mail-root).
+# laptop's only (infra/aws-ci-root, infra/aws-mail-root, infra/cloudflare-tokens).
 APPLIED_IN_CI = ("ci", "iam")
 # OpenTofu names a lock's holder `<user>@<hostname>`; a GitHub-hosted runner's user is `runner`.
 LOCK_INFO = re.compile(r"Lock Info:\s*\n\s*ID:\s+(\S+).*?\n\s*Who:\s+([^@\s]+)@(\S+)", re.DOTALL)
@@ -120,7 +120,10 @@ def stacks(c: dict) -> dict[str, dict]:
     root = {"ci-root": {"dir": c["ci"]["root"]["dir"], "applied_by": "sso", "variables": []},
             # The SES SMTP user's key (contract identity.smtp, W130c): SSO only, its state encrypted with a key only
             # the SSO roles use; no CI job plans it.
-            "mail-root": {"dir": c["identity"]["smtp"]["dir"], "applied_by": "sso", "variables": [], "unplanned_by_ci": True}}
+            "mail-root": {"dir": c["identity"]["smtp"]["dir"], "applied_by": "sso", "variables": [], "unplanned_by_ci": True},
+            # The account's Cloudflare tokens (contract ci.cloudflare.tokens_reason): the same, its state holds them.
+            "cloudflare-tokens": {"dir": c["ci"]["cloudflare"]["tokens"]["dir"], "applied_by": "sso", "variables": [],
+                                  "unplanned_by_ci": True}}
     edge = {name: {**stack, "edge": True, "applied_by": "ci"} for name, stack in c["ci"]["cloudflare"]["stacks"].items()}
     return {**c["ci"]["stacks"], **root, **edge}
 

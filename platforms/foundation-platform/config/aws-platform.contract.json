@@ -96,6 +96,9 @@
       "dir": "infra/aws-ci-root",
       "state_key": "aws-ci-root/terraform.tfstate",
       "path": "/perfectory-ci-root/",
+      "sso_only_secret_prefix": "perfectory-sso-only/",
+      "sso_secrets_state_key_alias": "alias/perfectory-sso-secrets-state",
+      "sso_secrets_reason": "What only a person's SSO session uses: the secrets under sso_only_secret_prefix (each stack that reads one is applied only with SSO), and the state of the SSO-only stacks that hold a secret (infra/aws-mail-root, infra/cloudflare-tokens), encrypted with the people-only key infra/aws-ci-root mail-state.tf makes, which this alias names too. The ceiling refuses every CI role a read of any secret but its own slot (NoWorkloadData) and a write to these (NeverTheRoot).",
       "reason": "The CI identity's fixed layer, the one stack only the SSO profile applies: GitHub's OIDC provider, the CI's roles and their trust (who may assume each; infra/aws-ci holds what each may do), the IAM pipeline role (ci.iam), the ceiling (ci.ceiling) every role under ci.path carries, the workload boundary (ci.boundary) every role of the ci stacks carries, and the two things that hold data, the edge states' key and the canary's slot. No role under ci.path may change any of it (the ceiling refuses it, and the IAM pipeline role's own policy refuses it again), so what CI can grant itself is fixed here. Its path is not under ci.path: a grant on role/perfectory-ci/* never matches role/perfectory-ci-root/..."
     },
     "ceiling": "perfectory-ci-ceiling",
@@ -130,6 +133,18 @@
     },
     "cloudflare": {
       "role": "perfectory-ci-cloudflare",
+      "account_id": "04c4f2ac7fd14b897ec0a4b0402b9cba",
+      "zones": {
+        "perfectory.io": "5c17a48b215f1108b53d5da3cbaa19a5",
+        "gongzzang.app": "22bd61116a34ba1f0da7fa5d35201e81"
+      },
+      "tokens": {
+        "dir": "infra/cloudflare-tokens",
+        "state_key": "cloudflare-tokens/terraform.tfstate",
+        "maker_secret_arn": "arn:aws:secretsmanager:ap-northeast-2:091109217099:secret:perfectory-sso-only/cloudflare-token-maker-pNiffF",
+        "photo_purge_secret": "perfectory-platform/cloudflare-photo-purge"
+      },
+      "tokens_reason": "The account's API tokens as code (coordinator 2026-12-20: no more hand edits of a token's permissions). One account-owned token, the token maker (Account API Tokens Write only, made once in the dashboard, not tied to a person), sits in a secret under ci.root.sso_only_secret_prefix; infra/cloudflare-tokens, applied only with SSO, reads it and makes every other token with exactly the permissions its code names, and writes each runtime token's value to its secret. Its state holds the values, encrypted with the people-only key (ci.root.sso_secrets_state_key_alias). The account and zone ids are not secrets: they are here because the token maker reads neither (it has no zone permission, on purpose).",
       "environment": "cloudflare-prod",
       "session_minutes": 60,
       "apply_policy": "infra/cdn/apply-policy.json",

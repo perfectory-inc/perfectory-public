@@ -32,7 +32,7 @@ data "aws_iam_policy_document" "mail_state_key" {
 }
 
 resource "aws_kms_key" "mail_state" {
-  description             = "OpenTofu state of infra/aws-mail-root (the SES SMTP user's key), aws_kms key provider; only by the account's people."
+  description             = "OpenTofu state of the SSO-only stacks that hold a secret (infra/aws-mail-root, infra/cloudflare-tokens), aws_kms key provider; only by the account's people."
   enable_key_rotation     = true
   deletion_window_in_days = local.contract.identity.smtp.state_key_deletion_days
   policy                  = data.aws_iam_policy_document.mail_state_key.json
@@ -40,5 +40,12 @@ resource "aws_kms_key" "mail_state" {
 
 resource "aws_kms_alias" "mail_state" {
   name          = local.contract.identity.smtp.state_key_alias
+  target_key_id = aws_kms_key.mail_state.key_id
+}
+
+# The same people-only key for every other SSO-only stack that holds a secret (contract ci.root.sso_secrets_reason):
+# infra/cloudflare-tokens' state holds the API tokens it makes.
+resource "aws_kms_alias" "sso_secrets_state" {
+  name          = local.ci.root.sso_secrets_state_key_alias
   target_key_id = aws_kms_key.mail_state.key_id
 }
