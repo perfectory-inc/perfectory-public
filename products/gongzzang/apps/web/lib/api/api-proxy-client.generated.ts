@@ -103,6 +103,16 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/brokerages",
     methods: ["POST"],
   },
+  myBusinesses: {
+    sourcePolicyId: "gongzzang.api_proxy.my_businesses",
+    targetPath: "me/businesses",
+    methods: ["GET"],
+  },
+  businessClaim: {
+    sourcePolicyId: "gongzzang.api_proxy.business_claim",
+    targetPath: "me/businesses",
+    methods: ["POST"],
+  },
   membership: {
     sourcePolicyId: "gongzzang.api_proxy.membership",
     targetPath: "me/membership",
@@ -228,6 +238,16 @@ export const apiProxyClient = {
       api.post("me/brokerages", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
       api.post("me/brokerages", toJsonRequestOptions(options)).json<T>(),
+  },
+  myBusinesses: {
+    get: (options?: ApiProxyRequestOptions) => api.get("me/businesses", options),
+    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/businesses", options).json<T>(),
+  },
+  businessClaim: {
+    post: (options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/businesses", toJsonRequestOptions(options)),
+    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/businesses", toJsonRequestOptions(options)).json<T>(),
   },
   membership: {
     get: (options?: ApiProxyRequestOptions) => api.get("me/membership", options),

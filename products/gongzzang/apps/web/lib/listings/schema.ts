@@ -69,8 +69,6 @@ export function createListingBody(values: CreateListingFormValues): Record<strin
   return {
     category: values.category,
     asset_type: values.asset_type,
-    // A member lists their own property; a broker's listing names its office (brokerage_id) once that flow exists.
-    transaction_method: "direct",
     listing_source: "member",
     deal_type: values.deal_type,
     ...amounts,
@@ -111,7 +109,7 @@ export function listingFormValues(listing: Listing): CreateListingFormValues {
 
 /**
  * The body of an edit (`PUT /v1/listings/{id}`), which replaces the listing's fields: the listing as it is, with what
- * the form edits and the photos in their order. What the form cannot show stays: the deal's way and source, the assets
+ * the form edits and the photos in their order. What the form cannot show stays: the source, the assets
  * while the parcel and type are the same, and a formatted description whose text was not changed.
  */
 export function editListingBody(
@@ -123,7 +121,6 @@ export function editListingBody(
   const body: Record<string, unknown> = {
     ...listing,
     ...edited,
-    transaction_method: listing.transaction_method,
     listing_source: listing.listing_source,
     photos,
   };

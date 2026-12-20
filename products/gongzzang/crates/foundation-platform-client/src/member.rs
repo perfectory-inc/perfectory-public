@@ -49,6 +49,37 @@ pub struct BrokerageMembership {
     pub since: String,
 }
 
+/// A member's place as the 대표 of a business the tax office confirmed (`BusinessMembership` of the member contract).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusinessMembership {
+    /// The business's id: what a direct listing names.
+    pub business_id: String,
+    /// The business registration number, ten digits.
+    pub business_no: String,
+    /// `nts` (the tax office's record) or `staff` (documents staff checked).
+    pub verified_by: String,
+    /// When the place came to stand as it does (RFC 3339).
+    pub since: String,
+}
+
+/// What a business claim came to (`claimBusiness`'s answers).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BusinessClaimed {
+    /// The member represents the business now (200).
+    Joined(BusinessMembership),
+    /// The sign-in has no member, or they left (404).
+    NotAMember,
+    /// The member has no identity verification on record (403).
+    NotVerified,
+    /// Refused, and counted against the member's day (422): `invalid`, `identity_refused`, `identity_mismatch`,
+    /// `no_match`, `suspended` or `closed`.
+    Refused(String),
+    /// Refused too often in the last day, office claims counted with them (429).
+    TooManyFailures,
+    /// The verification agency or the tax office could not answer (503).
+    Unavailable,
+}
+
 /// A request to join a brokerage, waiting for its representative (`BrokerageRequest` of the member contract).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrokerageRequest {
@@ -346,6 +377,74 @@ impl MemberApiClient {
             return Ok(Vec::new());
         }
         Ok(Self::json::<Member>(response).await?.brokerages)
+    }
+
+    /// The businesses the member `token` signs in as represents now; none when they have not signed up.
+    ///
+    /// # Errors
+    /// The call failed or the token was refused.
+    pub async fn businesses(&self, token: &str) -> Result<Vec<BusinessMembership>, MemberApiError> {
+        let response = self
+            .send(Call {
+                operation: "businesses",
+                method: Method::GET,
+                path: "v1/members/me/businesses",
+                query: &[],
+                token,
+                body: None,
+                retry: true,
+            })
+            .await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        Self::json(response).await
+    }
+
+    /// Claims the business `business_no` opened on `start_date` (`YYYY-MM-DD`) for the member `token` signs in as, by
+    /// the identity verification `identity_token` names: its name is compared with the tax office's 대표 and never
+    /// kept. Sent once: the token may be good for one redemption.
+    ///
+    /// # Errors
+    /// The call failed or its answer does not parse.
+    pub async fn claim_business(
+        &self,
+        token: &str,
+        business_no: &str,
+        start_date: &str,
+        identity_token: &str,
+    ) -> Result<BusinessClaimed, MemberApiError> {
+        #[derive(Deserialize)]
+        struct Refusal {
+            result: String,
+        }
+        let body = serde_json::json!({
+            "business_no": business_no,
+            "start_date": start_date,
+            "identity_token": identity_token,
+        });
+        let response = self
+            .send(Call {
+                operation: "claim_business",
+                method: Method::POST,
+                path: "v1/members/me/businesses",
+                query: &[],
+                token,
+                body: Some(&body),
+                retry: false,
+            })
+            .await?;
+        match response.status() {
+            StatusCode::OK => Ok(BusinessClaimed::Joined(Self::decode(response).await?)),
+            StatusCode::NOT_FOUND => Ok(BusinessClaimed::NotAMember),
+            StatusCode::FORBIDDEN => Ok(BusinessClaimed::NotVerified),
+            StatusCode::TOO_MANY_REQUESTS => Ok(BusinessClaimed::TooManyFailures),
+            StatusCode::SERVICE_UNAVAILABLE => Ok(BusinessClaimed::Unavailable),
+            StatusCode::UNPROCESSABLE_ENTITY => Ok(BusinessClaimed::Refused(
+                Self::decode::<Refusal>(response).await?.result,
+            )),
+            status => Err(MemberApiError::Status(status)),
+        }
     }
 
     /// Claims the brokerage `registration_no` names for the member `token` signs in as, by the identity verification

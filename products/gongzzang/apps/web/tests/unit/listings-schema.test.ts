@@ -53,7 +53,6 @@ describe("createListingBody", () => {
     expect(body).toMatchObject({
       category: "factory",
       asset_type: "building",
-      transaction_method: "direct",
       deal_type: "sale",
       sale_price_krw: 500_000_000,
       primary_pnu: sale.pnu,
@@ -65,6 +64,8 @@ describe("createListingBody", () => {
     });
     // A sale sends no lease amount, even one the form still holds.
     expect(body).not.toHaveProperty("deposit_krw");
+    // The platform sets the deal's way from who lists it.
+    expect(body).not.toHaveProperty("transaction_method");
   });
 
   it("sends an empty document for an empty description", () => {

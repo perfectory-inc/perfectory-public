@@ -22,7 +22,7 @@ export type NewestListing =
 export type MyListings =
   paths["/v1/listings/mine"]["get"]["responses"]["200"]["content"]["application/json"];
 
-/** Whose listings a member's list reads: their own, or their offices'. */
+/** Whose listings a member's list reads: their own, or their offices' and businesses'. */
 export type MyListingsScope = "own" | "office";
 
 /** The query key of a member's lists (both scopes), and of one scope's. */
@@ -50,12 +50,22 @@ export function actOnListing(listing: Listing, action: MemberAction): Promise<Li
   );
 }
 
-/** A new draft (`POST /listings`): the form's values as the listing contract's fields. */
+/** Who lists a new draft: an office the member is of (중개), or a business they represent (직거래). */
+export type Lister =
+  | { readonly kind: "brokerage"; readonly id: string }
+  | { readonly kind: "business"; readonly id: string };
+
+/**
+ * A new draft (`POST /listings?brokerage_id=…` or `?business_id=…`): the form's values as the listing contract's
+ * fields; the platform sets the deal's way from who lists it.
+ */
 export async function createListing(
   values: CreateListingFormValues,
   photos: readonly string[],
+  lister: Lister,
 ): Promise<CreateListingResponse> {
   const json = await apiProxyClient.listingsCollectionCreate.postJson<unknown>({
+    searchParams: { [`${lister.kind}_id`]: lister.id },
     json: { ...createListingBody(values), ...(photos.length > 0 ? { photos } : {}) },
   });
   return CreateListingResponseSchema.parse(json);

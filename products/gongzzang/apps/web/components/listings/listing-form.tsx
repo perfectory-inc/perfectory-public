@@ -10,12 +10,12 @@
 
 import { Button, Input, Label } from "@gongzzang/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isHTTPError } from "ky";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type UseFormRegister, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -23,6 +23,7 @@ import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-man
 import {
   createListing,
   editListing,
+  type Lister,
   type NewestListing,
   newestListingKey,
 } from "@/lib/listings/mutations";
@@ -35,6 +36,12 @@ import {
   DEAL_TYPES,
   listingFormValues,
 } from "@/lib/listings/schema";
+import { BROKERAGES_QUERY_KEY, fetchMyBrokerages } from "@/lib/members/brokerages";
+import {
+  BUSINESSES_QUERY_KEY,
+  fetchMyBusinesses,
+  formatBusinessNo,
+} from "@/lib/members/businesses";
 import { ROUTES } from "@/lib/routes";
 
 const SELECT_CLASS =
@@ -103,6 +110,80 @@ function SelectField({
   );
 }
 
+/** Who lists a new draft, or why no one can. */
+function ListerField({
+  listers,
+  listerKey,
+  onChange,
+  loaded,
+}: {
+  readonly listers: readonly { lister: Lister; label: string }[];
+  readonly listerKey: string;
+  readonly onChange: (key: string) => void;
+  readonly loaded: boolean;
+}): React.ReactElement | null {
+  const t = useTranslations("listingForm");
+  if (listers.length === 0) {
+    return loaded ? (
+      <p role="alert" className="text-sm text-red-600">
+        {t("lister.none")}
+      </p>
+    ) : null;
+  }
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="lister">{t("lister.label")}</Label>
+      <select
+        id="lister"
+        className={SELECT_CLASS}
+        value={listerKey}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {listers.map(({ lister: option, label }) => (
+          <option key={`${option.kind}:${option.id}`} value={`${option.kind}:${option.id}`}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** The offices and businesses a member may list a new draft by, and the one chosen (the first, till another is). */
+function useListers(enabled: boolean) {
+  const t = useTranslations("listingForm");
+  const brokerages = useQuery({
+    queryKey: BROKERAGES_QUERY_KEY,
+    queryFn: fetchMyBrokerages,
+    enabled,
+  });
+  const businesses = useQuery({
+    queryKey: BUSINESSES_QUERY_KEY,
+    queryFn: fetchMyBusinesses,
+    enabled,
+  });
+  const listers: { lister: Lister; label: string }[] = [
+    ...(brokerages.data ?? []).map((membership) => ({
+      lister: { kind: "brokerage", id: membership.brokerage_id } as const,
+      label: t("lister.brokerage"),
+    })),
+    ...(businesses.data ?? []).map((membership) => ({
+      lister: { kind: "business", id: membership.business_id } as const,
+      label: t("lister.business", { businessNo: formatBusinessNo(membership.business_no) }),
+    })),
+  ];
+  const [listerKey, setListerKey] = useState("");
+  const firstLister = listers[0] ? `${listers[0].lister.kind}:${listers[0].lister.id}` : "";
+  useEffect(() => {
+    if (listerKey === "" && firstLister !== "") setListerKey(firstLister);
+  }, [listerKey, firstLister]);
+  const lister = listers.find(
+    ({ lister: option }) => `${option.kind}:${option.id}` === listerKey,
+  )?.lister;
+  const loaded = enabled && brokerages.isSuccess && businesses.isSuccess;
+  return { listers, listerKey, setListerKey, lister, loaded };
+}
+
 interface ListingFormProps {
   /** The listing to edit, as its owner reads it; none for a new draft. */
   held?: NewestListing;
@@ -142,6 +223,8 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     () => held?.photos.map(({ key, url }) => ({ key, src: url })) ?? [],
   );
   const [uploading, setUploading] = useState(false);
+  // A new draft names who lists it; an edit keeps the listing's.
+  const { listers, listerKey, setListerKey, lister, loaded: listersLoaded } = useListers(!held);
 
   const dealType = watch("deal_type");
   const amounts: readonly ("sale_price_krw" | "deposit_krw" | "monthly_rent_krw")[] = dealType
@@ -151,7 +234,9 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
   const mutation = useMutation({
     mutationFn: (values: CreateListingFormValues) => {
       const keys = photos.map((photo) => photo.key);
-      return held ? editListing(held.listing, values, keys) : createListing(values, keys);
+      if (held) return editListing(held.listing, values, keys);
+      if (!lister) throw new Error("no lister");
+      return createListing(values, keys, lister);
     },
     onSuccess(data) {
       toast.success(held ? t("editSuccess") : t("submitSuccess", { id: data.listing_id }));
@@ -170,6 +255,15 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
       className="space-y-6"
       noValidate
     >
+      {held ? null : (
+        <ListerField
+          listers={listers}
+          listerKey={listerKey}
+          onChange={setListerKey}
+          loaded={listersLoaded}
+        />
+      )}
+
       <div className="space-y-2">
         <Label htmlFor="pnu">{t("labels.pnu")}</Label>
         <Input
@@ -248,7 +342,10 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
 
       <PhotoManager photos={photos} onChange={setPhotos} onBusyChange={setUploading} />
 
-      <Button type="submit" disabled={uploading || isSubmitting || mutation.isPending}>
+      <Button
+        type="submit"
+        disabled={uploading || isSubmitting || mutation.isPending || (!held && !lister)}
+      >
         {isSubmitting || mutation.isPending
           ? t("submit.pending")
           : held

@@ -178,6 +178,10 @@ async fn async_main() -> Result<(), StartupError> {
             "/me/brokerages/{brokerage_id}/requests/{member_id}",
             axum::routing::post(routes::brokerages::decide_brokerage_request),
         )
+        .route(
+            "/me/businesses",
+            get(routes::businesses::list_my_businesses).post(routes::businesses::claim_business),
+        )
         .with_state(brokerages_state)
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),
