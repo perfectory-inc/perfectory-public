@@ -343,6 +343,146 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
     .await
 }
 
+/// The member service's answer to `token`'s own offices (`GET /v1/members/me/brokerages`).
+async fn offices(server: &MockServer, token: &str, held: &[Uuid]) {
+    let held: Vec<Value> = held
+        .iter()
+        .map(|office| json!({ "brokerage_id": office }))
+        .collect();
+    Mock::given(method("GET"))
+        .and(path("/v1/members/me/brokerages"))
+        .and(with_header(
+            "authorization",
+            format!("Bearer {token}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(held))
+        .mount(server)
+        .await;
+}
+
+/// The listing ids of a list's page, in its order, and its next cursor.
+fn page(body: &Value) -> (Vec<String>, Option<String>) {
+    let ids = body["listings"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row["listing"]["listing_id"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    (ids, body["next_cursor"].as_str().map(str::to_owned))
+}
+
+// One story, read top to bottom: a member's list in pages, an office's list, and a rejection's reason.
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_until_resubmitted(
+) -> TestResult<()> {
+    run_in_disposable_database("listing_mine", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('listing', session_user, true)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (owner, colleague, outsider, office, other) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (owner_t, colleague_t, outsider_t, reviewer_t) = (
+            token(&issuer.uri(), "owner-sub", &["Broker"])?,
+            token(&issuer.uri(), "colleague-sub", &["Broker"])?,
+            token(&issuer.uri(), "outsider-sub", &["Broker"])?,
+            token(&issuer.uri(), "reviewer-sub", &["Operator"])?,
+        );
+        let members = members(
+            &[(owner_t.as_str(), owner), (colleague_t.as_str(), colleague), (outsider_t.as_str(), outsider)],
+            office,
+            &[owner, colleague],
+        )
+        .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/brokerages/{other}/members/{outsider}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "brokerage_id": other })))
+            .mount(&members)
+            .await;
+        offices(&members, &owner_t, &[office]).await;
+        offices(&members, &colleague_t, &[office]).await;
+        offices(&members, &outsider_t, &[other]).await;
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (owner_t, colleague_t, outsider_t, reviewer_t) =
+            (Some(owner_t.as_str()), Some(colleague_t.as_str()), Some(outsider_t.as_str()), Some(reviewer_t.as_str()));
+        let id = |body: &Value| body["listing_id"].as_str().map(str::to_owned).ok_or("no id");
+
+        // The owner lists one listing by the office and two of their own; the outsider one by another office.
+        let (_, _, by_office) =
+            ask(&app, Method::POST, &format!("/v1/listings?brokerage_id={office}"), owner_t, None, Some(&fields())).await?;
+        let (_, _, first) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+        let (_, _, second) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+        let (_, _, foreign) =
+            ask(&app, Method::POST, &format!("/v1/listings?brokerage_id={other}"), outsider_t, None, Some(&fields())).await?;
+        let (by_office, first, second, foreign) = (id(&by_office)?, id(&first)?, id(&second)?, id(&foreign)?);
+
+        // A member's own list, the latest written first, in pages: a page of exactly what is left has no next one.
+        let (listed, _, body) = ask(&app, Method::GET, "/v1/listings/mine?limit=2", owner_t, None, None).await?;
+        assert_eq!(listed, StatusCode::OK);
+        let (ids, cursor) = page(&body);
+        assert_eq!(ids, vec![second.clone(), first.clone()]);
+        let cursor = cursor.ok_or("a full page has a next cursor")?;
+        let (_, _, body) =
+            ask(&app, Method::GET, &format!("/v1/listings/mine?limit=2&cursor={cursor}"), owner_t, None, None).await?;
+        assert_eq!(page(&body), (vec![by_office.clone()], None));
+        let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine?limit=3", owner_t, None, None).await?;
+        assert_eq!(page(&body), (vec![second.clone(), first.clone(), by_office.clone()], None));
+        for bad in ["limit=0", "limit=201", "cursor=x", "scope=everyone"] {
+            let uri = format!("/v1/listings/mine?{bad}");
+            assert_eq!(ask(&app, Method::GET, &uri, owner_t, None, None).await?.0, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        assert_eq!(ask(&app, Method::GET, "/v1/listings/mine", None, None, None).await?.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(&app, Method::GET, "/v1/listings/mine", reviewer_t, None, None).await?.0, StatusCode::FORBIDDEN);
+
+        // An office's list holds its listings alone: not a member's own, not another office's.
+        let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine?scope=office", colleague_t, None, None).await?;
+        assert_eq!(page(&body), (vec![by_office.clone()], None));
+        let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine?scope=office", outsider_t, None, None).await?;
+        assert_eq!(page(&body), (vec![foreign.clone()], None));
+        // A colleague edits the office's listing; no one edits a listing they are no party to.
+        let (edited, _, _) =
+            ask(&app, Method::PUT, &format!("/v1/listings/{by_office}"), colleague_t, Some("\"1\""), Some(&fields())).await?;
+        assert_eq!(edited, StatusCode::OK);
+        for (who, listing) in [(colleague_t, &first), (outsider_t, &by_office)] {
+            let uri = format!("/v1/listings/{listing}");
+            assert_eq!(ask(&app, Method::PUT, &uri, who, Some("\"1\""), Some(&fields())).await?.0, StatusCode::NOT_FOUND);
+            assert_eq!(ask(&app, Method::GET, &format!("{uri}/newest"), who, None, None).await?.0, StatusCode::NOT_FOUND);
+        }
+
+        // A rejection's reason stays on the rejected version and the draft that edits it, until it goes back to review.
+        let one = format!("/v1/listings/{first}");
+        let reason_of = |body: &Value| {
+            body["listings"].as_array().and_then(|rows| {
+                rows.iter()
+                    .find(|row| row["listing"]["listing_id"].as_str() == Some(first.as_str()))
+                    .map(|row| row["rejection_reason"].clone())
+            })
+        };
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?.0, StatusCode::OK);
+        let rejection = json!({ "reason": "사진이 흐려요" });
+        let (rejected, _, _) =
+            ask(&app, Method::POST, &format!("{one}:reject"), reviewer_t, Some("\"2\""), Some(&rejection)).await?;
+        assert_eq!(rejected, StatusCode::OK);
+        let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine", owner_t, None, None).await?;
+        assert_eq!(reason_of(&body), Some(json!("사진이 흐려요")));
+        assert_eq!(ask(&app, Method::PUT, &one, owner_t, Some("\"3\""), Some(&fields())).await?.0, StatusCode::OK);
+        let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine", owner_t, None, None).await?;
+        assert_eq!(reason_of(&body), Some(json!("사진이 흐려요")));
+        let (_, _, newest) = ask(&app, Method::GET, &format!("{one}/newest"), owner_t, None, None).await?;
+        assert_eq!((newest["listing"]["status"].as_str(), &newest["rejection_reason"]), (Some("draft"), &json!("사진이 흐려요")));
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"4\""), None).await?.0, StatusCode::OK);
+        let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine", owner_t, None, None).await?;
+        assert_eq!(reason_of(&body), Some(Value::Null));
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn without_its_audit_event_no_version_is_kept() -> TestResult<()> {

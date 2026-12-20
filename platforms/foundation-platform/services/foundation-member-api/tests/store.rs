@@ -371,7 +371,24 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
             .await?
             .ok_or("not held")?;
         assert_eq!(held["role"], "broker");
+        // A member's own offices (GET /v1/members/me/brokerages): the one held now, none once it ends; none for a sign-in
+        // that is no member, or whose member left.
+        let mine = queries
+            .memberships(&pool, "synthetic-sub-1")
+            .await?
+            .ok_or("no member")?;
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0]["brokerage_id"], office.to_string());
+        assert!(queries
+            .memberships(&pool, "synthetic-sub-left")
+            .await?
+            .is_none());
+        assert!(queries.memberships(&pool, "no-such-sub").await?.is_none());
         hold(&pool, office, member_id, 2, false).await?;
+        assert_eq!(
+            queries.memberships(&pool, "synthetic-sub-1").await?,
+            Some(Vec::new())
+        );
         assert!(queries
             .membership(&pool, office, member_id)
             .await?
