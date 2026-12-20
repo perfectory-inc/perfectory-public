@@ -204,8 +204,8 @@ resource "aws_ecs_service" "code_server" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   deployment_circuit_breaker {
-    enable   = true
-    rollback = true
+    enable   = local.deployment_circuit_breaker.enable
+    rollback = local.deployment_circuit_breaker.rollback
   }
   dynamic "capacity_provider_strategy" {
     for_each = each.value.capacity_provider == "FARGATE" ? [] : [each.value.capacity_provider]

@@ -559,8 +559,8 @@ resource "aws_ecs_service" "identity" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   deployment_circuit_breaker {
-    enable   = true
-    rollback = true
+    enable   = local.deployment_circuit_breaker.enable
+    rollback = local.deployment_circuit_breaker.rollback
   }
   dynamic "capacity_provider_strategy" {
     for_each = local.identity_service.capacity_provider == "FARGATE" ? [] : [local.identity_service.capacity_provider]

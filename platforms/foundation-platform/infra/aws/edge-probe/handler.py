@@ -1,4 +1,5 @@
-"""The quarter-hourly edge probe from outside Cloudflare (coordinator 2026-12-19, edge-probe.tf).
+"""The quarter-hourly edge probe from outside Cloudflare (coordinator 2026-12-19, edge-probe.tf), and every few minutes
+the sign-in (event {"sign_in": true}, contract edge_probe.sign_in: `sign_in`).
 
 What it watches is config/public-services.v1.json, generated from the contracts (scripts/catalog/declared_definitions.py
 `public_services`): every public service of the platform with its one health declaration. No service is named here.
@@ -19,6 +20,10 @@ import math
 import os
 import pathlib
 import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 import boto3
 
@@ -27,6 +32,47 @@ GATE_SAMPLE_PREFIX = "control/by-pnu-gate-sample/"
 SERVICES = ROOT / "config/public-services.v1.json"
 # The service whose current tiles are read as well as its health (probe_tiles reads its block of the connection contract).
 TILE_GATEWAY = "vector_tile_gateway"
+# The sign-in check's service (contract edge_probe.sign_in) and RFC 7636's example challenge: a public client must send
+# one, and the walk stops at the login page, so no code is ever redeemed.
+SIGN_IN = "identity.sign_in"
+PKCE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def sign_in(issuer: str, app: dict, within: float, opener=None, clock=time.monotonic) -> list[str]:
+    """The sign-in as a browser starts it: the issuer's authorize for `app` must redirect into its own Login V2 page
+    (an authRequest), that page must answer 200, and both within `within` seconds. Its failures (none: it signed in)."""
+    opener = opener or urllib.request.build_opener(_NoRedirect)
+    query = urllib.parse.urlencode({"response_type": "code", "scope": "openid", "client_id": app.get("client_id", ""),
+                                    "redirect_uri": app.get("redirect_uri", ""), "code_challenge": PKCE_CHALLENGE,
+                                    "code_challenge_method": "S256"})
+    authorize = f"https://{issuer}/oauth/v2/authorize?{query}"
+    started = clock()
+
+    def get(url):
+        try:
+            with opener.open(urllib.request.Request(url, headers={"User-Agent": "perfectory-edge-probe"}), timeout=within) as response:
+                return response.status, response.headers.get("Location")
+        except urllib.error.HTTPError as error:
+            return error.code, error.headers.get("Location")
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            return None, str(error)
+
+    status, location = get(authorize)
+    if status not in (302, 303) or "authRequest=" not in (location or ""):
+        return [f"authorize answered {status}, not a redirect into the login page"]
+    login = urllib.parse.urljoin(authorize, location)
+    if urllib.parse.urlsplit(login).hostname != issuer:
+        return ["authorize redirected off the issuer"]
+    status, _ = get(login)
+    if status != 200:
+        return [f"the login page answered {status}, not 200"]
+    elapsed = clock() - started
+    return [f"the login page took {elapsed:.1f} s, over {within:g} s"] if elapsed > within else []
 
 
 def load_probe():
@@ -150,7 +196,19 @@ def put_metrics(results: dict[str, list[str]], cloudwatch=None) -> None:
     (cloudwatch or boto3.client("cloudwatch")).put_metric_data(Namespace=namespace, MetricData=data)
 
 
+def put_sign_in(failures: list[str], cloudwatch=None) -> None:
+    # Not ServicesProbed: the quarter-hourly probe's heartbeat stays its own; this one's is its alarm's missing data.
+    (cloudwatch or boto3.client("cloudwatch")).put_metric_data(Namespace=os.environ["METRIC_NAMESPACE"], MetricData=[
+        {"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": SIGN_IN}], "Value": 1.0 if failures else 0.0}])
+
+
 def handler(event, context):
+    if (event or {}).get("sign_in"):
+        app = json.loads(boto3.client("ssm").get_parameter(Name=os.environ["SIGN_IN_PARAMETER"])["Parameter"]["Value"])
+        failures = sign_in(os.environ["SIGN_IN_ISSUER"], app, float(os.environ["SIGN_IN_WITHIN_SECONDS"]))
+        put_sign_in(failures)
+        print(json.dumps({"service": SIGN_IN, "failed": bool(failures), "failures": failures}, ensure_ascii=False), flush=True)
+        return {"failed": [SIGN_IN] if failures else []}
     probe = load_probe()
     with tempfile.TemporaryDirectory(prefix="edge-probe-") as directory:
         samples = fetch_samples(context.aws_request_id, pathlib.Path(directory))

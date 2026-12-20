@@ -239,6 +239,24 @@ data "aws_iam_policy_document" "identity_config" {
     resources = [aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.access_client.arn, aws_secretsmanager_secret.identity_load_clients.arn, aws_secretsmanager_secret.identity_member_import.arn,
     aws_secretsmanager_secret.identity_member_link.arn]
   }
+  statement {
+    sid       = "StoreTheSignInProbe"
+    actions   = ["ssm:PutParameter"]
+    resources = [aws_ssm_parameter.identity_sign_in_probe.arn]
+  }
+}
+
+# The member app the edge probe's sign-in check walks (identity-zitadel output sign_in_probe): written by each
+# configuration run, read by the probe. Public values (a public client's id and its redirect), so a plain parameter.
+resource "aws_ssm_parameter" "identity_sign_in_probe" {
+  name        = "/${local.project}/identity-sign-in-probe"
+  description = "The member app the edge probe's sign-in check walks; written by the identity configuration."
+  type        = "String"
+  value       = "{}"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
 }
 
 resource "aws_iam_role_policy" "identity_config" {
@@ -296,7 +314,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         "tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof;",
         "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json;",
         "tofu output -json load_clients > /results/load.json; tofu output -json member_import > /results/member_import.json;",
-        "tofu output -json member_link > /results/member_link.json",
+        "tofu output -json member_link > /results/member_link.json; tofu output -json sign_in_probe > /results/sign_in_probe.json",
       ])]
       # The owner-put slots' current versions too: a put makes a new revision, and so a new run, and no service reads it.
       environment = concat(local.identity_config_inputs, [
@@ -331,18 +349,20 @@ resource "aws_ecs_task_definition" "identity_config" {
       essential  = true
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
-        "set -eu; if [ \"$PROOF_ONLY\" = 1 ]; then echo 'identity sign-in proof: every web app reached the login page'; exit 0; fi; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json; test -s /results/member_import.json; test -s /results/member_link.json;",
+        "set -eu; if [ \"$PROOF_ONLY\" = 1 ]; then echo 'identity sign-in proof: every web app reached the login page'; exit 0; fi; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json; test -s /results/member_import.json; test -s /results/member_link.json; test -s /results/sign_in_probe.json;",
         "grep -Eq '\"owner_subject\": *\"[0-9]{6,32}\"' /results/results.json || { echo 'identity config: the results name no owner subject (a Zitadel user id); stored nothing'; exit 1; };",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$RESULTS_SECRET\" --secret-string file:///results/results.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$ACCESS_SECRET\" --secret-string file:///results/access.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$LOAD_SECRET\" --secret-string file:///results/load.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$MEMBER_IMPORT_SECRET\" --secret-string file:///results/member_import.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$MEMBER_LINK_SECRET\" --secret-string file:///results/member_link.json --query VersionId --output text > /dev/null;",
-        "rm -f /results/results.json /results/access.json /results/load.json /results/member_import.json /results/member_link.json; echo 'identity config: stored the results, the Access client, the load clients and the member import and member link tokens'",
+        "aws ssm put-parameter --region \"$REGION\" --name \"$SIGN_IN_PARAMETER\" --type String --overwrite --value file:///results/sign_in_probe.json > /dev/null;",
+        "rm -f /results/results.json /results/access.json /results/load.json /results/member_import.json /results/member_link.json /results/sign_in_probe.json; echo 'identity config: stored the results, the Access client, the load clients, the member import and member link tokens and the sign-in probe'",
       ])]
       environment = [
         { name = "PROOF_ONLY", value = "0" },
         { name = "REGION", value = local.contract.region },
+        { name = "SIGN_IN_PARAMETER", value = aws_ssm_parameter.identity_sign_in_probe.name },
         { name = "RESULTS_SECRET", value = aws_secretsmanager_secret.identity_results.arn },
         { name = "ACCESS_SECRET", value = aws_secretsmanager_secret.access_client.arn },
         { name = "LOAD_SECRET", value = aws_secretsmanager_secret.identity_load_clients.arn },

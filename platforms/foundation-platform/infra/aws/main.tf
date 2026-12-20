@@ -15,6 +15,9 @@ locals {
   workload_boundary = "arn:aws:iam::${local.contract.account.id}:policy${local.contract.ci.path}${local.contract.ci.boundary}"
   # Every service container's health-check rhythm; each container adds its own command and startPeriod.
   health_check = { interval = 15, timeout = 5, retries = 4 }
+  # Every service's deploy, here alone: a deployment whose new tasks never turn healthy stops and goes back to the
+  # last one that did (ECS deployment circuit breaker), so no service is ever left with no healthy task by a deploy.
+  deployment_circuit_breaker = { enable = true, rollback = true }
   # cloudflared: the port its tunnels dial Cloudflare's edge on, and the loopback metrics listener its health check asks.
   tunnel_edge_port = 7844
   tunnel_metrics   = "127.0.0.1:20241"

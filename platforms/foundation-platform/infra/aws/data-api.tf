@@ -237,8 +237,8 @@ resource "aws_ecs_service" "data_api" {
   deployment_minimum_healthy_percent = 0
   deployment_maximum_percent         = 100
   deployment_circuit_breaker {
-    enable   = true
-    rollback = true
+    enable   = local.deployment_circuit_breaker.enable
+    rollback = local.deployment_circuit_breaker.rollback
   }
   # The NAT's zone, as the one-off tasks (network.egress): no traffic crosses zones.
   network_configuration {

@@ -104,6 +104,19 @@ class EachServiceNamesItsCapacity(unittest.TestCase):
         self.assertIn("local.service_capacity_providers", references(body("aws_ecs_cluster_capacity_providers.platform")["capacity_providers"]))
 
 
+class EveryDeployRollsBack(unittest.TestCase):
+    """Owner-approved 2026-12-21, after a deploy hung every sign-in: every service's deploy stops and goes back to the
+    last healthy one when its new tasks never turn healthy, set in one place (local.deployment_circuit_breaker)."""
+
+    def test_every_service_takes_the_one_circuit_breaker(self):
+        self.assertEqual(body("local.deployment_circuit_breaker"), {"enable": True, "rollback": True})
+        services = [address for address, _ in aws_stack.blocks() if address.startswith("aws_ecs_service.")]
+        self.assertGreaterEqual(len(services), 8)
+        for address in services:
+            [breaker] = body(address)["deployment_circuit_breaker"]
+            self.assertEqual(references(breaker), ["local.deployment_circuit_breaker.enable", "local.deployment_circuit_breaker.rollback"], address)
+
+
 class SizeFollowsWhatOneCopyNeeds(unittest.TestCase):
     def test_the_account_is_enrolled_as_the_contract_says(self):
         self.assertEqual(CONTRACT["sizing"]["compute_optimizer"], "Active")

@@ -270,5 +270,88 @@ class TheStack(unittest.TestCase):
             self.assertIn(relative, reads)
 
 
+class SignInOpener:
+    """Answers each URL by the first matching prefix in `answers`: (status, Location); a missing one raises URLError."""
+
+    def __init__(self, answers, clock=None, step=0.0):
+        self.answers, self.opened, self.clock, self.step = answers, [], clock, step
+
+    def open(self, request, timeout):
+        self.opened.append(request.full_url)
+        if self.clock is not None:
+            self.clock.now += self.step
+        for prefix, (status, location) in self.answers.items():
+            if request.full_url.startswith(prefix):
+                headers = {"Location": location} if location else {}
+                if status >= 300:
+                    raise handler.urllib.error.HTTPError(request.full_url, status, "", headers, None)
+                return mock.MagicMock(**{"__enter__.return_value": mock.Mock(status=status, headers=headers)})
+        raise handler.urllib.error.URLError("unreachable")
+
+
+class Clock:
+    now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class TheSignIn(unittest.TestCase):
+    """2026-12-21: a Zitadel pool of 5 hung every authorize behind Cloudflare's 524 while every health read answered.
+    The sign-in is walked as a browser starts it, into the login page, against the clock."""
+
+    ISSUER = "auth.example.invalid"
+    APP = {"client_id": "111111111111111111", "redirect_uri": "https://app.example.invalid/api/auth/callback"}
+    AUTHORIZE = f"https://{ISSUER}/oauth/v2/authorize"
+    LOGIN = f"https://{ISSUER}/ui/v2/login/login?authRequest=V2_1"
+
+    def test_a_redirect_into_the_login_page_that_answers_in_time_signs_in(self):
+        opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), [])
+        self.assertIn("client_id=111111111111111111", opener.opened[0])
+        self.assertIn("code_challenge_method=S256", opener.opened[0])
+        self.assertEqual(opener.opened[1], self.LOGIN)
+
+    def test_a_hang_an_error_or_a_slow_walk_fails(self):
+        self.assertEqual(len(handler.sign_in(self.ISSUER, self.APP, 10, opener=SignInOpener({}))), 1)
+        opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (502, None)})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), ["the login page answered 502, not 200"])
+        error = SignInOpener({self.AUTHORIZE: (400, None)})
+        self.assertIn("authorize answered 400", handler.sign_in(self.ISSUER, self.APP, 10, opener=error)[0])
+        elsewhere = SignInOpener({self.AUTHORIZE: (302, "https://evil.example.invalid/x?authRequest=1")})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=elsewhere), ["authorize redirected off the issuer"])
+        clock = Clock()
+        slow = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)}, clock, 6.0)
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=slow, clock=clock), ["the login page took 12.0 s, over 10 s"])
+
+    def test_the_sign_in_run_puts_its_own_metric_alone(self):
+        cloudwatch = mock.Mock()
+        with mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "ns"}):
+            handler.put_sign_in(["slow"], cloudwatch)
+        data = cloudwatch.put_metric_data.call_args.kwargs["MetricData"]
+        self.assertEqual(data, [{"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": "identity.sign_in"}], "Value": 1.0}])
+
+    def test_the_stack_walks_it_on_its_own_schedule_and_alarms_on_a_failure_or_silence(self):
+        text = (STACK / "edge-probe.tf").read_text(encoding="utf-8")
+        schedule = text.split('resource "aws_scheduler_schedule" "edge_probe_sign_in"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("input    = jsonencode({ sign_in = true })", schedule)
+        self.assertIn("local.edge_probe.sign_in.schedule", schedule)
+        alarm = text.split('resource "aws_cloudwatch_metric_alarm" "edge_probe_sign_in"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('dimensions          = { Service = "identity.sign_in" }', alarm)
+        self.assertIn('treat_missing_data  = "breaching"', alarm)
+        self.assertIn("aws_sns_topic.alarms.arn", alarm)
+        self.assertIn('actions   = ["ssm:GetParameter"]', text)
+        config = (STACK / "identity-config.tf").read_text(encoding="utf-8")
+        self.assertIn("tofu output -json sign_in_probe > /results/sign_in_probe.json", config)
+        self.assertIn('--name \\"$SIGN_IN_PARAMETER\\" --type String --overwrite', config)
+        main = (PLATFORM / "infra/identity-zitadel/main.tf").read_text(encoding="utf-8")
+        output = main.split('output "sign_in_probe"', 1)[1].split("\n}\n", 1)[0]
+        self.assertNotIn("secret", output)
+        contract = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+        sign_in = contract["edge_probe"]["sign_in"]
+        self.assertLessEqual(sign_in["within_seconds"], 30)
+        self.assertGreaterEqual(sign_in["period_seconds"], 60)
+
+
 if __name__ == "__main__":
     unittest.main()

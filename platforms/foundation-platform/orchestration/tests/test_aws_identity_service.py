@@ -93,7 +93,10 @@ class IdentityOnAws(unittest.TestCase):
                           # The old Gongzzang members' import's machine user's token (member-import.tf), apart again.
                           "${aws_secretsmanager_secret.identity_member_import.arn}",
                           # Account linking's machine user's token (identity-internal.tf), apart again.
-                          "${aws_secretsmanager_secret.identity_member_link.arn}"]}})
+                          "${aws_secretsmanager_secret.identity_member_link.arn}"]},
+            # The edge probe's sign-in check's member app (edge-probe.tf): public values, a plain parameter.
+            "StoreTheSignInProbe": {"sid": "StoreTheSignInProbe", "actions": ["ssm:PutParameter"],
+                                    "resources": ["${aws_ssm_parameter.identity_sign_in_probe.arn}"]}})
         writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
         # The member import lane's run writes the restored copy's address, no identity secret (collect.tf HandTheCopyOn).
         self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup",

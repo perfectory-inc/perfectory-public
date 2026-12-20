@@ -61,6 +61,10 @@ data "aws_iam_policy_document" "edge_probe" {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.edge_probe.arn}:*"]
   }
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.identity_sign_in_probe.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "edge_probe" {
@@ -82,8 +86,11 @@ resource "aws_lambda_function" "edge_probe" {
   memory_size      = local.edge_probe.memory_mb
   environment {
     variables = {
-      VEND_FUNCTION    = "${aws_lambda_function.r2_vend.function_name}:${aws_lambda_alias.by_pnu_smoke.name}"
-      METRIC_NAMESPACE = local.edge_probe.namespace
+      VEND_FUNCTION          = "${aws_lambda_function.r2_vend.function_name}:${aws_lambda_alias.by_pnu_smoke.name}"
+      METRIC_NAMESPACE       = local.edge_probe.namespace
+      SIGN_IN_ISSUER         = local.identity_issuer.host
+      SIGN_IN_PARAMETER      = aws_ssm_parameter.identity_sign_in_probe.name
+      SIGN_IN_WITHIN_SECONDS = tostring(local.edge_probe.sign_in.within_seconds)
     }
   }
   logging_config {
@@ -179,4 +186,48 @@ resource "aws_cloudwatch_metric_alarm" "edge_probe_silent" {
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alarms.arn]
+}
+
+# The sign-in walked every few minutes (contract edge_probe.sign_in): the same Lambda on a schedule of its own, which
+# reads only the issuer's authorize into its login page and puts ServiceFailed for identity.sign_in.
+resource "aws_scheduler_schedule" "edge_probe_sign_in" {
+  name                = "${local.edge_probe_name}-sign-in"
+  description         = "The sign-in walked as a browser starts it."
+  schedule_expression = local.edge_probe.sign_in.schedule
+  flexible_time_window {
+    mode = "OFF"
+  }
+  target {
+    arn      = aws_lambda_function.edge_probe.arn
+    role_arn = aws_iam_role.edge_probe_schedule.arn
+    input    = jsonencode({ sign_in = true })
+    retry_policy {
+      maximum_retry_attempts = 0
+    }
+  }
+  depends_on = [aws_iam_role_policy.edge_probe_schedule]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
+}
+
+# A sign-in that failed or was slow, or a check that stopped putting anything, in failing_periods periods in a row.
+resource "aws_cloudwatch_metric_alarm" "edge_probe_sign_in" {
+  alarm_name          = "${local.edge_probe_name}-identity-sign-in"
+  alarm_description   = "The sign-in did not reach the login page within ${local.edge_probe.sign_in.within_seconds} s (or was not checked) for ${local.edge_probe.sign_in.failing_periods} runs in a row: members and staff cannot sign in. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
+  namespace           = local.edge_probe.namespace
+  metric_name         = "ServiceFailed"
+  dimensions          = { Service = "identity.sign_in" }
+  statistic           = "Maximum"
+  period              = local.edge_probe.sign_in.period_seconds
+  evaluation_periods  = local.edge_probe.sign_in.failing_periods
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
