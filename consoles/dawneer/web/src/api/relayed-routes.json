@@ -108,6 +108,21 @@
 		},
 		{
 			"method": "GET",
+			"api": "listing",
+			"path": "review/reports"
+		},
+		{
+			"method": "GET",
+			"api": "listing",
+			"path": "review/reports/00000000-0000-5000-8000-000000000001"
+		},
+		{
+			"method": "POST",
+			"api": "listing",
+			"path": "review/reports/00000000-0000-5000-8000-000000000001:decide"
+		},
+		{
+			"method": "GET",
 			"api": "member",
 			"path": "consents/terms/versions"
 		},

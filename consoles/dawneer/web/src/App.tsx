@@ -8,6 +8,8 @@ import { ComplexesPage } from "./pages/ComplexesPage";
 import { FlowPage } from "./pages/FlowPage";
 import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
 import { ListingReviewListPage } from "./pages/ListingReviewListPage";
+import { ReportItemPage } from "./pages/ReportItemPage";
+import { ReportListPage } from "./pages/ReportListPage";
 import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
 import { OfficeMembersPage } from "./pages/OfficeMembersPage";
@@ -97,6 +99,10 @@ export function App() {
           <ListingReviewListPage client={client} />
         ) : page.page === "listing-review-item" ? (
           <ListingReviewItemPage key={page.listingId} client={client} listingId={page.listingId} />
+        ) : page.page === "report-list" ? (
+          <ReportListPage client={client} />
+        ) : page.page === "report-item" ? (
+          <ReportItemPage key={page.reportId} client={client} reportId={page.reportId} />
         ) : page.page === "terms" ? (
           <TermsPage client={client} me={current.sub} />
         ) : page.page === "office-members" ? (

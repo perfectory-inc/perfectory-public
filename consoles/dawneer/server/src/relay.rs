@@ -100,6 +100,17 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
         Method::POST,
         &[Literal("listings"), UuidAction(&["publish", "reject"])],
     ),
+    // Members' reports of listings: the waiting queue, one report with its listing, and its one decision.
+    (Method::GET, &[Literal("review"), Literal("reports")]),
+    (Method::GET, &[Literal("review"), Literal("reports"), Uuid]),
+    (
+        Method::POST,
+        &[
+            Literal("review"),
+            Literal("reports"),
+            UuidAction(&["decide"]),
+        ],
+    ),
 ];
 
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
@@ -346,6 +357,19 @@ mod tests {
             &Method::POST,
             &format!("listings/{ID}:reject")
         ));
+        assert!(listing_allowed(&Method::GET, "review/reports"));
+        assert!(listing_allowed(
+            &Method::GET,
+            &format!("review/reports/{ID}")
+        ));
+        assert!(listing_allowed(
+            &Method::POST,
+            &format!("review/reports/{ID}:decide")
+        ));
+        assert!(
+            !listing_allowed(&Method::POST, &format!("listings/{ID}/reports")),
+            "reporting is a member's"
+        );
         assert!(
             !listing_allowed(&Method::POST, &format!("listings/{ID}:submit")),
             "submitting is the owner's"
