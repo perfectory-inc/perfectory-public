@@ -22,6 +22,8 @@ pub struct Config {
     pub issuer: Url,
     /// The Zitadel project id; tokens must carry it as audience for Foundation to accept them.
     pub project_id: String,
+    /// The staff organization's id: the sign-in asks for it, so the login looks a user up there alone.
+    pub org_id: String,
     /// OIDC client id of the Dawneer web app.
     pub client_id: String,
     /// OIDC client secret of the Dawneer web app.
@@ -53,6 +55,8 @@ struct Settings {
     issuer: Url,
     #[arg(long = "zitadel-project-id", env = "DAWNEER_ZITADEL_PROJECT_ID")]
     project_id: String,
+    #[arg(long = "zitadel-org-id", env = "DAWNEER_ZITADEL_ORG_ID")]
+    org_id: String,
     #[arg(long = "oidc-client-id", env = "OIDC_CLIENT_ID")]
     client_id: String,
     #[arg(
@@ -92,6 +96,7 @@ impl Config {
             public_base: given.public_base,
             issuer: given.issuer,
             project_id: given.project_id,
+            org_id: given.org_id,
             client_id: given.client_id,
             client_secret: given.client_secret,
             foundation_base: given.foundation_base,
@@ -101,6 +106,9 @@ impl Config {
         };
         if !config.project_id.bytes().all(|b| b.is_ascii_digit()) || config.project_id.is_empty() {
             bail!("DAWNEER_ZITADEL_PROJECT_ID is a Zitadel project id (digits)");
+        }
+        if !config.org_id.bytes().all(|b| b.is_ascii_digit()) || config.org_id.is_empty() {
+            bail!("DAWNEER_ZITADEL_ORG_ID is a Zitadel organization id (digits)");
         }
         if config.secure_cookies() && config.database_url.is_none() {
             bail!(

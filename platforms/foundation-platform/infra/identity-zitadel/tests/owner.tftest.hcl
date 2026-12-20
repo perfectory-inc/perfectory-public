@@ -44,19 +44,29 @@ variables {
   break_glass = jsonencode({ username = "break-glass", generation = 1 })
   # The break-glass account's: synthetic, not credentials.
   break_glass_credentials = jsonencode({ password = "synthetic", totp_secret = "SYNTHETICSYNTHETICSYNTHETIC23456" }) # gitleaks:allow (synthetic)
+  # The owner's address slot as this stack first writes it: empty.
+  staff_owner = "{}"
 }
 
-# As the first instance stores the owner: at the org's domain, nobody under the bare name.
+# As the first instance stores the owner: at the org's domain; with the address slot empty nothing is renamed.
 run "the_owner_is_found_at_the_org_domain" {
   # A plan: an apply would run the test mail's call, which is the task's to make against a live Zitadel.
   command = plan
   override_data {
-    target = data.zitadel_human_users.owner
-    values = { user_ids = [] }
-  }
-  override_data {
-    target = data.zitadel_human_users.owner_at_domain
+    target = data.zitadel_human_users.owner_setup
     values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = terraform_data.owner_login == null
+    error_message = "an empty address slot renames nobody"
+  }
+  assert {
+    condition     = output.results.staff_org_id == "999999999999999901" && output.access.org_id == "999999999999999901"
+    error_message = "Dawneer and Access are given the staff organization to ask for"
+  }
+  assert {
+    condition     = zitadel_login_policy.staff.disable_login_with_email == false
+    error_message = "staff may sign in with their mail address"
   }
   assert {
     condition     = zitadel_email_provider_smtp.ses.host == "email-smtp.ap-northeast-2.amazonaws.com:587" && zitadel_email_provider_smtp.ses.tls && zitadel_email_provider_smtp.ses.sender_address == "no-reply@perfectory.io"
@@ -88,15 +98,11 @@ run "the_owner_is_found_at_the_org_domain" {
   }
 }
 
-# Nobody under either name: the plan stops at the results, never a silent null.
+# Nobody under the setup name and no address: the plan stops at the results, never a silent null.
 run "no_owner_stops_the_plan" {
   command = plan
   override_data {
-    target = data.zitadel_human_users.owner
-    values = { user_ids = [] }
-  }
-  override_data {
-    target = data.zitadel_human_users.owner_at_domain
+    target = data.zitadel_human_users.owner_setup
     values = { user_ids = [] }
   }
   expect_failures = [output.results, zitadel_user_grant.access_owner, zitadel_user_grant.platform_owner]
@@ -106,12 +112,8 @@ run "no_owner_stops_the_plan" {
 run "a_provider_is_made_once_its_client_is_put" {
   command = plan
   override_data {
-    target = data.zitadel_human_users.owner
+    target = data.zitadel_human_users.owner_setup
     values = { user_ids = ["999999999999999999"] }
-  }
-  override_data {
-    target = data.zitadel_human_users.owner_at_domain
-    values = { user_ids = [] }
   }
   override_resource {
     target = zitadel_org.members
@@ -161,4 +163,61 @@ run "a_provider_is_made_once_its_client_is_put" {
     condition     = output.results["gongzzang_app_audience"] == "777777777777777777" && output.results["listing_api_audience"] == "777777777777777777,666666666666666666" && output.results["member_api_audience"] == "777777777777777777" && output.results["project_id"] == "666666666666666666"
     error_message = "each member-token service's audiences follow the contract; the staff services keep the staff project"
   }
+}
+
+# The address put while the owner still carries the setup name: one rename to it.
+run "a_put_address_renames_the_owner_once" {
+  command = plan
+  variables {
+    staff_owner = jsonencode({ email = " Owner@Example.test " })
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_login
+    values = { user_ids = [] }
+  }
+  assert {
+    condition     = terraform_data.owner_login != null && local.owner_ids == tolist(["999999999999999999"]) && nonsensitive(local.owner_login == "owner@example.test")
+    error_message = "the owner found by the setup name is renamed to the trimmed, lower-cased address"
+  }
+}
+
+# Renamed: the owner is found by the address and nothing is called again.
+run "a_renamed_owner_is_found_by_the_address" {
+  command = plan
+  variables {
+    staff_owner = jsonencode({ email = "owner@example.test" })
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = [] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_login
+    values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = terraform_data.owner_login == null && zitadel_user_grant.platform_owner.user_id == "999999999999999999"
+    error_message = "a renamed owner keeps their grants and is not renamed again"
+  }
+}
+
+# Not an address: the rename refuses, and the owner keeps the setup name.
+run "a_slot_that_is_not_an_address_renames_nobody" {
+  command = plan
+  variables {
+    staff_owner = jsonencode({ email = "not an address" })
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_login
+    values = { user_ids = [] }
+  }
+  expect_failures = [terraform_data.owner_login]
 }

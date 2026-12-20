@@ -86,6 +86,12 @@ variable "owner_username" {
   type        = string
 }
 
+variable "staff_owner" {
+  description = "The owner's staff sign-in address (the contract's identity.secrets.staff_owner), as JSON {\"email\": ...}; {} while unset."
+  type        = string
+  sensitive   = true
+}
+
 variable "break_glass" {
   description = "The contract's identity.break_glass, as JSON: the break-glass account's user name and generation."
   type        = string
@@ -216,32 +222,76 @@ locals {
   org_id = one(data.zitadel_orgs.staff.ids)
 }
 
-# The owner the setup task made, found by its exact user name in either form Zitadel stores it: bare, or
-# `<name>@<the org's IAM domain>` (the org's primary domain), which Zitadel's setup writes when the instance does not
-# require login domains and the name has no `@` (zitadel cmd/setup/03.go, FirstInstance). The two together must name
-# exactly one user: the identity results' owner_subject, the Access grant and the owner-password move all hang on it,
-# and `one` of an empty list is a silent null (aws-apply 48512170290, 2026-12-10: the bare name matched nobody).
+# The owner the setup task made: Zitadel's setup names it `<owner_username>@<the org's IAM domain>` (the org's primary
+# domain) when the instance does not require login domains and the name has no `@` (zitadel cmd/setup/03.go,
+# FirstInstance); once the slot names the owner's address (contract identity.staff_owner_reason), that address. The two
+# together must name exactly one user: the identity results' owner_subject, the Access grant and the owner-password
+# move all hang on it, and `one` of an empty list is a silent null (aws-apply 48512170290, 2026-12-10).
 data "zitadel_org" "staff" {
   id = local.org_id
 }
 
-data "zitadel_human_users" "owner" {
-  org_id           = local.org_id
-  user_name        = var.owner_username
-  user_name_method = "TEXT_QUERY_METHOD_EQUALS"
+locals {
+  # An empty or unreadable slot is no address: the owner keeps the setup name and nothing is renamed. The address stays
+  # sensitive, so no plan or log shows it; only whether it is set is not.
+  owner_login     = lower(trimspace(try(jsondecode(var.staff_owner).email, "")))
+  owner_login_set = nonsensitive(local.owner_login != "")
 }
 
-data "zitadel_human_users" "owner_at_domain" {
+data "zitadel_human_users" "owner_setup" {
   org_id           = local.org_id
   user_name        = "${var.owner_username}@${data.zitadel_org.staff.primary_domain}"
   user_name_method = "TEXT_QUERY_METHOD_EQUALS"
 }
 
+data "zitadel_human_users" "owner_login" {
+  org_id           = local.org_id
+  user_name        = local.owner_login
+  user_name_method = "TEXT_QUERY_METHOD_EQUALS_IGNORE_CASE"
+
+  lifecycle {
+    enabled = local.owner_login_set
+  }
+}
+
 locals {
-  owner_ids = distinct(concat(data.zitadel_human_users.owner.user_ids, data.zitadel_human_users.owner_at_domain.user_ids))
+  owner_login_ids = local.owner_login_set ? data.zitadel_human_users.owner_login.user_ids : []
+  owner_ids       = distinct(concat(data.zitadel_human_users.owner_setup.user_ids, local.owner_login_ids))
   # One template: HCL's + is numeric (aws-apply 48532733225 failed on "string" + "string", which validate passed
   # because the operands are unknown there; tests/owner.tftest.hcl evaluates it with mocked lookups).
-  owner_found = "the owner's user name matches ${length(data.zitadel_human_users.owner.user_ids)} users bare and ${length(data.zitadel_human_users.owner_at_domain.user_ids)} at the org's primary domain, not exactly one"
+  owner_found = "the owner matches ${length(data.zitadel_human_users.owner_setup.user_ids)} users by the setup name and ${length(local.owner_login_ids)} by the slot's address, not exactly one"
+  # The rename runs while the owner is still found by the setup name alone; afterwards they are found by the address.
+  owner_rename = local.owner_login_set && length(data.zitadel_human_users.owner_setup.user_ids) == 1 && length(local.owner_login_ids) == 0
+}
+
+# The owner signs in with the slot's address: one UpdateHumanUser makes it their user name and their verified e-mail.
+# It runs once, while they still carry the setup name; the next runs find them by the address and call nothing. Zitadel
+# serves its v2 services over Connect, a JSON POST the image's wget can send (zitadel internal/api/grpc/user/v2
+# server.go RegisterConnectServer); the REST form is a PUT, which it cannot. An empty slot makes no call.
+# shortcut: a later change of the address finds no owner (neither name matches) and fails the configuration with
+# owner_found; put the new address only after renaming the owner to it in the console, until a change is needed often.
+resource "terraform_data" "owner_login" {
+  triggers_replace = [local.owner_login, local.owner_ids]
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = "wget -q -O /dev/null --header \"Authorization: Bearer $TOKEN\" --header \"x-zitadel-instance-host: $INSTANCE\" --header 'Content-Type: application/json' --post-data \"$(printf '{\"userId\":\"%s\",\"username\":\"%s\",\"email\":{\"email\":\"%s\",\"isVerified\":true}}' \"$OWNER\" \"$LOGIN\" \"$LOGIN\")\" \"http://$HOST:$PORT/zitadel.user.v2.UserService/UpdateHumanUser\""
+    environment = {
+      TOKEN    = var.admin_token
+      INSTANCE = var.issuer_host
+      OWNER    = one(local.owner_ids)
+      LOGIN    = local.owner_login
+      HOST     = var.zitadel_host
+      PORT     = tostring(var.zitadel_port)
+    }
+  }
+
+  lifecycle {
+    enabled = local.owner_rename
+    precondition {
+      condition     = nonsensitive(can(regex("^[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$", local.owner_login)))
+      error_message = "the staff owner slot's email is not a mail address; nothing was renamed"
+    }
+  }
 }
 
 # Role assertion puts a member's granted roles into the tokens (`urn:zitadel:iam:org:project:roles`) without the client
@@ -443,6 +493,8 @@ output "access" {
   value = {
     client_id     = zitadel_application_oidc.access.client_id
     client_secret = zitadel_application_oidc.access.client_secret
+    # Access asks for the staff organization (scope urn:zitadel:iam:org:id:<id>), as Dawneer does.
+    org_id = local.org_id
   }
 }
 
@@ -460,6 +512,8 @@ resource "zitadel_login_policy" "staff" {
   hide_password_reset           = false
   default_redirect_uri          = ""
   allow_domain_discovery        = true
+  # Staff sign in with their mail address as well as their user name (contract identity.staff_owner_reason).
+  disable_login_with_email = false
   password_check_lifetime       = "240h0m0s" # gitleaks:allow (a duration, not a password)
   external_login_check_lifetime = "240h0m0s"
   mfa_init_skip_lifetime        = "720h0m0s"
@@ -566,6 +620,7 @@ output "results" {
     project_id        = zitadel_project.platform.id
     member_project_id = zitadel_project.members.id
     member_org_id     = zitadel_org.members.id
+    staff_org_id      = local.org_id
     owner_subject     = one(local.owner_ids)
     consoles = { for name, app in zitadel_application_oidc.console : name => {
       client_id     = app.client_id

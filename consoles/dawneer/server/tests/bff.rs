@@ -31,6 +31,7 @@ type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 const CLIENT_ID: &str = "dawneer-test-client";
 const CLIENT_SECRET: &str = "dawneer-test-secret";
 const PROJECT: &str = "999990000000000001";
+const ORG: &str = "999990000000000002";
 const ITEM: &str = "00000000-0000-5000-8000-000000000001";
 const SUBJECT: &str = "999990000000000042";
 
@@ -301,6 +302,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
         public_base: Url::parse("http://127.0.0.1:3120")?,
         issuer: Url::parse(&issuer_base)?,
         project_id: PROJECT.to_owned(),
+        org_id: ORG.to_owned(),
         client_id: CLIENT_ID.to_owned(),
         client_secret: CLIENT_SECRET.to_owned(),
         foundation_base: Url::parse(&foundation_base)?,
@@ -393,9 +395,9 @@ async fn begin_sign_in(
         Some("S256")
     );
     assert!(
-        query
-            .get("scope")
-            .is_some_and(|s| s.contains(&format!("urn:zitadel:iam:org:project:id:{PROJECT}:aud"))),
+        query.get("scope").is_some_and(|s| s
+            .contains(&format!("urn:zitadel:iam:org:project:id:{PROJECT}:aud"))
+            && s.contains(&format!("urn:zitadel:iam:org:id:{ORG}"))),
         "the project audience scope is what makes Foundation accept the token"
     );
     *h.issuer.challenge.lock().await = query.get("code_challenge").cloned().unwrap_or_default();

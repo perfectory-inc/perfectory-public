@@ -2,7 +2,7 @@
 status: current
 owner: dawneer
 doc_type: README
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-21
 ---
 
 # 더니어 (Dawneer) — 직원 통합 콘솔
@@ -45,7 +45,7 @@ consoles/dawneer/
 | 이미지 | `Dockerfile`. CI 가 서명한 릴리스에 든다. 호스트는 빌드하지 않는다 |
 | 컨테이너 | AWS 직원 작업(`platforms/foundation-platform/infra/aws/staff.tf`, 계약 `aws-platform.contract.json` 의 `staff`)의 `console`. 같은 작업의 foundation-api·identity-api 를 루프백으로 부르고, 같은 작업의 cloudflared 가 콘솔 터널에 붙는다. 데이터 호스트의 콘솔은 W130e 에 은퇴했다 |
 | 켜지는 조건 | 계약 `staff.serving`(issuer 가 AWS 에서 답한 뒤) |
-| 설정 | `DAWNEER_PUBLIC_BASE_URL`, `DAWNEER_ZITADEL_ISSUER_URL`, `DAWNEER_ZITADEL_PROJECT_ID`, `DAWNEER_FOUNDATION_API_BASE_URL`, `DAWNEER_LISTING_API_BASE_URL`(매물 검토, API 엣지), `DAWNEER_BIND`, `DAWNEER_WEB_DIR`, 그리고 신원 설정(`infra/identity-zitadel` 의 결과 비밀)이 준 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET` |
+| 설정 | `DAWNEER_PUBLIC_BASE_URL`, `DAWNEER_ZITADEL_ISSUER_URL`, `DAWNEER_ZITADEL_PROJECT_ID`, `DAWNEER_ZITADEL_ORG_ID`(직원 조직, 로그인이 그 조직에서만 찾음), `DAWNEER_FOUNDATION_API_BASE_URL`, `DAWNEER_LISTING_API_BASE_URL`(매물 검토, API 엣지), `DAWNEER_BIND`, `DAWNEER_WEB_DIR`, 그리고 신원 설정(`infra/identity-zitadel` 의 결과 비밀)이 준 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET` |
 
 처음 한 번의 설정(Zero Trust·Access·터널 토큰·Zitadel)은 소유자가 한 번 하는 일이다. 노트북 실행은
 은퇴했다 — 노트북에 client secret 을 복사하지 않는다. 화면을 고칠 때는 `cd web && pnpm build` 뒤 `bff.rs` 의 가짜 issuer 로 시험한다.

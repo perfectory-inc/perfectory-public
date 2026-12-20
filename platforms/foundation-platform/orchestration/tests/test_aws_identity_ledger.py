@@ -211,13 +211,13 @@ class TheRestoreOnAws(unittest.TestCase):
 
     def test_the_configuration_names_the_owner_it_re_links_to(self):
         zitadel = aws_stack.stack(PLATFORM / "infra" / "identity-zitadel")
-        owner = zitadel["data"]["zitadel_human_users"]["owner"]
-        # Either form Zitadel stores the owner's name in, each matched exactly (cmd/setup/03.go), and exactly one in all.
-        at_domain = zitadel["data"]["zitadel_human_users"]["owner_at_domain"]
-        self.assertEqual(owner["user_name"], "${var.owner_username}")
-        self.assertEqual(at_domain["user_name"], "${var.owner_username}@${data.zitadel_org.staff.primary_domain}")
-        for lookup in (owner, at_domain):
-            self.assertEqual(lookup["user_name_method"], "TEXT_QUERY_METHOD_EQUALS")
+        # The name Zitadel's setup gives the owner (cmd/setup/03.go), or the address the private slot renamed them to,
+        # and exactly one in all.
+        setup = zitadel["data"]["zitadel_human_users"]["owner_setup"]
+        login = zitadel["data"]["zitadel_human_users"]["owner_login"]
+        self.assertEqual(setup["user_name"], "${var.owner_username}@${data.zitadel_org.staff.primary_domain}")
+        self.assertEqual(setup["user_name_method"], "TEXT_QUERY_METHOD_EQUALS")
+        self.assertEqual(login["user_name"], "${local.owner_login}")
         self.assertEqual(zitadel["data"]["zitadel_org"]["staff"]["id"], "${local.org_id}")
         exactly_one = "${length(local.owner_ids) == 1}"
         self.assertEqual(zitadel["output"]["results"]["precondition"][0]["condition"], exactly_one)

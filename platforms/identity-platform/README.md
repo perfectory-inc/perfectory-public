@@ -2,7 +2,7 @@
 status: current
 owner: identity-platform
 doc_type: README
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-21
 ---
 
 # Identity Platform
@@ -47,6 +47,12 @@ bash scripts/compose-smoke.sh -- start-all
 - OpenAPI 스펙: [generated/openapi/identity.v1.json](./generated/openapi/identity.v1.json)
 - 모든 경로는 `/identity/v1/...` 네임스페이스를 사용한다.
 - 헬스체크: `/healthz` (liveness) · `/readyz` (readiness)
+
+## 직원 로그인 아이디
+
+직원은 회사 메일 주소로 로그인합니다. 직원 로그인 정책이 메일 로그인을 켜 두고, 더니어와 Cloudflare Access 는 직원 조직(`urn:zitadel:iam:org:id`)만 찾게 요청합니다. 그래서 회원 쪽에 같은 주소가 있어도 섞이지 않습니다.
+
+사장 계정은 Zitadel 설치가 `owner@<조직 도메인>` 으로 만듭니다. 사장의 회사 메일 주소는 개인정보라 저장소에 두지 않고, 비공개 자리 `perfectory-platform/identity-staff-owner`(`{"email": ...}`)에 둡니다. 신원 설정 작업이 이 주소를 읽어 사장 아이디와 인증된 메일로 한 번 바꿉니다. 자리가 비어 있으면 아무것도 바꾸지 않습니다(계약 `identity.staff_owner_reason`).
 
 ## 직원 비상 계정
 

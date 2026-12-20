@@ -52,7 +52,9 @@ resource "cloudflare_zero_trust_access_identity_provider" "console_zitadel" {
     auth_url         = "${local.zitadel}/oauth/v2/authorize"
     token_url        = "${local.zitadel}/oauth/v2/token"
     certs_url        = "${local.zitadel}/oauth/v2/keys"
-    scopes           = ["openid", "email", "profile"]
+    # The staff organization (urn:zitadel:iam:org:id), as Dawneer asks: the login looks a user up there alone. Until the
+    # identity configuration has written its id, the client's secret has none and Access asks as before.
+    scopes           = compact(["openid", "email", "profile", try("urn:zitadel:iam:org:id:${local.access_client.org_id}", null)])
     pkce_enabled     = true
     email_claim_name = "email"
   }
