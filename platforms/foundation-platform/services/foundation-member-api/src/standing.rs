@@ -8,6 +8,9 @@
 //!   kept (`member.business_standing`), and a closed one's memberships end. A suspended one stays: its membership
 //!   answer says `suspended` and the listing service takes no new listing for it, as for an office the roster holds
 //!   as 휴업. A number the tax office does not know is only counted.
+//! - A business a member joined on the tax office's word is decided again by its trade name: when its claim's place and
+//!   동·층·호 are an open roster office's today and its trade name holds a broker office's word, the membership ends (a
+//!   broker office joins as an office). Who the roster's 대표 is was not kept, and staff's decisions stand.
 
 use std::collections::BTreeMap;
 
@@ -19,6 +22,7 @@ use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::business::{BusinessStatus, NtsRegistry, Registered, NTS_STATUS_URL, STATUS_BATCH};
+use crate::Queries;
 
 /// The settings of a standing run.
 #[derive(clap::Args)]
@@ -46,6 +50,8 @@ pub struct StandingReport {
     pub businesses_unknown: u64,
     /// Business memberships ended because the business closed.
     pub business_ended: u64,
+    /// Business memberships ended because the trade name and the roster say broker office today.
+    pub business_ended_broker_office: u64,
 }
 
 /// Runs the standing checks on the store `settings` names.
@@ -59,18 +65,72 @@ pub async fn run(settings: &StandingSettings) -> anyhow::Result<StandingReport> 
         .await
         .context("the member store does not connect")?;
     let registry = NtsRegistry::new(NTS_STATUS_URL, settings.data_go_kr_service_key.clone())?;
-    check(&pool, &registry).await
+    let queries = Queries::from_contract(&crate::schema()?)?;
+    check(&pool, &registry, &queries).await
 }
 
-/// The roster's checks, then the tax office's.
+/// The roster's checks, then the tax office's, then the businesses decided again by their trade names.
 ///
 /// # Errors
 /// The store or the tax office failed, or the roster holds no office at all.
-pub async fn check(pool: &PgPool, registry: &dyn BusinessStatus) -> anyhow::Result<StandingReport> {
+pub async fn check(
+    pool: &PgPool,
+    registry: &dyn BusinessStatus,
+    queries: &Queries,
+) -> anyhow::Result<StandingReport> {
     let mut report = StandingReport::default();
     check_offices(pool, &mut report).await?;
     check_businesses(pool, registry, &mut report).await?;
+    let mut tx = pool.begin().await?;
+    for (business_id, member_id, version) in broker_office_memberships(&mut tx, queries).await? {
+        sqlx::query(
+            "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
+             VALUES ($1, $2, $3, false, 'nts')",
+        )
+        .bind(business_id)
+        .bind(member_id)
+        .bind(version + 1)
+        .execute(&mut *tx)
+        .await?;
+        audit(
+            &mut tx,
+            "business.standing_end",
+            member_id,
+            &json!({ "business_id": business_id, "version": version + 1, "why": "broker_office" }),
+        )
+        .await?;
+        report.business_ended_broker_office += 1;
+    }
+    tx.commit().await?;
     Ok(report)
+}
+
+/// The active memberships a member joined on a claim the tax office confirmed (`nts`) whose claim's place and
+/// 동·층·호 are an open roster office's now and whose trade name, its spaces removed, holds a broker office's word
+/// (x-member.broker_office): the trade name's half of a claim's decision, again. Each business, member and version.
+async fn broker_office_memberships(
+    tx: &mut PgConnection,
+    queries: &Queries,
+) -> sqlx::Result<Vec<(Uuid, Uuid, i32)>> {
+    sqlx::query_as(
+        "SELECT s.business_id, s.member_id, s.version \
+         FROM member.business_membership_current s JOIN member.business b USING (business_id) \
+         WHERE s.active AND s.verified_by = 'nts' AND EXISTS ( \
+           SELECT FROM member.business_claim c \
+           JOIN member.business_claim_decision d USING (claim_id) \
+           JOIN member.business_claim_place p USING (claim_id) \
+           JOIN member.real_estate_broker_office o \
+             ON o.place_id = p.place_id AND o.address_unit = c.address_unit \
+            AND o.retired_by_load_id IS NULL AND o.status_name = $1 \
+           WHERE c.member_id = s.member_id AND c.business_no = b.business_no AND d.outcome = 'joined' \
+             AND EXISTS (SELECT FROM unnest($2::text[]) w \
+                         WHERE strpos(regexp_replace(c.trade_name, '\\s', '', 'g'), w) > 0)) \
+         ORDER BY s.business_id, s.member_id",
+    )
+    .bind(&queries.broker_office_open)
+    .bind(&queries.broker_office_words)
+    .fetch_all(&mut *tx)
+    .await
 }
 
 /// The active office memberships the roster no longer bears out, with why.
