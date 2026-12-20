@@ -29,7 +29,7 @@ ERASE_GRANTS = {
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.notification_read, member.brokerage_membership_version, member.identity_verification, "
-    "member.brokerage_claim_failure, member.listing_event TO foundation_member_erase",
+    "member.brokerage_claim_failure TO foundation_member_erase",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.
@@ -48,18 +48,18 @@ RESTORE_CHECK_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO platform_admin",
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
-# What the member role holds outside the schema member: the listing service's report decisions' events view, to tell
-# the reporter and the owner (its version events reach it in its own inbox, member.listing_event).
-OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_report_event"}
+# What the member role holds outside the schema member.
+# The listing store's version events view: a listing's owner and review, to tell the owner (never the listing store);
+# and its report decisions' events view, to tell the reporter and the owner.
+OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_version_event", "TABLE listing.listing_report_event"}
 RUNTIME_ROLE = "foundation_api"
-# The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster, and the outbox
-# relay, the same role, adds the listing events to the member service's inbox; it touches nothing else of the schema.
+# The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster and touches
+# nothing else of the schema.
 RUNTIME_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_api",
     "GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member, "
     "member.real_estate_broker_lookup_load TO foundation_api",
     "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
-    "GRANT INSERT ON TABLE member.listing_event TO foundation_api",
 }
 
 GRANT = re.compile(r"\b(GRANT|ALTER\s+DEFAULT\s+PRIVILEGES)\b(.*?);", re.IGNORECASE | re.DOTALL)
@@ -117,7 +117,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}
                             for _name, statement in statements()))
 
-    def test_outside_it_the_member_role_reads_the_report_events_alone(self):
+    def test_outside_it_the_member_role_reads_the_listing_events_alone(self):
         outside = set()
         for _name, statement in statements():
             if MEMBER_ROLE in grantees(statement) and not on_member(statement):

@@ -22,12 +22,8 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
     let tasks: Vec<_> = OutboxScope::ALL
         .into_iter()
         .map(|scope| {
-            let worker = OutboxWorker::new(
-                pool.clone(),
-                receiver(scope, &pool, &broadcaster),
-                config.clone(),
-                scope,
-            );
+            let worker =
+                OutboxWorker::new(pool.clone(), broadcaster.clone(), config.clone(), scope);
             let shutdown = shutdown_rx.clone();
             tokio::spawn(async move { worker.run(shutdown).await })
         })
@@ -88,15 +84,10 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
     let max_retries = config.max_retries;
     let (mut delivered, mut retried, mut quarantined, mut pending) = (0, 0, 0, 0_i64);
     for scope in OutboxScope::ALL {
-        let stats = OutboxWorker::new(
-            pool.clone(),
-            receiver(scope, &pool, &broadcaster),
-            config.clone(),
-            scope,
-        )
-        .tick()
-        .await
-        .with_context(|| format!("{} outbox publish-once tick failed", scope.label()))?;
+        let stats = OutboxWorker::new(pool.clone(), broadcaster.clone(), config.clone(), scope)
+            .tick()
+            .await
+            .with_context(|| format!("{} outbox publish-once tick failed", scope.label()))?;
         tracing::info!(
             scope = scope.label(),
             published = stats.published,
@@ -160,18 +151,6 @@ pub(super) fn write_r2_smoke_metrics(
     })?;
     fs::write(path, report.to_prometheus_metrics("live_r2_smoke"))
         .with_context(|| format!("failed to write R2 smoke metrics file {}", path.display()))
-}
-
-/// Who receives a scope's events: the listing outbox's go to the member service's inbox, the catalog's to `fallback`.
-fn receiver(
-    scope: OutboxScope,
-    pool: &PgPool,
-    fallback: &Arc<dyn EventBroadcaster>,
-) -> Arc<dyn EventBroadcaster> {
-    match scope {
-        OutboxScope::Listing => Arc::new(super::member_inbox::MemberInbox::new(pool.clone())),
-        OutboxScope::Catalog => fallback.clone(),
-    }
 }
 
 pub(super) fn fallback_broadcaster() -> anyhow::Result<Arc<dyn EventBroadcaster>> {

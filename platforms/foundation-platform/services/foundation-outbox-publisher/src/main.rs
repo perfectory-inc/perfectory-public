@@ -193,7 +193,6 @@ mod legal_dong_code_snapshot_load;
 mod legal_dong_pairing_load;
 mod lineage_stewardship_lane;
 mod listing_version_load;
-mod member_inbox;
 mod parcel_boundaries_silver_load;
 mod parcel_registry_load;
 mod real_estate_broker_lookup_load;

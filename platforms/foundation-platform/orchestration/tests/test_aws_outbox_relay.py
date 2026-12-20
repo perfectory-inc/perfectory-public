@@ -65,8 +65,7 @@ class TheRelayIsAnAssetAfterTheCollectors(unittest.TestCase):
         keys = [dagster.AssetKey(path) for path in COLLECTORS]
         defs = outbox.definitions(keys, condition, CONTRACT)
         [spec] = [spec for spec in defs.resolve_all_asset_specs() if spec.key.path[0] == "outbox"]
-        self.assertEqual(sorted(dep.asset_key for dep in spec.deps),
-                         sorted([*keys, dagster.AssetKey(["observed", outbox.LISTING_STORE])]))
+        self.assertEqual(sorted(dep.asset_key for dep in spec.deps), sorted(keys))
         self.assertEqual(spec.automation_condition, condition)
         [sensor] = defs.sensors
         self.assertEqual(sensor.run_tags, outbox.run_tags(CONTRACT))

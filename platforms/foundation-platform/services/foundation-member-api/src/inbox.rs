@@ -30,13 +30,13 @@ pub const UNREAD_COUNT_CAP: i64 = 1000;
 pub const LISTING_NEWS_EVERY: Duration = Duration::from_secs(30);
 
 /// Tells each owner of a listing version review just published or rejected (the version before it was in review), from
-/// the listing service's version events the outbox relay delivered to this service's own `member.listing_event`: one
-/// notification per event, its id the event's, so a second look adds none. A week back is far more than a look misses; an event older than that, or of an owner who left, tells no one.
+/// the listing service's version events alone: one notification per event, its id the event's, so a second look adds
+/// none. A week back is far more than a look misses; an event older than that, or of an owner who left, tells no one.
 const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
      SELECT e.event_id, e.owner_member_id, \
          CASE e.status WHEN 'published' THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id \
-     FROM member.listing_event e \
-     JOIN member.listing_event prior \
+     FROM listing.listing_version_event e \
+     JOIN listing.listing_version_event prior \
          ON prior.listing_id = e.listing_id AND prior.version = e.version - 1 AND prior.status = 'in_review' \
      JOIN member.member_current m ON m.member_id = e.owner_member_id AND m.left_at IS NULL \
      WHERE e.status IN ('published', 'rejected') AND e.occurred_at > now() - interval '7 days' \
@@ -47,7 +47,7 @@ const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, m
 const TELL_BOOKMARKED: &str = "INSERT INTO member.notification \
          (notification_id, member_id, kind, target_kind, target_id, actor_member_id) \
      SELECT $1, owner.owner_member_id, 'listing_bookmarked', 'listing', $3, $2 \
-     FROM (SELECT owner_member_id FROM member.listing_event WHERE listing_id = $3 \
+     FROM (SELECT owner_member_id FROM listing.listing_version_event WHERE listing_id = $3 \
            ORDER BY version DESC LIMIT 1) owner \
      JOIN member.member_current m ON m.member_id = owner.owner_member_id AND m.left_at IS NULL \
      WHERE owner.owner_member_id <> $2 \
