@@ -861,6 +861,9 @@ fn field(name: &str) -> anyhow::Result<String> {
     ))
 }
 
+/// An edition's row is one file line: a load holding a line twice (`registered_factory`, 2026-12-20) counts it once.
+const ONE_LINE_ONCE: &str = " QUALIFY row_number() OVER (PARTITION BY source_snapshot_id, source_record_id, source_line_number) = 1";
+
 /// The table's current rows as `file_current` (every column of the contract).
 ///
 /// They come from `compared_with`, the pass's relation: the head and the rows the editions before
@@ -892,6 +895,7 @@ pub fn current(
         None if keeps_events(contract) => format!("SELECT {columns} FROM {compared_with}"),
         None => contract
             .newest_edition_sql(compared_with, &names, "TRUE")
+            .map(|newest| format!("SELECT * FROM ({newest}) e{ONE_LINE_ONCE}"))
             .with_context(|| {
                 format!(
                     "{} keeps neither versions per key, nor editions read newest first, nor events",
