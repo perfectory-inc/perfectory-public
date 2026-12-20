@@ -208,6 +208,8 @@ pub struct Report {
     pub businesses: u64,
     /// Old document files this run kept beside their members' keys.
     pub documents: u64,
+    /// What reading the imported business certificates came to.
+    pub certificates: crate::certificate::ImportedReading,
 }
 
 /// The import's settings.
@@ -1186,13 +1188,23 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let registry = NtsRegistry::new(NTS_VALIDATE_URL, settings.data_go_kr_service_key.clone())?;
     import_offices(&pool, &roster, &registry, &offices, &mut report).await?;
     let folders = crate::import_documents::DocumentFolders::of(&contract)?;
+    let files = crate::vault::S3MemberKeys::new(&settings.contact_keys).await?;
     crate::import_documents::import_documents(
         &pool,
-        &crate::vault::S3MemberKeys::new(&settings.contact_keys).await?,
+        &files,
         &crate::import_documents::S3OldFiles::new(&folders.url).await?,
         &folders,
         &documents,
         &mut report,
+    )
+    .await?;
+    // Owner 2026-12-21: each certificate the run kept is read once, as it was kept (the reads are paid).
+    report.certificates = crate::certificate::read_imported(
+        &pool,
+        &vault,
+        &files,
+        &crate::certificate::Textract::new().await,
+        &registry,
     )
     .await?;
     Ok(report)

@@ -1114,10 +1114,10 @@ export interface components {
             /** @description 상호(법인은 법인명). 못 읽었으면 null. */
             trade_name: string | null;
             /**
-             * @description 등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음, not_read 옛 공짱에서 가져와 아직 읽지 않음. 읽었으면 null.
+             * @description 등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음, not_read 옛 공짱에서 가져와 아직 읽지 않음, unreadable 가져온 사진을 Textract 가 읽지 못함(여러 쪽·깨진 파일). 읽었으면 null.
              * @enum {unknown}
              */
-            unread_reason: "no_text" | "no_number" | "not_read" | null;
+            unread_reason: "no_text" | "no_number" | "not_read" | "unreadable" | null;
             /**
              * Format: uri
              * @description 사진을 여는 서명 링크. url_expires_at 까지만 열린다.

@@ -153,13 +153,18 @@ impl BusinessRegistry for NtsRegistry {
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
         // A member does not wait past ANSWER_WITHIN. p_nm2 stays out: it is a foreign 대표's Korean name, never a
         // second 대표's (v1.1.0's notes).
-        let body = json!({ "businesses": [{
+        let mut business = json!({
             "b_no": asked.business_no,
             "start_dt": asked.start_date.format("%Y%m%d").to_string(),
             "p_nm": asked.name,
-            "b_nm": asked.trade_name,
-            "b_adr": asked.address,
-        }] });
+        });
+        // The trade name and address are optional: one left empty is not compared (an imported certificate's check).
+        for (key, value) in [("b_nm", asked.trade_name), ("b_adr", asked.address)] {
+            if !value.is_empty() {
+                business[key] = json!(value);
+            }
+        }
+        let body = json!({ "businesses": [business] });
         registered(&self.ask(&self.url, &body, ANSWER_WITHIN).await?)
     }
 }
@@ -791,7 +796,7 @@ async fn claim_state(tx: &mut sqlx::PgConnection, claim_id: Uuid) -> sqlx::Resul
 /// Whether a member other than `member_id` represents the business `business_no` now: a claim then waits for staff,
 /// and the 대표 standing stays (owner 2026-12-21). The old Gongzzang's import's 대표 is none: a verified claim takes
 /// its place (`place`).
-async fn represented_by_another(
+pub(crate) async fn represented_by_another(
     tx: &mut sqlx::PgConnection,
     business_no: &str,
     member_id: Uuid,

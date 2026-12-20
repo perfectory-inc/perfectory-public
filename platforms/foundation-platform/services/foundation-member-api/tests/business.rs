@@ -5,6 +5,8 @@
 //! office's refused, one whose business another member represents left to staff, the rest joined. Staff put a member
 //! in a business on documents they checked, and take them out, each with one audit event and never the memo.
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::business::{
@@ -12,6 +14,7 @@ use foundation_member_api::business::{
     StaffBusinessPlacement,
 };
 use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
+use foundation_member_api::certificate::{read_imported, TextReader};
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 use foundation_member_api::vault::{MemberKeys, Vault};
 use foundation_member_api::{schema, Queries};
@@ -589,6 +592,176 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
         .fetch_all(&pool)
         .await?;
         assert_eq!(audited, [("staff:staff-1".to_owned(), member_id.to_string())]);
+        Ok(())
+    })
+    .await
+}
+
+/// The tax office as an imported certificate asks it: number, opening date and 대표 alone.
+struct ImportedRegistry;
+
+#[async_trait]
+impl BusinessRegistry for ImportedRegistry {
+    async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
+        let opened =
+            chrono::NaiveDate::from_ymd_opt(2020, 1, 1).ok_or_else(|| anyhow::anyhow!("a date"))?;
+        let asked_only_three = asked.trade_name.is_empty() && asked.address.is_empty();
+        Ok(
+            if asked_only_three
+                && asked.business_no == "9999900001"
+                && asked.start_date == opened
+                && asked.name == "합성 대표"
+            {
+                Registered::Open
+            } else {
+                Registered::NoMatch
+            },
+        )
+    }
+}
+
+/// Textract on synthetic photos: a photo's bytes are its object's name.
+struct ImportedPhotos;
+
+#[async_trait]
+impl TextReader for ImportedPhotos {
+    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<String>>> {
+        let (opened, named) = match document {
+            b"certificates/right" => ("2020 년 01 월 01 일", "합 성 대 표"),
+            b"certificates/wrong-date" => ("2021 년 01 월 01 일", "합 성 대 표"),
+            b"certificates/someone-else" => ("2020 년 01 월 01 일", "다 른 대 표"),
+            _ => return Ok(None),
+        };
+        Ok(Some(
+            [
+                "사 업 자 등 록 증",
+                "등록번호 : 999-99-00001",
+                "상 호 : 합성 상회",
+                "대 표 자 : 합 성 대 표",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .chain([
+                format!("대 표 자 : {named}"),
+                format!("개 업 연 월 일 : {opened}"),
+            ])
+            .collect(),
+        ))
+    }
+}
+
+/// A vault whose every member's verified name is 합성 대표.
+struct NamedVault;
+
+#[async_trait]
+impl Vault for NamedVault {
+    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("reading a certificate seals nothing")
+    }
+    async fn open(&self, _: Uuid, column: &str, _: Uuid, _: &[u8]) -> anyhow::Result<String> {
+        anyhow::ensure!(
+            column == "name",
+            "reading a certificate opens the name alone"
+        );
+        Ok("합성 대표".to_owned())
+    }
+    async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("reading a certificate looks up no phone")
+    }
+    async fn identity(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("reading a certificate makes no CI hash")
+    }
+}
+
+/// The member's objects: a photo is its own name.
+struct ImportedFiles;
+
+#[async_trait]
+impl MemberKeys for ImportedFiles {
+    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+        Ok(true)
+    }
+    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn object(&self, _: Uuid, name: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(name.as_bytes().to_vec())
+    }
+    async fn view_url(&self, _: Uuid, _: &str, _: std::time::Duration) -> anyhow::Result<String> {
+        anyhow::bail!("no link")
+    }
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_imported_certificate_is_read_once_and_raises_its_membership_only_when_the_tax_office_finds_it(
+) -> TestResult {
+    run_in_disposable_database("member_imported_certificates", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member_import', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let (member_id, business_id) = imported_representative(&pool, "9999900001").await?;
+        // Read in this order: the misread date first, while the membership is still the import's.
+        for (at, object) in [
+            (1_i32, "certificates/someone-else"),
+            (2, "certificates/wrong-date"),
+            (3, "certificates/right"),
+            (4, "certificates/blank"),
+        ] {
+            sqlx::query(
+                "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
+                 bytes, unread_reason, source, recorded_at) \
+                 VALUES ($1, $2, $3, $4, 'image/png', 1, 'not_read', 'gongzzang-import', \
+                 timestamptz '2026-01-01' + make_interval(days => $5))",
+            )
+            .bind(Uuid::now_v7())
+            .bind(member_id)
+            .bind(object)
+            .bind(at.to_string().repeat(64))
+            .bind(at)
+            .execute(&pool)
+            .await?;
+        }
+        let report = read_imported(&pool, &NamedVault, &ImportedFiles, &ImportedPhotos, &ImportedRegistry).await?;
+        assert_eq!(
+            (report.read, report.business_no, report.start_date, report.name, report.valid, report.verified),
+            (4, 3, 3, 3, 1, 1)
+        );
+        assert_eq!(
+            report.not_verified,
+            BTreeMap::from([
+                ("no_number".to_owned(), 1),
+                ("not_the_representative".to_owned(), 1),
+                ("tax_office_02".to_owned(), 1),
+            ])
+        );
+        let verified_by: String = sqlx::query_scalar(
+            "SELECT verified_by FROM member.business_membership_current WHERE business_id = $1 AND member_id = $2",
+        )
+        .bind(business_id)
+        .bind(member_id)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(verified_by, "nts");
+        let reasons: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT unread_reason FROM member.business_certificate WHERE unread_reason IS DISTINCT FROM 'not_read' \
+             ORDER BY object_key",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(reasons, [Some("unreadable".to_owned()), None, None, None]);
+        // Read once: a second run pays for nothing.
+        let again = read_imported(&pool, &NamedVault, &ImportedFiles, &ImportedPhotos, &ImportedRegistry).await?;
+        assert_eq!(again.read, 0);
         Ok(())
     })
     .await

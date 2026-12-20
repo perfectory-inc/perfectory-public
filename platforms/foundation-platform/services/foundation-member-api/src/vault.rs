@@ -65,6 +65,10 @@ pub trait MemberKeys: Send + Sync {
         body: Vec<u8>,
         media_type: &str,
     ) -> anyhow::Result<()>;
+    /// `member_id`'s object `name` (an imported certificate's photo, to read it).
+    async fn object(&self, _member_id: Uuid, _name: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("this store reads no object")
+    }
     /// A link that opens `member_id`'s object `name` for `lasts` (a certificate's photo, for staff).
     async fn view_url(
         &self,
@@ -310,6 +314,22 @@ impl MemberKeys for S3MemberKeys {
             .await
             .context("keeping a member's object")?;
         Ok(())
+    }
+
+    async fn object(&self, member_id: Uuid, name: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(format!("{}/{name}", self.object(member_id)))
+            .send()
+            .await
+            .context("reading a member's object")?
+            .body
+            .collect()
+            .await
+            .context("reading a member's object")?
+            .to_vec())
     }
 
     async fn view_url(

@@ -18,6 +18,7 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
     business::{BusinessStatus, Registered},
     canary,
+    certificate::ImportedReading,
     erasure::ErasureLedger,
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     import_documents::{self, DocumentFolders, OldDocument, OldFiles},
@@ -168,6 +169,15 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         brokerages: 0,
         businesses: 0,
         documents: 0,
+        certificates: ImportedReading {
+            read: 0,
+            business_no: 0,
+            start_date: 0,
+            name: 0,
+            valid: 0,
+            verified: 0,
+            not_verified: BTreeMap::new(),
+        },
     }
 }
 
