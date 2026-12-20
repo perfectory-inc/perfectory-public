@@ -87,6 +87,58 @@ pub enum BrokerageClaimed {
     Unavailable,
 }
 
+/// What a sign-up came to (`signUp`'s answers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignedUp {
+    /// A new member (201).
+    Created,
+    /// This sign-in already is a member (409).
+    AlreadyMember,
+    /// The verification's member exists: this sign-in is linked to them, and the next sign-in is that member (409
+    /// `linked`).
+    Linked,
+    /// That member left and is being erased; they may sign up the next day (409 `leaving`).
+    Leaving,
+    /// The verification agency did not take the token: forged, reused or expired (422).
+    IdentityRefused,
+    /// The verification agency or the sign-in directory could not be reached, or is not set up yet (503).
+    Unavailable,
+}
+
+/// A terms version (`ConsentTerms` of the member contract).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsentTerms {
+    /// The version's id.
+    pub terms_id: String,
+    /// `terms_of_service`, `privacy_policy` (required), `third_party` or `marketing` (optional).
+    pub kind: String,
+    /// The title.
+    pub title: String,
+    /// The day it takes effect.
+    pub effective_from: String,
+    /// A major change, asked again of every member.
+    pub major: bool,
+    /// The full text (Markdown).
+    pub body: String,
+    /// The recipients of a third-party version.
+    pub recipients: Vec<serde_json::Value>,
+    /// The right to refuse.
+    pub refusal_right: String,
+    /// What refusing costs.
+    pub refusal_consequence: String,
+}
+
+/// What a consent or a withdrawal came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Consented {
+    /// Recorded (201).
+    Recorded,
+    /// No such version, or a consent to one that is not current (422).
+    NotCurrent,
+    /// A withdrawal from a required kind: only leaving ends it (409).
+    Required,
+}
+
 /// What a representative's decision came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrokerageDecided {
@@ -196,7 +248,13 @@ impl MemberApiClient {
             if !query.is_empty() {
                 url.query_pairs_mut().extend_pairs(query);
             }
-            let request = self.client.request(method.clone(), url).bearer_auth(token);
+            let request = self.client.request(method.clone(), url);
+            // A public read (the terms) goes without a sign-in.
+            let request = if token.is_empty() {
+                request
+            } else {
+                request.bearer_auth(token)
+            };
             let request = match body {
                 Some(body) => request.json(body),
                 None => request,
@@ -404,8 +462,9 @@ impl MemberApiClient {
         }
     }
 
-    /// Signs the person `token` signs in as up, a person with their own contact; one who already is a member
-    /// is left as they are.
+    /// Signs the person `token` signs in as up, a person with their own contact, by the identity verification
+    /// `identity_token` names when there is one: one person is one member, so a verification whose member exists
+    /// links this sign-in to them. Sent once with a verification, whose token may be good for one redemption.
     ///
     /// # Errors
     /// The call failed or was refused.
@@ -414,9 +473,17 @@ impl MemberApiClient {
         token: &str,
         name: Option<&str>,
         email: Option<&str>,
-    ) -> Result<(), MemberApiError> {
-        let body =
+        identity_token: Option<&str>,
+    ) -> Result<SignedUp, MemberApiError> {
+        #[derive(Deserialize)]
+        struct Outcome {
+            result: Option<String>,
+        }
+        let mut body =
             serde_json::json!({ "kind": "person", "contact": { "name": name, "email": email } });
+        if let Some(identity_token) = identity_token {
+            body["identity_token"] = serde_json::Value::from(identity_token);
+        }
         let response = self
             .send(Call {
                 operation: "sign_up",
@@ -425,11 +492,86 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: Some(&body),
+                retry: identity_token.is_none(),
+            })
+            .await?;
+        let status = response.status();
+        let result = if status == StatusCode::CONFLICT {
+            response
+                .json::<Outcome>()
+                .await
+                .ok()
+                .and_then(|outcome| outcome.result)
+        } else {
+            None
+        };
+        signed_up(status, result.as_deref(), identity_token.is_some())
+    }
+
+    /// The current terms version of each kind, for anyone.
+    ///
+    /// # Errors
+    /// The call failed or its answer does not parse.
+    pub async fn current_terms(&self) -> Result<Vec<ConsentTerms>, MemberApiError> {
+        let response = self
+            .send(Call {
+                operation: "consent_terms",
+                method: Method::GET,
+                path: "v1/consents/terms",
+                query: &[],
+                token: "",
+                body: None,
+                retry: true,
+            })
+            .await?;
+        Self::json(response).await
+    }
+
+    /// The current versions the member `token` signs in as has yet to answer: asked at sign-in.
+    ///
+    /// # Errors
+    /// The call failed, was refused or its answer does not parse.
+    pub async fn pending_terms(&self, token: &str) -> Result<Vec<ConsentTerms>, MemberApiError> {
+        let response = self
+            .send(Call {
+                operation: "pending_consent_terms",
+                method: Method::GET,
+                path: "v1/members/me/consents/pending",
+                query: &[],
+                token,
+                body: None,
+                retry: true,
+            })
+            .await?;
+        Self::json(response).await
+    }
+
+    /// The member `token` signs in as consents to the current version `terms_id`, or withdraws from it.
+    ///
+    /// # Errors
+    /// The call failed.
+    pub async fn consent(
+        &self,
+        token: &str,
+        terms_id: &str,
+        given: bool,
+    ) -> Result<Consented, MemberApiError> {
+        let body = serde_json::json!({ "terms_id": terms_id, "given": given });
+        let response = self
+            .send(Call {
+                operation: "consent",
+                method: Method::POST,
+                path: "v1/members/me/consents",
+                query: &[],
+                token,
+                body: Some(&body),
                 retry: true,
             })
             .await?;
         match response.status() {
-            StatusCode::CREATED | StatusCode::CONFLICT => Ok(()),
+            StatusCode::CREATED => Ok(Consented::Recorded),
+            StatusCode::UNPROCESSABLE_ENTITY => Ok(Consented::NotCurrent),
+            StatusCode::CONFLICT => Ok(Consented::Required),
             status => Err(MemberApiError::Status(status)),
         }
     }
@@ -654,9 +796,30 @@ pub enum MemberApiConfigError {
     HttpClient(#[from] reqwest::Error),
 }
 
+/// What the member service's answer to a sign-up means; a 503 is an answer only when a verification went with it.
+fn signed_up(
+    status: StatusCode,
+    result: Option<&str>,
+    verified: bool,
+) -> Result<SignedUp, MemberApiError> {
+    match status {
+        StatusCode::CREATED => Ok(SignedUp::Created),
+        StatusCode::CONFLICT => Ok(match result {
+            Some("linked") => SignedUp::Linked,
+            Some("leaving") => SignedUp::Leaving,
+            _ => SignedUp::AlreadyMember,
+        }),
+        StatusCode::UNPROCESSABLE_ENTITY => Ok(SignedUp::IdentityRefused),
+        StatusCode::SERVICE_UNAVAILABLE if verified => Ok(SignedUp::Unavailable),
+        status => Err(MemberApiError::Status(status)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{uuid_segment, MemberApiClient};
+    use reqwest::StatusCode;
+
+    use super::{signed_up, uuid_segment, MemberApiClient, SignedUp};
 
     #[test]
     fn a_target_is_one_path_segment_each() {
@@ -668,5 +831,35 @@ mod tests {
         );
         assert!(uuid_segment("0193b8e0-0000-7000-8000-000000000001").is_ok());
         assert!(uuid_segment("../me").is_err());
+    }
+
+    #[test]
+    fn a_sign_up_answer_reads_linked_and_leaving_and_a_503_only_with_a_verification() {
+        let read = |status, result, verified| signed_up(status, result, verified).ok();
+        assert_eq!(
+            read(StatusCode::CREATED, None, false),
+            Some(SignedUp::Created)
+        );
+        assert_eq!(
+            read(StatusCode::CONFLICT, None, false),
+            Some(SignedUp::AlreadyMember)
+        );
+        assert_eq!(
+            read(StatusCode::CONFLICT, Some("linked"), true),
+            Some(SignedUp::Linked)
+        );
+        assert_eq!(
+            read(StatusCode::CONFLICT, Some("leaving"), true),
+            Some(SignedUp::Leaving)
+        );
+        assert_eq!(
+            read(StatusCode::UNPROCESSABLE_ENTITY, None, true),
+            Some(SignedUp::IdentityRefused)
+        );
+        assert_eq!(
+            read(StatusCode::SERVICE_UNAVAILABLE, None, true),
+            Some(SignedUp::Unavailable)
+        );
+        assert_eq!(read(StatusCode::SERVICE_UNAVAILABLE, None, false), None);
     }
 }

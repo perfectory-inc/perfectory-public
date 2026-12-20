@@ -103,6 +103,21 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/brokerages",
     methods: ["POST"],
   },
+  membership: {
+    sourcePolicyId: "gongzzang.api_proxy.membership",
+    targetPath: "me/membership",
+    methods: ["GET"],
+  },
+  signUp: {
+    sourcePolicyId: "gongzzang.api_proxy.sign_up",
+    targetPath: "me/sign-up",
+    methods: ["POST"],
+  },
+  consentsAnswer: {
+    sourcePolicyId: "gongzzang.api_proxy.consents_answer",
+    targetPath: "me/consents",
+    methods: ["POST"],
+  },
   brokerageRequests: {
     sourcePolicyId: "gongzzang.api_proxy.brokerage_requests",
     targetPath: "me/brokerages/:brokerage_id/requests",
@@ -213,6 +228,22 @@ export const apiProxyClient = {
       api.post("me/brokerages", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
       api.post("me/brokerages", toJsonRequestOptions(options)).json<T>(),
+  },
+  membership: {
+    get: (options?: ApiProxyRequestOptions) => api.get("me/membership", options),
+    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/membership", options).json<T>(),
+  },
+  signUp: {
+    post: (options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/sign-up", toJsonRequestOptions(options)),
+    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/sign-up", toJsonRequestOptions(options)).json<T>(),
+  },
+  consentsAnswer: {
+    post: (options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/consents", toJsonRequestOptions(options)),
+    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/consents", toJsonRequestOptions(options)).json<T>(),
   },
   brokerageRequests: {
     get: (params: { readonly brokerage_id: string }, options?: ApiProxyRequestOptions) =>

@@ -45,6 +45,9 @@ pub enum AuthError {
     /// 역할 부족.
     #[error("insufficient role")]
     InsufficientRole,
+    /// 로그인했지만 아직 회원이 아님 — 가입(`POST /me/sign-up`)이 먼저.
+    #[error("not a member")]
+    NotAMember,
     /// `JWKS` 페치 실패.
     #[error("JWKS fetch failed: {0}")]
     JwksFetchFailed(String),
@@ -73,6 +76,7 @@ impl AuthError {
             Self::MissingSubject => "AUTH_MISSING_SUBJECT",
             Self::UserProvisioningFailed(_) => "AUTH_USER_PROVISION_FAILED",
             Self::InsufficientRole => "AUTH_INSUFFICIENT_ROLE",
+            Self::NotAMember => "AUTH_NOT_A_MEMBER",
         }
     }
 
@@ -94,6 +98,7 @@ impl AuthError {
                 "사용자 등록에 실패했어요. 잠시 후 다시 시도해 주세요"
             }
             Self::InsufficientRole => "이 작업을 수행할 권한이 부족해요",
+            Self::NotAMember => "회원 가입이 필요해요",
         }
     }
 
@@ -101,7 +106,7 @@ impl AuthError {
     #[must_use]
     pub const fn status(&self) -> StatusCode {
         match self {
-            Self::InsufficientRole => StatusCode::FORBIDDEN,
+            Self::InsufficientRole | Self::NotAMember => StatusCode::FORBIDDEN,
             Self::UserProvisioningFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::UNAUTHORIZED,
         }

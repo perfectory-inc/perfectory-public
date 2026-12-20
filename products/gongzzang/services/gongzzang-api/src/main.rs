@@ -29,6 +29,7 @@ mod routes {
     pub mod health;
     pub mod listings;
     pub mod members;
+    pub mod membership;
     pub mod notifications;
     pub mod users;
 }

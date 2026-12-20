@@ -19,6 +19,10 @@ export const ROUTES = {
   home: "/",
   login: "/login",
   forbidden: "/forbidden",
+  /** 가입: 로그인했지만 회원이 아니면 약관에 동의하고 가입해요 (`(onboarding)/sign-up/page.tsx`). */
+  signUp: "/sign-up",
+  /** 중대한 변경으로 다시 묻는 약관 (`(onboarding)/consents/page.tsx`). */
+  consents: "/consents",
   /** `/profile` (top-level route — `(authenticated)/profile/page.tsx`). M3 cutover
    * 후 `/me/profile` 로 이동 가능하나 현재는 legacy 위치. */
   profile: "/profile",

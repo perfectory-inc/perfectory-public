@@ -14,13 +14,10 @@ use tower::ServiceExt;
 use super::*;
 use crate::jti_denylist::{JtiDenylist, JtiError};
 
-/// The member service, by token: who signed up, and how often a sign-up was asked.
+/// The member service, by token: who signed up.
 #[derive(Clone, Default)]
 struct FakeMembers {
     members: Arc<Mutex<HashMap<String, MemberId>>>,
-    sign_ups: Arc<Mutex<usize>>,
-    /// A sign-up the service accepts but keeps no member for.
-    loses_sign_ups: bool,
 }
 
 impl FakeMembers {
@@ -32,30 +29,12 @@ impl FakeMembers {
             .insert(token.to_owned(), id);
         id
     }
-
-    fn sign_ups(&self) -> usize {
-        *self.sign_ups.lock().expect("lock")
-    }
 }
 
 #[async_trait]
 impl MemberDirectory for FakeMembers {
     async fn member_id(&self, token: &str) -> Result<Option<MemberId>, String> {
         Ok(self.members.lock().expect("lock").get(token).copied())
-    }
-
-    async fn sign_up(
-        &self,
-        token: &str,
-        _name: Option<&str>,
-        email: Option<&str>,
-    ) -> Result<(), String> {
-        *self.sign_ups.lock().expect("lock") += 1;
-        assert!(email.is_some(), "the token's e-mail is the contact");
-        if !self.loses_sign_ups {
-            self.insert(token);
-        }
-        Ok(())
     }
 }
 
@@ -154,31 +133,20 @@ async fn auth_layer_injects_an_existing_member() {
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, format!("existing-sub {id}"));
-    assert_eq!(members.sign_ups(), 0);
 }
 
 #[tokio::test]
-async fn auth_layer_signs_a_new_person_up_once() {
+async fn auth_layer_sends_one_who_is_no_member_to_sign_up() {
     let members = FakeMembers::default();
 
-    let (status, _) = call_app(state(members.clone()), Some("Bearer DEV.new-sub")).await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, _) = call_app(state(members.clone()), Some("Bearer DEV.new-sub")).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(members.sign_ups(), 1);
-}
+    let (status, body) = call_app(state(members.clone()), Some("Bearer DEV.new-sub")).await;
 
-#[tokio::test]
-async fn auth_layer_refuses_when_the_member_service_keeps_no_member() {
-    let members = FakeMembers {
-        loses_sign_ups: true,
-        ..FakeMembers::default()
-    };
-
-    let (status, body) = call_app(state(members), Some("Bearer DEV.lost-sub")).await;
-
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(body.contains("AUTH_USER_PROVISION_FAILED"));
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(body.contains("AUTH_NOT_A_MEMBER"));
+    assert!(
+        members.members.lock().expect("lock").is_empty(),
+        "no sign-up on the way"
+    );
 }
 
 #[tokio::test]
