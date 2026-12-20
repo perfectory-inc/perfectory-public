@@ -63,6 +63,19 @@ class TheTokenStack(unittest.TestCase):
         self.assertEqual(["local.groups.zone[name]" in edge[0]["permission_groups"], "local.groups.account[name]" in edge[1]["permission_groups"],
                           "local.groups.zone[name]" in edge[2]["permission_groups"]], [True, True, True])
 
+    def test_the_tokens_made_by_hand_are_imported_as_they_were_and_never_replaced(self) -> None:
+        stack = PLATFORM / ci()["cloudflare"]["tokens"]["dir"]
+        tokens = aws_stack.stack(stack)["resource"]["cloudflare_account_token"]
+        # A replaced token is a new value its holder (a GitHub secret, a runtime's secret) does not have.
+        for name in ("edge_apply", "imported"):
+            self.assertEqual(tokens[name]["lifecycle"], [{"prevent_destroy": True}], name)
+        imported = (stack / "imported.tf").read_text(encoding="utf-8")
+        # Never the maker itself, nor a token kept by name above, nor one whose name is generated (nobody owns those).
+        for name in ("perfectory-token-maker", "perfectory-ci-edge-apply", "perfectory-photo-purge"):
+            self.assertNotIn(f'"{name}" = {{', imported, name)
+        self.assertNotRegex(imported, r'"[a-z]+-[a-z]+-[0-9a-f]{4}" = \{')
+        self.assertIn('"perfectory-ci-tofu-state" = {', imported)
+
 
 if __name__ == "__main__":
     unittest.main()

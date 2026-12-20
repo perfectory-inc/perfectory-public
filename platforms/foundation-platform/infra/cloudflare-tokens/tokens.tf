@@ -93,6 +93,10 @@ resource "cloudflare_account_token" "edge_apply" {
       resources         = jsonencode({ (local.zone["gongzzang.app"]) = "*" })
     },
   ]
+  # A new token is a new value the GitHub environment does not hold: the plan stops rather than replace it.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_secretsmanager_secret" "photo_purge" {
