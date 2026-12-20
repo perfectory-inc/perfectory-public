@@ -1,18 +1,20 @@
 "use client";
 
 /**
- * 내 매물: the caller's own listings by status (the platform's five, in the order a member acts on them), each with
- * its edit, its next transition and, for a rejection, the reviewer's reason.
+ * 내 매물: a member's listings by status (the platform's five, in the order a member acts on them), each with its
+ * edit, its next transition and the reason of a rejection not yet left behind. The office tab reads the listings of
+ * the offices the member holds a place in; the platform's rules decide what they may do with each.
  */
 
 import { Button } from "@gongzzang/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 
 import { ListingActions, ListingStatus } from "@/components/listings/listing-actions";
-import { fetchMyListings, MY_LISTINGS_KEY } from "@/lib/listings/mutations";
+import { fetchMyListings, type MyListingsScope, myListingsKey } from "@/lib/listings/mutations";
 import { descriptionText, type Listing } from "@/lib/listings/platform";
 import { ROUTES } from "@/lib/routes";
 
@@ -23,27 +25,61 @@ const ORDER: readonly Listing["status"][] = [
   "published",
   "closed",
 ];
+const SCOPES: readonly MyListingsScope[] = ["own", "office"];
 
 export function MyListings(): React.ReactElement {
   const t = useTranslations("listingForm.myListings");
+  const [scope, setScope] = useState<MyListingsScope>("own");
+  return (
+    <div className="space-y-6">
+      <div role="tablist" aria-label={t("tabsLabel")} className="flex gap-2">
+        {SCOPES.map((each) => (
+          <Button
+            key={each}
+            type="button"
+            role="tab"
+            aria-selected={scope === each}
+            variant={scope === each ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => setScope(each)}
+          >
+            {t(`tabs.${each}`)}
+          </Button>
+        ))}
+      </div>
+      <div role="tabpanel">
+        <ScopeList key={scope} scope={scope} />
+      </div>
+    </div>
+  );
+}
+
+function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
+  const t = useTranslations("listingForm.myListings");
   const tStatus = useTranslations("listingForm.editPage.statusValues");
   const tValue = useTranslations("listings.values");
-  const mine = useQuery({ queryKey: MY_LISTINGS_KEY, queryFn: fetchMyListings });
+  const mine = useInfiniteQuery({
+    queryKey: myListingsKey(scope),
+    queryFn: ({ pageParam }) => fetchMyListings(scope, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+  });
 
   if (mine.isPending) return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
   if (mine.isError) return <p className="text-sm text-red-600">{t("loadError")}</p>;
-  if (mine.data.listings.length === 0) {
-    return <p className="text-sm text-[var(--color-muted)]">{t("empty")}</p>;
+  const all = mine.data.pages.flatMap((page) => page.listings);
+  if (all.length === 0) {
+    return <p className="text-sm text-[var(--color-muted)]">{t(`empty.${scope}`)}</p>;
   }
   return (
     <div className="space-y-8">
       {ORDER.map((status) => {
-        const rows = mine.data.listings.filter((row) => row.listing.status === status);
+        const rows = all.filter((row) => row.listing.status === status);
         if (rows.length === 0) return null;
         return (
-          <section key={status} aria-labelledby={`mine-${status}`}>
+          <section key={status} aria-labelledby={`mine-${scope}-${status}`}>
             <h2
-              id={`mine-${status}`}
+              id={`mine-${scope}-${status}`}
               className="mb-3 text-base font-semibold text-[var(--color-ink)]"
             >
               {t("section", { status: tStatus(status), count: rows.length })}
@@ -80,6 +116,17 @@ export function MyListings(): React.ReactElement {
           </section>
         );
       })}
+      {mine.hasNextPage ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={mine.isFetchingNextPage}
+          onClick={() => void mine.fetchNextPage()}
+        >
+          {mine.isFetchingNextPage ? t("loadingMore") : t("more")}
+        </Button>
+      ) : null}
     </div>
   );
 }

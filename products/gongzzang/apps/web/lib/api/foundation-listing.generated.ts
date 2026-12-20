@@ -29,7 +29,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 부른 회원이 소유한 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 200개까지, 반려된 판이면 그 사유와 함께. */
+        /** 부른 회원의 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 쪽으로, 아직 다시 검토를 요청하지 않은 반려면 그 사유와 함께. scope=office 면 부른 회원이 소속된 사무소들의 매물. */
         get: operations["myListings"];
         put?: never;
         post?: never;
@@ -715,7 +715,14 @@ export interface operations {
     };
     myListings: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description own(기본): 소유한 매물. office: 소속 사무소들이 낸 매물(그 사무소 소속은 매물의 당사자). */
+                scope?: "own" | "office";
+                /** @description 한 쪽의 매물 수, 1~200(기본 50). */
+                limit?: number;
+                /** @description 앞 쪽이 준 next_cursor. */
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -731,11 +738,20 @@ export interface operations {
                     "application/json": {
                         listings: {
                             listing: components["schemas"]["Listing"];
-                            /** @description 가장 새 판이 반려면 검토자가 적은 사유, 아니면 null. */
+                            /** @description 가장 최근 반려 뒤 아직 다시 검토를 요청하지 않았으면(반려된 판이나 그것을 고친 초안) 검토자가 적은 사유, 아니면 null. */
                             rejection_reason: string | null;
                         }[];
+                        /** @description 다음 쪽의 cursor. 마지막 쪽이면 null. */
+                        next_cursor: string | null;
                     };
                 };
+            };
+            /** @description scope·limit·cursor 가 맞지 않다. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 로그인 토큰이 없거나 맞지 않다. */
             401: {
@@ -1043,7 +1059,7 @@ export interface operations {
                              */
                             url: string;
                         }[];
-                        /** @description 가장 새 판이 반려면 검토자가 적은 사유, 아니면 null. */
+                        /** @description 가장 최근 반려 뒤 아직 다시 검토를 요청하지 않았으면(반려된 판이나 그것을 고친 초안) 검토자가 적은 사유, 아니면 null. */
                         rejection_reason: string | null;
                     };
                 };

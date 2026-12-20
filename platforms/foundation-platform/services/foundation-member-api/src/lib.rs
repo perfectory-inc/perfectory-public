@@ -672,7 +672,10 @@ pub fn router(state: AppState) -> Router {
             get(me).post(sign_up).delete(erasure::leave),
         )
         .route("/v1/members/me/id", get(me_id))
-        .route("/v1/members/me/brokerages", post(office::claim))
+        .route(
+            "/v1/members/me/brokerages",
+            get(office::memberships).post(office::claim),
+        )
         .route(
             "/v1/members/me/brokerages/{brokerage_id}/requests",
             get(office::requests),

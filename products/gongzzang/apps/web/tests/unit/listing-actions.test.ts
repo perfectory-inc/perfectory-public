@@ -6,11 +6,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 const act = vi.fn();
+const mine = vi.fn();
 vi.mock("@/lib/api/api-proxy-client.generated", () => ({
-  apiProxyClient: { listingAct: { postJson: (...args: unknown[]) => act(...args) } },
+  apiProxyClient: {
+    listingAct: { postJson: (...args: unknown[]) => act(...args) },
+    listingMine: { getJson: (...args: unknown[]) => mine(...args) },
+  },
 }));
 
-import { actOnListing } from "@/lib/listings/mutations";
+import { actOnListing, fetchMyListings } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
 
 describe("actOnListing", () => {
@@ -24,5 +28,22 @@ describe("actOnListing", () => {
       { id: "0192f0aa-0000-7000-8000-000000000001:submit" },
       { headers: { "If-Match": '"3"' } },
     );
+  });
+});
+
+describe("fetchMyListings", () => {
+  it("asks one scope's first page, then the page after the cursor it was given", async () => {
+    mine.mockResolvedValue({ listings: [], next_cursor: null });
+
+    await fetchMyListings("office", null);
+    await fetchMyListings("own", "1734650000000000.0192f0aa-0000-7000-8000-000000000001");
+
+    expect(mine).toHaveBeenNthCalledWith(1, { searchParams: { scope: "office" } });
+    expect(mine).toHaveBeenNthCalledWith(2, {
+      searchParams: {
+        scope: "own",
+        cursor: "1734650000000000.0192f0aa-0000-7000-8000-000000000001",
+      },
+    });
   });
 });

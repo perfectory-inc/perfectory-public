@@ -22,11 +22,21 @@ export type NewestListing =
 export type MyListings =
   paths["/v1/listings/mine"]["get"]["responses"]["200"]["content"]["application/json"];
 
-/** The query key of the caller's own listings. */
-export const MY_LISTINGS_KEY = ["listings-mine"] as const;
+/** Whose listings a member's list reads: their own, or their offices'. */
+export type MyListingsScope = "own" | "office";
 
-export function fetchMyListings(): Promise<MyListings> {
-  return apiProxyClient.listingMine.getJson<MyListings>();
+/** The query key of a member's lists (both scopes), and of one scope's. */
+export const MY_LISTINGS_KEY = ["listings-mine"] as const;
+export const myListingsKey = (scope: MyListingsScope) => [...MY_LISTINGS_KEY, scope] as const;
+
+/** One page of a member's list, after `cursor` (the page before's `next_cursor`). */
+export function fetchMyListings(
+  scope: MyListingsScope,
+  cursor: string | null,
+): Promise<MyListings> {
+  return apiProxyClient.listingMine.getJson<MyListings>({
+    searchParams: cursor ? { scope, cursor } : { scope },
+  });
 }
 
 /** The transitions a member makes: a draft to review, a published listing closed (the platform's lifecycle). */

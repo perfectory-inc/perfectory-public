@@ -97,6 +97,7 @@
       "loadError": "매물을 불러오지 못했어요. 내 매물이 맞는지 확인해 주세요.",
       "status": "상태 {status} · {version}번째 판",
       "rejectionReason": "반려 사유: {reason}",
+      "previousRejectionReason": "직전 반려 사유: {reason}",
       "statusValues": {
         "draft": "초안",
         "in_review": "검토 대기",
@@ -111,9 +112,19 @@
       "new": "매물 올리기",
       "loading": "불러오는 중...",
       "loadError": "내 매물을 불러오지 못했어요.",
-      "empty": "아직 올린 매물이 없어요.",
+      "tabsLabel": "매물 범위",
+      "tabs": {
+        "own": "내 매물",
+        "office": "우리 사무소"
+      },
+      "empty": {
+        "own": "아직 올린 매물이 없어요.",
+        "office": "소속된 사무소가 없거나, 사무소가 낸 매물이 아직 없어요."
+      },
       "section": "{status} {count}",
-      "edit": "고치기"
+      "edit": "고치기",
+      "more": "더 보기",
+      "loadingMore": "불러오는 중..."
     },
     "actions": {
       "submit": "검토 요청",
@@ -121,6 +132,12 @@
       "submitDone": "검토를 요청했어요",
       "closeDone": "매물을 닫았어요",
       "moved": "그사이 매물이 바뀌었어요. 새로 불러왔으니 다시 해 주세요.",
+      "confirmClose": {
+        "title": "매물을 닫을까요?",
+        "description": "닫으면 매물 목록과 지도에서 바로 내려가요. 다시 올리려면 고친 뒤 검토를 요청해요.",
+        "confirm": "닫기",
+        "cancel": "그대로 두기"
+      },
       "error": "처리하지 못했어요"
     },
     "photos": {

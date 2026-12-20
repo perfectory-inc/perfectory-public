@@ -27,7 +27,9 @@ use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{append_in, held, in_review, owned, rejection, AppState, Contract, Held};
+use crate::{
+    append_in, held, in_review, members_listings, rejection, AppState, Contract, Held, Mine,
+};
 
 /// The fields the service sets on every version; a write's body cannot set them.
 const SERVER_FIELDS: [&str; 6] = [
@@ -217,6 +219,32 @@ impl Members {
             reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
             status => {
                 tracing::error!(%status, "the member service refused the member id");
+                Err(MemberError::Unavailable)
+            }
+        }
+    }
+
+    /// The offices the sign-in token `bearer`'s member holds a place in now (`GET /v1/members/me/brokerages`); none when
+    /// its person is no member.
+    ///
+    /// # Errors
+    /// The member service refused the token, or did not answer.
+    pub async fn offices(&self, bearer: &str) -> Result<Vec<Uuid>, MemberError> {
+        #[derive(Deserialize)]
+        struct Membership {
+            brokerage_id: Uuid,
+        }
+        let response = self.get("/v1/members/me/brokerages", Some(bearer)).await?;
+        match response.status() {
+            reqwest::StatusCode::OK => response
+                .json::<Vec<Membership>>()
+                .await
+                .map(|held| held.into_iter().map(|m| m.brokerage_id).collect())
+                .map_err(|_| MemberError::Unavailable),
+            reqwest::StatusCode::NOT_FOUND => Ok(Vec::new()),
+            reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
+            status => {
+                tracing::error!(%status, "the member service refused the member's offices");
                 Err(MemberError::Unavailable)
             }
         }
@@ -483,32 +511,76 @@ pub async fn review_one(
     }
 }
 
-/// The most listings a member's own list holds.
-// shortcut: one page of the 200 latest, no cursor; a cursor like the review queue's when an owner holds more.
-const MINE_LIMIT: i64 = 200;
+/// The page a member's list asks for: whose listings (`scope`), and how many after where.
+#[derive(Debug, Deserialize)]
+pub struct MinePage {
+    scope: Option<String>,
+    limit: Option<i64>,
+    cursor: Option<String>,
+}
 
-/// `GET /v1/listings/mine`: the caller's own listings, each one's newest version whatever its status, the latest
-/// written first, with the reason review gave a rejected one.
-pub async fn mine(State(state): State<AppState>, headers: HeaderMap) -> Response {
+/// `GET /v1/listings/mine`: a member's listings, in pages as the review queue.
+///
+/// Each one's newest version whatever its status, the latest written first, with the reason of a rejection not yet
+/// left behind; `scope=office` reads instead those of the offices the member holds a place in (a party to each, as its
+/// broker).
+pub async fn mine(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(page): Query<MinePage>,
+) -> Response {
     let writes = match writes(&state) {
         Ok(writes) => writes,
         Err(refusal) => return refusal,
     };
-    let member = match caller(writes, &headers).await {
-        Ok(Caller {
-            member: Some(member),
-            ..
-        }) => member,
-        Ok(_) => return status(StatusCode::FORBIDDEN, "only a member has listings"),
+    let limit = page.limit.unwrap_or(REVIEW_LIMIT.1);
+    if !(1..=REVIEW_LIMIT.0).contains(&limit) {
+        return status(StatusCode::BAD_REQUEST, "limit is 1 to 200");
+    }
+    let after = match page.cursor.as_deref().map(review_cursor) {
+        None => None,
+        Some(Some(after)) => Some(after),
+        Some(None) => return status(StatusCode::BAD_REQUEST, "cursor is one a page gave"),
+    };
+    let office = match page.scope.as_deref() {
+        None | Some("own") => false,
+        Some("office") => true,
+        Some(_) => return status(StatusCode::BAD_REQUEST, "scope is own or office"),
+    };
+    let token = match verified(writes, &headers).await {
+        Ok((token, _)) => token,
         Err(refusal) => return refusal,
     };
-    match owned(&state.pool, member, MINE_LIMIT).await {
-        Ok(rows) => {
+    let member = match writes.members.member_id(token).await {
+        Ok(Some(member)) => member,
+        Ok(None) => return status(StatusCode::FORBIDDEN, "only a member has listings"),
+        Err(error) => return unavailable(error),
+    };
+    let offices = if office {
+        match writes.members.offices(token).await {
+            Ok(offices) => offices,
+            Err(error) => return unavailable(error),
+        }
+    } else {
+        Vec::new()
+    };
+    let mine = if office {
+        Mine::ByOffices(&offices)
+    } else {
+        Mine::Owned(member)
+    };
+    match members_listings(&state.pool, mine, after, limit + 1).await {
+        Ok(mut rows) => {
+            let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+            rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            let next_cursor = more
+                .then(|| rows.last().map(|(_, _, stamp, id)| format!("{stamp}.{id}")))
+                .flatten();
             let listings: Vec<Value> = rows
                 .into_iter()
-                .map(|(listing, reason)| json!({ "listing": listing, "rejection_reason": reason }))
+                .map(|(listing, reason, _, _)| json!({ "listing": listing, "rejection_reason": reason }))
                 .collect();
-            Json(json!({ "listings": listings })).into_response()
+            Json(json!({ "listings": listings, "next_cursor": next_cursor })).into_response()
         }
         Err(error) => {
             tracing::error!(
@@ -1118,7 +1190,7 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
 
 /// The reads of a member's own listings, for `operations`.
 fn member_reads(paths: &mut Value, refused: &impl Fn(Value) -> Value, id: &Value) {
-    let reason = json!({ "type": ["string", "null"], "description": "가장 새 판이 반려면 검토자가 적은 사유, 아니면 null." });
+    let reason = json!({ "type": ["string", "null"], "description": "가장 최근 반려 뒤 아직 다시 검토를 요청하지 않았으면(반려된 판이나 그것을 고친 초안) 검토자가 적은 사유, 아니면 null." });
     paths["/v1/listings/{listing_id}/newest"]["get"] = json!({
         "operationId": "newestListing",
         "summary": "매물 하나의 가장 새 판(상태와 상관없이)과 그 사진마다 짧은 수명의 서명된 GET: 소유자·사무소 소속·검토자만. 고치기는 listing.version 을 If-Match 에 \"<판>\" 으로 적는다.",
@@ -1142,19 +1214,28 @@ fn member_reads(paths: &mut Value, refused: &impl Fn(Value) -> Value, id: &Value
     });
     paths["/v1/listings/mine"]["get"] = json!({
         "operationId": "myListings",
-        "summary": "부른 회원이 소유한 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 200개까지, 반려된 판이면 그 사유와 함께.",
+        "summary": "부른 회원의 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 쪽으로, 아직 다시 검토를 요청하지 않은 반려면 그 사유와 함께. scope=office 면 부른 회원이 소속된 사무소들의 매물.",
         "security": [{ "member": [] }],
+        "parameters": [
+            { "name": "scope", "in": "query", "description": "own(기본): 소유한 매물. office: 소속 사무소들이 낸 매물(그 사무소 소속은 매물의 당사자).", "schema": { "type": "string", "enum": ["own", "office"] } },
+            { "name": "limit", "in": "query", "description": "한 쪽의 매물 수, 1~200(기본 50).", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } },
+            { "name": "cursor", "in": "query", "description": "앞 쪽이 준 next_cursor.", "schema": { "type": "string" } }
+        ],
         "responses": refused(json!({
             "200": { "description": "내 매물.", "content": { "application/json": { "schema": {
-                "type": "object", "required": ["listings"], "additionalProperties": false,
-                "properties": { "listings": { "type": "array", "items": {
-                    "type": "object", "required": ["listing", "rejection_reason"], "additionalProperties": false,
-                    "properties": {
-                        "listing": { "$ref": "#/components/schemas/Listing" },
-                        "rejection_reason": reason
-                    }
-                } } }
+                "type": "object", "required": ["listings", "next_cursor"], "additionalProperties": false,
+                "properties": {
+                    "listings": { "type": "array", "items": {
+                        "type": "object", "required": ["listing", "rejection_reason"], "additionalProperties": false,
+                        "properties": {
+                            "listing": { "$ref": "#/components/schemas/Listing" },
+                            "rejection_reason": reason
+                        }
+                    } },
+                    "next_cursor": { "type": ["string", "null"], "description": "다음 쪽의 cursor. 마지막 쪽이면 null." }
+                }
             } } } },
+            "400": { "description": "scope·limit·cursor 가 맞지 않다." },
             "403": { "description": "회원 토큰이 아니다(검토자의 직원 토큰)." }
         }))
     });

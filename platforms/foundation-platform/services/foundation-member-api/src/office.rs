@@ -344,6 +344,31 @@ impl Queries {
         Ok(claimed)
     }
 
+    /// The offices the sign-in token's member holds a place in now, or `None` when its person is no member.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn memberships(
+        &self,
+        pool: &PgPool,
+        zitadel_sub: &str,
+    ) -> anyhow::Result<Option<Vec<Value>>> {
+        let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
+            return Ok(None);
+        };
+        let statement = format!(
+            "SELECT {} FROM member.brokerage_membership_current s \
+             WHERE s.member_id = $1 AND s.active ORDER BY s.brokerage_id",
+            crate::membership_object("s")
+        );
+        Ok(Some(
+            sqlx::query_scalar(&statement)
+                .bind(member_id)
+                .fetch_all(pool)
+                .await?,
+        ))
+    }
+
     /// The requests waiting in `brokerage_id`, the oldest first, when the member `zitadel_sub` represents it; `None`
     /// when they do not (or are no member). Each carries the requester's masked email (`contact_hint`), so the
     /// representative knows whom they let in; opening it is an audited read.
@@ -543,6 +568,25 @@ pub async fn claim(
 }
 
 /// `GET /v1/members/me/brokerages/{brokerage_id}/requests`: the requests the office's representative decides.
+/// `GET /v1/members/me/brokerages`: the offices the caller holds a place in now (no personal value).
+pub async fn memberships(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let subject = match subject(&state, &headers).await {
+        Ok(subject) => subject,
+        Err(refused) => return refused.into_response(),
+    };
+    match state.queries.memberships(&state.pool, &subject).await {
+        Ok(Some(memberships)) => Json(memberships).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "the member's offices read failed"
+            );
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
 pub async fn requests(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -607,6 +651,17 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
     let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
     let Value::Object(paths) = json!({
         "/v1/members/me/brokerages": {
+            "get": {
+                "operationId": "myBrokerages",
+                "summary": "부른 회원이 지금 소속된 사무소들(대표·소속, 승인 기다리는 신청은 빼고).",
+                "security": [{ "memberToken": [] }],
+                "responses": {
+                    "200": list("지금의 소속.", "BrokerageMembership"),
+                    "401": unsigned,
+                    "404": no_member,
+                    "503": unavailable
+                }
+            },
             "post": {
                 "operationId": "claimBrokerage",
                 "summary": "사무소 들기: 본인인증 실명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 들고, 소속공인중개사·중개보조원이면 대표의 승인을 기다린다. 이미 그렇게 서 있으면 그대로 답한다.",

@@ -6,10 +6,18 @@
  * draft first. After a transition the owner's reads are fetched again.
  */
 
-import { Button } from "@gongzzang/ui";
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@gongzzang/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isHTTPError } from "ky";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { showCreateListingHttpError } from "@/components/listings/listing-form";
@@ -44,17 +52,59 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
       void queryClient.invalidateQueries({ queryKey: newestListingKey(listing.listing_id) });
     },
   });
+  const [confirming, setConfirming] = useState(false);
   if (!action) return null;
+  if (action === "submit") {
+    return (
+      <Button
+        type="button"
+        variant="primary"
+        size="sm"
+        disabled={act.isPending}
+        onClick={() => act.mutate("submit")}
+      >
+        {t("submit")}
+      </Button>
+    );
+  }
+  // A close takes the listing off the public list at once: asked once more.
   return (
-    <Button
-      type="button"
-      variant={action === "submit" ? "primary" : "secondary"}
-      size="sm"
-      disabled={act.isPending}
-      onClick={() => act.mutate(action)}
-    >
-      {t(action)}
-    </Button>
+    <Dialog open={confirming} onOpenChange={setConfirming}>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={act.isPending}
+        onClick={() => setConfirming(true)}
+      >
+        {t("close")}
+      </Button>
+      <DialogContent closeLabel={t("confirmClose.cancel")}>
+        <DialogTitle className="text-lg font-semibold">{t("confirmClose.title")}</DialogTitle>
+        <DialogDescription className="text-sm text-[var(--color-muted)]">
+          {t("confirmClose.description")}
+        </DialogDescription>
+        <div className="flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" size="sm">
+              {t("confirmClose.cancel")}
+            </Button>
+          </DialogClose>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={act.isPending}
+            onClick={() => {
+              setConfirming(false);
+              act.mutate("close");
+            }}
+          >
+            {t("confirmClose.confirm")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -73,7 +123,11 @@ export function ListingStatus({
         {t("status", { status: t(`statusValues.${listing.status}`), version: listing.version })}
       </p>
       {rejectionReason ? (
-        <p className="text-sm text-red-600">{t("rejectionReason", { reason: rejectionReason })}</p>
+        <p className="text-sm text-red-600">
+          {t(listing.status === "rejected" ? "rejectionReason" : "previousRejectionReason", {
+            reason: rejectionReason,
+          })}
+        </p>
       ) : null}
     </div>
   );

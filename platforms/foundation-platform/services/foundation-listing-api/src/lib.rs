@@ -210,27 +210,51 @@ pub async fn held(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Held
     )
 }
 
-/// The reviewer's reason a rejected version gives: the version `version` of `listing_id` is a rejection's.
-const REJECTION: &str = "(SELECT reason FROM listing.rejection_reason AS r \
-     WHERE r.listing_id = c.listing_id::text AND r.version = c.version)";
+/// The reason of a listing's (`c`) latest rejection while it has not gone back to review since: shown on the rejected
+/// version and on the drafts that edit it, until a submit (or a publish) leaves it behind.
+const REJECTION: &str = "(SELECT r.reason FROM listing.rejection_reason AS r \
+     WHERE r.listing_id = c.listing_id::text AND NOT EXISTS (SELECT FROM listing.listing_version AS later \
+         WHERE later.listing_id = c.listing_id AND later.version > r.version AND later.status <> 'draft') \
+     ORDER BY r.version DESC LIMIT 1)";
 
-/// The listings `owner` owns, at most `limit`: each one's newest version, the latest written first, with the reason
-/// review gave when that version is a rejection.
+/// Which listings a member's list holds.
+#[derive(Clone, Copy, Debug)]
+pub enum Mine<'a> {
+    /// Those the member owns.
+    Owned(Uuid),
+    /// Those listed by one of these offices.
+    ByOffices(&'a [Uuid]),
+}
+
+/// A page of a member's listings (`mine`), at most `limit` after `after`.
+///
+/// Each one's newest version, the latest written first, with the reason of its rejection ([`REJECTION`]) and the key
+/// the next page starts after (its `updated_at` in microseconds, its id).
 ///
 /// # Errors
 /// The store refuses the read.
-pub async fn owned(
+pub async fn members_listings(
     pool: &PgPool,
-    owner: Uuid,
+    mine: Mine<'_>,
+    after: Option<(i64, Uuid)>,
     limit: i64,
-) -> anyhow::Result<Vec<(Value, Option<String>)>> {
+) -> anyhow::Result<Vec<(Value, Option<String>, i64, Uuid)>> {
+    let (owner, offices): (Option<Uuid>, &[Uuid]) = match mine {
+        Mine::Owned(owner) => (Some(owner), &[]),
+        Mine::ByOffices(offices) => (None, offices),
+    };
     let query = format!(
-        "SELECT {}, {REJECTION} FROM listing.listing_current AS c WHERE owner_member_id = $1 \
-         ORDER BY updated_at DESC, listing_id LIMIT $2",
+        "SELECT {}, {REJECTION}, stamp, listing_id FROM (SELECT *, \
+         floor(extract(epoch FROM updated_at) * 1000000)::bigint AS stamp FROM listing.listing_current \
+         WHERE owner_member_id = $1 OR brokerage_id = ANY($2)) AS c \
+         WHERE $3::bigint IS NULL OR (stamp, listing_id) < ($3, $4) ORDER BY stamp DESC, listing_id DESC LIMIT $5",
         shaped!()
     );
     Ok(sqlx::query_as(&query)
         .bind(owner)
+        .bind(offices)
+        .bind(after.map(|(stamp, _)| stamp))
+        .bind(after.map(|(_, id)| id))
         .bind(limit)
         .fetch_all(pool)
         .await?)

@@ -1,5 +1,5 @@
 //! `/listings…` — a member's call to the platform listing service, as the signed-in member: the same method at the
-//! same path under `/v1` (a new draft, an edit with its `If-Match`, the newest version with its photos' signed GETs, a
+//! same path and query under `/v1` (a new draft, an edit with its `If-Match`, the newest version with its photos' signed GETs, a
 //! photo's upload and confirm), and the platform's answer comes back as it is. Who may do what, and what a listing
 //! holds, is the platform's to say.
 
@@ -37,7 +37,12 @@ pub async fn pass_to_platform(
     let answer = listings
         .send(
             call.method.clone(),
-            &format!("v1{}", call.uri.path()),
+            &format!(
+                "v1{}",
+                call.uri
+                    .path_and_query()
+                    .map_or_else(|| call.uri.path(), |path| path.as_str())
+            ),
             auth.token.as_str(),
             body.to_vec(),
             if_match,
