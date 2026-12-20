@@ -72,6 +72,21 @@ variable "vpc_cidr" {
   }
 }
 
+# The release this stack was applied from (scripts/deploy/aws-stack.py variables). Its state keeps it, so no run applies an
+# older release over a newer one (2026-12-21: a rerun of an old aws-apply run applied its release, and identity went back
+# to a five-connection pool); a newer or the same release applies.
+variable "source_commit" {
+  type = string
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.source_commit))
+    error_message = "source_commit is a 40-hex commit."
+  }
+}
+
+output "source_commit" {
+  value = var.source_commit
+}
+
 provider "aws" {
   region              = local.contract.region
   allowed_account_ids = [local.contract.account.id]

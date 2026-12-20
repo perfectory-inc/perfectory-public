@@ -257,7 +257,7 @@
         "applied_by": "ci",
         "after": "ci",
         "after_reason": "Beside the catalog, not after it (W136, 2026-12-16): its job runs after the CI's own, whatever its result, as the catalog's canary does. Until then it ran after Lakekeeper prod, as the switch runbook orders the switch, because on 2026-12-01 21:24Z platform went first and ILIS's new load lane, started only by its inputs, found its slot empty (written 21:26Z) and never ran again until a person started it (W109g). A load lane that meets its slot not yet written now waits for it (collect.waiting_load_cron) instead of failing, and the catalog's prod apply runs on every release (the reconciler runs the release's image), so the order held every platform apply 6-11 min (the canary, a database snapshot and the apply) for a case the wait already covers. The catalog stacks read only what the platform already holds (its VPC and security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
-        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image", "matching_image", "gongzzang_api_image", "gongzzang_web_image", "ai_node_commit"]
+        "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image", "matching_image", "gongzzang_api_image", "gongzzang_web_image", "ai_node_commit", "source_commit"]
       },
       "ci": {
         "dir": "infra/aws-ci",

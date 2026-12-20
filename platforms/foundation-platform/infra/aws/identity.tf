@@ -211,6 +211,15 @@ data "aws_iam_policy_document" "identity_execution" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = each.value
   }
+  # The service's sign-in proof reads the web apps it walks (identity_sign_in_walk).
+  dynamic "statement" {
+    for_each = each.key == "service" ? [aws_ssm_parameter.identity_sign_in_probe.arn] : []
+    content {
+      sid       = "InjectTheSignInApps"
+      actions   = ["ssm:GetParameters"]
+      resources = [statement.value]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "identity_execution" {
@@ -476,7 +485,50 @@ locals {
   }
 }
 
-# The service's task: Zitadel, Login V2 (which calls Zitadel in the task under the issuer's name) and cloudflared.
+# The copy's own sign-in, walked before its tunnel opens (cloudflared waits for its SUCCESS): each web app's authorize
+# at this copy's Zitadel, under the issuer's name, must redirect into Login V2 (an authRequest) and this copy's Login
+# must answer that page 200, following its own redirects, as the edge probe's sign-in walks the public issuer
+# (edge-probe/handler.py sign_in). A copy that fails never takes traffic: the task stops and the deployment circuit
+# breaker puts the service back on the last definition that came up. The apps are the identity configuration's
+# (identity-sign-in-probe), read at the task's start.
+locals {
+  identity_sign_in_walk = <<-EOT
+    const http = require("http");
+    const issuer = process.env.ISSUER, loginPath = process.env.LOGIN_PATH;
+    const apps = JSON.parse(process.env.APPS || "{}");
+    const get = (port, path) => new Promise((resolve, reject) => {
+      const request = http.get({ host: "127.0.0.1", port, path, timeout: 10000,
+        headers: { Host: issuer, "X-Forwarded-Proto": "https", "User-Agent": "perfectory-sign-in-proof" } }, (response) => {
+        response.resume();
+        resolve([response.statusCode, response.headers.location || ""]);
+      });
+      request.on("timeout", () => request.destroy(new Error("no answer in 10 s")));
+      request.on("error", reject);
+    });
+    const onIssuer = (location) => { const url = new URL(location, "https://" + issuer); return url.host === issuer ? url : null; };
+    (async () => {
+      if (Object.keys(apps).length === 0) throw new Error("no web app to walk");
+      for (const [name, app] of Object.entries(apps)) {
+        const query = new URLSearchParams({ response_type: "code", scope: "openid", client_id: app.client_id || "",
+          redirect_uri: app.redirect_uri || "", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" });
+        let [status, location] = await get(process.env.ZITADEL_PORT, "/oauth/v2/authorize?" + query);
+        let url = onIssuer(location);
+        if (![302, 303].includes(status) || !location.includes("authRequest=") || !url) throw new Error(name + ": authorize answered " + status + ", not a redirect into the login page");
+        for (let hop = 0; hop < 5; hop++) {
+          if (!url || !url.pathname.startsWith(loginPath)) throw new Error(name + ": the login moved off its own path");
+          [status, location] = await get(process.env.LOGIN_PORT, url.pathname + url.search);
+          if (![301, 302, 303, 307, 308].includes(status)) break;
+          url = onIssuer(location);
+        }
+        if (status !== 200) throw new Error(name + ": the login page answered " + status + ", not 200");
+        console.log("sign-in proof: " + name + " reaches this copy's login page");
+      }
+    })().catch((error) => { console.error("FAIL sign-in proof: " + error.message); process.exit(1); });
+  EOT
+}
+
+# The service's task: Zitadel, Login V2 (which calls Zitadel in the task under the issuer's name), the sign-in proof and
+# cloudflared.
 resource "aws_ecs_task_definition" "identity" {
   family                   = local.identity_service.name
   requires_compatibilities = ["FARGATE"]
@@ -524,6 +576,24 @@ resource "aws_ecs_task_definition" "identity" {
       logConfiguration = local.identity_logs
     },
     {
+      # Exits 0 once every web app reaches this copy's login page (identity_sign_in_walk); not essential, so its exit
+      # is what cloudflared waits for (ECS: SUCCESS cannot be the condition on an essential container).
+      name       = "sign-in-proof"
+      image      = local.identity_images.login
+      essential  = false
+      entryPoint = ["/usr/local/bin/node"]
+      command    = ["-e", local.identity_sign_in_walk]
+      environment = [
+        { name = "ISSUER", value = local.identity_issuer.host },
+        { name = "LOGIN_PATH", value = local.identity_service.login_path },
+        { name = "LOGIN_PORT", value = tostring(local.identity_service.login_port) },
+        { name = "ZITADEL_PORT", value = tostring(local.identity_service.zitadel_port) },
+      ]
+      secrets          = [{ name = "APPS", valueFrom = aws_ssm_parameter.identity_sign_in_probe.arn }]
+      dependsOn        = [{ containerName = "login", condition = "HEALTHY" }]
+      logConfiguration = local.identity_logs
+    },
+    {
       name      = "cloudflared"
       image     = local.identity_images.cloudflared
       essential = true
@@ -531,7 +601,7 @@ resource "aws_ecs_task_definition" "identity" {
       # Its metrics listener: the loopback, named (its default is 0.0.0.0:20241 on the task's interface).
       environment = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
-      dependsOn   = [{ containerName = "login", condition = "HEALTHY" }]
+      dependsOn   = [{ containerName = "sign-in-proof", condition = "SUCCESS" }]
       # Healthy only while the tunnel holds a connection to Cloudflare's edge: `cloudflared tunnel ready` asks the metrics
       # listener's /ready, which answers 200 once a connection is registered (cloudflared 2026.10.7
       # cmd/cloudflared/tunnel/subcommands.go readyCommand). Without it the service was 1/1 with the tunnel unproven
