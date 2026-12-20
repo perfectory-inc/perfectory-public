@@ -75,6 +75,8 @@ export type StaffBusinessPlacement =
 	MemberComponents["schemas"]["StaffBusinessPlacement"];
 /** A business claim left to staff (another member represents it, or its address could not be checked). */
 export type BusinessRequest = MemberComponents["schemas"]["BusinessRequest"];
+export type StaffBusinessCertificate =
+	MemberComponents["schemas"]["StaffBusinessCertificate"];
 export type StaffBusinessDecision =
 	MemberComponents["schemas"]["StaffBusinessDecision"];
 
@@ -505,6 +507,17 @@ export class DawneerClient {
 		return this.call(
 			`staff/members/${encodeURIComponent(memberId)}/businesses`,
 			{ method: "POST", body: JSON.stringify(placement) },
+			"member",
+		);
+	}
+
+	/** A member's registration certificates, newest first, each with a link that opens its photo for a few minutes. */
+	staffMemberCertificates(
+		memberId: string,
+	): Promise<StaffBusinessCertificate[]> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/business-certificates`,
+			{},
 			"member",
 		);
 	}

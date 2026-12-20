@@ -111,6 +111,14 @@ impl MemberKeys for Shredded {
     async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
         Ok(())
     }
+    async fn view_url(
+        &self,
+        _: Uuid,
+        name: &str,
+        _: std::time::Duration,
+    ) -> anyhow::Result<String> {
+        Ok(format!("https://example.invalid/{name}"))
+    }
 }
 
 async fn roster_office(pool: &PgPool) -> TestResult<i64> {

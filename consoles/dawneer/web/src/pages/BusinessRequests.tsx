@@ -10,6 +10,52 @@ function businessNo(no: string): string {
 		: no;
 }
 
+/** The claimant's registration certificates, asked for only when staff open them (each look is audited); a link
+ * opens a photo for five minutes. */
+function Certificates({
+	client,
+	memberId,
+	describe,
+}: {
+	client: DawneerClient;
+	memberId: string;
+	describe: (error: unknown) => string;
+}) {
+	const certificates = useMutation({
+		mutationFn: () => client.staffMemberCertificates(memberId),
+	});
+	if (!certificates.data)
+		return (
+			<button
+				type="button"
+				disabled={certificates.isPending}
+				onClick={() => certificates.mutate()}
+				className="underline disabled:opacity-40"
+			>
+				{certificates.isError ? describe(certificates.error) : "등록증 보기"}
+			</button>
+		);
+	if (certificates.data.length === 0) return <span>올린 등록증 없음</span>;
+	return (
+		<span>
+			{certificates.data.map((c) => (
+				<a
+					key={c.certificate_id}
+					href={c.url}
+					target="_blank"
+					rel="noreferrer"
+					className="mr-2 underline"
+				>
+					등록증 {c.recorded_at.slice(0, 10)}
+					{c.business_no
+						? ` (${businessNo(c.business_no)})`
+						: " (번호 못 읽음)"}
+				</a>
+			))}
+		</span>
+	);
+}
+
 /**
  * The business claims left to staff: one the tax office confirmed for a business another member already represents, or
  * one whose address could not be checked while its trade name or the roster says broker. Staff check the documents and
@@ -88,6 +134,12 @@ export function BusinessRequests({
 									>
 										{r.member_id}
 									</button>{" "}
+									·{" "}
+									<Certificates
+										client={client}
+										memberId={r.member_id}
+										describe={describe}
+									/>{" "}
 									· 지금 대표{" "}
 									{r.representatives.map((id) => (
 										<button

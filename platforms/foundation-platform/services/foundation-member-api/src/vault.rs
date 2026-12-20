@@ -65,6 +65,13 @@ pub trait MemberKeys: Send + Sync {
         body: Vec<u8>,
         media_type: &str,
     ) -> anyhow::Result<()>;
+    /// A link that opens `member_id`'s object `name` for `lasts` (a certificate's photo, for staff).
+    async fn view_url(
+        &self,
+        member_id: Uuid,
+        name: &str,
+        lasts: std::time::Duration,
+    ) -> anyhow::Result<String>;
 }
 
 /// Makes a member's data key and opens a wrapped one, each bound to the member.
@@ -304,6 +311,26 @@ impl MemberKeys for S3MemberKeys {
             .context("keeping a member's object")?;
         Ok(())
     }
+
+    async fn view_url(
+        &self,
+        member_id: Uuid,
+        name: &str,
+        lasts: std::time::Duration,
+    ) -> anyhow::Result<String> {
+        let presigned = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(format!("{}/{name}", self.object(member_id)))
+            .response_content_disposition("inline")
+            .presigned(aws_sdk_s3::presigning::PresigningConfig::expires_in(lasts)?)
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error))
+            })?;
+        Ok(presigned.uri().to_owned())
+    }
 }
 
 /// The vault of two KMS keys and the members' keys.
@@ -508,6 +535,15 @@ mod tests {
 
         async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
             anyhow::bail!("sealing keeps no object")
+        }
+
+        async fn view_url(
+            &self,
+            _: Uuid,
+            _: &str,
+            _: std::time::Duration,
+        ) -> anyhow::Result<String> {
+            anyhow::bail!("sealing opens no object")
         }
     }
 

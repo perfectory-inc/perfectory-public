@@ -13,7 +13,7 @@ use foundation_member_api::business::{
 };
 use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
-use foundation_member_api::vault::Vault;
+use foundation_member_api::vault::{MemberKeys, Vault};
 use foundation_member_api::{schema, Queries};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -41,6 +41,33 @@ impl Vault for TestVault {
             hmac[at % 32] ^= byte;
         }
         Ok(hmac.to_vec())
+    }
+}
+
+/// The members' objects without S3: a link names the object it opens.
+struct LinkedFiles;
+
+#[async_trait]
+impl MemberKeys for LinkedFiles {
+    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+        Ok(true)
+    }
+    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn view_url(
+        &self,
+        member_id: Uuid,
+        name: &str,
+        _: std::time::Duration,
+    ) -> anyhow::Result<String> {
+        Ok(format!("https://example.invalid/{member_id}/{name}"))
     }
 }
 
@@ -499,6 +526,69 @@ async fn staff_put_a_member_in_a_business_and_take_them_out_on_the_documents_the
             [("business.staff_place", Some("1"), Some("true")), ("business.staff_remove", Some("2"), Some("true"))]
         );
         assert!(audited.iter().all(|(_, after, _, _)| !after.contains("합성")));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look_is_audited(
+) -> TestResult {
+    run_in_disposable_database("member_staff_certificates", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let member_id = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        for (object, business_no, reason, at) in [
+            ("certificates/older", None, Some("no_text"), "2026-01-01T00:00:00Z"),
+            ("certificates/newer", Some("9999900001"), None, "2026-01-02T00:00:00Z"),
+        ] {
+            sqlx::query(
+                "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
+                 bytes, business_no, unread_reason, trade_name, sectors, items, recorded_at) \
+                 VALUES ($1, $2, $3, repeat('0', 64), 'image/jpeg', 1, $4, $5, '합성 상회', '{제조업}', '{금속}', $6::timestamptz)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(member_id)
+            .bind(object)
+            .bind(business_no)
+            .bind(reason)
+            .bind(at)
+            .execute(&pool)
+            .await?;
+        }
+        let seen = queries
+            .staff_certificates(&pool, &LinkedFiles, "staff-1", member_id)
+            .await?
+            .ok_or("the member was not found")?;
+        let links: Vec<&str> = seen.iter().filter_map(|c| c["url"].as_str()).collect();
+        assert_eq!(
+            links,
+            [
+                format!("https://example.invalid/{member_id}/certificates/newer"),
+                format!("https://example.invalid/{member_id}/certificates/older"),
+            ]
+        );
+        assert_eq!(seen[0]["business_no"], "9999900001");
+        assert_eq!(seen[0]["sectors"], serde_json::json!(["제조업"]));
+        assert_eq!(seen[1]["unread_reason"], "no_text");
+        assert!(seen[0]["url_expires_at"].is_string());
+        assert!(queries
+            .staff_certificates(&pool, &LinkedFiles, "staff-1", Uuid::now_v7())
+            .await?
+            .is_none());
+        let audited: Vec<(String, String)> = sqlx::query_as(
+            "SELECT actor_subject, object_id FROM member.audit_event \
+             WHERE source = 'member' AND action = 'staff.certificate_view'",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(audited, [("staff:staff-1".to_owned(), member_id.to_string())]);
         Ok(())
     })
     .await

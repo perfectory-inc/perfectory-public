@@ -144,6 +144,26 @@
         "items": { "description": "종목, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } }
       }
     },
+    "StaffBusinessCertificate": {
+      "description": "직원이 보는 회원의 사업자등록증 하나: 읽은 것과, 사진을 잠깐 여는 서명 링크. 볼 때마다 감사한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items", "media_type", "recorded_at", "url", "url_expires_at"],
+      "properties": {
+        "certificate_id": { "description": "등록증 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "business_no": { "description": "읽은 등록번호 10자리. 못 읽었으면 null.", "type": ["string", "null"], "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
+        "unread_reason": { "description": "등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.", "enum": ["no_text", "no_number", null], "x-member": { "pii": "none" } },
+        "trade_name": { "description": "상호(법인은 법인명). 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "start_date": { "description": "개업연월일. 못 읽었으면 null.", "type": ["string", "null"], "format": "date", "x-member": { "pii": "none" } },
+        "address": { "description": "사업장 소재지. 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "sectors": { "description": "업태, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
+        "items": { "description": "종목, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
+        "media_type": { "description": "사진의 종류.", "enum": ["image/jpeg", "image/png", "application/pdf"], "x-member": { "pii": "none" } },
+        "recorded_at": { "description": "올린 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "url": { "description": "사진을 여는 서명 링크. url_expires_at 까지만 열린다.", "type": "string", "format": "uri", "x-member": { "pii": "none" } },
+        "url_expires_at": { "description": "링크가 닫히는 때(5분 뒤).", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+      }
+    },
     "BusinessMembership": {
       "description": "회원 하나가 사업자 하나의 대표로 인증됨. 대표자명은 싣지 않는다.",
       "type": "object",

@@ -18,7 +18,7 @@ use aws_sdk_textract::{
 };
 use axum::{
     body::Bytes,
-    extract::State,
+    extract::{Path, State},
     http::{header::CONTENT_TYPE, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -27,14 +27,18 @@ use chrono::NaiveDate;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Value};
+use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::inbox::{no_member, unsigned};
-use crate::staff::failed;
-use crate::{answer, audit, subject, AppState};
+use crate::inbox::{list, no_member, unsigned};
+use crate::staff::{failed, is_member, staff_subject};
+use crate::vault::MemberKeys;
+use crate::{answer, audit, subject, uuid_parameter, AppState, Queries};
 
 /// The most a photo may be: Textract's limit for one synchronous call.
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
+/// How long a staff member's link to a certificate's photo opens it.
+const VIEW_SECONDS: u64 = 300;
 /// What Textract reads in one call (a PDF of one page).
 pub const MEDIA_TYPES: [&str; 3] = ["image/jpeg", "image/png", "application/pdf"];
 
@@ -352,6 +356,80 @@ async fn keep(
     Ok(certificate)
 }
 
+/// `GET /v1/staff/members/{member_id}/business-certificates`: the member's certificates for staff.
+///
+/// The newest first, each with a link that opens its photo for [`VIEW_SECONDS`] (`StaffBusinessCertificate`); each look
+/// is audited.
+pub async fn staff_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(member_id): Path<Uuid>,
+) -> Response {
+    let staff = match staff_subject(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refused) => return refused.into_response(),
+    };
+    match state
+        .queries
+        .staff_certificates(&state.pool, state.files.as_ref(), &staff, member_id)
+        .await
+    {
+        Ok(Some(certificates)) => Json(certificates).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => failed("a member's certificates", &error),
+    }
+}
+
+impl Queries {
+    /// `member_id`'s certificates as `staff` see them, the newest first, each with a link to its photo; `None` when they
+    /// are no member now. The look is audited, with the certificates it showed.
+    ///
+    /// # Errors
+    /// The store cannot be read or written, or a link cannot be signed.
+    pub async fn staff_certificates(
+        &self,
+        pool: &PgPool,
+        files: &dyn MemberKeys,
+        staff: &str,
+        member_id: Uuid,
+    ) -> anyhow::Result<Option<Vec<Value>>> {
+        let mut tx = pool.begin().await?;
+        if !is_member(&mut tx, member_id).await? {
+            return Ok(None);
+        }
+        let rows: Vec<(String, Value)> = sqlx::query_as(
+            "SELECT object_key, jsonb_build_object('certificate_id', certificate_id, \
+             'business_no', business_no, 'unread_reason', unread_reason, 'trade_name', trade_name, \
+             'start_date', start_date, 'address', address, 'sectors', to_jsonb(sectors), \
+             'items', to_jsonb(items), 'media_type', media_type, 'recorded_at', recorded_at) \
+             FROM member.business_certificate WHERE member_id = $1 \
+             ORDER BY recorded_at DESC, certificate_id DESC LIMIT 20",
+        )
+        .bind(member_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let lasts = std::time::Duration::from_secs(VIEW_SECONDS);
+        let expires_at = chrono::Utc::now() + lasts;
+        let mut certificates = Vec::with_capacity(rows.len());
+        for (object, mut certificate) in rows {
+            certificate["url"] = json!(files.view_url(member_id, &object, lasts).await?);
+            certificate["url_expires_at"] = json!(expires_at);
+            certificates.push(certificate);
+        }
+        let shown: Vec<&Value> = certificates.iter().map(|c| &c["certificate_id"]).collect();
+        audit(
+            &mut tx,
+            "staff.certificate_view",
+            &format!("staff:{staff}"),
+            &member_id.to_string(),
+            &json!({ "certificate_ids": shown }),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(Some(certificates))
+    }
+}
+
 /// The `OpenAPI` paths of a member's certificate.
 #[must_use]
 pub fn openapi_paths() -> serde_json::Map<String, Value> {
@@ -375,6 +453,21 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "429": { "description": "지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기)." },
                     "422": { "description": "result empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다." },
                     "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나 문서 읽기(Textract)에 닿지 못했다. 아무것도 남기지 않는다." }
+                }
+            }
+        },
+        "/v1/staff/members/{member_id}/business-certificates": {
+            "get": {
+                "operationId": "staffMemberBusinessCertificates",
+                "summary": "직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크와 읽은 것. 볼 때마다 감사한다.",
+                "security": [{ "staffToken": [] }],
+                "parameters": [uuid_parameter("member_id")],
+                "responses": {
+                    "200": list("그 회원의 등록증들, 최신 것 먼저.", "StaffBusinessCertificate"),
+                    "401": { "description": "직원 토큰이 없거나 검증되지 않았다." },
+                    "403": { "description": "직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다." },
+                    "404": { "description": "그런 회원이 없거나 탈퇴했다." },
+                    "503": { "description": "직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." }
                 }
             }
         }

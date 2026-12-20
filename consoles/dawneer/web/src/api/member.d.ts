@@ -539,6 +539,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/members/{member_id}/business-certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크와 읽은 것. 볼 때마다 감사한다. */
+        get: operations["staffMemberBusinessCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/members/{member_id}/businesses": {
         parameters: {
             query?: never;
@@ -1063,6 +1080,54 @@ export interface components {
         StaffBrokerageRemoval: {
             /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
+        };
+        /** @description 직원이 보는 회원의 사업자등록증 하나: 읽은 것과, 사진을 잠깐 여는 서명 링크. 볼 때마다 감사한다. */
+        StaffBusinessCertificate: {
+            /** @description 사업장 소재지. 못 읽었으면 null. */
+            address: string | null;
+            /** @description 읽은 등록번호 10자리. 못 읽었으면 null. */
+            business_no: string | null;
+            /**
+             * Format: uuid
+             * @description 등록증 id (UUID v7).
+             */
+            certificate_id: string;
+            /** @description 종목, 적힌 그대로. */
+            items: string[];
+            /**
+             * @description 사진의 종류.
+             * @enum {unknown}
+             */
+            media_type: "image/jpeg" | "image/png" | "application/pdf";
+            /**
+             * Format: date-time
+             * @description 올린 때.
+             */
+            recorded_at: string;
+            /** @description 업태, 적힌 그대로. */
+            sectors: string[];
+            /**
+             * Format: date
+             * @description 개업연월일. 못 읽었으면 null.
+             */
+            start_date: string | null;
+            /** @description 상호(법인은 법인명). 못 읽었으면 null. */
+            trade_name: string | null;
+            /**
+             * @description 등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.
+             * @enum {unknown}
+             */
+            unread_reason: "no_text" | "no_number" | null;
+            /**
+             * Format: uri
+             * @description 사진을 여는 서명 링크. url_expires_at 까지만 열린다.
+             */
+            url: string;
+            /**
+             * Format: date-time
+             * @description 링크가 닫히는 때(5분 뒤).
+             */
+            url_expires_at: string;
         };
         /** @description 직원이 서류(사업자등록증·대표 신분)를 확인하고 직원 확인을 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. */
         StaffBusinessDecision: {
@@ -3016,6 +3081,56 @@ export interface operations {
             };
             /** @description 근거가 비었거나 너무 길다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffMemberBusinessCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 회원의 등록증들, 최신 것 먼저. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffBusinessCertificate"][];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 회원이 없거나 탈퇴했다. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

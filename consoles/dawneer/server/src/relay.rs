@@ -115,7 +115,8 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
 
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
 /// `<api edge>/v1/<path>`: the published versions, and the drafts staff write and another staff member
-/// approves; and a member staff put in a brokerage office, or take out, on the documents they checked. The member
+/// approves; and a member staff put in a brokerage office, or take out, on the documents they checked (their
+/// registration certificates among them). The member
 /// API checks the staff roles and the two-person rule; this list only narrows what a signed-in browser can ask for.
 const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     (
@@ -179,7 +180,7 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("staff"),
             Literal("members"),
             Uuid,
-            Literal("businesses"),
+            OneOf(&["businesses", "business-certificates"]),
         ],
     ),
     (
@@ -460,6 +461,10 @@ mod tests {
             &format!("staff/members/{member}/businesses/{member}/remove")
         ));
         assert!(member_allowed(&Method::GET, "staff/business-requests"));
+        assert!(member_allowed(
+            &Method::GET,
+            &format!("staff/members/{member}/business-certificates")
+        ));
         assert!(member_allowed(
             &Method::POST,
             &format!("staff/business-requests/{member}/decision")

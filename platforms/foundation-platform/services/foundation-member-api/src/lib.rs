@@ -796,6 +796,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/staff/members/lookup", post(staff::lookup))
         .route(
+            "/v1/staff/members/{member_id}/business-certificates",
+            get(certificate::staff_list),
+        )
+        .route(
             "/v1/staff/members/{member_id}/brokerages",
             get(staff::brokerages).post(staff::place),
         )
