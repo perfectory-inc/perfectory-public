@@ -114,7 +114,8 @@ export function MemberBusinesses({
 				))}
 			<label className="block text-sm">
 				<span className="text-slate-500">
-					사업자에서 뺄 때 근거 (필수, 폐업·대표 교체 등 확인한 것)
+					사업자에서 뺄 때 근거 (필수, 폐업·대표 교체 등 확인한 것 — 개인정보는
+					적지 마세요)
 				</span>
 				<textarea
 					className="mt-1 w-full rounded border border-slate-300 p-2"
@@ -136,7 +137,7 @@ export function MemberBusinesses({
 			</label>
 			<label className="block text-sm">
 				<span className="text-slate-500">
-					근거 (필수, 사업자등록증·대표 신분 확인 메모)
+					근거 (필수, 사업자등록증·대표 신분 확인 메모 — 개인정보는 적지 마세요)
 				</span>
 				<textarea
 					className="mt-1 w-full rounded border border-slate-300 p-2"

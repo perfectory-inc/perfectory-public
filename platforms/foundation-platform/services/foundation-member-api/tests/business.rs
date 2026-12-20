@@ -246,16 +246,20 @@ async fn staff_put_a_member_in_a_business_and_take_them_out_on_the_documents_the
         .fetch_all(&pool)
         .await?;
         assert_eq!(versions, [(1, true, Some("staff-1".to_owned())), (2, false, Some("staff-1".to_owned()))]);
-        // The audit names who and which business, never the memo.
-        let audited: Vec<(String, String)> = sqlx::query_as(
-            "SELECT action, after::text FROM member.audit_event WHERE source = 'member' AND action LIKE 'business.%' \
-             ORDER BY event_id",
+        // The audit names who, which business and the version holding the memo, never the memo.
+        let audited: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT action, after::text, after->>'version', after->>'evidence' FROM member.audit_event \
+             WHERE source = 'member' AND action LIKE 'business.%' ORDER BY event_id",
         )
         .fetch_all(&pool)
         .await?;
-        let actions: Vec<&str> = audited.iter().map(|(action, _)| action.as_str()).collect();
-        assert_eq!(actions, ["business.staff_place", "business.staff_remove"]);
-        assert!(audited.iter().all(|(_, after)| !after.contains("합성")));
+        let actions: Vec<(&str, Option<&str>, Option<&str>)> =
+            audited.iter().map(|(action, _, v, e)| (action.as_str(), v.as_deref(), e.as_deref())).collect();
+        assert_eq!(
+            actions,
+            [("business.staff_place", Some("1"), Some("true")), ("business.staff_remove", Some("2"), Some("true"))]
+        );
+        assert!(audited.iter().all(|(_, after, _, _)| !after.contains("합성")));
         Ok(())
     })
     .await

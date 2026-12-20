@@ -828,7 +828,7 @@ export interface components {
         };
         /** @description 직원이 서류를 확인하고 회원을 사무소에 넣는다(대표의 승인 없이 바로 소속). 사무소가 아직 없으면 만든다. */
         StaffBrokeragePlacement: {
-            /** @description 근거: 확인한 서류와 확인 방법의 메모. 소속 판에만 남고 감사 기록에는 싣지 않으며, 탈퇴하면 소속 판과 함께 지운다. */
+            /** @description 근거: 확인한 서류와 확인 방법의 메모. 개인정보(주민번호·연락처·실명 등)는 적지 않는다. 소속 판에만 남고(보관은 소속 판의 보관 종류를 따른다), 감사 기록에는 메모가 있다는 것과 그 판만 싣는다. 탈퇴하면 소속 판과 함께 지운다. */
             evidence: string;
             /** @description 중개사무소 등록번호. */
             registration_no: string;
@@ -842,19 +842,19 @@ export interface components {
         };
         /** @description 직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절). */
         StaffBrokerageRemoval: {
-            /** @description 근거: 빼는 까닭과 확인한 것의 메모. 넣을 때와 같이 다룬다. */
+            /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
         };
         /** @description 직원이 서류(사업자등록증·대표 신분 확인)를 확인하고 회원을 사업자의 대표로 넣는다. 국세청 조회가 안 될 때를 위한 것이다. 사업자가 아직 없으면 만든다. */
         StaffBusinessPlacement: {
             /** @description 사업자등록번호 10자리(하이픈 없이). */
             business_no: string;
-            /** @description 근거: 확인한 서류와 확인 방법의 메모. 소속 판에만 남고 감사 기록에는 싣지 않으며, 탈퇴하면 소속 판과 함께 지운다. */
+            /** @description 근거: 확인한 서류와 확인 방법의 메모. 개인정보(주민번호·연락처·실명 등)는 적지 않는다. 소속 판에만 남고(보관은 소속 판의 보관 종류를 따른다), 감사 기록에는 메모가 있다는 것과 그 판만 싣는다. 탈퇴하면 소속 판과 함께 지운다. */
             evidence: string;
         };
         /** @description 직원이 서류를 확인하고 회원을 사업자의 대표에서 뺀다(폐업·대표 교체 등). */
         StaffBusinessRemoval: {
-            /** @description 근거: 빼는 까닭과 확인한 것의 메모. 넣을 때와 같이 다룬다. */
+            /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
         };
         /** @description 직원이 서류의 휴대폰 번호로 회원을 찾는다(본인인증이 안 되거나 명부에 늦게 오르는 사무소의 수동 확인). 번호는 키 해시로만 찾고 남기지 않는다. */
