@@ -145,9 +145,36 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
         [found] = module.oversized({"resource_changes": [policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(6000))]})
         self.assertNotIn("s3:GetObject", found)
 
+    def test_a_role_holds_no_more_managed_policies_than_the_account_allows(self) -> None:
+        module = load()
+
+        def attach(address, role, arn, actions=("create",), before=None):
+            return {"address": address, "type": "aws_iam_role_policy_attachment",
+                    "change": {"actions": list(actions), "before": before, "after": {"role": role, "policy_arn": arn}}}
+
+        held = [f"arn:aws:iam::aws:policy/p{i}" for i in range(9)]
+
+        def answer(*args):
+            if args[:2] == ("iam", "get-account-summary"):
+                return json.dumps({"SummaryMap": {"AttachedPoliciesPerRoleQuota": 10}})
+            return json.dumps({"AttachedPolicies": [{"PolicyArn": arn} for arn in held]})
+
+        with mock.patch.object(module, "aws", side_effect=answer):
+            self.assertEqual(module.over_attached({"resource_changes": [attach("a.one", "apply", None)]}), [])
+            [found] = module.over_attached({"resource_changes": [attach("a.one", "apply", None), attach("a.two", "apply", None)]})
+            self.assertIn("role apply: 11 managed policies of the account's 10", found)
+            # A replaced attachment (detached, then attached again) takes no new slot.
+            self.assertEqual(module.over_attached({"resource_changes": [
+                attach("a.one", "apply", None), attach("a.two", "apply", None, ("delete", "create"), {"role": "apply", "policy_arn": held[0]}),
+            ]}), [])
+        with mock.patch.object(module, "aws") as never:
+            self.assertEqual(module.over_attached({"resource_changes": [policy_change("aws_iam_policy.x", "policy", policy(10))]}), [])
+            never.assert_not_called()
+
     def test_every_plan_is_measured_before_anything_is_printed_or_applied(self) -> None:
         source = inspect.getsource(load().run)
         self.assertLess(source.index("oversized(plan)"), source.index("changes(plan)"))
+        self.assertLess(source.index("over_attached(plan)"), source.index("changes(plan)"))
 
 
 def change(address: str, actions: tuple, before: dict | None, after: dict | None = None) -> dict:

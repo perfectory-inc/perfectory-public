@@ -41,7 +41,7 @@ class EveryWrittenServiceTags(unittest.TestCase):
                 for action in statement.get("actions", []):
                     granted.setdefault(action.split(":")[0], set()).add(action)
         writes = {service for service, actions in granted.items() if any(not READ.match(action) for action in actions)}
-        self.assertIn("apigateway", writes)
+        self.assertIn("backup", writes)
         for service in sorted(writes - set(UNTAGGED)):
             self.assertTrue(any(TAG_ACTION.match(action) for action in granted[service]), f"{service}: {sorted(granted[service])}")
 

@@ -449,6 +449,38 @@ def sent_policies(plan: dict) -> list[tuple[str, str, str]]:
     return found
 
 
+def over_attached(plan: dict) -> list[str]:
+    """Each role the plan would leave holding more managed policies than IAM lets a role hold: the account's own quota
+    (GetAccountSummary AttachedPoliciesPerRoleQuota: 10 unless raised, at most 20,
+    https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html), counting what the role holds now,
+    whichever stack attached it, less what the plan detaches, with what it attaches. A size check cannot see this: the
+    CI apply role's policies were split to stay under their size, until no slot was left (2026-12-20). Asked only of a
+    plan that attaches a policy; a role the plan makes holds nothing yet."""
+    made: dict[str, set[str]] = {}
+    gone: dict[str, set[str]] = {}
+    for change in plan.get("resource_changes", []):
+        if change.get("type") != "aws_iam_role_policy_attachment":
+            continue
+        actions, before, after = change["change"]["actions"], change["change"].get("before") or {}, change["change"].get("after") or {}
+        if "delete" in actions and before.get("role"):
+            gone.setdefault(before["role"], set()).add(before.get("policy_arn"))
+        if "create" in actions and after.get("role"):
+            made.setdefault(after["role"], set()).add(after.get("policy_arn") or change["address"])
+    if not made:
+        return []
+    quota = json.loads(aws("iam", "get-account-summary"))["SummaryMap"]["AttachedPoliciesPerRoleQuota"]
+    new_roles = {(change["change"].get("after") or {}).get("name") for change in plan.get("resource_changes", [])
+                 if change.get("type") == "aws_iam_role" and change["change"]["actions"] == ["create"]}
+    found = []
+    for role, attached in sorted(made.items()):
+        held = set() if role in new_roles else {policy["PolicyArn"] for policy in json.loads(
+            aws("iam", "list-attached-role-policies", "--role-name", role))["AttachedPolicies"]}
+        count = len((held - gone.get(role, set())) | attached)
+        if count > quota:
+            found.append(f"role {role}: {count} managed policies of the account's {quota}")
+    return found
+
+
 def invalid(plan: dict, region: str) -> list[str]:
     """IAM's own validation of every policy document the plan sends (IAM Access Analyzer ValidatePolicy,
     https://docs.aws.amazon.com/access-analyzer/latest/APIReference/API_ValidatePolicy.html; it takes the document alone
@@ -651,6 +683,11 @@ def run(arguments: argparse.Namespace) -> int:
         if too_big:
             raise fail(f"{arguments.stack}: a policy is above {POLICY_MARGIN:.0%} of its size limit, which an apply would be refused "
                        f"or soon be: {'; '.join(too_big)}. Split it (a role takes up to 10 managed policies, as infra/aws-ci roles.tf does)")
+        crowded = over_attached(plan)
+        if crowded:
+            raise fail(f"{arguments.stack}: a role would hold more managed policies than IAM allows: {'; '.join(crowded)}. "
+                       "Move a statement into a policy the role already holds (same area first), or raise the account's "
+                       "quota (Service Quotas, IAM 'Managed policies per role', at most 20)")
         wrong = invalid(plan, c["region"])
         if wrong:
             raise fail(f"{arguments.stack}: IAM's policy validation refuses what the apply would send: {'; '.join(wrong)}")

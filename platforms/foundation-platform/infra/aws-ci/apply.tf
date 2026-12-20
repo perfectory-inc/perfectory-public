@@ -224,15 +224,13 @@ data "aws_iam_policy_document" "apply_services" {
   }
 }
 
-# The by-PNU shadow read store and its read path (Rejected 2026-12-16): the project's DynamoDB
-# tables and the Region's HTTP APIs. Kept only until the platform apply has deleted the shadow's table and HTTP API
-# (this stack applies before the platform's in aws-apply.yml); the PR after that apply removes it. Its own policy, the apply role's tenth and last managed one (roles.tf): the
-# services' is at its size margin.
+# The stacks' S3 buckets, each made and kept by its name. The policy keeps its old name and description (it held the
+# by-PNU shadow's grants, which went with the shadow, 2026-12-16): a changed description replaces a managed policy.
 data "aws_iam_policy_document" "apply_serving" {
-  # The stacks' S3 buckets live here, not in the services' policy: that one reached 5,651 of its 6,144 characters
-  # with the customer photo copy (aws-plan 2026-12-19 23:42Z, past aws-stack.py's 90% margin), and the apply role
-  # already holds IAM's 10 managed policies (8 here, 2 of the fixed layer's reads), so no new one can be attached.
-  # This policy's description is left as it is: a changed description replaces the managed policy.
+  # Here, not in the services' policy: that one reached 5,651 of its 6,144 characters with the customer photo copy
+  # (aws-plan 2026-12-19 23:42Z, past aws-stack.py's 90% margin). The apply role holds 8 policies here and 3 of the fixed
+  # layer's (ReadOnlyAccess, its reads, the AI node's guard); aws-stack.py over_attached holds them to the account's
+  # quota on every plan.
   # The audit chain's bucket (infra/aws audit.tf), made and kept by its name. No bucket policy: the
   # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
   statement {
@@ -264,27 +262,6 @@ data "aws_iam_policy_document" "apply_serving" {
     sid       = "KeepTheCustomerPhotoCopy"
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
     resources = [local.customer_photo_copy]
-  }
-
-  statement {
-    sid       = "ManageTheProjectsTables"
-    actions   = ["dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:UpdateContinuousBackups", "dynamodb:UpdateTable", "dynamodb:UpdateTimeToLive"]
-    resources = ["arn:aws:dynamodb:${local.contract.region}:${local.contract.account.id}:table/${local.contract.tags.project}-*"]
-  }
-  # API Gateway authorizes a resource's tags as their own action too, besides the HTTP verbs: a stage made with the
-  # provider's default tags asks apigateway:TagResource (aws-apply 2026-12-15 16:09Z, AccessDenied on /apis/<id>/stages).
-  # IAM's policy validation does not know that action yet (INVALID_ACTION for apigateway:TagResource and
-  # UntagResource, plan 2026-12-15 16:23Z), so the grant is the service's wildcard on the same resources: the HTTP verbs
-  # already give every write on them, and the wildcard adds the tag actions the runtime asks for.
-  statement {
-    sid       = "ManageTheHttpApis"
-    actions   = ["apigateway:*"]
-    resources = ["arn:aws:apigateway:${local.contract.region}::/apis", "arn:aws:apigateway:${local.contract.region}::/apis/*", "arn:aws:apigateway:${local.contract.region}::/tags/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestedRegion"
-      values   = [local.contract.region]
-    }
   }
 }
 

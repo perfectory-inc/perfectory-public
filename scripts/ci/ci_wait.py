@@ -12,13 +12,16 @@ spent the 5,000-an-hour API limit every thread shares; one read an empty run lis
 - the runs of exactly that SHA are watched one at a time, `gh run watch -i 60` (at most one API call a minute);
 - no run found, a GitHub error or the rate limit stops with exit 2: no answer is never a pass;
 - any run that did not succeed stops with exit 1 and names it;
-- `--land` then rebases onto origin/main and pushes HEAD to main, three tries when another thread moved main first.
+- `--land` then rebases onto origin/main and pushes HEAD to main, three tries when another thread moved main first;
+- `--pre-push` (the pre-push hook, the refs on stdin) refuses any other push to main: 2026-12-20 a commit pushed
+  straight to main never ran its branch's aws-plan, and its CI policy past 90% of its size limit failed main's apply.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -32,14 +35,16 @@ INTERVAL_SECONDS = 60
 START_WAIT_SECONDS = 60
 LAND_TRIES = 3
 PASSING = frozenset({"success", "skipped", "neutral"})
+# What land() sets on its own push to main, which --pre-push lets through.
+LAND_ENV = "PERFECTORY_LAND"
 
 
 class NoAnswer(Exception):
     """GitHub gave no verdict: an empty list, an error, the rate limit."""
 
 
-def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    out = subprocess.run(list(args), capture_output=True, text=True, encoding="utf-8", check=False)
+def run(*args: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    out = subprocess.run(list(args), capture_output=True, text=True, encoding="utf-8", check=False, env=env)
     if check and out.returncode != 0:
         raise NoAnswer(f"{' '.join(args[:4])}: {redact(out.stderr or out.stdout).strip()[:400]}")
     return out
@@ -75,7 +80,7 @@ def land() -> str:
     for _ in range(LAND_TRIES):
         run("git", "fetch", "-q", "origin", "main")
         run("git", "rebase", "origin/main")
-        pushed = run("git", "push", "origin", "HEAD:main", check=False)
+        pushed = run("git", "push", "origin", "HEAD:main", check=False, env={**os.environ, LAND_ENV: "ci_wait"})
         if pushed.returncode == 0:
             return run("git", "rev-parse", "HEAD").stdout.strip()
         if "cannot lock ref" not in pushed.stderr and "rejected" not in pushed.stderr:
@@ -84,13 +89,27 @@ def land() -> str:
     raise NoAnswer(f"main moved under {LAND_TRIES} pushes in a row; run again")
 
 
+def pre_push(refs: str) -> int:
+    """The pre-push hook: a push to main passes only from land(); git gives `<local ref> <sha> <remote ref> <sha>` lines."""
+    if os.environ.get(LAND_ENV) == "ci_wait":
+        return 0
+    if any(line.split()[2:3] == ["refs/heads/main"] for line in refs.splitlines()):
+        print("ci-wait: a push to main lands only through `python scripts/ci/ci_wait.py --push --land`, after the same "
+              "change passed its w/<topic> branch's CI", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--branch", default=None, help="default: the checked-out branch")
     parser.add_argument("--sha", default=None, help="default: HEAD")
     parser.add_argument("--push", action="store_true", help="push HEAD to the branch first")
     parser.add_argument("--land", action="store_true", help="rebase onto origin/main and push to main after a pass")
+    parser.add_argument("--pre-push", action="store_true", help="the pre-push hook: refuse a push to main not from --land")
     args = parser.parse_args(argv)
+    if args.pre_push:
+        return pre_push(sys.stdin.read())
     try:
         branch = args.branch or run("git", "branch", "--show-current").stdout.strip()
         if not branch.startswith("w/"):
