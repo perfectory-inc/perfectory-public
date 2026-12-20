@@ -41,6 +41,9 @@ variables {
   member_login_policy   = file("../../../identity-platform/config/member-login-policy.v1.json")
   # Google's client put, Kakao's half put, Naver's not: only Google is made.
   member_idps = jsonencode({ google_client_id = "synthetic", google_client_secret = "synthetic", kakao_client_id = "synthetic" }) # gitleaks:allow (synthetic)
+  break_glass = jsonencode({ username = "break-glass", generation = 1 })
+  # The break-glass account's: synthetic, not credentials.
+  break_glass_credentials = jsonencode({ password = "synthetic", totp_secret = "SYNTHETICSYNTHETICSYNTHETIC23456" }) # gitleaks:allow (synthetic)
 }
 
 # As the first instance stores the owner: at the org's domain, nobody under the bare name.
@@ -121,6 +124,10 @@ run "a_provider_is_made_once_its_client_is_put" {
   override_resource {
     target = zitadel_project.platform
     values = { id = "666666666666666666" }
+  }
+  assert {
+    condition     = zitadel_human_user.break_glass.org_id == "999999999999999901" && zitadel_human_user.break_glass.email == "break-glass@perfectory.id.example.test" && zitadel_instance_member.break_glass.roles == toset(["IAM_OWNER"])
+    error_message = "the break-glass account is a staff user and an instance owner"
   }
   assert {
     condition     = keys(zitadel_org_idp_google.member) == ["google"] && length(zitadel_org_idp_oidc.member) == 0

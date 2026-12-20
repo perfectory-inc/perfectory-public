@@ -85,7 +85,7 @@ last_reviewed: 2026-12-20
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S29 | 직원 MFA 강제(패스키·OTP, 12-20), 회원과 같은 Zitadel 인스턴스(조직만 분리), 외부 IdP 꺼짐, 비상 계정 없음 | 직원 신원 시스템 분리(별도 인스턴스나 직원 SSO), 비상(break-glass) 계정 | 직원이 늘거나 직원 SSO 를 들일 때 | 0 | `platforms/identity-platform/config/staff-login-policy.v1.json` |
+| S29 | 직원 MFA 강제(패스키·OTP, 12-20), 회원과 같은 Zitadel 인스턴스(조직만 분리), 외부 IdP 꺼짐, 비상 계정 있음(12-20, 읽으면 Slack 급한 경보) | 직원 신원 시스템 분리(별도 인스턴스나 직원 SSO), 비상 계정을 하드웨어 보안 키로 | 직원이 늘거나 직원 SSO 를 들일 때 | 0 | `platforms/identity-platform/config/staff-login-policy.v1.json` |
 | S30 | 관리·로그인 토큰이 오래 산다 | 짧은 수명과 자동 교체 | 직원 증가, 보안 감사 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`identity.zitadel`) |
 | S33 | 직원 주체가 한 명이다 | 직원 디렉터리와 역할별 권한 | 직원을 들일 때 | 0 | `platforms/foundation-platform/config/ledger-dumps.contract.json` |
 | S83 | Zitadel 메일은 SES SMTP 자격(IAM 사용자 키 하나), 손으로 바꾼다(SSO 적용) | 키 자동 교체(Secrets Manager 교체 함수) | 키가 샜다는 신호, 보안 감사, 직원 증가 | 0 | `platforms/foundation-platform/infra/aws-mail-root/smtp.tf` |
