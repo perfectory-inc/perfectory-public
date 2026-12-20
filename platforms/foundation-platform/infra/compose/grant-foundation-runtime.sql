@@ -75,3 +75,12 @@ GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_api;
 -- The listing service's own outbox: the relay leases and marks its rows, and the listing version load reads them.
 GRANT SELECT, UPDATE ON TABLE listing.outbox_event TO foundation_api;
+-- The broker roster is the member service's copy (config/member.contract.json x-member.roster), loaded by the roster
+-- lane, which runs as the runtime role: it reads the current rows, retires a changed office's and appends the new.
+GRANT USAGE ON SCHEMA member TO foundation_api;
+GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
+    member.real_estate_broker_lookup_load TO foundation_api;
+GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
+-- What it held on them as catalog tables, beyond that, goes.
+REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE member.real_estate_broker_office,
+    member.real_estate_broker_member, member.real_estate_broker_lookup_load FROM foundation_api;
