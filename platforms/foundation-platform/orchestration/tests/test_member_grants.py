@@ -1,4 +1,4 @@
-"""Only the member service's role reaches the schema member, and it reaches nothing else but the broker roster. The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
+"""Only the member service's role reaches the schema member, and it reaches nothing else but the broker roster and the view of the listing service's version events. The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
 else (config/privacy-retention.contract.json), and the old Gongzzang members' import's, which only adds the members it
 maps (config/gongzzang-member-import.contract.json).
 
@@ -44,7 +44,9 @@ IMPORT_GRANTS = {
 }
 # What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster)
 # and the audit chain's door for its read audit.
-OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member", "SCHEMA audit",
+# The listing store's version events view: a listing's owner and review, to tell the owner (never the listing store).
+OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member",
+           "TABLE catalog.listing_version_event", "SCHEMA audit",
            "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
            "text, jsonb, jsonb, text, text, text, text, text, uuid)"}
 
