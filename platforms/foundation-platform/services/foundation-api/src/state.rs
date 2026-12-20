@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog_application::verify_real_estate_broker::{BrokerRegister, VerifyRealEstateBroker};
 use catalog_application::{
     ports::{MapEditStore, RuntimeManifestPublicationCapability},
     AppendMapEdit, ArchiveIndustrialComplex, RecordOperatorAction, RegisterIndustrialComplex,
@@ -11,7 +10,6 @@ use catalog_application::{
 };
 use catalog_infrastructure::{
     PgAuditEventStore, PgCatalogRepository, PgCatalogUnitOfWork, PgOperatorActionLedger,
-    PgRealEstateBrokerRoster,
 };
 use foundation_normalization_application::{
     ApplyNormalizationProposal, NormalizationUnitOfWork, ReviewNormalizationProposal,
@@ -34,7 +32,6 @@ use crate::identity_http_client::HttpIdentityClient;
 use crate::identity_token_verifier::IdentityTokenVerifier;
 use crate::map_edit_http_store::{HttpMapEditStore, MapEditStoreConfig, UnconfiguredMapEditStore};
 use crate::traffic::TrafficConfig;
-use crate::vworld_broker_register::VworldBrokerRegister;
 
 /// What the schema probe found, in the three states a probe can honestly report.
 ///
@@ -349,8 +346,6 @@ pub struct AppState {
     pub record_operator_action: RecordOperatorAction,
     /// The audit chain of every change to the platform.
     pub audit_events: Arc<dyn catalog_application::ports::AuditEventStore>,
-    /// One person against the 부동산중개업 roster, then the live register.
-    pub verify_real_estate_broker: VerifyRealEstateBroker,
     pub identity_authorization: Arc<dyn IdentityAuthorization>,
     runtime_manifest_publication: RuntimeManifestPublicationCapability,
 }
@@ -712,11 +707,6 @@ impl AppState {
             Some(store) => state.with_map_edit_store(Arc::new(HttpMapEditStore::new(store)?)),
             None => state,
         };
-        // Without a VWorld key a roster miss is a miss the live register did not confirm.
-        let state = match VworldBrokerRegister::from_env()? {
-            Some(live) => state.with_live_broker_register(Arc::new(live)),
-            None => state,
-        };
         Ok(state)
     }
 
@@ -760,14 +750,6 @@ impl AppState {
         store: Arc<dyn catalog_application::ports::AuditEventStore>,
     ) -> Self {
         self.audit_events = store;
-        self
-    }
-
-    /// Asks this live register on a roster miss.
-    #[must_use]
-    pub fn with_live_broker_register(mut self, live: Arc<dyn BrokerRegister>) -> Self {
-        let roster = Arc::new(PgRealEstateBrokerRoster::new(self.database_pool.clone()));
-        self.verify_real_estate_broker = VerifyRealEstateBroker::new(roster, Some(live));
         self
     }
 
@@ -845,10 +827,6 @@ impl AppState {
         // The ledger row is the request: the AWS Dagster's sensor `operator_run_now` starts it.
         let record_operator_action =
             RecordOperatorAction::new(Arc::new(PgOperatorActionLedger::new(pool.clone())));
-        let verify_real_estate_broker = VerifyRealEstateBroker::new(
-            Arc::new(PgRealEstateBrokerRoster::new(pool.clone())),
-            None,
-        );
         let audit_events = Arc::new(PgAuditEventStore::new(pool.clone()));
 
         Self {
@@ -869,7 +847,6 @@ impl AppState {
             lineage_stewardship,
             record_operator_action,
             audit_events,
-            verify_real_estate_broker,
             identity_authorization,
             // Fail closed. Only a deployment that says so turns publication on, so a test
             // harness or a forgotten variable can never publish.

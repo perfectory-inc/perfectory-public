@@ -139,7 +139,6 @@ platforms/foundation-platform/services/foundation-api/src/routes/pipeline_graph.
 platforms/foundation-platform/services/foundation-api/src/routes/tests/cors_and_labels.rs:1
 platforms/foundation-platform/services/foundation-api/src/routes/tests/health_and_metrics.rs:1
 platforms/foundation-platform/services/foundation-api/src/routes/tests/route_policies.rs:1
-platforms/foundation-platform/services/foundation-api/src/vworld_broker_register.rs:1
 platforms/foundation-platform/services/foundation-api/tests/administrative_boundary_contract.rs:1
 platforms/foundation-platform/services/foundation-api/tests/catalog_openapi_contract.rs:1
 platforms/foundation-platform/services/foundation-api/tests/deploy_contract.rs:6

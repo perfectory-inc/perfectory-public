@@ -34,13 +34,6 @@ fn committed_policy_is_the_least_privilege_ssot() -> Result<(), Box<dyn std::err
     assert_eq!(
         actual,
         vec![
-            (
-                "gongzzang-api",
-                vec![
-                    "foundation.catalog:read",
-                    "foundation.real_estate_broker:verify"
-                ]
-            ),
             ("dawneer-web", vec!["foundation.catalog:read"]),
             (
                 "intelligence-normalization",
@@ -56,7 +49,6 @@ fn exact_environment_bindings_resolve_without_repeating_capabilities(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let policy = parse_policy(POLICY)?;
     let bindings = parse_bindings(&bindings_json(&[
-        binding("gongzzang-api", "zitadel-gongzzang-api"),
         binding("dawneer-web", "zitadel-dawneer-web"),
         binding(
             "intelligence-normalization",
@@ -66,10 +58,10 @@ fn exact_environment_bindings_resolve_without_repeating_capabilities(
 
     let resolved = resolve_manifest(policy, bindings)?;
 
-    assert_eq!(resolved.principals.len(), 3);
+    assert_eq!(resolved.principals.len(), 2);
     assert_eq!(
         resolved.principals[0].zitadel_subject,
-        "zitadel-gongzzang-api"
+        "zitadel-dawneer-web"
     );
     assert_eq!(
         resolved.principals[0].capabilities[0].as_str(),
@@ -84,17 +76,17 @@ fn compose_smoke_bindings_match_compiled_policy() -> Result<(), Box<dyn std::err
     let bindings = parse_bindings(COMPOSE_SMOKE_BINDINGS)?;
     let resolved = resolve_manifest(policy, bindings)?;
 
-    assert_eq!(resolved.principals.len(), 3);
+    assert_eq!(resolved.principals.len(), 2);
     Ok(())
 }
 
 #[test]
 fn bindings_must_cover_policy_exactly() -> Result<(), Box<dyn std::error::Error>> {
     let policy = parse_policy(POLICY)?;
-    let missing = parse_bindings(&bindings_json(&[
-        binding("gongzzang-api", "zitadel-gongzzang-api"),
-        binding("dawneer-web", "zitadel-dawneer-web"),
-    ]))?;
+    let missing = parse_bindings(&bindings_json(&[binding(
+        "dawneer-web",
+        "zitadel-dawneer-web",
+    )]))?;
     assert!(matches!(
         resolve_manifest(policy, missing),
         Err(ManifestError::MissingBinding)
@@ -102,7 +94,6 @@ fn bindings_must_cover_policy_exactly() -> Result<(), Box<dyn std::error::Error>
 
     let policy = parse_policy(POLICY)?;
     let unknown = parse_bindings(&bindings_json(&[
-        binding("gongzzang-api", "zitadel-gongzzang-api"),
         binding("dawneer-web", "zitadel-dawneer-web"),
         binding(
             "intelligence-normalization",
