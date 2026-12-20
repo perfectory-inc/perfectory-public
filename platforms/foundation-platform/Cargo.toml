@@ -73,6 +73,7 @@ foundation-workspace-hack = { path = "crates/foundation-workspace-hack" }
 foundation-listing-api = { path = "services/foundation-listing-api" }
 foundation-identity-token = { path = "crates/technical/foundation-identity-token" }
 foundation-http-validators = { path = "crates/technical/foundation-http-validators" }
+aes-gcm = "0.10"
 anyhow = "1"
 apache-avro = "0.21.0"
 aws-lc-rs = "1"

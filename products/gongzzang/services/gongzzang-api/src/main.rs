@@ -28,6 +28,7 @@ mod routes {
     pub mod brokerages;
     pub mod businesses;
     pub mod health;
+    pub mod identity_verifications;
     pub mod listings;
     pub mod members;
     pub mod membership;

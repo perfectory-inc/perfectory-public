@@ -33,6 +33,7 @@ pub mod identity;
 pub mod import;
 mod inbox;
 pub mod link;
+pub mod nice;
 mod office;
 pub mod roster;
 pub mod staff;
@@ -654,8 +655,8 @@ pub struct AppState {
     pub verifier: Arc<IdentityTokenVerifier>,
     /// Finds a person on the broker roster.
     pub broker: VerifyRealEstateBroker,
-    /// Redeems an identity verification's token; none until the agency's adapter is configured, and an office claim
-    /// is then unavailable.
+    /// Starts identity verifications and redeems their tokens (NICE); none until the agency's client is in its secret,
+    /// and a verification, a verified sign-up and every claim are then unavailable.
     pub identity: Option<Arc<dyn identity::IdentityVerifier>>,
     /// Moves a sign-in's logins to the member its verification names; none without the member-link machine user's
     /// token, and a verified sign-up is then unavailable.
@@ -691,6 +692,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/members/me/brokerages/{brokerage_id}/requests/{member_id}",
             post(office::decide),
+        )
+        .route(
+            "/v1/members/me/identity-verifications",
+            post(identity::start),
         )
         .route(
             "/v1/members/me/businesses",
@@ -889,7 +894,7 @@ async fn sign_up(
     else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let person = match verifier.verify(token).await {
+    let person = match verifier.verify(&subject, token).await {
         Ok(person) => person,
         Err(identity::IdentityError::Refused) => {
             return (
@@ -1082,6 +1087,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(office::openapi_paths());
         paths.extend(staff::openapi_paths());
         paths.extend(business::openapi_paths());
+        paths.extend(identity::openapi_paths());
     }
     publish(&mut document);
     Ok(document)
@@ -1146,6 +1152,49 @@ pub struct MemberApiSettings {
     /// and approve terms versions in the console; with none those routes answer `503`.
     #[arg(long = "staff-audience", env = "FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE", value_parser = non_blank)]
     pub staff_audience: Option<String>,
+    /// NICE's client, the secret's JSON (contract `member_api.identity_agency_secret`): `{}` until the contract's values
+    /// are put, and identity verification then answers `503`.
+    #[arg(
+        long = "identity-agency",
+        env = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_AGENCY",
+        hide_env_values = true
+    )]
+    pub identity_agency: Option<String>,
+    /// The origins a verification may send the person back to, comma-separated (contract `browser_origins`).
+    #[arg(long = "identity-return-origins", env = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_RETURN_ORIGINS", value_parser = non_blank)]
+    pub identity_return_origins: Option<String>,
+}
+
+/// The identity verification agency the settings name: none while NICE's secret is `{}` or absent.
+///
+/// # Errors
+/// The secret holds one value without the other, no return origin is given, or the HTTP client cannot be built.
+fn identity(
+    settings: &MemberApiSettings,
+) -> anyhow::Result<Option<Arc<dyn identity::IdentityVerifier>>> {
+    let Some(client) = settings
+        .identity_agency
+        .as_deref()
+        .map(nice::client)
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    let origins = settings
+        .identity_return_origins
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Ok(Some(Arc::new(nice::Nice::new(
+        nice::NICE_URL,
+        client,
+        origins,
+    )?)))
 }
 
 /// The sign-in directory the settings name: none without its URL, and then all three.
@@ -1258,6 +1307,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .transpose()?;
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
+    let agency = identity(settings)?;
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
@@ -1269,8 +1319,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             queries,
             verifier: Arc::new(verifier),
             broker,
-            // No identity verification adapter until the agency's (NICE) values come: an office claim answers 503 till then.
-            identity: None,
+            identity: agency,
             registry,
             logins,
             vault,

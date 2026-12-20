@@ -70,7 +70,27 @@
       "properties": {
         "business_no": { "description": "사업자등록번호 10자리(하이픈 없이).", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
         "start_date": { "description": "사업자등록증의 개업일. 비교에만 쓰고 남기지 않는다.", "type": "string", "format": "date", "x-member": { "pii": "identity" } },
-        "identity_token": { "description": "본인인증 결과 토큰. 회원 서비스가 본인인증 기관에서 풀어 CI 와 실명을 받는다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+      }
+    },
+    "IdentityVerificationStart": {
+      "description": "본인인증 시작: 본인인증 창이 끝나고 사람을 돌려보낼 우리 앱의 주소.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["return_url"],
+      "x-member": { "request": true },
+      "properties": {
+        "return_url": { "description": "본인인증 창이 web_transaction_id 를 붙여 돌려보낼 주소. 우리 앱(browser_origins)의 https 주소만 받는다.", "type": "string", "format": "uri", "minLength": 1, "maxLength": 2048, "x-member": { "pii": "none" } }
+      }
+    },
+    "IdentityVerification": {
+      "description": "시작한 본인인증: 브라우저가 여는 본인인증 기관(NICE)의 창과, 이 로그인에 봉인된 handle. 서버에 남는 것은 없다(handle 이 상태를 싣는다).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auth_url", "handle"],
+      "properties": {
+        "auth_url": { "description": "본인인증 기관의 창 주소.", "type": "string", "format": "uri", "x-member": { "pii": "none" } },
+        "handle": { "description": "이 로그인과 본인인증 창에 봉인된 값(10분, 암호문이라 읽을 수 있는 개인 값이 없다). 창이 돌려준 web_transaction_id 와 \".\" 로 이어 identity_token 으로 보낸다.", "type": "string", "x-member": { "pii": "none" } }
       }
     },
     "BusinessMembership": {
@@ -116,7 +136,7 @@
       "properties": {
         "kind": { "description": "회원 종류: 개인 또는 법인.", "enum": ["person", "company"], "x-member": { "pii": "none" } },
         "contact": { "description": "회원 자신의 연락처.", "$ref": "#/$defs/NewContact", "x-member": { "pii": "none", "pii_reason": "The reference itself names no one; the NewContact it holds carries its own marks." } },
-        "identity_token": { "description": "본인인증 결과 토큰(선택). 회원 서비스가 본인인증 기관에서 풀어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+        "identity_token": { "description": "본인인증 결과 토큰(선택) \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
       }
     },
     "NewContact": {
@@ -182,7 +202,7 @@
       "x-member": { "request": true },
       "properties": {
         "registration_no": { "description": "중개사무소 등록번호 (법정 게시 정보).", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
-        "identity_token": { "description": "본인인증 결과 토큰. 회원 서비스가 본인인증 기관에서 풀어 CI 와 실명을 받는다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
       }
     },
     "BrokerageRequest": {
