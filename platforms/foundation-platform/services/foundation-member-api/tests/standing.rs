@@ -2,7 +2,8 @@
 //! roster and a fake tax office: an office the roster dropped or holds as 업무정지 ends its memberships, a person the
 //! roster no longer holds at their office ends theirs, an office the roster never held and a reloaded row stay; a
 //! closed business's memberships end, a suspended office or business stays and its membership answer says so, an
-//! unknown number is only counted. A second run changes nothing, and an empty roster ends nothing.
+//! unknown number is only counted; a business joined under a broker office's trade name at an open roster office's
+//! place and 동·층·호 ends. A second run changes nothing, and an empty roster ends nothing.
 
 use std::collections::BTreeMap;
 
@@ -205,12 +206,45 @@ async fn business_member(
     Ok(business_id)
 }
 
+/// The claim `member_id` joined `business_no` on, under `trade_name`, its address placed at `place-of-office`'s 3층 301호.
+async fn joined_claim(
+    pool: &PgPool,
+    member_id: Uuid,
+    business_no: &str,
+    trade_name: &str,
+) -> TestResult {
+    let claim_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO member.business_claim (claim_id, member_id, business_no, start_date, trade_name, address, address_unit) \
+         VALUES ($1, $2, $3, '2020-01-01', $4, '합성시 합성로 1, 3층 301호', '3층 301호')",
+    )
+    .bind(claim_id)
+    .bind(member_id)
+    .bind(business_no)
+    .bind(trade_name)
+    .execute(pool)
+    .await?;
+    sqlx::query("INSERT INTO member.business_claim_place (claim_id, place_id) VALUES ($1, 'place-of-office')")
+        .bind(claim_id)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO member.business_claim_decision (claim_id, outcome) VALUES ($1, 'joined')",
+    )
+    .bind(claim_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
     sqlx::query_scalar(query).fetch_one(pool).await
 }
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One run's story over one roster, in order.
+#[allow(clippy::too_many_lines)]
 async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_out() -> TestResult {
     run_in_disposable_database("member_standing", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -253,8 +287,25 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         business_member(&pool, "9999900003", m[9], "nts").await?;
         business_member(&pool, "9999900003", m[10], "gongzzang-import").await?;
         business_member(&pool, "9999900004", m[11], "nts").await?;
+        // An open roster office at a place and 동·층·호: the business joined there under a broker office's trade name
+        // ends, the one under another trade name stays.
+        sqlx::query(
+            "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, office_name, \
+                 status_code, status_name, place_id, address_unit, loaded_by_load_id) \
+             VALUES ($1, '99999-2026-00006', '99999202600006', '합성 공인중개사사무소', '1', '영업중', 'place-of-office', \
+                 '3층 301호', $2)",
+        )
+        .bind(SIGUNGU)
+        .bind(second)
+        .execute(&pool)
+        .await?;
+        let broker = member(&pool).await?;
+        business_member(&pool, "9999900001", broker, "nts").await?;
+        joined_claim(&pool, broker, "9999900001", "합성 공인중개사 사무소").await?;
+        joined_claim(&pool, m[7], "9999900001", "합성 상회").await?;
+        let queries = Queries::from_contract(&schema()?)?;
 
-        let report = check(&runner, &TestTaxOffice).await?;
+        let report = check(&runner, &TestTaxOffice, &queries).await?;
         let ended = BTreeMap::from([
             ("office_gone".to_owned(), 1),
             ("office_stopped".to_owned(), 1),
@@ -269,6 +320,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 businesses_suspended: 1,
                 businesses_unknown: 1,
                 business_ended: 2,
+                business_ended_broker_office: 1,
             }
         );
         let held: Vec<Uuid> = sqlx::query_scalar(
@@ -283,11 +335,10 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert_eq!(
             count(&pool, "SELECT count(*) FROM member.audit_event WHERE source = 'member' \
                           AND action IN ('brokerage.standing_end', 'business.standing_end')").await?,
-            5
+            6
         );
 
         // A suspended office or business keeps its members, and the membership answer says it is suspended.
-        let queries = Queries::from_contract(&schema()?)?;
         let suspended_of = |answer: Option<serde_json::Value>| answer.and_then(|a| a["suspended"].as_bool());
         assert_eq!(suspended_of(queries.membership(&pool, resting_office, m[6]).await?), Some(true));
         assert_eq!(suspended_of(queries.membership(&pool, open_office, m[0]).await?), Some(false));
@@ -295,7 +346,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert_eq!(suspended_of(queries.business_membership(&pool, open, m[7]).await?), Some(false));
 
         // A second run ends nothing and keeps no standing again.
-        let again = check(&runner, &TestTaxOffice).await?;
+        let again = check(&runner, &TestTaxOffice, &queries).await?;
         assert_eq!(
             again,
             StandingReport { businesses_asked: 3, businesses_suspended: 1, businesses_unknown: 1, ..StandingReport::default() }
@@ -307,7 +358,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             .bind(empty)
             .execute(&pool)
             .await?;
-        assert!(check(&runner, &TestTaxOffice).await.is_err());
+        assert!(check(&runner, &TestTaxOffice, &queries).await.is_err());
         assert_eq!(
             count(&pool, "SELECT count(*) FROM member.brokerage_membership_current WHERE active").await?,
             4
