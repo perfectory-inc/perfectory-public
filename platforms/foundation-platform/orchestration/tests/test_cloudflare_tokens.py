@@ -55,6 +55,11 @@ class TheTokenStack(unittest.TestCase):
         self.assertEqual(purge["permission_groups"], [{"id": '${one(local.group_ids["Cache Purge"])}'}])
         self.assertEqual(purge["resources"], '${jsonencode({ (local.zone["perfectory.io"]) = "*" })}')
         self.assertEqual(set(ci()["cloudflare"]["zones"]), {"perfectory.io", "gongzzang.app"})
+        # The edge apply token reaches gongzzang.app's zone for its DNS record and mail, nothing account-wide beyond
+        # what it held but the mail's destination addresses.
+        edge = resources["cloudflare_account_token"]["edge_apply"]["policies"]
+        self.assertEqual([policy["resources"] for policy in edge][2], '${jsonencode({ (local.zone["gongzzang.app"]) = "*" })}')
+        self.assertIn('"DNS Write", "Email Routing Rules Write"', edge[2]["permission_groups"])
 
 
 if __name__ == "__main__":
