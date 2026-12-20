@@ -42,6 +42,21 @@ const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, m
      WHERE e.status IN ('published', 'rejected') AND e.occurred_at > now() - interval '7 days' \
      ON CONFLICT DO NOTHING";
 
+/// Tells a report's reporter its decision, and the listing's owner what a decision but a dismissal did, from the listing
+/// service's report events alone: the reporter's notification id is the event's, the owner's one derived from it, so a
+/// second look adds none. Neither names the other (no actor); a week back, and one who left hears nothing.
+const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+     SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id \
+     FROM listing.listing_report_event e \
+     CROSS JOIN LATERAL (VALUES \
+         (e.event_id, e.reporter_member_id, 'listing_report_decided'), \
+         (md5(e.event_id::text || ':owner')::uuid, e.owner_member_id, \
+          CASE e.decision WHEN 'take_down' THEN 'listing_taken_down' WHEN 'warn' THEN 'listing_warned' \
+              WHEN 'restrict' THEN 'posting_restricted' END)) AS told (notification_id, member_id, kind) \
+     JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
+     WHERE told.kind IS NOT NULL AND e.occurred_at > now() - interval '7 days' \
+     ON CONFLICT DO NOTHING";
+
 /// Tells a listing's owner (its newest version event's) that `$2` took an interest in it, once per person; never the
 /// owner of their own listing, nor one who left.
 const TELL_BOOKMARKED: &str = "INSERT INTO member.notification \
@@ -258,8 +273,19 @@ pub async fn tell_reviewed_listings(pool: &PgPool) -> sqlx::Result<u64> {
         .rows_affected())
 }
 
-/// Looks for listing review news every [`LISTING_NEWS_EVERY`] while the service runs; a look that fails is tried
-/// again at the next.
+/// Tells the reporters and the listings' owners of report decisions ([`TELL_DECIDED_REPORTS`]); how many were told.
+///
+/// # Errors
+/// The store cannot be read or written.
+pub async fn tell_decided_reports(pool: &PgPool) -> sqlx::Result<u64> {
+    Ok(sqlx::query(TELL_DECIDED_REPORTS)
+        .execute(pool)
+        .await?
+        .rows_affected())
+}
+
+/// Looks for listing review and report news every [`LISTING_NEWS_EVERY`] while the service runs; a look that fails is
+/// tried again at the next.
 pub async fn tell_listing_news(pool: PgPool) {
     let mut every = tokio::time::interval(LISTING_NEWS_EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -272,6 +298,11 @@ pub async fn tell_listing_news(pool: PgPool) {
                 "listing owners told what review made of their listings"
             ),
             Err(error) => tracing::warn!(%error, "listing review news was not read"),
+        }
+        match tell_decided_reports(&pool).await {
+            Ok(0) => {}
+            Ok(told) => tracing::info!(told, "reporters and owners told of report decisions"),
+            Err(error) => tracing::warn!(%error, "report decisions were not read"),
         }
     }
 }

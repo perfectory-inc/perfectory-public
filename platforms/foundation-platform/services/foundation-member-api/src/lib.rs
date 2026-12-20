@@ -40,7 +40,7 @@ pub mod vault;
 pub mod zitadel;
 
 pub use consent::{invalid, Consented, Decided, Drafted, NewConsent, Staff, TermsDecision};
-pub use inbox::{tell_reviewed_listings, UNREAD_COUNT_CAP};
+pub use inbox::{tell_decided_reports, tell_reviewed_listings, UNREAD_COUNT_CAP};
 pub use office::{BrokerageClaim, BrokerageDecision, Claim, Decision, Refusal};
 use vault::{phone_digits, Vault};
 

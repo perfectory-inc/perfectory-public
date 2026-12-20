@@ -12,6 +12,10 @@ export const NOTIFICATION_KINDS = [
   "listing_approved",
   "listing_rejected",
   "listing_bookmarked",
+  "listing_report_decided",
+  "listing_taken_down",
+  "listing_warned",
+  "posting_restricted",
   "other",
 ] as const;
 

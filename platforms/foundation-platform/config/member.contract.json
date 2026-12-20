@@ -148,7 +148,7 @@
       "required": ["notification_id", "kind", "target_kind", "target_id", "actor_member_id", "read_at", "created_at"],
       "properties": {
         "notification_id": { "description": "알림 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "kind": { "description": "알림 종류: 매물 승인, 매물 반려, 누가 내 매물에 관심을 둠.", "enum": ["listing_approved", "listing_rejected", "listing_bookmarked"], "x-member": { "pii": "none" } },
+        "kind": { "description": "알림 종류: 매물 승인, 매물 반려, 누가 내 매물에 관심을 둠, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘.", "enum": ["listing_approved", "listing_rejected", "listing_bookmarked", "listing_report_decided", "listing_taken_down", "listing_warned", "posting_restricted"], "x-member": { "pii": "none" } },
         "target_kind": { "description": "알림이 가리키는 대상의 종류 (Interest 와 같다).", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex"], "x-member": { "pii": "none" } },
         "target_id": { "description": "알림이 가리키는 대상의 id.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
         "actor_member_id": { "description": "알림을 낳은 회원 (관심을 둔 사람). 없으면 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } },

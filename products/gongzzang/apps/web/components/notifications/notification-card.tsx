@@ -8,7 +8,16 @@
  */
 
 import { Card, CardContent } from "@gongzzang/ui";
-import { Heart, ListChecks, type LucideIcon, XCircle } from "lucide-react";
+import {
+  Ban,
+  EyeOff,
+  Flag,
+  Heart,
+  ListChecks,
+  type LucideIcon,
+  TriangleAlert,
+  XCircle,
+} from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -95,6 +104,34 @@ function renderByKind(n: Notification, t: TFn): RenderResult {
         Icon: Heart,
       };
     }
+    // A report's decision: the reporter hears it, the owner hears what it did; neither hears who.
+    case "listing_report_decided":
+      return {
+        title: t("reportDecided.title"),
+        description: t("reportDecided.description"),
+        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
+        Icon: Flag,
+      };
+    case "listing_taken_down":
+      return {
+        title: t("takenDown.title", { title: listingTitle }),
+        description: t("takenDown.description"),
+        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
+        Icon: EyeOff,
+      };
+    case "listing_warned":
+      return {
+        title: t("warned.title", { title: listingTitle }),
+        description: t("warned.description"),
+        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
+        Icon: TriangleAlert,
+      };
+    case "posting_restricted":
+      return {
+        title: t("restricted.title"),
+        description: t("restricted.description"),
+        Icon: Ban,
+      };
     default:
       return {
         title: t("default"),

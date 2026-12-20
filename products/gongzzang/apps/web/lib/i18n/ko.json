@@ -226,6 +226,22 @@
     "bookmarked": {
       "title": "{bookmarker} 님이 \"{title}\" 를 즐겨찾기 했어요"
     },
+    "reportDecided": {
+      "title": "신고하신 매물의 검토가 끝났어요",
+      "description": "신고해 주셔서 고마워요."
+    },
+    "takenDown": {
+      "title": "매물 \"{title}\" 이(가) 신고로 내려갔어요",
+      "description": "자세한 내용은 고객센터로 문의해 주세요."
+    },
+    "warned": {
+      "title": "매물 \"{title}\" 에 신고로 경고가 있었어요",
+      "description": "매물 정보를 다시 확인해 주세요."
+    },
+    "restricted": {
+      "title": "신고로 매물 등록이 잠시 막혔어요",
+      "description": "정해진 기간이 지나면 다시 올릴 수 있어요."
+    },
     "bell": {
       "ariaWithUnread": "미읽음 알림 {count}건",
       "ariaIdle": "알림"
@@ -242,6 +258,10 @@
         "listing_approved": "매물 승인",
         "listing_rejected": "매물 반려",
         "listing_bookmarked": "즐겨찾기",
+        "listing_report_decided": "신고 결과",
+        "listing_taken_down": "매물 내림",
+        "listing_warned": "경고",
+        "posting_restricted": "등록 제한",
         "other": "기타"
       }
     }

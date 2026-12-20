@@ -763,10 +763,10 @@ export interface components {
              */
             created_at: string;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 누가 내 매물에 관심을 둠.
+             * @description 알림 종류: 매물 승인, 매물 반려, 누가 내 매물에 관심을 둠, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘.
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_bookmarked";
+            kind: "listing_approved" | "listing_rejected" | "listing_bookmarked" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
