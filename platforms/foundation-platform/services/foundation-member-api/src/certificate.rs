@@ -235,9 +235,9 @@ pub async fn upload(State(state): State<AppState>, headers: HeaderMap, photo: By
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => return failed("the member read", &error),
     };
-    match certificates_today(&state, member_id).await {
-        Ok(false) => {}
-        Ok(true) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+    match take_a_read(&state, member_id).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
         Err(error) => return failed("the day's certificates read", &error.into()),
     }
     let lines = match state.reader.lines(&photo).await {
@@ -263,16 +263,32 @@ pub async fn upload(State(state): State<AppState>, headers: HeaderMap, photo: By
     }
 }
 
-/// Whether `member_id` uploaded `x-member.certificates.per_day` certificates in the last day: each is a paid read.
-async fn certificates_today(state: &AppState, member_id: Uuid) -> sqlx::Result<bool> {
-    let today: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM member.business_certificate \
-         WHERE member_id = $1 AND recorded_at > now() - interval '1 day'",
+/// Takes one of `member_id`'s `x-member.certificates.per_day` reads of the last day, or `false` when none is left:
+/// each read is paid, so it is taken before the read, whatever comes of it, one member's at a time.
+async fn take_a_read(state: &AppState, member_id: Uuid) -> sqlx::Result<bool> {
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('business_certificate:' || $1::text, 0))",
     )
     .bind(member_id)
-    .fetch_one(&state.pool)
+    .execute(&mut *tx)
     .await?;
-    Ok(today >= state.queries.certificates_per_day)
+    let today: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM member.business_certificate_attempt \
+         WHERE member_id = $1 AND attempted_at > now() - interval '1 day'",
+    )
+    .bind(member_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if today >= state.queries.certificates_per_day {
+        return Ok(false);
+    }
+    sqlx::query("INSERT INTO member.business_certificate_attempt (member_id) VALUES ($1)")
+        .bind(member_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Keeps `photo` and what was read in it as `member_id`'s certificate: the certificate as `BusinessCertificate`.
@@ -356,7 +372,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "404": no_member(),
                     "413": { "description": "10MB 를 넘는다." },
                     "415": { "description": "JPEG·PNG·PDF 가 아니다." },
-                    "429": { "description": "지난 하루 올린 등록증이 x-member.certificates.per_day 에 닿았다(한 장마다 유료 읽기)." },
+                    "429": { "description": "지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기)." },
                     "422": { "description": "result empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다." },
                     "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나 문서 읽기(Textract)에 닿지 못했다. 아무것도 남기지 않는다." }
                 }

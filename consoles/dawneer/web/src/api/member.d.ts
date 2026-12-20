@@ -1920,7 +1920,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지난 하루 올린 등록증이 x-member.certificates.per_day 에 닿았다(한 장마다 유료 읽기). */
+            /** @description 지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기). */
             429: {
                 headers: {
                     [name: string]: unknown;

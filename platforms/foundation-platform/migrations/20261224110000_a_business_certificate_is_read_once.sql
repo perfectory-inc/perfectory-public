@@ -28,3 +28,12 @@ CREATE TABLE member.business_certificate (
 );
 
 CREATE INDEX business_certificate_member ON member.business_certificate (member_id);
+
+-- Each upload that reaches Textract, whatever came of it, taken before the paid read under a lock on the member, so
+-- x-member.certificates.per_day bounds the reads themselves, concurrent ones included.
+CREATE TABLE member.business_certificate_attempt (
+    member_id uuid NOT NULL REFERENCES member.member (member_id),
+    attempted_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX business_certificate_attempt_member ON member.business_certificate_attempt (member_id, attempted_at);

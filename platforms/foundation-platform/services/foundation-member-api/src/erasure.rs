@@ -325,6 +325,7 @@ pub async fn erase(
               (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
             ("business_claim", "DELETE FROM member.business_claim WHERE member_id = $1"),
             ("business_certificate", "DELETE FROM member.business_certificate WHERE member_id = $1"),
+            ("business_certificate_attempt", "DELETE FROM member.business_certificate_attempt WHERE member_id = $1"),
             ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
             ("contact_version", "DELETE FROM member.contact_version WHERE member_id = $1 OR contact_id IN \
               (SELECT contact_id FROM member.member_version WHERE member_id = $1 AND contact_id IS NOT NULL)"),
