@@ -21,6 +21,86 @@ pub fn number_key(number: &str) -> Option<String> {
     (!key.is_empty()).then_some(key)
 }
 
+/// The comparable 동·층·호 of an address (`101동 2층 201호`), `None` when it names none.
+///
+/// The one form an office's roster address and a business's address are compared in. A 동 is a building's (ASCII digits or one letter, so the 법정동 `역삼동` and the
+/// 행정동 `역삼1동` are not one), a 층 under ground is `B<n>층`, and a part already found is not
+/// replaced by a later one.
+#[must_use]
+pub fn unit_key(address: &str) -> Option<String> {
+    let (mut building, mut floor, mut room) = (None, None, None);
+    for piece in address
+        .split(|character: char| character.is_whitespace() || ",()".contains(character))
+        .flat_map(unit_pieces)
+    {
+        let piece = piece.strip_prefix('제').unwrap_or(piece);
+        let digits = |body: &str| {
+            (!body.is_empty() && body.len() <= 6 && body.bytes().all(|byte| byte.is_ascii_digit()))
+                .then(|| body.trim_start_matches('0').to_owned())
+                .map(|number| {
+                    if number.is_empty() {
+                        "0".to_owned()
+                    } else {
+                        number
+                    }
+                })
+        };
+        if let Some(body) = piece.strip_suffix('호') {
+            room = room.or_else(|| digits(body).map(|number| format!("{number}호")));
+        } else if let Some(body) = piece.strip_suffix('층') {
+            let under = body
+                .strip_prefix("지하")
+                .or_else(|| body.strip_prefix(['B', 'b']));
+            let (mark, body) = under.map_or(("", body), |under| ("B", under));
+            floor = floor.or_else(|| digits(body).map(|number| format!("{mark}{number}층")));
+        } else if let Some(body) = piece.strip_suffix('동') {
+            let letter = body.len() == 1 && body.bytes().all(|byte| byte.is_ascii_alphabetic());
+            building = building.or_else(|| {
+                if letter {
+                    Some(format!("{}동", body.to_ascii_uppercase()))
+                } else {
+                    digits(body)
+                        .filter(|_| body.len() <= 4)
+                        .map(|number| format!("{number}동"))
+                }
+            });
+        }
+    }
+    let key = [building, floor, room]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!key.is_empty()).then_some(key)
+}
+
+/// A word cut after each 동·층·호 that follows an ASCII letter or digit and is not followed by a
+/// Hangul syllable (`1층101호` is two pieces, `1호점` one).
+fn unit_pieces(word: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    let mut previous: Option<char> = None;
+    let mut characters = word.char_indices().peekable();
+    while let Some((at, character)) = characters.next() {
+        let next_is_syllable = characters
+            .peek()
+            .is_some_and(|(_, next)| ('가'..='힣').contains(next));
+        if "동층호".contains(character)
+            && previous.is_some_and(|before| before.is_ascii_alphanumeric())
+            && !next_is_syllable
+        {
+            let end = at + character.len_utf8();
+            pieces.push(&word[start..end]);
+            start = end;
+        }
+        previous = Some(character);
+    }
+    if start < word.len() {
+        pieces.push(&word[start..]);
+    }
+    pieces
+}
+
 /// The second half of the question, next to the name.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BrokerCredential {
@@ -154,6 +234,27 @@ mod tests {
             Some("99999202600001")
         );
         assert_eq!(number_key("--"), None);
+    }
+
+    #[test]
+    fn an_address_compares_by_its_building_floor_and_room() {
+        let road = "경기도 수원시 팔달구 인계로 99, 101동 2층 201호 (인계동)";
+        assert_eq!(unit_key(road).as_deref(), Some("101동 2층 201호"));
+        assert_eq!(
+            unit_key("경기도 수원시 팔달구 인계동 99-1 가나빌딩 1층101호").as_deref(),
+            Some("1층 101호")
+        );
+        assert_eq!(
+            unit_key("서울특별시 강남구 역삼1동 99 지하1층 제003호").as_deref(),
+            Some("B1층 3호")
+        );
+        assert_eq!(
+            unit_key("서울특별시 강남구 역삼동 99 b동 B2층").as_deref(),
+            Some("B동 B2층")
+        );
+        // The 법정동, the 행정동 and a shop's 호점 are no unit.
+        assert_eq!(unit_key("서울특별시 강남구 역삼동 99-9"), None);
+        assert_eq!(unit_key("서울특별시 강남구 역삼1동 99 1호점"), None);
     }
 
     #[test]

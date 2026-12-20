@@ -14,6 +14,13 @@
 //! the same pinned snapshots: the same 106,319 current offices and 178,973 current members, the same
 //! changed-key counts (content digests equal), 4-5 s against Trino's 2 s.
 //!
+//! Each changed office is placed as every Silver load places an address: its 지번 address, else its
+//! road address, through the one place-identity resolver (`place_identity_stage::place_addresses`)
+//! to a PNU, and that PNU to the place id the place-id bridge holds (`place_id_join`). An office
+//! the resolver cannot place is loaded all the same, with no place id and the reason: the roster
+//! answers the sign-up check by name and number, and a place is a signal beside it. Its 동·층·호 is
+//! `unit_key`'s, the one form a business's address is compared in.
+//!
 //! It runs as the AWS lane `real_estate_broker_lookup_load` and writes
 //! the roster in the AWS ledger, which it fills from Silver by its own first load: the roster is not the
 //! record, the Silver tables are. Its result is the run's outcome (`changed`, `unchanged`, or `waiting`
@@ -23,16 +30,24 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{bail, Context};
-use catalog_domain::real_estate_broker::{name_key, number_key};
+use catalog_domain::real_estate_broker::{name_key, number_key, unit_key};
 use foundation_publisher_core::code_change;
+use foundation_publisher_silver::duckdb_parquet_stage::LAKEHOUSE_CATALOG;
+use foundation_publisher_silver::parcel_nearby_stage::{NearbyPins, Source};
+use foundation_publisher_silver::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
+use foundation_publisher_silver::place_identity_stage::{self, PlacePins};
 use lakehouse_domain::lakehouse::LakehouseTableContract;
-use lakehouse_domain::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
+use lakehouse_domain::{
+    SILVER_BUILDING_REGISTER_TITLES, SILVER_REAL_ESTATE_BROKER_MEMBER,
+    SILVER_REAL_ESTATE_BROKER_OFFICE,
+};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Connection, PgConnection, Row};
 
 use crate::handoff_object_support::copy_text_escape;
 use crate::lakehouse_reader::{self, LakehouseReader};
+use crate::onbid_silver_load::served_snapshot_id;
 use foundation_shared_kernel::settings;
 
 /// Where the `DuckDB` the load reads with keeps its database and spill (the job's state root).
@@ -52,7 +67,13 @@ const OFFICE_COLUMNS: &[&str] = &[
     "status_code",
     "status_name",
     "data_reference_date",
+    "representative_name",
+    "phone_number",
+    "jibun_address",
+    "road_address",
 ];
+/// The address columns an office is placed by, the first first.
+const ADDRESS_COLUMNS: [&str; 2] = ["jibun_address", "road_address"];
 const MEMBER_COLUMNS: &[&str] = &[
     "sigungu_code",
     "registration_no",
@@ -82,6 +103,16 @@ struct OfficeRow {
     status_code: Option<String>,
     status_name: Option<String>,
     data_reference_date: Option<String>,
+    representative_name: Option<String>,
+    phone_number: Option<String>,
+    jibun_address: Option<String>,
+    road_address: Option<String>,
+    /// The PNU the resolver placed the office on.
+    pnu: Option<String>,
+    place_id: Option<String>,
+    /// Why the office has no place id: the resolver's reason, or `no_place_id` for a PNU the
+    /// bridge holds no id of.
+    place_unresolved_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -212,26 +243,8 @@ fn current_rows<T: serde::de::DeserializeOwned>(
             pinned.contract.table_name
         )
     })?;
-    let filters: Vec<String> = if all {
-        vec!["TRUE".to_owned()]
-    } else {
-        keys.iter()
-            .collect::<Vec<_>>()
-            .chunks(KEYS_PER_QUERY)
-            .map(|chunk| {
-                let rows = chunk
-                    .iter()
-                    .map(|(sigungu, registration)| {
-                        format!("({}, {})", quote(sigungu), quote(registration))
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("(sigungu_code, registration_no) IN ({rows})")
-            })
-            .collect()
-    };
     let mut rows = Vec::new();
-    for filter in filters {
+    for filter in key_filters(keys, all) {
         rows.extend(reader.rows::<T>(&latest.current_rows_sql(
             &pinned.source()?,
             columns,
@@ -239,6 +252,95 @@ fn current_rows<T: serde::de::DeserializeOwned>(
         ))?);
     }
     Ok(rows)
+}
+
+/// The filters that select `keys`, a chunk of keys each; one that selects every office when `all`.
+fn key_filters(keys: &BTreeSet<OfficeKey>, all: bool) -> Vec<String> {
+    if all {
+        return vec!["TRUE".to_owned()];
+    }
+    keys.iter()
+        .collect::<Vec<_>>()
+        .chunks(KEYS_PER_QUERY)
+        .map(|chunk| {
+            let rows = chunk
+                .iter()
+                .map(|(sigungu, registration)| {
+                    format!("({}, {})", quote(sigungu), quote(registration))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("(sigungu_code, registration_no) IN ({rows})")
+        })
+        .collect()
+}
+
+/// The current office rows of `keys` (every office when `all`), each placed by its addresses and
+/// given the place id of its PNU (the module's head).
+async fn placed_offices(
+    reader: &LakehouseReader,
+    pinned: &Pinned,
+    keys: &BTreeSet<OfficeKey>,
+    all: bool,
+) -> anyhow::Result<Vec<OfficeRow>> {
+    let latest = pinned.contract.current_row_latest().with_context(|| {
+        format!(
+            "{} keeps no newest-per-key rule",
+            pinned.contract.table_name
+        )
+    })?;
+    let filters = key_filters(keys, all);
+    if filters.is_empty() {
+        // Every changed office was committed by a stopped run: nothing to read or place.
+        return Ok(Vec::new());
+    }
+    let source = pinned.source()?;
+    let selects = filters
+        .iter()
+        .map(|filter| latest.current_rows_sql(&source, OFFICE_COLUMNS, filter))
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    reader.execute(&format!(
+        "CREATE OR REPLACE TEMP TABLE broker_offices AS \
+         SELECT row_number() OVER () AS _row, * FROM ({selects})"
+    ))?;
+    let staged: Vec<serde_json::Value> =
+        reader.json_rows("SELECT 1 FROM broker_offices LIMIT 1")?;
+    if staged.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pins = PlacePins::pin(reader.catalog(), served_snapshot_id()?).await?;
+    let bridge = place_identity_stage::pinned(reader.catalog(), BRIDGE_SOURCE).await?;
+    let cells = ADDRESS_COLUMNS.map(str::to_owned);
+    reader.with_stage(|stage| {
+        place_identity_stage::load_reference(stage, &pins)?;
+        place_identity_stage::place_addresses(
+            stage,
+            "broker_offices",
+            &cells,
+            &pins,
+            &SILVER_BUILDING_REGISTER_TITLES,
+        )
+    })?;
+    let bridge_pins = NearbyPins(std::collections::BTreeMap::from([(
+        BRIDGE_SOURCE.to_string(),
+        bridge,
+    )]));
+    let place_ids = place_ids_sql(
+        &Source::Pinned {
+            catalog: LAKEHOUSE_CATALOG,
+            pins: &bridge_pins,
+        },
+        "code IN (SELECT pnu FROM place_address_result WHERE pnu IS NOT NULL)",
+    )?;
+    reader.rows(&format!(
+        "WITH ids AS ({place_ids}) \
+         SELECT o.* EXCLUDE (_row), a.pnu, CAST(i.place_id AS VARCHAR) AS place_id, \
+                CASE WHEN a.pnu IS NULL THEN coalesce(a.reason, 'unresolved') \
+                     WHEN i.place_id IS NULL THEN 'no_place_id' END AS place_unresolved_reason \
+         FROM broker_offices o JOIN place_address_result a USING (_row) \
+         LEFT JOIN ids i ON i.pnu = a.pnu"
+    ))
 }
 
 fn copy_field(value: Option<&str>) -> String {
@@ -341,7 +443,7 @@ pub async fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let first = last.is_none();
-    let offices: Vec<OfficeRow> = current_rows(&reader, &office, OFFICE_COLUMNS, &changed, first)?;
+    let offices = placed_offices(&reader, &office, &changed, first).await?;
     let members: Vec<MemberRow> = current_rows(&reader, &member, MEMBER_COLUMNS, &changed, first)?;
 
     let office_watermark = office_newest
@@ -468,6 +570,11 @@ fn office_copy_lines(offices: &[&OfficeRow]) -> (Vec<String>, usize) {
                 skipped += 1;
                 return None;
             };
+            let unit = row
+                .road_address
+                .as_deref()
+                .and_then(unit_key)
+                .or_else(|| row.jibun_address.as_deref().and_then(unit_key));
             Some(copy_line(&[
                 Some(&row.sigungu_code),
                 Some(&row.registration_no),
@@ -476,6 +583,14 @@ fn office_copy_lines(offices: &[&OfficeRow]) -> (Vec<String>, usize) {
                 row.status_code.as_deref(),
                 row.status_name.as_deref(),
                 row.data_reference_date.as_deref(),
+                row.representative_name.as_deref(),
+                row.phone_number.as_deref(),
+                row.jibun_address.as_deref(),
+                row.road_address.as_deref(),
+                row.pnu.as_deref(),
+                row.place_id.as_deref(),
+                unit.as_deref(),
+                row.place_unresolved_reason.as_deref(),
             ]))
         })
         .collect();
@@ -572,7 +687,8 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     // Staged, then inserted with this load's id: no lock beyond the rows written.
     for (table, columns, lines) in [
         ("real_estate_broker_office",
-         "sigungu_code, registration_no, registration_key, office_name, status_code, status_name, data_reference_date",
+         "sigungu_code, registration_no, registration_key, office_name, status_code, status_name, data_reference_date, \
+          representative_name, phone_number, jibun_address, road_address, pnu, place_id, address_unit, place_unresolved_reason",
          load.office_lines),
         ("real_estate_broker_member",
          "sigungu_code, registration_no, registration_key, member_name, name_key, member_kind_code, member_kind_name, license_no, license_key, position_code, position_name, data_reference_date",
@@ -647,6 +763,13 @@ mod tests {
             status_code: Some("1".to_owned()),
             status_name: None,
             data_reference_date: Some("2026-11-12".to_owned()),
+            representative_name: None,
+            phone_number: None,
+            jibun_address: None,
+            road_address: Some("경기도 예시시 예시로 99, 3층 301호".to_owned()),
+            pnu: None,
+            place_id: None,
+            place_unresolved_reason: Some("unresolved".to_owned()),
         }
     }
 
@@ -658,6 +781,12 @@ mod tests {
         assert_eq!((lines.len(), skipped), (2, 0));
         assert!(
             lines[0].contains("가 공인중개사사무소") && lines[1].contains("나 공인중개사사무소")
+        );
+        // The office's 동·층·호 rides in its line, its place id empty with the reason.
+        assert!(
+            lines[0].contains("\t3층 301호\tunresolved\n"),
+            "{}",
+            lines[0]
         );
     }
 
