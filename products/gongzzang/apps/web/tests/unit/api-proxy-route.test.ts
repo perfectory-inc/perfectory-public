@@ -162,14 +162,11 @@ describe("api proxy route", () => {
   });
 
   it("rejects authenticated proxy paths without a valid session", async () => {
-    const response = await GET(
-      new NextRequest("http://localhost:3000/api/proxy/me/bookmarks"),
-      {
-        params: Promise.resolve({
-          path: ["me", "bookmarks"],
-        }),
-      },
-    );
+    const response = await GET(new NextRequest("http://localhost:3000/api/proxy/me/bookmarks"), {
+      params: Promise.resolve({
+        path: ["me", "bookmarks"],
+      }),
+    });
 
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({
