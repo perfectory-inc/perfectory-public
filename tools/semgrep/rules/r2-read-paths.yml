@@ -56,12 +56,15 @@ rules:
       # AWS S3 load results bucket, under runs/ only, its task role's one grant.
       # The erasure run (orchestration/foundation_dagster/privacy.py) reads no R2 either: it lists the erasure ledger in the
       # platform's AWS S3 audit bucket and puts a result under its results/ prefix only, its run role's one grant.
+      # The agent memory's backup (tools/agent-memory/backup.py) reads no lake object: it puts one pg_dump a day into its
+      # own tooling bucket with a key pair scoped to that bucket alone.
       exclude:
         - /platforms/foundation-platform/infra/aws-lakekeeper/probes/
         - /platforms/foundation-platform/orchestration/foundation_dagster/collect_lane.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/audit.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/prod_check.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/privacy.py
+        - /tools/agent-memory/backup.py
     pattern-either:
       - pattern: boto3.client("s3", ...)
       - pattern: boto3.resource("s3", ...)

@@ -6,6 +6,7 @@ retention. The newest dump also stays beside this script (latest.dump) for a qui
 
 Its settings are the host .env's HINDSIGHT_BACKUP_* names (.env.example); no value is printed."""
 import datetime
+import os
 import pathlib
 import subprocess
 import sys
@@ -27,6 +28,7 @@ def settings(path):
 
 
 def main():
+    os.umask(0o077)  # the dump holds every memory
     env = settings(HERE / ".env")
     missing = [name for name in NAMES if not env.get(name)]
     if missing:
