@@ -36,6 +36,7 @@ TILE_GATEWAY = "vector_tile_gateway"
 # one, and the walk stops at the login page, so no code is ever redeemed.
 SIGN_IN = "identity.sign_in"
 PKCE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+MAX_LOGIN_REDIRECTS = 5
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -65,10 +66,15 @@ def sign_in(issuer: str, app: dict, within: float, opener=None, clock=time.monot
     status, location = get(authorize)
     if status not in (302, 303) or "authRequest=" not in (location or ""):
         return [f"authorize answered {status}, not a redirect into the login page"]
-    login = urllib.parse.urljoin(authorize, location)
-    if urllib.parse.urlsplit(login).hostname != issuer:
-        return ["authorize redirected off the issuer"]
-    status, _ = get(login)
+    # Login V2 moves the request on within itself (307 to the page that asks for the name), as a browser follows.
+    url = authorize
+    for _ in range(MAX_LOGIN_REDIRECTS):
+        url = urllib.parse.urljoin(url, location)
+        if urllib.parse.urlsplit(url).hostname != issuer:
+            return ["authorize redirected off the issuer"]
+        status, location = get(url)
+        if status not in (301, 302, 303, 307, 308):
+            break
     if status != 200:
         return [f"the login page answered {status}, not 200"]
     elapsed = clock() - started

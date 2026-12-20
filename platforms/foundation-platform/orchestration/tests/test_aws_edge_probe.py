@@ -312,6 +312,14 @@ class TheSignIn(unittest.TestCase):
         self.assertIn("code_challenge_method=S256", opener.opened[0])
         self.assertEqual(opener.opened[1], self.LOGIN)
 
+    def test_login_v2_s_own_redirects_are_followed_on_the_issuer(self):
+        name = f"https://{self.ISSUER}/ui/v2/login/loginname?authRequest=V2_1"
+        opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (307, "/ui/v2/login/loginname?authRequest=V2_1"), name: (200, None)})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), [])
+        self.assertEqual(opener.opened[2], name)
+        loop = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (307, "/ui/v2/login/login?authRequest=V2_1")})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=loop), ["the login page answered 307, not 200"])
+
     def test_a_hang_an_error_or_a_slow_walk_fails(self):
         self.assertEqual(len(handler.sign_in(self.ISSUER, self.APP, 10, opener=SignInOpener({}))), 1)
         opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (502, None)})
