@@ -3507,12 +3507,12 @@
         "cpu": 512,
         "memory": 1024
       },
-      "desired_count": 0,
+      "desired_count": 1,
       "web_port": 3000,
       "api_port": 8080,
       "log_prefix": "gongzzang-app"
     },
-    "desired_count_reason": "Owner 2026-12-19 (decision 8, coordinator): defined now, started at launch. At no task nothing runs, the migrate task included (it runs once desired_count is above 0, before the service moves), and the hostname's record is not made (infra/identity-edge gongzzang-edge.tf). One task of 0.5 vCPU and 1 GB (the Next server, gongzzang-api and cloudflared; Fargate ARM, Seoul) is about 16.6 USD a month once it is set to 1.",
+    "desired_count_reason": "Owner 2026-12-20 (coordinator): one task for the owner to check the site, behind the staff Access until launch (infra/identity-edge gongzzang-edge.tf, docs/scale-ledger.md S85), run as it is at launch. At no task nothing runs, the migrate task included (it runs once desired_count is above 0, before the service moves), and the hostname's record is not made. One task of 0.5 vCPU and 1 GB (the Next server, gongzzang-api and cloudflared; Fargate ARM, Seoul) is about 16.6 USD a month once it is set to 1.",
     "task": {
       "family": "perfectory-platform-gongzzang",
       "migrate_family": "perfectory-platform-gongzzang-migrate",
