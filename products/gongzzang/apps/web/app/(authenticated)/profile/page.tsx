@@ -1,7 +1,9 @@
 import { Button } from "@gongzzang/ui";
+import type { Route } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { API } from "@/lib/routes";
+import { API, ROUTES } from "@/lib/routes";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { getSession } from "@/lib/session/store";
 
@@ -25,6 +27,13 @@ export default async function ProfilePage() {
         <dt className="text-[var(--color-muted)]">{t("role")}</dt>
         <dd>{session.roles.join(", ")}</dd>
       </dl>
+
+      <Link
+        href={ROUTES.me.brokerage as Route}
+        className="text-sm text-[var(--color-ink)] underline"
+      >
+        {t("brokerageLink")}
+      </Link>
 
       <form action={API.auth.logout} method="POST">
         <Button type="submit" variant="secondary">

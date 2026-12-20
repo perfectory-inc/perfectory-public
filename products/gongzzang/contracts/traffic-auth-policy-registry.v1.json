@@ -241,6 +241,22 @@
       "methods": ["GET"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.my_brokerages",
+      "target_path_kind": "exact",
+      "target_path": "me/brokerages",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.brokerage_claim",
+      "target_path_kind": "exact",
+      "target_path": "me/brokerages",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
     }
   ],
   "backend_route_policies": [
@@ -340,6 +356,24 @@
       "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
       "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.my_brokerages",
+      "path": "/me/brokerages",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.brokerage_claim",
+      "path": "/me/brokerages",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
     },
     {
       "id": "gongzzang.backend.notifications_list",

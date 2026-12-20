@@ -83,6 +83,16 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/bookmarks",
     methods: ["GET"],
   },
+  myBrokerages: {
+    sourcePolicyId: "gongzzang.api_proxy.my_brokerages",
+    targetPath: "me/brokerages",
+    methods: ["GET"],
+  },
+  brokerageClaim: {
+    sourcePolicyId: "gongzzang.api_proxy.brokerage_claim",
+    targetPath: "me/brokerages",
+    methods: ["POST"],
+  },
 } as const;
 
 export const apiProxyClient = {
@@ -202,5 +212,15 @@ export const apiProxyClient = {
   myBookmarks: {
     get: (options?: ApiProxyRequestOptions) => api.get("me/bookmarks", options),
     getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/bookmarks", options).json<T>(),
+  },
+  myBrokerages: {
+    get: (options?: ApiProxyRequestOptions) => api.get("me/brokerages", options),
+    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/brokerages", options).json<T>(),
+  },
+  brokerageClaim: {
+    post: (options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/brokerages", toJsonRequestOptions(options)),
+    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/brokerages", toJsonRequestOptions(options)).json<T>(),
   },
 } as const;

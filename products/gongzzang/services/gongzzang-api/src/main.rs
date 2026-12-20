@@ -26,6 +26,7 @@ mod traffic_auth_policy;
 mod routes {
     pub mod auth_event;
     pub mod bookmarks;
+    pub mod brokerages;
     pub mod health;
     pub mod listings;
     pub mod members;
