@@ -7,7 +7,7 @@
       "id": "media_reconcile",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The shared media store against its indexes (publisher reconcile-media): every Silver index that names a key of <object_prefix>/display/sha256/ (data-go-kr-onbid.contract.json media.reconcile.index_tables) and every listing version's photos (key_list_tables), read whole at their heads, and one listing of the store taken after them. A key an index names that the store lacks is a broken photo (its summary check missing); a stored object older than orphan_min_age_hours that no index names is an orphan (its summary check orphans). It starts after an index moved. Its one write: a key a retired list names (data-go-kr-onbid.contract.json media.reconcile.retired_key_list_tables, the old listing import's customer photos) is deleted from the store once no index names it and its copy is in moved_to (summary check retire_failed).",
+      "description": "The shared media store against its indexes (publisher reconcile-media): every Silver index that names a key of <object_prefix>/display/sha256/ (data-go-kr-onbid.contract.json media.reconcile.index_tables) and every listing version's photos (key_list_tables), read whole at their heads, and one listing of the store taken after them. A key an index names that the store lacks is a broken photo (its summary check missing); a stored object older than orphan_min_age_hours that no index names is an orphan, counted in its summary and left in place (owner decision, cleanup 6), never a failing check. It starts after an index moved. Its one write: a key a retired list names (data-go-kr-onbid.contract.json media.reconcile.retired_key_list_tables, the old listing import's customer photos) is deleted from the store once no index names it and its copy is in moved_to (summary check retire_failed).",
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-photo-to-media-store-reconcile-alert",
         "silver-court-auction-item-photo-to-media-store-reconcile-alert",
@@ -27,7 +27,7 @@
       "id": "media-store-reconcile-alert",
       "type": "serving_surface",
       "title": "사진·첨부 보관 대조 알림",
-      "description": "공용 내용주소 저장소(media/display/sha256)와 그 키를 부르는 표(Silver 색인 5개와 매물 판의 사진 목록)를 맞춰 본다. 색인이 부르는데 저장소에 없는 키(깨진 사진)는 요약 검사 missing, 어느 색인도 부르지 않는 48시간 넘은 객체(고아)는 요약 검사 orphans 이고, 실패하면 공용 '자산 검사 실패' 경보 길이 Slack 에 한 번 알린다.",
+      "description": "공용 내용주소 저장소(media/display/sha256)와 그 키를 부르는 표(Silver 색인 5개와 매물 판의 사진 목록)를 맞춰 본다. 색인이 부르는데 저장소에 없는 키(깨진 사진)는 요약 검사 missing, 어느 색인도 부르지 않는 48시간 넘은 객체(고아)는 요약에 세기만 하고 그대로 둔다(사장 결정, 정리 6). 검사가 실패하면 공용 '자산 검사 실패' 경보 길이 Slack 에 한 번 알린다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

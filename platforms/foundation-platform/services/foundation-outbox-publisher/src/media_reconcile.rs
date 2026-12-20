@@ -10,7 +10,7 @@
 //! - orphan: R2 holds a key no index row names (or a key that is no media key), older than
 //!   `orphan_min_age_hours`. A younger one's line may still be on its way to Silver: on 2026-10-26 a
 //!   collector stopped at its time limit after storing photos and before committing their lines.
-//!
+//!   Orphans stay where they are (owner decision, cleanup 6): the summary counts them, no check fails.
 //! - retired: a key a table of `media.reconcile.retired_key_list_tables` names, whose objects left
 //!   this store for `moved_to` (the old listing import's customer photos, item 12). The run deletes
 //!   it from this public store once no index names it (a content key may be an auction photo's too)
@@ -19,7 +19,8 @@
 //! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
 //! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
 //! cannot be narrowed). It keeps nothing between runs and writes nothing but the retired deletes: the
-//! outcome is `unchanged` unless it deleted one, and the counts are the lane's summary checks.
+//! outcome is `unchanged` unless it deleted one; `missing` and `retire_failed` are the lane's summary
+//! checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 
