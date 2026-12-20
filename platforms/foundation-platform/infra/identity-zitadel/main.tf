@@ -814,10 +814,11 @@ output "member_import" {
 # What the edge probe's sign-in check walks every few minutes (infra/aws edge-probe.tf, contract edge_probe.sign_in): one
 # member app's public client and its redirect, as a browser sends them (no secret; the app is a public PKCE client).
 output "sign_in_probe" {
-  # The provider marks a client id sensitive; this one is a public client's, written to a plain parameter.
+  # Every web app a person signs in through (the consoles, Cloudflare Access in front of them, the member apps), by name:
+  # what the edge probe walks. The provider marks a client id sensitive; an id and a redirect are public, and they go
+  # to a plain parameter.
   sensitive = true
-  value = {
-    client_id    = zitadel_application_oidc.member[sort(keys(local.members))[0]].client_id
-    redirect_uri = zitadel_application_oidc.member[sort(keys(local.members))[0]].redirect_uris[0]
-  }
+  value = { for name, app in merge(zitadel_application_oidc.console, zitadel_application_oidc.member,
+    { (zitadel_application_oidc.access.name) = zitadel_application_oidc.access }) :
+  name => { client_id = app.client_id, redirect_uri = app.redirect_uris[0] } }
 }
