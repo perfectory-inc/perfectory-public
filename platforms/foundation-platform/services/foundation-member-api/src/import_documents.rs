@@ -141,8 +141,10 @@ impl OldFiles for S3OldFiles {
     }
 }
 
-/// Every file the copy's users held: their businesses' documents, the documents of the broker offices they were in,
-/// and their own licenses; a blank key is no file.
+/// Every file the copy's users held, but for a blank key.
+///
+/// Their businesses' documents, the documents of a broker office they were its only member of (an office's papers are
+/// not copied to every member of it), and their own licenses.
 ///
 /// # Errors
 /// The copy cannot be read.
@@ -153,6 +155,7 @@ pub async fn read_documents(source: &PgPool) -> anyhow::Result<Vec<OldDocument>>
                  JOIN gz_core.business_office o ON o.id = d.business_office_id \
              UNION ALL SELECT m.user_id, d.document_type, d.file_key FROM gz_core.broker_office_document d \
                  JOIN gz_core.broker_office_member m ON m.broker_office_id = d.broker_office_id \
+                 WHERE (SELECT count(*) FROM gz_core.broker_office_member o WHERE o.broker_office_id = d.broker_office_id) = 1 \
              UNION ALL SELECT m.user_id, 'license', m.license_file_key FROM gz_core.broker_office_member m \
          ) held WHERE user_id IS NOT NULL AND nullif(btrim(file_key), '') IS NOT NULL ORDER BY 1, 3",
     )
@@ -182,8 +185,9 @@ pub fn media_type(body: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Keeps each of `documents` a member the import made (and who has not left) held, once; anyone else's, a key with no
-/// file, and a file of another type are counted skipped by why.
+/// Keeps each of `documents` a member the import made (and who has not left) held, once.
+///
+/// Anyone else's, a key with no file, a bare name in both folders, and a file of another type are counted skipped by why.
 ///
 /// # Errors
 /// The old bucket, the member bucket or the store cannot be read or written.
@@ -212,14 +216,18 @@ pub async fn import_documents(
             skip(report, "document:not_a_member");
             continue;
         };
-        let mut found = None;
+        let mut found = Vec::new();
         for key in folders.candidates(&document.file_key) {
             if let Some(body) = old.get(&key).await? {
-                found = Some((key, body));
-                break;
+                found.push((key, body));
             }
         }
-        let Some((key, body)) = found else {
+        // A bare name found in both folders could be someone else's file: neither is taken.
+        if found.len() > 1 {
+            skip(report, "document:ambiguous");
+            continue;
+        }
+        let Some((key, body)) = found.pop() else {
             skip(report, "document:no_file");
             continue;
         };

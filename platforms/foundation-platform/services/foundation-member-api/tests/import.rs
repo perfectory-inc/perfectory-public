@@ -450,6 +450,8 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
             ("business-registration/a.pdf".to_owned(), b"%PDF-1.7 synthetic".to_vec()),
             ("broker-license/b.png".to_owned(), b"\x89PNG\r\n\x1a\nsynthetic".to_vec()),
             ("business-registration/c.html".to_owned(), b"<html>".to_vec()),
+            ("business-registration/d.jpg".to_owned(), b"\xFF\xD8\xFFsynthetic".to_vec()),
+            ("broker-license/d.jpg".to_owned(), b"\xFF\xD8\xFFother".to_vec()),
         ]));
         let document = |n: u128, kind: &str, key: &str| OldDocument {
             user_id: Uuid::from_u128(n),
@@ -462,6 +464,8 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
             document(1, "license", "b.png"),
             document(1, "BUSINESS_REGISTRATION", "documents/business-registration/c.html"),
             document(1, "OFFICE", "documents/broker-license/missing.jpg"),
+            // A bare name in both folders may be anyone's.
+            document(1, "license", "d.jpg"),
             document(9, "license", "b.png"),
         ];
         let files = TestMemberFiles::default();
@@ -471,7 +475,12 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
         let skipped: Vec<(&str, u64)> = report.skipped.iter().map(|(why, n)| (why.as_str(), *n)).collect();
         assert_eq!(
             skipped,
-            [("document:no_file", 1), ("document:not_a_member", 1), ("document:unsupported_type", 1)]
+            [
+                ("document:ambiguous", 1),
+                ("document:no_file", 1),
+                ("document:not_a_member", 1),
+                ("document:unsupported_type", 1)
+            ]
         );
         let certificates: Vec<(String, Option<String>, String, String)> = sqlx::query_as(
             "SELECT source, unread_reason, media_type, object_key FROM member.business_certificate",
@@ -564,12 +573,15 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
                  closed_at timestamptz, withdrawn_at timestamptz);
              INSERT INTO gz_core.broker_office VALUES ('00000000-0000-0000-0000-0000000000b1', ' 99999-0000-00001 ');
              INSERT INTO gz_core.broker_office_member VALUES
-                 ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000b1', ' l.jpg ');
+                 ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000b1', ' l.jpg '),
+                 ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-0000000000b2', NULL),
+                 ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-0000000000b2', NULL);
              INSERT INTO gz_core.business_office_document VALUES
                  ('00000000-0000-0000-0000-0000000000c1', 'BUSINESS_REGISTRATION', 'documents/business-registration/a.pdf'),
                  ('00000000-0000-0000-0000-0000000000c2', NULL, ' ');
              INSERT INTO gz_core.broker_office_document VALUES
-                 ('00000000-0000-0000-0000-0000000000b1', NULL, 'documents/broker-license/o.png');
+                 ('00000000-0000-0000-0000-0000000000b1', NULL, 'documents/broker-license/o.png'),
+                 ('00000000-0000-0000-0000-0000000000b2', 'OFFICE', 'documents/broker-license/shared.png');
              INSERT INTO gz_core.business_office VALUES
                  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-000000000001', '9999900001',
                   '예시상사', '홍길동', true, true, NULL, NULL),
@@ -642,7 +654,7 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
                 ("BUSINESS_REGISTRATION", "documents/business-registration/a.pdf"),
                 ("license", "l.jpg"),
             ],
-            "a blank key is no file; a type the old service left blank is unnamed"
+            "a blank key is no file; a type the old service left blank is unnamed; a shared office's papers go to no one"
         );
         Ok(())
     })
