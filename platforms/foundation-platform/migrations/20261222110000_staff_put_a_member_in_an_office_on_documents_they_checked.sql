@@ -5,6 +5,8 @@
 -- memo with them; the audit event names the office and the role, never the memo.
 -- Additive: no row an old check accepted is refused.
 
+-- A widening, not a contract step: the release before this one still writes what it wrote.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE member.brokerage_membership_version
     DROP CONSTRAINT brokerage_membership_version_verified_by_check,
     ADD CONSTRAINT brokerage_membership_version_verified_by_check
