@@ -22,6 +22,8 @@ enum Command {
     ImportGongzzang(foundation_member_api::import::ImportSettings),
     /// Opens the canary member's contact in the database given (a restored copy) with its key; fails otherwise.
     CheckCanary(foundation_member_api::canary::CheckSettings),
+    /// Ends the memberships the roster and the tax office no longer bear out, prints the counts as one JSON line.
+    CheckStanding(foundation_member_api::standing::StandingSettings),
 }
 
 #[tokio::main]
@@ -42,6 +44,15 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Command::ImportGongzzang(settings)) => {
             let report = foundation_member_api::import::run(&settings).await?;
+            writeln!(
+                std::io::stdout().lock(),
+                "{}",
+                serde_json::to_string(&report)?
+            )?;
+            Ok(())
+        }
+        Some(Command::CheckStanding(settings)) => {
+            let report = foundation_member_api::standing::run(&settings).await?;
             writeln!(
                 std::io::stdout().lock(),
                 "{}",

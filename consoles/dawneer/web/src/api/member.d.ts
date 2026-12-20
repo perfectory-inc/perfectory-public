@@ -566,6 +566,8 @@ export interface components {
              * @description 이 소속이 지금 모습이 된 때.
              */
             since: string;
+            /** @description 명부가 사무소를 휴업·휴업연장으로 둔다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다. */
+            suspended?: boolean;
         };
         /** @description 중개사무소 대표의 승인을 기다리는 소속 신청 하나. 신청한 사람은 본인인증 실명이 명부의 그 사무소 소속으로 확인됐다. */
         BrokerageRequest: {
@@ -623,6 +625,8 @@ export interface components {
              * @description 이 소속이 지금 모습이 된 때.
              */
             since: string;
+            /** @description 국세청이 마지막으로 휴업이라 했다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/businesses/{business_id}/members/{member_id})에만 싣는다. */
+            suspended?: boolean;
             /**
              * @description 확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인, gongzzang-import 옛 공짱에서 옮김(국세청 상태조회와 옛 대표 이름).
              * @enum {unknown}
