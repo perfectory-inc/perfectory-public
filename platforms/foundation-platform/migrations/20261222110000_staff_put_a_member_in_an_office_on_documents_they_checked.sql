@@ -7,8 +7,7 @@
 
 -- A widening, not a contract step: the release before this one still writes what it wrote.
 -- squawk-ignore ban-drop-constraint
-ALTER TABLE member.brokerage_membership_version
-    DROP CONSTRAINT brokerage_membership_version_verified_by_check,
+ALTER TABLE member.brokerage_membership_version DROP CONSTRAINT brokerage_membership_version_verified_by_check,
     ADD CONSTRAINT brokerage_membership_version_verified_by_check
         CHECK (verified_by IN ('registry', 'vworld_live', 'staff')),
     ADD COLUMN staff_subject text CHECK (length(btrim(staff_subject)) > 0),
