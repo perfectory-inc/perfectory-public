@@ -83,8 +83,8 @@ GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.r
 GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
 -- The listing outbox's relay, foundation-api's background task (listing_relay.rs; on AWS the staff role, a member of
 -- this role), delivers the listing service's version events to the member service's inbox, once by event id: it adds
--- rows and reads none.
-GRANT INSERT ON TABLE member.listing_event TO foundation_api;
+-- rows and reads none. Its report decision events go to member.listing_report_event the same way.
+GRANT INSERT ON TABLE member.listing_event, member.listing_report_event TO foundation_api;
 -- What it held on them as catalog tables, beyond that, goes.
 REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE member.real_estate_broker_office,
     member.real_estate_broker_member, member.real_estate_broker_lookup_load FROM foundation_api;

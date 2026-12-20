@@ -33,7 +33,7 @@ use crate::{
 /// The outbox event of a report.
 pub const FILED: &str = "listing_report.filed.v1";
 /// The outbox event of a decision.
-pub const DECIDED: &str = "listing_report.decided.v1";
+pub const DECIDED: &str = foundation_outbox::LISTING_REPORT_DECIDED;
 
 /// What a decision does beyond being recorded.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]

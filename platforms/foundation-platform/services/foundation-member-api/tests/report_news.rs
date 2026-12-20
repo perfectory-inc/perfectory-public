@@ -1,4 +1,4 @@
-//! A report's decision, read from the listing service's report events alone, tells its reporter and, unless it
+//! A report's decision, read from the report decision events in the member service's inbox alone, tells its reporter and, unless it
 //! dismisses, the listing's owner; never who reported, never one who left, and a second look adds none.
 
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
@@ -43,7 +43,7 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
     Ok(member_id)
 }
 
-/// One report decision event of the listing service, as its decide writes it (the fields the member service reads).
+/// One report decision event in the member service's inbox, as the outbox relay delivers it.
 async fn report_decided(
     pool: &PgPool,
     decision: &str,
@@ -51,9 +51,9 @@ async fn report_decided(
     owner: Option<Uuid>,
 ) -> TestResult {
     sqlx::query(
-        "INSERT INTO listing.outbox_event (event_id, type, payload) VALUES ($1, 'listing_report.decided.v1', \
-         jsonb_build_object('report_id', $2::uuid, 'listing_id', $3::text, 'decision', $4::text, \
-         'reporter_member_id', $5::uuid, 'owner_member_id', $6::uuid))",
+        "INSERT INTO member.listing_report_event \
+         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, occurred_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, now())",
     )
     .bind(Uuid::now_v7())
     .bind(Uuid::now_v7())

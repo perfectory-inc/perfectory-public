@@ -1,7 +1,8 @@
 //! The listing outbox's relay: a background task of this always-running service polls `listing.outbox_event` and
-//! delivers each version event into the member service's inbox `member.listing_event`, once by its event id, the fields
-//! the member service tells an owner from and nothing of the listing itself (scale-ledger S82). So an owner hears of a
-//! review within the poll interval and the member service's own look, and neither service reads the other's schema.
+//! delivers each version event into the member service's inbox `member.listing_event` and each report decision event
+//! into `member.listing_report_event`, once by its event id, the fields the member service tells a member from and
+//! nothing of the listing or the report itself (scale-ledger S82). So an owner hears of a review, and a reporter and
+//! an owner of a report's decision, within the poll interval and the member service's own look, and neither service reads the other's schema.
 //! It connects as this service's role, a member of the runtime role, which reads and marks the outbox and adds to the
 //! inbox; the lease, the retries and the quarantine stay foundation-outbox's.
 
@@ -22,7 +23,17 @@ const DELIVER: &str = "INSERT INTO member.listing_event \
          AND $2->>'owner_member_id' IS NOT NULL \
      ON CONFLICT (event_id) DO NOTHING";
 
-/// The listing outbox's receiver: its version events into the member service's inbox, every other event to no one.
+/// A decision event without its report, listing, decision and reporter is delivered as nothing.
+const DELIVER_DECISION: &str = "INSERT INTO member.listing_report_event \
+         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, occurred_at) \
+     SELECT $1, ($2->>'report_id')::uuid, $2->>'listing_id', $2->>'decision', ($2->>'reporter_member_id')::uuid, \
+         ($2->>'owner_member_id')::uuid, $3 \
+     WHERE $2->>'report_id' IS NOT NULL AND $2->>'listing_id' IS NOT NULL AND $2->>'decision' IS NOT NULL \
+         AND $2->>'reporter_member_id' IS NOT NULL \
+     ON CONFLICT (event_id) DO NOTHING";
+
+/// The listing outbox's receiver: its version and report decision events into the member service's inbox, every
+/// other event to no one.
 struct MemberInbox {
     pool: PgPool,
 }
@@ -30,10 +41,12 @@ struct MemberInbox {
 #[async_trait]
 impl EventBroadcaster for MemberInbox {
     async fn publish(&self, event: &EventEnvelope) -> Result<(), PublishError> {
-        if event.event_type != foundation_outbox::LISTING_VERSION_APPENDED {
-            return Ok(());
-        }
-        sqlx::query(DELIVER)
+        let deliver = match event.event_type.as_str() {
+            foundation_outbox::LISTING_VERSION_APPENDED => DELIVER,
+            foundation_outbox::LISTING_REPORT_DECIDED => DELIVER_DECISION,
+            _ => return Ok(()),
+        };
+        sqlx::query(deliver)
             .bind(event.event_id)
             .bind(&event.payload)
             .bind(event.occurred_at)
@@ -80,7 +93,8 @@ mod tests {
         }
     }
 
-    /// A version event lands in the inbox once however often it is delivered; an ownerless or other event, never.
+    /// A version or report decision event lands in the inbox once however often it is delivered; an ownerless
+    /// version or other event, never.
     #[tokio::test]
     #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
     async fn a_listing_version_event_lands_in_the_member_inbox_once(
@@ -100,6 +114,21 @@ mod tests {
                 .publish(&event(appended, json!({"listing_id": "l-old", "version": 1, "status": "published"})))
                 .await?;
             inbox.publish(&event("listing.other.v1", json!({"listing_id": "l-1"}))).await?;
+            let (report, reporter) = (Uuid::now_v7(), Uuid::now_v7());
+            let decided = event(
+                foundation_outbox::LISTING_REPORT_DECIDED,
+                json!({"report_id": report, "listing_id": "l-1", "decision": "warn", "reporter_member_id": reporter,
+                       "owner_member_id": owner, "restrict_until": null, "listing_closed": false}),
+            );
+            inbox.publish(&decided).await?;
+            inbox.publish(&decided).await?;
+            let decisions: Vec<(Uuid, Uuid, String, Uuid, Option<Uuid>)> = sqlx::query_as(
+                "SELECT event_id, report_id, decision, reporter_member_id, owner_member_id \
+                 FROM member.listing_report_event",
+            )
+            .fetch_all(&pool)
+            .await?;
+            assert_eq!(decisions, vec![(decided.event_id, report, "warn".to_owned(), reporter, Some(owner))]);
             let held: Vec<(Uuid, String, i32, String, Uuid)> = sqlx::query_as(
                 "SELECT event_id, listing_id, version, status, owner_member_id FROM member.listing_event",
             )

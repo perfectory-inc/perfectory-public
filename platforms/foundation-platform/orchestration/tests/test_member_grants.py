@@ -29,7 +29,8 @@ ERASE_GRANTS = {
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.notification_read, member.brokerage_membership_version, member.identity_verification, "
-    "member.brokerage_claim_failure, member.business_membership_version, member.listing_event TO foundation_member_erase",
+    "member.brokerage_claim_failure, member.business_membership_version, member.listing_event, member.listing_report_event "
+    "TO foundation_member_erase",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.
@@ -48,9 +49,9 @@ RESTORE_CHECK_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO platform_admin",
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
-# What the member role holds outside the schema member: the listing service's report decisions' events view, to tell
-# the reporter and the owner (its version events reach it in its own inbox, member.listing_event).
-OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_report_event"}
+# What the member role holds outside the schema member: nothing (the listing service's version and report decision
+# events reach it in its own inbox, member.listing_event and member.listing_report_event).
+OUTSIDE = set()
 RUNTIME_ROLE = "foundation_api"
 # The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster, and the listing
 # relay (foundation-api, through the role) adds the listing events to the member service's inbox; nothing else.
@@ -59,7 +60,7 @@ RUNTIME_GRANTS = {
     "GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member, "
     "member.real_estate_broker_lookup_load TO foundation_api",
     "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
-    "GRANT INSERT ON TABLE member.listing_event TO foundation_api",
+    "GRANT INSERT ON TABLE member.listing_event, member.listing_report_event TO foundation_api",
 }
 
 GRANT = re.compile(r"\b(GRANT|ALTER\s+DEFAULT\s+PRIVILEGES)\b(.*?);", re.IGNORECASE | re.DOTALL)
