@@ -207,7 +207,7 @@ impl Queries {
         let Some(identity) = identity else {
             return Ok(Claim::Unavailable);
         };
-        let person = match identity.verify(token).await {
+        let person = match identity.verify(zitadel_sub, token).await {
             Ok(person) => person,
             Err(IdentityError::Refused) => {
                 return refuse(pool, member_id, Refusal::IdentityRefused).await
