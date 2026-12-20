@@ -55,8 +55,10 @@ resource "cloudflare_zero_trust_access_application" "gongzzang" {
 }
 
 # Only once Access guards the hostname does the name resolve to the tunnel.
+# shortcut: held at no record while the edge apply token cannot edit the product zone's DNS (Cloudflare 10000,
+# 2026-12-20); back to local.gongzzang_running once the token is made in code with that permission.
 resource "cloudflare_dns_record" "gongzzang" {
-  count      = local.gongzzang_running ? 1 : 0
+  count      = 0
   zone_id    = data.cloudflare_zone.gongzzang[0].zone_id
   name       = local.gongzzang_hostname
   type       = "CNAME"
