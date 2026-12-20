@@ -33,3 +33,6 @@ pub use object_storage::{
 };
 pub use webhook::WebhookBroadcaster;
 pub use worker::{OutboxScope, OutboxWorker};
+
+/// The type of the event the listing service writes every version with to its outbox (`OutboxScope::Listing`).
+pub const LISTING_VERSION_APPENDED: &str = "listing.version.appended.v1";

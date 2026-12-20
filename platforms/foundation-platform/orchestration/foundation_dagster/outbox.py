@@ -4,9 +4,8 @@
   in the pipeline graph (collect_lane.emits_events: the industrial-complex canonical load, W130): a collector's Bronze
   write adds its orphan_candidate.displaced rows to catalog.outbox_event in the same transaction (bronze_repository), so the relay
   starts when a collector's data version changes (definitions.inputs_changed()), never by a schedule,
-  and the code server, whose role reads no job's secret (infra/aws dagster.tf), never polls the database; it also
-  follows the listing store's observation (observed/listing_store: the sensor records the head of listing.outbox_event's
-  version events when it moves), so a listing write reaches the member service's inbox within minutes;
+  and the code server, whose role reads no job's secret (infra/aws dagster.tf), never polls the database; the listing
+  service's outbox is not this asset's: foundation-api relays it as a background task (listing_relay.rs) within seconds;
 - its run, under the contract's outbox role and a collect size class, runs the publisher's publish-outbox-once through
   Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and no object storage: it writes no
   object, the tile release writes the runtime manifest (§3, addendum 2026-12-16); the lease, the retries and the
@@ -27,8 +26,6 @@ import os
 from foundation_dagster import collect_lane
 
 COMMAND = "publish-outbox-once"
-# The observed source whose head is the listing outbox's version events (contract collect.observed_sources).
-LISTING_STORE = "listing_store"
 KIND = "outbox"
 CHECK = "outbox_drains"
 
@@ -98,21 +95,20 @@ def environment(url):
 
 
 def definitions(collectors, condition, platform=None):
-    """The relay asset downstream of `collectors` (asset keys) and the listing store, started by `condition`, and its
-    automation sensor."""
+    """The relay asset downstream of `collectors` (asset keys), started by `condition`, and its automation sensor."""
     from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey,
                          AutomationConditionSensorDefinition, Definitions, MaterializeResult,
                          PipesSubprocessClient, asset)
 
-    from foundation_dagster import instigators, observed
+    from foundation_dagster import instigators
 
     platform = platform or collect_lane.contract()
     key = AssetKey(["outbox", "catalog"])
 
-    @asset(key=key, deps=[*collectors, observed.key(LISTING_STORE)], group_name=KIND, kinds={"postgres"}, automation_condition=condition,
+    @asset(key=key, deps=collectors, group_name=KIND, kinds={"postgres"}, automation_condition=condition,
            check_specs=[AssetCheckSpec(CHECK, asset=key, description="No row quarantined and pending not grown "
                                        "since the run before; a warning.")],
-           description="The outboxes delivered: publish-outbox-once after a collector wrote or a listing was written.")
+           description="The catalog outbox delivered: publish-outbox-once after a collector wrote.")
     def catalog_outbox(context):
         before = pending_before(context.instance, key)
         program = os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", collect_lane.PUBLISHER)
@@ -126,6 +122,5 @@ def definitions(collectors, condition, platform=None):
     sensor = AutomationConditionSensorDefinition(
         "outbox_automation", target=[key], run_tags=run_tags(platform), default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description="Starts the outbox relay when a collector's data version or the listing store's head changes, "
-                    "with its run's tags.")
+        description="Starts the outbox relay when a collector's data version changes with its run's tags.")
     return Definitions(assets=[catalog_outbox], sensors=[sensor])

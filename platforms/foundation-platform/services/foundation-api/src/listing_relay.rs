@@ -1,10 +1,18 @@
-//! The member service's inbox: the relay delivers each version event of the listing service's outbox into
-//! `member.listing_event`, once by its event id, the fields the member service tells an owner from and nothing of the
-//! listing itself (scale-ledger S82). The member service reads only that table, never the listing schema.
+//! The listing outbox's relay: a background task of this always-running service polls `listing.outbox_event` and
+//! delivers each version event into the member service's inbox `member.listing_event`, once by its event id, the fields
+//! the member service tells an owner from and nothing of the listing itself (scale-ledger S82). So an owner hears of a
+//! review within the poll interval and the member service's own look, and neither service reads the other's schema.
+//! It connects as this service's role, a member of the runtime role, which reads and marks the outbox and adds to the
+//! inbox; the lease, the retries and the quarantine stay foundation-outbox's.
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
-use foundation_outbox::{EventBroadcaster, EventEnvelope, PublishError};
+use foundation_outbox::{
+    EventBroadcaster, EventEnvelope, OutboxScope, OutboxWorker, PublishError, PublisherConfig,
+};
 use sqlx::PgPool;
+use tokio::sync::watch;
 
 /// An event without all four fields (one written before events carried an owner) is delivered as nothing.
 const DELIVER: &str = "INSERT INTO member.listing_event \
@@ -15,20 +23,14 @@ const DELIVER: &str = "INSERT INTO member.listing_event \
      ON CONFLICT (event_id) DO NOTHING";
 
 /// The listing outbox's receiver: its version events into the member service's inbox, every other event to no one.
-pub(super) struct MemberInbox {
+struct MemberInbox {
     pool: PgPool,
-}
-
-impl MemberInbox {
-    pub(super) const fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 #[async_trait]
 impl EventBroadcaster for MemberInbox {
     async fn publish(&self, event: &EventEnvelope) -> Result<(), PublishError> {
-        if event.event_type != foundation_listing_api::VERSION_APPENDED {
+        if event.event_type != foundation_outbox::LISTING_VERSION_APPENDED {
             return Ok(());
         }
         sqlx::query(DELIVER)
@@ -42,6 +44,22 @@ impl EventBroadcaster for MemberInbox {
             })?;
         Ok(())
     }
+}
+
+/// Relays the listing outbox until `shutdown` turns true, polling at foundation-outbox's interval.
+///
+/// # Errors
+/// The worker stopped on an error it could not retry past.
+pub async fn run(pool: PgPool, shutdown: watch::Receiver<bool>) -> Result<(), PublishError> {
+    let inbox = Arc::new(MemberInbox { pool: pool.clone() });
+    OutboxWorker::new(
+        pool,
+        inbox,
+        PublisherConfig::default(),
+        OutboxScope::Listing,
+    )
+    .run(shutdown)
+    .await
 }
 
 #[cfg(test)]
@@ -68,17 +86,19 @@ mod tests {
     async fn a_listing_version_event_lands_in_the_member_inbox_once(
     ) -> foundation_disposable_database::TestResult {
         foundation_disposable_database::run_in_disposable_database("member_inbox", |pool| async move {
-            sqlx::migrate!("../../migrations").run(&pool).await?;
-            let inbox = MemberInbox::new(pool.clone());
+            crate::MIGRATOR.run(&pool).await?;
+            let inbox = MemberInbox { pool: pool.clone() };
             let owner = Uuid::now_v7();
-            let appended = foundation_listing_api::VERSION_APPENDED;
+            let appended = foundation_outbox::LISTING_VERSION_APPENDED;
             let version = event(
                 appended,
                 json!({"listing_id": "l-1", "version": 2, "status": "in_review", "owner_member_id": owner}),
             );
             inbox.publish(&version).await?;
             inbox.publish(&version).await?;
-            inbox.publish(&event(appended, json!({"listing_id": "l-old", "version": 1, "status": "published"}))).await?;
+            inbox
+                .publish(&event(appended, json!({"listing_id": "l-old", "version": 1, "status": "published"})))
+                .await?;
             inbox.publish(&event("listing.other.v1", json!({"listing_id": "l-1"}))).await?;
             let held: Vec<(Uuid, String, i32, String, Uuid)> = sqlx::query_as(
                 "SELECT event_id, listing_id, version, status, owner_member_id FROM member.listing_event",

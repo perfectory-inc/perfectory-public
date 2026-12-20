@@ -52,8 +52,8 @@ RESTORE_CHECK_GRANTS = {
 # the reporter and the owner (its version events reach it in its own inbox, member.listing_event).
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_report_event"}
 RUNTIME_ROLE = "foundation_api"
-# The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster, and the outbox
-# relay, the same role, adds the listing events to the member service's inbox; it touches nothing else of the schema.
+# The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster, and the listing
+# relay (foundation-api, through the role) adds the listing events to the member service's inbox; nothing else.
 RUNTIME_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_api",
     "GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member, "

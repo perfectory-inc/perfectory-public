@@ -878,6 +878,11 @@ impl AppState {
         probe_schema(&self.database_pool).await
     }
 
+    /// The service's pool, for its background work (the listing outbox's relay).
+    pub fn database_pool(&self) -> sqlx::PgPool {
+        self.database_pool.clone()
+    }
+
     pub fn database_pool_metric(&self) -> ApiDatabasePoolMetric {
         ApiDatabasePoolMetric {
             pool_size: self.database_pool.size(),

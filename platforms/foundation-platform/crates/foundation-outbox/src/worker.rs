@@ -25,9 +25,6 @@ pub enum OutboxScope {
 }
 
 impl OutboxScope {
-    /// Every outbox the relay polls.
-    pub const ALL: [Self; 2] = [Self::Catalog, Self::Listing];
-
     /// Returns the fully qualified outbox table name.
     #[must_use]
     pub const fn table_qualified(self) -> &'static str {

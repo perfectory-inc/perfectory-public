@@ -79,7 +79,7 @@ const NEWEST: &str = concat!(
 );
 
 /// The type of the event every version is written with.
-pub const VERSION_APPENDED: &str = "listing.version.appended.v1";
+pub const VERSION_APPENDED: &str = foundation_outbox::LISTING_VERSION_APPENDED;
 
 /// A listing's next version and its outbox event, in one statement: its columns from the document, the rest
 /// as `attributes`, and who holds it (its owner and office or business, never published; the newest version's when not given);
