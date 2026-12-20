@@ -879,6 +879,7 @@ dependencies = [
  "async-trait",
  "axum",
  "axum-client-ip",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "foundation-platform-client",

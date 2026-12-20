@@ -8,8 +8,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
+use base64::Engine as _;
 use foundation_platform_client::{
-    BusinessClaim, BusinessClaimState, BusinessClaimed, BusinessMembership,
+    BusinessClaim, BusinessClaimState, BusinessClaimed, BusinessMembership, CertificateUploaded,
 };
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 use serde::{Deserialize, Serialize};
@@ -134,4 +135,83 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
         ),
     };
     (type_id, title, StatusCode::UNPROCESSABLE_ENTITY)
+}
+
+/// 등록증 사진의 가장 큰 크기(회원 서비스의 한도, Textract 한 번 읽기의 한도).
+pub const CERTIFICATE_MAX_BYTES: usize = 10 * 1024 * 1024;
+
+/// `POST /me/business-certificates` 요청 — 사업자등록증 사진(JPEG·PNG, 또는 한 쪽짜리 PDF)과 그 종류. 웹 중계가
+/// JSON 만 옮겨서 사진은 base64 로 와요.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UploadCertificateRequest {
+    /// `image/jpeg`, `image/png` 또는 `application/pdf`.
+    pub media_type: String,
+    /// 사진, base64(표준).
+    pub photo: String,
+}
+
+/// `POST /me/business-certificates` — 등록증 사진을 회원 서비스에 넘겨 한 번 읽어요. 읽은 사업자번호·상호·개업일·
+/// 사업장 주소·업태·종목(201)으로 웹이 신청 칸을 채워요. 사진은 회원 서비스가 두고, 여기서는 남기지 않아요.
+#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
+pub async fn upload_business_certificate(
+    State(state): State<BrokeragesState>,
+    Extension(auth): Extension<AuthenticatedUser>,
+    Json(body): Json<UploadCertificateRequest>,
+) -> Result<Response, ProblemResponse> {
+    let unreadable = || {
+        problem(
+            "certificate-unreadable",
+            "등록증을 읽을 수 없는 파일이에요. 선명한 사진이나 한 쪽짜리 PDF 로 다시 올려 주세요",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            None,
+        )
+    };
+    let photo = base64::engine::general_purpose::STANDARD
+        .decode(body.photo.as_bytes())
+        .map_err(|_| unreadable())?;
+    if photo.len() > CERTIFICATE_MAX_BYTES {
+        return Err(too_large());
+    }
+    let uploaded = client(&state.members)?
+        .upload_business_certificate(auth.token.as_str(), &body.media_type, &photo)
+        .await
+        .map_err(|error| refused(&error))?;
+    let (type_id, title, status) = match uploaded {
+        CertificateUploaded::Read(reading) => {
+            return Ok((StatusCode::CREATED, Json(reading)).into_response())
+        }
+        CertificateUploaded::Refused(_) => return Err(unreadable()),
+        CertificateUploaded::TooLarge => return Err(too_large()),
+        CertificateUploaded::TooMany => (
+            "certificate-too-many",
+            "오늘은 등록증을 더 올릴 수 없어요. 내일 다시 하거나 직접 적어 주세요",
+            StatusCode::TOO_MANY_REQUESTS,
+        ),
+        CertificateUploaded::Unsupported => (
+            "certificate-unsupported-type",
+            "JPEG·PNG 사진이나 PDF 만 올릴 수 있어요",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        CertificateUploaded::Unavailable => (
+            "certificate-reader-unavailable",
+            "지금은 등록증을 읽을 수 없어요. 직접 적어 주세요",
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        CertificateUploaded::NotAMember => (
+            "member-not-found",
+            "회원 가입이 필요해요",
+            StatusCode::NOT_FOUND,
+        ),
+    };
+    Err(problem(type_id, title, status, None))
+}
+
+fn too_large() -> ProblemResponse {
+    problem(
+        "certificate-too-large",
+        "10MB 까지 올릴 수 있어요",
+        StatusCode::PAYLOAD_TOO_LARGE,
+        None,
+    )
 }

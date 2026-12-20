@@ -115,6 +115,47 @@ pub enum BusinessClaimed {
     Unavailable,
 }
 
+/// What a registration certificate's photo says, read once as it was uploaded (`BusinessCertificate` of the member
+/// contract): what the claim's fields are filled with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusinessCertificateReading {
+    /// The certificate's id.
+    pub certificate_id: String,
+    /// 등록번호, ten digits; none when it was not read.
+    pub business_no: Option<String>,
+    /// Why no number was read: `no_text` or `no_number`; none when it was.
+    pub unread_reason: Option<String>,
+    /// 상호 (a corporation's 법인명).
+    pub trade_name: Option<String>,
+    /// 개업연월일 (`YYYY-MM-DD`).
+    pub start_date: Option<String>,
+    /// 사업장 소재지.
+    pub address: Option<String>,
+    /// 업태.
+    pub sectors: Vec<String>,
+    /// 종목.
+    pub items: Vec<String>,
+}
+
+/// What a certificate's upload came to (`uploadBusinessCertificate`'s answers).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CertificateUploaded {
+    /// Kept and read (201).
+    Read(BusinessCertificateReading),
+    /// The sign-in has no member, or they left (404).
+    NotAMember,
+    /// Nothing kept (422): `empty`, or `unreadable` (a document Textract cannot read).
+    Refused(String),
+    /// The member's reads of the day are used up (429).
+    TooMany,
+    /// Not a JPEG, PNG or PDF (415).
+    Unsupported,
+    /// Past the member API's size (413).
+    TooLarge,
+    /// The reader could not answer (503).
+    Unavailable,
+}
+
 /// A request to join a brokerage, waiting for its representative (`BrokerageRequest` of the member contract).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrokerageRequest {
@@ -300,13 +341,22 @@ pub enum MemberApiHttpError {
 }
 
 /// One call: its name for the breaker's log, its route, the member's sign-in token it carries and its body.
+/// What a call sends.
+#[derive(Clone, Copy)]
+enum CallBody<'a> {
+    /// A JSON document.
+    Json(&'a serde_json::Value),
+    /// A file as its media type (a certificate's photo).
+    Bytes(&'a str, &'a [u8]),
+}
+
 struct Call<'a> {
     operation: &'static str,
     method: Method,
     path: &'a str,
     query: &'a [(&'a str, String)],
     token: &'a str,
-    body: Option<&'a serde_json::Value>,
+    body: Option<CallBody<'a>>,
     /// Whether a failed attempt is tried again: not for a call whose body may be good once (a verification's token).
     retry: bool,
 }
@@ -372,7 +422,10 @@ impl MemberApiClient {
                 request.bearer_auth(token)
             };
             let request = match body {
-                Some(body) => request.json(body),
+                Some(CallBody::Json(body)) => request.json(body),
+                Some(CallBody::Bytes(media_type, bytes)) => request
+                    .header(reqwest::header::CONTENT_TYPE, media_type)
+                    .body(bytes.to_vec()),
                 None => request,
             };
             let response = request.send().await?;
@@ -531,7 +584,7 @@ impl MemberApiClient {
                 path: "v1/members/me/identity",
                 query: &[],
                 token,
-                body: Some(&body),
+                body: Some(CallBody::Json(&body)),
                 retry: false,
             })
             .await?;
@@ -570,7 +623,7 @@ impl MemberApiClient {
                 path: "v1/members/me/identity-verifications",
                 query: &[],
                 token,
-                body: Some(&body),
+                body: Some(CallBody::Json(&body)),
                 retry: false,
             })
             .await?;
@@ -639,7 +692,7 @@ impl MemberApiClient {
                 path: "v1/members/me/businesses",
                 query: &[],
                 token,
-                body: Some(&body),
+                body: Some(CallBody::Json(&body)),
                 retry: false,
             })
             .await?;
@@ -651,6 +704,46 @@ impl MemberApiClient {
             StatusCode::TOO_MANY_REQUESTS => Ok(BusinessClaimed::TooManyFailures),
             StatusCode::SERVICE_UNAVAILABLE => Ok(BusinessClaimed::Unavailable),
             StatusCode::UNPROCESSABLE_ENTITY => Ok(BusinessClaimed::Refused(
+                Self::decode::<Refusal>(response).await?.result,
+            )),
+            status => Err(MemberApiError::Status(status)),
+        }
+    }
+
+    /// Uploads the member `token` signs in as's photo of their registration certificate (`bytes`, as `media_type`):
+    /// the member API keeps it and reads it once. Sent once: each read is paid.
+    ///
+    /// # Errors
+    /// The call failed or its answer does not parse.
+    pub async fn upload_business_certificate(
+        &self,
+        token: &str,
+        media_type: &str,
+        bytes: &[u8],
+    ) -> Result<CertificateUploaded, MemberApiError> {
+        #[derive(Deserialize)]
+        struct Refusal {
+            result: String,
+        }
+        let response = self
+            .send(Call {
+                operation: "upload_business_certificate",
+                method: Method::POST,
+                path: "v1/members/me/business-certificates",
+                query: &[],
+                token,
+                body: Some(CallBody::Bytes(media_type, bytes)),
+                retry: false,
+            })
+            .await?;
+        match response.status() {
+            StatusCode::CREATED => Ok(CertificateUploaded::Read(Self::decode(response).await?)),
+            StatusCode::NOT_FOUND => Ok(CertificateUploaded::NotAMember),
+            StatusCode::TOO_MANY_REQUESTS => Ok(CertificateUploaded::TooMany),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => Ok(CertificateUploaded::Unsupported),
+            StatusCode::PAYLOAD_TOO_LARGE => Ok(CertificateUploaded::TooLarge),
+            StatusCode::SERVICE_UNAVAILABLE => Ok(CertificateUploaded::Unavailable),
+            StatusCode::UNPROCESSABLE_ENTITY => Ok(CertificateUploaded::Refused(
                 Self::decode::<Refusal>(response).await?.result,
             )),
             status => Err(MemberApiError::Status(status)),
@@ -684,7 +777,7 @@ impl MemberApiClient {
                 path: "v1/members/me/brokerages",
                 query: &[],
                 token,
-                body: Some(&body),
+                body: Some(CallBody::Json(&body)),
                 retry: false,
             })
             .await?;
@@ -758,7 +851,7 @@ impl MemberApiClient {
                 path: &path,
                 query: &[],
                 token,
-                body: Some(&body),
+                body: Some(CallBody::Json(&body)),
                 retry: true,
             })
             .await?;
@@ -800,7 +893,7 @@ impl MemberApiClient {
                 path: "v1/members/me",
                 query: &[],
                 token,
-                body: Some(&body),
+                body: Some(CallBody::Json(&body)),
                 retry: false,
             })
             .await?;
@@ -873,7 +966,7 @@ impl MemberApiClient {
                 path: "v1/members/me/consents",
                 query: &[],
                 token,
-                body: Some(&body),
+                body: Some(CallBody::Json(&body)),
                 retry: true,
             })
             .await?;

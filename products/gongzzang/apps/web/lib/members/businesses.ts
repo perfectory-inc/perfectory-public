@@ -84,6 +84,71 @@ export async function claimBusiness(
   return z.union([MembershipSchema, ClaimSchema]).parse(json);
 }
 
+const ReadingSchema = z.object({
+  certificate_id: z.string(),
+  business_no: z.string().nullable(),
+  unread_reason: z.string().nullable(),
+  trade_name: z.string().nullable(),
+  start_date: z.string().nullable(),
+  address: z.string().nullable(),
+  sectors: z.array(z.string()),
+  items: z.array(z.string()),
+});
+
+/** 등록증 사진에서 읽은 값. 못 읽은 칸은 null 이고, 등록번호를 못 읽으면 `unread_reason` 이 있어요. */
+export type CertificateReading = z.infer<typeof ReadingSchema>;
+
+/** 올릴 수 있는 등록증 파일: 사진(JPEG·PNG)이나 한 쪽짜리 PDF. */
+export const CERTIFICATE_ACCEPT = "image/jpeg,image/png,application/pdf";
+
+/** 이보다 긴 변의 사진은 줄여 보내요. 등록증 글자는 이 크기로 충분히 읽혀요. */
+const LONGEST_EDGE_PX = 2400;
+
+/** 사진은 긴 변을 `LONGEST_EDGE_PX` 로 줄인 JPEG 으로(휴대폰 사진은 수 MB), PDF 는 그대로. */
+async function shrink(file: File): Promise<Blob> {
+  if (file.type === "application/pdf") return file;
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, LONGEST_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1) {
+    bitmap.close();
+    return file;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("the photo did not shrink"))),
+      "image/jpeg",
+      0.9,
+    ),
+  );
+}
+
+/** 파일의 base64(데이터 URL 의 쉼표 뒤). */
+function base64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * `POST /me/business-certificates` — 등록증 사진을 올려 한 번 읽어요. 읽은 값으로 신청 칸을 채우고, 사람이 확인해
+ * 고친 뒤 신청해요. 중계가 JSON 만 옮겨서 사진은 base64 로 보내요.
+ */
+export async function uploadBusinessCertificate(file: File): Promise<CertificateReading> {
+  const photo = await shrink(file);
+  const json = await apiProxyClient.businessCertificate.postJson<unknown>({
+    json: { media_type: photo.type, photo: await base64(photo) },
+  });
+  return ReadingSchema.parse(json);
+}
+
 /** 사업자번호를 읽기 쉽게: 123-45-67890. */
 export function formatBusinessNo(businessNo: string): string {
   return businessNo.length === 10

@@ -190,6 +190,14 @@ async fn async_main() -> Result<(), StartupError> {
             "/me/identity-verifications",
             axum::routing::post(routes::identity_verifications::start_identity_verification),
         )
+        .route(
+            "/me/business-certificates",
+            axum::routing::post(routes::businesses::upload_business_certificate)
+                // base64 makes the photo a third larger.
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    routes::businesses::CERTIFICATE_MAX_BYTES / 3 * 4 + 1024,
+                )),
+        )
         .with_state(brokerages_state)
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),

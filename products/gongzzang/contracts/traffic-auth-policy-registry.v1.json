@@ -299,6 +299,14 @@
       "rate_profile": "api_proxy.privileged_write"
     },
     {
+      "id": "gongzzang.api_proxy.business_certificate",
+      "target_path_kind": "exact",
+      "target_path": "me/business-certificates",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
       "id": "gongzzang.api_proxy.identity_verification",
       "target_path_kind": "exact",
       "target_path": "me/identity-verifications",
@@ -510,6 +518,15 @@
     {
       "id": "gongzzang.backend.business_claim",
       "path": "/me/businesses",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.business_certificate",
+      "path": "/me/business-certificates",
       "methods": ["POST"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",
