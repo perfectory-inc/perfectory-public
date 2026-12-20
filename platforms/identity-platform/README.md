@@ -2,7 +2,7 @@
 status: current
 owner: identity-platform
 doc_type: README
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-20
 ---
 
 # Identity Platform
@@ -47,6 +47,27 @@ bash scripts/compose-smoke.sh -- start-all
 - OpenAPI 스펙: [generated/openapi/identity.v1.json](./generated/openapi/identity.v1.json)
 - 모든 경로는 `/identity/v1/...` 네임스페이스를 사용한다.
 - 헬스체크: `/healthz` (liveness) · `/readyz` (readiness)
+
+## 직원 비상 계정
+
+직원은 2단계 인증으로만 로그인합니다(`config/staff-login-policy.v1.json`). 그래서 사장이 2단계 수단을 잃으면 직원 쪽 전체가 잠깁니다. 이를 막는 것이 비상 계정입니다(규모 장부 S29, 계약 `identity.break_glass`).
+
+| 항목 | 내용 |
+| :--- | :--- |
+| 계정 | 직원 조직의 사람 사용자 `break-glass`. 인스턴스 소유자(`IAM_OWNER`)라 콘솔에서 누구의 인증 수단이든 되돌릴 수 있습니다. 평소에는 쓰지 않습니다 |
+| 2단계 | 비밀번호(40자)와 TOTP 비밀값을 AWS 가 만들어 Secrets Manager `perfectory-platform/identity-break-glass` 에 둡니다. 설정 작업이 사용자를 만들 때 둘을 함께 넣으므로(쓰기 전용, 상태 파일에 남지 않음) 등록하는 손 단계가 없습니다 |
+| 경보 | Zitadel 콘솔은 ECS Exec 포트 포워딩으로만 열리므로, 쓰려면 AWS 접근이 먼저 필요합니다. 사람(루트·IAM 사용자·Identity Center 역할)이 이 비밀을 읽으면 그 자체가 사용이고, 곧바로 Slack 에 급한 경보가 갑니다(`infra/aws/identity-break-glass.tf`). 설정 작업이 시작할 때 읽는 것은 역할의 읽기라 경보를 내지 않습니다 |
+| 교체 | 계약의 `identity.break_glass.generation` 을 1 올리면 새 비밀번호·TOTP 와 새 사용자가 만들어집니다 |
+
+쓸 때의 순서(사장 손 단계는 이것뿐이고, 평소에는 없습니다):
+
+1. AWS 에 로그인(IAM Identity Center)해 Secrets Manager 의 `perfectory-platform/identity-break-glass` 값을 봅니다. 이때 Slack 경보가 갑니다.
+2. 휴대폰 인증 앱에서 「키 직접 입력」으로 `totp_secret` 을 더합니다.
+3. 직원이 Zitadel 을 관리하는 길(ECS Exec 포트 포워딩)로 Zitadel 콘솔을 열고, `break-glass` 와 `password`, 인증 앱의 6자리로 로그인합니다.
+4. 사용자 → 잠긴 계정 → 인증 수단에서 잃어버린 OTP·패스키를 지웁니다. 그 사람은 다음 로그인 때 새 2단계를 등록합니다.
+5. 끝나면 `identity.break_glass.generation` 을 1 올려 커밋합니다(읽힌 비밀번호와 TOTP 를 버림).
+
+2단계 수단을 둘 이상 두라는 안내는 지금 로그인 화면에도 정책에도 없습니다. Zitadel v4.21 로그인 정책은 수단의 개수를 요구하거나 권하는 설정이 없고, Login V2 는 수단이 하나도 없을 때만 등록 화면을 띄웁니다(`apps/login` 의 `choose-second-factor-to-setup`). 복구 코드는 API(`GenerateRecoveryCodes`)에만 있고 Login V2 로그인 화면에서는 쓸 수 없습니다.
 
 ## 규칙
 

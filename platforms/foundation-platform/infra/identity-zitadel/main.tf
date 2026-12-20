@@ -86,6 +86,17 @@ variable "owner_username" {
   type        = string
 }
 
+variable "break_glass" {
+  description = "The contract's identity.break_glass, as JSON: the break-glass account's user name and generation."
+  type        = string
+}
+
+variable "break_glass_credentials" {
+  description = "The break-glass account's password and TOTP secret (identity.secrets.break_glass), as JSON."
+  type        = string
+  sensitive   = true
+}
+
 variable "console_applications" {
   description = "platforms/identity-platform/config/staff-console-applications.v1.json, as read."
   type        = string
@@ -303,6 +314,39 @@ resource "zitadel_user_grant" "platform_owner" {
       error_message = local.owner_found
     }
   }
+}
+
+# The staff organization's break-glass account (contract identity.break_glass, scale-ledger S29): an instance owner, so
+# it can give any staff account its second factors back in the console, never used day to day. Its password and TOTP
+# secret are set as it is made (write-only: in no state), so it signs in with a second factor as the login policy asks
+# and no one enrols it. A new generation replaces the user, with the new credentials.
+locals {
+  break_glass             = jsondecode(var.break_glass)
+  break_glass_credentials = jsondecode(var.break_glass_credentials)
+}
+
+resource "terraform_data" "break_glass_generation" {
+  input = local.break_glass.generation
+}
+
+resource "zitadel_human_user" "break_glass" {
+  org_id                       = local.org_id
+  user_name                    = local.break_glass.username
+  first_name                   = "Break"
+  last_name                    = "Glass"
+  email                        = "${local.break_glass.username}@${data.zitadel_org.staff.primary_domain}"
+  is_email_verified            = true
+  initial_password             = local.break_glass_credentials.password
+  initial_skip_password_change = true
+  totp_secret                  = local.break_glass_credentials.totp_secret
+  lifecycle {
+    replace_triggered_by = [terraform_data.break_glass_generation]
+  }
+}
+
+resource "zitadel_instance_member" "break_glass" {
+  user_id = zitadel_human_user.break_glass.id
+  roles   = ["IAM_OWNER"]
 }
 
 # A member app is a public client: the browser's code flow with PKCE, no secret. Roles and the user's profile ride in the
