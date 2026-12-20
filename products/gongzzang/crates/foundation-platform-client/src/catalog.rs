@@ -1,0 +1,439 @@
+//! Typed Foundation Platform Catalog v1 transport primitives.
+
+use circuit_breaker::{execute, Breaker, BreakerError, Policy};
+use serde::Deserialize;
+use thiserror::Error;
+
+use crate::{
+    parse_foundation_endpoint_url, FoundationEndpointUrlError, FoundationServiceAuthError,
+};
+
+/// Foundation Catalog parcel wire response.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CatalogParcelResponse {
+    /// Standard 19-digit parcel identity.
+    pub pnu: String,
+    /// Foundation-owned parcel kind wire value.
+    ///
+    /// Nullable upstream: the boundary source carries neither use nor
+    /// area, so a parcel may arrive with no kind at all — a consumer that keeps promising a
+    /// value breaks on the first honest row (the building fields were fixed
+    /// then, this field was the one left behind).
+    pub kind: Option<String>,
+    /// Land-use zoning verdicts, 포함 before 저촉 then zone-code order.
+    ///
+    /// Defaulted so a Foundation deployed before the zoning projection still answers —
+    /// absent and empty both mean the plan ledger names no zone here.
+    #[serde(default)]
+    pub zonings: Vec<CatalogParcelZoning>,
+    /// Newest official land price assessment.
+    ///
+    /// Defaulted so a Foundation deployed before the price projection still answers —
+    /// absent and null both mean the assessment ledger names no price here.
+    #[serde(default)]
+    pub price: Option<CatalogParcelPrice>,
+    /// Newest cadastral characteristics. Missing and null both mean unavailable.
+    #[serde(default)]
+    pub characteristics: Option<CatalogParcelCharacteristic>,
+    /// Newest forest-register facts. Missing and null both mean unavailable.
+    #[serde(default)]
+    pub forest_ledger: Option<CatalogParcelForestLedger>,
+    /// Complete cadastral transfer timeline. Missing and empty both mean no events are available.
+    #[serde(default)]
+    pub transfer_history: Vec<CatalogParcelTransferEvent>,
+    /// First page of registered unit-level land rights in Foundation's published order.
+    #[serde(default)]
+    pub land_rights: Vec<CatalogParcelLandRight>,
+    /// Total registered land-right rows, independent of the published page bound.
+    #[serde(default)]
+    pub land_right_total: u64,
+    /// Contract the edge document was written under: its subject and major in the
+    /// foundation's schema registry, `<subject>.v<major>`. Absent on the retired API
+    /// shape.
+    #[serde(default)]
+    pub schema_version: Option<String>,
+    /// Gold snapshot the edge document was baked from — the as-of of every value in
+    /// it. Absent on the retired API shape.
+    #[serde(default)]
+    pub source: Option<CatalogParcelSource>,
+}
+
+/// Which Gold snapshot a parcel edge document was baked from (`source`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub struct CatalogParcelSource {
+    /// Iceberg snapshot of the Gold table the document represents.
+    pub iceberg_snapshot_id: String,
+}
+
+/// One raw registered unit-level land right carried by the Foundation Catalog.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub struct CatalogParcelLandRight {
+    /// Provider row serial number, preserved verbatim.
+    pub right_serial_no: String,
+    /// Building name, unchanged.
+    pub building_name: Option<String>,
+    /// Building dong name, unchanged.
+    pub dong_name: Option<String>,
+    /// Floor name, unchanged.
+    pub floor_name: Option<String>,
+    /// Ho name, unchanged.
+    pub ho_name: Option<String>,
+    /// Room name, unchanged.
+    pub room_name: Option<String>,
+    /// Provider land-right ratio, unchanged.
+    pub right_ratio: Option<String>,
+    /// Provider closure kind name, unchanged.
+    pub closure_kind: Option<String>,
+    /// Provider closure kind code, unchanged.
+    pub closure_kind_code: Option<String>,
+}
+
+/// One raw cadastral transfer event carried by the Foundation Catalog.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CatalogParcelTransferEvent {
+    /// Provider transfer reason, unchanged.
+    pub reason: Option<String>,
+    /// Provider transfer reason code, unchanged.
+    pub reason_code: Option<String>,
+    /// Transfer date exactly as the provider wrote it.
+    pub moved_at: Option<String>,
+    /// Erasure date exactly as the provider wrote it.
+    pub erased_at: Option<String>,
+    /// Cadastral land category at the time of the event.
+    pub land_category: Option<String>,
+    /// Official parcel area at the time of the event.
+    pub area_m2: Option<f64>,
+    /// Provider event sequence within the parcel.
+    pub history_seq: i64,
+    /// Provider closure sequence, unchanged.
+    pub closure_seq: Option<String>,
+}
+
+/// Forest-register facts carried by the Foundation Catalog.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CatalogParcelForestLedger {
+    /// Cadastral land category name exactly as the provider wrote it.
+    pub land_category: Option<String>,
+    /// Official ledger area in square meters.
+    pub area_m2: Option<f64>,
+    /// Provider ownership category code, not an owner identity.
+    pub ownership_kind: Option<String>,
+    /// Number of co-owners recorded by the provider.
+    pub co_owner_count: Option<i32>,
+}
+
+/// Cadastral characteristics carried by the Foundation Catalog.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CatalogParcelCharacteristic {
+    /// Cadastral land category name exactly as the source wrote it.
+    pub land_category: Option<String>,
+    /// Official cadastral area in square meters.
+    pub area_m2: f64,
+    /// Land-use situation name exactly as the source wrote it.
+    pub land_use_situation: Option<String>,
+    /// Terrain height name exactly as the source wrote it.
+    pub terrain_height: Option<String>,
+    /// Terrain shape name exactly as the source wrote it.
+    pub terrain_shape: Option<String>,
+    /// Road-contact name exactly as the source wrote it.
+    pub road_contact: Option<String>,
+}
+
+/// One parcel's newest official land price assessment the Foundation Catalog
+/// carries.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct CatalogParcelPrice {
+    /// Official land price in won per square meter, the source's integer unchanged.
+    pub price_per_m2: i64,
+    /// Assessment base year (기준연도).
+    pub base_year: i16,
+    /// Assessment base month (기준월), 1–12.
+    pub base_month: i16,
+    /// Announcement date (공시일자) exactly as the source wrote it.
+    pub announced_date: Option<String>,
+}
+
+/// One land-use zoning verdict the Foundation Catalog carries for a parcel.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct CatalogParcelZoning {
+    /// LMIS zone code exactly as the plan ledger stated it (e.g. `UQA320`).
+    pub zone_code: String,
+    /// Korean zone name the source shipped, untranslated.
+    pub zone_name: Option<String>,
+    /// Code-tree anchor family the zone resolved to.
+    pub anchor_code: String,
+    /// `1` 포함 or `2` 저촉 — 접함 never enters the projection.
+    pub inclusion_code: String,
+}
+
+/// Public R2-edge path for pre-baked parcel-by-PNU objects.
+const PARCEL_BY_PNU_EDGE_PATH: &str = "parcels/by-pnu/";
+
+/// Reads pre-baked parcel-by-PNU objects from the public R2 edge.
+///
+/// This is the CDN serving surface, not the authenticated `catalog/v1` API: no
+/// version prefix and no workload auth. The object is the same
+/// [`CatalogParcelResponse`] the API contract carries — the edge adds
+/// `schema_version`/`source`, which that DTO reads as optional provenance — so a caller reuses the same
+/// mapper no matter which surface answered. foundation-api no longer serves parcel
+/// detail; the R2 edge is the single serving surface for it.
+pub struct CatalogParcelEdgeClient {
+    base_url: reqwest::Url,
+    /// Every send using this client is owned by `execute` below.
+    #[allow(clippy::disallowed_types)]
+    client: reqwest::Client,
+    breaker: Breaker,
+    policy: Policy,
+}
+
+impl CatalogParcelEdgeClient {
+    /// Creates a parcel edge client from one validated public base URL (the CDN host).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the endpoint or HTTP client configuration is invalid.
+    pub fn new(base_url: &str) -> Result<Self, FoundationCatalogClientConfigError> {
+        let base_url = parse_foundation_endpoint_url(base_url)?;
+        #[allow(clippy::disallowed_types)]
+        let client = reqwest::Client::builder()
+            .build()
+            .map_err(|source| FoundationCatalogClientConfigError::HttpClient { source })?;
+        Ok(Self {
+            base_url,
+            client,
+            breaker: Breaker::new(),
+            policy: Policy::foundation_platform_default(),
+        })
+    }
+
+    /// Sends one parcel-by-PNU request to the public R2 edge.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for transport failures and retriable status.
+    pub async fn get_parcel_by_pnu_response(
+        &self,
+        pnu: &str,
+    ) -> Result<reqwest::Response, FoundationCatalogClientRequestError> {
+        // Bound outside the retry closure so the awaited future does not reference a
+        // temporary the closure owns (each retry re-borrows this same path).
+        let relative_path = format!("{PARCEL_BY_PNU_EDGE_PATH}{pnu}");
+        execute(
+            &self.breaker,
+            &self.policy,
+            "foundation_platform.catalog_edge.get_parcel_by_pnu",
+            || self.send_get_attempt(&relative_path),
+        )
+        .await
+        .map_err(|source| FoundationCatalogClientRequestError::Circuit { source })
+    }
+
+    async fn send_get_attempt(
+        &self,
+        relative_path: &str,
+    ) -> Result<reqwest::Response, FoundationCatalogHttpError> {
+        let url = self.base_url.join(relative_path).map_err(|source| {
+            FoundationCatalogHttpError::BuildUrl {
+                detail: source.to_string(),
+            }
+        })?;
+        // No auth: the edge is a public CDN. It even tolerates a stray bearer, but this
+        // surface authenticates nothing, so the client attaches nothing.
+        let response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|source| FoundationCatalogHttpError::Request { source })?;
+        let status = response.status();
+        if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(FoundationCatalogHttpError::RetriableStatus { status });
+        }
+        Ok(response)
+    }
+}
+
+/// A guarded Catalog request exhausted or was rejected by its circuit policy.
+#[derive(Debug, Error)]
+pub enum FoundationCatalogClientRequestError {
+    /// The shared circuit-breaker policy rejected or exhausted the request.
+    #[error("Foundation Platform Catalog guarded request failed: {source}")]
+    Circuit {
+        /// Circuit-breaker failure with the final redacted HTTP reason.
+        #[source]
+        source: BreakerError<FoundationCatalogHttpError>,
+    },
+}
+
+/// Invalid Catalog client configuration.
+#[derive(Debug, Error)]
+pub enum FoundationCatalogClientConfigError {
+    /// Foundation endpoint validation failed.
+    #[error(transparent)]
+    FoundationEndpoint(#[from] FoundationEndpointUrlError),
+    /// HTTP client construction failed.
+    #[error("build Foundation Platform Catalog HTTP client: {source}")]
+    HttpClient {
+        /// Underlying HTTP client construction error.
+        source: reqwest::Error,
+    },
+}
+
+/// One Foundation Catalog HTTP attempt failed before domain translation.
+#[derive(Debug, Error)]
+pub enum FoundationCatalogHttpError {
+    /// The endpoint URL could not be joined with the contract path.
+    #[error("build Foundation Platform Catalog URL: {detail}")]
+    BuildUrl {
+        /// URL parser detail without credentials.
+        detail: String,
+    },
+    /// The HTTP request failed.
+    #[error("Foundation Platform Catalog request failed: {source}")]
+    Request {
+        /// Underlying request error.
+        #[source]
+        source: reqwest::Error,
+    },
+    /// Foundation returned a status eligible for retry.
+    #[error("Foundation Platform Catalog returned retriable status {status}")]
+    RetriableStatus {
+        /// Retriable HTTP status.
+        status: reqwest::StatusCode,
+    },
+    /// Workload authentication could not be attached.
+    #[error("Foundation Platform Catalog workload authentication failed: {source}")]
+    ServiceAuth {
+        /// Workload token failure.
+        #[source]
+        source: FoundationServiceAuthError,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::float_cmp)]
+
+    use super::{
+        CatalogParcelForestLedger, CatalogParcelLandRight, CatalogParcelResponse,
+        CatalogParcelTransferEvent,
+    };
+
+    #[test]
+    fn parcel_characteristics_deserialize_and_remain_backward_compatible() {
+        let with_characteristics: CatalogParcelResponse = serde_json::from_str(
+            r#"{"pnu":"9999900501107370000","kind":null,"characteristics":{"land_category":"전","area_m2":12.5,"land_use_situation":null,"terrain_height":null,"terrain_shape":null,"road_contact":null}}"#,
+        )
+        .expect("characteristic response");
+        assert_eq!(
+            with_characteristics
+                .characteristics
+                .expect("characteristics")
+                .area_m2,
+            12.5
+        );
+
+        let old_response: CatalogParcelResponse =
+            serde_json::from_str(r#"{"pnu":"9999900501107370000","kind":null}"#)
+                .expect("pre-characteristic response");
+        assert!(old_response.characteristics.is_none());
+    }
+
+    #[test]
+    fn parcel_forest_ledger_deserializes_nullable_provider_facts() {
+        let response: CatalogParcelResponse = serde_json::from_str(
+            r#"{"pnu":"9999900501107370000","kind":null,"forest_ledger":{"land_category":"임야","area_m2":812.5,"ownership_kind":"02","co_owner_count":3}}"#,
+        )
+        .expect("forest ledger response");
+
+        assert_eq!(
+            response.forest_ledger.expect("forest ledger"),
+            CatalogParcelForestLedger {
+                land_category: Some("임야".to_owned()),
+                area_m2: Some(812.5),
+                ownership_kind: Some("02".to_owned()),
+                co_owner_count: Some(3),
+            }
+        );
+    }
+
+    #[test]
+    fn parcel_transfer_history_deserializes_as_an_ordered_raw_timeline() {
+        let response: CatalogParcelResponse = serde_json::from_str(
+            r#"{"pnu":"9999900501107370000","kind":null,"transfer_history":[{"reason":"구획정리 시행신고","reason_code":"31","moved_at":"20050608","erased_at":null,"land_category":"공장용지","area_m2":812.5,"history_seq":2,"closure_seq":"0"},{"reason":"95번에서 분할","reason_code":"16","moved_at":"20020523","erased_at":"20050608","land_category":"전","area_m2":900.0,"history_seq":1,"closure_seq":null}]}"#,
+        )
+        .expect("transfer history response");
+
+        assert_eq!(
+            response.transfer_history,
+            vec![
+                CatalogParcelTransferEvent {
+                    reason: Some("구획정리 시행신고".to_owned()),
+                    reason_code: Some("31".to_owned()),
+                    moved_at: Some("20050608".to_owned()),
+                    erased_at: None,
+                    land_category: Some("공장용지".to_owned()),
+                    area_m2: Some(812.5),
+                    history_seq: 2,
+                    closure_seq: Some("0".to_owned()),
+                },
+                CatalogParcelTransferEvent {
+                    reason: Some("95번에서 분할".to_owned()),
+                    reason_code: Some("16".to_owned()),
+                    moved_at: Some("20020523".to_owned()),
+                    erased_at: Some("20050608".to_owned()),
+                    land_category: Some("전".to_owned()),
+                    area_m2: Some(900.0),
+                    history_seq: 1,
+                    closure_seq: None,
+                },
+            ]
+        );
+
+        let old_response: CatalogParcelResponse =
+            serde_json::from_str(r#"{"pnu":"9999900501107370000","kind":null}"#)
+                .expect("pre-transfer-history response");
+        assert!(old_response.transfer_history.is_empty());
+    }
+
+    #[test]
+    fn parcel_land_rights_preserve_strings_order_and_default_when_absent() {
+        let response: CatalogParcelResponse = serde_json::from_str(
+            r#"{"pnu":"9999900501107370000","kind":null,"land_rights":[{"right_serial_no":"0010","building_name":"공장 A","dong_name":"101동","floor_name":"2층","ho_name":"201호","room_name":"작업실","right_ratio":"3분의1","closure_kind":"폐쇄","closure_kind_code":"02"},{"right_serial_no":"0100","building_name":null,"dong_name":null,"floor_name":null,"ho_name":null,"room_name":null,"right_ratio":null,"closure_kind":null,"closure_kind_code":null}]}"#,
+        )
+        .expect("land rights response");
+
+        assert_eq!(
+            response.land_rights,
+            vec![
+                CatalogParcelLandRight {
+                    right_serial_no: "0010".to_owned(),
+                    building_name: Some("공장 A".to_owned()),
+                    dong_name: Some("101동".to_owned()),
+                    floor_name: Some("2층".to_owned()),
+                    ho_name: Some("201호".to_owned()),
+                    room_name: Some("작업실".to_owned()),
+                    right_ratio: Some("3분의1".to_owned()),
+                    closure_kind: Some("폐쇄".to_owned()),
+                    closure_kind_code: Some("02".to_owned()),
+                },
+                CatalogParcelLandRight {
+                    right_serial_no: "0100".to_owned(),
+                    building_name: None,
+                    dong_name: None,
+                    floor_name: None,
+                    ho_name: None,
+                    room_name: None,
+                    right_ratio: None,
+                    closure_kind: None,
+                    closure_kind_code: None,
+                },
+            ]
+        );
+
+        let old_response: CatalogParcelResponse =
+            serde_json::from_str(r#"{"pnu":"9999900501107370000","kind":null}"#)
+                .expect("pre-land-right response");
+        assert!(old_response.land_rights.is_empty());
+    }
+}

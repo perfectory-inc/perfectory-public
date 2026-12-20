@@ -46,6 +46,11 @@ locals {
       write_prefixes = []
       read_prefixes  = local.check_r2_list_prefixes
     }
+    # The erasure run (privacy.tf): deletes the photos of a listing past its period, on the prefix the copy lane reads.
+    (local.contract.privacy.erase.vend_alias) = {
+      write_prefixes = local.lane_prefixes[local.contract.customer_photos.lane].read_prefixes
+      read_prefixes  = []
+    }
   })
   # A lane's work/<source>/ prefixes (contract collect.work_store): the ones it writes and the ones it only reads, in the
   # work store's bucket (work.tf), not on R2.

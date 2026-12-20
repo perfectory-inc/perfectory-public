@@ -24,10 +24,12 @@ pub struct Settings {
     /// Postgres.
     #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
     pub database_url: Option<String>,
-    /// The platform API (its public edge): the member API, where members' interests and notifications live, and the
-    /// listing API, where listings live.
-    #[arg(long, env = "FOUNDATION_PLATFORM_API_BASE_URL")]
-    pub foundation_platform_api_base_url: Option<String>,
+    /// The platform member API (its public edge), where members' interests and notifications live.
+    #[arg(long, env = "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL")]
+    pub foundation_platform_member_api_base_url: Option<String>,
+    /// Foundation Platform catalog edge, for the parcel lookup.
+    #[arg(long, env = "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL")]
+    pub foundation_platform_catalog_edge_base_url: Option<String>,
     /// The workload identity token file for Foundation calls.
     #[arg(long, env = "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE")]
     pub foundation_platform_workload_identity_token_file: Option<String>,

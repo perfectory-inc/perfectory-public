@@ -78,16 +78,49 @@ class TheStores(unittest.TestCase):
             privacy.erase_members(["m1", "m2", "m3"], "postgres://x", days, run=run)
 
     def test_erase_owner_closes_the_erased_members_listings_or_the_run_fails(self):
+        days = privacy.kept(privacy.retention(), "listing")
+        self.assertEqual(days, {"listing_advertisement": 183})
+
         def run(command, env, **_):
-            self.assertEqual(command[:2], [privacy.LISTING_API, "erase-owner"])
+            self.assertEqual(command[:4], [privacy.LISTING_API, "erase-owner", "--keep", "listing_advertisement=183"])
             self.assertIn("FOUNDATION_PLATFORM_LISTING_ERASE_DATABASE_URL", env)
-            out = json.dumps({"owners": len(command) - 2, "listings_closed": 3, "already_closed": 1})
+            out = json.dumps({"owners": len(command) - 4, "listings_closed": 3, "already_closed": 1, "listings_expired": 2})
             return type("Done", (), {"returncode": 0, "stdout": out + "\n", "stderr": ""})
 
-        self.assertEqual(privacy.erase_owners(["m1", "m2"], "postgres://x", run=run)["listings_closed"], 3)
+        self.assertEqual(privacy.erase_owners(["m1", "m2"], "postgres://x", days, run=run)["listings_closed"], 3)
+        self.assertEqual(privacy.erase_owners([], "postgres://x", days, run=run)["listings_expired"], 2,
+                         "the listings past their period end on a day with no leaving too")
         with self.assertRaises(RuntimeError):
-            privacy.erase_owners(["m1", "m2"], "postgres://x",
+            privacy.erase_owners(["m1", "m2"], "postgres://x", days,
                                  run=lambda *_, **__: type("Done", (), {"returncode": 1, "stdout": "", "stderr": "no"}))
+
+    def test_the_photos_are_named_first_and_the_store_is_not_changed(self):
+        def run(command, **_):
+            self.assertEqual(command[2:], ["--photos", "--keep", "listing_advertisement=183"])
+            return type("Done", (), {"returncode": 0, "stdout": '["media/listing-photo/sha256/a.jpg"]\n', "stderr": ""})
+
+        self.assertEqual(privacy.listing_photos("postgres://x", {"listing_advertisement": 183}, run=run),
+                         ["media/listing-photo/sha256/a.jpg"])
+
+    def test_photos_are_deleted_in_batches_and_a_refusal_fails_the_run(self):
+        class Store:
+            def __init__(self, errors=()):
+                self.calls, self.errors = [], list(errors)
+
+            def delete_objects(self, Bucket, Delete):
+                self.calls.append((Bucket, [each["Key"] for each in Delete["Objects"]]))
+                return {"Errors": self.errors}
+
+        store = Store()
+        keys = [f"k{n}" for n in range(privacy.DELETE_BATCH + 1)]
+        privacy.delete_objects(store, "b", keys)
+        self.assertEqual([len(batch) for _, batch in store.calls], [privacy.DELETE_BATCH, 1])
+        with self.assertRaises(RuntimeError):
+            privacy.delete_objects(Store([{"Key": "k0", "Code": "AccessDenied"}]), "b", ["k0"])
+
+    def test_the_photo_prefix_is_the_copy_lanes(self):
+        platform = aws_stack.contract()
+        self.assertEqual(privacy.photo_prefixes(platform), ["media/listing-photo/sha256/"])
 
     def test_zitadel_is_asked_again_only_after_a_first_erase_or_a_restore(self):
         results = {"old", "restored"}
@@ -165,6 +198,14 @@ class OnlyTheRunMarksALeavingDone(unittest.TestCase):
         actions = {action for each in policy.values() for action in each["actions"]}
         self.assertFalse({"ecs:RunTask", "iam:PassRole"} & actions)
         self.assertEqual(policy["StartTheZitadelErase"]["resources"], ["${local.privacy_launcher}"])
+
+    def test_only_the_run_deletes_copied_photos_and_only_under_the_photo_prefix(self):
+        policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
+        self.assertEqual(policy["ForgetTheCopiedPhotos"]["actions"], ["s3:DeleteObject"])
+        self.assertEqual(policy["AskTheVendorForThePhotos"]["resources"], ["${aws_lambda_alias.privacy_erase.arn}"])
+        copy_lane = aws_stack.statements("data.aws_iam_policy_document.lane")
+        actions = {action for each in copy_lane.values() for action in each.get("actions", [])}
+        self.assertFalse({"s3:DeleteObject", "s3:DeleteObjectVersion"} & actions, "the copy is kept by a side that cannot delete")
 
     def test_the_run_reads_the_two_erasure_roles_and_no_other_secret(self):
         policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")

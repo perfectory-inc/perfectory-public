@@ -125,6 +125,8 @@ locals {
   # The API reads its platform token from a file (foundation-platform-client): the entry point writes the placed
   # value to the container's own temporary directory before it starts the server.
   gongzzang_token_file = "/tmp/foundation-workload-token"
+  # The parcel-by-PNU edge the API reads parcel detail from: the connection contract's host, written nowhere else.
+  gongzzang_catalog_edge = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).parcel_by_pnu_gateway.public_hostname
   # How long audit_log keeps a month: the privacy retention contract's kind whose stores name it, written nowhere else;
   # the migrate task's grants step writes it into the database (gongzzang-grants-aws.sql), where the API cannot change it.
   gongzzang_retention_kinds = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).kinds
@@ -160,7 +162,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         # The tunnel's edge writes the caller's address (cloudflared forwards Cloudflare's headers).
         { name = "CLIENT_IP_SOURCE", value = "CfConnectingIp" },
-        { name = "FOUNDATION_PLATFORM_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
+        { name = "FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL", value = "https://${local.gongzzang_catalog_edge}" },
         { name = "FOUNDATION_PLATFORM_WORKLOAD_IDENTITY_TOKEN_FILE", value = local.gongzzang_token_file },
         { name = "LISTING_PHOTO_R2_BUCKET", value = local.gongzzang.listing_photo_bucket },
       ]

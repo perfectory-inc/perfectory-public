@@ -53,6 +53,22 @@
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
+      "source_policy_id": "gongzzang.api_proxy.listing_detail_read",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listing_detail_update",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listing_submit_for_review",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listing_revise",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
       "source_policy_id": "gongzzang.api_proxy.listing_bookmark",
       "reason": "key_strategy_not_representable_in_wafv2"
     },

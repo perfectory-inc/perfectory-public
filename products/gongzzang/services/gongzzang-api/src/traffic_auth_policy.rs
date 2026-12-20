@@ -49,6 +49,54 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         required_roles: &[],
     },
     BackendRoutePolicy {
+        method: "GET",
+        path: "/listings/{id}",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:authenticated-read",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 240,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "PATCH",
+        path: "/listings/{id}",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 60,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/listings/{id}/submit-for-review",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 60,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/listings/{id}/revise",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 60,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
         method: "POST",
         path: "/listings/{id}/photos",
         rate: Some(BackendRateRule {

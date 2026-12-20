@@ -91,12 +91,16 @@ GRANT EXECUTE ON FUNCTION
 
 -- The listing side of erasure (config/privacy-retention.contract.json listing_advertisement): the listing API's
 -- erase-owner closes a leaving owner's listings with a version, its outbox event and one audit event of source erasure
--- (listing.erase). Deleting a closed listing once its period ends comes with its own narrow function, not a DELETE.
+-- (listing.erase). Deleting a closed listing once its period ends comes with its own narrow function, not a DELETE:
+-- listing.photos_past_retention names its photos for the erasure run to delete first, then
+-- listing.listings_past_retention deletes its versions and their outbox events.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
 GRANT USAGE ON SCHEMA catalog TO foundation_listing_eraser;
 GRANT INSERT ON TABLE catalog.outbox_event TO foundation_listing_eraser;
+GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer)
+    TO foundation_listing_eraser;
 GRANT USAGE ON SCHEMA audit TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
     audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,

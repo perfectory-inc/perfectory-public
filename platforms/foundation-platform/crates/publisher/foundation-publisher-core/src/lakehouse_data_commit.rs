@@ -31,8 +31,8 @@ pub use current_table::{
     register_current_rows, Computed, CurrentRows, CurrentTableUnbuilt, COMPUTED_FROM_PROPERTY,
     CURRENT_OF_PROPERTY,
 };
-pub use head_snapshot::reshape_start;
 use head_snapshot::snapshot_on_head;
+pub use head_snapshot::{forget_start, reshape_start};
 pub use row_account::{Reason, RowAccount, Unit, Unkept};
 
 use std::{
@@ -389,6 +389,19 @@ impl LakehouseDataCommitter {
             .await
             .with_context(|| format!("failed to write the start of {table_name}'s rebuild"))?;
         Ok(Some(start))
+    }
+
+    /// [`forget_start`] of `table_name` as `main` holds it now.
+    ///
+    /// # Errors
+    /// Returns the catalog's or the store's refusal.
+    pub async fn forget_start(
+        &self,
+        table_name: lakehouse_domain::TableName,
+        keep_head: bool,
+        current_records: u64,
+    ) -> anyhow::Result<Option<lakehouse_infrastructure::iceberg_rest_catalog::Reshape>> {
+        forget_start(&self.load(table_name).await?, keep_head, current_records).await
     }
 
     /// Creates `contract`'s table when the catalog does not hold it yet, as Spark's

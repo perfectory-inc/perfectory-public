@@ -1,7 +1,8 @@
 """The retention list is the one place a kind of personal data gets its period (config/privacy-retention.contract.json).
 
 A member or listing table nobody classified is personal data with no period and no erasure; a backup period the policy
-sentence does not match promises a member less than the backups keep. These tests refuse both.
+sentence does not match promises a member less than the backups keep; a store kept for a period with no code that ends
+it keeps the data forever. These tests refuse all three.
 """
 
 import json
@@ -13,6 +14,55 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM / "config/privacy-retention.contract.json"
 PLATFORM_CONTRACT = PLATFORM / "config/aws-platform.contract.json"
 MIGRATIONS = sorted((PLATFORM / "migrations").glob("*.sql"))
+MEMBER_ERASURE = PLATFORM / "services/foundation-member-api/src/erasure.rs"
+LISTING_ERASURE = PLATFORM / "services/foundation-listing-api/src/erase.rs"
+LISTING_LOAD = PLATFORM / "services/foundation-outbox-publisher/src/listing_version_load.rs"
+PRIVACY_RUN = PLATFORM / "orchestration/foundation_dagster/privacy.py"
+GONGZZANG_STACK = PLATFORM / "infra/aws/gongzzang.tf"
+
+
+def text(path):
+    return path.read_text(encoding="utf-8")
+
+
+def member_expiries():
+    """The kinds the member API's erase ends (erasure.rs EXPIRIES)."""
+    block = re.search(r"pub const EXPIRIES: \[\(&str, &str\); \d+\] = \[(.*?)\n\];", text(MEMBER_ERASURE), re.S)
+    return set(re.findall(r'^\s*\(\s*"([a-z_]+)",', block.group(1), re.M)) if block else set()
+
+
+def listing_expiry():
+    """The kind the listing API's erase-owner ends (erase.rs EXPIRES)."""
+    found = re.search(r'pub const EXPIRES: &str = "([a-z_]+)";', text(LISTING_ERASURE))
+    return found.group(1) if found else None
+
+
+def listing_function_deletes(table):
+    """Whether the migration's listings_past_retention deletes from `table`."""
+    return any("listing.listings_past_retention" in text(path) and f"DELETE FROM {table}" in text(path)
+               for path in MIGRATIONS)
+
+
+def expiry_of(store, kind, platform):
+    """Why `store` of kept kind `kind` ends after its days, or None when no code ends it."""
+    name = kind["kind"]
+    if store.startswith("member."):
+        return "member API erase EXPIRIES" if name in member_expiries() else None
+    if store in ("listing.listing_version", "catalog.outbox_event"):
+        return ("listing.listings_past_retention via erase-owner"
+                if listing_expiry() == name and listing_function_deletes(store) else None)
+    if store == "silver.listing_version":
+        # Derived from catalog.outbox_event alone: a version whose event is gone is forgotten.
+        return "the listing version load's forget" if "forget_start" in text(LISTING_LOAD) else None
+    if store == "media.listing_photo":
+        run = text(PRIVACY_RUN)
+        return ("the erasure run's photo delete"
+                if listing_expiry() == name and "listing_photos(" in run and "delete_photos(" in run else None)
+    if store.startswith("gongzzang."):
+        return "gongzzang stack keep days" if f'contains(kind.stores, "{store}")' in text(GONGZZANG_STACK) else None
+    if store == "cloudwatch.logs":
+        return "ECS log retention" if platform["ecs"]["log_retention_days"] == kind["days"] else None
+    return None
 
 
 def load(path):
@@ -55,6 +105,15 @@ class RetentionContract(unittest.TestCase):
                     self.assertGreater(kind["days"], 0)
                 else:
                     self.assertIsNone(kind["days"])
+
+    def test_every_kept_store_has_the_code_that_ends_it(self):
+        for kind in self.contract["kinds"]:
+            if kind["on_leave"] != "keep":
+                continue
+            for store in kind["stores"]:
+                with self.subTest(kind=kind["kind"], store=store):
+                    self.assertIsNotNone(expiry_of(store, kind, self.platform),
+                                         f"{store} is kept {kind['days']} days and nothing ends it")
 
     def test_the_backup_sentence_matches_the_backups_the_stack_keeps(self):
         backup = self.contract["backup"]

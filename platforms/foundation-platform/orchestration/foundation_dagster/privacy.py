@@ -9,9 +9,12 @@ follows the restore (the restore's runbook runs it before traffic comes back):
    appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
    line a member (`skipped: unknown` for an id the store never had), then ends the kinds the member store keeps after
    a leaving once past their days (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
-2. the listing API's `erase-owner <member_id…>` as foundation_listing_eraser for every erased member: closes each
-   listing whose newest version is still open (a copy of it, status closed), so a restore's reopened listing closes
-   again;
+2. the listing API's `erase-owner --keep listing_advertisement=<days> <member_id…>` as foundation_listing_eraser for
+   every erased member: closes each listing whose newest version is still open (a copy of it, status closed), so a
+   restore's reopened listing closes again, then deletes every listing closed longer ago than its days with its outbox
+   events, every day. Before it, `erase-owner --photos` names the photo keys only those listings name, and the run
+   deletes them from R2 (its own alias of the credential vendor, the photo prefix alone) and from the copy bucket (its
+   role alone may delete there), so a run that fails between leaves the listings for the next run to finish;
 3. Zitadel's DeleteUser for each erased member's subject the first time, or again when the member store lost rows
    again (Zitadel's database is on the same instance, so a restore brings both back), through the state machine that
    starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf);
@@ -100,16 +103,58 @@ def erase_members(members, url, days, run=subprocess.run):
     return found
 
 
-def erase_owners(members, url, run=subprocess.run):
-    """The listing API's `erase-owner` as the listing eraser role: its one line of counts."""
+def erase_owner(arguments, url, run):
+    """The listing API's `erase-owner <arguments>` as the listing eraser role: its one JSON line."""
     env = {**os.environ, collect_lane.env_name("LISTING_ERASE_DATABASE_URL"): url}
-    done = run([LISTING_API, "erase-owner", *members], env=env, capture_output=True, text=True, check=False)
+    done = run([LISTING_API, "erase-owner", *arguments], env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"erase-owner exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
-    [counts] = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    [answer] = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    return answer
+
+
+def listing_photos(url, days, run=subprocess.run):
+    """The photo keys only the listings past their period ({kind: days}) name; the listing store changes nothing."""
+    return erase_owner(["--photos", *keep_arguments(days)], url, run)
+
+
+def erase_owners(members, url, days, run=subprocess.run):
+    """Closes the members' listings and deletes the listings past their period ({kind: days}): its counts."""
+    counts = erase_owner([*keep_arguments(days), *members], url, run)
     if counts["owners"] != len(set(members)):
         raise RuntimeError("erase-owner did not take every member it was given")
     return counts
+
+
+# S3's DeleteObjects takes at most this many keys a call (R2's too).
+DELETE_BATCH = 1000
+
+
+def delete_objects(client, bucket, keys):
+    """Deletes `keys` from `bucket`; a key already gone counts as deleted. Any refusal fails the run."""
+    for start in range(0, len(keys), DELETE_BATCH):
+        batch = keys[start:start + DELETE_BATCH]
+        answer = client.delete_objects(Bucket=bucket, Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True})
+        if answer.get("Errors"):
+            first = answer["Errors"][0]
+            raise RuntimeError(f"{len(answer['Errors'])} photo(s) not deleted from {bucket}: {first.get('Code')} "
+                               f"on {first.get('Key')}")
+
+
+def photo_prefixes(platform):
+    """The customers' photo keys: the prefixes the copy lane reads (contract customer_photos.lane)."""
+    return platform["collect"]["lanes"][platform["customer_photos"]["lane"]]["read_prefixes"]
+
+
+def delete_photos(session, platform, keys, run_id):
+    """Deletes `keys` (each under a photo prefix) from R2, with the vendor's credentials of the run's own alias, and
+    from the copy bucket."""
+    if not keys:
+        return
+    credentials = collect_lane.vended(session.client("lambda"), collect_lane.vendor_function(platform),
+                                      platform["privacy"]["erase"]["vend_alias"], run_id)
+    delete_objects(collect_lane.object_store(credentials), credentials["bucket"], keys)
+    delete_objects(session.client("s3"), platform["customer_photos"]["copy_bucket"], keys)
 
 
 def database_url(client, platform, role="member_erase"):
@@ -246,8 +291,13 @@ def definitions(platform=None, terms=None):
         lines = erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform),
                               kept(terms, "member"))
         erased = {member for member, line in lines.items() if "skipped" not in line}
-        closed = (erase_owners(sorted(erased), database_url(session.client("secretsmanager"), platform, "listing_eraser"))
-                  if erased else {"listings_closed": 0})
+        listing_url = database_url(session.client("secretsmanager"), platform, "listing_eraser")
+        listing_days = kept(terms, "listing")
+        photos = listing_photos(listing_url, listing_days)
+        # A key under no photo prefix is no customer photo of this store (an old import's shared key): left, counted.
+        ours = [key for key in photos if key.startswith(tuple(photo_prefixes(platform)))]
+        delete_photos(session, platform, ours, context.run_id)
+        closed = erase_owners(sorted(erased), listing_url, listing_days)
         subjects = sorted(line["zitadel_sub"] for line in lines.values() if changed(line, results))
         if subjects:
             delete_users(session.client("stepfunctions"), platform, subjects)
@@ -259,7 +309,9 @@ def definitions(platform=None, terms=None):
                                f"{terms['request_deadline_days']}-day deadline unerased")
         return MaterializeResult(metadata={"requests": len(requests), "erased": len(erased),
                                            "skipped": len(lines) - len(erased), "results_written": len(written),
-                                           "listings_closed": closed["listings_closed"]})
+                                           "listings_closed": closed["listings_closed"],
+                                           "listings_expired": closed["listings_expired"],
+                                           "photos_deleted": len(ours), "photos_elsewhere": len(photos) - len(ours)})
 
     sensor = AutomationConditionSensorDefinition(
         "privacy_erasure_automation", target=[key], run_tags=run_tags(platform),
