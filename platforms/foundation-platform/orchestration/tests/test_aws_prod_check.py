@@ -1446,8 +1446,8 @@ class TheReadsAreOneSet(unittest.TestCase):
             for action in statement["actions"]:
                 self.assertTrue(action.split(":", 1)[1].startswith(reads), f"{sid}: {action}")
         self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
-        # Each log group by its exact name, every one a service of the contract declares (no hand list: a new service's
-        # log is read), and the withheld identity service's is not one of them.
+        # Each log group by its exact name, of the services reader.reads names; every service that declares one is decided
+        # (deny by default), and the withheld identity service's is not read.
         lakekeeper = json.loads((PLATFORM / "config" / "lakekeeper-prod.contract.json").read_text(encoding="utf-8"))["name"]
         groups = declared.reader_log_groups(CONTRACT, lakekeeper)["log_groups"]
         for service in ("staff", "identity"):
@@ -1455,8 +1455,12 @@ class TheReadsAreOneSet(unittest.TestCase):
         for api in ("listing_api", "member_api", "data_api", "gongzzang_app"):
             self.assertIn(CONTRACT[api]["task"]["log_group"], groups, api)
         self.assertLessEqual({CONTRACT["dagster"]["log_group"], f"/{lakekeeper}"}, set(groups))
-        with self.assertRaises(declared.DefinitionError):
-            declared.reader_log_groups({**CONTRACT, "reader": {"withheld": ["identity_renamed"]}}, lakekeeper)
+        reader = CONTRACT["reader"]
+        for wrong in ({**reader, "reads": [name for name in reader["reads"] if name != "staff"]},  # undecided
+                      {**reader, "withheld": [*reader["withheld"], "staff"]},  # both
+                      {**reader, "withheld": ["identity_renamed"]}):  # no such block
+            with self.subTest(wrong=wrong), self.assertRaises(declared.DefinitionError):
+                declared.reader_log_groups({**CONTRACT, "reader": wrong}, lakekeeper)
         attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
         made = aws_stack.stack(STACK)["resource"]

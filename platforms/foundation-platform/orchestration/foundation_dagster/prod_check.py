@@ -71,7 +71,7 @@ artifact, where a worker reads them with gh.
   the deployment's sensors and schedules, then the launch check that follows the plan (contract checks.acceptance:
   each verifying lane once for one 시도, priced from its runs that verified it, else at its cost); january_preview.py
   renders it beside the code that will run. No arguments.
-- logs-query: the newest lines of one of the reader's log groups (config/reader-log-groups.v1.json, generated from contract reader: every service's but a withheld one's, by exact name) that
+- logs-query: the newest lines of one of the reader's log groups (config/reader-log-groups.v1.json, generated from contract reader.reads, by exact name) that
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
   (replace, substr, concat), so none is taken.
