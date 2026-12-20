@@ -209,6 +209,9 @@ impl MemberKeys for TestMemberFiles {
             .push((member_id, name.to_owned(), media_type.to_owned()));
         Ok(())
     }
+    async fn view_url(&self, _: Uuid, _: &str, _: std::time::Duration) -> anyhow::Result<String> {
+        anyhow::bail!("the import opens no object")
+    }
 }
 
 /// The roster: 홍길동 is the 대표 of office 99999-0000-00001, nobody else is anywhere.
