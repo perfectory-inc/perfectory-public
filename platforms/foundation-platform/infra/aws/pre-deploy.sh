@@ -63,12 +63,23 @@ while :; do
     exit 1
   fi
   printf 'pre-deploy: %s started (task %s)\n' "$TASK_DEFINITION" "${task##*/}"
-  # Until it runs: PROVISIONING, PENDING and ACTIVATING run no container yet.
+  # Until it runs: PROVISIONING, PENDING and ACTIVATING run no container yet, but for one a later one waits on: a
+  # container that already exited non-zero leaves the task PENDING for good when the next waits for its SUCCESS
+  # (aws-apply 2026-12-20: the migrate container's VersionMissing read as 60 minutes PENDING), so it fails now.
   asked=$SECONDS
   while :; do
+    # shellcheck disable=SC2016 # the backticks are JMESPath literals for the AWS CLI, not a command substitution
     status="$(aws ecs describe-tasks --region "$REGION" --cluster "$CLUSTER" --tasks "$task" \
-      --query '[tasks[0].lastStatus, tasks[0].stopCode]' --output text)"
-    IFS=$'\t' read -r status stop <<<"$status"
+      --query '[tasks[0].lastStatus, tasks[0].stopCode, join(`,`, tasks[0].containers[?exitCode != null && exitCode != `0`].name)]' \
+      --output text)"
+    IFS=$'\t' read -r status stop exited <<<"$status"
+    if [ -n "$exited" ] && [ "$status" != STOPPED ]; then
+      aws ecs stop-task --region "$REGION" --cluster "$CLUSTER" --task "$task" \
+        --reason "a container exited non-zero before the task ran; pre-deploy fails the apply" >/dev/null
+      printf 'FAIL pre-deploy: %s (task %s) is %s, but its containers %s exited non-zero; their log streams are in the platform log group\n' \
+        "$TASK_DEFINITION" "${task##*/}" "$status" "$exited" >&2
+      exit 1
+    fi
     case "$status" in PROVISIONING | PENDING | ACTIVATING) ;; *) break ;; esac
     ((SECONDS - asked >= start_timeout)) && break
     sleep 15

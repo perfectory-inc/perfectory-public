@@ -33,7 +33,7 @@ case "$2" in
   run-task) next "$STARTS" ;;
   describe-tasks)
     case "$query" in
-      *stopCode]*) next "$STATES" ;;
+      *lastStatus,*) next "$STATES" ;;
       'tasks[0].lastStatus') echo STOPPED ;;
       *exitCode*) ;;
       *) echo None ;;
@@ -95,6 +95,12 @@ class PreDeploy(unittest.TestCase):
         self.assertEqual(waits[:2], [f"sleep {backoff['first_seconds']}",
                                      f"sleep {min(backoff['first_seconds'] * backoff['rate'], backoff['max_seconds'])}"])
         self.assertEqual(calls.count("run-task"), 3)
+
+    def test_a_container_that_already_failed_fails_the_step_though_the_task_is_pending(self) -> None:
+        code, calls, stderr = self.run_script([f"{TASK.format('t1')}\t"], ["PENDING\tNone\tmigrate"])
+        self.assertEqual(code, 1)
+        self.assertEqual(calls, ["run-task", "describe-tasks", "stop-task"])
+        self.assertIn("its containers migrate exited non-zero", stderr)
 
     def test_any_other_refusal_fails_at_once(self) -> None:
         code, calls, stderr = self.run_script(["None\tMISSING"], [])
