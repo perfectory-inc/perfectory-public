@@ -3,7 +3,7 @@
 What failing this prevents: a role besides the erasure run's deleting members' keys (a contact lost for good), a key
 kept in a database backup (crypto-shredding undone), the canary's id differing between the contract and the store (the
 restore check opening nobody, or the filters leaving a real member out), or the import's token gone while its role still
-holds the members' keys.
+holds the members' keys or the collect lane still hands it the old members' database.
 """
 
 import json
@@ -67,6 +67,9 @@ class TheImportsOneSwitch(unittest.TestCase):
         self.assertRegex(text(AWS / "member-keys.tf"),
                          r'resource "aws_iam_role_policy" "member_import_keys" \{\s+count\s+= local\.contract\.member_import\.active \? 1 : 0')
         self.assertIn("for_each = local.contract.member_import.active ? [\"import\"] : []", text(AWS / "member-api.tf"))
+        # The lane hands its copy to the import only while it is active: its grants and the run's call.
+        self.assertEqual(CONTRACT["collect"]["lanes"]["gongzzang_member_import"]["handoff"]["to"], "member_import")
+        self.assertEqual(text(AWS / "collect.tf").count("!try(local.contract[each.value.handoff.to].active, true)"), 3)
 
 
 if __name__ == "__main__":

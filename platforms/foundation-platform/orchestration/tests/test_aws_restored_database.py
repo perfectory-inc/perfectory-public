@@ -216,6 +216,12 @@ class HandOffTest(unittest.TestCase):
         self.assertEqual(states.started,
                          [("arn:aws:states:ap-northeast-2:000000000000:stateMachine:import", "{}")])
 
+    def test_the_copy_goes_on_only_while_the_task_it_names_is_active(self):
+        self.assertTrue(restored_database.hands_off(HANDOFF_PLATFORM, HANDOFF_LANE))
+        off = {**HANDOFF_PLATFORM, "member_import": {**HANDOFF_PLATFORM["member_import"], "active": False}}
+        self.assertFalse(restored_database.hands_off(off, HANDOFF_LANE))
+        self.assertFalse(restored_database.hands_off(HANDOFF_PLATFORM, {}))
+
     def test_a_failed_task_fails_the_run_and_still_empties_the_secret(self):
         secrets, _, run = self.hand_off("FAILED")
         with self.assertRaises(RuntimeError):

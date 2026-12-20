@@ -157,6 +157,12 @@ def within(address, database):
     return urllib.parse.urlunsplit(parts._replace(path="/" + urllib.parse.quote(database, safe="")))
 
 
+def hands_off(platform, lane):
+    """Whether the lane hands its copy on: it names a `handoff` and the task it names is active (the import's one switch,
+    contract member_import.active, which turns its token and key permissions off too)."""
+    return "handoff" in lane and platform[lane["handoff"]["to"]].get("active", True)
+
+
 def hand_off(platform, lane, source, log, secrets_client, sfn, sleep=time.sleep):
     """Hands the restored copy at `source` to the task the lane's `handoff` names (its contract entry: the member
     import, infra/aws member-import.tf): writes the copy's `database` address to that task's source secret, starts its

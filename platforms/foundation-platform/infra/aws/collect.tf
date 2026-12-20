@@ -461,9 +461,9 @@ data "aws_iam_policy_document" "lane" {
     }
   }
   # A lane that hands its copy on (restored_database.hand_off, contract member_import): it writes the copy's address to
-  # that task's source secret and starts and follows its state machine, nothing else of it.
+  # that task's source secret and starts and follows its state machine, nothing else of it; only while that task is active.
   dynamic "statement" {
-    for_each = try(each.value.handoff, null) == null ? [] : [local.contract[each.value.handoff.to]]
+    for_each = try(each.value.handoff, null) == null || !try(local.contract[each.value.handoff.to].active, true) ? [] : [local.contract[each.value.handoff.to]]
     content {
       sid       = "HandTheCopyOn"
       actions   = ["secretsmanager:PutSecretValue"]
@@ -471,7 +471,7 @@ data "aws_iam_policy_document" "lane" {
     }
   }
   dynamic "statement" {
-    for_each = try(each.value.handoff, null) == null ? [] : [local.contract[each.value.handoff.to]]
+    for_each = try(each.value.handoff, null) == null || !try(local.contract[each.value.handoff.to].active, true) ? [] : [local.contract[each.value.handoff.to]]
     content {
       sid       = "StartTheTaskItHandsTo"
       actions   = ["states:StartExecution"]
@@ -479,7 +479,7 @@ data "aws_iam_policy_document" "lane" {
     }
   }
   dynamic "statement" {
-    for_each = try(each.value.handoff, null) == null ? [] : [local.contract[each.value.handoff.to]]
+    for_each = try(each.value.handoff, null) == null || !try(local.contract[each.value.handoff.to].active, true) ? [] : [local.contract[each.value.handoff.to]]
     content {
       sid       = "FollowIt"
       actions   = ["states:DescribeExecution"]
