@@ -877,6 +877,8 @@ pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
 /// A lane whose objects are releases: one run loads the first object, oldest first,
 /// whose parts are not all in the table, and reports it. That one release is the run's cap: a month
 /// is 1.46M rows, the size of a hub part lane's monthly load. Every object already loaded: `unchanged`.
+/// An object older than the newest edition the table holds is never loaded (editions append in
+/// order) and nothing of it is read: `newer_release_loaded`, as the release loop decides.
 async fn refresh_each_object(
     contract: &LaneContract,
     ledger: &[release::LedgerObject],
@@ -889,10 +891,30 @@ async fn refresh_each_object(
         .load_ingested_batch_objects(contract.table)
         .await?
         .unwrap_or_default();
+    let editions = catalog
+        .load_recorded_editions(contract.table)
+        .await?
+        .unwrap_or_default();
+    let newest = newest_held(
+        contract.lane.id(),
+        contract.handoff_prefix.as_deref(),
+        &ingested,
+        &editions,
+    );
     let mut last = None;
     for release in &releases {
-        let (decision, identity, rows) =
-            refresh_parts(contract, release, runtime, &catalog, &ingested, plan).await?;
+        let older = newest
+            .as_ref()
+            .is_some_and(|newest| release.vintage() < *newest);
+        let (decision, identity, rows) = if older {
+            (
+                Decision::Unchanged("newer_release_loaded"),
+                release.run_identity(contract.lane.id()),
+                None,
+            )
+        } else {
+            refresh_parts(contract, release, runtime, &catalog, &ingested, plan).await?
+        };
         let line = outcome_line(
             contract.lane,
             &release.vintage(),
@@ -900,7 +922,10 @@ async fn refresh_each_object(
             &identity,
             rows,
         );
-        if decision != Decision::Unchanged("already_loaded") {
+        if !matches!(
+            decision,
+            Decision::Unchanged("already_loaded" | "newer_release_loaded")
+        ) {
             return Ok((line, decision));
         }
         last = Some((line, decision));
