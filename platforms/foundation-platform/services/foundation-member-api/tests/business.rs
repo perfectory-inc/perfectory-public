@@ -9,7 +9,7 @@ use foundation_member_api::business::{
     BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
     StaffBusinessPlacement,
 };
-use foundation_member_api::identity::{IdentityError, IdentityVerifier, VerifiedPerson};
+use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 use foundation_member_api::vault::Vault;
 use foundation_member_api::{schema, Queries};
 use sqlx::PgPool;
@@ -46,7 +46,14 @@ struct FakeIdentity;
 
 #[async_trait]
 impl IdentityVerifier for FakeIdentity {
-    async fn verify(&self, token: &str) -> Result<VerifiedPerson, IdentityError> {
+    async fn start(&self, _subject: &str, return_url: &str) -> Result<Started, IdentityError> {
+        Ok(Started {
+            auth_url: format!("{return_url}#window"),
+            handle: "handle".to_owned(),
+        })
+    }
+
+    async fn verify(&self, _subject: &str, token: &str) -> Result<VerifiedPerson, IdentityError> {
         let (ci, name) = token.split_once('|').ok_or(IdentityError::Refused)?;
         Ok(VerifiedPerson {
             ci: ci.to_owned(),

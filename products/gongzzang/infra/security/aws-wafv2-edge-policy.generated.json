@@ -121,6 +121,10 @@
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
+      "source_policy_id": "gongzzang.api_proxy.identity_verification",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
       "source_policy_id": "gongzzang.api_proxy.membership",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
