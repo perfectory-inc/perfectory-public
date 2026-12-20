@@ -1,21 +1,18 @@
-"""Hindsight's daily backup: one pg_dump (custom format, compressed) of its database, put in the R2 backup
-bucket under hindsight/<UTC time>.dump; the bucket's lifecycle deletes each after 35 days, the one backup
-retention. The newest dump also stays beside this script (latest.dump) for a quick local restore:
+"""Hindsight's daily backup: one pg_dump (custom format, compressed) of its database into the host's
+HINDSIGHT_BACKUP_DIR (.env) as <UTC time>.dump, and dumps older than 35 days, the one backup retention, removed.
+Hindsight is derived (each Claude Code's memory files are the record), so a copy on the same host is enough.
+Restore the newest:
 
-    docker compose --env-file .env -f compose.yml exec -T db pg_restore -U hindsight -d hindsight --clean < latest.dump
-
-Its settings are the host .env's HINDSIGHT_BACKUP_* names (.env.example); no value is printed."""
+    docker compose --env-file .env -f compose.yml exec -T db pg_restore -U hindsight -d hindsight --clean < <dir>/<newest>.dump
+"""
 import datetime
 import os
 import pathlib
 import subprocess
 import sys
 
-import boto3
-
 HERE = pathlib.Path(__file__).resolve().parent
-NAMES = ("HINDSIGHT_BACKUP_R2_ENDPOINT", "HINDSIGHT_BACKUP_R2_BUCKET",
-         "HINDSIGHT_BACKUP_R2_ACCESS_KEY_ID", "HINDSIGHT_BACKUP_R2_SECRET_ACCESS_KEY")
+KEEP = datetime.timedelta(days=35)
 
 
 def settings(path):
@@ -27,26 +24,37 @@ def settings(path):
     return values
 
 
+def prune(directory, now):
+    """Removes the dumps older than KEEP and returns their names."""
+    removed = []
+    for dump in sorted(directory.glob("*.dump")):
+        age = now - datetime.datetime.fromtimestamp(dump.stat().st_mtime, datetime.timezone.utc)
+        if age > KEEP:
+            dump.unlink()
+            removed.append(dump.name)
+    return removed
+
+
 def main():
-    os.umask(0o077)  # the dump holds every memory
-    env = settings(HERE / ".env")
-    missing = [name for name in NAMES if not env.get(name)]
-    if missing:
-        sys.exit(f"hindsight backup: the host .env lacks {', '.join(missing)}")
-    dump = HERE / "latest.dump.part"
-    with dump.open("wb") as out:
+    os.umask(0o077)  # a dump holds every memory
+    directory = settings(HERE / ".env").get("HINDSIGHT_BACKUP_DIR")
+    if not directory:
+        sys.exit("hindsight backup: the host .env lacks HINDSIGHT_BACKUP_DIR")
+    directory = pathlib.Path(directory)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    dump = directory / (now.strftime("%Y%m%dT%H%M%SZ") + ".dump")
+    part = dump.with_suffix(".part")
+    with part.open("wb") as out:
         subprocess.run(["docker", "compose", "--env-file", str(HERE / ".env"), "-f", str(HERE / "compose.yml"),
                         "exec", "-T", "db", "pg_dump", "-U", "hindsight", "-Fc", "hindsight"],
                        stdout=out, check=True)
-    if dump.stat().st_size == 0:
+    if part.stat().st_size == 0:
+        part.unlink()
         sys.exit("hindsight backup: pg_dump wrote nothing")
-    dump.replace(HERE / "latest.dump")
-    key = "hindsight/" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + ".dump"
-    r2 = boto3.client("s3", endpoint_url=env["HINDSIGHT_BACKUP_R2_ENDPOINT"], region_name="auto",
-                      aws_access_key_id=env["HINDSIGHT_BACKUP_R2_ACCESS_KEY_ID"],
-                      aws_secret_access_key=env["HINDSIGHT_BACKUP_R2_SECRET_ACCESS_KEY"])
-    r2.upload_file(str(HERE / "latest.dump"), env["HINDSIGHT_BACKUP_R2_BUCKET"], key)
-    print(f"hindsight backup: {key} ({(HERE / 'latest.dump').stat().st_size:,} bytes)")
+    part.replace(dump)
+    removed = prune(directory, now)
+    print(f"hindsight backup: {dump} ({dump.stat().st_size:,} bytes), removed {len(removed)} past 35 days")
 
 
 if __name__ == "__main__":

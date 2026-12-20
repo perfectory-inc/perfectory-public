@@ -1,5 +1,5 @@
 [Unit]
-Description=Hindsight daily backup (pg_dump to the R2 backup bucket)
+Description=Hindsight daily backup (pg_dump into HINDSIGHT_BACKUP_DIR, 35 days)
 After=hindsight.service
 
 [Service]

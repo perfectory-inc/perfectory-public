@@ -8,7 +8,7 @@
 | `systemd/strata.service` | Strata(Qwen4 35B-A3B Balanced)를 127.0.0.1:11437 에 띄운다. Open WebUI 와 Hindsight 가 같이 쓴다. |
 | `systemd/strata-for-memory.socket`·`.service` | compose 망의 게이트웨이(`AGENT_MEMORY_GATEWAY`:11437)만 Strata 로 넘긴다(systemd-socket-proxyd). 주소는 호스트 drop-in 에 둔다. |
 | `systemd/hindsight.service` | `docker compose up -d --wait`, Strata 다음에 뜬다. |
-| `systemd/hindsight-backup.{service,timer}` | 하루 한 번 `backup.py` 로 pg_dump 를 R2 비공개 버킷 `perfectory-agent-memory-backups` 에 올린다. 그 버킷의 수명 규칙이 35일 뒤 지운다. |
+| `systemd/hindsight-backup.{service,timer}` | 하루 한 번 `backup.py` 로 pg_dump 를 호스트의 `HINDSIGHT_BACKUP_DIR` 에 쓰고 35일 지난 것은 지운다. Hindsight 는 파생 저장소(정본은 기억 파일)라 같은 호스트 사본으로 충분하다. |
 | `.env.example` | 호스트 `~/agent-memory/.env`(0600)의 이름들. 값은 커밋하지 않는다. |
 
 ## 무엇을 막았나

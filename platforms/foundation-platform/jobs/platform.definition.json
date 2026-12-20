@@ -1051,7 +1051,7 @@
           "status": "retiring"
         }
       },
-      "buckets_reason": "a data bucket is <owner>-<purpose>-<environment>, environment prod or dev, the one place a bucket name is spelled (the hyphens are DNS's: rule 3); the owner is the name's part before -<purpose>-<environment>. perfectory-sccache (CI's compiler cache, infra/lakehouse-bucket/ci-compiler-cache.tf) and perfectory-agent-memory-backups (ai-server's Hindsight backups, infra/lakehouse-bucket/agent-memory-backups.tf) are tooling buckets and outside these rules; other repositories' buckets are not listed.",
+      "buckets_reason": "a data bucket is <owner>-<purpose>-<environment>, environment prod or dev, the one place a bucket name is spelled (the hyphens are DNS's: rule 3); the owner is the name's part before -<purpose>-<environment>. perfectory-sccache (CI's compiler cache, infra/lakehouse-bucket/ci-compiler-cache.tf) is a tooling bucket and outside these rules; other repositories' buckets are not listed.",
       "areas": {
         "bronze": {
           "bucket": "foundation-platform-lakehouse-prod",
