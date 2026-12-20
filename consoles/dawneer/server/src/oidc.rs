@@ -71,6 +71,7 @@ pub struct Provider {
     client: Client,
     client_id: ClientId,
     project_id: String,
+    org_id: String,
     /// Where the browser goes to sign out, on the console's origin.
     pub end_session_endpoint: Option<Url>,
 }
@@ -151,13 +152,16 @@ pub enum OidcError {
 }
 
 /// The scopes Dawneer asks for besides `openid`. The project audience scope is what makes
-/// Foundation accept the access token (`aud` must hold the project id).
-fn scopes(project_id: &str) -> [String; 4] {
+/// Foundation accept the access token (`aud` must hold the project id); the organization scope
+/// makes the login look a user name or mail address up in the staff organization alone, so a
+/// member account with the same address neither collides nor signs in here.
+fn scopes(project_id: &str, org_id: &str) -> [String; 5] {
     [
         "profile".to_owned(),
         "email".to_owned(),
         "offline_access".to_owned(),
         format!("urn:zitadel:iam:org:project:id:{project_id}:aud"),
+        format!("urn:zitadel:iam:org:id:{org_id}"),
     ]
 }
 
@@ -193,6 +197,7 @@ impl Provider {
             client,
             client_id,
             project_id: config.project_id.clone(),
+            org_id: config.org_id.clone(),
             end_session_endpoint,
         })
     }
@@ -208,7 +213,11 @@ impl Provider {
                 CsrfToken::new_random,
                 Nonce::new_random,
             )
-            .add_scopes(scopes(&self.project_id).into_iter().map(Scope::new))
+            .add_scopes(
+                scopes(&self.project_id, &self.org_id)
+                    .into_iter()
+                    .map(Scope::new),
+            )
             .set_pkce_challenge(challenge)
             .url();
         Authorization {

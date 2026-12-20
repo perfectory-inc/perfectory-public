@@ -93,6 +93,24 @@ data "aws_secretsmanager_secret_versions" "identity_member_idps" {
   depends_on = [aws_secretsmanager_secret_version.identity_member_idps]
 }
 
+# The owner's staff sign-in address (contract identity.staff_owner_reason): a person's, so put by the coordinator in this
+# slot and never in the repository. This stack writes the first, empty version alone, which changes nothing.
+resource "aws_secretsmanager_secret" "identity_staff_owner" {
+  name        = local.identity.secrets.staff_owner
+  description = "The owner's staff sign-in address, as {\"email\": ...}; the identity config task makes it the owner's user name."
+}
+
+resource "aws_secretsmanager_secret_version" "identity_staff_owner" {
+  secret_id                = aws_secretsmanager_secret.identity_staff_owner.id
+  secret_string_wo         = "{}"
+  secret_string_wo_version = 1
+}
+
+data "aws_secretsmanager_secret_versions" "identity_staff_owner" {
+  secret_id  = aws_secretsmanager_secret.identity_staff_owner.id
+  depends_on = [aws_secretsmanager_secret_version.identity_staff_owner]
+}
+
 resource "aws_secretsmanager_secret" "identity_results" {
   name        = local.identity.secrets.results
   description = "The Zitadel configuration's results (project_id, consoles' clients, the workload principals' bindings), written by the identity config task."
@@ -276,11 +294,17 @@ resource "aws_ecs_task_definition" "identity_config" {
         "tofu output -json load_clients > /results/load.json; tofu output -json member_import > /results/member_import.json;",
         "tofu output -json member_link > /results/member_link.json",
       ])]
-      # The providers' clients' current version too: a put makes a new revision, and so a new run, and no service reads it.
-      environment = concat(local.identity_config_inputs, [{
-        name  = "MEMBER_IDPS_VERSION"
-        value = one([for version in data.aws_secretsmanager_secret_versions.identity_member_idps.versions : version.version_id if contains(version.version_stages, "AWSCURRENT")])
-      }])
+      # The owner-put slots' current versions too: a put makes a new revision, and so a new run, and no service reads it.
+      environment = concat(local.identity_config_inputs, [
+        {
+          name  = "MEMBER_IDPS_VERSION"
+          value = one([for version in data.aws_secretsmanager_secret_versions.identity_member_idps.versions : version.version_id if contains(version.version_stages, "AWSCURRENT")])
+        },
+        {
+          name  = "STAFF_OWNER_VERSION"
+          value = one([for version in data.aws_secretsmanager_secret_versions.identity_staff_owner.versions : version.version_id if contains(version.version_stages, "AWSCURRENT")])
+        },
+      ])
       secrets = [
         { name = "TF_VAR_admin_token", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:admin::" },
         { name = "TF_VAR_state_passphrase", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:state_passphrase::" },
@@ -289,6 +313,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "TF_VAR_smtp_password", valueFrom = "${local.identity_smtp_secret}:password::" },
         { name = "TF_VAR_member_idps", valueFrom = aws_secretsmanager_secret.identity_member_idps.arn },
         { name = "TF_VAR_break_glass_credentials", valueFrom = aws_secretsmanager_secret.identity_break_glass.arn },
+        { name = "TF_VAR_staff_owner", valueFrom = aws_secretsmanager_secret.identity_staff_owner.arn },
       ]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]
@@ -343,7 +368,7 @@ resource "terraform_data" "identity_config" {
       SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])
     })
   }
-  depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution, aws_secretsmanager_secret_version.identity_break_glass]
+  depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution, aws_secretsmanager_secret_version.identity_break_glass, aws_secretsmanager_secret_version.identity_staff_owner]
 
   lifecycle {
     enabled = local.identity_runs

@@ -243,6 +243,7 @@ resource "aws_ecs_task_definition" "staff" {
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.staff_session.arn}:password::" },
         { name = "DAWNEER_ZITADEL_PROJECT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+        { name = "DAWNEER_ZITADEL_ORG_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:staff_org_id::" },
         { name = "OIDC_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.staff.console_name}_client_id::" },
         { name = "OIDC_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.staff.console_name}_client_secret::" },
       ]
@@ -300,7 +301,8 @@ resource "aws_ecs_service" "staff" {
     staff_password    = aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version
     configuration     = local.identity_configuration
   }
-  depends_on = [terraform_data.database_bootstrap, terraform_data.database_migrate, aws_ecs_service.identity, aws_iam_role_policy.staff_execution]
+  # After the identity configuration: the task reads its results' keys (a new one is there only once it has run).
+  depends_on = [terraform_data.database_bootstrap, terraform_data.database_migrate, aws_ecs_service.identity, terraform_data.identity_config, aws_iam_role_policy.staff_execution]
 
   lifecycle {
     enabled = local.staff_runs

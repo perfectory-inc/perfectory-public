@@ -56,6 +56,30 @@ class IdentityOnAws(unittest.TestCase):
         self.assertEqual(body("zitadel_instance_member.break_glass", zitadel)["roles"], ["IAM_OWNER"])
         self.assertIn("terraform_data.break_glass_generation", json.dumps(user["lifecycle"]))
 
+    def test_the_owner_signs_in_with_an_address_from_a_private_slot_and_staff_sign_in_in_their_organization(self) -> None:
+        # The address is a person's: a slot this stack first writes empty and never the repository; only the config task
+        # reads it, and a put is a new configuration.
+        self.assertEqual(body("aws_secretsmanager_secret.identity_staff_owner")["name"], "${local.identity.secrets.staff_owner}")
+        self.assertEqual(body("aws_secretsmanager_secret_version.identity_staff_owner")["secret_string_wo"], "{}")
+        self.assertIn("${aws_secretsmanager_secret.identity_staff_owner.arn}", text("local.identity_execution_secrets"))
+        config = text("aws_ecs_task_definition.identity_config")
+        self.assertIn("TF_VAR_staff_owner", config)
+        self.assertIn("STAFF_OWNER_VERSION", config)
+        addresses = set(re.findall(r"[\w.+-]+@perfectory\.io", json.dumps(aws_stack.contract()["identity"])))
+        self.assertEqual(addresses - {"no-reply@perfectory.io"}, set())
+        # In Zitadel: renamed once, while still under the setup name, by one call; the address never leaves the
+        # sensitive value.
+        zitadel = aws_stack.STACK.parent / "identity-zitadel"
+        rename = json.dumps(body("terraform_data.owner_login", zitadel))
+        for needle in ("zitadel.user.v2.UserService/UpdateHumanUser", "isVerified", "local.owner_rename"):
+            self.assertIn(needle, rename)
+        self.assertIs(body("zitadel_login_policy.staff", zitadel)["disable_login_with_email"], False)
+        # Dawneer and Access ask for the staff organization, by the results' and the Access client's org id.
+        self.assertIn("staff_org_id::", text("aws_ecs_task_definition.staff"))
+        self.assertIn("terraform_data.identity_config", json.dumps(body("aws_ecs_service.staff")["depends_on"]))
+        edge = (aws_stack.STACK.parent / "identity-edge" / "console-edge.tf").read_text(encoding="utf-8")
+        self.assertIn("urn:zitadel:iam:org:id:${local.access_client.org_id}", edge)
+
     def test_two_tasks_write_a_secret_each_and_nothing_else(self) -> None:
         self.assertEqual(statements("data.aws_iam_policy_document.identity_setup"), {"StoreTheFirstTokens": {
             "sid": "StoreTheFirstTokens", "actions": ["secretsmanager:PutSecretValue"],
