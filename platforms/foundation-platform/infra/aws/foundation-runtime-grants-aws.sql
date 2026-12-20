@@ -42,9 +42,9 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing;
 
--- The member service is the only role with any right on the schema member: it reads a member,
--- an office and a membership, and an office's name and standing from the broker roster (config/member.contract.json
--- x-member.roster). It signs a member up, records a membership, keeps an interest and a notification and marks one read
+-- The member service reads a member, an office and a membership, and an office's name and standing from its copy of
+-- the broker roster (config/member.contract.json x-member.roster), which the roster lane loads into the schema member.
+-- It signs a member up, records a membership, keeps an interest and a notification and marks one read
 -- by adding rows and versions, keeps a terms draft's revisions and decisions, publishes an approved version and records
 -- a consent or a withdrawal the same way, and never rewrites one (the terms tables' triggers refuse it besides).
 GRANT USAGE ON SCHEMA member TO foundation_member;
@@ -55,8 +55,7 @@ GRANT INSERT ON TABLE member.member, member.member_version, member.contact_versi
     member.brokerage_claim_failure TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
-GRANT USAGE ON SCHEMA catalog TO foundation_member;
-GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member TO foundation_member;
+REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- A listing's owner and what review made of it, from the listing service's version events alone (never the listing
 -- store): it tells the owner of an approval, a rejection and an interest taken.
 GRANT USAGE ON SCHEMA listing TO foundation_member;
@@ -137,3 +136,13 @@ GRANT USAGE ON SCHEMA listing TO foundation_audit_importer;
 GRANT SELECT, UPDATE (chained_at) ON TABLE listing.audit_event TO foundation_audit_importer;
 GRANT USAGE ON SCHEMA member TO foundation_audit_importer;
 GRANT SELECT, UPDATE (chained_at) ON TABLE member.audit_event TO foundation_audit_importer;
+
+-- The broker roster is the member service's copy (config/member.contract.json x-member.roster), loaded by the roster
+-- lane, which runs as the runtime role: it reads the current rows, retires a changed office's and appends the new.
+GRANT USAGE ON SCHEMA member TO foundation_api;
+GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
+    member.real_estate_broker_lookup_load TO foundation_api;
+GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
+-- What it held on them as catalog tables, beyond that, goes.
+REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE member.real_estate_broker_office,
+    member.real_estate_broker_member, member.real_estate_broker_lookup_load FROM foundation_api;

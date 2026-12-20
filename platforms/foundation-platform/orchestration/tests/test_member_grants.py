@@ -1,4 +1,4 @@
-"""Only the member service's role reaches the schema member, and it reaches nothing else but the broker roster and the view of the listing service's version events. The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
+"""Only the member service's role reaches the schema member, and it reaches nothing else but the view of the listing service's version events. The one other role there is the erasure run's, which deletes a left member's erasable rows and does nothing
 else (config/privacy-retention.contract.json), and the old Gongzzang members' import's, which only adds the members it
 maps (config/gongzzang-member-import.contract.json).
 
@@ -48,10 +48,18 @@ RESTORE_CHECK_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO platform_admin",
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
-# What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster).
+# What the member role holds outside the schema member.
 # The listing store's version events view: a listing's owner and review, to tell the owner (never the listing store).
-OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member",
-           "SCHEMA listing", "TABLE listing.listing_version_event"}
+OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_version_event"}
+RUNTIME_ROLE = "foundation_api"
+# The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster and touches
+# nothing else of the schema.
+RUNTIME_GRANTS = {
+    "GRANT USAGE ON SCHEMA member TO foundation_api",
+    "GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member, "
+    "member.real_estate_broker_lookup_load TO foundation_api",
+    "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
+}
 AUDIT_IMPORTER_ROLE = "foundation_audit_importer"
 # The audit importer reads the member service's audit events and marks each chained when the chain holds it.
 AUDIT_IMPORTER_GRANTS = {
@@ -82,7 +90,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
             if on_member(statement) and grantees(statement) not in (
-                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {AUDIT_IMPORTER_ROLE}):
+                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {AUDIT_IMPORTER_ROLE}, {RUNTIME_ROLE}):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_never_rewrites(self):
@@ -110,11 +118,16 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
                     if AUDIT_IMPORTER_ROLE in grantees(statement) and on_member(statement)}
         self.assertEqual(importer, AUDIT_IMPORTER_GRANTS)
 
+    def test_the_runtime_role_loads_the_roster_alone(self):
+        runtime = {statement.rstrip(";") for _name, statement in statements()
+                   if RUNTIME_ROLE in grantees(statement) and on_member(statement)}
+        self.assertEqual(runtime, RUNTIME_GRANTS)
+
     def test_the_member_role_is_granted_on_it(self):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}
                             for _name, statement in statements()))
 
-    def test_outside_it_the_member_role_reads_the_roster_alone(self):
+    def test_outside_it_the_member_role_reads_the_listing_events_alone(self):
         outside = set()
         for _name, statement in statements():
             if MEMBER_ROLE in grantees(statement) and not on_member(statement):

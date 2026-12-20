@@ -1,4 +1,5 @@
-//! The Postgres 부동산중개업 roster, `catalog.real_estate_broker_member` and `_office`.
+//! The Postgres 부동산중개업 roster, `member.real_estate_broker_member` and `_office`: the member service's copy of
+//! the published roster, which the roster lane loads (real_estate_broker_lookup_load).
 
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::{BrokerRegister, BrokerRegisterError};
@@ -15,8 +16,8 @@ macro_rules! find_sql {
         concat!(
             "SELECT m.member_kind_name, m.position_name, m.registration_no, o.office_name,
            o.status_name, m.data_reference_date, m.sigungu_code, m.id
-    FROM catalog.real_estate_broker_member m
-    LEFT JOIN catalog.real_estate_broker_office o
+    FROM member.real_estate_broker_member m
+    LEFT JOIN member.real_estate_broker_office o
       ON o.sigungu_code = m.sigungu_code AND o.registration_no = m.registration_no
      AND o.retired_by_load_id IS NULL
     WHERE m.retired_by_load_id IS NULL AND m.name_key = $1 AND m.",

@@ -297,7 +297,7 @@ pub async fn run() -> anyhow::Result<()> {
             .await?
             .detach();
     let completed = sqlx::query(
-        "SELECT id, office_watermark, member_watermark FROM catalog.real_estate_broker_lookup_load
+        "SELECT id, office_watermark, member_watermark FROM member.real_estate_broker_lookup_load
          WHERE completes_load ORDER BY id DESC LIMIT 1",
     )
     .fetch_optional(&mut conn)
@@ -433,10 +433,10 @@ async fn loaded_since(
     let rows = sqlx::query(
         "SELECT DISTINCT sigungu_code, registration_no FROM (
              SELECT sigungu_code, registration_no, loaded_by_load_id
-             FROM catalog.real_estate_broker_office WHERE retired_by_load_id IS NULL
+             FROM member.real_estate_broker_office WHERE retired_by_load_id IS NULL
              UNION ALL
              SELECT sigungu_code, registration_no, loaded_by_load_id
-             FROM catalog.real_estate_broker_member WHERE retired_by_load_id IS NULL
+             FROM member.real_estate_broker_member WHERE retired_by_load_id IS NULL
          ) AS current WHERE loaded_by_load_id > $1",
     )
     .bind(completed.unwrap_or(0))
@@ -534,7 +534,7 @@ struct Load<'a> {
 async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<(i64, u64)> {
     let mut tx = conn.begin().await?;
     let load_id: i64 = sqlx::query_scalar(
-        "SELECT nextval(pg_get_serial_sequence('catalog.real_estate_broker_lookup_load', 'id'))",
+        "SELECT nextval(pg_get_serial_sequence('member.real_estate_broker_lookup_load', 'id'))",
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -556,8 +556,8 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     .await?;
     let mut retired = 0_u64;
     for table in [
-        "catalog.real_estate_broker_office",
-        "catalog.real_estate_broker_member",
+        "member.real_estate_broker_office",
+        "member.real_estate_broker_member",
     ] {
         retired += sqlx::query(&format!(
             "UPDATE {table} AS t SET retired_by_load_id = $1 FROM changed_broker_office c
@@ -579,13 +579,13 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
          load.member_lines),
     ] {
         sqlx::query(&format!(
-            "CREATE TEMP TABLE stage_{table} ON COMMIT DROP AS SELECT {columns} FROM catalog.{table} WITH NO DATA"
+            "CREATE TEMP TABLE stage_{table} ON COMMIT DROP AS SELECT {columns} FROM member.{table} WITH NO DATA"
         ))
         .execute(&mut *tx)
         .await?;
         copy_rows(&mut tx, &format!("COPY stage_{table} ({columns}) FROM STDIN WITH (FORMAT text)"), lines).await?;
         sqlx::query(&format!(
-            "INSERT INTO catalog.{table} ({columns}, loaded_by_load_id) SELECT {columns}, $1 FROM stage_{table}"
+            "INSERT INTO member.{table} ({columns}, loaded_by_load_id) SELECT {columns}, $1 FROM stage_{table}"
         ))
         .bind(load_id)
         .execute(&mut *tx)
@@ -593,7 +593,7 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     }
     let inserted = load.office_lines.len() + load.member_lines.len();
     sqlx::query(
-        "INSERT INTO catalog.real_estate_broker_lookup_load
+        "INSERT INTO member.real_estate_broker_lookup_load
              (id, office_snapshot_id, member_snapshot_id, office_watermark, member_watermark,
               changed_offices, inserted_rows, retired_rows, completes_load)
          OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
