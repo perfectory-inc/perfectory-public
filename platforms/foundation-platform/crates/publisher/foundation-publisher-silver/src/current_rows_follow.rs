@@ -69,7 +69,7 @@ impl CurrentRows for DuckDbCurrentRows {
         pins: &[(String, i64)],
         today: &str,
         group: &str,
-    ) -> anyhow::Result<Option<BTreeMap<String, u64>>> {
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
         let (computed, pins, today, group) =
             (*computed, pins.to_vec(), today.to_owned(), group.to_owned());
         tokio::task::spawn_blocking(move || compute(&computed, &pins, &today, &group)).await?
@@ -86,14 +86,14 @@ fn compute_batch(name: &str) -> anyhow::Result<String> {
 }
 
 /// [`CurrentRows::compute`]: the batch over its inputs read at `pins` and `today`, then its result
-/// replaces the table's rows; the rows written per `group`, none when the table held them.
+/// replaces the table's rows unless the table holds them already; the answer's rows per `group`.
 #[allow(clippy::literal_string_with_formatting_args)] // `{today}` and `{<input>}` are the batch's own placeholders.
 fn compute(
     computed: &ComputedCurrentTable,
     pins: &[(String, i64)],
     today: &str,
     group: &str,
-) -> anyhow::Result<Option<BTreeMap<String, u64>>> {
+) -> anyhow::Result<BTreeMap<String, u64>> {
     ensure!(
         today.len() == 8 && today.bytes().all(|byte| byte.is_ascii_digit()),
         "the day {today:?} is not YYYYMMDD"
@@ -131,6 +131,7 @@ fn compute(
     // An answer the table already holds is not written again: a reader pins the table's snapshot,
     // and a new snapshot of the same rows (each day the answer did not change) would rebuild every
     // reader (SSOT item 1: the place-id release rebuilds both units when its pin moves).
+    let answer = rows_by_group(connection, "foundation_next", group)?;
     let held = digest(connection, &target, &columns)?;
     if held == digest(connection, "foundation_next", &columns)? {
         tracing::info!(
@@ -138,12 +139,11 @@ fn compute(
             held.0,
             held.1
         );
-        return Ok(None);
+        return Ok(answer);
     }
-    let written = rows_by_group(connection, "foundation_next", group)?;
     replace(connection, &target, "", &columns)
         .with_context(|| format!("{target} was not computed from {pins:?} as of {today}"))?;
-    Ok(Some(written))
+    Ok(answer)
 }
 
 /// The rows of `relation` per `group` (the SQL of a row's group).
