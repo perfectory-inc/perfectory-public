@@ -200,3 +200,19 @@ LANGUAGE sql SECURITY DEFINER SET search_path = audit, pg_temp AS $$
 $$;
 
 REVOKE ALL ON FUNCTION audit.chain_service_events(integer) FROM PUBLIC;
+
+-- The listing service's audit events the chain already holds come home, marked chained, so its own log is whole; and a
+-- rejection's reason is read from that log, at once (the chain takes it later), never from the chain.
+INSERT INTO listing.audit_event
+SELECT event_id, occurred_at, source, source_event_id, action, operation, actor_kind, actor_staff_id, actor_subject,
+    actor_external, actor_verified, on_behalf_of, object_type, object_id, before, after, reason, applied_via_kind,
+    applied_via_ref, result, error, change_id, recorded_at
+FROM audit.event
+WHERE object_type = 'listing' AND source IN ('listing', 'erasure');
+
+CREATE OR REPLACE VIEW listing.rejection_reason AS
+SELECT object_id AS listing_id,
+    (after->>'version')::integer AS version,
+    reason
+FROM listing.audit_event
+WHERE source = 'listing' AND object_type = 'listing' AND action = 'listing.reject';
