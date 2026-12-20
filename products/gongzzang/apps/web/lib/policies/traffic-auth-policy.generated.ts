@@ -238,4 +238,32 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
       problemType: "proxy/too-many-requests",
     },
   },
+  {
+    kind: "template",
+    targetPath: "me/brokerages/:brokerage_id/requests",
+    methods: ["GET"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
+    rate: {
+      keyPrefix: "api-proxy:authenticated-read",
+      keyStrategy: "session_sub",
+      limit: 240,
+      windowSec: 60,
+      problemType: "proxy/too-many-requests",
+    },
+  },
+  {
+    kind: "template",
+    targetPath: "me/brokerages/:brokerage_id/requests/:member_id",
+    methods: ["POST"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
+    rate: {
+      keyPrefix: "api-proxy:privileged-write",
+      keyStrategy: "session_sub",
+      limit: 60,
+      windowSec: 60,
+      problemType: "proxy/too-many-requests",
+    },
+  },
 ];

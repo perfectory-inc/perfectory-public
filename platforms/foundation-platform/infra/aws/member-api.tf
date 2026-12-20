@@ -31,8 +31,8 @@ resource "aws_cloudwatch_log_group" "member_api" {
   retention_in_days = local.contract.ecs.log_retention_days
 }
 
-# Execution: pull, write its log, inject its database password, the tunnel token and the platform project's id (the
-# audience; from the identity results, as the staff task's, staff.tf). The api container's own calls to AWS are KMS's
+# Execution: pull, write its log, inject its database password, the tunnel token and the members' project id (the
+# audience, member_api_audience of the identity results: a member's token alone). The api container's own calls to AWS are KMS's
 # alone, as the task role (member_api below).
 resource "aws_iam_role" "member_api_execution" {
   name                 = local.contract.member_api.task.execution_role

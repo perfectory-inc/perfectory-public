@@ -49,19 +49,52 @@ pub struct BrokerageMembership {
     pub since: String,
 }
 
+/// A request to join a brokerage, waiting for its representative (`BrokerageRequest` of the member contract).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrokerageRequest {
+    /// The brokerage's id.
+    pub brokerage_id: String,
+    /// The member who asks.
+    pub member_id: String,
+    /// `broker` or `assistant`, as the roster lists them.
+    pub role: String,
+    /// When they asked (RFC 3339).
+    pub requested_at: String,
+}
+
 /// What a brokerage claim came to (`claimBrokerage`'s answers).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrokerageClaimed {
-    /// The member holds the place now.
+    /// The office's representative holds the place now (200).
     Joined(BrokerageMembership),
+    /// Another member of the office waits for the representative (202).
+    Requested(BrokerageRequest),
     /// The sign-in has no member, or they left (404).
     NotAMember,
-    /// The question is wrong: a name and one of the two numbers (422).
-    Invalid,
-    /// No one on the roster by that name and number (422 `no_match`).
-    NoMatch,
+    /// The member has no identity verification on record (403).
+    NotVerified,
+    /// Refused, and counted against the member's day (422): `invalid`, `identity_refused`,
+    /// `identity_mismatch` or `no_match`.
+    Refused(String),
+    /// Refused too often in the last day (429).
+    TooManyFailures,
     /// Found only in the live register; the roster takes the office in a day or two (409).
     OfficeNotInRoster,
+    /// The verification agency or the roster could not answer (503).
+    Unavailable,
+}
+
+/// What a representative's decision came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrokerageDecided {
+    /// Approved: the member's place now (200).
+    Approved(BrokerageMembership),
+    /// Refused (204).
+    Refused,
+    /// The caller does not represent the office (403).
+    NotRepresentative,
+    /// No request of that member waits there (404).
+    NoRequest,
 }
 
 /// Why a member API call gave no answer.
@@ -103,6 +136,8 @@ struct Call<'a> {
     query: &'a [(&'a str, String)],
     token: &'a str,
     body: Option<&'a serde_json::Value>,
+    /// Whether a failed attempt is tried again: not for a call whose body may be good once (a verification's token).
+    retry: bool,
 }
 
 /// The member API's client.
@@ -140,8 +175,17 @@ impl MemberApiClient {
             query,
             token,
             body,
+            retry,
         } = call;
-        let response = execute(&self.breaker, &self.policy, operation, || async {
+        let policy = if retry {
+            self.policy
+        } else {
+            Policy {
+                max_retries: 0,
+                ..self.policy
+            }
+        };
+        let response = execute(&self.breaker, &policy, operation, || async {
             let mut url = self
                 .base_url
                 .join(path)
@@ -156,7 +200,7 @@ impl MemberApiClient {
             };
             let response = request.send().await?;
             let status = response.status();
-            if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+            if retry && (status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS) {
                 return Err(MemberApiHttpError::RetriableStatus(status));
             }
             Ok(response)
@@ -204,6 +248,7 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         if response.status() == StatusCode::NOT_FOUND {
@@ -233,6 +278,7 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         if response.status() == StatusCode::NOT_FOUND {
@@ -241,26 +287,25 @@ impl MemberApiClient {
         Ok(Self::json::<Member>(response).await?.brokerages)
     }
 
-    /// Joins the member `token` signs in as to the brokerage the broker roster finds them in, by
-    /// their name and their 자격증번호 or the office's 등록번호; the values are checked, never kept.
+    /// Claims the brokerage `registration_no` names for the member `token` signs in as, by the identity verification
+    /// `identity_token` names: its name is compared with the broker roster and never kept. Sent once: the token may be
+    /// good for one redemption.
     ///
     /// # Errors
-    /// The call failed, was refused or its answer does not parse.
+    /// The call failed or its answer does not parse.
     pub async fn claim_brokerage(
         &self,
         token: &str,
-        name: &str,
-        license_no: Option<&str>,
-        registration_no: Option<&str>,
+        registration_no: &str,
+        identity_token: &str,
     ) -> Result<BrokerageClaimed, MemberApiError> {
         #[derive(Deserialize)]
         struct Refusal {
-            result: Option<String>,
+            result: String,
         }
         let body = serde_json::json!({
-            "name": name,
-            "license_no": license_no,
             "registration_no": registration_no,
+            "identity_token": identity_token,
         });
         let response = self
             .send(Call {
@@ -270,20 +315,89 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: Some(&body),
+                retry: false,
             })
             .await?;
         match response.status() {
+            StatusCode::OK => Ok(BrokerageClaimed::Joined(Self::decode(response).await?)),
+            StatusCode::ACCEPTED => Ok(BrokerageClaimed::Requested(Self::decode(response).await?)),
             StatusCode::NOT_FOUND => Ok(BrokerageClaimed::NotAMember),
+            StatusCode::FORBIDDEN => Ok(BrokerageClaimed::NotVerified),
             StatusCode::CONFLICT => Ok(BrokerageClaimed::OfficeNotInRoster),
-            StatusCode::UNPROCESSABLE_ENTITY => {
-                let refusal: Refusal = Self::decode(response).await?;
-                Ok(if refusal.result.as_deref() == Some("no_match") {
-                    BrokerageClaimed::NoMatch
-                } else {
-                    BrokerageClaimed::Invalid
-                })
-            }
-            _ => Ok(BrokerageClaimed::Joined(Self::json(response).await?)),
+            StatusCode::TOO_MANY_REQUESTS => Ok(BrokerageClaimed::TooManyFailures),
+            StatusCode::SERVICE_UNAVAILABLE => Ok(BrokerageClaimed::Unavailable),
+            StatusCode::UNPROCESSABLE_ENTITY => Ok(BrokerageClaimed::Refused(
+                Self::decode::<Refusal>(response).await?.result,
+            )),
+            status => Err(MemberApiError::Status(status)),
+        }
+    }
+
+    /// The requests waiting in `brokerage_id`, oldest first, when the member `token` signs in as represents it;
+    /// `None` when they do not.
+    ///
+    /// # Errors
+    /// The call failed, was refused or its answer does not parse.
+    pub async fn brokerage_requests(
+        &self,
+        token: &str,
+        brokerage_id: &str,
+    ) -> Result<Option<Vec<BrokerageRequest>>, MemberApiError> {
+        let path = format!(
+            "v1/members/me/brokerages/{}/requests",
+            uuid_segment(brokerage_id)?
+        );
+        let response = self
+            .send(Call {
+                operation: "brokerage_requests",
+                method: Method::GET,
+                path: &path,
+                query: &[],
+                token,
+                body: None,
+                retry: true,
+            })
+            .await?;
+        if response.status() == StatusCode::FORBIDDEN {
+            return Ok(None);
+        }
+        Ok(Some(Self::json(response).await?))
+    }
+
+    /// The representative `token` signs in as approves or refuses `member_id`'s request to join `brokerage_id`.
+    ///
+    /// # Errors
+    /// The call failed or its answer does not parse.
+    pub async fn decide_brokerage_request(
+        &self,
+        token: &str,
+        brokerage_id: &str,
+        member_id: &str,
+        approve: bool,
+    ) -> Result<BrokerageDecided, MemberApiError> {
+        let path = format!(
+            "v1/members/me/brokerages/{}/requests/{}",
+            uuid_segment(brokerage_id)?,
+            uuid_segment(member_id)?
+        );
+        let body = serde_json::json!({ "approve": approve });
+        let response = self
+            .send(Call {
+                operation: "decide_brokerage_request",
+                method: Method::POST,
+                path: &path,
+                query: &[],
+                token,
+                body: Some(&body),
+                retry: true,
+            })
+            .await?;
+        match response.status() {
+            StatusCode::OK => Ok(BrokerageDecided::Approved(Self::decode(response).await?)),
+            StatusCode::NO_CONTENT => Ok(BrokerageDecided::Refused),
+            StatusCode::FORBIDDEN => Ok(BrokerageDecided::NotRepresentative),
+            StatusCode::NOT_FOUND => Ok(BrokerageDecided::NoRequest),
+            status => Err(MemberApiError::Status(status)),
         }
     }
 
@@ -308,6 +422,7 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: Some(&body),
+                retry: true,
             })
             .await?;
         match response.status() {
@@ -337,6 +452,7 @@ impl MemberApiClient {
                 query: &query,
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         Self::json(response).await
@@ -372,6 +488,7 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         let new = response.status() == StatusCode::CREATED;
@@ -397,6 +514,7 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         match response.status() {
@@ -427,6 +545,7 @@ impl MemberApiClient {
                 query: &query,
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         Self::json(response).await
@@ -449,6 +568,7 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         Ok(Self::json::<Unread>(response).await?.count)
@@ -469,6 +589,7 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         match response.status() {
@@ -499,6 +620,7 @@ impl MemberApiClient {
                 query: &query,
                 token,
                 body: None,
+                retry: true,
             })
             .await?;
         Ok(Self::json::<Marked>(response).await?.marked)

@@ -7,7 +7,11 @@
       "office": "catalog.real_estate_broker_office",
       "member": "catalog.real_estate_broker_member"
     },
-    "roster_reason": "A broker office is a reference to the roster office of its key (sigungu_code, registration_no): a read joins the roster's current row (retired_by_load_id IS NULL) for the office's name and standing, so a closed office reads as closed the day the roster says so."
+    "roster_reason": "A broker office is a reference to the roster office of its key (sigungu_code, registration_no): a read joins the roster's current row (retired_by_load_id IS NULL) for the office's name and standing, so a closed office reads as closed the day the roster says so.",
+    "claims": {
+      "failures_per_day": 5,
+      "reason": "An office is claimed by a member's identity verification (본인인증): its name, which is compared with the roster and never kept, and the office's registration number. A member whose claims were refused this many times in the last 24 hours is refused before the verification is asked, so no one guesses a name and number pair by retrying."
+    }
   },
   "title": "Members and customers",
   "$defs": {
@@ -141,15 +145,36 @@
       }
     },
     "BrokerageClaim": {
-      "description": "사무소 들기: 이름과 자격증번호 또는 등록번호 하나로 중개사 명부에서 본인을 찾고, 찾으면 그 사무소의 소속이 된다. 값은 확인에만 쓰고 남기지 않는다.",
+      "description": "사무소 들기: 본인인증 결과의 실명과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 바로 대표로 들고, 소속공인중개사·중개보조원이면 그 사무소 대표의 승인을 기다린다. 실명은 비교에만 쓰고 남기지 않는다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["name"],
+      "required": ["registration_no", "identity_token"],
       "x-member": { "request": true },
       "properties": {
-        "name": { "description": "명부에 오른 이름.", "type": "string", "x-member": { "pii": "contact" } },
-        "license_no": { "description": "공인중개사 자격증번호. 등록번호와 둘 중 하나.", "type": ["string", "null"], "x-member": { "pii": "identity" } },
-        "registration_no": { "description": "중개사무소 등록번호. 자격증번호와 둘 중 하나.", "type": ["string", "null"], "x-member": { "pii": "none" } }
+        "registration_no": { "description": "중개사무소 등록번호 (법정 게시 정보).", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
+        "identity_token": { "description": "본인인증 결과 토큰. 회원 서비스가 본인인증 기관에서 풀어 CI 와 실명을 받는다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+      }
+    },
+    "BrokerageRequest": {
+      "description": "중개사무소 대표의 승인을 기다리는 소속 신청 하나. 신청한 사람은 본인인증 실명이 명부의 그 사무소 소속으로 확인됐다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["brokerage_id", "member_id", "role", "requested_at"],
+      "properties": {
+        "brokerage_id": { "description": "중개사무소 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "member_id": { "description": "신청한 회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "role": { "description": "명부가 말하는 사무소에서의 역할: 소속 공인중개사, 중개보조원.", "enum": ["broker", "assistant"], "x-member": { "pii": "none" } },
+        "requested_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+      }
+    },
+    "BrokerageDecision": {
+      "description": "대표가 소속 신청 하나를 받거나 거절한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approve"],
+      "x-member": { "request": true },
+      "properties": {
+        "approve": { "description": "받으면 true, 거절이면 false.", "type": "boolean", "x-member": { "pii": "none" } }
       }
     },
     "ConsentRecipient": {

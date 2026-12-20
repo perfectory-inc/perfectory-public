@@ -7,24 +7,29 @@ import { type FormEvent, useState } from "react";
 
 import {
   BROKERAGES_QUERY_KEY,
-  type BrokerageNumberKind,
+  type BrokerageMembership,
   claimBrokerage,
   claimRefusal,
+  decideBrokerageRequest,
+  fetchBrokerageRequests,
   fetchMyBrokerages,
 } from "@/lib/members/brokerages";
 
-/** 내 중개사무소 소속과, 없으면 인증 폼. 인증되면 소속 목록이 다시 읽혀 바로 중개사로 보여요. */
+/**
+ * 내 중개사무소 소속과 인증 폼. 대표로 인증되면 소속 목록이 다시 읽혀 바로 중개사로 보이고, 그 밖의 소속은
+ * 대표 승인 대기로 보여요. 대표에게는 사무소에 들어오려는 신청과 승인·거절 버튼이 보여요.
+ */
 export function BrokerageClaim(): React.ReactElement {
   const t = useTranslations("brokerage");
   const queryClient = useQueryClient();
   const brokerages = useQuery({ queryKey: BROKERAGES_QUERY_KEY, queryFn: fetchMyBrokerages });
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<BrokerageNumberKind>("license");
-  const [number, setNumber] = useState("");
+  const [registrationNo, setRegistrationNo] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
 
   const claim = useMutation({
-    mutationFn: () => claimBrokerage(name, kind, number),
+    // shortcut: no 본인인증 step on the web yet, so no result token goes; the member service answers 503 (no
+    // verification adapter) till the PASS step lands and hands its token here.
+    mutationFn: () => claimBrokerage(registrationNo, ""),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BROKERAGES_QUERY_KEY }),
     onError: async (error) => setRefusal((await claimRefusal(error)) ?? t("claim.error")),
@@ -56,6 +61,7 @@ export function BrokerageClaim(): React.ReactElement {
                 className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] px-4 py-3 text-sm"
               >
                 {t(`role.${membership.role}`)}
+                {membership.role === "representative" && <OfficeRequests membership={membership} />}
               </li>
             ))}
           </ul>
@@ -63,38 +69,14 @@ export function BrokerageClaim(): React.ReactElement {
       )}
 
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <p className="text-sm text-[var(--color-muted)]">{t("claim.identity")}</p>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="brokerage-name">{t("claim.name")}</Label>
+          <Label htmlFor="brokerage-registration">{t("claim.registration")}</Label>
           <Input
-            id="brokerage-name"
-            autoComplete="name"
+            id="brokerage-registration"
             required
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
-        <fieldset className="flex gap-5 text-sm">
-          <legend className="sr-only">{t("claim.kind")}</legend>
-          {(["license", "registration"] as const).map((value) => (
-            <label key={value} className="flex items-center gap-1.5">
-              <input
-                type="radio"
-                name="brokerage-number-kind"
-                value={value}
-                checked={kind === value}
-                onChange={() => setKind(value)}
-              />
-              {t(`claim.${value}`)}
-            </label>
-          ))}
-        </fieldset>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="brokerage-number">{t(`claim.${kind}`)}</Label>
-          <Input
-            id="brokerage-number"
-            required
-            value={number}
-            onChange={(event) => setNumber(event.target.value)}
+            value={registrationNo}
+            onChange={(event) => setRegistrationNo(event.target.value)}
           />
         </div>
         {refusal && (
@@ -102,18 +84,76 @@ export function BrokerageClaim(): React.ReactElement {
             {refusal}
           </p>
         )}
-        {claim.isSuccess && (
+        {claim.data && (
           <p role="status" className="text-sm text-[var(--color-ink)]">
-            {t("claim.done")}
+            {claim.data.kind === "joined" ? t("claim.done") : t("claim.pending")}
           </p>
         )}
-        <Button
-          type="submit"
-          disabled={claim.isPending || name.trim() === "" || number.trim() === ""}
-        >
+        <Button type="submit" disabled={claim.isPending || registrationNo.trim() === ""}>
           {t("claim.submit")}
         </Button>
       </form>
     </div>
+  );
+}
+
+/** 대표가 보는, 사무소에 들어오려는 신청. 이름은 없어요 — 누구인지는 사무소 안에서 확인해요. */
+function OfficeRequests({
+  membership,
+}: {
+  readonly membership: BrokerageMembership;
+}): React.ReactElement | null {
+  const t = useTranslations("brokerage");
+  const queryClient = useQueryClient();
+  const queryKey = [...BROKERAGES_QUERY_KEY, membership.brokerage_id, "requests"];
+  const requests = useQuery({
+    queryKey,
+    queryFn: () => fetchBrokerageRequests(membership.brokerage_id),
+  });
+  const decide = useMutation({
+    mutationFn: ({ memberId, approve }: { memberId: string; approve: boolean }) =>
+      decideBrokerageRequest(membership.brokerage_id, memberId, approve),
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+  });
+
+  if (!requests.data || requests.data.length === 0) return null;
+  return (
+    <section aria-label={t("requests.title")} className="mt-3 flex flex-col gap-2">
+      <h3 className="font-semibold text-[var(--color-ink)]">{t("requests.title")}</h3>
+      <ul className="flex flex-col gap-2">
+        {requests.data.map((request) => (
+          <li key={request.member_id} className="flex items-center justify-between gap-3">
+            <span>
+              {t("requests.item", {
+                role: t(`role.${request.role}`),
+                at: new Date(request.requested_at).toLocaleString("ko-KR"),
+              })}
+            </span>
+            <span className="flex gap-2">
+              <Button
+                type="button"
+                disabled={decide.isPending}
+                onClick={() => decide.mutate({ memberId: request.member_id, approve: true })}
+              >
+                {t("requests.approve")}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={decide.isPending}
+                onClick={() => decide.mutate({ memberId: request.member_id, approve: false })}
+              >
+                {t("requests.refuse")}
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {decide.isError && (
+        <p role="alert" className="text-[var(--color-error)]">
+          {t("requests.error")}
+        </p>
+      )}
+    </section>
   );
 }

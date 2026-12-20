@@ -7,8 +7,8 @@ mod member;
 
 pub use listing::{ListingApiAnswer, ListingApiClient, ListingApiConfigError, ListingApiError};
 pub use member::{
-    BrokerageClaimed, BrokerageMembership, MemberApiClient, MemberApiConfigError, MemberApiError,
-    MemberApiHttpError, MemberInterest, MemberNotification,
+    BrokerageClaimed, BrokerageDecided, BrokerageMembership, BrokerageRequest, MemberApiClient,
+    MemberApiConfigError, MemberApiError, MemberApiHttpError, MemberInterest, MemberNotification,
 };
 
 /// Parses and validates a Foundation Platform endpoint URL.

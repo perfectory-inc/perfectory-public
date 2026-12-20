@@ -17,7 +17,6 @@ use axum::{
     Json, Router,
 };
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
-use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_identity_token::{IdentityTokenVerificationError, IdentityTokenVerifier};
 use foundation_shared_kernel::settings::non_blank;
@@ -29,12 +28,15 @@ use uuid::Uuid;
 pub mod canary;
 mod consent;
 pub mod erasure;
+pub mod identity;
 pub mod import;
 mod inbox;
+mod office;
 pub mod vault;
 
 pub use consent::{publish_terms, terms, Consented, NewConsent, TERMS_CONTRACT};
 pub use inbox::{tell_reviewed_listings, UNREAD_COUNT_CAP};
+pub use office::{BrokerageClaim, BrokerageDecision, Claim, Decision, Refusal};
 use vault::{phone_digits, Vault};
 
 /// The one definition of the domain's resources.
@@ -77,6 +79,8 @@ pub struct Queries {
     /// The contacts a recipient may see: of the members whose current row for the current third-party terms
     /// version, which lists the recipient, is a consent.
     recipient_contacts: String,
+    /// The refused office claims a member may have in a day (`x-member.claims.failures_per_day`).
+    claim_failures_per_day: i64,
 }
 
 /// The values of the enum at `pointer` in `schema`.
@@ -165,6 +169,11 @@ impl Queries {
                  WHERE g.member_id <> member.canary_id() AND t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
                  ORDER BY g.member_id"
             ),
+            claim_failures_per_day: schema
+                .pointer("/x-member/claims/failures_per_day")
+                .and_then(Value::as_i64)
+                .filter(|cap| *cap > 0)
+                .context("config/member.contract.json has no positive x-member.claims.failures_per_day")?,
             target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
             notification_kinds: enumerated(schema, "/$defs/Notification/properties/kind/enum")?,
         })
@@ -369,94 +378,6 @@ impl Queries {
         .await?)
     }
 
-    /// Joins the member `zitadel_sub` to the office the roster finds them in by `query`, making the
-    /// office on its first member, and answers the membership as it now stands. A member who already
-    /// holds that place in that office adds no version.
-    ///
-    /// # Errors
-    /// The store cannot be read or written.
-    pub async fn claim(
-        &self,
-        pool: &PgPool,
-        broker: &VerifyRealEstateBroker,
-        zitadel_sub: &str,
-        query: &BrokerVerifyQuery,
-    ) -> anyhow::Result<Claim> {
-        let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
-            return Ok(Claim::NotAMember);
-        };
-        let Ok(verification) = broker.execute(query).await else {
-            return Ok(Claim::RosterUnavailable);
-        };
-        let Some(found) = verification.found else {
-            let checked = verification
-                .checked
-                .iter()
-                .map(|source| source.as_str())
-                .collect();
-            return Ok(Claim::NoMatch(checked));
-        };
-        let Some(sigungu_code) = found.sigungu_code.as_deref() else {
-            return Ok(Claim::OfficeNotInRoster);
-        };
-        let verified_by = if found.roster_member_id.is_some() {
-            "registry"
-        } else {
-            "vworld_live"
-        };
-        let role = role(&found);
-        let mut tx = pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, $2, $3) \
-             ON CONFLICT (sigungu_code, registration_no) DO NOTHING",
-        )
-        .bind(Uuid::now_v7())
-        .bind(sigungu_code)
-        .bind(&found.registration_no)
-        .execute(&mut *tx)
-        .await?;
-        let brokerage_id: Uuid = sqlx::query_scalar(
-            "SELECT brokerage_id FROM member.brokerage WHERE sigungu_code = $1 AND registration_no = $2",
-        )
-        .bind(sigungu_code)
-        .bind(&found.registration_no)
-        .fetch_one(&mut *tx)
-        .await?;
-        let current: Option<(i32, String, bool)> = sqlx::query_as(
-            "SELECT version, role, active FROM member.brokerage_membership_current \
-             WHERE brokerage_id = $1 AND member_id = $2",
-        )
-        .bind(brokerage_id)
-        .bind(member_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if !current
-            .as_ref()
-            .is_some_and(|(_, held, active)| *active && held == role)
-        {
-            sqlx::query(
-                "INSERT INTO member.brokerage_membership_version \
-                 (brokerage_id, member_id, version, role, active, verified_by, verified_roster_member_id) \
-                 VALUES ($1, $2, $3, $4, true, $5, $6)",
-            )
-            .bind(brokerage_id)
-            .bind(member_id)
-            .bind(current.map_or(1, |(version, _, _)| version + 1))
-            .bind(role)
-            .bind(verified_by)
-            .bind(found.roster_member_id)
-            .execute(&mut *tx)
-            .await?;
-        }
-        let membership: Value = sqlx::query_scalar(&self.membership)
-            .bind(brokerage_id)
-            .bind(member_id)
-            .fetch_one(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(Claim::Joined(membership))
-    }
-
     /// The office `brokerage_id` with its roster row's name and standing, or `None`.
     ///
     /// # Errors
@@ -488,18 +409,6 @@ impl Queries {
             .bind(member_id)
             .fetch_optional(pool)
             .await?)
-    }
-}
-
-/// A member's role in an office, from the roster row that found them: an office's 대표 represents it,
-/// a 중개보조원 assists, and every other registered person (공인중개사, 중개인) is a broker.
-fn role(found: &BrokerMatch) -> &'static str {
-    if found.position_name.as_deref() == Some("대표") {
-        "representative"
-    } else if found.member_kind_name.as_deref() == Some("중개보조원") {
-        "assistant"
-    } else {
-        "broker"
     }
 }
 
@@ -545,49 +454,6 @@ pub struct NewContact {
     /// The phone to reach them at.
     #[serde(default)]
     pub phone: Option<String>,
-}
-
-/// The body of an office claim (`BrokerageClaim` of the contract): checked, never kept.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BrokerageClaim {
-    /// The name on the roster.
-    pub name: String,
-    /// The 자격증번호, or none.
-    #[serde(default)]
-    pub license_no: Option<String>,
-    /// The office's 등록번호, or none.
-    #[serde(default)]
-    pub registration_no: Option<String>,
-}
-
-/// What an office claim came to.
-#[derive(Debug)]
-pub enum Claim {
-    /// The member holds the place: the membership as it now stands.
-    Joined(Value),
-    /// The sign-in has no member, or they left.
-    NotAMember,
-    /// The roster could not answer.
-    RosterUnavailable,
-    /// No one by that name and number: the sources that answered.
-    NoMatch(Vec<&'static str>),
-    /// Found only by the live register, which does not give the office's 시군구.
-    OfficeNotInRoster,
-}
-
-impl Claim {
-    /// The outcome's name, what a log may say of a claim.
-    #[must_use]
-    pub const fn outcome(&self) -> &'static str {
-        match self {
-            Self::Joined(_) => "joined",
-            Self::NotAMember => "not_a_member",
-            Self::RosterUnavailable => "roster_unavailable",
-            Self::NoMatch(_) => "no_match",
-            Self::OfficeNotInRoster => "office_not_in_roster",
-        }
-    }
 }
 
 /// Why a read of a person's values gave no answer.
@@ -675,6 +541,9 @@ pub struct AppState {
     pub verifier: Arc<IdentityTokenVerifier>,
     /// Finds a person on the broker roster.
     pub broker: VerifyRealEstateBroker,
+    /// Redeems an identity verification's token; none until the agency's adapter is configured, and an office claim
+    /// is then unavailable.
+    pub identity: Option<Arc<dyn identity::IdentityVerifier>>,
     /// Seals and opens a contact's values.
     pub vault: Arc<dyn Vault>,
     /// Records a member's leaving before the store forgets them.
@@ -690,7 +559,15 @@ pub fn router(state: AppState) -> Router {
             get(me).post(sign_up).delete(erasure::leave),
         )
         .route("/v1/members/me/id", get(me_id))
-        .route("/v1/members/me/brokerages", post(claim))
+        .route("/v1/members/me/brokerages", post(office::claim))
+        .route(
+            "/v1/members/me/brokerages/{brokerage_id}/requests",
+            get(office::requests),
+        )
+        .route(
+            "/v1/members/me/brokerages/{brokerage_id}/requests/{member_id}",
+            post(office::decide),
+        )
         .route("/v1/members/me/interests", get(inbox::interests))
         .route("/v1/consents/terms", get(consent::current_terms))
         .route(
@@ -831,53 +708,6 @@ async fn sign_up(
     }
 }
 
-/// `POST /v1/members/me/brokerages`: joins the member to the office the roster finds them in.
-async fn claim(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<BrokerageClaim>,
-) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    let query = match BrokerVerifyQuery::parse(
-        &body.name,
-        body.license_no.as_deref(),
-        body.registration_no.as_deref(),
-    ) {
-        Ok(query) => query,
-        Err(error) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "error": error.to_string() })),
-            )
-                .into_response()
-        }
-    };
-    let claimed = state
-        .queries
-        .claim(&state.pool, &state.broker, &subject, &query)
-        .await;
-    let outcome = claimed.as_ref().map_or("failed", Claim::outcome);
-    tracing::info!(outcome, "an office claim");
-    match claimed {
-        Ok(Claim::Joined(membership)) => Json(membership).into_response(),
-        Ok(Claim::NotAMember) => StatusCode::NOT_FOUND.into_response(),
-        Ok(Claim::RosterUnavailable) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-        Ok(Claim::NoMatch(checked)) => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "result": "no_match", "checked": checked })),
-        )
-            .into_response(),
-        Ok(Claim::OfficeNotInRoster) => StatusCode::CONFLICT.into_response(),
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "an office claim failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
-}
-
 /// `GET /v1/brokerages/{brokerage_id}`: an office and its members (public).
 async fn brokerage(State(state): State<AppState>, Path(brokerage_id): Path<Uuid>) -> Response {
     found(
@@ -986,22 +816,6 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                     }
                 }
             },
-            "/v1/members/me/brokerages": {
-                "post": {
-                    "operationId": "claimBrokerage",
-                    "summary": "사무소 들기: 중개사 명부에서 본인을 찾아 그 사무소의 소속이 된다. 이미 그 소속이면 그대로 답한다.",
-                    "security": [{ "memberToken": [] }],
-                    "requestBody": body("BrokerageClaim"),
-                    "responses": {
-                        "200": answer("지금의 소속.", "BrokerageMembership"),
-                        "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
-                        "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
-                        "409": { "description": "실시간 등록부에서만 찾았다. 명부에 사무소가 오른 뒤(하루 이틀) 다시 든다." },
-                        "422": { "description": "질문이 틀렸거나(이름, 자격증번호·등록번호 중 하나), 명부에서 찾지 못했다." },
-                        "503": { "description": "로그인 토큰의 서명 키나 명부를 읽지 못했다." }
-                    }
-                }
-            },
             "/v1/brokerages/{brokerage_id}": {
                 "get": {
                     "operationId": "brokerage",
@@ -1035,6 +849,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
     if let Some(Value::Object(paths)) = document.get_mut("paths") {
         paths.extend(inbox::openapi_paths());
         paths.extend(consent::openapi_paths());
+        paths.extend(office::openapi_paths());
     }
     publish(&mut document);
     Ok(document)
@@ -1067,8 +882,7 @@ pub struct MemberApiSettings {
     /// The identity provider that signs members' tokens.
     #[arg(long = "oidc-issuer", env = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value_parser = non_blank)]
     pub oidc_issuer: String,
-    /// The audiences a token may name, comma-separated (contract identity.audiences: the members' project for a
-    /// member's token, the staff one for a service's notification).
+    /// The audiences a token may name, comma-separated (contract identity.audiences: the members' project alone).
     #[arg(long = "oidc-audience", env = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", value_parser = non_blank)]
     pub oidc_audience: String,
     /// The KMS key a contact's columns are sealed with.
@@ -1134,6 +948,8 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             queries,
             verifier: Arc::new(verifier),
             broker,
+            // No identity verification adapter until the agency's (NICE) values come: an office claim answers 503 till then.
+            identity: None,
             vault,
             ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
         }),
@@ -1152,24 +968,6 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(AUTHORIZATION, HeaderValue::from_static(value));
         headers
-    }
-
-    #[test]
-    fn a_roster_row_names_the_members_role() {
-        let found = |kind: &str, position: &str| catalog_domain::real_estate_broker::BrokerMatch {
-            member_kind_name: Some(kind.to_owned()),
-            position_name: Some(position.to_owned()),
-            registration_no: "99999-2099-00001".to_owned(),
-            office_name: None,
-            office_status_name: None,
-            data_reference_date: None,
-            sigungu_code: Some("99999".to_owned()),
-            roster_member_id: Some(1),
-        };
-        assert_eq!(super::role(&found("공인중개사", "대표")), "representative");
-        assert_eq!(super::role(&found("공인중개사", "일반")), "broker");
-        assert_eq!(super::role(&found("중개인", "일반")), "broker");
-        assert_eq!(super::role(&found("중개보조원", "일반")), "assistant");
     }
 
     #[test]

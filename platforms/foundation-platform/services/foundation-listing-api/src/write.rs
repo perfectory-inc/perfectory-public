@@ -333,9 +333,14 @@ pub(crate) async fn member(state: &AppState, headers: &HeaderMap) -> Result<Opti
 
 async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal> {
     let (token, verified) = verified(writes, headers).await?;
-    let member = writes.members.member_id(token).await.map_err(unavailable)?;
+    let reviewer = !verified.roles.is_disjoint(&writes.lifecycle.reviewers);
+    // The member service takes a member's token alone: a reviewer's staff token is no member there.
+    let member = match writes.members.member_id(token).await {
+        Err(MemberError::Unauthorized) if reviewer => None,
+        member => member.map_err(unavailable)?,
+    };
     Ok(Caller {
-        reviewer: !verified.roles.is_disjoint(&writes.lifecycle.reviewers),
+        reviewer,
         subject: verified.subject,
         member,
     })

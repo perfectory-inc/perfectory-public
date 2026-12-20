@@ -225,6 +225,22 @@
       "methods": ["POST"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.api_proxy.brokerage_requests",
+      "target_path_kind": "template",
+      "target_path": "me/brokerages/:brokerage_id/requests",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.brokerage_request_decision",
+      "target_path_kind": "template",
+      "target_path": "me/brokerages/:brokerage_id/requests/:member_id",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
     }
   ],
   "backend_route_policies": [
@@ -301,6 +317,24 @@
     {
       "id": "gongzzang.backend.brokerage_claim",
       "path": "/me/brokerages",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.brokerage_requests",
+      "path": "/me/brokerages/:brokerage_id/requests",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.brokerage_request_decision",
+      "path": "/me/brokerages/:brokerage_id/requests/:member_id",
       "methods": ["POST"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",

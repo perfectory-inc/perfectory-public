@@ -73,6 +73,16 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/brokerages",
     methods: ["POST"],
   },
+  brokerageRequests: {
+    sourcePolicyId: "gongzzang.api_proxy.brokerage_requests",
+    targetPath: "me/brokerages/:brokerage_id/requests",
+    methods: ["GET"],
+  },
+  brokerageRequestDecision: {
+    sourcePolicyId: "gongzzang.api_proxy.brokerage_request_decision",
+    targetPath: "me/brokerages/:brokerage_id/requests/:member_id",
+    methods: ["POST"],
+  },
 } as const;
 
 export const apiProxyClient = {
@@ -134,5 +144,31 @@ export const apiProxyClient = {
       api.post("me/brokerages", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
       api.post("me/brokerages", toJsonRequestOptions(options)).json<T>(),
+  },
+  brokerageRequests: {
+    get: (params: { readonly brokerage_id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`me/brokerages/${encodePathParam(params.brokerage_id)}/requests`, options),
+    getJson: <T>(params: { readonly brokerage_id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`me/brokerages/${encodePathParam(params.brokerage_id)}/requests`, options).json<T>(),
+  },
+  brokerageRequestDecision: {
+    post: (
+      params: { readonly brokerage_id: string; readonly member_id: string },
+      options?: ApiProxyJsonRequestOptions,
+    ) =>
+      api.post(
+        `me/brokerages/${encodePathParam(params.brokerage_id)}/requests/${encodePathParam(params.member_id)}`,
+        toJsonRequestOptions(options),
+      ),
+    postJson: <T>(
+      params: { readonly brokerage_id: string; readonly member_id: string },
+      options?: ApiProxyJsonRequestOptions,
+    ) =>
+      api
+        .post(
+          `me/brokerages/${encodePathParam(params.brokerage_id)}/requests/${encodePathParam(params.member_id)}`,
+          toJsonRequestOptions(options),
+        )
+        .json<T>(),
   },
 } as const;
