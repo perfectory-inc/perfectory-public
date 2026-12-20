@@ -146,7 +146,7 @@ run "a_provider_is_made_once_its_client_is_put" {
     error_message = "the member apps are the members' project's, so a member's token names no staff project"
   }
   assert {
-    condition     = output.results["gongzzang_audience"] == "777777777777777777" && output.results["listing_api_audience"] == "777777777777777777,666666666666666666" && output.results["project_id"] == "666666666666666666"
+    condition     = output.results["gongzzang_app_audience"] == "777777777777777777" && output.results["listing_api_audience"] == "777777777777777777,666666666666666666" && output.results["project_id"] == "666666666666666666"
     error_message = "each member-token service's audiences follow the contract; the staff services keep the staff project"
   }
 }
