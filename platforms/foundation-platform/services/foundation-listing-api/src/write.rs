@@ -709,7 +709,7 @@ async fn audit(
         Actor::Erasure => ("erasure", "system", "erase-owner", false),
     };
     sqlx::query(
-        "SELECT audit.append($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
+        "SELECT listing.audit($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
          $12, NULL, 'listing', $6, $7, $8, $9, NULL, NULL, 'succeeded', NULL, NULL)",
     )
     .bind(event_id)

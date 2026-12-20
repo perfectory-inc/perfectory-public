@@ -18,7 +18,11 @@
     { "source": "listing", "writer_role": "foundation_listing", "verifies_actor": true },
     { "source": "erasure", "writer_role": "foundation_member_erase", "verifies_actor": false },
     { "source": "erasure", "writer_role": "foundation_listing_eraser", "verifies_actor": false },
-    { "source": "member_import", "writer_role": "foundation_member_import", "verifies_actor": false }
+    { "source": "member_import", "writer_role": "foundation_member_import", "verifies_actor": false },
+    { "source": "listing", "writer_role": "foundation_audit_importer", "verifies_actor": true },
+    { "source": "member", "writer_role": "foundation_audit_importer", "verifies_actor": true },
+    { "source": "erasure", "writer_role": "foundation_audit_importer", "verifies_actor": false },
+    { "source": "member_import", "writer_role": "foundation_audit_importer", "verifies_actor": false }
   ],
   "operations": ["create", "modify", "remove", "execute", "access"],
   "actor_kinds": ["staff", "service", "system", "unlinked"],

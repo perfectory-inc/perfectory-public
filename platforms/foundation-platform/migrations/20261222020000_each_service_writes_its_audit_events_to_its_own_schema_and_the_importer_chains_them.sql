@@ -1,0 +1,179 @@
+-- The listing and member services write their audit events to their own schema, in the transaction of the write or
+-- read they audit, as every service writes only its own schema (scale-ledger S82): listing.audit_event and
+-- member.audit_event, each through its door (listing.audit, member.audit: audit.append's arguments) that holds a role to
+-- the sources it may write (its audit_writer rows, as audit.source holds the chain's). The audit importer, the chain's
+-- consumer, appends their unchained rows through audit.append as its own role and marks them chained in the same
+-- statement; a row read twice is one row in the chain ((source, source_event_id) is unique there and here). The
+-- services lose audit.append (infra/aws/foundation-runtime-grants-aws.sql); their audit.source rows stay, that table
+-- being append-only, and no one may use them.
+
+INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES
+    ('listing', 'foundation_audit_importer', true),
+    ('member', 'foundation_audit_importer', true),
+    ('erasure', 'foundation_audit_importer', false),
+    ('member_import', 'foundation_audit_importer', false);
+
+-- listing ------------------------------------------------------------------------------------------------------------
+
+CREATE TABLE listing.audit_writer (
+    source text NOT NULL,
+    writer_role text NOT NULL,
+    PRIMARY KEY (source, writer_role)
+);
+
+INSERT INTO listing.audit_writer (source, writer_role) VALUES
+    ('listing', 'foundation_listing'),
+    ('erasure', 'foundation_listing_eraser');
+
+CREATE TABLE listing.audit_event (
+    event_id uuid PRIMARY KEY,
+    occurred_at timestamptz NOT NULL,
+    source text NOT NULL,
+    source_event_id text NOT NULL,
+    action text NOT NULL,
+    operation text NOT NULL,
+    actor_kind text NOT NULL,
+    actor_staff_id uuid,
+    actor_subject text,
+    actor_external text,
+    actor_verified boolean NOT NULL,
+    on_behalf_of text,
+    object_type text NOT NULL,
+    object_id text NOT NULL,
+    before jsonb,
+    after jsonb,
+    reason text,
+    applied_via_kind text,
+    applied_via_ref text,
+    result text NOT NULL,
+    error text,
+    change_id uuid,
+    chained_at timestamptz,
+    UNIQUE (source, source_event_id)
+);
+
+CREATE INDEX audit_event_unchained ON listing.audit_event (occurred_at, event_id) WHERE chained_at IS NULL;
+
+CREATE FUNCTION listing.audit_event_is_append_only() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    -- The importer marks a row chained once; nothing else changes and nothing leaves.
+    IF TG_OP = 'UPDATE' AND OLD.chained_at IS NULL AND NEW.chained_at IS NOT NULL
+       AND (to_jsonb(NEW) - 'chained_at') = (to_jsonb(OLD) - 'chained_at') THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'an audit event is appended once and only marked chained'
+        USING ERRCODE = 'insufficient_privilege';
+END;
+$$;
+
+CREATE TRIGGER audit_event_is_append_only BEFORE UPDATE OR DELETE ON listing.audit_event
+    FOR EACH ROW EXECUTE FUNCTION listing.audit_event_is_append_only();
+CREATE TRIGGER audit_event_is_never_truncated BEFORE TRUNCATE ON listing.audit_event
+    FOR EACH STATEMENT EXECUTE FUNCTION listing.audit_event_is_append_only();
+
+CREATE FUNCTION listing.audit(
+    p_event_id uuid, p_occurred_at timestamptz, p_source text, p_source_event_id text,
+    p_action text, p_operation text, p_actor_kind text, p_actor_staff_id uuid, p_actor_subject text,
+    p_actor_external text, p_actor_verified boolean, p_on_behalf_of text, p_object_type text,
+    p_object_id text, p_before jsonb, p_after jsonb, p_reason text, p_applied_via_kind text,
+    p_applied_via_ref text, p_result text, p_error text, p_change_id uuid
+) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = listing, pg_temp AS $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM listing.audit_writer WHERE source = p_source AND writer_role = session_user) THEN
+        RAISE EXCEPTION 'role % may not write audit source %', session_user, p_source
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    INSERT INTO listing.audit_event VALUES (
+        p_event_id, p_occurred_at, p_source, p_source_event_id, p_action, p_operation, p_actor_kind, p_actor_staff_id,
+        p_actor_subject, p_actor_external, p_actor_verified, p_on_behalf_of, p_object_type, p_object_id, p_before,
+        p_after, p_reason, p_applied_via_kind, p_applied_via_ref, p_result, p_error, p_change_id, NULL);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+    text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) FROM PUBLIC;
+
+-- member -------------------------------------------------------------------------------------------------------------
+
+CREATE TABLE member.audit_writer (
+    source text NOT NULL,
+    writer_role text NOT NULL,
+    PRIMARY KEY (source, writer_role)
+);
+
+INSERT INTO member.audit_writer (source, writer_role) VALUES
+    ('member', 'foundation_member'),
+    ('erasure', 'foundation_member_erase'),
+    ('member_import', 'foundation_member_import');
+
+CREATE TABLE member.audit_event (
+    event_id uuid PRIMARY KEY,
+    occurred_at timestamptz NOT NULL,
+    source text NOT NULL,
+    source_event_id text NOT NULL,
+    action text NOT NULL,
+    operation text NOT NULL,
+    actor_kind text NOT NULL,
+    actor_staff_id uuid,
+    actor_subject text,
+    actor_external text,
+    actor_verified boolean NOT NULL,
+    on_behalf_of text,
+    object_type text NOT NULL,
+    object_id text NOT NULL,
+    before jsonb,
+    after jsonb,
+    reason text,
+    applied_via_kind text,
+    applied_via_ref text,
+    result text NOT NULL,
+    error text,
+    change_id uuid,
+    chained_at timestamptz,
+    UNIQUE (source, source_event_id)
+);
+
+CREATE INDEX audit_event_unchained ON member.audit_event (occurred_at, event_id) WHERE chained_at IS NULL;
+
+CREATE FUNCTION member.audit_event_is_append_only() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    -- The importer marks a row chained once; nothing else changes and nothing leaves.
+    IF TG_OP = 'UPDATE' AND OLD.chained_at IS NULL AND NEW.chained_at IS NOT NULL
+       AND (to_jsonb(NEW) - 'chained_at') = (to_jsonb(OLD) - 'chained_at') THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'an audit event is appended once and only marked chained'
+        USING ERRCODE = 'insufficient_privilege';
+END;
+$$;
+
+CREATE TRIGGER audit_event_is_append_only BEFORE UPDATE OR DELETE ON member.audit_event
+    FOR EACH ROW EXECUTE FUNCTION member.audit_event_is_append_only();
+CREATE TRIGGER audit_event_is_never_truncated BEFORE TRUNCATE ON member.audit_event
+    FOR EACH STATEMENT EXECUTE FUNCTION member.audit_event_is_append_only();
+
+CREATE FUNCTION member.audit(
+    p_event_id uuid, p_occurred_at timestamptz, p_source text, p_source_event_id text,
+    p_action text, p_operation text, p_actor_kind text, p_actor_staff_id uuid, p_actor_subject text,
+    p_actor_external text, p_actor_verified boolean, p_on_behalf_of text, p_object_type text,
+    p_object_id text, p_before jsonb, p_after jsonb, p_reason text, p_applied_via_kind text,
+    p_applied_via_ref text, p_result text, p_error text, p_change_id uuid
+) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = member, pg_temp AS $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM member.audit_writer WHERE source = p_source AND writer_role = session_user) THEN
+        RAISE EXCEPTION 'role % may not write audit source %', session_user, p_source
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    INSERT INTO member.audit_event VALUES (
+        p_event_id, p_occurred_at, p_source, p_source_event_id, p_action, p_operation, p_actor_kind, p_actor_staff_id,
+        p_actor_subject, p_actor_external, p_actor_verified, p_on_behalf_of, p_object_type, p_object_id, p_before,
+        p_after, p_reason, p_applied_via_kind, p_applied_via_ref, p_result, p_error, p_change_id, NULL);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+    text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) FROM PUBLIC;

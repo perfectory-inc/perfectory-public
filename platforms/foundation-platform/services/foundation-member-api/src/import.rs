@@ -552,7 +552,7 @@ async fn audit(
 ) -> sqlx::Result<()> {
     let event_id = Uuid::now_v7();
     sqlx::query(
-        "SELECT audit.append($1, now(), 'member_import', $2, 'member.import', $3, 'system', NULL, 'import', \
+        "SELECT member.audit($1, now(), 'member_import', $2, 'member.import', $3, 'system', NULL, 'import', \
          NULL, false, NULL, 'member', $4, NULL, $5, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
     )
     .bind(event_id)

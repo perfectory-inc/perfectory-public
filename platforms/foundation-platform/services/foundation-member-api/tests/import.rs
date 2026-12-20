@@ -225,7 +225,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
             .await?;
         assert_eq!(*ledger.0.lock().await, [member_id], "the ledger first, once");
         let events: Vec<String> = sqlx::query_scalar(
-            "SELECT operation FROM audit.event WHERE source = 'member_import' AND object_id = $1 ORDER BY seq",
+            "SELECT operation FROM member.audit_event WHERE source = 'member_import' AND object_id = $1 ORDER BY event_id",
         )
         .bind(member_id.to_string())
         .fetch_all(&pool)

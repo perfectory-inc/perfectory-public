@@ -319,9 +319,9 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
             Err(PersonalReadError::Audit(_))
         ));
         // Now the test's login writes the member service's audit source here, as foundation_member does on AWS
-        // (audit.source is append-only: a row is added, none rewritten).
+        // (its audit_writer rows, as audit.source holds the chain's).
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
         )
         .execute(&pool)
         .await?;
@@ -340,7 +340,7 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
         assert!(queries.member(&pool, &TestVault, "no-such-sub").await?.is_none());
         // One audit event for the one answer that held a person's values, naming the member, never a value.
         let audited: Vec<(String, String, String, serde_json::Value)> = sqlx::query_as(
-            "SELECT action, actor_subject, object_id, after FROM audit.event WHERE source = 'member'",
+            "SELECT action, actor_subject, object_id, after FROM member.audit_event WHERE source = 'member'",
         )
         .fetch_all(&pool)
         .await?;
@@ -408,7 +408,7 @@ async fn a_member_signs_up_once() -> TestResult {
     run_in_disposable_database("member_sign_up", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
         )
         .execute(&pool)
         .await?;
@@ -451,7 +451,7 @@ async fn a_member_signs_up_once() -> TestResult {
         );
         assert!(queries.member_id(&pool, "no-such-sub").await?.is_none());
         let created: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.create'",
+            "SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'member.create'",
         )
         .fetch_one(&pool)
         .await?;
@@ -473,7 +473,7 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
         let load = roster_office(&pool).await?;
         let roster_row = roster_representative(&pool, load).await?;
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
         )
         .execute(&pool)
         .await?;
@@ -586,7 +586,7 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
             Claim::TooManyFailures
         ));
         let audited: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM audit.event WHERE source = 'member' AND action LIKE 'brokerage.%' ORDER BY seq",
+            "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'brokerage.%' ORDER BY event_id",
         )
         .fetch_all(&pool)
         .await?;
@@ -888,7 +888,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
     run_in_disposable_database("member_consent", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
         )
         .execute(&pool)
         .await?;
@@ -952,7 +952,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         // Listed only by a version that is not current yet: sees no one, and nothing is audited.
         assert!(queries.recipient_contacts(&pool, &TestVault, "recipient-c").await?.is_empty());
         let audited: Vec<(String, serde_json::Value)> = sqlx::query_as(
-            "SELECT action, after FROM audit.event WHERE source = 'member' AND action IN ('customer.read', 'member.consent') \
+            "SELECT action, after FROM member.audit_event WHERE source = 'member' AND action IN ('customer.read', 'member.consent') \
              ORDER BY occurred_at, event_id",
         )
         .fetch_all(&pool)
@@ -1172,8 +1172,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
     run_in_disposable_database("member_erasure", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES
-             ('member', session_user, true), ('erasure', session_user, false)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES
+             ('member', session_user), ('erasure', session_user)",
         )
         .execute(&pool)
         .await?;
@@ -1266,7 +1266,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .as_object()
             .is_some_and(|deleted| deleted.values().all(|rows| rows == 0)));
         let events: Vec<String> = sqlx::query_scalar(
-            "SELECT source || ' ' || action FROM audit.event WHERE object_id = $1 ORDER BY seq",
+            "SELECT source || ' ' || action FROM member.audit_event WHERE object_id = $1 ORDER BY event_id",
         )
         .bind(leaving.to_string())
         .fetch_all(&pool)
@@ -1284,7 +1284,7 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
     run_in_disposable_database("member_link", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
         )
         .execute(&pool)
         .await?;
@@ -1309,7 +1309,7 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
         assert_eq!(logins.taken(), [("synthetic-naver".to_owned(), "synthetic-kakao".to_owned())]);
         assert!(queries.member_id(&pool, "synthetic-naver").await?.is_none());
         let linked: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.link'")
+            sqlx::query_scalar("SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'member.link'")
                 .fetch_one(&pool)
                 .await?;
         assert_eq!(linked, 1);
@@ -1328,7 +1328,7 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
     run_in_disposable_database("member_rejoin", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
         )
         .execute(&pool)
         .await?;
