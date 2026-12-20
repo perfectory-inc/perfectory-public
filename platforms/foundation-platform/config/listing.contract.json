@@ -25,6 +25,8 @@
     ],
     "reviewers": ["Operator", "Admin"],
     "transitions_reason": "A listing's life: every write is one of these, appending one version of the status `to` when the listing's newest is `from` (null: no listing yet) and the caller is one of `by`. owner: the member the newest version names its owner; broker: a member of the office it names (the member service's membership answers); reviewer: a token holding one of `reviewers`, the platform project's role keys (identity-platform config/member-applications.v1.json); system: the daily erasure run closing a leaving member's listings (`foundation-listing-api erase-owner`, config/privacy-retention.contract.json), never a route, its audit source erasure. `create` makes its caller the owner, and names an office only when the caller is its member. The listing service's routes, its audit actions (listing.<action>, config/audit-events.contract.json) and its OpenAPI operations are these; a test holds them to the status enum and the role list.",
+    "photo_upload": { "media_types": ["image/jpeg", "image/png", "image/webp"], "max_bytes": 52428800, "url_seconds": 600 },
+    "photo_upload_reason": "What a member may upload as a listing photo (the listing API's photo upload, src/photo.rs): the types every screen shows, a file of at most max_bytes (the old listings' import takes the same, gongzzang-listing-import.contract.json max_file_bytes), and a presigned PUT good for url_seconds, well inside the hour of the vendor's keys it is signed with. A listing names only the keys the confirm answers (photos' pattern: the naming contract's listing_photo form).",
     "places_reason": "Where a listing is: its place_id's current code in the place registry, and the centre of that parcel's boundary. The list's copy reads the registry at its head and the boundaries through their current table at theirs to answer bbox and f=geojson, and each place's current row of the place attributes table to judge the place queryables (the filter catalog's places section); the service's catalog principal is granted select on them (listing_api.reads)."
   },
   "title": "Listing",
@@ -61,7 +63,7 @@
     "business_member_only": { "description": "사업자 회원에게만 보인다.", "type": "boolean" },
     "real_ownership_verified": { "description": "실소유 확인됨.", "type": "boolean" },
     "description": { "description": "설명 (서식 있는 문서, ProseMirror JSON).", "type": "object" },
-    "photos": { "description": "사진 객체 키, 보이는 순서대로.", "type": "array", "items": { "type": "string" } },
+    "photos": { "description": "사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키.", "type": "array", "items": { "type": "string", "pattern": "^media/listing-photo/sha256/[0-9a-f]{64}\\.[a-z0-9]+$" } },
     "tags": { "description": "태그.", "type": "array", "items": { "type": "string" } },
     "assets": { "description": "이 매물에 든 자산 (건물·토지·호실), 대표 자산이 하나.", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Asset" } }
   },

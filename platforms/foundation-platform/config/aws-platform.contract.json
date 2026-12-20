@@ -3397,10 +3397,13 @@
     "task": {
       "family": "perfectory-platform-listing-api",
       "execution_role": "perfectory-platform-listing-api-execution",
+      "role": "perfectory-platform-listing-api",
       "security_group": "perfectory-platform-listing-api",
       "log_group": "/perfectory-platform/listing-api"
     },
     "catalog_principal": "listing-api",
+    "photos": { "vend_alias": "listing_photos" },
+    "photos_reason": "A member's listing photo upload (services/foundation-listing-api src/photo.rs): the task's role (task.role) may invoke only this alias of the R2 credential vendor (infra/aws collect.tf r2_vend), which mints an hour's read-write keys on the photo keys alone, the naming contract's listing_photo_upload and listing_photo prefixes; the service presigns each PUT and copies each confirmed upload with them and asks again before they expire. No key is placed by hand. Cost: a vendor call an hour, inside Lambda's free tier, 0 USD a month.",
     "reads": {
       "config/listing.contract.json": [
         "x-listing.history",

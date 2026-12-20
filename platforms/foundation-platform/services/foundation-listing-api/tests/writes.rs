@@ -200,6 +200,7 @@ fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Ro
             .map_err(|error| error.to_string())?,
             members: Members::new(&members.uri(), None)?,
         })),
+        photos: None,
     }))
 }
 
@@ -526,5 +527,6 @@ fn app_without_writes(pool: PgPool) -> TestResult<Router> {
         copy: None,
         queryables: Arc::new(Queryables::from_contract(&schema()?)?),
         writes: None,
+        photos: None,
     }))
 }

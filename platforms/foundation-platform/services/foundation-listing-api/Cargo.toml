@@ -12,7 +12,12 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+aws-config = { workspace = true }
+aws-credential-types = { workspace = true }
+aws-sdk-lambda = { workspace = true }
+aws-sdk-s3 = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 jsonschema = { workspace = true }
@@ -36,7 +41,6 @@ foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
 aws-lc-rs = { workspace = true }
-base64 = { workspace = true }
 foundation-disposable-database = { workspace = true }
 jsonwebtoken = { workspace = true }
 tower = { workspace = true }

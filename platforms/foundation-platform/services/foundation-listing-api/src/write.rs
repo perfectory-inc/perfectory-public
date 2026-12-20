@@ -325,6 +325,12 @@ async fn verified<'h>(
     Ok((token, verified))
 }
 
+/// The member the caller of `headers` is, when one; the answer that ends the request when the service takes no
+/// writes or the caller is not verified.
+pub(crate) async fn member(state: &AppState, headers: &HeaderMap) -> Result<Option<Uuid>, Refusal> {
+    Ok(caller(writes(state)?, headers).await?.member)
+}
+
 async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal> {
     let (token, verified) = verified(writes, headers).await?;
     let member = writes.members.member_id(token).await.map_err(unavailable)?;

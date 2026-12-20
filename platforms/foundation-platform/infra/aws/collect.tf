@@ -46,6 +46,11 @@ locals {
       write_prefixes = []
       read_prefixes  = local.check_r2_list_prefixes
     }
+    # The listing API's photo upload (listing-api.tf): reads and writes the upload keys and the photo keys.
+    (local.listing_api.photos.vend_alias) = {
+      write_prefixes = local.listing_photo_prefixes
+      read_prefixes  = []
+    }
     # The erasure run (privacy.tf): deletes the photos of a listing past its period, on the prefix the copy lane reads.
     (local.contract.privacy.erase.vend_alias) = {
       write_prefixes = local.lane_prefixes[local.contract.customer_photos.lane].read_prefixes

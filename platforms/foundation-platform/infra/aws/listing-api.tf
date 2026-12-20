@@ -10,6 +10,8 @@
 locals {
   listing_api         = local.contract.listing_api
   listing_api_service = local.listing_api.service
+  # The prefixes of the naming contract's upload and photo key forms (the part before their first {…}).
+  listing_photo_prefixes = [for form in ["listing_photo_upload", "listing_photo"] : regex("^[^{]*", jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.media.forms[form])]
   listing_api_logs = {
     logDriver = "awslogs"
     options = {
@@ -45,8 +47,7 @@ resource "aws_cloudwatch_log_group" "listing_api" {
 }
 
 # Execution: pull, write its log, inject its database password, the tunnel token, its catalog client, the platform
-# project's id (the audience of a member's token) and its Access token to the member API. The task has no
-# role of its own: neither container calls AWS.
+# project's id (the audience of a member's token) and its Access token to the member API.
 resource "aws_iam_role" "listing_api_execution" {
   name                 = local.contract.listing_api.task.execution_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -70,6 +71,33 @@ data "aws_iam_policy_document" "listing_api_execution" {
     actions   = ["ssm:GetParameters"]
     resources = values(local.listing_api_catalog)
   }
+}
+
+# The task's own role: the API asks the R2 credential vendor for its photo keys through its own alias, nothing else.
+resource "aws_lambda_alias" "listing_photos" {
+  name             = local.listing_api.photos.vend_alias
+  function_name    = aws_lambda_function.r2_vend.function_name
+  function_version = aws_lambda_function.r2_vend.version
+}
+
+resource "aws_iam_role" "listing_api" {
+  name                 = local.contract.listing_api.task.role
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "listing_api" {
+  statement {
+    sid       = "AskTheVendorForThePhotoKeys"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_alias.listing_photos.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "listing_api" {
+  name   = "listing-api"
+  role   = aws_iam_role.listing_api.id
+  policy = data.aws_iam_policy_document.listing_api.json
 }
 
 resource "aws_iam_role_policy" "listing_api_execution" {
@@ -102,6 +130,7 @@ resource "aws_ecs_task_definition" "listing_api" {
   cpu                      = local.listing_api_service.size.cpu
   memory                   = local.listing_api_service.size.memory
   execution_role_arn       = aws_iam_role.listing_api_execution.arn
+  task_role_arn            = aws_iam_role.listing_api.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -121,6 +150,9 @@ resource "aws_ecs_task_definition" "listing_api" {
         # which offices they hold, as the member task verifies (member-api.tf).
         { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = "https://${local.member_api.hostname}" },
+        # Photo uploads: the vendor's keys through the task's own alias.
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value = aws_lambda_function.r2_vend.function_name },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value = aws_lambda_alias.listing_photos.name },
       ]
       secrets = concat(
         [{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
@@ -173,5 +205,5 @@ resource "aws_ecs_service" "listing_api" {
   }
   wait_for_steady_state = true
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.listing_api_execution, terraform_data.database_bootstrap, terraform_data.identity_config]
+  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.database_bootstrap, terraform_data.identity_config]
 }

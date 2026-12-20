@@ -11,6 +11,7 @@
 mod copy;
 pub mod erase;
 pub mod filter;
+pub mod photo;
 pub mod write;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
@@ -20,7 +21,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use foundation_shared_kernel::settings::non_blank;
@@ -305,6 +306,8 @@ pub struct AppState {
     pub queryables: Arc<filter::Queryables>,
     /// What the writes need; `None` answers every write `503`.
     pub writes: Option<Arc<write::Writes>>,
+    /// The photo store; `None` answers every photo upload `503`.
+    pub photos: Option<Arc<photo::Photos>>,
 }
 
 /// The routes.
@@ -313,6 +316,8 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/listings", get(listings).post(write::create))
         .route("/v1/listings/queryables", get(queryables))
+        .route("/v1/listings/photos", post(photo::upload))
+        .route("/v1/listings/photos/{upload_id}", post(photo::confirm))
         // POST is a transition, `{listing_id}:{action}` (write::act): one segment, as places:lookup.
         .route(
             "/v1/listings/{listing_id}",
@@ -481,6 +486,8 @@ async fn listing(State(state): State<AppState>, Path(listing_id): Path<Uuid>) ->
 ///
 /// # Errors
 /// The contract is not a JSON object.
+// Most of it is the document's own JSON.
+#[allow(clippy::too_many_lines)]
 pub fn openapi_document() -> anyhow::Result<Value> {
     let Value::Object(mut listing) = schema()? else {
         bail!("config/listing.contract.json is not an object");
@@ -580,6 +587,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         }
     });
     write::operations(&mut document, &lifecycle);
+    photo::operations(&mut document);
     publish(&mut document);
     Ok(document)
 }
@@ -652,6 +660,12 @@ pub struct ListingApiSettings {
     /// That token's secret.
     #[arg(long = "member-api-access-client-secret", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", value_parser = non_blank)]
     pub member_api_access_client_secret: Option<String>,
+    /// The R2 credential vendor's function name; with the alias, the service takes photo uploads.
+    #[arg(long = "photo-vendor", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value_parser = non_blank)]
+    pub photo_vendor: Option<String>,
+    /// The vendor's alias of the listing API (`listing_api.photos.vend_alias` of the AWS contract).
+    #[arg(long = "photo-vendor-alias", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value_parser = non_blank)]
+    pub photo_vendor_alias: Option<String>,
 }
 
 impl ListingApiSettings {
@@ -717,6 +731,19 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     if writes.is_none() {
         tracing::warn!("no sign-in issuer or member service: every write is answered 503");
     }
+    let photos = match (&settings.photo_vendor, &settings.photo_vendor_alias) {
+        (Some(vendor), Some(alias)) => match photo::Photos::from_vendor(vendor, alias).await {
+            Ok(photos) => Some(Arc::new(photos)),
+            Err(error) => {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "no photo store: every photo upload is answered 503"
+                );
+                None
+            }
+        },
+        _ => None,
+    };
     axum::serve(
         listener,
         router(AppState {
@@ -724,6 +751,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
             copy,
             queryables,
             writes,
+            photos,
         }),
     )
     .await?;

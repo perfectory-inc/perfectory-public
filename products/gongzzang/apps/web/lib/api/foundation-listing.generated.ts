@@ -22,6 +22,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다. */
+        post: operations["uploadListingPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings/photos/{upload_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다. */
+        post: operations["confirmListingPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/queryables": {
         parameters: {
             query?: never;
@@ -338,7 +372,7 @@ export interface components {
              * @enum {unknown}
              */
             occupancy_status?: "owner_occupied" | "tenant_occupied" | "vacant" | null;
-            /** @description 사진 객체 키, 보이는 순서대로. */
+            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
             photos?: string[];
             /** @description 대표 자산의 장소 id. 해석되기 전에는 null. */
             place_id?: string | null;
@@ -453,7 +487,7 @@ export interface components {
              * @enum {unknown}
              */
             occupancy_status?: "owner_occupied" | "tenant_occupied" | "vacant" | null;
-            /** @description 사진 객체 키, 보이는 순서대로. */
+            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
             photos?: string[];
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
@@ -480,6 +514,37 @@ export interface components {
             next: string | null;
             /** @description 필터가 남긴 게시된 매물의 수. */
             number_matched: number;
+        };
+        NewPhotoUpload: {
+            /** @description 파일 형식 (계약 x-listing.photo_upload.media_types). */
+            media_type: string;
+            /** @description 파일 바이트의 SHA-256 (소문자 hex). */
+            sha256: string;
+        };
+        Photo: {
+            /** @description 사진의 키 (매물 photos 의 한 항목). */
+            key: string;
+        };
+        PhotoUpload: {
+            /**
+             * Format: date-time
+             * @description url 이 끝나는 때.
+             */
+            expires_at: string;
+            /** @description PUT 에 그대로 실을 헤더. */
+            headers: {
+                [key: string]: string;
+            };
+            /**
+             * Format: uuid
+             * @description 올리기 id: 올린 뒤 확인에 쓴다.
+             */
+            upload_id: string;
+            /**
+             * Format: uri
+             * @description PUT 할 주소.
+             */
+            url: string;
         };
         /** @description 호실 자산(지식산업센터 등)의 설비. */
         UnitOptions: {
@@ -606,6 +671,115 @@ export interface operations {
                 content?: never;
             };
             /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    uploadListingPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPhotoUpload"];
+            };
+        };
+        responses: {
+            /** @description 미리 서명된 PUT: url 에 headers 를 그대로 실어 파일을 올린다. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoUpload"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description sha256 이 소문자 hex 다이제스트가 아니거나, 받지 않는 형식이다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·사진 저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmListingPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사진의 키: 매물의 photos 에 적는다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Photo"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 올리기에 올린 파일이 없거나, 하루가 지나 지워졌다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 미리 서명된 헤더 없이 올렸거나, 비었거나 계약보다 크다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·사진 저장소가 답하지 않았다. */
             503: {
                 headers: {
                     [name: string]: unknown;
