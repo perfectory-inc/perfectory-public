@@ -2,10 +2,12 @@ import ky from "ky";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const signUpPost = vi.fn();
+const recordPost = vi.fn();
 const consentsPost = vi.fn();
 vi.mock("@/lib/api/api-proxy-client.generated", () => ({
   apiProxyClient: {
     signUp: { post: (...args: unknown[]) => signUpPost(...args) },
+    identityRecord: { post: (...args: unknown[]) => recordPost(...args) },
     consentsAnswer: { post: (...args: unknown[]) => consentsPost(...args) },
   },
 }));
@@ -13,6 +15,7 @@ vi.mock("@/lib/api/api-proxy-client.generated", () => ({
 import {
   answerConsents,
   type ConsentTerms,
+  recordIdentity,
   requiredAllChosen,
   signUp,
 } from "@/lib/members/membership";
@@ -43,6 +46,7 @@ function version(terms_id: string, kind: ConsentTerms["kind"]): ConsentTerms {
 describe("가입과 약관 동의", () => {
   beforeEach(() => {
     signUpPost.mockReset();
+    recordPost.mockReset();
     consentsPost.mockReset();
   });
 
@@ -64,10 +68,19 @@ describe("가입과 약관 동의", () => {
     });
   });
 
-  it("본인인증 결과가 없으면 토큰 칸을 보내지 않아요", async () => {
-    signUpPost.mockResolvedValue(new Response(null, { status: 201 }));
-    await signUp(["tos", "privacy"]);
-    expect(signUpPost).toHaveBeenCalledWith({ json: { consents: ["tos", "privacy"] } });
+  it("본인인증이 없는 회원은 한 번 본인인증하고, 같은 분의 계정이 있으면 다시 로그인이에요", async () => {
+    recordPost.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await recordIdentity("fake")).toEqual({ kind: "joined" });
+    expect(recordPost).toHaveBeenCalledWith({ json: { identity_token: "fake" } });
+    recordPost.mockRejectedValueOnce(await refusedWith(409, "member-linked", "연결"));
+    expect(await recordIdentity("fake")).toEqual({ kind: "linked" });
+    recordPost.mockRejectedValueOnce(
+      await refusedWith(503, "identity-unavailable", "본인인증 준비 중이에요"),
+    );
+    expect(await recordIdentity("fake")).toEqual({
+      kind: "refused",
+      message: "본인인증 준비 중이에요",
+    });
   });
 
   it("이미 가입된 계정에 연결됐으면 다시 로그인, 탈퇴 처리 중이면 그 안내예요", async () => {
@@ -81,7 +94,10 @@ describe("가입과 약관 동의", () => {
     signUpPost.mockRejectedValue(
       await refusedWith(422, "terms-required", "필수 약관에 동의해야 해요"),
     );
-    expect(await signUp([])).toEqual({ kind: "refused", message: "필수 약관에 동의해야 해요" });
+    expect(await signUp([], "fake")).toEqual({
+      kind: "refused",
+      message: "필수 약관에 동의해야 해요",
+    });
   });
 
   it("다시 묻는 판에 판마다 답해요", async () => {

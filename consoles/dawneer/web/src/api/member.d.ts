@@ -151,7 +151,7 @@ export interface paths {
         /** 로그인한 회원 자신. */
         get: operations["me"];
         put?: never;
-        /** 가입: 로그인 토큰의 사람을 회원으로 만든다. */
+        /** 가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원. */
         post: operations["signUp"];
         /** 탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 매일 삭제 run 이 지운다. */
         delete: operations["leave"];
@@ -272,10 +272,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 로그인한 회원의 id 만. 개인 값이 없어 감사하지 않는다. 다른 서비스의 쓰기가 작성자를 적는 데 쓴다. */
+        /** 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다. */
         get: operations["myMemberId"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/members/me/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증한다. 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복). */
+        post: operations["recordIdentityVerification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -691,6 +708,11 @@ export interface components {
             /** @description 연락용 전화번호. */
             phone: string | null;
         };
+        /** @description 본인인증이 없는 회원이 한 번 본인인증한다(옛 공짱에서 CI 없이 가져온 회원). */
+        IdentityRecord: {
+            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>". 회원 서비스가 CI 를 받고 그 HMAC 만 남긴다. */
+            identity_token: string;
+        };
         /** @description 시작한 본인인증: 브라우저가 여는 본인인증 기관(NICE)의 창과, 이 로그인에 봉인된 handle. 서버에 남는 것은 없다(handle 이 상태를 싣는다). */
         IdentityVerification: {
             /**
@@ -748,6 +770,8 @@ export interface components {
         };
         /** @description 회원 id 하나. 개인 값이 없다. */
         MemberRef: {
+            /** @description 본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/members/me/identity)을 한 번 받는다. */
+            identity_verified: boolean;
             /**
              * Format: uuid
              * @description 회원 id (UUID v7).
@@ -777,8 +801,8 @@ export interface components {
         NewMember: {
             /** @description 회원 자신의 연락처. */
             contact: components["schemas"]["NewContact"];
-            /** @description 본인인증 결과 토큰(선택) "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다. */
-            identity_token?: string;
+            /** @description 본인인증 결과 토큰(필수, 한 사람은 한 회원) "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다. */
+            identity_token: string;
             /**
              * @description 회원 종류: 개인 또는 법인.
              * @enum {unknown}
@@ -1380,7 +1404,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 이미 있다. 본인인증 토큰과 함께면 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 회원이 탈퇴해 지우는 중(다음 날 가입). */
+            /** @description 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 회원이 탈퇴해 지우는 중(다음 날 가입). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1394,7 +1418,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 본인인증 토큰과 함께면 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다. */
+            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 또는 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1951,6 +1975,63 @@ export interface operations {
                 content?: never;
             };
             /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    recordIdentityVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityRecord"];
+            };
+        };
+        responses: {
+            /** @description 이 회원이 그 본인인증을 가졌다(이미 같은 것을 가졌어도). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). result leaving: 그 회원이 탈퇴해 지우는 중(다음 날). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키, 본인인증 기관(계약 전 값 없음)이나 로그인 디렉터리, 삭제 원장에 닿지 못했다. */
             503: {
                 headers: {
                     [name: string]: unknown;

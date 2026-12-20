@@ -454,6 +454,26 @@ impl Queries {
         .await?)
     }
 
+    /// The member who signs in as `zitadel_sub` and whether they hold an identity verification, or `None`: no such
+    /// member, or they left. No personal value, so no audit.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn member_ref(
+        &self,
+        pool: &PgPool,
+        zitadel_sub: &str,
+    ) -> anyhow::Result<Option<(Uuid, bool)>> {
+        Ok(sqlx::query_as(
+            "SELECT m.member_id, EXISTS (SELECT FROM member.identity_verification i WHERE i.member_id = m.member_id) \
+             FROM member.member m JOIN member.member_current v ON v.member_id = m.member_id \
+             WHERE m.zitadel_sub = $1 AND v.left_at IS NULL",
+        )
+        .bind(zitadel_sub)
+        .fetch_optional(pool)
+        .await?)
+    }
+
     /// The id of the member who signs in as `zitadel_sub`, or `None`: no such member, or they left. No
     /// personal value, so no audit: what a write elsewhere (a listing) names its author by.
     ///
@@ -527,10 +547,9 @@ pub struct NewMember {
     pub kind: MemberKind,
     /// The member's own contact.
     pub contact: NewContact,
-    /// The identity verification's result token (본인인증): one person is one member, so a sign-in whose verification
-    /// names a member gives that member its logins instead of becoming another.
-    #[serde(default)]
-    pub identity_token: Option<String>,
+    /// The identity verification's result token (본인인증), required: one person is one member, so a sign-in whose
+    /// verification names a member gives that member its logins instead of becoming another.
+    pub identity_token: String,
 }
 
 /// A member's kind.
@@ -679,6 +698,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/members/me",
             get(me).post(sign_up).delete(erasure::leave),
+        )
+        .route(
+            "/v1/members/me/identity",
+            post(identity::record_verification),
         )
         .route("/v1/members/me/id", get(me_id))
         .route(
@@ -851,7 +874,8 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
-/// `GET /v1/members/me/id`: the sign-in token's member id alone (no personal value, no audit).
+/// `GET /v1/members/me/id`: the sign-in token's member id and whether they hold an identity verification (no personal
+/// value, no audit).
 async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let subject = match subject(&state, &headers).await {
         Ok(subject) => subject,
@@ -860,17 +884,21 @@ async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
     found(
         state
             .queries
-            .member_id(&state.pool, &subject)
+            .member_ref(&state.pool, &subject)
             .await
-            .map(|id| id.map(|member_id| json!({ "member_id": member_id }))),
+            .map(|found| {
+                found.map(|(member_id, verified)| {
+                json!({ "member_id": member_id, "identity_verified": verified })
+            })
+            }),
         "member id",
     )
 }
 
-/// `POST /v1/members/me`: signs the sign-in token's person up; `409` when they already are a member. With an identity
-/// verification's token, one person is one member: `409` `{"result":"linked"}` when a member holds the verification
-/// (the sign-in's logins are theirs now, and it signs in again), `{"result":"leaving"}` while the one who held it is
-/// being erased, `422` `{"result":"identity_refused"}` for a token the agency refused.
+/// `POST /v1/members/me`: signs the sign-in token's person up by their identity verification; `409` when they already
+/// are a member. One person is one member: `409` `{"result":"linked"}` when a member holds the verification (the
+/// sign-in's logins are theirs now, and it signs in again), `{"result":"leaving"}` while the one who held it is being
+/// erased, `422` `{"result":"identity_refused"}` for a token the agency refused, `503` with no agency configured.
 async fn sign_up(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -880,21 +908,11 @@ async fn sign_up(
         Ok(subject) => subject,
         Err(refused) => return refused.into_response(),
     };
-    let Some(token) = new.identity_token.as_deref() else {
-        return personal(
-            state
-                .queries
-                .sign_up(&state.pool, state.vault.as_ref(), &subject, &new, None)
-                .await,
-            StatusCode::CREATED,
-            StatusCode::CONFLICT,
-        );
-    };
     let (Some(verifier), Some(logins)) = (state.identity.as_deref(), state.logins.as_deref())
     else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let person = match verifier.verify(&subject, token).await {
+    let person = match verifier.verify(&subject, &new.identity_token).await {
         Ok(person) => person,
         Err(identity::IdentityError::Refused) => {
             return (
@@ -1014,15 +1032,15 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                 },
                 "post": {
                     "operationId": "signUp",
-                    "summary": "가입: 로그인 토큰의 사람을 회원으로 만든다.",
+                    "summary": "가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원.",
                     "security": [{ "memberToken": [] }],
                     "requestBody": body("NewMember"),
                     "responses": {
                         "201": answer("새 회원.", "Member"),
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
-                        "409": { "description": "이 로그인의 회원이 이미 있다. 본인인증 토큰과 함께면 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 회원이 탈퇴해 지우는 중(다음 날 가입)." },
+                        "409": { "description": "이 로그인의 회원이 이미 있다. 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 회원이 탈퇴해 지우는 중(다음 날 가입)." },
                         "422": { "description": "result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료)." },
-                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 본인인증 토큰과 함께면 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다." }
+                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 또는 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다)." }
                     }
                 },
                 "delete": {
@@ -1040,7 +1058,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "/v1/members/me/id": {
                 "get": {
                     "operationId": "myMemberId",
-                    "summary": "로그인한 회원의 id 만. 개인 값이 없어 감사하지 않는다. 다른 서비스의 쓰기가 작성자를 적는 데 쓴다.",
+                    "summary": "로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다.",
                     "security": [{ "memberToken": [] }],
                     "responses": {
                         "200": answer("회원 id.", "MemberRef"),

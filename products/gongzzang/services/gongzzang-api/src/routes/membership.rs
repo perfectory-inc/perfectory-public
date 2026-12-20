@@ -1,11 +1,12 @@
-//! 가입과 약관 동의: 로그인했지만 아직 회원이 아닌 사람은 지금의 약관에 동의하고(본인인증 결과가 있으면 그것과
-//! 함께) 가입해요. 회원은 다음 로그인 때 중대한 변경의 판에 다시 답해요. 약관 판과 동의는 회원 서비스가 정본이에요.
+//! 가입과 약관 동의: 로그인했지만 아직 회원이 아닌 사람은 본인인증하고 지금의 약관에 동의해 가입해요(한 사람은 한
+//! 회원). 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)은 다음 로그인 때 한 번 본인인증해요. 회원은 다음
+//! 로그인 때 중대한 변경의 판에 다시 답해요. 약관 판과 동의는 회원 서비스가 정본이에요.
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use foundation_platform_client::{ConsentTerms, Consented, SignedUp};
+use foundation_platform_client::{ConsentTerms, Consented, IdentityRecorded, SignedUp};
 use product_identity_infrastructure::middleware::{AuthenticatedUser, SignedIn};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,8 @@ pub struct MembershipState {
 pub struct MembershipResponse {
     /// 이미 회원이면 true.
     pub member: bool,
+    /// 본인인증을 가진 회원이면 true. 회원인데 false 면 웹이 본인인증 화면으로 보내요.
+    pub identity_verified: bool,
     /// 회원이 아니면 가입 때 답할 지금의 판 전부, 회원이면 아직 답하지 않은 판.
     pub terms: Vec<ConsentTerms>,
 }
@@ -41,31 +44,36 @@ pub async fn membership(
     let Some(members) = state.members.as_deref() else {
         return Ok(Json(MembershipResponse {
             member: true,
+            identity_verified: true,
             terms: Vec::new(),
         }));
     };
     let token = signed_in.token.as_str();
-    let member = members
-        .member_id(token)
+    let found = members
+        .member_ref(token)
         .await
-        .map_err(|error| refused(&error))?
-        .is_some();
+        .map_err(|error| refused(&error))?;
+    let member = found.is_some();
+    let identity_verified = found.is_some_and(|member| member.identity_verified);
     let terms = if member {
         members.pending_terms(token).await
     } else {
         members.current_terms().await
     }
     .map_err(|error| refused(&error))?;
-    Ok(Json(MembershipResponse { member, terms }))
+    Ok(Json(MembershipResponse {
+        member,
+        identity_verified,
+        terms,
+    }))
 }
 
 /// `POST /me/sign-up` 요청. 본인인증 토큰이 개인 값이라 `Debug` 가 없어요.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignUpRequest {
-    /// 본인인증 결과 토큰(있으면) — 한 번만 쓸 수 있어요.
-    #[serde(default)]
-    pub identity_token: Option<String>,
+    /// 본인인증 결과 토큰(필수) — 한 번만 쓸 수 있어요.
+    pub identity_token: String,
     /// 동의한 지금의 판 id. 필수 종류는 모두 있어야 하고, 빠진 선택 판은 거부로 남아요.
     pub consents: Vec<String>,
 }
@@ -99,7 +107,7 @@ pub async fn sign_up(
             token,
             signed_in.claims.name.as_deref(),
             signed_in.claims.effective_email(),
-            body.identity_token.as_deref(),
+            &body.identity_token,
         )
         .await
         .map_err(|error| refused(&error))?;
@@ -136,7 +144,68 @@ pub async fn sign_up(
         ),
         SignedUp::Unavailable => (
             "identity-unavailable",
-            "지금은 본인인증을 확인할 수 없어요. 잠시 후 다시 해 주세요",
+            IDENTITY_UNAVAILABLE,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+    };
+    Err(problem(type_id, title, status, None))
+}
+
+/// 본인인증 기관이 설정되지 않았거나(계약 전) 닿지 않을 때의 문구.
+pub const IDENTITY_UNAVAILABLE: &str = "본인인증 준비 중이에요. 잠시 후 다시 해 주세요";
+
+/// `POST /me/identity` 요청. 본인인증 토큰이 개인 값이라 `Debug` 가 없어요.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordIdentityRequest {
+    /// 본인인증 결과 토큰 — 한 번만 쓸 수 있어요.
+    pub identity_token: String,
+}
+
+/// `POST /me/identity` — 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증해요(204).
+///
+/// 한 사람은 한 회원이라, 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴해요:
+/// `member-linked`(409, 다시 로그인).
+#[tracing::instrument(skip(state, signed_in, body))]
+pub async fn record_identity(
+    State(state): State<MembershipState>,
+    Extension(signed_in): Extension<SignedIn>,
+    Json(body): Json<RecordIdentityRequest>,
+) -> Result<StatusCode, ProblemResponse> {
+    let recorded = client(&state.members)?
+        .record_identity(signed_in.token.as_str(), &body.identity_token)
+        .await
+        .map_err(|error| refused(&error))?;
+    let (type_id, title, status) = match recorded {
+        IdentityRecorded::Verified => return Ok(StatusCode::NO_CONTENT),
+        IdentityRecorded::Linked => (
+            "member-linked",
+            "이미 가입된 계정에 이 로그인 수단을 연결했어요. 다시 로그인해 주세요",
+            StatusCode::CONFLICT,
+        ),
+        IdentityRecorded::Leaving => (
+            "member-leaving",
+            "탈퇴를 처리하고 있는 계정이에요. 처리가 끝난 다음 날부터 다시 쓸 수 있어요",
+            StatusCode::CONFLICT,
+        ),
+        IdentityRecorded::Refused(outcome) if outcome == "identity_mismatch" => (
+            "identity-mismatch",
+            "이 계정에 본인인증한 분과 다른 분이에요",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        IdentityRecorded::Refused(_) => (
+            "identity-refused",
+            "본인인증이 끝나지 않았거나 이미 쓴 인증이에요. 다시 인증해 주세요",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        IdentityRecorded::NotAMember => (
+            "member-not-found",
+            "회원 가입이 필요해요",
+            StatusCode::NOT_FOUND,
+        ),
+        IdentityRecorded::Unavailable => (
+            "identity-unavailable",
+            IDENTITY_UNAVAILABLE,
             StatusCode::SERVICE_UNAVAILABLE,
         ),
     };
