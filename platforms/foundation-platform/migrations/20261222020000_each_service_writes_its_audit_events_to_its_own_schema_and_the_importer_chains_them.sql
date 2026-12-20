@@ -1,17 +1,12 @@
 -- The listing and member services write their audit events to their own schema, in the transaction of the write or
 -- read they audit, as every service writes only its own schema (scale-ledger S82): listing.audit_event and
 -- member.audit_event, each through its door (listing.audit, member.audit: audit.append's arguments) that holds a role to
--- the sources it may write (its audit_writer rows, as audit.source holds the chain's). The audit importer, the chain's
--- consumer, appends their unchained rows through audit.append as its own role and marks them chained in the same
--- statement; a row read twice is one row in the chain ((source, source_event_id) is unique there and here). The
+-- the sources it may write (its audit_writer rows, as audit.source holds the chain's). The chain takes them through
+-- audit.chain_service_events alone, which the audit importer runs: it marks a batch of unchained rows chained and
+-- records each in the same statement, the source the door bound and the actor verified as that source verifies it. No
+-- role becomes a writer of these sources through audit.append, so no file the importer reads can carry one. The
 -- services lose audit.append (infra/aws/foundation-runtime-grants-aws.sql); their audit.source rows stay, that table
 -- being append-only, and no one may use them.
-
-INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES
-    ('listing', 'foundation_audit_importer', true),
-    ('member', 'foundation_audit_importer', true),
-    ('erasure', 'foundation_audit_importer', false),
-    ('member_import', 'foundation_audit_importer', false);
 
 -- listing ------------------------------------------------------------------------------------------------------------
 
@@ -177,3 +172,31 @@ $$;
 
 REVOKE ALL ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
     text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) FROM PUBLIC;
+
+-- chain ----------------------------------------------------------------------------------------------------------------
+
+-- Marks up to p_limit unchained rows of each service's table chained and records them; answers how many it marked and
+-- how many the chain gained (a row it already holds, by (source, source_event_id), is marked and not added twice).
+CREATE FUNCTION audit.chain_service_events(p_limit integer) RETURNS TABLE (taken bigint, appended bigint)
+LANGUAGE sql SECURITY DEFINER SET search_path = audit, pg_temp AS $$
+    WITH l AS (
+        UPDATE listing.audit_event SET chained_at = now()
+         WHERE event_id IN (SELECT event_id FROM listing.audit_event WHERE chained_at IS NULL
+                             ORDER BY occurred_at, event_id LIMIT p_limit FOR UPDATE SKIP LOCKED)
+        RETURNING *),
+    m AS (
+        UPDATE member.audit_event SET chained_at = now()
+         WHERE event_id IN (SELECT event_id FROM member.audit_event WHERE chained_at IS NULL
+                             ORDER BY occurred_at, event_id LIMIT p_limit FOR UPDATE SKIP LOCKED)
+        RETURNING *),
+    due AS (SELECT * FROM l UNION ALL SELECT * FROM m)
+    SELECT count(*), count(audit.record(
+        d.event_id, d.occurred_at, d.source, d.source_event_id, d.action, d.operation, d.actor_kind, d.actor_staff_id,
+        d.actor_subject, d.actor_external,
+        d.actor_verified AND EXISTS (SELECT FROM audit.source s WHERE s.source = d.source AND s.verifies_actor),
+        d.on_behalf_of, d.object_type, d.object_id, d.before, d.after, d.reason, d.applied_via_kind, d.applied_via_ref,
+        d.result, d.error, d.change_id))
+    FROM due d
+$$;
+
+REVOKE ALL ON FUNCTION audit.chain_service_events(integer) FROM PUBLIC;

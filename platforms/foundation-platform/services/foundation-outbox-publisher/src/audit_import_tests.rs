@@ -219,10 +219,7 @@ async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
     foundation_disposable_database::run_in_disposable_database("service_audit_chain", |pool| async move {
         sqlx::migrate!("../../migrations").run(&pool).await?;
         // The test's login writes source listing here, as foundation_listing does, and chains it, as the importer does.
-        sqlx::raw_sql(
-            "INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user);
-             INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('listing', session_user, true);",
-        )
+        sqlx::raw_sql("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
         .execute(&pool)
         .await?;
         let write = |source: &'static str| {

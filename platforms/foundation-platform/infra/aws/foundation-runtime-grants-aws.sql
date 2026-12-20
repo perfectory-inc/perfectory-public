@@ -123,8 +123,8 @@ GRANT USAGE ON SCHEMA member TO platform_admin;
 GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin;
 
 -- The services write their audit events to their own schema (listing.audit_event, member.audit_event) and hold no door
--- to the chain: what they held there goes. The audit importer, the chain's consumer, reads their rows and marks each
--- chained in the statement that appends it through audit.append (import-audit-events); it changes nothing else there.
+-- to the chain: what they held there goes. The audit importer, the chain's consumer, takes their rows into the chain
+-- through audit.chain_service_events alone (import-audit-events), and holds no right on the tables themselves.
 REVOKE EXECUTE ON FUNCTION
     audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
@@ -132,10 +132,7 @@ REVOKE EXECUTE ON FUNCTION
          foundation_member_import;
 REVOKE USAGE ON SCHEMA audit FROM foundation_listing, foundation_listing_eraser, foundation_member,
     foundation_member_erase, foundation_member_import;
-GRANT USAGE ON SCHEMA listing TO foundation_audit_importer;
-GRANT SELECT, UPDATE (chained_at) ON TABLE listing.audit_event TO foundation_audit_importer;
-GRANT USAGE ON SCHEMA member TO foundation_audit_importer;
-GRANT SELECT, UPDATE (chained_at) ON TABLE member.audit_event TO foundation_audit_importer;
+GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
 
 -- The broker roster is the member service's copy (config/member.contract.json x-member.roster), loaded by the roster
 -- lane, which runs as the runtime role: it reads the current rows, retires a changed office's and appends the new.

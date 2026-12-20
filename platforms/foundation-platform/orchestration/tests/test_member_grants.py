@@ -60,12 +60,6 @@ RUNTIME_GRANTS = {
     "member.real_estate_broker_lookup_load TO foundation_api",
     "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
 }
-AUDIT_IMPORTER_ROLE = "foundation_audit_importer"
-# The audit importer reads the member service's audit events and marks each chained when the chain holds it.
-AUDIT_IMPORTER_GRANTS = {
-    "GRANT USAGE ON SCHEMA member TO foundation_audit_importer",
-    "GRANT SELECT, UPDATE (chained_at) ON TABLE member.audit_event TO foundation_audit_importer",
-}
 
 GRANT = re.compile(r"\b(GRANT|ALTER\s+DEFAULT\s+PRIVILEGES)\b(.*?);", re.IGNORECASE | re.DOTALL)
 
@@ -90,7 +84,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
             if on_member(statement) and grantees(statement) not in (
-                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {AUDIT_IMPORTER_ROLE}, {RUNTIME_ROLE}):
+                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_never_rewrites(self):
@@ -112,11 +106,6 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         check = {statement.rstrip(";") for _name, statement in statements() if RESTORE_CHECK_ROLE in grantees(statement)
                  and on_member(statement)}
         self.assertEqual(check, RESTORE_CHECK_GRANTS)
-
-    def test_the_audit_importer_reads_and_marks_the_audit_events_alone(self):
-        importer = {statement.rstrip(";") for _name, statement in statements()
-                    if AUDIT_IMPORTER_ROLE in grantees(statement) and on_member(statement)}
-        self.assertEqual(importer, AUDIT_IMPORTER_GRANTS)
 
     def test_the_runtime_role_loads_the_roster_alone(self):
         runtime = {statement.rstrip(";") for _name, statement in statements()
