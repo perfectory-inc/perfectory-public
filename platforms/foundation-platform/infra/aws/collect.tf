@@ -171,7 +171,8 @@ data "aws_iam_policy_document" "source_secret" {
         # The staff task's own map-edit writer token (contract staff.map_edit_write_slot): its execution role injects it.
         each.value.slot == local.contract.staff.map_edit_write_slot ? ["arn:aws:iam::${local.contract.account.id}:role/${local.project}-staff-execution"] : [],
         each.value.data_api ? [aws_iam_role.data_api_execution.arn] : [],
-        each.value.member_api ? [aws_iam_role.member_api_execution.arn] : [],
+        # The members' import task asks an old business's standing with the same key.
+        each.value.member_api ? [aws_iam_role.member_api_execution.arn, "arn:aws:iam::${local.contract.account.id}:role/${local.project}-identity-member_import-execution"] : [],
       )
     }
   }

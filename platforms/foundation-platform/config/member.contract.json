@@ -112,7 +112,7 @@
         "business_id": { "description": "사업자 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "member_id": { "description": "회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
-        "verified_by": { "description": "확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인.", "enum": ["nts", "staff"], "x-member": { "pii": "none" } },
+        "verified_by": { "description": "확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인, gongzzang-import 옛 공짱에서 옮김(국세청 상태조회와 옛 대표 이름).", "enum": ["nts", "staff", "gongzzang-import"], "x-member": { "pii": "none" } },
         "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
       }
     },
@@ -262,7 +262,7 @@
         "role": { "description": "사무소에서의 역할.", "enum": ["representative", "broker", "assistant"], "x-member": { "pii": "none" } },
         "active": { "description": "지금 소속이면 true.", "type": "boolean", "x-member": { "pii": "none" } },
         "pending": { "description": "대표의 승인을 기다리는 신청이면 true.", "type": "boolean", "x-member": { "pii": "none" } },
-        "verified_by": { "description": "무엇으로 확인했나: registry 명부, vworld_live 실시간 등록부, staff 직원의 서류 확인. 예전 판은 null.", "enum": ["registry", "vworld_live", "staff", null], "x-member": { "pii": "none" } },
+        "verified_by": { "description": "무엇으로 확인했나: registry 명부, vworld_live 실시간 등록부, staff 직원의 서류 확인, gongzzang-import 옛 공짱에서 옮김(명부 대조). 예전 판은 null.", "enum": ["registry", "vworld_live", "staff", "gongzzang-import", null], "x-member": { "pii": "none" } },
         "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
       }
     },

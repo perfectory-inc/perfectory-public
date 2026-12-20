@@ -5,6 +5,7 @@ import type { DawneerClient } from "../api/client";
 
 const VERIFIED_LABEL: Record<string, string> = {
 	nts: "국세청 조회",
+	"gongzzang-import": "옛 공짱에서 옮김",
 	staff: "직원 확인",
 };
 

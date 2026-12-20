@@ -11,7 +11,7 @@ export const BUSINESSES_QUERY_KEY = ["businesses"] as const;
 const MembershipSchema = z.object({
   business_id: z.string(),
   business_no: z.string(),
-  verified_by: z.enum(["nts", "staff"]),
+  verified_by: z.enum(["nts", "staff", "gongzzang-import"]),
   since: z.string(),
 });
 
