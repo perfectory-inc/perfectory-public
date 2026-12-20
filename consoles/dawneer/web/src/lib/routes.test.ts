@@ -34,7 +34,11 @@ describe("routes", () => {
   });
 
   it("has one menu for the flow and none for the moved pages", () => {
-    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/tiles", "#/complexes", "#/listings", "#/audit"]);
+    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/tiles", "#/complexes", "#/listings", "#/terms", "#/audit"]);
+  });
+
+  it("opens the terms versions", () => {
+    expect(resolveRoute("/terms")).toEqual({ page: "terms" });
   });
 
   it("opens the listing review queue and one listing", () => {

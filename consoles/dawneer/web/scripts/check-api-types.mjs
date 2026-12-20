@@ -14,6 +14,7 @@ const pairs = [
   ["catalog.v1.json", "catalog.d.ts"],
   ["data-catalog.v1.json", "data-catalog.d.ts"],
   ["listing.v1.json", "listing.d.ts"],
+  ["member.v1.json", "member.d.ts"],
 ];
 
 const normalize = (text) => text.replaceAll("\r\n", "\n").trim();

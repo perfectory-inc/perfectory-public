@@ -10,6 +10,7 @@ import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
 import { ListingReviewListPage } from "./pages/ListingReviewListPage";
 import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
+import { TermsPage } from "./pages/TermsPage";
 import { TilesPage } from "./pages/TilesPage";
 
 function useHashRoute(): string {
@@ -95,6 +96,8 @@ export function App() {
           <ListingReviewListPage client={client} />
         ) : page.page === "listing-review-item" ? (
           <ListingReviewItemPage key={page.listingId} client={client} listingId={page.listingId} />
+        ) : page.page === "terms" ? (
+          <TermsPage client={client} />
         ) : page.page === "audit" ? (
           <AuditPage
             key={`${page.actor}/${page.objectType}/${page.objectId}`}

@@ -5,6 +5,7 @@ import type { components } from "./foundation";
 import type { components as CatalogComponents } from "./catalog";
 import type { components as DataCatalogComponents } from "./data-catalog";
 import type { components as ListingComponents, operations as ListingOperations } from "./listing";
+import type { components as MemberComponents } from "./member";
 
 type Schemas = components["schemas"];
 export type ReviewItem = Schemas["LineageReviewItem"];
@@ -38,6 +39,9 @@ export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
 export type Listing = ListingComponents["schemas"]["Listing"];
 /** The review queue: listings waiting for review, oldest submission first. */
 export type ReviewListingPage = ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];
+
+/** A terms version the member service published (its contract): its wording never changes once published. */
+export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
@@ -132,7 +136,7 @@ export class DawneerClient {
   private async call<T>(
     path: string,
     init: RequestInit & { idempotencyKey?: string } = {},
-    api: "foundation" | "data-catalog" | "listing" = "foundation",
+    api: "foundation" | "data-catalog" | "listing" | "member" = "foundation",
   ): Promise<T> {
     const headers = new Headers(init.headers);
     const method = init.method ?? "GET";
@@ -288,6 +292,11 @@ export class DawneerClient {
       { method: "POST", headers: { "if-match": `"${version}"` } },
       "listing",
     );
+  }
+
+  /** Every terms version the member service published, the latest effective date first (announced ones too). */
+  termsVersions(): Promise<ConsentTerms[]> {
+    return this.call("consents/terms/versions", {}, "member");
   }
 
   /** Rejects the version the reviewer read, with the reason the audit chain keeps. */

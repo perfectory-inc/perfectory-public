@@ -102,6 +102,13 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
     ),
 ];
 
+/// The member service's terms versions: the browser asks `/api/member/<path>` and only this read is relayed to
+/// `<api edge>/v1/<path>`. Versions are written in the repository and published by the service, never here.
+const MEMBER_ROUTES: &[(Method, &[Segment])] = &[(
+    Method::GET,
+    &[Literal("consents"), Literal("terms"), Literal("versions")],
+)];
+
 /// Whether `method path` (path relative to `/catalog/v1/`) may be relayed.
 #[must_use]
 pub fn allowed(method: &Method, path: &str) -> bool {
@@ -118,6 +125,12 @@ pub fn data_catalog_allowed(method: &Method, path: &str) -> bool {
 #[must_use]
 pub fn listing_allowed(method: &Method, path: &str) -> bool {
     matches(LISTING_ROUTES, method, path)
+}
+
+/// Whether `method path` (path relative to the member API's `/v1/`) may be relayed.
+#[must_use]
+pub fn member_allowed(method: &Method, path: &str) -> bool {
+    matches(MEMBER_ROUTES, method, path)
 }
 
 fn is_lane_id(value: &str) -> bool {
@@ -296,6 +309,19 @@ mod tests {
     }
 
     /// DW-2: the cut-over tab called a route this list did not hold, and the relay answered 404.
+    #[test]
+    fn staff_only_read_the_terms_versions() {
+        assert!(member_allowed(&Method::GET, "consents/terms/versions"));
+        assert!(
+            !member_allowed(&Method::POST, "consents/terms/versions"),
+            "versions are published from the repository"
+        );
+        assert!(
+            !member_allowed(&Method::GET, "members/me"),
+            "a member's own routes are not the console's"
+        );
+    }
+
     /// `web/src/api/relayed-routes.json` is every route the web client calls (its own test keeps
     /// it equal to the client); each must be relayed.
     #[test]
@@ -312,6 +338,7 @@ mod tests {
                 Some("foundation") => allowed(&method, path),
                 Some("data-catalog") => data_catalog_allowed(&method, path),
                 Some("listing") => listing_allowed(&method, path),
+                Some("member") => member_allowed(&method, path),
                 other => return Err(format!("unknown relay {other:?}").into()),
             };
             assert!(

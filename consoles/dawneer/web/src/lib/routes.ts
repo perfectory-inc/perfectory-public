@@ -18,6 +18,7 @@ export type Route =
   | { page: "complexes" }
   | { page: "listing-review-list" }
   | { page: "listing-review-item"; listingId: string }
+  | { page: "terms" }
   | { page: "audit"; actor: string | null; objectType: string | null; objectId: string | null };
 
 /** Addresses that moved, and where they live now; an old link must still land somewhere. */
@@ -46,6 +47,7 @@ export function resolveRoute(path: string): Route {
   if (target === "/listings") return { page: "listing-review-list" };
   const listingId = target.match(/^\/listings\/([0-9a-f-]{36})$/)?.[1];
   if (listingId) return { page: "listing-review-item", listingId };
+  if (target === "/terms") return { page: "terms" };
   if (target === "/audit") return { page: "audit", actor: null, objectType: null, objectId: null };
   const actor = target.match(/^\/audit\/actor\/([0-9a-f-]{36}|me)$/)?.[1];
   if (actor) return { page: "audit", actor, objectType: null, objectId: null };
@@ -80,5 +82,6 @@ export const MENU = [
   { href: "#/tiles", label: "지도 타일 발행", page: ["tiles"] },
   { href: "#/complexes", label: "산업단지", page: ["complexes"] },
   { href: "#/listings", label: "매물 검토", page: ["listing-review-list", "listing-review-item"] },
+  { href: "#/terms", label: "약관", page: ["terms"] },
   { href: "#/audit", label: "감사 기록", page: ["audit"] },
 ] as const;

@@ -2,7 +2,7 @@
 status: current
 owner: dawneer
 doc_type: README
-last_reviewed: 2026-09-30
+last_reviewed: 2026-12-20
 ---
 
 # 더니어 (Dawneer) — 직원 통합 콘솔
@@ -26,6 +26,7 @@ consoles/dawneer/
 | `POST /auth/logout` | 세션을 끝내고 Zitadel 로그아웃 주소(발급자의 `end_session_endpoint`)를 돌려준다 |
 | `GET /api/session` | 누가 로그인했는지 + CSRF 값(토큰은 주지 않는다) |
 | `/api/foundation/<경로>` | 허용 목록(`server/src/relay.rs`)에 있는 Foundation 경로만 세션의 토큰을 실어 넘긴다. 쓰기는 `x-dawneer-csrf` 필수 |
+| `/api/data-catalog/<경로>`·`/api/listing/<경로>`·`/api/member/<경로>` | 같은 중계: 데이터 카탈로그, 매물 검토(API 엣지), 회원 서비스가 낸 약관 판 읽기(API 엣지, `GET consents/terms/versions` 하나 — 판은 저장소에서 쓰고 게시는 회원 서비스가 한다) |
 | 그 밖 | 화면(`web/dist`) |
 
 데이터 흐름 화면의 「서비스 점검」 탭은 서버가 매시 잰 한국→서비스 주소 경로(colo·p50·p95)와 주별 PR CI 시간을

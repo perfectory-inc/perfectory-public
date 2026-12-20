@@ -105,6 +105,11 @@
 			"method": "POST",
 			"api": "listing",
 			"path": "listings/00000000-0000-5000-8000-000000000001:reject"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "consents/terms/versions"
 		}
 	]
 }

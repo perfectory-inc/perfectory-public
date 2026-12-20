@@ -85,6 +85,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/foundation/{*path}", any(relay_route))
         .route("/api/data-catalog/{*path}", any(data_catalog_route))
         .route("/api/listing/{*path}", any(listing_route))
+        .route("/api/member/{*path}", any(member_route))
         .fallback_service(web)
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
@@ -406,6 +407,27 @@ async fn listing_route(
     };
     let origin = state.config.listing_base.clone();
     relay(&state, request, &origin, "v1", relay::listing_allowed).await
+}
+
+/// The terms versions: the same relay, to the member API through the API edge (`listing_base` is that edge, which
+/// routes each service's paths), so staff read the past, current and announced versions.
+async fn member_route(
+    State(state): State<Arc<AppState>>,
+    Path(path): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let request = Relayed {
+        path,
+        method,
+        uri,
+        headers,
+        body,
+    };
+    let origin = state.config.listing_base.clone();
+    relay(&state, request, &origin, "v1", relay::member_allowed).await
 }
 
 /// A browser request to relay.
